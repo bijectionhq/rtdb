@@ -421,7 +421,7 @@ pub(super) struct Append {
 
 pub(super) struct Authority {
     store: Arc<dyn rtdb_storage::ObjectStore>,
-    stream: DbLog,
+    db_log: DbLog,
     pub(super) writer_epoch: WriterEpoch,
     next: Lsn,
     budget: LogBudget,
@@ -438,7 +438,7 @@ impl Authority {
     /// The newest keeper-witnessed lower bound on now: a before-T write is known late once it reaches T, with no clock
     /// of this node's read. `MIN` before anything was witnessed, which refuses nothing early.
     pub(super) fn witnessed_lower(&self) -> Timestamp {
-        self.stream.seat().and_then(|seat| seat.witnessed.latest()).map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
+        self.db_log.seat().and_then(|seat| seat.witnessed.latest()).map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
     }
 
     /// Returns the clock bound after the append and the digest of the last
@@ -460,7 +460,7 @@ impl Authority {
             super::replay_protection::record(self.store.as_ref(), &write.entry.record)
                 .await.map_err(AttemptError::Local)?;
             let record = self
-                .stream
+                .db_log
                 .encode(write.at, &mut write.entry, write.settled.as_deref())
                 .await
                 .map_err(AttemptError::Local)?;
@@ -519,22 +519,22 @@ impl Authority {
                 let before = request.store_append()?.window.before?;
                 Some(serde_json::json!({
                     "stage": stage, "key_sha256": dst_trace::digest(&request.key),
-                    "stream_id": format!("{:032x}", self.stream.number()), "epoch": self.writer_epoch.epoch.0,
+                    "stream_id": format!("{:032x}", self.db_log.number()), "epoch": self.writer_epoch.epoch.0,
                     "position": position.0, "payload_sha256": dst_trace::digest(&record.bytes),
                     "before_micros": before.0,
                 }))
             })
         });
         hold_store_gate(file_gate, store_fields.as_ref(), "before_choice").await;
-        let (head, witnessed) = self.stream.append_witnessed(records).await.map_err(AttemptError::DbLog)?;
+        let (head, witnessed) = self.db_log.append_witnessed(records).await.map_err(AttemptError::DbLog)?;
         let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));
-        let cut = acknowledged::Cut { stream: self.stream.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
+        let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
         let accepted = acknowledged::bind(cut, head.0, writes, charges, tail)
             .ok_or_else(|| AttemptError::Local(order_error("The log acknowledged a different group head")))?;
         if let Some(trace) = trace {
             for (at, payload_sha256, (event, mut fields)) in trace {
                 dst_trace::record(event, || {
-                    fields["stream_id"] = serde_json::json!(format!("{:032x}", self.stream.number()));
+                    fields["stream_id"] = serde_json::json!(format!("{:032x}", self.db_log.number()));
                     fields["epoch"] = serde_json::json!(self.writer_epoch.epoch.0);
                     fields["position"] = serde_json::json!(at.0);
                     fields["payload_sha256"] = serde_json::json!(payload_sha256);
@@ -1582,7 +1582,7 @@ impl MultiDatabase {
         let writer = self.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
             store: self.store.clone(),
-            stream: self.stream.clone(),
+            db_log: self.db_log.clone(),
             writer_epoch,
             next: next(writer.acknowledged)?,
             budget: self.log_budget(),
@@ -1595,8 +1595,8 @@ impl MultiDatabase {
         accepted: Acknowledged<Append>,
     ) -> Result<Vec<Receipt>> {
         let (cut, writes, charges, tail) = accepted.into_parts();
-        if !acknowledged::belongs_to(&cut, self.stream.number(), writer_epoch.epoch.0) {
-            return Err(order_error("The acknowledged group belongs to a different stream or writer epoch"));
+        if !acknowledged::belongs_to(&cut, self.db_log.number(), writer_epoch.epoch.0) {
+            return Err(order_error("The acknowledged group belongs to a different database log or writer epoch"));
         }
         let through = Lsn(cut.through);
         let reload = writes.iter().any(|write| reload_writer_fold(&write.entry.record));
@@ -1683,7 +1683,7 @@ impl MultiDatabase {
             AttemptError::Local(error) => error,
         };
         let pressure = anomaly.code == "rtdb/log-flush-pressure";
-        if pressure || self.stream.quota_bytes().is_some() && anomaly.code == "rtdb/log-full" {
+        if pressure || self.db_log.quota_bytes().is_some() && anomaly.code == "rtdb/log-full" {
             self.note_flush_pressure();
         }
         if let Some(writer) = &mut self.writer {
@@ -1713,7 +1713,7 @@ impl MultiDatabase {
         let acknowledged = writer.acknowledged;
         self.require_authority(writer_epoch)?;
         // A recovering writer reads the head under its own writer epoch: a fenced or ended log refuses it.
-        let Some(head) = self.stream.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(super::db_log_error)? else {
+        let Some(head) = self.db_log.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(super::db_log_error)? else {
             self.writer_epoch = None;
             self.withdraw_writer();
             return Err(no_writer());

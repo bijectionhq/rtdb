@@ -12,17 +12,17 @@ use uuid::Uuid;
 pub type Digest = [u8; 32];
 
 /// One database: one history, never reused, so a stale reference can only end in `Gone`. Its id is the `DbId` of its
-/// head register, and the stream id storage's log names it by.
+/// head register, and the log number storage's log names it by.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(transparent)]
 pub struct LineageDbId(pub Uuid);
 
 impl LineageDbId {
-    pub fn from_stream(stream: u128) -> Self {
-        Self(Uuid::from_u128(stream))
+    pub fn from_log_number(log_number: u128) -> Self {
+        Self(Uuid::from_u128(log_number))
     }
 
-    pub fn stream(self) -> u128 {
+    pub fn log_number(self) -> u128 {
         self.0.as_u128()
     }
 

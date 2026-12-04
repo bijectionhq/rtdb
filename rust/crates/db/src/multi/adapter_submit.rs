@@ -55,9 +55,9 @@ impl MultiDatabase {
         if lsn < state.log_floor || lsn > state.head {
             return Err(frame_unavailable());
         }
-        let page = self.stream.read(lsn).await.map_err(crate::db_log::db_log_error)?;
+        let page = self.db_log.read(lsn).await.map_err(crate::db_log::db_log_error)?;
         let (_, bytes) = page.records.into_iter().find(|(at, _)| *at == lsn).ok_or_else(frame_unavailable)?;
-        if let rtdb_format::db_log::Record::Tx { payload, .. } = self.stream.decode(lsn, &bytes).await?.record
+        if let rtdb_format::db_log::Record::Tx { payload, .. } = self.db_log.decode(lsn, &bytes).await?.record
             && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(&payload)?
             && let Some(adapter::Evidence::Applied { batch_digest, .. }) = tx.receipt().adapter
         {
@@ -106,7 +106,7 @@ impl MultiDatabase {
             return Err(fenced(Some(epoch)));
         }
         self.park().await?;
-        let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
+        let seat = self.db_log.seat().cloned().ok_or_else(no_writer)?;
         fenced_end(seat.log.as_ref(), &seat.segment, seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
         let cut = self.head().cut();
         let version = self.seat.held().ok_or_else(no_writer)?.version.0;

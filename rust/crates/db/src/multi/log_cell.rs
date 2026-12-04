@@ -190,7 +190,7 @@ impl LogCell {
                     log: Arc::clone(&log), segment: won.segment, tail: won.tail, epoch: Epoch(won.version.0),
                     witnessed: Arc::clone(&database.witnessed),
                 };
-                database.stream = database.stream.seated(seat);
+                database.db_log = database.db_log.seated(seat);
                 won.root
             }
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
@@ -202,7 +202,7 @@ impl LogCell {
         let state = Committed::from_cold(db_id, &database.catalogs, &root).await?;
         database.install_committed(state);
         database.read_fresh(FreshProbe::new(log, db));
-        if database.stream.seat().is_some() {
+        if database.db_log.seat().is_some() {
             database.refresh().await?;
         }
         Ok(database)

@@ -80,7 +80,7 @@ impl FreshHead {
     }
 }
 
-/// One log long poll shared by every waiter of a stream: the first waiter
+/// One log long poll shared by every waiter of a database log: the first waiter
 /// polls, the others wait for what it finds, and one of them takes over when
 /// it ends without news.
 #[derive(Default)]
@@ -123,7 +123,7 @@ impl DbLog {
         self.database.as_u128()
     }
 
-    /// This stream with its appends going to `seat`'s segment.
+    /// This log with its appends going to `seat`'s segment.
     pub(crate) fn seated(&self, seat: Seat) -> Self {
         Self { seat: Some(seat), ..self.clone() }
     }
@@ -241,7 +241,7 @@ impl DbLog {
     }
 
     /// Waits until `until` for a committed record after `applied`, sharing one
-    /// log long poll among this stream's concurrent waiters.
+    /// log long poll among this log's concurrent waiters.
     pub(crate) async fn wait_after(&self, applied: Lsn, until: tokio::time::Instant) -> Result<()> {
         let tail = &*self.tail;
         let mut found = tail.found.subscribe();

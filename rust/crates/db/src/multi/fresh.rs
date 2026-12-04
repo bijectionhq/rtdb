@@ -177,7 +177,7 @@ impl MultiDatabase {
     /// - **A reader** catches up to a `Hot` cut, and answers a `Cold` one only at the root it opened.
     pub(super) async fn confirm_cut(&mut self, cut: FreshCut) -> Result<Lsn> {
         if self.writer.is_some() {
-            let own = self.stream.seat().map(|seat| seat.segment.id);
+            let own = self.db_log.seat().map(|seat| seat.segment.id);
             match cut {
                 FreshCut::Hot { segment, target, .. } if Some(segment) == own => {
                     if self.state().head < target {

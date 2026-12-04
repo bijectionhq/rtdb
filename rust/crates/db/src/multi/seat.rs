@@ -211,7 +211,7 @@ impl MultiDatabase {
         }
         // Head versions only grow, so they order this writer's entries after every earlier writer's.
         let writer_epoch = WriterEpoch { epoch: Epoch(won.version.0) };
-        self.stream = self.stream.seated(Seat {
+        self.db_log = self.db_log.seated(Seat {
             log: Arc::clone(&won.log), segment: won.segment, tail, epoch: writer_epoch.epoch,
             witnessed: Arc::clone(&self.witnessed),
         });
@@ -299,7 +299,7 @@ impl MultiDatabase {
 
     /// A member of this writer's segment fenced or expired it, or was lost: the writer must self-seal ([`Won::reseal`]).
     pub fn needs_reseal(&self) -> bool {
-        self.stream.seat().is_some_and(|seat| seat.log.needs_reseal(seat.segment.id))
+        self.db_log.seat().is_some_and(|seat| seat.log.needs_reseal(seat.segment.id))
     }
 
     /// The head version this writer's next seal expects, once [`MultiDatabase::open_writer`] installed it.

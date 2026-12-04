@@ -37,7 +37,7 @@ impl MultiDatabase {
     /// What a park makes of `error`. A round that finds records above the log's commit names no head, which any read
     /// answers `rtdb/log-unavailable`; to a park, before its fence, that is the tail moving, and it refuses as such.
     async fn tail_moving_or(&self, error: Anomaly) -> Anomaly {
-        match self.stream.fresh_head().await {
+        match self.db_log.fresh_head().await {
             Ok(crate::db_log::FreshHead::Uncommitted) if error.code == "rtdb/log-unavailable" => tail_moving(),
             _ => error,
         }
@@ -53,7 +53,7 @@ impl MultiDatabase {
             return Err(self.tail_moving_or(error).await);
         }
         let writer_epoch = self.authority()?;
-        let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
+        let seat = self.db_log.seat().cloned().ok_or_else(no_writer)?;
         let opened = self.seat.held().ok_or_else(no_writer)?.opened;
         self.parking = true;
         let parked = async {
@@ -97,7 +97,7 @@ impl MultiDatabase {
     pub async fn fence_for_move(&mut self) -> Result<Lsn> {
         self.refresh().await?;
         self.authority()?;
-        let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
+        let seat = self.db_log.seat().cloned().ok_or_else(no_writer)?;
         let (end, _) = fenced_end(seat.log.as_ref(), &seat.segment, seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
         self.writer_epoch = None;
         self.withdraw_writer();
@@ -110,7 +110,7 @@ impl MultiDatabase {
     /// `rtdb/park-tail-moving`, and one the log refuses for a chain digest other than the recovered one
     /// `rtdb/chain-mismatch`.
     pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned> {
-        let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
+        let seat = self.db_log.seat().cloned().ok_or_else(no_writer)?;
         let writer = self.seat.held().ok_or_else(no_writer)?;
         let writer_epoch = WriterEpoch { epoch: crate::db_log::Epoch(writer.version.0) };
         match seat.log.seal(writer.db, writer.version, parked.root.next(parked.chain, Vec::new())?).await {
@@ -130,7 +130,7 @@ impl MultiDatabase {
     /// Cold head names no segment, so a segment left in the tail would keep its `K_S` with no writer to reach it.
     /// Refuses `rtdb/park-tail-retained` while one stays, as a drop the log answered `Needed` leaves it.
     async fn drop_rolled_for_park(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
-        let rolled_end = match self.stream.seat() {
+        let rolled_end = match self.db_log.seat() {
             Some(seat) if !seat.tail.is_empty() => Lsn(seat.segment.genesis.base.0.saturating_sub(1)),
             Some(_) => return Ok(()),
             None => return Err(no_writer()),
@@ -141,7 +141,7 @@ impl MultiDatabase {
             self.publish_current_root(writer_epoch).await?;
         }
         self.drop_covered_segments(writer_epoch).await?;
-        if self.stream.seat().is_some_and(|seat| !seat.tail.is_empty()) {
+        if self.db_log.seat().is_some_and(|seat| !seat.tail.is_empty()) {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/park-tail-retained",
                 "A rolled segment is still retained; park again once it drops"));
         }

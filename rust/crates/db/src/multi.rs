@@ -70,7 +70,7 @@ pub use store_hold::{StoreReadTurn, StoreVersionHold, StoreVersionHoldKey, Store
 /// It never holds the database, so the waiter reads afresh after each wake.
 pub struct AppliedWatch {
     applied: tokio::sync::watch::Receiver<u64>,
-    stream: DbLog,
+    db_log: DbLog,
 }
 
 impl AppliedWatch {
@@ -88,7 +88,7 @@ impl AppliedWatch {
             changed = self.applied.changed() => changed.map_err(|_| Anomaly::new(
                 AnomalyCategory::Unavailable, "rtdb/database-closed", "The database closed",
             )),
-            held = self.stream.wait_after(applied, until) => held,
+            held = self.db_log.wait_after(applied, until) => held,
             _ = tokio::time::sleep_until(until) => Ok(()),
         }
     }
@@ -387,7 +387,7 @@ impl Writer {
 /// One serialized database: a writer when it was given a writer epoch, else a scratch reader.
 pub struct MultiDatabase {
     options: MultiOptions,
-    stream: DbLog,
+    db_log: DbLog,
     /// `options.units`, as an object store.
     store: Arc<dyn ObjectStore>,
     /// The pool prefetch, queries and serving read the database's files through, over `store`.
@@ -446,10 +446,10 @@ pub struct MultiDatabase {
 }
 
 impl MultiDatabase {
-    /// A database over `stream`, through `DomainStorage`. It only reads until [`MultiDatabase::open_writer`] seats it.
+    /// A database over `db_log`, through `DomainStorage`. It only reads until [`MultiDatabase::open_writer`] seats it.
     pub(crate) fn open(
         options: MultiOptions,
-        stream: DbLog,
+        db_log: DbLog,
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     ) -> Result<Self> {
         if options.drift_micros < 0 {
@@ -475,7 +475,7 @@ impl MultiDatabase {
         let time_witnesses = options.time_witnesses.clone().unwrap_or_else(|| Arc::clone(&keepers) as Arc<dyn crate::WitnessSource>);
         let decision_clock = Arc::new(rtdb_tx::WitnessDecisionClock::new(Arc::clone(&time_witnesses), *options.database.as_bytes()));
         Ok(Self {
-            stream,
+            db_log,
             options,
             store,
             buffers,
@@ -937,7 +937,7 @@ impl MultiDatabase {
     }
 
     pub async fn check_follower_store_basis(&self, owner: &Arc<()>, basis: Basis, ranges: &[KeyRange]) -> Result<()> {
-        self.follower_state(owner)?.require_retained_store_delivery(&self.stream, &self.buffers, basis, basis, ranges).await
+        self.follower_state(owner)?.require_retained_store_delivery(&self.db_log, &self.buffers, basis, basis, ranges).await
     }
 
     /// The final byte reply must still admit its oldest consulted basis.
@@ -949,7 +949,7 @@ impl MultiDatabase {
         let turn = turn.ok_or_else(store_hold::stale_read_turn)?;
         self.require_local_store_turn(basis, turn).await?;
         let state = self.state();
-        state.require_retained_store_delivery(&self.stream, &self.buffers, turn.retained_from(), basis, ranges).await?;
+        state.require_retained_store_delivery(&self.db_log, &self.buffers, turn.retained_from(), basis, ranges).await?;
         turn.require_unexpired(self.keeper_time().await?.upper.0)
     }
 
@@ -970,13 +970,13 @@ impl MultiDatabase {
 
     /// Watches the log position this database has applied, and the log past it.
     pub fn watch_applied(&self) -> AppliedWatch {
-        AppliedWatch { applied: self.applied.subscribe(), stream: self.stream.clone() }
+        AppliedWatch { applied: self.applied.subscribe(), db_log: self.db_log.clone() }
     }
 
     fn log_budget(&self) -> LogBudget {
         let state = self.state();
         LogBudget {
-            byte_limit: self.stream.quota_bytes(),
+            byte_limit: self.db_log.quota_bytes(),
             retained_bytes: state.retained_bytes(),
         }
     }
@@ -1012,7 +1012,7 @@ impl MultiDatabase {
 
     /// The number this database's log is traced under: its database id.
     pub fn log_number(&self) -> u128 {
-        self.stream.number()
+        self.db_log.number()
     }
 
     pub fn retained_floor(&self) -> Option<Lsn> {
@@ -1027,11 +1027,11 @@ impl MultiDatabase {
             record,
             witnessed: Vec::new(),
         };
-        let encoded = self.stream.encode(at, &mut entry, None).await?;
+        let encoded = self.db_log.encode(at, &mut entry, None).await?;
         let tail: [u8; 32] = Sha256::digest(&encoded.bytes).into();
         let charge = retained_charge(encoded.bytes.len());
         self.log_budget().admit(charge, LogAppend::Settlement)?;
-        match self.stream.append(vec![(at, encoded)]).await {
+        match self.db_log.append(vec![(at, encoded)]).await {
             Ok(head) if head == at => {}
             Ok(_) => {
                 self.writer = None;
@@ -1133,7 +1133,7 @@ impl MultiDatabase {
     async fn refresh(&mut self) -> Result<()> {
         Box::pin(async move {
         // Opened from a Cold head with no seat: its root is its whole state, and there is no tail to ask the log for.
-        if self.stream.seat().is_none() && self.committed.is_some() {
+        if self.db_log.seat().is_none() && self.committed.is_some() {
             return self.refresh_ledgers().await;
         }
         match self.replay(None).await {
@@ -1167,7 +1167,7 @@ impl MultiDatabase {
             && self.writer.as_ref().is_some_and(|writer| !writer.recovering)
             && let Some(state) = &self.committed
         {
-            match IoRegion::in_class(IoClass::Foreground, state.verify_unchanged_head(&self.stream)).await {
+            match IoRegion::in_class(IoClass::Foreground, state.verify_unchanged_head(&self.db_log)).await {
                 Ok(true) => return Ok(()),
                 Ok(false) => (),
                 Err(error) if error.code == "rtdb/log-regressed" => return Err(self.fail_regressed(error)),
@@ -1184,8 +1184,8 @@ impl MultiDatabase {
         };
         let replay = async {
             match end {
-                Some(end) => Committed::read_through(&self.stream, &self.catalogs, end, previous).await,
-                None => Committed::read_head(&self.stream, &self.catalogs, previous).await,
+                Some(end) => Committed::read_through(&self.db_log, &self.catalogs, end, previous).await,
+                None => Committed::read_head(&self.db_log, &self.catalogs, previous).await,
             }
         };
         let result = IoRegion::in_class(class, replay).await;
@@ -1265,8 +1265,8 @@ impl MultiDatabase {
     /// Keeper-witnessed time, asked after this call began: an after-T judgement needs `lower >= T`, a before-T one
     /// `upper < T`.
     async fn keeper_time(&self) -> Result<crate::SignedTime> {
-        let seat = self.stream.seat().ok_or_else(no_writer)?;
-        let keepers = crate::signed_time::KeeperWitness::new(Arc::clone(&seat.log), rtdb_logkeeper::log::DbId(self.stream.database));
+        let seat = self.db_log.seat().ok_or_else(no_writer)?;
+        let keepers = crate::signed_time::KeeperWitness::new(Arc::clone(&seat.log), rtdb_logkeeper::log::DbId(self.db_log.database));
         crate::signed_time::fresh(&keepers).await
     }
 }

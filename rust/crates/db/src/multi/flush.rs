@@ -240,7 +240,7 @@ impl MultiDatabase {
     /// the oldest rolled segment, and drops what is covered: an idle awake database so never keeps a segment, or its key,
     /// past a roll. A parked database holds no segment open and needs none.
     async fn cover_rolled(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
-        let Some(seat) = self.stream.seat() else { return Ok(()) };
+        let Some(seat) = self.db_log.seat() else { return Ok(()) };
         if seat.tail.is_empty() {
             return Ok(());
         }
@@ -359,11 +359,11 @@ impl MultiDatabase {
     /// This writer's committed seal over the committed tip, which a new cut covers. A writer that has appended nothing to
     /// its own segment can seal no tip of it, so it appends a `Beacon` there first.
     async fn seal_tip(&mut self, writer_epoch: WriterEpoch) -> Result<[u8; rtdb_format::db_log::BATCH_SEAL_BYTES]> {
-        let base = self.stream.seat().ok_or_else(no_writer)?.segment.genesis.base;
+        let base = self.db_log.seat().ok_or_else(no_writer)?.segment.genesis.base;
         if self.state().head < base {
             self.append_group(writer_epoch, vec![Record::Beacon]).await?;
         }
-        let seat = self.stream.seat().ok_or_else(no_writer)?;
+        let seat = self.db_log.seat().ok_or_else(no_writer)?;
         let seal = seat.log.committed_seal(&seat.segment, self.state().head)
             .map_err(|error| crate::db_log::db_log_error(crate::db_log::log_error(error)))?;
         let mut bytes = Vec::with_capacity(rtdb_format::db_log::BATCH_SEAL_BYTES);
@@ -565,7 +565,7 @@ impl MultiDatabase {
         let last_masking = self.last_masking().await?.min(through);
         let root = super::roots::RootRef { root_publish, through, last_masking, depth };
         let digest = rtdb_logkeeper::log::root_digest(&super::roots::ColdRoot::Root(root.clone()).encode()?);
-        let seat = self.stream.seat().ok_or_else(no_writer)?;
+        let seat = self.db_log.seat().ok_or_else(no_writer)?;
         // A cut another writer froze carries that writer's seal over the tip; this writer cannot seal a segment it did not write.
         let sealed = self.state().cut.as_ref().filter(|cut| cut.through() == root_publish_through).map(|cut| cut.seal);
         let predecessor = seat.tail.iter().rev().find(|segment| segment.genesis.base <= through);
@@ -749,7 +749,7 @@ impl MultiDatabase {
         };
         self.require_authority(writer_epoch)?;
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
-        self.stream.drop_covered(&coverage).await.map_err(|error| if matches!(error, rtdb_logkeeper::DbLogError::Unavailable) { crate::db_log::db_log_error(error) } else { self.mutation_failed(error) })?;
+        self.db_log.drop_covered(&coverage).await.map_err(|error| if matches!(error, rtdb_logkeeper::DbLogError::Unavailable) { crate::db_log::db_log_error(error) } else { self.mutation_failed(error) })?;
         self.refresh().await
     }
 }
@@ -774,7 +774,7 @@ impl MultiDatabase {
             None => return Err(Anomaly::fault("rtdb/flush-chain", "The log was trimmed with no published root")),
         };
         while from <= target {
-            let page = self.stream.read(from).await.map_err(crate::db_log::db_log_error)?;
+            let page = self.db_log.read(from).await.map_err(crate::db_log::db_log_error)?;
             let start = from;
             for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= target) {
                 if lsn != from {

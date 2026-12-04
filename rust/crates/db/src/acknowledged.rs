@@ -4,7 +4,7 @@
 use vstd::prelude::*;
 
 pub struct Cut {
-    pub stream: u128,
+    pub log_number: u128,
     pub epoch: u64,
     pub through: u64,
 }
@@ -64,15 +64,15 @@ pub(crate) fn bind<W>(
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (cut.stream == stream && cut.epoch == epoch),
+    ensures out == (cut.log_number == log_number && cut.epoch == epoch),
 ))]
-pub(crate) fn belongs_to(cut: &Cut, stream: u128, epoch: u64) -> bool {
-    cut.stream == stream && cut.epoch == epoch
+pub(crate) fn belongs_to(cut: &Cut, log_number: u128, epoch: u64) -> bool {
+    cut.log_number == log_number && cut.epoch == epoch
 }
 
 #[test]
 fn acknowledged_batch_keeps_entries_and_charges_together_at_its_original_cut() {
-    let cut = |through| Cut { stream: 7, epoch: 5, through };
+    let cut = |through| Cut { log_number: 7, epoch: 5, through };
     assert!(bind(cut(11), 10, vec![81, 82], vec![200, 212], [93; 32]).is_none());
     assert!(bind(cut(11), 11, vec![81, 82], vec![212], [93; 32]).is_none());
     assert!(bind::<u64>(cut(11), 11, vec![], vec![], [93; 32]).is_none());

@@ -257,8 +257,8 @@ impl DomainStorage {
             erase_ledger_bytes: self.options.erase_ledger_bytes,
             adapter_receipt_retention: self.options.adapter_receipt_retention,
         };
-        let stream = DbLog::new(db_id);
-        MultiDatabase::open(options, stream, Arc::clone(&self.options.clock))
+        let db_log = DbLog::new(db_id);
+        MultiDatabase::open(options, db_log, Arc::clone(&self.options.clock))
     }
 
     /// A database of `db_id` that writes once [`MultiDatabase::open_writer`] installs it on a `Hot` head this node's CAS

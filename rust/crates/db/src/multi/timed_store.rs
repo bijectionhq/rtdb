@@ -53,7 +53,7 @@ pub struct TimedStoreReceipt {
 
 impl MultiDatabase {
     pub fn supports_timed_store_append(&self) -> bool {
-        self.stream.cell_limits().is_ok() && matches!(self.role(), super::Role::Writer(_))
+        self.db_log.cell_limits().is_ok() && matches!(self.role(), super::Role::Writer(_))
     }
 
     pub(super) async fn append_timed_store_serial(&mut self, request: TimedStoreAppend) -> Result<TimedStoreReceipt> {
@@ -113,7 +113,7 @@ impl MultiDatabase {
         if decision_before.0 <= 0 {
             return Err(invalid("The dispatch deadline must be within the certified log cutoff"));
         }
-        let db_log = self.stream.cell_limits()?.db_log;
+        let db_log = self.db_log.cell_limits()?.db_log;
         if db_log != application_log {
             return Err(invalid("The writer serves a different application log"));
         }

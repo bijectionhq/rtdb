@@ -73,7 +73,7 @@ async fn adopt_window(log: &MemoryLog, handle: &MemoryLogHandle, writer: &MultiD
     let mut entry = crate::db_log::Entry {
         epoch: Epoch(writer.head_version().unwrap().0), record: Record::HistoryWindow { micros }, witnessed: Vec::new(),
     };
-    log.accept_on_minority(segment.id, writer.stream.encode(at, &mut entry, None).await.unwrap());
+    log.accept_on_minority(segment.id, writer.db_log.encode(at, &mut entry, None).await.unwrap());
 }
 
 #[tokio::test]
@@ -148,7 +148,7 @@ async fn a_segment_a_crash_left_undropped_after_the_cold_seal_drops_once_the_dat
     assert!(log.holds_key(parked_on.id), "the parker crashed before its drop");
 
     let mut woken = wake(&cell, &handle, sealed).await;
-    assert_eq!(woken.stream.seat().unwrap().tail, vec![parked_on.clone()], "the woken writer reaches the sealed segment");
+    assert_eq!(woken.db_log.seat().unwrap().tail, vec![parked_on.clone()], "the woken writer reaches the sealed segment");
     let resealed = woken.park_cold().await.unwrap();
     assert!(!log.holds_key(parked_on.id), "the next park drops it before sealing");
     woken.seal_parked(resealed).await.unwrap();
@@ -602,13 +602,13 @@ async fn a_flush_over_a_resealed_segment_drops_it_under_its_root_fetched_from_th
     let won = Won::reseal(Arc::new(handle.clone()), cell.store.as_ref(), db()).await.unwrap();
     let mut second = writer_database(&cell).await;
     second.open_writer(won).await.unwrap();
-    assert_eq!(second.stream.seat().unwrap().tail, vec![degraded.clone()]);
+    assert_eq!(second.db_log.seat().unwrap().tail, vec![degraded.clone()]);
 
     second.transact(&put(2, 2, "after the reseal")).await.unwrap();
     second.flush().await.unwrap().expect("live rows are due");
     assert!(!log.holds_key(degraded.id), "the flush root's checkpoint, its root read from the store, let K_S go");
     assert_eq!(handle.read(&degraded, Lsn(1), 1).await, Err(rtdb_logkeeper::log::LogError::Punctured));
-    assert!(second.stream.seat().unwrap().tail.is_empty(), "a dropped segment leaves the writer's tail");
+    assert!(second.db_log.seat().unwrap().tail.is_empty(), "a dropped segment leaves the writer's tail");
     assert_eq!(super::visible_docs(&second).await, 2);
 }
 

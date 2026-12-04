@@ -222,18 +222,18 @@ impl Committed {
     }
 
     /// Certify an unchanged complete prefix without moving it into replay.
-    pub(crate) async fn verify_unchanged_head(&self, stream: &DbLog) -> Result<bool> {
+    pub(crate) async fn verify_unchanged_head(&self, db_log: &DbLog) -> Result<bool> {
         if !self.retained_bytes_complete || self.tail.is_none() {
             return Ok(false);
         }
-        let head = stream.head().await.map_err(db_log_error)?;
+        let head = db_log.head().await.map_err(db_log_error)?;
         if head < self.head {
             return Err(log_head_regressed(head, self.head));
         }
         if head > self.head {
             return Ok(false);
         }
-        let page = match stream.read(self.head).await {
+        let page = match db_log.read(self.head).await {
             Ok(page) => page,
             Err(DbLogError::Trimmed { .. }) => return Ok(false),
             Err(error) => return Err(db_log_error(error)),
@@ -248,7 +248,7 @@ impl Committed {
         if *at != self.head {
             return Ok(false);
         }
-        if !self.replayed(stream, *at, bytes).await? {
+        if !self.replayed(db_log, *at, bytes).await? {
             return Err(log_record_regressed(*at));
         }
         Ok(true)
@@ -344,27 +344,27 @@ impl Committed {
     }
 
     pub(crate) async fn read_through(
-        stream: &DbLog,
+        db_log: &DbLog,
         catalogs: &Catalogs,
         end: Lsn,
         previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
-        Self::read_prefix(stream, catalogs, end, previous).await
+        Self::read_prefix(db_log, catalogs, end, previous).await
     }
 
     pub(crate) async fn read_head(
-        stream: &DbLog, catalogs: &Catalogs, previous: Option<Self>,
+        db_log: &DbLog, catalogs: &Catalogs, previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
-        let end = match stream.head().await {
+        let end = match db_log.head().await {
             Ok(end) => end,
             Err(error) => return Err(ReplayError::failed(db_log_error(error), previous)),
         };
-        Self::read_prefix(stream, catalogs, end, previous).await
+        Self::read_prefix(db_log, catalogs, end, previous).await
     }
 
     /// Continues `previous` to `end`, or opens per §2.9 when there is none: the newest `RootPublish` at or below `end`, `BoundedCatalog::install` of its root, then the retained records above it.
     async fn read_prefix(
-        stream: &DbLog,
+        db_log: &DbLog,
         catalogs: &Catalogs,
         end: Lsn,
         mut previous: Option<Self>,
@@ -373,7 +373,7 @@ impl Committed {
             return Err(ReplayError::Regressed(log_head_regressed(end, state.head)));
         }
         let Some(mut state) = previous.take() else {
-            return Self::open(stream, catalogs, end).await;
+            return Self::open(db_log, catalogs, end).await;
         };
         // The first page re-reads the last applied record and checks that it is still there.
         let mut verify = (!state.records.is_empty()).then_some(state.head);
@@ -382,7 +382,7 @@ impl Committed {
             None => next(state.head).map_err(|error| ReplayError::failed(error, None))?,
         };
         loop {
-            let page = match stream.read(from).await {
+            let page = match db_log.read(from).await {
                 Ok(page) => page,
                 Err(error @ DbLogError::Trimmed { base: floor }) => {
                     match replay_order::after_trim(from.0, verify.map(|at| at.0), end.0, floor.0) {
@@ -393,7 +393,7 @@ impl Committed {
                             continue;
                         }
                         // The records this state needs were trimmed: open again from the newest root.
-                        replay_order::TrimProgress::Restart => return Self::open(stream, catalogs, end).await,
+                        replay_order::TrimProgress::Restart => return Self::open(db_log, catalogs, end).await,
                         replay_order::TrimProgress::Unavailable => {
                             return Err(ReplayError::failed(db_log_error(error), Some(state)));
                         }
@@ -415,7 +415,7 @@ impl Committed {
                 }) else {
                     return Err(ReplayError::failed(db_log_error(DbLogError::Unavailable), Some(state)));
                 };
-                match state.replayed(stream, lsn, &bytes).await {
+                match state.replayed(db_log, lsn, &bytes).await {
                     Ok(true) => state.tail = Some(Sha256::digest(&bytes).into()),
                     Ok(false) => return Err(ReplayError::Regressed(log_record_regressed(at))),
                     Err(error) => return Err(ReplayError::failed(error, Some(state))),
@@ -427,7 +427,7 @@ impl Committed {
                 }) {
                     return Err(ReplayError::failed(invalid("The log page does not supply the next record"), Some(state)));
                 }
-                let (entry, charge) = match stream.decode_charged(lsn, &bytes).await {
+                let (entry, charge) = match db_log.decode_charged(lsn, &bytes).await {
                     Ok(entry) => entry,
                     Err(error) => return Err(ReplayError::failed(error, Some(state))),
                 };
@@ -453,19 +453,19 @@ impl Committed {
 
     /// Opens at `end` (§2.9).
     /// The retained suffix is at most one flush cut plus the unpublished budget, so reading all of it before choosing the root is bounded by configuration.
-    async fn open(stream: &DbLog, catalogs: &Catalogs, end: Lsn) -> std::result::Result<Self, ReplayError> {
+    async fn open(db_log: &DbLog, catalogs: &Catalogs, end: Lsn) -> std::result::Result<Self, ReplayError> {
         let mut from = Lsn(1);
         let mut floor = None;
         let mut decoded: Vec<Decoded> = Vec::new();
         while decoded.last().map_or(from <= end, |last| last.at < end) {
-            let page = match stream.read(from).await {
+            let page = match db_log.read(from).await {
                 Ok(page) => page,
                 Err(DbLogError::Trimmed { base: trimmed }) if decoded.is_empty() => {
                     from = trimmed;
                     continue;
                 }
                 // A trim during the read moved the floor past records already decoded.
-                Err(DbLogError::Trimmed { .. }) => return Box::pin(Self::open(stream, catalogs, end)).await,
+                Err(DbLogError::Trimmed { .. }) => return Box::pin(Self::open(db_log, catalogs, end)).await,
                 Err(error) => return Err(ReplayError::failed(db_log_error(error), None)),
             };
             if page.floor == Lsn(0) || page.head < Lsn(page.floor.0 - 1) {
@@ -483,7 +483,7 @@ impl Committed {
                 if expected != Some(lsn.0) {
                     return Err(ReplayError::failed(invalid("The log page does not supply the next record"), None));
                 }
-                let (entry, charge) = stream.decode_charged(lsn, &bytes).await
+                let (entry, charge) = db_log.decode_charged(lsn, &bytes).await
                     .map_err(|error| ReplayError::failed(error, None))?;
                 decoded.push(Decoded { at: lsn, entry, charge, digest: Sha256::digest(&bytes).into() });
             }
@@ -497,7 +497,7 @@ impl Committed {
             Record::RootPublish(root_publish) => Some(RootPublished {
                 at: decoded.at,
                 root_publish: root_publish.clone(),
-                root: crate::head::root(stream.database, root_publish),
+                root: crate::head::root(db_log.database, root_publish),
             }),
             _ => None,
         });
@@ -519,9 +519,9 @@ impl Committed {
         let head = match (&root, forked) {
             (Some(root), _) => crate::head::open(root.root, &root.root_publish, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?,
-            (None, Some((parent, pin))) => crate::head::open_fork(stream.database, parent, pin, catalogs).await
+            (None, Some((parent, pin))) => crate::head::open_fork(db_log.database, parent, pin, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?,
-            (None, None) => crate::head::empty(stream.database, catalogs),
+            (None, None) => crate::head::empty(db_log.database, catalogs),
         };
         let mut state = Self::over(head, catalogs, floor, root);
         if let Some(root) = &state.root {
@@ -583,7 +583,7 @@ impl Committed {
 
     /// Validate a materialized Store reply against the current log, without applying its suffix.
     pub(crate) async fn require_retained_store_delivery(
-        &self, stream: &DbLog, buffers: &Arc<BufferPool>, oldest: Basis, served: Basis, ranges: &[KeyRange],
+        &self, db_log: &DbLog, buffers: &Arc<BufferPool>, oldest: Basis, served: Basis, ranges: &[KeyRange],
     ) -> Result<()> {
         let head = self.transactions.head();
         let floor = self.store_purge_floor.max(head.meta.store_history_floor());
@@ -592,7 +592,7 @@ impl Committed {
         }
         require_store_closure_ready(head, buffers, ranges, served).await?;
         let check_closures = ranges.iter().any(needs_closure_check);
-        let end = stream.head().await.map_err(db_log_error)?;
+        let end = db_log.head().await.map_err(db_log_error)?;
         if end < self.head {
             return Err(log_head_regressed(end, self.head));
         }
@@ -601,20 +601,20 @@ impl Committed {
             return Ok(());
         }
         let from = if verify_seed { self.head } else { next(self.head)? };
-        let page = stream.read(from).await.map_err(db_log_error)?;
+        let page = db_log.read(from).await.map_err(db_log_error)?;
         let mut expected = from;
         for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= end) {
             if lsn != expected {
                 return Err(db_log_error(DbLogError::Unavailable));
             }
             if verify_seed && lsn == self.head {
-                if !self.replayed(stream, lsn, &bytes).await? {
+                if !self.replayed(db_log, lsn, &bytes).await? {
                     return Err(log_record_regressed(self.head));
                 }
             } else {
                 // This scan admits no transaction effects. Timed transaction
                 // sidecars are verified by replay when it applies the prefix.
-                match stream.decode(lsn, &bytes).await?.record {
+                match db_log.decode(lsn, &bytes).await?.record {
                     Record::Tx { payload, .. } if check_closures => {
                         if let TransactionRecord::Tx(tx) = TransactionRecord::decode(&payload)? {
                             check_unapplied_closures(tx.effects().iter().filter_map(Effect::store_key), ranges)?;
@@ -640,12 +640,12 @@ impl Committed {
     }
 
     /// Whether `bytes` at `lsn`, the head, are the record this state applied there.
-    async fn replayed(&self, stream: &DbLog, lsn: Lsn, bytes: &[u8]) -> Result<bool> {
+    async fn replayed(&self, db_log: &DbLog, lsn: Lsn, bytes: &[u8]) -> Result<bool> {
         if let Some(tail) = self.tail {
             return Ok(<[u8; 32]>::from(Sha256::digest(bytes)) == tail);
         }
         // A state that applied its head without the log bytes compares the record decoded.
-        let entry = stream.decode(lsn, bytes).await?;
+        let entry = db_log.decode(lsn, bytes).await?;
         Ok(entry.epoch == self.epoch
             && self.records.last() == Some(&entry.record))
     }

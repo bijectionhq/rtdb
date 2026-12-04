@@ -214,11 +214,11 @@ async fn a_batch_over_the_unpublished_budget_is_refused_with_no_log_record() {
     let cell = Cell::with_limits(Limits { unpublished_bytes: 1, l0_files_per_table: 64 });
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    let before = writer.stream.head().await.unwrap();
+    let before = writer.db_log.head().await.unwrap();
 
     let refused = writer.transact(&put(1, 1, "too big")).await.unwrap_err();
     assert_eq!(refused.code, "rtdb/overloaded-unpublished-bytes");
-    assert_eq!(writer.stream.head().await.unwrap(), before);
+    assert_eq!(writer.db_log.head().await.unwrap(), before);
 }
 
 #[tokio::test]
@@ -226,10 +226,10 @@ async fn a_parking_database_refuses_new_batches_with_no_log_record() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    let before = writer.stream.head().await.unwrap();
+    let before = writer.db_log.head().await.unwrap();
     writer.parking = true;
     assert_eq!(writer.transact(&put(1, 1, "late")).await.unwrap_err().code, "rtdb/parking");
-    assert_eq!(writer.stream.head().await.unwrap(), before);
+    assert_eq!(writer.db_log.head().await.unwrap(), before);
 }
 
 #[tokio::test]
@@ -404,14 +404,14 @@ async fn a_fenced_old_segment_never_answers_the_exact_head() {
     cell.create(DATABASE).await;
     let mut first = cell.writer(DATABASE, 1).await;
     first.transact(&put(1, 1, "before")).await.unwrap();
-    let fenced_at = first.stream.head().await.unwrap();
+    let fenced_at = first.db_log.head().await.unwrap();
     let mut second = cell.writer(DATABASE, 2).await;
     let after = second.transact(&put(3, 3, "after")).await.unwrap();
 
-    assert!(matches!(first.stream.fresh_head().await.unwrap(), crate::db_log::FreshHead::Fenced));
-    assert!(first.stream.head().await.is_err());
+    assert!(matches!(first.db_log.fresh_head().await.unwrap(), crate::db_log::FreshHead::Fenced));
+    assert!(first.db_log.head().await.is_err());
     assert!(first.last_masking().await.is_err());
-    let log = std::sync::Arc::clone(&first.stream.seat().unwrap().log);
+    let log = std::sync::Arc::clone(&first.db_log.seat().unwrap().log);
     let probe = ExactQuorumHeadProbe { fresh: super::fresh::FreshProbe::new(log, rtdb_logkeeper::log::DbId(DATABASE)) };
     let head = probe.head().await.unwrap();
     assert!(head.head >= after.basis.position() && head.head > fenced_at.0, "the successor's head, never {fenced_at:?}");
@@ -988,13 +988,13 @@ async fn a_cut_whose_keyring_fails_to_record_its_objects_appends_nothing() {
     let writer_epoch = writer.authority().unwrap();
     let upload = writer.begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     let uploaded = upload.upload().await.unwrap();
-    let head = writer.stream.head().await.unwrap();
+    let head = writer.db_log.head().await.unwrap();
     let newest = |writer: &MultiDatabase| writer.state().root_publishes.clone().map(|(_, newest)| newest.root_publish.root);
     let root_published = newest(&writer);
 
     failing.store(true, Ordering::SeqCst);
     assert!(writer.finish_cut(writer_epoch, uploaded).await.is_err(), "the cut fails when its keyring cannot name its objects");
-    assert_eq!(writer.stream.head().await.unwrap(), head, "no Publish and no RootPublish was appended");
+    assert_eq!(writer.db_log.head().await.unwrap(), head, "no Publish and no RootPublish was appended");
     assert_eq!(newest(&writer), root_published, "no root was published");
 }
 
@@ -2018,7 +2018,7 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     let writer_epoch = writer.authority().unwrap();
     let upload = writer.begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     let cut = writer.state().cut.clone().expect("the FlushCut folded");
-    let mut prefix = writer.stream.read(Lsn(1)).await.unwrap();
+    let mut prefix = writer.db_log.read(Lsn(1)).await.unwrap();
     prefix.records.retain(|(lsn, _)| lsn.0 <= cut.through());
     assert_eq!(prefix.records.last().map(|(lsn, _)| lsn.0), Some(cut.through()));
     let chain = prefix.records.iter().fold(

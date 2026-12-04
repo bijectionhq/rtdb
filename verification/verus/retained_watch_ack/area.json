@@ -1,5 +1,5 @@
 {
-  "summary": "The staged append acknowledgement owns the exact batch and retained charges at its stream, writer epoch and acknowledged position.",
+  "summary": "The staged append acknowledgement owns the exact batch and retained charges at its database log, writer epoch and acknowledged position.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode", "silent",
@@ -61,10 +61,10 @@
       }],
       "min_verified_functions": 6
     },
-    "apply_an_ack_from_another_stream": {
+    "apply_an_ack_from_another_log": {
       "mutate": [{
         "file": "rust/crates/db/src/acknowledged.rs",
-        "find": "    cut.stream == stream && cut.epoch == epoch\n}",
+        "find": "    cut.log_number == log_number && cut.epoch == epoch\n}",
         "replace": "    cut.epoch == epoch\n}"
       }],
       "expect": [{
@@ -77,8 +77,8 @@
     "apply_an_ack_from_another_epoch": {
       "mutate": [{
         "file": "rust/crates/db/src/acknowledged.rs",
-        "find": "    cut.stream == stream && cut.epoch == epoch\n}",
-        "replace": "    cut.stream == stream\n}"
+        "find": "    cut.log_number == log_number && cut.epoch == epoch\n}",
+        "replace": "    cut.log_number == log_number\n}"
       }],
       "expect": [{
         "file": "rust/crates/db/src/acknowledged.rs",
