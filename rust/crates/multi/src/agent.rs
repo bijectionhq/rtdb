@@ -26,7 +26,8 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_directory::log_ended::LogEnded;
 use rtdb_log::FreshProbe;
-use rtdb_writer::{ChildBirth, ColdImage, ColdParked, ColdRoot, ForkFrom, JobDispatcher, JobPacing, MultiDatabase, ResealRefused, Roll, Withdrawn, Won};
+use rtdb_index::placed_roots::{ColdImage, ColdRoot};
+use rtdb_writer::{ChildBirth, ColdParked, ForkFrom, JobDispatcher, JobPacing, MultiDatabase, ResealRefused, Roll, Withdrawn, Won};
 use rtdb_index_meta::{SourceBinding, SourceCursor};
 use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers};
 use rtdb_identity::Clock as _;
@@ -1083,7 +1084,7 @@ impl Storage for NodeStorage {
             let agent = self.agent()?;
             let buffers = agent.databases.storage().buffers();
             let store = buffers.object_store();
-            Ok(rtdb_writer::durable_point(store.as_ref(), db.0).await?.map(|(point, root)| rtdb_cell::seam::Durable { point, root }))
+            Ok(rtdb_index::placed_roots::durable_point(store.as_ref(), db.0).await?.map(|(point, root)| rtdb_cell::seam::Durable { point, root }))
         })
     }
 

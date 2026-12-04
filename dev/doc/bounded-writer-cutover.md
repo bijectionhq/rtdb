@@ -662,7 +662,7 @@ A pass over `db`:
 A deletion of a missing object succeeds, and each collector re-checks the lineage before each deletion, so two collectors of one database each delete only what they found unreachable.
 The keyring step, puncturing the keys of the deleted objects and deleting a keyring once its objects are gone, is the hook `DomainStorage::puncture_retired`, a no-op until `eg-w4/keyring` lands.
 
-Root objects are retired by `rtdb_writer::multi::roots::retired`, ranked by the roots the registry records as published: the registry marks the root a cut registers before its `RootPublish` as pending.
+Root objects are retired by `rtdb_index::placed_roots::retired`, ranked by the roots the registry records as published: the registry marks the root a cut registers before its `RootPublish` as pending.
 It keeps the newest published root's object and the one before it, every object above the newest published, any a registered or pinned root, an open fork edge or a fork child's birth `ForkRoot` names, any published after the restore floor, and the newest published at or below it.
 A root object is tagged for its writer epoch before it is written, so one whose `RootPublish` never landed leaves once that writer epoch has ended, like any other unpublished upload.
 The restore floor is the newest root's read floor lowered to its oldest scoped hold, Store hold and pin, so a fork or restore anywhere in the restorable range finds a root at or below its cut.

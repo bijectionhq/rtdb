@@ -17,7 +17,7 @@ use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, AnomalyCategory, LineageSecret, LineageSecrets, Result};
 use uuid::Uuid;
 
-use crate::ColdRoot;
+use rtdb_index::placed_roots::ColdRoot;
 
 fn record(database: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::birth_record(database)?)
@@ -254,7 +254,7 @@ mod tests {
     use rtdb_types::{EntityId, LineageKeys, TableRef};
 
     use super::*;
-    use crate::{ForkCut, ForkRoot};
+    use rtdb_index::placed_roots::{ForkCut, ForkRoot};
 
     const ROOT: Uuid = Uuid::from_u128(1);
     const CHILD: Uuid = Uuid::from_u128(2);

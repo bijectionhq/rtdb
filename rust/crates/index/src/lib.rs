@@ -29,3 +29,4 @@ pub use rtdb_format::data::{StoredEvent, StoredOperation};
 mod search_manifest;
 
 pub mod page_view;
+pub mod placed_roots;

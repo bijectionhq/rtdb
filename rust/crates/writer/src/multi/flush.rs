@@ -28,7 +28,7 @@ use rtdb_types::{
 use super::{Obligation, ObligationReason, ObligationSet, WriterEpoch, MultiDatabase};
 use crate::domain::RegisteredPin;
 use rtdb_storage::retirements::{self, Retirement};
-use super::roots::RootRef;
+use rtdb_index::placed_roots::RootRef;
 use rtdb_log::db_log::next;
 
 /// The window a root cut's `Collect` due item is rounded up to.
@@ -270,7 +270,7 @@ impl FlushWriter<'_> {
             return Ok(());
         }
         let end = Lsn(stand.tail.get(1).unwrap_or(&stand.segment).genesis.base.0.saturating_sub(1));
-        let covered = super::roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?
+        let covered = rtdb_index::placed_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?
             .is_some_and(|checkpoint| checkpoint.through >= end);
         if !covered {
             if !self.database.flush_read().settled_for_flush(writer_epoch)? {
@@ -655,7 +655,7 @@ impl FlushWriter<'_> {
     /// a Store watch reads its changes from the roots and the fold. Log retention alone: collection protects only the
     /// newest root's files (IDEAL §1).
     pub(super) async fn drop_covered_segments(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
-        let Some(coverage) = super::roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await? else {
+        let Some(coverage) = rtdb_index::placed_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await? else {
             return Ok(());
         };
         self.database.require_authority(writer_epoch)?;
@@ -759,7 +759,7 @@ impl FlushRead<'_> {
         let mut added = changes.added_pages;
         added.extend(published(changes.added_objects)?);
         added.insert(root_key(&root, names)?);
-        added.insert(super::roots::root_key(self.database.options.database, self.database.state().coordinates.lsn(root_publish.through.0)?)?);
+        added.insert(rtdb_index::placed_roots::root_key(self.database.options.database, self.database.state().coordinates.lsn(root_publish.through.0)?)?);
         let retires = !retired.is_empty();
         let retirement = Retirement::new(root_publish.through.0, root.digest, retired, added);
         retirements::record(self.database.store.as_ref(), self.database.options.database, &retirement).await?;
@@ -796,7 +796,7 @@ impl FlushRead<'_> {
         let through = self.database.state().coordinates.lsn(root_publish_through)?;
         let last_masking = self.last_masking().await?.min(through);
         let root = RootRef { root_publish, through, last_masking, depth };
-        let digest = logkeeper_contract::root_digest(&super::roots::ColdRoot::Root(root.clone()).encode()?);
+        let digest = logkeeper_contract::root_digest(&rtdb_index::placed_roots::ColdRoot::Root(root.clone()).encode()?);
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         // A cut another writer froze carries that writer's seal over the tip; this writer cannot seal a segment it did not write.
         let sealed = self.database.state().cut.as_ref().filter(|cut| cut.through() == root_publish_through).map(|cut| cut.seal);

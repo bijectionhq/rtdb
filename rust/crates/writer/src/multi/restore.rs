@@ -4,6 +4,7 @@
 //! history after the restore's time reads as never written from the `Restored` record on.
 //! A restore cannot be undone; a fork of the head before it, which `keep_undone` takes, can be read afterwards.
 
+use rtdb_index::placed_roots::{ColdImage, ColdRoot};
 use rtdb_log::{checked_head, log_anomaly, write_anomaly};
 use rtdb_format::db_log::{KeptFork, Record};
 use rtdb_index_meta::{FoldMetaEffect, PinnedRoot};
@@ -15,7 +16,7 @@ use uuid::Uuid;
 use logkeeper_contract::{Digest32, Head, HeadVersion, Lsn, Record as LogRecord, Versioned, chain_step, leaf_digest};
 use rtdb_log::DatabaseLog;
 
-use super::{fork::{ForkHistory, Forks}, roots::{ColdImage, ColdRoot}};
+use super::{fork::{ForkHistory, Forks}};
 use rtdb_log::db_log::next;
 
 use crate::replay::Committed;
@@ -187,14 +188,14 @@ impl Forks<'_> {
     /// Installs this database's newest root object, a root it cut or the birth root it was created with, as the head a
     /// read of a parked database answers from. A database opened without a seat holds an empty head until then.
     pub async fn load_newest_root(&mut self) -> Result<()> {
-        let image = super::roots::newest_object(self.database.store.as_ref(), self.database.options.database).await?
+        let image = rtdb_index::placed_roots::newest_object(self.database.store.as_ref(), self.database.options.database).await?
             .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb/no-root", "The database has no root object"))?;
         self.install_cold(&image).await
     }
 
     /// [`Forks::load_newest_root`] for the birth root this database was created with.
     pub async fn load_birth_root(&mut self) -> Result<()> {
-        let image = super::roots::object_at(self.database.store.as_ref(), self.database.options.database, Lsn(0)).await?;
+        let image = rtdb_index::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, Lsn(0)).await?;
         self.install_cold(&image).await
     }
 

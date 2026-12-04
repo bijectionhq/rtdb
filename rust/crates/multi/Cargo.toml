@@ -23,6 +23,7 @@ pg-source = ["rtdb-server/pg-source"]
 kafka-connect = ["rtdb-server/kafka-connect"]
 
 [dependencies]
+rtdb-index.workspace = true
 rtdb-crypt.workspace = true
 rtdb-adapter-server.workspace = true
 rtdb-index-meta.workspace = true

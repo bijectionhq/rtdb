@@ -8,7 +8,8 @@
 use std::sync::Arc;
 
 use rtdb_directory::log_ended::LogEnded;
-use rtdb_writer::{ColdImage, DomainStorage, MultiDatabase, ParentRoots};
+use rtdb_index::placed_roots::{ColdImage};
+use rtdb_writer::{DomainStorage, MultiDatabase, ParentRoots};
 use rtdb_directory::{Domain, Pool, Registers};
 use rtdb_identity::Clock as _;
 use rtdb_erasure::Collector;
@@ -29,7 +30,7 @@ pub trait WriterDatabases: Send + Sync {
     async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
     /// Disposal by reachability of the database whose log `ended`. Idempotent.
     async fn dispose(&self, ended: LogEnded) -> Result<()>;
-    /// The newest root object of `db_id` (`rtdb_writer::newest_root`), from which a failover or a move opens.
+    /// The newest root object of `db_id` (`rtdb_index::placed_roots::newest_root`), from which a failover or a move opens.
     async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>>;
     /// The storage domain itself: the node collects it and dispatches its writers' jobs over it.
     fn storage(&self) -> &DomainStorage;

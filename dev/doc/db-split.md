@@ -86,7 +86,7 @@ A Monitor Object holds progress that another task can wait on and re-read after 
 | `multi/quarantine.rs` | `rtdb-writer` | Passive quarantine record, writer withdrawal and verified recovery bound. |
 | `multi/reclaim.rs` | `rtdb-writer` | Passive follow-through for a writer's committed erase-ledger entries, receipts and owed custody destroys. |
 | `multi/restore.rs` | `rtdb-writer` | Passive restore and the retained cut it opens. |
-| `multi/roots.rs` | `rtdb-writer` | Passive root objects, checkpoints and cold images. |
+| `multi/roots.rs` | `rtdb-index::placed_roots`, `rtdb-writer` | Passive root codec, checkpoint reads and retirement selection move into the fold band. The writer orders publication and birth records. |
 | `multi/seat.rs` | `rtdb-writer` | Passive writer seat, epoch, roll and withdrawal evidence. |
 | `multi/store_floor.rs` | `rtdb-writer` | Passive Store history floor decision and publication. |
 | `multi/store_hold.rs` | `rtdb-writer` | Passive Store holds, read turns and retention. In-flight read completion is signalled to waiters. |

@@ -104,7 +104,7 @@ entity RootObject {
     -- A root a writer cut is tagged for its writer epoch first, so one whose `RootPublish` never landed leaves through `DeleteOrphan` once that writer epoch has ended.
     -- Once the registry records its root as published, `RetireRootObject` retires it, and a disposal sweeps the rest with its database's prefix.
     -- A lost database's release retires the rest in its final `RetirementRecord`, which settles by reachability.
-    -- See: writer/src/multi/roots.rs, erasure/src/passes/collection/root_objects.rs
+    -- See: index/src/placed_roots.rs, erasure/src/passes/collection/root_objects.rs
     database: Bytes
     through: Integer
     root: RootRef?
@@ -427,7 +427,7 @@ rule CollectionAudit {
 
 deferred kept_root_object
     -- Whether one of the rules above keeps the root object: the newest published or the one before it, above the newest published, named by `named_root`, published after `restore_floor`, or the newest published at or below it.
-    -- See: writer/src/multi/roots.rs (retired)
+    -- See: index/src/placed_roots.rs (retired)
 
 deferred restore_floor
     -- A database's read floor at its newest published root, lowered to the oldest scoped hold, Store hold and pin that root's fold metadata carries.

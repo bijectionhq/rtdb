@@ -249,8 +249,8 @@ impl Committed {
 
     /// The state a `Cold` head's root opens to, with no record of the log applied yet: the database's position is the
     /// root's `through`, and replay continues above it.
-    pub(crate) async fn from_cold(database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, cold: &crate::multi::roots::ColdRoot) -> Result<Self> {
-        use crate::multi::roots::ColdRoot;
+    pub(crate) async fn from_cold(database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, cold: &rtdb_index::placed_roots::ColdRoot) -> Result<Self> {
+        use rtdb_index::placed_roots::ColdRoot;
         match cold {
             ColdRoot::Empty { window, lost } => {
                 let mut head = rtdb_index::catalog::roots::empty(database, catalogs);
@@ -277,7 +277,7 @@ impl Committed {
             ColdRoot::Fork(fork) => {
                 let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.as_of() };
                 let mut head = rtdb_index::catalog::roots::open_fork(database, fork.parent, pin, catalogs).await?;
-                if let crate::ForkCut::DeclaredLoss { lost } = fork.cut {
+                if let rtdb_index::placed_roots::ForkCut::DeclaredLoss { lost } = fork.cut {
                     head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
                 let mut state = Self::over(head, catalogs, receipt_retention, next(Lsn(fork.at))?, None);
@@ -299,7 +299,7 @@ impl Committed {
 
     /// The fork depth a root states is the one its fold carries: a fork child's fold is one deeper than the parent
     /// root it opened, and every root after it copies the fold's.
-    fn require_depth(&self, cold: &crate::multi::roots::ColdRoot) -> Result<()> {
+    fn require_depth(&self, cold: &rtdb_index::placed_roots::ColdRoot) -> Result<()> {
         if self.transactions.head().meta.lineage().fork_depth() != cold.depth() {
             return Err(Anomaly::fault("rtdb/fork-depth-mismatch", "A root's fork depth is not the one its fold carries"));
         }

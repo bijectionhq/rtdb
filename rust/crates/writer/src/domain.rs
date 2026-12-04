@@ -358,7 +358,7 @@ impl DomainStorage {
     /// Opens a database for reads from the supplied head, with an optional retained root for replay.
     pub async fn reader_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
-        root_store: &dyn ObjectStore, opening: Option<crate::ColdRoot>,
+        root_store: &dyn ObjectStore, opening: Option<rtdb_index::placed_roots::ColdRoot>,
     ) -> Result<MultiDatabase> {
         rtdb_log::checked_head(&log, &head.value)?;
         let mut database = self.reader_database(log.database()).await?;
@@ -382,8 +382,8 @@ impl DomainStorage {
     }
 
     /// The newest root object of `db` in this domain's store: a root it cut, or the birth root it was created with.
-    pub async fn newest_root(&self, db: Uuid) -> Result<Option<crate::ColdImage>> {
-        crate::multi::roots::newest_object(self.store.as_ref(), db).await
+    pub async fn newest_root(&self, db: Uuid) -> Result<Option<rtdb_index::placed_roots::ColdImage>> {
+        rtdb_index::placed_roots::newest_object(self.store.as_ref(), db).await
     }
 
     /// The declared losses a lineage seeded with `seeds` crosses, by [`loss_links`].
@@ -393,8 +393,8 @@ impl DomainStorage {
     }
 
     /// A declared-loss successor can wake only once the checked `End` of the database it succeeds
-    /// ([`crate::ColdRoot::lost`]) names `database` as its successor.
-    pub fn admits_cold_root(&self, database: Uuid, root: &crate::ColdRoot, lost_end: Option<Uuid>) -> bool {
+    /// ([`rtdb_index::placed_roots::ColdRoot::lost`]) names `database` as its successor.
+    pub fn admits_cold_root(&self, database: Uuid, root: &rtdb_index::placed_roots::ColdRoot, lost_end: Option<Uuid>) -> bool {
         root.lost().is_none() || lost_end == Some(database)
     }
 

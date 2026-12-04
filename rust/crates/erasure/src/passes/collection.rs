@@ -123,7 +123,7 @@ pub(crate) async fn disposal(store: &dyn ObjectStore, db_id: Uuid) -> Result<Dis
     if crate::erasure_writer::domain::disposed(store, db_id).await? {
         return Ok(Disposal::Disposing);
     }
-    let rooted = !store.list(Some(&crate::erasure_writer::roots::roots_prefix_key(db_id)?)).await?.is_empty();
+    let rooted = !store.list(Some(&rtdb_index::placed_roots::roots_prefix_key(db_id)?)).await?.is_empty();
     Ok(if rooted || released(store, db_id).await? { Disposal::Undisposed } else { Disposal::Absent })
 }
 
@@ -382,10 +382,10 @@ async fn current_roots(
         return Ok(());
     }
     if let std::collections::btree_map::Entry::Vacant(entry) = births.entry(member) {
-        let birth = match crate::erasure_writer::roots::newest_cold(store, member).await? {
-            Some(crate::erasure_writer::ColdRoot::Fork(fork)) => Some((fork.parent, fork.at, fork.root)),
-            Some(crate::erasure_writer::ColdRoot::Root(root)) => Some((member, root.root_publish.through.0, root.root_publish.root)),
-            Some(crate::erasure_writer::ColdRoot::Empty { .. }) | None => None,
+        let birth = match rtdb_index::placed_roots::newest_cold(store, member).await? {
+            Some(rtdb_index::placed_roots::ColdRoot::Fork(fork)) => Some((fork.parent, fork.at, fork.root)),
+            Some(rtdb_index::placed_roots::ColdRoot::Root(root)) => Some((member, root.root_publish.through.0, root.root_publish.root)),
+            Some(rtdb_index::placed_roots::ColdRoot::Empty { .. }) | None => None,
         };
         entry.insert(birth);
     }
@@ -737,9 +737,9 @@ impl Reclamation<'_> {
             Err(rtdb_storage::Error::MissingObject(_)) => return Ok(false),
             Err(error) => return Err(error.into()),
         };
-        Ok(match crate::erasure_writer::roots::RootObject::decode(&bytes)?.image()?.decode()? {
-            crate::erasure_writer::ColdRoot::Root(root) => family.roots.contains(&(db, root.root_publish.through.0, root.root_publish.root)),
-            crate::erasure_writer::ColdRoot::Fork(_) | crate::erasure_writer::ColdRoot::Empty { .. } => true,
+        Ok(match rtdb_index::placed_roots::RootObject::decode(&bytes)?.image()?.decode()? {
+            rtdb_index::placed_roots::ColdRoot::Root(root) => family.roots.contains(&(db, root.root_publish.through.0, root.root_publish.root)),
+            rtdb_index::placed_roots::ColdRoot::Fork(_) | rtdb_index::placed_roots::ColdRoot::Empty { .. } => true,
         })
     }
 
@@ -748,7 +748,7 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let registered = read_registry(store, db).await?
             .and_then(|registry| registry.live.iter().map(|(through, _)| *through).max());
-        let cut = crate::erasure_writer::roots::newest_root(store, db).await?.map(|root| root.root_publish.through.0);
+        let cut = rtdb_index::placed_roots::newest_root(store, db).await?.map(|root| root.root_publish.through.0);
         let newest = registered.max(cut);
         let entries = rtdb_storage::unrooted::entries(store, db).await?;
         if let Some(through) = newest && entries.iter().any(|entry| entry.at <= through) {
@@ -843,7 +843,7 @@ impl Reclamation<'_> {
         if let Some(registry) = read_registry(store, db_id).await? {
             roots.extend(registry.live.iter().copied());
         }
-        if let Some(root) = crate::erasure_writer::roots::newest_root(store, db_id).await? {
+        if let Some(root) = rtdb_index::placed_roots::newest_root(store, db_id).await? {
             roots.insert((root.root_publish.through.0, root.root_publish.root));
         }
         let mut retired = BTreeSet::new();
@@ -913,7 +913,7 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         if !retirements::pending(store, db_id).await?.iter().any(|(_, record)| record.at == retirements::DISPOSED_AT) {
             let mut retired = self.ended_reach(db_id).await?;
-            retired.extend(crate::erasure_writer::roots::root_objects(store, db_id).await?.into_iter().map(|(key, _)| key));
+            retired.extend(rtdb_index::placed_roots::root_objects(store, db_id).await?.into_iter().map(|(key, _)| key));
             retirements::record(store, db_id, &Retirement::new(retirements::DISPOSED_AT, [0; 32], retired, BTreeSet::new())).await?;
         }
         loss_released(db_id)?.write(store, Bytes::new()).await?;

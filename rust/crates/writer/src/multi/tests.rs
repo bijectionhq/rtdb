@@ -9,7 +9,8 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 use crate::erasure_test::{collection::{Collected, DisposalProgress, Reclamation}, collector::Collector};
-use crate::{ForkCut, log_cell::LogCell, test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING, collect_all}};
+use rtdb_index::placed_roots::ForkCut;
+use crate::{log_cell::LogCell, test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING, collect_all}};
 
 const COPY: Uuid = Uuid::from_u128(0x723456789abcdef0123456789abcdef0);
 const NINTH: Uuid = Uuid::from_u128(0x823456789abcdef0123456789abcdef0);
@@ -356,7 +357,7 @@ async fn a_birth_window_out_of_bounds_is_refused_and_nothing_is_created() {
         let refused = cell.logs.create_windowed(DATABASE, window).await.unwrap_err();
         assert_eq!(refused.code, "rtdb.multi/history-window");
         assert!(cell.logs.head(DATABASE).await.is_err(), "no head was created");
-        assert!(crate::multi::roots::newest_cold(cell.store.as_ref(), DATABASE).await.unwrap().is_none(), "no root object was written");
+        assert!(rtdb_index::placed_roots::newest_cold(cell.store.as_ref(), DATABASE).await.unwrap().is_none(), "no root object was written");
     }
 }
 
@@ -1362,7 +1363,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     let (_, expires) = parked_with_a_pin(&cell).await;
     let pinned = root_objects(&cell, DATABASE).await;
     let (_, at, _) = pinned[0].clone();
-    let oldest = super::roots::object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.unwrap().decode().unwrap();
+    let oldest = rtdb_index::placed_roots::object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.unwrap().decode().unwrap();
     // A head at the pinned root itself: a reader opened from it would fold the log up to the newest root.
     let scratch = cell.storage.reader_database(DATABASE).await.unwrap();
     let head = crate::replay::Committed::from_cold(DATABASE, &scratch.catalogs, scratch.options.adapter_receipt_retention, &oldest).await.unwrap().transactions.head().clone();
@@ -3858,7 +3859,7 @@ async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_
 
 #[tokio::test]
 async fn a_declared_loss_root_requires_a_lost_end_naming_it() {
-    use crate::{ColdRoot, ForkCut, ForkRoot};
+    use rtdb_index::placed_roots::{ColdRoot, ForkCut, ForkRoot};
 
     let cell = Cell::new();
     let fork = ForkRoot {
@@ -3965,11 +3966,11 @@ async fn a_stale_newest_root_object_makes_collection_retire_less_never_more() {
     writer.flush_writer().flush().await.unwrap();
     let current = current_files(&writer).await;
 
-    let newest = super::roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
-    cell.store.delete(&super::roots::root_key(DATABASE, newest.through).unwrap()).await.unwrap();
+    let newest = rtdb_index::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    cell.store.delete(&rtdb_index::placed_roots::root_key(DATABASE, newest.through).unwrap()).await.unwrap();
     let epoch = writer.authority().unwrap().epoch;
     crate::domain::register_roots(cell.store.as_ref(), DATABASE, epoch, [], None, Vec::new()).await.unwrap();
-    assert!(super::roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|root| root.through < newest.through));
+    assert!(rtdb_index::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|root| root.through < newest.through));
     collect_all(&cell).await;
 
     for key in current {
@@ -4077,8 +4078,8 @@ mod suspension;
 
 /// `db_id`'s root objects, oldest first, with the published position and top digest each names.
 async fn root_objects(cell: &Cell, db_id: Uuid) -> Vec<(rtdb_storage::ObjectKey, u64, [u8; 32])> {
-    super::roots::root_objects(cell.store.as_ref(), db_id).await.unwrap().into_iter().filter_map(|(key, root)| match root {
-        super::roots::ColdRoot::Root(root) => Some((key, root.root_publish.through.0, root.root_publish.root)),
+    rtdb_index::placed_roots::root_objects(cell.store.as_ref(), db_id).await.unwrap().into_iter().filter_map(|(key, root)| match root {
+        rtdb_index::placed_roots::ColdRoot::Root(root) => Some((key, root.root_publish.through.0, root.root_publish.root)),
         _ => None,
     }).collect()
 }
@@ -4212,7 +4213,7 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     publish_root(&mut writer, 1).await;
     let landed = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
     // A cut whose `RootPublish` never landed: its record and its tagged root object are written, then nothing names it.
-    let unlanded = super::roots::root_key(DATABASE, Lsn(landed + 1)).unwrap();
+    let unlanded = rtdb_index::placed_roots::root_key(DATABASE, Lsn(landed + 1)).unwrap();
     crate::domain::tags::tag(cell.store.as_ref(), DATABASE, writer.authority().unwrap().epoch.0, &unlanded).await.unwrap();
     let record = rtdb_storage::retirements::Retirement::new(landed + 1, [9; 32], Default::default(), [unlanded.clone()].into());
     rtdb_storage::retirements::record(cell.store.as_ref(), DATABASE, &record).await.unwrap();
@@ -4222,7 +4223,7 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     collect_all(&cell).await;
     let tags = crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap();
     assert!(tags.contains_key(&unlanded), "the unlanded root's object leaves through its writer epoch's tag");
-    assert!(!tags.contains_key(&super::roots::root_key(DATABASE, Lsn(landed)).unwrap()),
+    assert!(!tags.contains_key(&rtdb_index::placed_roots::root_key(DATABASE, Lsn(landed)).unwrap()),
         "the landed root a later cut superseded is governed by reachability");
 }
 
@@ -4255,7 +4256,7 @@ async fn a_pass_and_an_audit_over_one_database_read_none_of_the_idle_ones() {
         let idle = Uuid::from_u128(0x9000 + n);
         let record = rtdb_storage::ObjectKey::new(format!("collection/retired/{}/{:020}-00", idle.simple(), 1)).unwrap();
         cell.store.put(&record, bytes::Bytes::from_static(b"not a record")).await.unwrap();
-        let root = super::roots::root_key(idle, Lsn(1)).unwrap();
+        let root = rtdb_index::placed_roots::root_key(idle, Lsn(1)).unwrap();
         cell.store.put(&root, bytes::Bytes::from_static(b"not a root")).await.unwrap();
     }
 

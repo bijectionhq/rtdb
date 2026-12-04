@@ -1,6 +1,7 @@
 //! The writer's entry points on the head register (IDEAL §2, SPEC r4 §3): a writer is installed on a `Hot` head whose
 //! CAS it won, and appends only to that head's segment.
 
+use rtdb_index::placed_roots::{ColdImage, ColdRoot};
 use std::sync::Arc;
 
 use logkeeper_contract::{
@@ -12,7 +13,7 @@ use rtdb_storage::ObjectStore;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 use uuid::Uuid;
 
-use super::{MultiDatabase, WriterEpoch, roots::{ColdImage, ColdRoot}};
+use super::{MultiDatabase, WriterEpoch};
 use rtdb_log::db_log::Seat;
 
 use crate::replay::Committed;
@@ -56,7 +57,7 @@ impl Won {
 pub(super) async fn walk(log: &DatabaseLog, store: &dyn ObjectStore, current: &SegmentRef) -> Result<(ColdImage, Vec<SegmentRef>)> {
     let reads = log.reads.as_ref();
     let verifier = log.verifier.as_ref();
-    let newest = super::roots::newest_object(store, log.database()).await?;
+    let newest = rtdb_index::placed_roots::newest_object(store, log.database()).await?;
     let mut tail = Vec::new();
     let mut segment = current.clone();
     let root = loop {
@@ -124,7 +125,7 @@ impl Withdrawn {
     /// capability, handing over `checkpoint`, the newest one a root object carries in that segment, and returns the
     /// `Won` a fresh database opens with.
     pub async fn reseal(self, store: &dyn ObjectStore) -> std::result::Result<Won, ResealRefused> {
-        let checkpoint = match super::roots::newest_checkpoint_in(store, self.log.database(), self.writer.segment().id).await {
+        let checkpoint = match rtdb_index::placed_roots::newest_checkpoint_in(store, self.log.database(), self.writer.segment().id).await {
             Ok(checkpoint) => checkpoint,
             Err(anomaly) => return Err(ResealRefused { anomaly, withdrawn: Some(self) }),
         };
@@ -410,7 +411,7 @@ impl SeatLifecycle<'_> {
                 if Uuid::from_u128(parent.db.db.0) != fork.parent || *cap != parent.through {
                     return Err(Anomaly::fault(FORK_ROOT_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
-                let image = super::roots::object_at(self.database.store.as_ref(), fork.parent, parent.through).await?;
+                let image = rtdb_index::placed_roots::object_at(self.database.store.as_ref(), fork.parent, parent.through).await?;
                 let inherited = matches!(image.decode()?, ColdRoot::Root(root)
                     if root.root_publish.through.0 == fork.at && root.root_publish.root == fork.root);
                 if !parent.names(&image.root) || !inherited {
@@ -421,7 +422,7 @@ impl SeatLifecycle<'_> {
             }
             (ColdRoot::Fork(_), _) => Err(Anomaly::fault(FORK_ROOT_BASIS, "A fork child's head is not on a `RootBasis::Fork`")),
             (ColdRoot::Root(_), RootBasis::Reroot { prev, leaves }) => {
-                let previous = super::roots::object_at(self.database.store.as_ref(), self.database.options.database, prev.through).await?;
+                let previous = rtdb_index::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, prev.through).await?;
                 if !prev.names(&previous.root) {
                     return Err(Anomaly::fault(REROOT_ROOT, "A re-root's basis names another root than the one it replaced"));
                 }
@@ -457,7 +458,7 @@ impl SeatLifecycle<'_> {
             return Ok(Roll::Fenced);
         }
         let from = seat.segment().id;
-        let checkpoint = super::roots::newest_checkpoint_in(self.database.store.as_ref(), self.database.options.database, from).await?;
+        let checkpoint = rtdb_index::placed_roots::newest_checkpoint_in(self.database.store.as_ref(), self.database.options.database, from).await?;
         match seat.writer.roll(from, checkpoint).await {
             Ok(end) => Ok(Roll::InPlace(end)),
             Err(_) if !seat.writer.holds().await => Ok(Roll::Lost),

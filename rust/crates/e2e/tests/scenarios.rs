@@ -17,7 +17,7 @@ use logkeeper_contract::{
     WriteError,
 };
 use rtdb_log::LostEnd;
-use rtdb_writer::{ColdRoot, ForkCut, ForkRoot};
+use rtdb_index::placed_roots::{ColdRoot, ForkCut, ForkRoot};
 use rtdb_erasure::{Collector, LOSS_SUCCESSOR_UNROOTED, Reclamation};
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::seam::ChildWindow;
@@ -1597,7 +1597,7 @@ async fn a_segment_drop_without_a_covering_checkpoint_is_refused_and_the_writer_
 async fn newest_checkpoint_from(cell: &Cell, db: Db, through: Lsn) -> logkeeper_contract::Checkpoint {
     let store: Arc<dyn ObjectStore> = cell.objects().clone();
     for _ in 0..200 {
-        if let Some(checkpoint) = rtdb_writer::newest_checkpoint(store.as_ref(), db.0).await.unwrap()
+        if let Some(checkpoint) = rtdb_index::placed_roots::newest_checkpoint(store.as_ref(), db.0).await.unwrap()
             && checkpoint.through >= through
         {
             return checkpoint;

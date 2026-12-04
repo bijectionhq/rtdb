@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `docs(query): record the executor boundary and verification filters` (codex-split-query): documentation only. The comparison filter is recorded with its extraction below.
 
 - `refactor(query): move stable ordering kernels into the operators crate` (codex-split-query): built: no. Run `cargo test --locked -p rtdb-query-operators timsort`, `cargo test --locked -p rtdb-query-operators select_prefix`, `cargo test --locked -p rtdb-query-operators legacy_sort`, and `cargo test --locked -p rtdb-query sort`.
+- `refactor(index): own placed root images and checkpoint reads` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-index --lib placed_roots::tests and cargo check --locked -p rtdb-writer -p rtdb-erasure -p rtdb-cell -p rtdb-multi -p rtdb-node -p rtdb-testkit -p rtdb-e2e --tests.
 
 - `refactor(query): move calendar and period kernels into the functions crate` (codex-split-query): built: no. Run `cargo test --locked -p rtdb-query calendar_tests` and `cargo test --locked -p rtdb-query periods_tests`.
 - `dev(lint): register the existing expression runtime error` (codex-testkit-db): built: no. dev/lint-vocabulary.sh

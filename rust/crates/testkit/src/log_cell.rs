@@ -20,9 +20,8 @@ use rtdb_storage::ObjectStore;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
-use rtdb_writer::{
-    ColdImage, ColdRoot, DomainStorage, ForkCut, ForkRoot, MultiDatabase, Won, adopt_child, roots,
-};
+use rtdb_index::placed_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot};
+use rtdb_writer::{DomainStorage, MultiDatabase, Won, adopt_child, roots};
 
 /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.
 const OBSERVER: u8 = 0;
@@ -128,13 +127,13 @@ impl LogCell {
     /// fork deeper than `parent`, keeping `window` from its first cut: its root object first, then its head, adopted on
     /// `RootBasis::Fork` over the checkpoint `parent`'s root object at `at` carries, capped there.
     pub async fn bear_fork(&self, child: Uuid, parent: Uuid, at: u64, root: rtdb_lineage::Digest, cut: ForkCut, window: std::time::Duration) -> Result<ColdImage> {
-        let inherited = roots::object_at(self.store.as_ref(), parent, Lsn(at)).await?;
+        let inherited = rtdb_index::placed_roots::object_at(self.store.as_ref(), parent, Lsn(at)).await?;
         let RootBasis::Checkpoint(checkpoint) = inherited.basis.clone() else {
             return Err(Anomaly::incorrect("rtdb.log-cell/fork-at", "A fork inherits a root its flush checkpointed"));
         };
         let depth = inherited.depth()? + 1;
         let basis = RootBasis::Fork { cap: checkpoint.through, parent: checkpoint };
-        let fork = ForkRoot { parent, at, root, cut, depth, window: roots::birth_window(window)? };
+        let fork = ForkRoot { parent, at, root, cut, depth, window: rtdb_index::placed_roots::birth_window(window)? };
         let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;
         roots::put_birth_root(self.store.as_ref(), child, &cold).await?;
         adopt_child(&self.observer(child), cold.root.clone(), basis).await.map_err(write_anomaly)?;
@@ -216,7 +215,7 @@ impl LogCell {
                 if writer != Self::key(node) {
                     self.world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).silence(writer);
                 }
-                let checkpoint = roots::newest_checkpoint_in(self.store.as_ref(), db_id, segment).await?;
+                let checkpoint = rtdb_index::placed_roots::newest_checkpoint_in(self.store.as_ref(), db_id, segment).await?;
                 let sealed = log.heads.seal(&log.db, current.version, Next::Hot { checkpoint }).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
                 Won::failover(log, writer, self.store.as_ref(), head).await?

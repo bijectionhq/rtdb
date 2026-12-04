@@ -9,7 +9,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use uuid::Uuid;
 
 use crate::erasure_test::collection::Reclamation;
-use crate::{DomainOptions, DomainStorage, ForkCut, MultiDatabase};
+use rtdb_index::placed_roots::{ForkCut};
+use crate::{DomainOptions, DomainStorage, MultiDatabase};
 
 use crate::log_cell::LogCell;
 

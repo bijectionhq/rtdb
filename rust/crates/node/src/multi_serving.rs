@@ -2644,7 +2644,7 @@ mod tests {
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_writer::ForkCut::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await, Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         let own = child.transact(note(3, 3, "own"), &cancellation).await.unwrap().basis;
@@ -2683,7 +2683,7 @@ mod tests {
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_writer::ForkCut::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
         let mut protected = note(3, 1, "revoked");
         let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
@@ -2726,7 +2726,7 @@ mod tests {
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_writer::ForkCut::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
         let mut protected = note(3, 1, "revoked");
         let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
@@ -2768,7 +2768,7 @@ mod tests {
         parent.writes().transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_writer::ForkCut::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
         let own = child.transact(note(5, 3, "own"), &cancellation).await.unwrap().basis;
 
@@ -2816,7 +2816,7 @@ mod tests {
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_writer::ForkCut::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await, Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         child.transact(note(2, 1, "pii"), &cancellation).await.unwrap();
@@ -2839,7 +2839,7 @@ mod tests {
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_writer::ForkCut::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await, Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         let written = child.transact(note(2, 1, "pii"), &cancellation).await.unwrap().basis;
@@ -2879,7 +2879,7 @@ mod tests {
         parent.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
         let (at, root) = parent.database().lock().await.forks().retained_root(None).await.unwrap();
         parent.database().lock().await.forks().fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_writer::ForkCut::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = cell.writer(child_id, 1).await;
         let child = MultiServing::new(if custody { child.with_row_custody().unwrap() } else { child }, Arc::clone(&cell.memory));
         if custody {

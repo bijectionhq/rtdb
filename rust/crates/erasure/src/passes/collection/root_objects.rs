@@ -4,7 +4,7 @@
 //!   Each is judged against a keeper witness the collector fetched itself ([`rtdb_index_meta::FoldMeta::live_pins`],
 //!   `live_scoped_hold_floor`, `live_hold_floor`), so nothing need be written to let an idle or parked database's expired
 //!   pin or hold go; with no witness, only the folded one judges a pin, and every folded hold counts.
-//! - A root object is retired by [`roots::retired`]: never the newest published root's nor the one before it, never
+//! - A root object is retired by [`placed_roots::retired`]: never the newest published root's nor the one before it, never
 //!   one above the newest published, never one a registered, pinned or fork-edge root names, never one a fork child's
 //!   `ForkRoot` is born on, and never the newest at or below the database's restore floor or any above it.
 //! - Which roots are published is what the registry records as published, and below the oldest of those, the root
@@ -20,7 +20,7 @@ use rtdb_lineage::Digest;
 use rtdb_types::ObjectNameKey;
 
 use super::*;
-use crate::erasure_writer::roots::{self, ColdRoot};
+use rtdb_index::placed_roots::{self, ColdRoot};
 
 /// Retires `db`'s superseded root objects; returns how many it deleted. A disposed `db`'s go with its prefixes; `names`
 /// is the key of `db`'s lineage.
@@ -29,7 +29,7 @@ pub(crate) async fn retire_root_objects(
 ) -> Result<usize> {
     let Some(registry) = read_registry(store.as_ref(), db).await? else { return Ok(0) };
     let root_published: BTreeSet<(u64, Digest)> = registry.root_published().collect();
-    let objects = roots::root_objects(store.as_ref(), db).await?;
+    let objects = placed_roots::root_objects(store.as_ref(), db).await?;
     let Some(newest) = objects.iter().rev().find_map(|(_, root)| match root {
         ColdRoot::Root(root) if root_published.contains(&(root.root_publish.through.0, root.root_publish.root)) => Some(root),
         _ => None,
@@ -46,7 +46,7 @@ pub(crate) async fn retire_root_objects(
         meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min()),
     ].into_iter().flatten().min().unwrap_or(Timestamp::MIN);
     let tagged: BTreeSet<ObjectKey> = crate::erasure_writer::domain::tags::of(store.as_ref(), db).await?.into_keys().collect();
-    let retired = roots::retired(&objects, &root_published, &protected_roots(store.as_ref(), db).await?, &tagged, floor);
+    let retired = placed_roots::retired(&objects, &root_published, &protected_roots(store.as_ref(), db).await?, &tagged, floor);
     if retired.is_empty() {
         return Ok(0);
     }
@@ -86,7 +86,7 @@ async fn protected_roots(store: &dyn ObjectStore, db: Uuid) -> Result<BTreeSet<(
         children.extend(Uuid::try_parse(child).ok());
     }
     for child in children {
-        if let Some(ColdRoot::Fork(fork)) = roots::newest_cold(store, child).await?
+        if let Some(ColdRoot::Fork(fork)) = placed_roots::newest_cold(store, child).await?
             && fork.parent == db
         {
             protected.insert((fork.at, fork.root));

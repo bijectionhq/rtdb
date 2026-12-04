@@ -230,7 +230,7 @@ async fn an_erase_pass_reads_only_its_issuers_lineage_tree() {
     drop(parent);
     // A root object no node could read, for each database outside the family: a domain-wide pass would refuse on it.
     for n in 0..32u128 {
-        let root = crate::multi::roots::root_key(Uuid::from_u128(0x9000 + n), Lsn(1)).unwrap();
+        let root = rtdb_index::placed_roots::root_key(Uuid::from_u128(0x9000 + n), Lsn(1)).unwrap();
         cell.store.put(&root, bytes::Bytes::from_static(b"not a root")).await.unwrap();
     }
 
@@ -2633,7 +2633,7 @@ async fn a_disposed_issuers_erase_reaches_the_fork_child_that_still_reads_its_fi
 async fn an_erase_of_a_disposed_issuer_with_no_root_left_that_a_fork_child_still_reads_is_refused_as_an_incident() {
     use rtdb_maintenance::gc::erasure_incidents;
     let cell = a_disposed_issuer_with_a_fork_child().await;
-    let prefix = crate::multi::roots::roots_prefix_key(DATABASE).unwrap();
+    let prefix = rtdb_index::placed_roots::roots_prefix_key(DATABASE).unwrap();
     for object in cell.store.list(Some(&prefix)).await.unwrap() {
         cell.store.delete(&object.key).await.unwrap();
     }

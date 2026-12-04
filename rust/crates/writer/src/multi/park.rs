@@ -1,6 +1,7 @@
 //! Park on the head register (SPEC r4 §3.3, §9 Q3): stop, flush, cut a root exact at the head, fence only to learn the
 //! recovered end, then `seal(Cold { root, through })`. Nothing touches the log between the fence and the seal.
 
+use rtdb_index::placed_roots::{ColdImage, RootRef};
 use rtdb_log::no_writer;
 use rtdb_log::write_anomaly;
 use logkeeper_contract::{Digest32, FenceCertificate, Head, IdentityVerifier, Lsn, Refusal, SegmentRef, Versioned, WriteError};
@@ -9,7 +10,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 use super::{
     Owing, WriterEpoch,
     flush::Trigger,
-    roots::{ColdImage, RootRef, put_cold},
+    roots::put_cold,
     seat::{SeatLifecycle, Seating},
 };
 
@@ -132,7 +133,7 @@ impl SeatLifecycle<'_> {
             Some(_) => return Ok(()),
             None => return Err(no_writer()),
         };
-        let covered = super::roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?
+        let covered = rtdb_index::placed_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?
             .is_some_and(|coverage| coverage.through >= rolled_end);
         if !covered {
             self.database.flush_writer().publish_current_root(writer_epoch).await?;
