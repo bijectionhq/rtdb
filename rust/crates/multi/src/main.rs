@@ -196,6 +196,12 @@ async fn node(arguments: &Arguments) -> Result<()> {
     };
     // An adapter handoff on this node asks the database's rank successor to seal over it.
     let configuration = configuration.with_adapter_handoff(Arc::new(rtdb_multi::handoff::HandToSuccessor::new(&identity, registers.clone())?));
+    // The adapter's heads read reads every pool's head registers through this node's log tier, and asks the writers this
+    // node holds once its agent runs.
+    let heads = rtdb_multi::heads::NodeHeads::new(
+        registers.clone(), Arc::clone(&logs) as Arc<dyn rtdb_cell::Logs>, rtdb_directory::Cell::new(identity.scope().cell.to_string()),
+    );
+    let configuration = configuration.with_adapter_heads(Arc::new(rtdb_multi::heads::HeadsRoute(Arc::clone(&heads))));
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     let memory = execution_memory(&configuration, allocation_limit_bytes)?;
     let defaults = AgentOptions::default();
@@ -238,6 +244,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
         sources,
         agent,
     }).await?;
+    heads.attach(Arc::downgrade(&(Arc::clone(&running.agent) as Arc<dyn rtdb_multi::heads::LocalTips>)));
     if let (Some(path), Some(registers)) = (ready, local_registers) {
         let ready = publish_local_node(path, &running, &registers, &cancellation).await;
         if let Err(error) = ready {

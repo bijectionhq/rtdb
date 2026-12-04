@@ -14,6 +14,7 @@ Counters occupy a separate signed i64 column.
 | `hold` | VersionHold and its renewal operations | 1 to create, then 0 renewals |
 | `handoff` | FenceWriter, ClaimWriter, HandoffWriter, and ReadWriterHandoff | 1 per handoff, including the adopted cut |
 | `erase` | Erase as a submit mutation | 1 per erase |
+| `heads` | none | 1 per batch of up to 1024 databases, waking none |
 | `create`, `drop`, `fork`, `restore`, `bind_source`, `unbind_source` | none | 1 per lifecycle action |
 
 Every request names its database by its 16-byte database id; the server never infers it from the connection's name or SNI.
@@ -32,6 +33,9 @@ The server samples the clock observation used for lead checking at resolution.
 An applied receipt carries the exact requested time and the digest of the committed frame.
 A retained read at the same adapter cut reports that receipt's frame digest as its cut evidence.
 A write-free validation carries both the requested time and the confirmed cut's history time.
+
+An applied receipt, a read with cut evidence, an erase and a change page that asks for it carry the writer's seal of its committed tip, with the segment genesis that names the writer key; `seal_evidence` is the client's check of a seal, of the seal chain within a segment and across a roll, and of an equivocating pair.
+`heads` serves no database route: it answers each named database from its head register, authorized as a read of it, and never wakes one.
 
 Read, changes, hold, and handoff each send one request and half-close their input.
 A streamed read uses one cut for all chunks, and its final successful chunk marks complete coverage.

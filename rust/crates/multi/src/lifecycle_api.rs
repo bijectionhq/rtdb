@@ -1212,7 +1212,7 @@ async fn update_named(registers: &Registers, cell: &Cell, db: Db, name: &str, ch
 /// `Pending` when the name binds the successor (only the seal moves it there) or the ended database itself (only the
 /// seal ends a database the name still binds); then, read from `state`, the authoritative `name/<pool>/<name>`,
 /// `REBOUND` to any other database the name binds, `MOVED` to the pool a moved name names, else `DROPPED`.
-fn gone_for(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>) -> Reason {
+pub(crate) fn gone_for(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>) -> Reason {
     let rescoped = |cause: GoneCause, pool: Option<String>, db: Option<Db>| Reason::Gone(Gone {
         cause: cause.into(),
         rescope: Some(Rescope { pool, database_id: db.map(wire), surviving_prefix: None }),

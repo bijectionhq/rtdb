@@ -188,6 +188,8 @@ impl ServerDriver {
                 adapter_hold: Some(Arc::new(rtdb_flight_sql::NodeHold)),
                 #[cfg(feature = "multi")]
                 adapter_lifecycle: config.adapter_lifecycle.clone(),
+                #[cfg(feature = "multi")]
+                adapter_heads: config.adapter_heads.clone(),
                 ..Default::default() };
             let (handle, driver) = match &placed_tls {
                 #[cfg(feature = "multi")]

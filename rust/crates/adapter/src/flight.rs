@@ -47,6 +47,7 @@ pub enum Verb {
     Hold,
     Handoff,
     Erase,
+    Heads,
     Create,
     Drop,
     Fork,
@@ -79,6 +80,7 @@ impl Verb {
             b"rtdb.adapter.v1.hold" => Some(Self::Hold),
             b"rtdb.adapter.v1.handoff" => Some(Self::Handoff),
             b"rtdb.adapter.v1.erase" => Some(Self::Erase),
+            b"rtdb.adapter.v1.heads" => Some(Self::Heads),
             b"rtdb.adapter.v1.create" => Some(Self::Create),
             b"rtdb.adapter.v1.drop" => Some(Self::Drop),
             b"rtdb.adapter.v1.fork" => Some(Self::Fork),
@@ -276,6 +278,20 @@ impl LifecycleBackend for Box<dyn LifecycleBackend> {
     async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Outcome<proto::SourceUnbound> { (**self).unbind_source(request).await }
 }
 
+/// The batched head read, served with no database route: each database is authorized and answered on its own, and none
+/// is woken.
+#[async_trait::async_trait]
+pub trait HeadsBackend: Send + Sync + 'static {
+    /// One evidence per query, in query order. A database the principal may not read is refused `Unauthorized` in its
+    /// own entry; a refusal of the whole read is for the read itself, such as `Unavailable`.
+    async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>>;
+}
+
+#[async_trait::async_trait]
+impl HeadsBackend for Box<dyn HeadsBackend> {
+    async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> { (**self).heads(queries).await }
+}
+
 /// Kernel execution on one authenticated database route.
 /// Read admits the requested ranges at one cut and carries that cut in every chunk.
 /// Read and Changes enforce serving and erasure admission through row delivery.
@@ -406,6 +422,20 @@ pub fn lifecycle_exchange(
     }))
 }
 
+/// Serve one heads exchange, which names its databases itself and binds no route.
+pub fn heads_exchange(
+    backend: impl HeadsBackend,
+    first: FlightData,
+    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
+) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
+    if Verb::from_frame(&first)? != Verb::Heads {
+        return Err(Status::unimplemented("expected adapter Heads command"));
+    }
+    Ok(unary_frames(requests, move |frame, options| async move {
+        heads(&backend, frame, &options).await
+    }))
+}
+
 /// Serve an exchange after the Flight router has authenticated the call, bound it to the database `bound`, and
 /// read its command frame. The response stream owns the backend binding. Lifecycle commands belong to
 /// `lifecycle_exchange`.
@@ -426,6 +456,9 @@ pub fn exchange(
         .boxed()),
         verb if verb.is_lifecycle() => Err(Status::unimplemented(
             "adapter lifecycle commands are served by the control plane",
+        )),
+        Verb::Heads => Err(Status::unimplemented(
+            "adapter heads are served without a database route",
         )),
         verb => Ok(unary_frames(requests, move |frame, options| async move {
             unary(bound, &backend, verb, frame, &options).await
@@ -645,6 +678,7 @@ async fn unary(
         Verb::Handoff => handoff(bound, backend, frame, options).await,
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
+        Verb::Heads => unreachable!("heads are served by heads_exchange"),
         Verb::Create | Verb::Drop | Verb::Fork | Verb::Restore | Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource => {
             unreachable!("lifecycle commands are served by lifecycle_exchange")
         }
@@ -808,6 +842,30 @@ async fn erase(
     };
     encode_frame(
         proto::EraseReply {
+            outcome: Some(outcome),
+        },
+        Rows::empty(),
+        options,
+    )
+}
+
+async fn heads(
+    backend: &impl HeadsBackend,
+    frame: FlightData,
+    options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    use proto::heads_reply::Outcome;
+    let request: proto::HeadsRequest = decode_control(frame)?;
+    validate::heads(&request)?;
+    let outcome = match backend.heads(request.databases.clone()).await {
+        Ok(heads) => {
+            validate::head_evidence(&request, &heads)?;
+            Outcome::Read(proto::HeadsRead { heads })
+        }
+        Err(reason) => Outcome::Refusal(refusal(reason)),
+    };
+    encode_frame(
+        proto::HeadsReply {
             outcome: Some(outcome),
         },
         Rows::empty(),

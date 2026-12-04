@@ -12,6 +12,7 @@
 pub mod agent;
 pub mod control;
 pub mod handoff;
+pub mod heads;
 pub use rtdb_storage::sealing::cipher;
 pub mod lifecycle_api;
 pub mod process;

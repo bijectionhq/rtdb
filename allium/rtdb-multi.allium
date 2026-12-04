@@ -1156,6 +1156,19 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     ensures: SealCovers(seal, cut)
 }
 
+rule HeadsReadNeverWakes {
+    -- A batched heads read answers each database from its head register on any node of the cell: a parked or ended head from the register alone, and an awake one with its writer's seal of the segment tip, taken by the node that writes it or else by one keeper read.
+    -- It seals no head and marks no database in use, so a read repeated every second keeps no database awake, and its cost is a bounded number of register reads and at most one keeper read per database asked, whatever the cell holds.
+    -- Each database is authorized as a read of its name, and one the principal may not read is refused in its own entry.
+    -- See: multi/src/heads.rs (NodeHeads), adapter/src/flight.rs (heads_exchange)
+    when: HeadsRead(principal, databases)
+
+    for database in databases:
+        ensures:
+            HeadAnswered(principal, database)
+            database.head unchanged
+}
+
 rule NodeAdmitsByOneBudgetFunction {
     -- One pure function over the node's budgets answers every activation with Admit, Queue or Refuse.
     -- Its inputs are the node's free memory, its open databases, the writes in flight on them, the activations in flight, and three paces: KMS unwraps, keeper geneses and reads of a storage prefix.

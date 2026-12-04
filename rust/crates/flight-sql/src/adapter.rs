@@ -6,8 +6,8 @@ use arrow_flight::FlightData;
 use futures::StreamExt;
 use prost::Message;
 use rtdb_adapter::{
-    ChangePoll, ChangeResponse, ChangeWait, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, FeedValue, HandoffBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, Rows,
-    SubmitBackend, SubmitResult, Verb, WriterBinding, anomaly_refusal, changes_exchange, erase_exchange, handoff_exchange, hold_exchange,
+    ChangePoll, ChangeResponse, ChangeWait, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, FeedValue, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, Rows,
+    SubmitBackend, SubmitResult, Verb, WriterBinding, anomaly_refusal, changes_exchange, erase_exchange, handoff_exchange, heads_exchange, hold_exchange,
     lifecycle_exchange, lower_data_submit,
     feed_history::{Effect, GroupAdmission, KeyRange, Poll, Retained},
     proto::{self, ChangesRequest, EraseRecorded, EraseRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
@@ -313,6 +313,12 @@ fn unmatched_key(key: rtdb_node::EraseKey) -> proto::UnmatchedKey {
 pub trait AdapterLifecycleRoute: crate::DeploymentLifecycle + Debug {
     /// The backend for `principal`, or `None` when the principal names no one the control plane can vouch for.
     fn bind(&self, principal: &Principal) -> Option<Box<dyn LifecycleBackend>>;
+}
+
+/// The adapter's batched head read, which names its databases itself: the route hands each authenticated principal a
+/// backend that authorizes every database it answers as a read of that database.
+pub trait AdapterHeadsRoute: Debug + Send + Sync {
+    fn bind(&self, principal: Arc<Principal>) -> Box<dyn HeadsBackend>;
 }
 
 /// The adapter's feed hold on an admitted database route.
@@ -755,6 +761,9 @@ impl Service {
         if verb.is_some_and(Verb::is_lifecycle) {
             return self.adapter_lifecycle_exchange(call, first, requests).await;
         }
+        if verb == Some(Verb::Heads) {
+            return self.adapter_heads_exchange(call, first, requests).await;
+        }
         let route = match verb {
             Some(Verb::Read) => self
                 .0
@@ -985,6 +994,30 @@ impl Service {
             Box::pin(requests.map(move |frame| retain_frame(frame?, &memory, 32)));
         let mut frames =
             lifecycle_exchange(backend, first, requests).map_err(|error| call.error(error))?;
+        let headers = call.response(())?.metadata().clone();
+        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
+            while let Some(frame) = next_frame(&call, &mut frames).await? {
+                yield retain_frame(frame, call.memory(), 1)?;
+            }
+        });
+        let mut response = Response::new(stream);
+        *response.metadata_mut() = headers;
+        Ok(response)
+    }
+
+    async fn adapter_heads_exchange(
+        &self,
+        call: Call,
+        first: FlightData,
+        requests: Streaming<FlightData>,
+    ) -> Result<Response<Output<FlightData>>, Status> {
+        let route = self.0.config.adapter_heads.clone().ok_or_else(|| call.error(unsupported()))?;
+        let backend = route.bind(call.session.caller.principal.clone());
+        let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
+        let memory = call.memory().clone();
+        let requests: Output<FlightData> =
+            Box::pin(requests.map(move |frame| retain_frame(frame?, &memory, 32)));
+        let mut frames = heads_exchange(backend, first, requests).map_err(|error| call.error(error))?;
         let headers = call.response(())?.metadata().clone();
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             while let Some(frame) = next_frame(&call, &mut frames).await? {

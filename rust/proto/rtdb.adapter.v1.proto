@@ -3,7 +3,7 @@ syntax = "proto3";
 package rtdb.adapter.v1;
 
 // Flight DoExchange commands are the UTF-8 bytes "rtdb.adapter.v1." followed
-// by submit, read, changes, hold, handoff, erase, create, drop, fork,
+// by submit, read, changes, hold, handoff, erase, heads, create, drop, fork,
 // restore, or seal_terminal. The first request FlightData is
 // the IPC schema and carries the command descriptor. The response starts
 // with its own IPC schema. In each direction the schema is:
@@ -617,6 +617,113 @@ message EraseReply {
   oneof outcome {
     EraseRecorded recorded = 1;
     Refusal refusal = 2;
+  }
+}
+
+// rtdb.adapter.v1.heads. Unary; the request carries no rows, and is served on
+// any node of the cell for databases of any pool, with no database route.
+// It reads each database's head register and never wakes a database: a parked
+// or ended database is answered from its register alone, and an awake one
+// from its writer's own state on the node that writes it, else from one
+// keeper query of its segment. Its cost is a bounded number of register reads
+// and at most one keeper query per database asked, whatever the cell holds.
+// Each database is authorized as a read of it is; one the principal may not
+// read is refused Unauthorized in its own entry, and the others are answered.
+message HeadsRequest {
+  // At most 1024 entries, with distinct database ids.
+  repeated HeadQuery databases = 1;
+}
+
+message HeadQuery {
+  // 16 bytes.
+  bytes database_id = 1;
+  // The last of the client's floor seal in the database's current segment.
+  // When set and below the head's seal, the awake head's evidence carries the
+  // seal path from it.
+  optional uint64 since_last = 2;
+}
+
+message HeadsRead {
+  // One entry per query, in request order.
+  repeated HeadEvidence heads = 1;
+}
+
+message HeadsReply {
+  oneof outcome {
+    HeadsRead read = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// One database's head, as its head register held it at version.
+message HeadEvidence {
+  bytes database_id = 1;
+  // The register's version, which rises by one with each seal of the head;
+  // zero with a refusal.
+  uint64 version = 2;
+  oneof head {
+    AwakeHead awake = 3;
+    ParkedHead parked = 4;
+    EndedHead ended = 5;
+    Refusal refusal = 6;
+  }
+}
+
+// Hot: one segment, one writer.
+message AwakeHead {
+  // The segment's genesis is always present. seal is the newest seal the
+  // writer's node holds, or one keeper query found, of the segment's
+  // committed tip; empty while the segment holds no batch.
+  SealEvidence sealed = 1;
+  // With since_last: BatchSeal::put of the segment's batch seals ending above
+  // max(since_last, genesis.base - 1), ascending, each linking to the one
+  // before it, the last of them sealed.seal's batch end. Earlier segments'
+  // seals are not served here: the genesis predecessor links the path to them.
+  repeated bytes path = 2;
+}
+
+// Cold: parked, and no keeper holds anything for it. The register's root
+// stands for the whole history through through.
+message ParkedHead {
+  uint64 through = 1;
+  // 32 bytes: the chain digest at through.
+  bytes chain = 2;
+  // The root reference bytes, which basis names by root_digest.
+  bytes root = 3;
+  // RootBasis::put: the checkpoint, fork, re-root or loss evidence for root.
+  // A checkpoint's Committed evidence is the writer's seal at through; its
+  // Sealed evidence is the keepers' fence certificate of the parked segment.
+  bytes basis = 4;
+  uint64 last_masking = 5;
+}
+
+// End: no seal of the head is admitted again.
+message EndedHead {
+  message Moved {
+    string pool = 1;
+    bytes database_id = 2;
+  }
+  message Lost {
+    optional string pool = 1;
+    optional bytes successor_database_id = 2;
+  }
+  message Terminal {
+    // SegmentGenesis::bytes of the final segment, empty when the head was
+    // parked when it ended.
+    bytes last_genesis = 1;
+    bytes memo = 2;
+  }
+  uint64 end = 1;
+  // 32 bytes: the chain digest at end.
+  bytes chain = 2;
+  optional bytes root = 3;
+  // RootBasis::put.
+  bytes basis = 4;
+  uint64 last_masking = 5;
+  oneof cause {
+    Moved moved = 6;
+    Lost lost = 7;
+    Terminal terminal = 8;
   }
 }
 

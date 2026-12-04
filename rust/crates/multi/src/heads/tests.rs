@@ -1,0 +1,192 @@
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use logkeeper::{KeeperSet, Log, LogConfig, MemoryRegisters};
+use logkeeper_contract::{
+    CellId, DbRef, EMPTY_CHAIN, Ending, IdentityVerifier, Next, NoRoots, NodeId, PoolId, Record, Scope, Writer as _,
+};
+use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
+use rtdb_adapter::seal_evidence::{decode, verify};
+use rtdb_auth::{AuthConfig, Authenticator, GrantedAccess, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash, SystemClock};
+use rtdb_columnar::MemoryBudget;
+use rtdb_directory::registers::{name::NameRecord, named::NamedRecord, route::{RouteRecord, Tier}};
+use rtdb_directory::{FileStore, Pool};
+use rtdb_flight_sql::AdapterHeadsRoute;
+use rtdb_log::PoolLog;
+use uuid::Uuid;
+
+use super::*;
+
+const Q: Duration = Duration::from_millis(1000);
+
+fn cell_id() -> CellId { CellId::new("cell").unwrap() }
+
+fn pool_id() -> PoolId { PoolId::new("pool").unwrap() }
+
+fn address(db: Db) -> DbRef { rtdb_log::address::db_ref(&Scope { cell: cell_id(), pool: pool_id() }, db.0) }
+
+/// The one pool's log, as every pool's.
+struct OneLog {
+    log: Arc<Log>,
+    verifier: Arc<dyn IdentityVerifier>,
+}
+
+impl Logs for OneLog {
+    fn of(&self, _: &Pool) -> Result<PoolLog> {
+        Ok(PoolLog::new(Arc::clone(&self.log), Arc::clone(&self.verifier), None, Scope { cell: cell_id(), pool: pool_id() }))
+    }
+}
+
+struct NoHttp;
+
+#[async_trait::async_trait]
+impl HttpTransport for NoHttp {
+    async fn request(&self, _: HttpRequest) -> Result<HttpResponse> { Err(Anomaly::fault("test/http", "Unexpected HTTP request")) }
+}
+
+/// A principal that may read the databases named in `grants` and no others.
+async fn reader(grants: &[&str]) -> Arc<Principal> {
+    let auth = Authenticator::open(AuthConfig::UserList {
+        users: [("reader".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: [("reader".into(), grants.iter().map(|name| (name.to_string(), GrantedAccess::Read)).collect())].into(),
+    }, MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp)).await.unwrap();
+    auth.authenticate_trusted("reader").unwrap()
+}
+
+/// A pool's log over counting keepers and a counting head register, and the directory's registers beside it.
+struct Fixture {
+    keepers: Arc<CountingPort>,
+    head_registers: Arc<CountingRegisters>,
+    log: Arc<Log>,
+    registers: Registers,
+    heads: Arc<NodeHeads>,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let memory = MemoryKeepers::new(3, 3, u64::try_from(Q.as_millis()).unwrap()).in_cell(cell_id()).unwrap();
+        let keepers = CountingPort::new(memory.port([1; 32], NodeId(1), cell_id(), pool_id()));
+        let head_registers = CountingRegisters::new(Arc::new(MemoryRegisters::new()));
+        let log = Arc::new(Log::new(
+            keepers.clone(), head_registers.clone(), Arc::new(MemorySegmentKeys::new()), KeeperSet::new(memory.members()),
+            cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), Arc::new(NoRoots),
+        ).unwrap());
+        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let logs = Arc::new(OneLog { log: Arc::clone(&log), verifier: memory.identities() });
+        let heads = NodeHeads::new(registers.clone(), logs, Cell::new("cell"));
+        Self { keepers, head_registers, log, registers, heads }
+    }
+
+    /// A database bound to `name` in the pool, born parked.
+    async fn create(&self, name: &str, n: u128) -> Db {
+        let (cell, pool, db) = (Cell::new("cell"), Pool::new("pool"), Db(Uuid::from_u128(n)));
+        self.registers.named_records().put_named(&cell, db, None, &NamedRecord::new(name)).await.unwrap();
+        self.registers.routes().put_route(&cell, name, None, &RouteRecord::new(pool.clone(), Tier::default())).await.unwrap();
+        self.registers.names().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
+        self.log.create(&address(db), Bytes::from_static(b"root")).await.unwrap();
+        db
+    }
+
+    /// The keeper calls and head register calls since the last take, by kind.
+    fn take(&self) -> (BTreeMap<&'static str, usize>, BTreeMap<&'static str, usize>) {
+        (self.keepers.counts.take(), self.head_registers.counts.take())
+    }
+
+    async fn read(&self, principal: Arc<Principal>, queries: &[proto::HeadQuery]) -> Vec<proto::HeadEvidence> {
+        HeadsRoute(Arc::clone(&self.heads)).bind(principal).heads(queries.to_vec()).await.unwrap()
+    }
+}
+
+fn query(db: Db, since_last: Option<u64>) -> proto::HeadQuery {
+    proto::HeadQuery { database_id: Bytes::copy_from_slice(db.0.as_bytes()), since_last }
+}
+
+#[tokio::test]
+async fn a_heads_read_of_parked_databases_wakes_none() {
+    let fixture = Fixture::new();
+    let mut queries = Vec::new();
+    for n in 1..=3 {
+        queries.push(query(fixture.create(&format!("parked{n}"), n).await, None));
+    }
+    fixture.take();
+    let heads = fixture.read(reader(&["parked1", "parked2", "parked3"]).await, &queries).await;
+    let (keepers, registers) = fixture.take();
+    assert!(heads.iter().all(|head| matches!(&head.head, Some(Kind::Parked(parked)) if parked.through == 0)), "{heads:?}");
+    assert!(keepers.is_empty(), "no keeper is asked, so no segment is made: {keepers:?}");
+    assert_eq!(registers.get("put"), None, "no head is sealed");
+    assert_eq!(registers.get("get"), Some(&queries.len()), "one head register read per database");
+    for query in &queries {
+        let db = Db(Uuid::from_slice(&query.database_id).unwrap());
+        assert!(matches!(fixture.log.head(&address(db)).await.unwrap().unwrap().value, Head::Cold { .. }), "still parked");
+    }
+}
+
+#[tokio::test]
+async fn heads_over_awake_parked_and_ended_databases_return_their_kinds() {
+    use proto::ended_head::Cause;
+
+    let fixture = Fixture::new();
+    let awake = fixture.create("awake", 1).await;
+    let cold = fixture.log.head(&address(awake)).await.unwrap().unwrap();
+    let (_, writer) = fixture.log.seal(&address(awake), cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let writer = writer.expect("a hot seal");
+    writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"one"))]).await.unwrap();
+    let parked = fixture.create("parked", 2).await;
+    let ended = fixture.create("ended", 3).await;
+    let cold = fixture.log.head(&address(ended)).await.unwrap().unwrap();
+    let terminal = Ending::Terminal { expected_end: Lsn(0), memo: Bytes::from_static(b"memo") };
+    fixture.log.seal(&address(ended), cold.version, Next::End(terminal)).await.unwrap();
+    let hidden = fixture.create("hidden", 4).await;
+    let unknown = Db(Uuid::from_u128(5));
+
+    let queries = [query(awake, None), query(parked, None), query(ended, None), query(hidden, None), query(unknown, None), query(awake, Some(0))];
+    let heads = fixture.read(reader(&["awake", "parked", "ended"]).await, &queries[..5]).await;
+
+    let Some(Kind::Awake(head)) = &heads[0].head else { panic!("an awake head: {:?}", heads[0]) };
+    let (genesis, seal) = decode(head.sealed.as_ref().unwrap(), None).unwrap();
+    let seal = verify(&genesis, &seal.expect("the segment holds a batch")).unwrap();
+    assert_eq!((seal.seal.last, seal.committed()), (Lsn(1), true), "the writer's seal of the committed tip");
+    assert!(head.path.is_empty(), "no path was asked for");
+    assert!(matches!(&heads[1].head, Some(Kind::Parked(head)) if head.through == 0 && head.chain.as_ref() == EMPTY_CHAIN));
+    assert!(matches!(&heads[2].head, Some(Kind::Ended(head))
+        if head.end == 0 && matches!(&head.cause, Some(Cause::Terminal(terminal)) if terminal.memo.as_ref() == b"memo" && terminal.last_genesis.is_empty())));
+    assert!(matches!(&heads[3].head, Some(Kind::Refusal(refusal)) if matches!(refusal.reason, Some(Reason::Unauthorized(_)))), "one database the principal may not read");
+    assert!(matches!(&heads[4].head, Some(Kind::Refusal(refusal)) if matches!(refusal.reason, Some(Reason::Gone(_)))), "an id no name binds");
+    assert!(heads[..3].iter().all(|head| head.version > 0));
+
+    let with_path = fixture.read(reader(&["awake"]).await, &queries[5..]).await;
+    let Some(Kind::Awake(head)) = &with_path[0].head else { panic!("an awake head") };
+    assert_eq!(head.path.len(), 1, "the seals since the floor");
+    assert_eq!(BatchSeal::decode(&head.path[0]).map(|seal| seal.last), Some(Lsn(1)));
+}
+
+/// The writer this node holds of one database.
+struct HeldTip(Db, TipSeal);
+
+impl LocalTips for HeldTip {
+    fn tip(&self, db: Db) -> Fut<'_, Option<TipSeal>> {
+        let tip = (db == self.0).then(|| self.1.clone());
+        Box::pin(async move { Ok(tip) })
+    }
+}
+
+#[tokio::test]
+async fn an_awake_head_this_node_writes_is_sealed_here_with_no_keeper_round() {
+    let fixture = Fixture::new();
+    let awake = fixture.create("awake", 1).await;
+    let cold = fixture.log.head(&address(awake)).await.unwrap().unwrap();
+    let (hot, writer) = fixture.log.seal(&address(awake), cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let writer = writer.expect("a hot seal");
+    writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"one"))]).await.unwrap();
+    let tip = TipSeal { genesis: hot.value.segment().unwrap().genesis, seal: Some(writer.committed_seal(Lsn(1)).unwrap()) };
+    let held: Arc<dyn LocalTips> = Arc::new(HeldTip(awake, tip.clone()));
+    fixture.heads.attach(Arc::downgrade(&held));
+    fixture.take();
+
+    let heads = fixture.read(reader(&["awake"]).await, &[query(awake, None)]).await;
+    let (keepers, _) = fixture.take();
+    let Some(Kind::Awake(head)) = &heads[0].head else { panic!("an awake head") };
+    assert_eq!(decode(head.sealed.as_ref().unwrap(), None).unwrap(), (tip.genesis, tip.seal));
+    assert!(keepers.is_empty(), "the local writer's own seal: {keepers:?}");
+}

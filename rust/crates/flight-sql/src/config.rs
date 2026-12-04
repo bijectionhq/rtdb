@@ -173,6 +173,9 @@ pub struct FlightConfig {
     /// `rtdb.adapter.v1.create`, `drop`, `fork` and `restore`, relayed to the control plane under the caller's principal.
     #[cfg(feature = "multi")]
     pub adapter_lifecycle: Option<Arc<dyn crate::AdapterLifecycleRoute>>,
+    /// `rtdb.adapter.v1.heads`, served with no database route; the node's own route reads every database's head register.
+    #[cfg(feature = "multi")]
+    pub adapter_heads: Option<Arc<dyn crate::AdapterHeadsRoute>>,
     #[cfg(all(feature = "multi", any(test, feature = "testing")))]
     pub store_reply_poll_gate: Option<Arc<StoreReplyPollGate>>,
 }
@@ -197,6 +200,8 @@ impl Default for FlightConfig {
             adapter_hold: None,
             #[cfg(feature = "multi")]
             adapter_lifecycle: None,
+            #[cfg(feature = "multi")]
+            adapter_heads: None,
             #[cfg(all(feature = "multi", any(test, feature = "testing")))]
             store_reply_poll_gate: None,
         }

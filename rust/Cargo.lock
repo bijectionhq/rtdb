@@ -5773,6 +5773,8 @@ dependencies = [
  "async-trait",
  "aws-config",
  "bytes",
+ "futures",
+ "logkeeper",
  "logkeeper-contract",
  "logkeeper-testkit",
  "parking_lot",

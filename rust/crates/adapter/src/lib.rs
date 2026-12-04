@@ -20,9 +20,9 @@ pub use anomaly::anomaly_refusal;
 pub use database::{DatabaseId, gone};
 pub use feed::{FeedPage, FeedValue, select_changes};
 pub use flight::{
-    Backend, ChangePoll, ChangeResponse, ChangesBackend, EraseBackend, HandoffBackend, HoldBackend, LifecycleBackend, Outcome,
+    Backend, ChangePoll, ChangeResponse, ChangesBackend, EraseBackend, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome,
     ReadStream, Row, Rows, SubmitBackend, SubmitResult, Verb, WriterBinding, erase_exchange, exchange,
-    changes_exchange, handoff_exchange, hold_exchange, lifecycle_exchange, read_exchange, submit_exchange,
+    changes_exchange, handoff_exchange, heads_exchange, hold_exchange, lifecycle_exchange, read_exchange, submit_exchange,
 };
 pub use held::{HeldCutEvidenceError, held_cut_evidence};
 pub use native::{

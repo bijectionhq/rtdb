@@ -1814,3 +1814,59 @@ fn adapter_erase_is_its_own_command_and_lifecycle_belongs_to_the_control_plane()
         );
     }
 }
+
+fn head_query(byte: u8) -> proto::HeadQuery {
+    proto::HeadQuery { database_id: Bytes::from(vec![byte; 16]), since_last: None }
+}
+
+fn parked(byte: u8) -> proto::HeadEvidence {
+    proto::HeadEvidence {
+        database_id: Bytes::from(vec![byte; 16]),
+        version: 1,
+        head: Some(proto::head_evidence::Head::Parked(proto::ParkedHead {
+            through: 0,
+            chain: Bytes::from_static(&[0; 32]),
+            root: Bytes::new(),
+            basis: Bytes::new(),
+            last_masking: 0,
+        })),
+    }
+}
+
+#[test]
+fn a_heads_read_names_each_database_once_and_is_answered_in_its_order() {
+    let request = |queries: Vec<proto::HeadQuery>| proto::HeadsRequest { databases: queries };
+    assert!(validate::heads(&request(vec![head_query(1), head_query(2)])).is_ok());
+    assert!(validate::heads(&request(vec![head_query(1), head_query(1)])).is_err(), "a database named twice");
+    assert!(validate::heads(&request((0..=validate::MAX_HEADS).map(|_| head_query(1)).collect())).is_err(), "past the most one read names");
+    let asked = request(vec![head_query(1), head_query(2)]);
+    assert!(validate::head_evidence(&asked, &[parked(1), parked(2)]).is_ok());
+    assert!(validate::head_evidence(&asked, &[parked(2), parked(1)]).is_err(), "out of order");
+    assert!(validate::head_evidence(&asked, &[parked(1)]).is_err(), "one evidence per query");
+}
+
+struct ParkedHeads;
+
+#[async_trait::async_trait]
+impl HeadsBackend for ParkedHeads {
+    async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> {
+        Ok(queries.iter().map(|query| parked(query.database_id[0])).collect())
+    }
+}
+
+#[tokio::test]
+async fn a_heads_exchange_needs_no_database_route() {
+    use proto::heads_reply::Outcome;
+
+    assert_eq!(exchange(BOUND, TestBackend::new(), schema("rtdb.adapter.v1.heads"), stream::empty()).err().unwrap().code(), tonic::Code::Unimplemented);
+    let mut output = heads_exchange(
+        ParkedHeads,
+        schema("rtdb.adapter.v1.heads"),
+        stream::iter([frame(proto::HeadsRequest { databases: vec![head_query(3), head_query(4)] }, Rows::empty())]),
+    )
+    .unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::HeadsReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let Some(Outcome::Read(read)) = reply.outcome else { panic!("a heads read") };
+    assert_eq!(read.heads, [parked(3), parked(4)]);
+}

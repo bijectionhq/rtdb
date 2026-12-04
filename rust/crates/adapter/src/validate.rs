@@ -540,6 +540,49 @@ pub(super) fn erase_recorded(recorded: &proto::EraseRecorded, database: &[u8]) -
     )
 }
 
+/// The most databases one heads read names.
+pub(crate) const MAX_HEADS: usize = 1024;
+
+pub(super) fn heads(request: &proto::HeadsRequest) -> Result<(), Status> {
+    require(request.databases.len() <= MAX_HEADS, "an adapter heads read names at most 1024 databases")?;
+    let mut named = BTreeSet::new();
+    for query in &request.databases {
+        database(&query.database_id)?;
+        require(named.insert(query.database_id.as_ref()), "an adapter heads read names each database once")?;
+    }
+    Ok(())
+}
+
+/// One entry per query in query order, each of a head kind: an awake head with its segment's genesis and a seal path
+/// only where its query asked for one, a parked or ended head with its 32-byte chain digest, or a refusal.
+pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadEvidence]) -> Result<(), Status> {
+    use proto::head_evidence::Head;
+
+    let invalid = || Status::internal("invalid adapter head evidence");
+    if heads.len() != request.databases.len() {
+        return Err(invalid());
+    }
+    for (query, evidence) in request.databases.iter().zip(heads) {
+        let valid = evidence.database_id == query.database_id && match &evidence.head {
+            Some(Head::Awake(awake)) => {
+                let (genesis, seal) = awake.sealed.as_ref()
+                    .and_then(|sealed| crate::seal_evidence::decode(sealed, None).ok())
+                    .ok_or_else(invalid)?;
+                (awake.path.is_empty() || query.since_last.is_some() && seal.is_some())
+                    && seal.is_none_or(|seal| seal.last >= genesis.base)
+            }
+            Some(Head::Parked(parked)) => parked.chain.len() == 32,
+            Some(Head::Ended(ended)) => ended.chain.len() == 32,
+            Some(Head::Refusal(refusal)) => refusal.reason.is_some(),
+            None => false,
+        };
+        if !valid {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
     require(!request.name.is_empty(), "adapter create requires a name")?;
     require(
