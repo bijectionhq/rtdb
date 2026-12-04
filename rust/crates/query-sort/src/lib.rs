@@ -2,10 +2,12 @@ use std::{cmp::Ordering, sync::Arc};
 use rtdb_columnar::MemoryReservation;
 use rtdb_expr::{ordered_compare_in_timezone, validate_order_type};
 use rtdb_plan::{Schema, SortExpr};
-use rtdb_query_operators::{legacy_sort, sort_size_error, timsort};
 use rtdb_types::{LogicalType, Result, ScalarType, Value};
 
 mod batches;
+mod legacy_sort;
+mod select_prefix;
+mod timsort;
 mod work;
 
 pub use batches::BatchSort;
@@ -117,4 +119,9 @@ fn type_bytes(types: &Vec<LogicalType>) -> Result<usize> {
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
     rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+}
+
+pub fn sort_size_error() -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::incorrect("rtdb.query/sort-size", "Sort state exceeds addressable memory")
+        .with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded)
 }

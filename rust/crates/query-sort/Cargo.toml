@@ -15,8 +15,6 @@ rtdb-expr.workspace = true
 rtdb-observe.workspace = true
 rtdb-plan.workspace = true
 rtdb-query-columnar.workspace = true
-rtdb-query-functions.workspace = true
-rtdb-query-operators.workspace = true
 rtdb-types.workspace = true
 
 [lints]

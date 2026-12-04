@@ -668,6 +668,12 @@ impl Column {
         }
     }
 
+    pub fn execution_value(&self, row: usize, admit_dates: bool) -> Result<Value> {
+        let mut value = self.value(row)?;
+        if admit_dates { value.admit_expression_dates()?; }
+        Ok(value)
+    }
+
     pub fn value(&self, row: usize) -> Result<Value> {
         match self {
             Self::Arrow { array, field, logical } => arrow_value(array.as_ref(), field, logical.as_ref(), row),

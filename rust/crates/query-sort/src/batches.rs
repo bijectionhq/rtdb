@@ -4,7 +4,7 @@ use std::{mem::size_of, sync::Arc};
 use async_trait::async_trait;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, Schema, SortExpr};
-use rtdb_query_operators::{legacy_sort, select_prefix, sort_size_error, timsort};
+use crate::{legacy_sort, select_prefix, sort_size_error, timsort};
 use rtdb_types::{LogicalType, ObjectSort, Result, ScalarType, Value};
 
 use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
@@ -626,7 +626,7 @@ fn observe_key(column: &Column, row: usize, projected: bool) -> Result<KeyObserv
             _ => (),
         }
     }
-    rtdb_query_functions::expression_value(column, row, projected, None).map(KeyObservation::Decoded)
+    column.execution_value(row, projected).map(KeyObservation::Decoded)
 }
 
 fn covered_arrow_key(column: &Column, rows: usize, known: &LogicalType, memory: &Arc<MemoryBudget>) -> bool {
@@ -946,7 +946,7 @@ fn comparison_key(batch: &ColumnBatch, row: usize, plan: &SortPlan, columns: &[u
         if let Some(key) = decimal_comparison_key(column, row) {
             return Ok(ComparisonCell::Decimal(key));
         }
-        Ok(match rtdb_query_functions::expression_value(column, row, projected, None)? {
+        Ok(match column.execution_value(row, projected)? {
             Value::Decimal(decimal) => ComparisonCell::Decimal(rtdb_expr::decimal_to_f64(&decimal)),
             value => ComparisonCell::Scalar(value),
         })

@@ -175,10 +175,9 @@ The host reads the sealing store’s retry counters into its metrics registry.
   Emitted schemas are passive values, and the passive compilation cache retains their reservations across executions.
 - `rtdb-query-cursor` owns funded rows and pages with passive cursor contracts and scan counters.
   Row and page charges live with the passive objects that retain them.
-- `rtdb-query-operators` owns relational rewrites, cardinality estimates, join ordering, optimizer column identifiers and stable ordering kernels.
+- `rtdb-query-operators` owns relational rewrites, cardinality estimates, join ordering and optimizer column identifiers.
   The planner calls passive ports for statistics and the set of tables whose scans evaluate MATCH.
   Identifier allocation is a passive transient scoped to preparation.
-  Sorting and prefix selection operate on caller-funded index buffers.
 - `rtdb-query-set-keys` owns batch equality keys, equality hashes and funded hash indexes.
   Keys are passive views, and each passive index owns its admitted buffers.
 - `rtdb-query-accelerate` owns candidate IID selections and passive search and ordered scan ports.
@@ -191,6 +190,7 @@ The host reads the sealing store’s retry counters into its metrics registry.
   The node and other capture owners supply it when constructing a database snapshot for execution.
 - `rtdb-query-sort` owns stable batch ordering, bounded prefix selection and run merging.
   A passive sort retains funded batches and advances its spill runs on the caller’s task through a spill port.
+  TimSort and the legacy merge sort order caller-funded position buffers.
 - `rtdb-query-system` owns system-table definitions, catalog bindings, allocation bounds and Arrow page construction.
   Definitions and bindings are passive values, and page builders are caller-owned transients.
 - `rtdb-query` assembles physical scans over index snapshots and drives prepared queries and cursors.

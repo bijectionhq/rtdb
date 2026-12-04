@@ -6836,8 +6836,6 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query-columnar",
- "rtdb-query-functions",
- "rtdb-query-operators",
  "rtdb-types",
 ]
 
