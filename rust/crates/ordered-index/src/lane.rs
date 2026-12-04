@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_format::log::proto::ArtefactRecord;
+use rtdb_keys::storage::artefact_io::ArtefactStager;
 use rtdb_fold::{PartitionValue, artefact::ArtefactDatabase};
 use rtdb_fold::artefact_contracts::{ArtefactBuilder, ArtefactKind, ArtefactPublisher, SnapshotSource};
 use rtdb_fold::artefact_contracts::ArtefactDefinition;
@@ -16,14 +17,22 @@ use rtdb_types::object_keys::ORDERED_INDEX_ARTEFACT_KIND;
 use super::OrderedIndexMaintenance;
 
 /// The ordered-index artefact kind: install it in a domain's kinds to maintain its databases' ordered indexes.
-pub struct OrderedIndexArtefacts;
+pub struct OrderedIndexArtefacts {
+    stager: &'static dyn ArtefactStager,
+}
+
+impl OrderedIndexArtefacts {
+    pub fn new(stager: &'static dyn ArtefactStager) -> Self {
+        Self { stager }
+    }
+}
 
 impl ArtefactKind<PartitionValue> for OrderedIndexArtefacts {
     fn name(&self) -> &str { ORDERED_INDEX_ARTEFACT_KIND }
 
     fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
         Ok(Arc::new(OrderedIndexBuilder {
-            maintenance: OrderedIndexMaintenance::new(database.name, database.store, database.storage, database.memory),
+            maintenance: OrderedIndexMaintenance::new(database.name, database.store, database.storage, database.memory, self.stager),
             clock: database.clock,
         }))
     }

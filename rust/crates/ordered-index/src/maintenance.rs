@@ -3,7 +3,7 @@ use rtdb_store::ObjectRead;
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
-    io::Cursor,
+    io::{BufWriter, Cursor},
     ops::Range,
     sync::Arc,
 };
@@ -23,6 +23,7 @@ use rtdb_query::DatabaseSnapshot;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::{ObjectStore, ReadReservation};
 use rtdb_keys::storage::cache::BufferPool;
+use rtdb_keys::storage::artefact_io::{ArtefactStager, staged_reader_sha256};
 use rtdb_types::{Anomaly, AnomalyCategory, EventHeader, Iid, PhysicalObjectVersion, Result, TableRef, Timestamp, kernel::ObjectName};
 use rtdb_types::AnomalyKind;
 use sha2::{Digest, Sha256};
@@ -42,6 +43,7 @@ pub struct OrderedIndexMaintenance {
     store: Arc<dyn ObjectStore>,
     storage: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
+    stager: &'static dyn ArtefactStager,
 }
 
 impl OrderedIndexMaintenance {
@@ -52,12 +54,14 @@ impl OrderedIndexMaintenance {
         store: Arc<dyn ObjectStore>,
         storage: Arc<BufferPool>,
         memory: Arc<MemoryBudget>,
+        stager: &'static dyn ArtefactStager,
     ) -> Self {
         Self {
             database,
             store,
             storage,
             memory,
+            stager,
         }
     }
 
@@ -255,10 +259,15 @@ impl OrderedIndexMaintenance {
         cancellation: &CancellationToken,
     ) -> Result<()> {
         let manifest = checkpoint::encode(tree, span, archive, cancellation)?;
-        let directory = tempfile::tempdir().map_err(format_error)?;
+        let directory = self.stager.directory("ordered-index-").map_err(format_error)?;
         let path = directory.path().join("ordered-index.pack");
-        let length = tree.pages.write_pack(&path, &manifest)?;
-        let sha256 = rtdb_keys::storage::artefact_io::staged_file_sha256(&path)?;
+        let output = BufWriter::new(self.stager.create(&path).map_err(format_error)?);
+        let length = tree.pages.write_pack(output, &manifest)?;
+        let sha256 = {
+            let mut input = self.stager.open(&path)
+                .map_err(|error| Anomaly::fault("rtdb.format/publication-descriptor", error.to_string()))?;
+            staged_reader_sha256(&mut input)?
+        };
         let record = pack::record(definition, span, length)?;
         let catalog = value.trie_catalog();
         let anchors = newest_live(catalog, &definition.table);

@@ -344,12 +344,12 @@ mod tests {
         let manifest = encode(&tree, span_record, root, &token)?;
         assert!(manifest.starts_with(&ipc::CONTINUATION));
 
-        let directory = tempfile::tempdir().map_err(format_error)?;
-        let path = directory.path().join("pack");
-        let length = staging.write_pack(&path, &manifest)?;
+        let mut output = Vec::new();
+        let length = staging.write_pack(&mut output, &manifest)?;
+        assert_eq!(length, output.len() as u64);
         let store = Arc::clone(storage.object_store());
         let key = ObjectKey::new("test/ordered-checkpoint")?;
-        store.put(&key, Bytes::from(std::fs::read(&path).map_err(format_error)?)).await?;
+        store.put(&key, Bytes::from(output)).await?;
         let pages = PackPages::of_packs(&store, vec![(span_record, key, length)]);
         assert!(latest(&pages, Some(PackSpan { source_rows: 128, ..span_record }), &memory).await.is_err(),
             "a pack record that disagrees with its manifest is refused");

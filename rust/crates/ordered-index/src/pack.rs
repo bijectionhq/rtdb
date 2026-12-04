@@ -6,7 +6,7 @@
 //! the same rebuild by generation, so a checkpoint reads through the chain of packs from its rebuild to itself.
 
 use rtdb_store::ObjectRead;
-use std::{collections::BTreeMap, io::Write, path::Path, sync::Arc};
+use std::{collections::BTreeMap, io::Write, sync::Arc};
 
 use bytes::Bytes;
 use parking_lot::Mutex;
@@ -252,10 +252,9 @@ impl PackPages {
         }).await.cloned()
     }
 
-    /// Writes the staged pages, then `manifest`, then the page directory and footer, to `path`; returns its length.
-    pub fn write_pack(&self, path: &Path, manifest: &[u8]) -> Result<u64> {
+    /// Writes the staged pages, manifest, directory and footer to the supplied output and returns their total length.
+    pub fn write_pack(&self, mut output: impl Write, manifest: &[u8]) -> Result<u64> {
         let staged = self.staged.lock();
-        let mut output = std::io::BufWriter::new(std::fs::File::create(path).map_err(format_error)?);
         let mut directory = Vec::with_capacity(staged.len().saturating_mul(ENTRY_BYTES));
         let mut offset = 0u64;
         for ((generation, digest), (bytes, _)) in staged.iter() {
@@ -340,12 +339,12 @@ mod tests {
         let staging = PackPages::empty();
         staging.stage(4, digest(1), Bytes::from_static(b"first"), memory.reserve(5)?);
         staging.stage(6, digest(2), Bytes::from_static(b"second"), memory.reserve(6)?);
-        let directory = tempfile::tempdir().map_err(format_error)?;
-        let path = directory.path().join("pack");
-        let length = staging.write_pack(&path, b"manifest")?;
+        let mut output = Vec::new();
+        let length = staging.write_pack(&mut output, b"manifest")?;
+        assert_eq!(length, output.len() as u64);
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let key = ObjectKey::new("test/ordered-pack")?;
-        store.put(&key, Bytes::from(std::fs::read(&path).map_err(format_error)?)).await?;
+        store.put(&key, Bytes::from(output)).await?;
         let span = PackSpan { scope: 0, after: -1, through: 6, source_rows: 2, erase_mask: [0; 32] };
         let pages = PackPages::of_packs(&store, vec![(span, key, length)]);
         assert_eq!(pages.read(6, &digest(2), 6, &memory).await?, Bytes::from_static(b"second"));

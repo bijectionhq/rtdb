@@ -23,7 +23,7 @@ pub fn default_artefact_kinds(format: SearchFileFormat) -> Vec<Arc<dyn rtdb_fold
     let mut kinds: Vec<Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>> = default_search(format).artefact_kinds.into_iter().chain([
         Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>,
         Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>,
-        Arc::new(rtdb_ordered_index::OrderedIndexArtefacts) as Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>,
+        Arc::new(rtdb_ordered_index::OrderedIndexArtefacts::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>,
     ]).collect();
     if kinds.iter().any(|kind| kind.enables_event_history()) {
         kinds.push(Arc::new(rtdb_maintenance::EntityHistoryArtefacts));
