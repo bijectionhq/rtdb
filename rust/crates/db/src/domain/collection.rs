@@ -399,7 +399,7 @@ impl Reclamation<'_> {
     /// - `db`'s superseded root objects are retired.
     /// - A disposed `db` is collected as [`Self::collect_disposed`] does, and one whose disposal finished has nothing left.
     pub async fn collect_db(&self, db: Uuid) -> Result<Collected> {
-        match super::disposal(self.storage.store.as_ref(), db).await? {
+        match disposal(self.storage.store.as_ref(), db).await? {
             Disposal::Disposing => return Ok(self.dispose_pass(db).await?.0),
             Disposal::Absent => return Ok(Collected::default()),
             Disposal::Undisposed => {}
@@ -722,7 +722,7 @@ impl Reclamation<'_> {
     /// Its lineage manifest stays while it has fork children, which the last of them removes.
     /// An id with no tombstone, no root object and no release is `Gone`: its disposal finished, the tombstone last.
     pub async fn collect_disposed(&self, db_id: Uuid) -> Result<DisposalProgress> {
-        match super::disposal(self.storage.store.as_ref(), db_id).await? {
+        match disposal(self.storage.store.as_ref(), db_id).await? {
             Disposal::Disposing => Ok(self.dispose_pass(db_id).await?.1),
             Disposal::Absent => Ok(DisposalProgress::Gone),
             Disposal::Undisposed => Err(Anomaly::incorrect("rtdb/not-disposed", "The database id is not disposed")),
