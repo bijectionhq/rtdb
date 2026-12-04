@@ -33,7 +33,7 @@ async fn require_layout(node: &Node, session: &mut NativeSession, table: &TableR
     let status = database.status();
     let root = status.root_published.ok_or("erase fixture has no published root")?.root_publish;
     let context = session.query_context().await?;
-    let snapshot = &context.catalog.database("xtdb")?.partitions[0];
+    let snapshot = &context.catalog.database("xtdb")?.partitions()[0];
     let has_live_docs = !snapshot.segments(table).is_empty();
     let l0_matches = snapshot.trie_entries(table).iter()
         .any(|trie| trie.key.level() == 0 && trie.key.through() == root.through);

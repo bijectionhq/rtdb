@@ -79,7 +79,7 @@ async fn ingest(node: &Node, clock: &FixtureClock, ticks: Range<i64>) -> Result<
     }
     let mut session = node.session("xtdb", Arc::new(Identity))?;
     let context = session.query_context().await?;
-    let snapshot = &context.catalog.database("xtdb")?.partitions[0];
+    let snapshot = &context.catalog.database("xtdb")?.partitions()[0];
     if !snapshot.segments(&table).is_empty() || !snapshot.trie_entries(&table).iter().any(|trie| trie.key.level() == 0) {
         return Err("Mixed IID flush did not expose persisted L0 readings before compaction".into());
     }
@@ -258,7 +258,7 @@ async fn live_layout(node: &Node, directory: &Path, rewrites: &[Json]) -> Result
     }
     drop(cursor);
     let context = session.query_context().await?;
-    let snapshot = &context.catalog.database("xtdb")?.partitions[0];
+    let snapshot = &context.catalog.database("xtdb")?.partitions()[0];
     let table = TableRef::new("public", "readings");
     let slug = &snapshot.table_entry(&table).ok_or("Missing recorded readings table")?.slug;
     let catalog = snapshot.trie_entries(&table).into_iter().filter(|trie| trie.key.level() > 0)

@@ -108,7 +108,7 @@ async fn checkpoint(node: &Node) -> Result<Json, Error> {
     let progress = database.progress().current();
     let mut session = node.session("xtdb", Arc::new(Identity))?;
     let context = session.query_context().await?;
-    let snapshot = &context.catalog.database("xtdb")?.partitions[0];
+    let snapshot = &context.catalog.database("xtdb")?.partitions()[0];
     let table = TableRef::new("public", "products");
     let tries: Vec<_> = snapshot.trie_entries(&table).iter().map(|trie| json!({"key":trie.key.to_string(),"level":trie.key.level(),"data_file_size":trie.data_file_size})).collect();
     Ok(json!({"source_position":progress.source_position.0,"replica_position":status.replica_position.0,
@@ -325,7 +325,7 @@ mod join_iid_tests {
     async fn check_layout(node: &Node, prefix: TransactionKey, level: Option<i64>) -> Result<(), Error> {
         let mut session = node.session("xtdb", Arc::new(Identity))?;
         let context = session.query_context().await?;
-        let snapshot = &context.catalog.database("xtdb")?.partitions[0];
+        let snapshot = &context.catalog.database("xtdb")?.partitions()[0];
         if snapshot.tx_basis() != Some(prefix) {
             return Err("The join fixture layout advanced its transaction prefix".into());
         }
