@@ -803,9 +803,6 @@ config {
 --
 -- The same read folds each record's position within its term; log-processor-lifecycle.allium owns the rule.
 -- A term opened by a claim at position 0 is sequenced, and its records have to arrive at consecutive positions from 1.
--- A driver with no recovered term checks its own replica reader before making a startup claim.
--- Any retained record is processed through the ordinary replay path.
--- Promotion follows the exact read-back of the candidate node’s admitted claim.
 -- One behind the expected position, or carrying none, is a losing claim or a duplicate, and is DISCARDED.
 -- One ahead of it means a record of the term never reached the log, and the rest of the term is VOIDED: consumed, and never applied.
 -- A higher term whose first record here is not at position 0 is voided from that record; one opened by a record carrying no position is unsequenced, and nothing in it is checked.
@@ -841,101 +838,7 @@ config {
 -- == Leader Startup ==
 --
 -- A writable restart restores the latest persisted block and reads the replica suffix from that block's boundary.
--- Checkpoint discovery, retained checkpoint export and serving-image collection recognize root block catalogs at the canonical `blocks/b{index}.binpb` keys.
--- Native search repair uses a durable replica log identity that survives reopening or relocating the log directory.
--- An admitted upload after a recovered boundary in the configured replica epoch confirms its checkpoint when the block index, storage version and epoch, source watermark, and external token match its recorded identity.
--- An omitted upload storage epoch means zero.
--- A writable restart also checks contiguous retained older catalogs whose replica history admits the exact selected boundary with a compatible fence.
--- An admitted unrecognized body invalidates the historical witness used to repair older confirmations.
--- If opening the historical tail reports that its first requested position precedes the retained log, the writer tries the next newer retained catalog when one exists.
--- A selected unsequenced boundary requires the same unsequenced term in its witness.
--- Ordinary replica replay uses the fence seeded from the selected checkpoint.
--- The check observes confirmations while keeping the restored partition and applied progress in place.
--- After an elected term observes the retained prefix through its claim, it publishes each still-missing confirmation in block order.
--- Each publication describes the L0 tries recorded for that block in its table blocks.
--- The node waits for each admitted read-back before appending the next publication.
--- A term taking over an open checkpoint becomes ready only after it applies the read-back of its durable upload for that checkpoint.
--- The term confirms the missing uploads before producing a later pending block or resuming ordinary source and external-source processing.
--- Followers still holding a matching boundary adopt and drain on the admitted upload.
--- The restored checkpoint is already installed on the restarted node.
--- A replica that already installed the checkpoint skips its upload before the hold for a later pending block.
--- If producing that later block fails during promotion, the replica follows with the checkpoint confirmed and the later block still pending.
--- The writer checks shared storage for the catalog, table and L0 files before appending an older confirmation.
--- The same fresh storage check applies before submitting a new confirmation of the recovered current checkpoint.
--- A packed file's check requires the containing pack to be present in storage.
--- The pack index confines entries to the payload before the trailer.
--- With provider versions, the pack metadata, trailer, index and each returned member range must name the same physical publication.
--- Hosted publication records the digest of the adopted catalog bytes next to its checkpoint coordinate.
--- A hosted serving receipt also commits to the exact replay inventory, including each logical length and any observed physical version.
--- Its digest covers the root, replica epoch and first required replica offset.
--- The admitted store recomputes the inventory commitment from fresh storage observations before opening the cut.
--- A single fresh observation can cover members that share an admitted pack.
--- A hosted prefix trim requires a checkpoint with this commitment.
--- Startup, cursor recovery and checkpoint suffix admission check the same persisted prefix authorization.
--- An unpublished archived suffix retains its log interval while its pin is active.
--- Publishing its verified archive transfers that interval to archive custody.
--- A live archive copy admits its first required offset in the same update that opens its provider region.
--- That region retains the original suffix until its provider work drains.
--- Opening a directory receipt verifies fresh root bytes before loading table metadata.
--- An ordinary startup admits the root metadata and first required replica offset in one directory update.
--- The startup grant lasts through cursor admission and the drain of the provider reads it owns.
--- A delivered record in the admitted replay interval retains the grant while a referenced payload is fetched, including after cancellation of its caller.
--- Those files remain required until follower adoption.
--- A failed historical check or older candidate preparation discards the remaining older confirmations.
--- The writer continues recovery of the selected checkpoint.
--- A follower that reopens loads the latest reported checkpoint and applies its retained suffix.
--- In the Rust partition owner, trie collection preserves the data and metadata of live and nascent tries in the latest installed checkpoint.
--- Recovery derives that protection from the restored catalog. Block adoption derives it from the persisted table blocks.
--- Azure allocation settlement verifies all exact-name inventory pages for snapshots and live and soft-deleted blob versions.
--- GCS allocation settlement verifies the absence of live, versioned and soft-deleted generations at the exact granted object name.
--- An unavailable provider inventory or a retained version leaves the grant pending.
--- The native Classic S3 provider stores each key percent-escaped per path segment.
--- Ordinary latest-block recovery refreshes discovery after a missing root or table block.
--- It retries only when the refreshed listing reveals a strictly newer block.
--- With a provider that admits a cursor during recovery, ordinary startup opens the replica tail before installing the checkpoint.
--- A trimmed first required offset triggers refresh and may select only a strictly newer reported checkpoint.
--- An admitted hosted checkpoint binds its block number and replica boundary within one log.
--- A stored catalog at the admitted block must match the boundary exactly.
--- A successor must advance both the block and the replica boundary in that log, including on a retry after prefix collection.
--- The opened replica log must belong to the same log as the admitted checkpoint.
--- On a hosted loglet, each connection verifies the durable identity named by its ensemble slot before sending replay or recovery operations.
--- A checkpoint records every relation's OID and slug in its table registry.
--- Fresh names within one resolved transaction allocate OIDs in UTF-16 code-unit order.
--- Adoption requires every previously allocated OID and slug to agree with the checkpoint registry.
--- A new Rust checkpoint root carries the SHA-256 digest of each table block, keyed by the table registry OID.
--- The root is written after every referenced table block write completes.
--- Recovery checks the manifest covers exactly those OIDs and checks the stored bytes before accepting table metadata.
--- Roots without this manifest use the existing table-block load.
--- New archive captures and independent fork copies derive their dependency inventory from the verified table blocks.
--- The replay inventory includes data and metadata for live and nascent tries and retained level-zero sources.
--- A receipt table's covered L0 is outside its successor checkpoint's dependency set.
--- A retained replay suffix still protects uploads it consumes before reaching that successor.
--- It includes recorded artefacts for live and nascent members, with one object per shared group key.
--- A copy uses its verified root bytes or rechecks them on a fresh read.
--- It also rechecks table bytes read for copying against those used to derive the inventory.
--- A planned source member carries its logical length and the physical version observed for that dependency.
--- An observed version includes the namespace, physical key and provider token.
--- The body supplying that member must match the plan. Two responses without version evidence rely on the immutable-object contract.
--- Existing archive receipts retain their original primary inventory. A stage verifies the inventory format recorded by its capture.
--- An archive capture registers its source metadata hold with its selected checkpoint in the same directory update.
--- A retry at an older checkpoint inherits the hold only if an open region still protects that metadata.
--- A completed archive can be verified and returned without opening serving storage.
--- A repair-backed copy admits the prior repair archive and the new destination in the same directory update.
--- A serving-store open and a transfer that materializes repair contents also name the admitted repair archive.
--- A closed region cannot start a repair read. Pending provider mutations retain their archive obligations through settlement.
--- Local archive copies and forks retain their maintenance witness through completion of admitted provider work.
--- Other admission failures end startup with the provider error.
--- Coordinated native local startup checks the selected checkpoint's live and nascent primary inventory while its recovery gate is held.
--- A restored checkpoint with a verified root receipt seeds the cut in its admitted log as replica application proceeds.
--- Every admitted replica position is tracked in strictly increasing replica order and applied once before promotion, writer activation, or installed-prefix publication.
--- Snapshots captured before the advance retain their original cut.
--- Exact or restored recovery without a verified root receipt leaves live catalog-cut publication disabled.
--- Every published catalog cut requires a matching log boundary.
--- An admitted unrecognized replica body consumes its position and stops installed-prefix publication and promotion on that open partition.
--- A compactor reset prepares its primary inventory from the adopted checkpoint or rebuilds it from a retained checkpoint and the held log.
--- It publishes the replacement compacted files under fresh names before submitting the reset against the captured block and catalog.
--- Exact recovery keeps its selected block. Archive recovery requires its anchor and probes only its contiguous successors.
--- A successful cursor admission does not reserve the replica suffix against later trimming.
+-- The native S3 provider stores each key percent-escaped per path segment.
 --
 -- A new leader can always reconstruct correct state from the last persisted block and the follower's in-memory state, which has been built by processing replica messages.
 --
@@ -952,17 +855,6 @@ config {
 --
 -- A block is filled, cut, produced and adopted, and the leader term that holds the cycle runs it for this term's own blocks and for the one a promotion inherited alike.
 -- A blocking boundary suspends resolution until adoption.
--- A deferred boundary installs its captured source watermark and immediately permits resolution against the sealed and active generations.
--- Native Classic databases with paired local logs and segmented local storage select deferred boundaries when their checkpoint is eligible.
--- Retained table replay applies serving decisions after a deferred boundary and uses uploaded boundaries to recover Classic serving anchors.
--- Exactly one sealed checkpoint may be pending, and ordinary admission pauses when the active generation or the remaining memory reaches its checkpoint budget.
--- The writer builds, uploads and verifies the sealed block on a task owned by its term.
--- During adoption the writer removes the sealed generation and installs the verified checkpoint catalog in the same partition change.
--- The active generation, its transaction basis and the later applied source watermark carry through adoption.
--- A successor reads from the selected checkpoint boundary and applies every subsequent committed record, including writes between the cut and the matching upload.
--- Protected SQL erasure replay seals the same generation when its exact suffix crosses a deferred boundary.
--- It admits the matching upload's certified provider file references before reading the root and table blocks through the held store.
--- The upload must name the captured cut and exact root digest before replay can adopt it.
 -- live_index.block_row_count and Leader.block_in_progress are the coarser view this spec's rules take of that cycle.
 --
 -- A cut is TWO operations — the block is PRODUCED on the boundary and ADOPTED on the confirmation coming back — which is also how a follower reads the same pair of messages.
@@ -972,9 +864,6 @@ config {
 --      Each L0 page retains Arrow statistics for the metadata file and releases temporary allocations for scanning that page.
 --      The metadata writer aligns those arrays to the joined schema and writes the existing node tags and page order.
 --      Each L0 page uses the table's captured column schema and the order of the leaf's rows.
---      A Classic Local checkpoint can reuse statistics prepared while its matching leaf was live.
---      A Classic Local checkpoint can place a prepared IPC frame at its final page offset when the sealed leaf and schema match.
---      Prepared and freshly encoded leaves yield the same logical files and catalog digests.
 --      The page directory records SHA-256 over the exact frame ranges declared by the finalized data file's footer.
 --      Child statistics offsets reflect the leaf's position in the finished metadata file.
 --      The native live trie writer declares its event fields under a schema reservation before gathering any leaf.
@@ -989,27 +878,11 @@ config {
 --      Per-table cardinality sketches hash the captured live Arrow cells in physical field order and exclude logical nulls.
 --      Those sketches, like the value blooms of meta files, hash under the lineage's stats seed, derived from the lineage secret under `rtdb/stats/v2`, so neither is a function of the values alone.
 --      A sketch registers each cell under SipHash-2-4, keyed by the seed's full 128-bit HLL key, of the cell's canonical unkeyed hash, so its registers are a pseudorandom function of the values under the lineage secret.
---      Native block preparation retains one funded sketch per observed put column, including bottom columns and columns whose selected cells are all absent.
---      Native block preparation can extend a funded sketch over the suffix of a live table whose retained prefix matches the sketch.
 --      XTDB's per-table block sweep depends on this (BlockGarbageCollector.kt).
 --   4. Build and persist the block file, carrying the boundary's term and its position within that term, which are what seed a restarted node's fence and term position, and stamp the database's last-upload time.
 --   5. Append the upload to the replica log and await it.
 --      This is the message the whole cluster closes the block on, this node included.
 --      It is appended in its turn behind whatever the term has already queued, through the one ordered path every record the term writes takes, and a term ending while it is queued fails the wait.
---   Native local storage makes each dependency's contents durable before installing its immutable name.
---   It makes the L0 pairs durable before installing the per-table block names.
---   It makes every per-table block durable before installing the root name.
---   Native local storage with checkpoint segments holds the staged members until the batch flushes, then writes one segment for the L0 pairs and one for the per-table blocks and the block file.
---   The producer can hand off funded IPC buffers directly as members, and can stage an L0 member through a private file when buffer admission fails.
---   A deferred segment batch accepts parallel L0 results only after every group completes successfully from the same block capture.
---   If the parallel attempt lacks buffer admission, the producer releases its staged buffers before retrying per table.
---   It makes the segments and their names durable before any member is readable, and the members of one flush become readable together.
---   Where the batch defers its phases, which is Apple full-sync storage without a serving checkpoint, the L0 pairs, the per-table blocks and the block file share one flush.
---   Otherwise each phase is its own flush, durable before the next one starts, and the block file is stored as a file of its own after the last.
---   A key that already holds the same bytes is left as it is, and a key holding other bytes fails the flush without exposing any of it.
---   Removing a member rewrites the members that remain into a new segment before the old one goes, so its bytes leave the disk as a removed file's do.
---   One process owns a storage root's segments at a time, and only it writes, rewrites or removes them.
---   A retry accepts an existing dependency only when its contents match.
 --   JVM in-memory storage exposes a trie data or metadata file after its Arrow footer is complete and the storage allocator admits the encoded file's bytes.
 --   A failed or abandoned write leaves any previous file at that key readable.
 --   A borrowed record batch keeps its backing through replacement or deletion of the file until the reader releases it.
@@ -1217,15 +1090,6 @@ rule LeaderProcessesTx {
         -- The abort is incorrect, with code invalid-system-time.
         -- As in XTDB, a supplied system time may follow the append observation; later transactions without one are then smoothed one tick past it.
         -- A supplied system time is refused on a funded clock-slot transaction.
-        -- A version-one bounded application retry carries an exclusive cutoff and a nonce in a dedicated source field.
-        -- Its engine advances the stored retry clock by the maximum of the preceding retry clock and the current bounded request's log timestamp.
-        -- An elapsed identity cannot become admissible after a clock regression or after removal of its aged-out receipt.
-        -- The first admitted terminal outcome installs its receipt in the same replica frame as its transaction result, including an abort.
-        -- Ordinary insert, put and patch receipts gather row and Arrow documents into one canonical Arrow layout.
-        -- The receipt binds the document fields represented by the source, their logical types, valid-time bounds and recorded IIDs.
-        -- A uniform typed SQL argument upload can carry the same values under different dense union tags and yield distinct receipt digests.
-        -- A same-body retry links to that exact outcome; a different body fails with a conflict.
-        -- A reader using the first receipt returns the original committed or aborted result.
         -- An invalid valid-time interval reports its two bounds as instants in the transaction failure and the durable error.
     -- An UPDATE produces a new version for a row when an assigned value changes under type-sensitive equality.
         -- SQL mutations stage compatible nested Arrow payloads with the valid-time bounds evaluated for each row.
@@ -1247,18 +1111,6 @@ rule LeaderProcessesTx {
         -- An invalid SQL table projection contributes its error before dependent column binding and INSERT schema errors in the same abort.
     -- For concrete document writes, forbidden columns abort with the table reference and offending column names in source schema order.
     -- SQL insert plans report each forbidden projection as a planning error.
-        -- The resolver looks up a private replay key against its ordered prefix before applying user operations.
-        -- A direct placed request with a private replay permit includes staged predecessor writes in that lookup.
-        -- Replay verifies the direct admission sample against the recorded source time and the outcome validity against the receiver receipt clock.
-        -- A matching marker has a validity interval overlapping the submission sample or a later instant.
-        -- A successful first execution records its marker atomically with its user effects.
-        -- The marker expires at the later of the permit cutoff and one hour after the admission sample.
-        -- Private replay markers can be created by the resolver only and are protected from application writes and erases.
-        -- A duplicate records the original transaction key in its durable outcome and skips the user operations.
-        -- A caller error while looking up a private marker records a durable abort for that attempt and skips its user operations.
-        -- A placed request carries a nonce and an attempt scope bound to its history and writer epoch.
-        -- Resolution combines the scope with the authenticated principal and source position from the record.
-        -- The resolved frame carries that identity and its transaction outcome witness in the same delta.
         let resolved = ResolveTx(tx_resolver, msg)
         AppendTx(resolved, src_msg_id: msg.msg_id)
 }
@@ -1436,18 +1288,11 @@ rule LeaderProcessesArtefactsRemoved {
 rule AppendReplicaMessage {
     -- Append the message to the replica log, in resolution order, STAMPED with this leader's term and the next position within it.
     -- Every record the term writes goes through this one ordered path, the block upload included, so the term's positions follow the log's order.
-    -- The native writer requires a log provider that supports guarded append before it stages a strict placed transaction.
-    -- The quorum writer samples with the append lock held after encoding, fingerprinting, encryption and transfer of the frame to log custody.
-    -- The rounded upper sample must be at least the retained staging sample and strictly before the guarded cutoff.
-    -- A staged strict write holds later resolution, appender commands and a full block's cut until its admitted read-back.
-    -- On failure the appender submits no frame and the driver discards the term's speculative suffix before reclaiming and resolving the durable source again.
-    -- Transport and quorum durability still follow dispatch and depend on the installed receiver's service bound.
     --
     -- Nothing here is atomic across messages and nothing needs to be: a superseded leader is fenced by the term its records carry, checked when it reads them back, not by an append that fails.
     --
     -- The append fixes the record's position in the log's order when it returns; its durability is reported separately, and this rule does not wait for it before the term's next append.
     -- The block upload is the exception, its caller needing the append's result.
-    -- The native appender sends a reported preparation, dispatch or durability fault to the waiters for the append that failed.
     -- A subsequent queued append abandoned on term teardown receives the term-ended result.
     -- Every reader voids the rest of the term when a silently lost record leaves a sequence gap, as log-processor-lifecycle.allium specifies.
     -- A later append exposes a silent loss at the tip, including the next idle assertion if the leader is still appending.
@@ -1471,8 +1316,7 @@ rule LeaderAppliesRecord {
     -- Apply one record read back off our own replica log, fenced by TERM.
     -- The fence discards anything below this term, ends this term on anything above it, and discards a rival's losing claim at this same term, its position being behind this term's.
     -- So a record reaching here carries this term, unless it was held behind the block this term inherited and drained at the adopt, having met the fence at its own position under a lower term.
-    -- The native driver matches a read-back of its own resolved transaction to the pending append at its sequence before apply or buffering.
-    -- Both engines admit the outer term and sequence before fetching an oversized payload.
+    -- The leader admits the outer term and sequence before fetching an oversized payload.
     -- A record at the sequence of a pending transaction must carry that transaction, including when an oversized envelope supplies its payload separately.
     -- A mismatch faults the processor, delivers the fault to a pending caller identified by the admitted term and sequence, and leaves the transaction's rows, catalog and applied progress untouched.
     when: HandleReplicaMessage(record)
@@ -1500,9 +1344,7 @@ rule LeaderAppliesRecord {
 rule LeaderAppliesOwnTx {
     -- The leader reads its own staged transaction back at its own term and IMPORTS it, from the resolver's QUEUE HEAD.
     -- Apply must find the corresponding staged transaction at the head of the resolver queue, or it faults with xtdb.indexer/leader-read-back-mismatch.
-    -- The matched staged transaction supplies the catalog operation on both engines.
-    -- The native driver applies the partition before the catalog operation.
-    -- The Kotlin leader applies the catalog operation before importing the staged rows.
+    -- The matched staged transaction supplies the catalog operation, which the leader applies before importing the staged rows.
     --
     -- This is the point at which the transaction becomes queryable: the DURABLE head advances here, the watchers advance here, and an external caller's durability handle completes here — after, not before, the transaction is durable.
     --
@@ -1511,8 +1353,7 @@ rule LeaderAppliesOwnTx {
     requires: record.kind = ResolvedTxMessage
     requires: record.term_id = log_processor.leader_term
 
-    -- In the native driver, the pending append retains the caller's durability handle when apply takes the staged head.
-    -- A failure applying the transaction or publishing its progress is delivered to that caller.
+    -- A failure applying the transaction or publishing its progress is delivered to the caller's durability handle.
     let head = TakeResolvedHead(tx_resolver)
     requires: OwnReadbackMatchesHead(record, head)
 
@@ -1522,8 +1363,6 @@ rule LeaderAppliesOwnTx {
         if head.tx_result.committed and head.db_op != null:
             ApplyDbOpToCatalog(database.catalog, head.db_op)
         watchers.notifyTx(head.tx_result, head.src_msg_id, head.external_source_token)
-        if head.external_source_token != null:
-            ExternalReplicaPrefixApplied(database, head.external_source_token)
 }
 
 rule LeaderAppliesInheritedTx {
@@ -1537,8 +1376,6 @@ rule LeaderAppliesInheritedTx {
         if record.committed and record.db_op != null:
             ApplyDbOpToCatalog(database.catalog, record.db_op)
         ApplyResolvedTxFromRecord(record)
-        if record.external_source_token != null:
-            ExternalReplicaPrefixApplied(database, record.external_source_token)
 }
 
 rule LeaderUploadsBlockOnBoundary {
@@ -1549,8 +1386,6 @@ rule LeaderUploadsBlockOnBoundary {
     -- By log order the durable live index now holds exactly this block's transactions and no more — which is precisely what the block-cut pause buys: nothing was resolved and applied between the boundary and here, so a durable L0 block never contains rows from a later block.
     --
     -- The block is held from here, and the adopt waits for an upload of it to come back (LeaderAdoptsOwnBlock).
-    -- Native format 15 writers upload admitted L0 search files before checkpointing the block that receives them.
-    -- The per-table checkpoint holds the search receipts with their primary tries, so adoption and restart restore the same coverage.
     when: ApplyOwnRecord(record)
     requires: record.kind = BlockBoundaryMessage
 
@@ -1729,7 +1564,6 @@ rule ExternalSourceIndexesTx {
     --
     -- The caller's handle completes on READ-BACK (LeaderAppliesOwnTx), so it means durably replicated AND confirmed unfenced.
     -- Every path on which the transaction will never be applied MUST fail it instead, or the caller waits forever — see live-index.allium.
-    -- A fault preparing the resolved transaction for enqueue reaches that transaction's caller.
     --
     -- Backpressure is one transaction of lookahead plus the block-cut pause: while a block is in progress the external source is suspended, so a bursty source cannot grow the resolver's queue without bound.
     when: ExternalSourceIndexTx(external_source_token, system_time, writer)
@@ -1753,7 +1587,7 @@ rule ExternalSourceIndexesTx {
 
 -- A follower applies already-durable messages, so it imports straight into the durable live index and advances the watchers as it goes.
 -- The TERM FENCE (see Fencing) runs on the read, above everything below: only admitted messages reach a role at all.
--- While a block is open, the pending-block handler first recognizes the upload that closes it and skips current-storage uploads for already-installed blocks.
+-- While a block is open, the pending-block handler first recognizes the upload that closes it.
 -- The hold buffers remaining records until the pending block closes.
 -- STALENESS (see Staleness) skips other messages whose effects are already applied when they reach the handlers.
 -- So only unheld, non-stale messages reach the handlers below, and all of them have been admitted.
@@ -1903,11 +1737,6 @@ rule FollowerHandlesBlockUploaded {
 ---- Rules: Compaction Orchestration
 
 -- The signal-driven wake rule covers automatic compaction.
--- In native manual mode, compaction schedules jobs only while a compact-all request is pending.
--- An embedded host can request compaction for a named open database with an enabled compactor.
--- Success means the requested compaction jobs have published visible outputs.
--- The host's wait is bounded by the request deadline.
--- Submitted compaction work can continue after that deadline.
 -- Job selection and the merge algorithm are compaction.allium's.
 -- The compactor writes L1+ tries to the SOURCE log, and the leader forwards them to the replica log.
 
@@ -1977,32 +1806,16 @@ rule ExternalSourceLearnsDurableExtent {
         )
 }
 
-rule ExternalSourceLearnsReplayExtent {
-    -- Synced local logs retain the durable prefix through restart.
-    -- A sealed Classic local record retains its publication identity and authenticates its payload at the original offset and timestamp.
-    -- Synced local storage retains the checkpoint files used to open that prefix.
-    -- The leader can supply the token from applied read-back before a block adopts it.
-    when: ExternalReplicaPrefixApplied(database, external_source_token)
-    requires: log_processor.mode = Leader
-    requires: database.external_source != null
-    requires: RetainsSyncedLogsAndCheckpoints(database)
-
-    ensures:
-        RecoverableReplayExtentAdvanced(source: log_processor.external_source, token: external_source_token)
-}
-
 ---- Rules: Error Handling
 
 rule ProcessingErrorHaltsNode {
     -- A genuine ingestion fault marks the watchers as failed and surfaces the cause according to the engine's wait rules.
-    -- When a leader document write (put, delete or erase) fails for a reason other than a caller error, the leader uses its installed key authority to write a sealed crash log under `crashes/<node-id>/<instant>/` before ingestion stops.
-    -- Each diagnostic file is sealed under the generation for its database and authenticated at its object address.
-    -- A leader without sealing authority reports the ingestion error without storing the diagnostic payloads.
+    -- When a leader document write (put, delete or erase) fails for a reason other than a caller error, the leader writes a crash log under `crashes/<node-id>/<instant>/` before ingestion stops.
     -- The crash log writes `crash.edn` first with the failed table, transaction key, operation index, message and `#xt/error`.
     -- Alongside `crash.edn`, it writes `tx-ops.arrow` with the transaction's `tx-ops` column when available, the failed table's `live-trie.binpb` with compacted logs, and `live-table.arrow` when the table has rows.
     -- A failed document operation supplies the open transaction's table segment, which is written as `open-tx-table.arrow` and `open-tx-trie.binpb` when the live index holds that table and the segment is readable.
     -- When the live index holds the table, the crash logger writes `query-rel.arrow` if the crash site supplies a query relation.
-    -- Each file is attempted independently, and any failure writing one is logged through tracing and swallowed so the original error is preserved unchanged.
+    -- A failure writing the crash log is attached to the original error as suppressed, so the original error propagates unchanged.
     --
     -- A SUPERSESSION is not one of these, and neither is an interruption of the term: see LeaderSuperseded.
     -- Poisoning the watchers on a routine leadership handover would surface it to queries as a failed database.
@@ -2105,11 +1918,6 @@ contract OfflineSnapshotExport {
     @invariant EpochZeroDestination
         -- The destination is a fresh single-partition storage root at epoch zero, under an export directory named by the captured block and export time.
 
-    @invariant RetryableCopies
-        -- A failed export retains copies already completed.
-        -- Repeating a copy accepts an identical destination object.
-        -- Cancellation takes effect between object copies after the current copy finishes.
-
     @invariant DryRunManifest
         -- A dry run returns the file manifest and leaves the destination unchanged.
 }
@@ -2120,38 +1928,14 @@ contract CompactorReset {
         -- The maintenance node catches up through a completed block with indexing enabled and compaction and automatic garbage collection disabled.
 
     @invariant InstalledL0Inventory
-        -- A reset without a retained export uses the L0 identities bound by the installed checkpoint and its table inventories.
-        -- That plan verifies the recorded data and metadata pairs before acceptance.
-        -- The observed data length matches the checkpoint's recorded length where present.
-        -- An incomplete inventory refuses preparation.
-
-    @invariant RetainedPrimaryReplay
-        -- A native local maintenance node can rebuild its adopted checkpoint using the detached export of its persisted repair anchor and the durable log it holds.
-        -- The persisted anchor binds the export block, digest and log boundary.
-        -- Replay verifies both endpoints and stops at the adopted transaction head and table registry.
-        -- Rebuilt pairs are synchronized before the successor is published.
-        -- Rebuilt compacted pairs use names disjoint from prior resets and normal compactor outputs.
-        -- Original L0 identities remain available to bind the inputs of source-order replay.
+        -- The reset takes its L0 inventory from the object store rather than the trie catalog, which has dropped every L0 a compacted trie superseded.
 
     @invariant PublicationPrecedesDeletion
         -- A reset with a completed transaction publishes the replacement catalog in a new block.
-        -- A coordinated store records the compacted file identities and required block and naming epoch before publication.
-        -- The adopted root must cover the required block and naming epoch in the selected log, and its catalog and checkpoint must have withdrawn the named tries, before the leader confirms their removal.
-        -- Physical retirement follows the installed removal receipt; no reader registration defers it.
-        -- An exclusive reset on an uncoordinated store deletes each compacted trie's metadata before its data after adoption.
-
-    @invariant CapturedCatalogIdentity
-        -- A reset prepared from an earlier catalog or block is rejected if either changes before acceptance.
-        -- A replayed replacement also requires an empty live block and the same installed and live transaction head as the replay target.
+        -- After adoption the reset deletes each compacted trie's metadata before its data.
 
     @invariant InterruptedResetRetainsRecovery
         -- A reset interrupted before its block is adopted retains all compacted files.
-        -- An interruption during retirement leaves the published replacement catalog and a durable retirement intent for each unsettled batch on a coordinated store.
-        -- Collection can finish eligible reset retirements after restart; readers of the earlier catalog hold nothing back.
-
-    @invariant SuccessorLogCatalogCut
-        -- A native node that reopens a recovered checkpoint in a fresh log initially leaves the catalog cut untracked.
-        -- Discoverable recovery can publish a cut after adopting a checkpoint in the current log whose boundary the installed replica prefix covers.
 
     @invariant DryRunPlan
         -- A dry run performs the initial catch-up flush and reports the prospective primary catalog and retirements.
@@ -2165,7 +1949,7 @@ contract XtdbRefusesRtdbExtensionRecords {
     -- Every such field is numbered from 1000, so a field upstream adds next cannot take its number; the numbers the fork used before are reserved.
 
     @invariant ExtensionSourceRecords
-        -- The source framing header is 4 (RTDB_EXTENSION_LOG_HEADER) for a ServingTransactMessage, an ArtefactsAddedMessage, an ArtefactsRemovedMessage,
+        -- The source framing header is 4 (RTDB_EXTENSION_LOG_HEADER) for a serving transact record, an ArtefactsAddedMessage, an ArtefactsRemovedMessage,
         -- a TxMessage carrying an idempotency, replay or bounded-retry guard or a placed attempt seed,
         -- and a TriesAddedMessage naming a trie of a naming epoch above 0, of an RTDB-only table, or carrying artefacts.
         -- Its protobuf body is the one the plain header (3) would carry.
@@ -2249,34 +2033,6 @@ contract OrderedIndexReplay {
         -- A pass retires every pack of a definition version at or below its basis that is no longer in force.
 }
 
-contract LocalCheckpointRepair {
-    @invariant ExactLocalAnchor
-        -- The operator selects a known-good base and a later target by block number and root SHA-256.
-        -- The base binds all its table blocks and has its live and nascent primary data and metadata available, including when retained as a separate snapshot export.
-        -- The same stopped local replica log covers both checkpoint boundaries.
-        -- Repair holds the log's writer lock throughout the rebuild.
-
-    @invariant RetainedRepairBase
-        -- With the serving log locked, the operator can install an independently stored export of the current checkpoint as its retained repair base.
-        -- Admission verifies the serving and exported root publications, the export's complete primary inventory, and the matching record in the local log.
-        -- Installation follows synchronization of the exported files and their directory entries.
-        -- The store preserves block catalogs, per-table block files and offloaded replica payloads at and beyond that block across restarts.
-        -- An operator advances protection by installing a newer verified base in the same replica log.
-        -- The collector synchronizes the replacement anchor before removing files covered by the previous anchor.
-        -- A repair can reopen the persisted anchor under the original log lock and select it as its base.
-        -- The detached checkpoint must match the anchor's block, digest and replica boundary.
-
-    @invariant ReplayThroughSelectedCut
-        -- The rebuild copies the base primary inventory and replays admitted resolved transactions through the exact target boundary.
-        -- The rebuilt checkpoint has the selected target's transaction head and table registry.
-        -- A missing or incompatible boundary, missing source dependency or unsupported database effect prevents publication.
-
-    @invariant DetachedPublication
-        -- Repair stages a separate local store with its own primary inventory and reads back the completed checkpoint and bound table blocks.
-        -- Publication exposes that store with the rebuilt checkpoint's digest after the rebuild and read-back succeed.
-        -- Activating the rebuilt store uses a fresh log at a higher epoch.
-}
-
 contract StandaloneCompactor {
     @invariant FollowerCompaction
         -- A compactor-only node follows admitted replica progress and compacts the available catalog using the ordinary deterministic job selection.
@@ -2285,7 +2041,6 @@ contract StandaloneCompactor {
     @invariant SourcePublication
         -- Completed compaction outputs are published to the database source log.
         -- A separate leader applies those notifications before the compactor reports the jobs complete.
-        -- The source provider must admit the compactor alongside the writer.
 }
 
 ---- Actor Declarations
@@ -2301,13 +2056,9 @@ surface MaintenanceCommands {
     facing operator: ClientActor
     context db: Database
 
-    @guarantee TypedInspectionJson
-        -- File inspection writes typed floating-point cells and lists in its tagged JSON format.
-
     contracts:
         fulfils OfflineSnapshotExport
         fulfils CompactorReset
-        fulfils LocalCheckpointRepair
         fulfils StandaloneCompactor
 }
 
