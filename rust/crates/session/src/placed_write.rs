@@ -93,7 +93,7 @@ pub async fn submit_placed_write<A: PlacedWriteHost>(
     let operations: Vec<TxOp> = operations.into_iter().map(ScheduledOperation::into_operation).collect();
     let fingerprint = database.fingerprint(&operations, &options)?;
     let first = match open {
-        Some(open) => open.resolve_first(|staged| async {
+        Some(open) => open.resolve_first(|staged| async move {
             if !staged.attachment.upgrade().is_some_and(|attachment| Arc::ptr_eq(&attachment, database)) {
                 return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/transaction-attachment",
                     "The database was attached again during the transaction"));
