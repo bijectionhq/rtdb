@@ -44,6 +44,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(storage): take recovery custody through the store interface` (codex-split-storage): built: no. Run `cargo test --locked -p rtdb-storage local_ledger` and `cargo test --locked -p rtdb-reclaim io_region_classifies_a_missing_object_using_the_current_session_coverage`.
+- `refactor(storage): own outstanding custody destroy records` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-storage --lib custody_due and cargo check --locked -p rtdb-writer -p rtdb-erasure --tests.
+
 - `refactor(storage): own upload tag keys and records` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-storage --lib upload_tags and cargo check --locked -p rtdb-writer -p rtdb-erasure --tests.
 
 - `refactor(fold): own Store holds and retention decisions` (codex-writer-split): built: no. Run cargo check --locked -p rtdb-index -p rtdb-writer -p rtdb-node -p rtdb-flight-sql --tests and cargo test --locked -p rtdb-writer --lib tests::seated.

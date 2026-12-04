@@ -9,14 +9,14 @@
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
 use rtdb_store::Error as StorageError;
-use rtdb_storage::sealing::Passthrough;
+use crate::sealing::Passthrough;
 use rtdb_store::ObjectKey;
-use rtdb_storage::ObjectStore;
+use crate::ObjectStore;
 use rtdb_types::{Anomaly, Result, Timestamp};
 use uuid::Uuid;
 
-use rtdb_storage::upload_tags::hex;
-use rtdb_storage::versioned::{delete_missing_ok, framed, unframed};
+use crate::upload_tags::hex;
+use crate::versioned::{delete_missing_ok, framed, unframed};
 
 const DUE: &str = "collection/custody-due";
 const FORMAT: u8 = 1;
@@ -62,7 +62,7 @@ pub struct Owed {
 }
 
 /// Records `owed`. A repeat keeps the first.
-pub(crate) async fn owe(store: &dyn ObjectStore, owed: Owed) -> Result<()> {
+pub async fn owe(store: &dyn ObjectStore, owed: Owed) -> Result<()> {
     let body = [owed.revocation.to_be_bytes(), owed.deadline.0.to_be_bytes()].concat();
     match owed.destroy.record()?.write(store, framed(FORMAT, &body)).await {
         Ok(_) | Err(StorageError::ConflictingObject(_)) => Ok(()),

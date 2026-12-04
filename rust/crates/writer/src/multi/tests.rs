@@ -3015,7 +3015,7 @@ async fn a_key_destroy_whose_revocation_no_masking_mark_names_yet_is_deferred_an
 
 /// An ended founder whose family owes the destroy of group `[6; 16]` at a revocation no masking mark will name, due by
 /// `deadline`, with its log's end.
-async fn an_ended_founder_owing_a_stuck_destroy(deadline: Timestamp) -> (Cell, rtdb_directory::log_ended::LogEnded, crate::domain::custody_due::OwedDestroy) {
+async fn an_ended_founder_owing_a_stuck_destroy(deadline: Timestamp) -> (Cell, rtdb_directory::log_ended::LogEnded, rtdb_storage::custody_due::OwedDestroy) {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -3024,7 +3024,7 @@ async fn an_ended_founder_owing_a_stuck_destroy(deadline: Timestamp) -> (Cell, r
     cell.storage.owe_custody_destroy(DATABASE, DATABASE, [6; 16], u64::MAX, deadline).await.unwrap();
     let lineage = rtdb_crypt::lineage_secrets::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap();
     let ended = cell.end(DATABASE).await;
-    (cell, ended, crate::domain::custody_due::OwedDestroy { lineage, origin: DATABASE, group: [6; 16] })
+    (cell, ended, rtdb_storage::custody_due::OwedDestroy { lineage, origin: DATABASE, group: [6; 16] })
 }
 
 #[tokio::test]
@@ -3054,7 +3054,7 @@ async fn a_childs_disposal_does_not_wait_on_its_parents_owed_destroy_and_the_fou
     assert_eq!(refused.code, crate::erasure_test::erasure::DISPOSAL_AWAITS_DESTROY, "the family's last disposal waits on every owed destroy");
     cell.storage.families().of(*DATABASE.as_bytes()).lineage_secret().await.expect("the lineage key outlives the owed destroy");
 
-    crate::domain::custody_due::discharged(cell.store.as_ref(), crate::domain::custody_due::OwedDestroy { lineage, origin: DATABASE, group: [6; 16] })
+    rtdb_storage::custody_due::discharged(cell.store.as_ref(), rtdb_storage::custody_due::OwedDestroy { lineage, origin: DATABASE, group: [6; 16] })
         .await.unwrap();
     let mut progress = Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap();
     for _ in 0..8 {
@@ -3132,7 +3132,7 @@ async fn a_dropped_databases_unfinished_disposal_whose_drop_register_is_unreadab
 async fn a_disposal_deferred_on_an_owed_destroy_completes_once_the_destroy_is_discharged() {
     let (cell, ended, stuck) = an_ended_founder_owing_a_stuck_destroy(Timestamp(i64::MAX)).await;
     assert_eq!(Collector::over(&cell.storage).dispose(ended).await.unwrap_err().code, crate::erasure_test::erasure::DISPOSAL_AWAITS_DESTROY);
-    crate::domain::custody_due::discharged(cell.store.as_ref(), stuck).await.unwrap();
+    rtdb_storage::custody_due::discharged(cell.store.as_ref(), stuck).await.unwrap();
     let mut progress = Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap();
     for _ in 0..8 {
         if progress == crate::erasure_test::collection::DisposalProgress::Gone { break; }

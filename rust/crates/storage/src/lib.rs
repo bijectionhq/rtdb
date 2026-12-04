@@ -18,6 +18,7 @@ pub mod versioned;
 pub mod unrooted;
 pub mod retirements;
 pub mod upload_tags;
+pub mod custody_due;
 pub mod search_staging;
 mod local_catalog;
 mod remote_version_step;

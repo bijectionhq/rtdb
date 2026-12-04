@@ -39,7 +39,7 @@ A Monitor Object holds progress that another task can wait on and re-read after 
 | `domain/collection/retirement_seals.rs` | `rtdb-erasure` | Passive kept retirement seals. |
 | `domain/collection/root_objects.rs` | `rtdb-erasure` | Passive collection inventory of root objects and what they reach. |
 | `domain/collector.rs` | `rtdb-erasure` | Passive collector over a domain and a checked log end. |
-| `domain/custody_due.rs` | `rtdb-writer` | Passive custody destroy obligation and origin evidence. |
+| `domain/custody_due.rs` | `rtdb-storage::custody_due` | Passive custody destroy records and their immutable object keys. |
 | `domain/dispatch.rs` | `rtdb-writer` | Active job dispatcher choosing demand, backstop and cancellation. Passive job pacing and worker lookup port. |
 | `domain/erase_ledger.rs` | `rtdb-index::erase_ledger` | Passive erase ledger, masking marks, revocations and ancestor remask. |
 | `domain/erase_predicate.rs` | `rtdb-index-mask::erase_predicate` | Passive predicate resolution records and read decisions. |
