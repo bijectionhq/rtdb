@@ -12,7 +12,7 @@ import subprocess
 
 server = Path("rust/crates/server/src/runtime.rs").read_text()
 flight = Path("rust/crates/adapter/src/flight.rs").read_text()
-changes = Path("rust/crates/node/src/serving/adapter_changes.rs").read_text()
+changes = Path("rust/crates/session/src/adapter_changes.rs").read_text()
 programme = Path("verification/PROGRAMME.md").read_text()
 assert "NodeChanges" in server
 assert "cap > request.after || request.after >= at" in flight

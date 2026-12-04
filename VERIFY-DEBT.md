@@ -49,6 +49,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `docs(verification): record the Fold source moves` (codex-split-index2): built: no. Run the existing proof and mutation passes against the moved sources listed in PROOF-TASKS.md.
 
 - `refactor(fold): relocate the captured snapshot source` (codex-split-index2): built: no. cargo test --locked -p rtdb-index-snapshot --lib; run the snapshot source checks in verification/run.py.
+- `docs(verification): adapter feed evidence follows session` (codex-nodeslim): built: no. Path update only. The prior adapter-read Cargo filters cover the linked code.
+
 - `refactor(session): session owns held adapter reads` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-session --lib adapter_read::tests`, `cargo test --locked -p rtdb-node --lib multi_serving::tests::adapter`, and `cargo check --locked -p rtdb-adapter-server -p rtdb-flight-sql --all-features --tests`.
 
 - `refactor(index-reader): the reader owns serving cut lookups` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-node --lib a_projected_cursor_resolves`, `cargo test --locked -p rtdb-node --lib a_version_is_placed_at_the_batch_that_wrote_it`, and `cargo check --locked -p rtdb-index-reader -p rtdb-node --all-features --tests`.
