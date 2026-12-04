@@ -14,4 +14,5 @@ import RTDB.Query.SearchVisibility
 import RTDB.Query.SearchWindows
 import RTDB.Query.SharedPlans
 import RTDB.Query.TableSlugs
+import RTDB.Query.TypedRange
 import RTDB.Query.TypeJoin

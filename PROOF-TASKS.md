@@ -37,7 +37,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: destroy before the mark advances; disposal ignoring a due record; revocation acked before the due record is written.
 
 ## P5 TypedRange ordering
-- status: todo
+- status: claimed: codex-rtdb 2026-12-04T13:16:15+0100
 - files: `rust/crates/types/src/id.rs` (`EntityId::handle_bytes`, `TypedRange`) (`95e4f65e05`)
 - obligation: for all ids a, b: `handle_bytes(a) < handle_bytes(b)` iff `a < b` under `EntityId`'s derived `Ord`; `TypedRange::contains` equals membership in the half-open interval; `between` refuses endpoints of different variants.
 - maps-to: the `TypedRange` doc comment

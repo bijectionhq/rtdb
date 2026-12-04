@@ -16,6 +16,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- P5 typed handle order, half-open range membership, mixed-endpoint refusal, and mutation controls: run `cd verification/rtdb && lake build RTDB.Query.TypedRange`.
 - P3 placement identity, roll chains, and mutation controls: run `cd verification/rtdb && lake build RTDB.Serve.Placement`.
 - P1 per-file custody revocation and its three mutation controls: run `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py catalog_publish`.
 - P2 `CustodyIndexNeverASubset` and its three mutation controls: run `cd verification/rtdb && lake build RTDB.Repr.Catalog.CustodyIndex`.

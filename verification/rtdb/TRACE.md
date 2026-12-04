@@ -7,6 +7,7 @@
 | P2 `RecordCustodyIndex` | `format/src/custody_index.rs` `with_page` and `with`, and `format/src/metadata.rs` `LeafMetadata::measure` and `MetadataBuilder::write_leaf` | `file_never_omits_group`, `file_is_any_iff_over_bound` |
 | P2 `CustodyIndexNeverASubset` | `format/src/custody_index.rs` `of_file` and `Summary::custody`, and `index/src/catalog` `TableCat::custody` and `BoundedCatalog::put_table` | `missing_index_is_any`, `table_covers_each_live_file`, `any_live_file_makes_table_any`, `table_records_known_live_files` |
 | P3 `NativeSqlCheckpointReads` | `node/src/catalog.rs` `PlacementToken::{placed, rolled, continues}` and `DatabaseCatalog::placement_for` | `RTDB.Serve.Placement` `continues_minted_iff`, `rolled_chain`, `fresh_head_refuses_an_earlier_placement` |
+| P5 `TypedRange` ordering | `types/src/id.rs` `EntityId::{handle_parts, handle_bytes}` and `TypedRange::{contains, between}` | `RTDB.Query.TypedRange` `handle_bytes_order`, `contains_iff_half_open`, `typed_endpoints_membership`, `between_refuses_mixed_endpoints` |
 
 P1's trigger uses `CustodyIndex::may_hold` for both an index listing the group and `Any`, with P2 covering index membership.
 Its witness uses explicit output listings, with `Any` left to the plan-position check as `DecideRevokedInput` specifies.
@@ -23,3 +24,8 @@ P3 models head identity by database, version, and segment.
 Its roll chain begins at the placing head and inductively preserves that origin only for a later head of the same database.
 The correspondence to the reopen guard in `DatabaseCatalog::placement_for` and its callers is by source review.
 The controls compare a fresh placement at the same segment with a different version and show what happens when either roll guard is removed.
+
+P5 uses `Core.Values` for unsigned lexicographic byte order and the sign-flip lemma.
+It models text and keyword comparisons over their UTF-8 bytes and UUIDs over sixteen bytes.
+The correspondence to Rust's derived comparisons and `to_be_bytes` is by source review.
+The controls reverse the expected order when the sign flip is omitted, the byte order is reversed, or text carries a length prefix.
