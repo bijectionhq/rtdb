@@ -2,7 +2,6 @@ use crate::{Error, FrameRange, ObjectKey, ObjectStore, ReadPriority, Result, obj
 use futures::{StreamExt, stream::BoxStream};
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::log::proto::PublishedObjectVersion;
 use std::any::Any;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -559,13 +558,12 @@ impl BufferPool {
 
     /// Reopens the recorded publication, checking the provider version on the response that supplies its bytes.
     pub async fn get_published_exact_or(
-        &self, key: &ObjectKey, length: usize, publication: Option<&PublishedObjectVersion>, fallback: &Arc<MemoryBudget>,
+        &self, key: &ObjectKey, length: usize, publication: Option<&rtdb_types::PhysicalObjectVersion>, fallback: &Arc<MemoryBudget>,
     ) -> Result<Option<CacheLease>> {
         let reservation = self.reserve_exact_read(key, length, fallback)?;
         self.budget.missed();
         let observed = reservation.retaining_io(self.store.observe_fresh_exact(key, length)).await?;
-        let observed_publication = observed.version.map(PublishedObjectVersion::from);
-        if observed_publication.as_ref() != publication { return Ok(None); }
+        if observed.version.as_ref() != publication { return Ok(None); }
         let allocation = Arc::new(reservation.finish(observed.value)?);
         Ok(Some(CacheLease { allocation, range: 0..length }))
     }

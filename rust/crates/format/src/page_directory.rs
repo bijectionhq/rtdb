@@ -3,13 +3,12 @@ use std::{io::{Read, Seek, SeekFrom}, sync::Arc};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use page_sha2::{Digest, Sha256};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, Result};
+use rtdb_types::{Anomaly, FRAME_DIGEST_LEN as DIGEST_LEN, Result, frame_digest};
 
 use crate::ipc::PageDecoder;
 
 const MAGIC: &[u8; 8] = b"RTDBDIR1";
 const HEADER_LEN: usize = 20;
-const DIGEST_LEN: usize = 32;
 
 /// The schema, physical page locations and frame digests of one published run.
 pub struct PageDirectory {
@@ -182,12 +181,6 @@ fn read_frame(mut reader: impl Read, mut remaining: u64, buffer: &mut [u8], mut 
     Ok(())
 }
 
-pub fn frame_digest<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> [u8; DIGEST_LEN] {
-    let mut digest = Sha256::new();
-    for part in parts { digest.update(part); }
-    digest.finalize().into()
-}
-
 fn decoder(footer: &[u8], footer_start: u64) -> Result<PageDecoder> {
     let decoder = PageDecoder::from_footer(footer, footer_start, None)?;
     if decoder.dictionary_count() != 0 { return Err(invalid("Run frames require an independently decodable schema")); }
@@ -218,16 +211,6 @@ mod tests {
 
     use super::PageDirectory;
     use crate::ipc::write_file;
-
-    #[test]
-    fn page_frame_hash_matches_the_legacy_backend_across_chunks() {
-        use sha2::{Digest, Sha256};
-
-        let bytes = vec![0x6d; 19_321];
-        let expected: [u8; 32] = Sha256::digest(&bytes).into();
-        assert_eq!(super::frame_digest(bytes.chunks(8192)), expected);
-        assert_eq!(super::frame_digest([bytes.as_slice()]), expected);
-    }
 
     #[test]
     fn published_directory_detects_changed_frame_bytes() {

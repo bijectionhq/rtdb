@@ -15,6 +15,8 @@ mod tzdb;
 mod zone;
 pub mod java_date;
 mod float_text;
+mod frame_digest;
+pub use frame_digest::{FRAME_DIGEST_LEN, frame_digest};
 mod id;
 mod erase_predicate;
 pub use erase_predicate::ErasePredicate;

@@ -269,8 +269,12 @@ pub async fn committed_native_ready(
             charge_bytes(&mut bytes_read, size, MAX_INDEXED_BYTES)?;
             let key = trie.artefact_key(&table_entry.slug, record)?;
             context.check_cancelled()?;
+            let published = match record.published_version.as_ref().map(|version| version.physical_version()) {
+                Some(None) => return Ok(false),
+                published => published.flatten(),
+            };
             let Some(bytes) = database.storage.get_published_exact_or(&key, usize::try_from(size).map_err(|_| postings::work_limit())?,
-                record.published_version.as_ref(), &context.memory).await? else { return Ok(false); };
+                published.as_ref(), &context.memory).await? else { return Ok(false); };
             let bytes = &bytes;
             postings::candidates(root, None, &[geometry::KeyRange { start: i64::MIN, end: i64::MAX }],
                 &context.memory, || context.check_cancelled(), |range: Range<u64>| std::future::ready(

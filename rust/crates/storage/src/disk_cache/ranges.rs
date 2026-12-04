@@ -112,7 +112,7 @@ impl VerifyFrames {
         let is_complete = range.end == frame.range.end;
         self.pending.push((range, bytes));
         if is_complete {
-            let actual = rtdb_format::page_directory::frame_digest(self.pending.iter().map(|(_, bytes)| bytes.as_slice()));
+            let actual = rtdb_types::frame_digest(self.pending.iter().map(|(_, bytes)| bytes.as_slice()));
             if actual != frame.digest {
                 return Err(Error::Remote { key: self.key.to_string(), message: "Arrow frame differs from its published digest".into() });
             }
@@ -129,7 +129,7 @@ impl VerifyFrames {
         for frame in &self.frames {
             if frame.range.start != next { return Ok(false); }
             let within = (frame.range.start - range.start) as usize..(frame.range.end - range.start) as usize;
-            if rtdb_format::page_directory::frame_digest([&bytes.as_slice()[within]]) != frame.digest { return Ok(false); }
+            if rtdb_types::frame_digest([&bytes.as_slice()[within]]) != frame.digest { return Ok(false); }
             next = frame.range.end;
         }
         if next != range.end || self.frames.is_empty() { return Ok(false); }

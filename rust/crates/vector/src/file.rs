@@ -625,7 +625,10 @@ mod tests {
         store.put(&key, Bytes::from(generation.clone())).await.unwrap();
         let bytes = pool.get_published_exact_or(&key, length, None, &memory).await.unwrap().unwrap();
         verified_directory(&bytes, &written.locator, &memory, &cancellation).unwrap();
-        let claimed = rtdb_format::log::proto::PublishedObjectVersion { version: Some("another-version".into()), ..Default::default() };
+        let claimed = rtdb_types::PhysicalObjectVersion {
+            namespace: rtdb_types::S3ObjectNamespace { bucket: "bucket".into(), endpoint: None, region: None },
+            key: "ready-vector".into(), version: "another-version".into(),
+        };
         assert!(pool.get_published_exact_or(&key, length, Some(&claimed), &memory).await.unwrap().is_none());
         for (name, offset) in [("bad-cluster", 0), ("bad-footer", length - 1)] {
             let key = ObjectKey::new(name).unwrap();
