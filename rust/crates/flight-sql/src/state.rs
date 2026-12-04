@@ -7,7 +7,9 @@ use rtdb_node::{Database, NativeSession, Node, PreparedSql};
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
 use uuid::Uuid;
-use crate::{error::status, lease::Leased, wire::BoundParameters};
+use rtdb_flight_wire::BoundParameters;
+use rtdb_flight_wire::error::status;
+use crate::lease::Leased;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Owner { Anonymous, Authenticated(Uuid) }

@@ -10,7 +10,7 @@ impl std::io::Write for MetadataBytes {
     fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
 }
 
-pub(crate) fn status(error: Anomaly) -> Status { status_ref(&error) }
+pub fn status(error: Anomaly) -> Status { status_ref(&error) }
 
 fn status_ref(error: &Anomaly) -> Status {
     let code = match error.category {
@@ -29,10 +29,10 @@ fn status_ref(error: &Anomaly) -> Status {
     if serde_json::to_writer(&mut bytes, &JsonAnomaly::from(error)).is_ok() { result.metadata_mut().insert_bin("xtdb-anomaly-bin", tonic::metadata::MetadataValue::from_bytes(&bytes.0)); }
     result
 }
-pub(crate) fn anomaly_json(error: &Anomaly) -> Result<serde_json::Value, Status> {
+pub fn anomaly_json(error: &Anomaly) -> Result<serde_json::Value, Status> {
     serde_json::to_value(JsonAnomaly::from(error)).map_err(|error| Status::internal(error.to_string()))
 }
-pub(crate) fn allocation_bound(error: &Anomaly) -> Result<usize, Status> {
+pub fn allocation_bound(error: &Anomaly) -> Result<usize, Status> {
     let mut bytes = crate::wire::add(4096, crate::wire::mul(crate::wire::add(error.code.len(), description(error).len())?, 16)?)?;
     for (key, value) in &error.context { bytes = crate::wire::add(bytes, crate::wire::add(crate::wire::mul(key.len(), 16)?, json_bound(value)?)?)?; }
     Ok(bytes)
@@ -58,10 +58,10 @@ fn json_bound(value: &serde_json::Value) -> Result<usize, Status> {
         _ => Ok(256),
     }
 }
-pub(crate) fn invalid(message: impl Into<String>) -> Status { Status::invalid_argument(message) }
-pub(crate) fn cancelled() -> Status { Status::cancelled("Flight call cancelled") }
-pub(crate) fn arrow(error: impl std::fmt::Display) -> Status { Status::invalid_argument(error.to_string()) }
-pub(crate) fn unsupported() -> Status { Status::unimplemented("Flight operation is not supported") }
+pub fn invalid(message: impl Into<String>) -> Status { Status::invalid_argument(message) }
+pub fn cancelled() -> Status { Status::cancelled("Flight call cancelled") }
+pub fn arrow(error: impl std::fmt::Display) -> Status { Status::invalid_argument(error.to_string()) }
+pub fn unsupported() -> Status { Status::unimplemented("Flight operation is not supported") }
 
 #[cfg(test)]
 mod tests {

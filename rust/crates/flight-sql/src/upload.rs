@@ -5,7 +5,9 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_tx::{ArrowDocuments, SqlArguments, TxOp};
 use rtdb_types::TableRef;
 use tonic::{Response, Status, Streaming};
-use crate::{error::{cancelled, invalid, status, unsupported}, service::{Call, Output, Service, command, result_stream}, wire};
+use rtdb_flight_wire::error::{cancelled, invalid, status, unsupported};
+use rtdb_flight_wire as wire;
+use crate::{service::{Call, Output, Service, command, result_stream}};
 
 struct UploadFrame {
     data: FlightData,

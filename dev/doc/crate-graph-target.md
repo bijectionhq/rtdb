@@ -230,6 +230,7 @@ Its field groups give the cut, and the cut is the `rtdb-db` dissolution of [crat
 
 `flight-sql::Service` (141 methods) and `tx::OpenTransaction` (141) were measured at their protocol and resolution boundaries.
 A protocol service decodes, calls the session and encodes.
+`rtdb-flight-wire` supplies Arrow IPC framing, retained buffers and status encoding to the Flight protocols.
 The session and writer own the work behind that boundary.
 `rtdb-native-api` owns the `rtdb.v1` and `rtdb.admin.v1` messages in the protocol band.
 The administration schema imports the native database schema for shared basis and error messages.

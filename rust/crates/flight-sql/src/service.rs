@@ -11,7 +11,9 @@ use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
 use uuid::Uuid;
 use rtdb_storage::sealing::{DeliveryDeadline, PlaintextDelivery};
-use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Credentials}, error::{arrow, cancelled, status, unsupported}, lease::{Leased, Lookup, Registry}, server::{Binding, ServerStatus}, state::{ConnectionResource, Prepared, PreparedScope, Session, SessionPlacement, StoreReadLease, Transaction}, wire};
+use rtdb_flight_wire::error::{arrow, cancelled, status, unsupported};
+use rtdb_flight_wire as wire;
+use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Credentials}, lease::{Leased, Lookup, Registry}, server::{Binding, ServerStatus}, state::{ConnectionResource, Prepared, PreparedScope, Session, SessionPlacement, StoreReadLease, Transaction}};
 use rtdb_store_api::{STORE_RELEASE_HEADER, StoreRelease};
 
 pub(crate) mod store_drain;

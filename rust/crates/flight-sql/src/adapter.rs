@@ -24,10 +24,10 @@ use rtdb_types::Anomaly;
 use tokio_util::sync::CancellationToken;
 use tonic::{Response, Status, Streaming};
 
+use rtdb_flight_wire::error::{cancelled, status, unsupported};
+use rtdb_flight_wire as wire;
 use crate::{
-    error::{cancelled, status, unsupported},
     service::{Call, Output, Service},
-    wire,
 };
 
 /// The writer epoch a call names in [`WRITER_EPOCH_HEADER`], once and in decimal; `None` when it names none.

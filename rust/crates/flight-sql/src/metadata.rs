@@ -13,7 +13,9 @@ use rtdb_query::CatalogSnapshot;
 use rtdb_types::TableRef;
 use tonic::{Response, Status};
 
-use crate::{error::{arrow, cancelled, status, unsupported}, service::{Call, Output, Service}, wire};
+use rtdb_flight_wire::error::{arrow, cancelled, status, unsupported};
+use rtdb_flight_wire as wire;
+use crate::{service::{Call, Output, Service}};
 
 impl Service {
     pub fn metadata_schema(&self, command: &Command) -> Result<wire::OwnedSchema, Status> {

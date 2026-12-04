@@ -288,7 +288,7 @@ mod tests {
             (Native::Incorrect, "rtdb/history-window", Category::Incorrect, Code::InvalidArgument),
             (Native::Incorrect, "rtdb/page-token-expired", Category::Incorrect, Code::InvalidArgument),
         ] {
-            let status = map_status(crate::error::status(Anomaly::new(native, code, "Historical read refused")));
+            let status = map_status(rtdb_flight_wire::error::status(Anomaly::new(native, code, "Historical read refused")));
             let bytes = status.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
             let detail = Error::decode(bytes).unwrap();
             assert_eq!(status.code(), grpc);
@@ -303,7 +303,7 @@ mod tests {
         assert_eq!((pending.code.as_str(), pending.retry_after_millis), ("rtdb/erasure-pending", Some(100)));
         let unreadable = detail(Anomaly::new(Native::Fault, "rtdb/unit-unreadable", "Key lost"));
         assert_eq!((unreadable.code.as_str(), unreadable.retry_after_millis), ("rtdb/unit-unreadable", None));
-        assert_eq!(map_status(crate::error::status(Anomaly::new(Native::Fault, "rtdb/unit-unreadable", "Key lost"))).code(),
+        assert_eq!(map_status(rtdb_flight_wire::error::status(Anomaly::new(Native::Fault, "rtdb/unit-unreadable", "Key lost"))).code(),
             Code::Internal);
     }
 

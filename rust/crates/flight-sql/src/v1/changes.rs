@@ -28,9 +28,9 @@ use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_types::{StructFields, TableRef, TimeUnit, Timestamp, Value, rtdb_v1::Basis};
 use tonic::{Response, Status};
 
+use rtdb_flight_wire as wire;
 use crate::{
     service::{Call, Output, Service},
-    wire,
 };
 
 use super::{
@@ -898,7 +898,7 @@ impl Service {
                         Ok(cut)
                     },
                     error::anomaly,
-                    || error::map_status(crate::error::cancelled()),
+                    || error::map_status(rtdb_flight_wire::error::cancelled()),
                 ).await?;
                 let now = self.0.node.now();
                 let source = rtdb_node::serving::QuerySource::new(rtdb_types::rtdb_v1::At::Exactly(cut.basis), change.reads());
@@ -1286,7 +1286,7 @@ async fn change_page(
                             let bound = singleton_bound(row_base, lengths)?;
                             let charge = memory
                                 .reserve(bound)
-                                .map_err(crate::error::status)
+                                .map_err(rtdb_flight_wire::error::status)
                                 .map_err(error::map_status)?;
                             let mut row = ReservedRow {
                                 table: Arc::clone(&table_name),

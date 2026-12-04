@@ -17,16 +17,16 @@ mod dictionary;
 
 struct RetainedBytes { bytes: Bytes, _reservation: Arc<MemoryReservation> }
 impl AsRef<[u8]> for RetainedBytes { fn as_ref(&self) -> &[u8] { &self.bytes } }
-pub(crate) fn retain(bytes: impl Into<Bytes>, reservation: Arc<MemoryReservation>) -> Bytes { Bytes::from_owner(RetainedBytes { bytes: bytes.into(), _reservation: reservation }) }
-pub(crate) fn add(left: usize, right: usize) -> Result<usize, Status> { left.checked_add(right).ok_or_else(|| invalid("Flight allocation size overflow")) }
-pub(crate) fn mul(value: usize, factor: usize) -> Result<usize, Status> { value.checked_mul(factor).ok_or_else(|| invalid("Flight allocation size overflow")) }
-pub(crate) fn schema_bound(schema: &Schema) -> Result<usize, Status> {
+pub fn retain(bytes: impl Into<Bytes>, reservation: Arc<MemoryReservation>) -> Bytes { Bytes::from_owner(RetainedBytes { bytes: bytes.into(), _reservation: reservation }) }
+pub fn add(left: usize, right: usize) -> Result<usize, Status> { left.checked_add(right).ok_or_else(|| invalid("Flight allocation size overflow")) }
+pub fn mul(value: usize, factor: usize) -> Result<usize, Status> { value.checked_mul(factor).ok_or_else(|| invalid("Flight allocation size overflow")) }
+pub fn schema_bound(schema: &Schema) -> Result<usize, Status> {
     let metadata = schema.metadata().iter().try_fold(8192, |size, (key, value)| add(size, add(mul(add(key.len(), value.len())?, 8)?, 128)?))?;
     schema.fields().iter().try_fold(metadata, |size, field| {
         add(size, add(mul(field.size(), 8)?, 2048)?)
     })
 }
-pub(crate) struct OwnedSchema { schema: Schema, reservation: Arc<MemoryReservation> }
+pub struct OwnedSchema { schema: Schema, reservation: Arc<MemoryReservation> }
 impl std::ops::Deref for OwnedSchema { type Target = Schema; fn deref(&self) -> &Schema { &self.schema } }
 impl OwnedSchema {
     pub fn build(bound: usize, memory: &Arc<MemoryBudget>, build: impl FnOnce() -> Result<Schema, Status>) -> Result<Self, Status> {
@@ -34,26 +34,26 @@ impl OwnedSchema {
         Ok(Self { schema: build()?, reservation })
     }
     pub fn empty(memory: &Arc<MemoryBudget>) -> Result<Self, Status> { Self::build(8192, memory, || Ok(Schema::empty())) }
-    pub(crate) fn into_declared(self) -> rtdb_columnar::DeclaredSchema {
+    pub fn into_declared(self) -> rtdb_columnar::DeclaredSchema {
         rtdb_columnar::DeclaredSchema::with_reservation(self.schema, self.reservation)
     }
 }
-pub(crate) fn plan_schema(schema: &rtdb_plan::Schema, memory: &Arc<MemoryBudget>) -> Result<OwnedSchema, Status> {
+pub fn plan_schema(schema: &rtdb_plan::Schema, memory: &Arc<MemoryBudget>) -> Result<OwnedSchema, Status> {
     let bound = schema.fields().iter().try_fold(8192, |bytes, field| add(bytes, add(mul(add(field.name.len(), field.data_type.retained_bytes().map_err(status)?)?, 64)?, 4096)?))?;
     OwnedSchema::build(bound, memory, || Ok(Schema::new(schema.fields().iter().map(|field| rtdb_columnar::to_field(&field.name, &field.data_type).map_err(status)).collect::<Result<Vec<_>, _>>()?)))
 }
-pub(crate) fn schema_message(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
+pub fn schema_message(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
     let charge = memory.reserve(schema_bound(schema)?).map_err(status)?;
     Ok(retain(rtdb_format::ipc::write_schema_message_with_options(schema, &IpcWriteOptions::default()).map_err(status)?, charge))
 }
-pub(crate) fn schema_data(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<FlightData, Status> {
+pub fn schema_data(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<FlightData, Status> {
     let charge = memory.reserve(schema_bound(schema)?).map_err(status)?;
     Ok(FlightData { data_header: retain(rtdb_format::ipc::write_schema_header_with_options(schema, &IpcWriteOptions::default()).map_err(status)?, charge), ..Default::default() })
 }
 pub(crate) fn reserve_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>, Status> {
     memory.reserve(batch_bound(batch)?).map_err(status)
 }
-pub(crate) fn batch_bound(batch: &RecordBatch) -> Result<usize, Status> {
+pub fn batch_bound(batch: &RecordBatch) -> Result<usize, Status> {
     add(mul(batch.get_array_memory_size(), 4)?, schema_bound(batch.schema().as_ref())?)
 }
 
@@ -66,7 +66,7 @@ impl AsRef<[u8]> for EncodedIpcBytes {
     fn as_ref(&self) -> &[u8] { &self.bytes }
 }
 
-pub(crate) struct Encoder { schema: SchemaRef, _reservation: Arc<MemoryReservation>, dictionary_count: usize, compression: CompressionContext }
+pub struct Encoder { schema: SchemaRef, _reservation: Arc<MemoryReservation>, dictionary_count: usize, compression: CompressionContext }
 impl Encoder {
     pub fn new(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Self, Status> {
         let reservation = memory.reserve(schema_bound(schema)?).map_err(status)?;
@@ -82,7 +82,7 @@ impl Encoder {
         if batch.declared_schema().as_ref() != self.schema.as_ref() { return Err(invalid("Flight batch schema differs from its declared schema")); }
         self.encode_reserved(batch.batch(), reserve_batch(batch.batch(), memory)?)
     }
-    pub(crate) fn reserved_singleton(&mut self, batch: RecordBatch, charge: Arc<MemoryReservation>, bound: usize) -> Result<Vec<FlightData>, Status> {
+    pub fn reserved_singleton(&mut self, batch: RecordBatch, charge: Arc<MemoryReservation>, bound: usize) -> Result<Vec<FlightData>, Status> {
         if batch.schema().as_ref() != self.schema.as_ref() { return Err(invalid("Flight batch schema differs from its declared schema")); }
         if charge.bytes() < bound { return Err(invalid("Flight batch exceeds its reservation")); }
         self.encode_reserved(batch, charge)
@@ -146,7 +146,7 @@ impl UploadSchema {
     }
 }
 
-pub(crate) struct Decoder {
+pub struct Decoder {
     schema: Option<UploadSchema>,
     dictionaries: HashMap<i64, RetainedArray>,
     memory: Arc<MemoryBudget>,
@@ -418,13 +418,13 @@ fn validate_lz4_lengths(message: &arrow_ipc::Message<'_>, body: &[u8]) -> Result
     }
     Ok(())
 }
-pub(crate) fn parameter_ipc(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Bytes>, Status> {
+pub fn parameter_ipc(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Bytes>, Status> {
     if batch.num_columns() == 0 { return Ok(None); }
     let charge = memory.reserve(add(mul(batch.get_array_memory_size(), 4)?, schema_bound(batch.schema().as_ref())?)?).map_err(status)?;
     let output = rtdb_format::ipc::write_arrow_stream(batch.schema().as_ref(), std::slice::from_ref(batch), IpcWriteOptions::default()).map_err(status)?;
     Ok(Some(retain(output, charge)))
 }
-pub(crate) fn parameter_batch(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch, Status> {
+pub fn parameter_batch(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch, Status> {
     let mut position = 0;
     let header = parameter_header(bytes, &mut position)?.ok_or_else(|| invalid("Arrow stream has no schema"))?;
     let schema_admission = rtdb_format::ipc::schema_header_allocation_bound(header).map_err(status)?;
@@ -444,7 +444,7 @@ pub(crate) fn parameter_batch(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Resu
     OwnedBatch::with_reservation(batch, charge).map_err(status)
 }
 
-pub(crate) struct BoundParameters {
+pub struct BoundParameters {
     batch: OwnedBatch,
     _schema: Option<Arc<MemoryReservation>>,
     query_types: OnceCell<ParameterTypes>,
@@ -552,7 +552,7 @@ fn logical_parameter_types(schema: &Schema) -> Result<Vec<LogicalType>, Status> 
     schema.fields().iter().map(|field| from_field(field).map_err(status)).collect()
 }
 
-pub(crate) struct ParameterTypes {
+pub struct ParameterTypes {
     types: Vec<LogicalType>,
     reservation: Arc<MemoryReservation>,
 }
@@ -574,14 +574,14 @@ pub(crate) fn arguments(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Resul
     Ok(arguments)
 }
 
-pub(crate) fn validate_argument_columns(record: &RecordBatch, types: &[LogicalType], memory: &Arc<MemoryBudget>) -> Result<(), Status> {
+pub fn validate_argument_columns(record: &RecordBatch, types: &[LogicalType], memory: &Arc<MemoryBudget>) -> Result<(), Status> {
     for ((field, array), logical) in record.schema_ref().fields().iter().zip(record.columns()).zip(types) {
         rtdb_columnar::validate_readable_column(field, array.as_ref(), logical, memory).map_err(status)?;
     }
     Ok(())
 }
 
-pub(crate) fn reserve_first_query_row(batch: &RecordBatch, width: usize, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>, Status> {
+pub fn reserve_first_query_row(batch: &RecordBatch, width: usize, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>, Status> {
     if batch.num_rows() == 0 { return Err(invalid("Query parameter batch has no rows")); }
     let bound = batch.schema_ref().fields().iter().zip(batch.columns()).try_fold(mul(width, std::mem::size_of::<Value>())?, |bytes, (field, array)| {
         add(bytes, rtdb_columnar::estimate_read_value_bytes(field, array.as_ref(), 0).map_err(status)?)
@@ -589,7 +589,7 @@ pub(crate) fn reserve_first_query_row(batch: &RecordBatch, width: usize, memory:
     memory.reserve(bound).map_err(status)
 }
 
-pub(crate) fn first_query_row(batch: &RecordBatch, types: &[LogicalType], memory: &Arc<MemoryBudget>) -> Result<(Vec<Value>, Arc<MemoryReservation>), Status> {
+pub fn first_query_row(batch: &RecordBatch, types: &[LogicalType], memory: &Arc<MemoryBudget>) -> Result<(Vec<Value>, Arc<MemoryReservation>), Status> {
     let charge = reserve_first_query_row(batch, types.len(), memory)?;
     let mut row = Vec::with_capacity(types.len());
     for ((field, array), ty) in batch.schema_ref().fields().iter().zip(batch.columns()).zip(types) {

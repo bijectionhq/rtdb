@@ -8,7 +8,6 @@ pub use adapter::{
 };
 mod auth;
 mod config;
-mod error;
 mod execute;
 mod actions;
 mod upload;
@@ -19,7 +18,6 @@ mod server;
 mod service;
 mod state;
 mod ticket;
-mod wire;
 #[cfg(all(test, feature = "multi"))]
 mod dst;
 #[cfg(all(test, feature = "multi"))]

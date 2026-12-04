@@ -10,6 +10,7 @@ multi = ["dep:rtdb-adapter", "tonic/tls-ring", "tonic/tls-native-roots"]
 
 [dependencies]
 rtdb-index-writer.workspace = true
+rtdb-flight-wire.workspace = true
 rtdb-native-api.workspace = true
 rtdb-store-api.workspace = true
 rtdb-session.workspace = true
@@ -35,12 +36,9 @@ rtdb-storage.workspace = true
 rtdb-auth.workspace = true
 rtdb-tx.workspace = true
 arrow-array.workspace = true
-arrow-data.workspace = true
 arrow-schema.workspace = true
 arrow-buffer.workspace = true
 arrow-ipc.workspace = true
-arrow-select.workspace = true
-lz4_flex.workspace = true
 bytes.workspace = true
 futures.workspace = true
 http-body = "1"

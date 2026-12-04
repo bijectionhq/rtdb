@@ -5413,11 +5413,9 @@ dependencies = [
  "anyhow",
  "arrow-array",
  "arrow-buffer",
- "arrow-data",
  "arrow-flight",
  "arrow-ipc",
  "arrow-schema",
- "arrow-select",
  "async-stream",
  "async-trait",
  "base64 0.22.1",
@@ -5429,7 +5427,6 @@ dependencies = [
  "hyper-util",
  "logkeeper-contract",
  "logkeeper-testkit",
- "lz4_flex",
  "prost",
  "rtdb-adapter",
  "rtdb-auth",
@@ -5439,6 +5436,7 @@ dependencies = [
  "rtdb-directory",
  "rtdb-expr",
  "rtdb-flight-sql",
+ "rtdb-flight-wire",
  "rtdb-format",
  "rtdb-index",
  "rtdb-index-writer",
@@ -5471,6 +5469,29 @@ dependencies = [
  "tower",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-flight-wire"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-data",
+ "arrow-flight",
+ "arrow-ipc",
+ "arrow-schema",
+ "arrow-select",
+ "bytes",
+ "lz4_flex",
+ "rtdb-columnar",
+ "rtdb-format",
+ "rtdb-plan",
+ "rtdb-tx",
+ "rtdb-types",
+ "serde_json",
+ "tokio",
+ "tonic",
 ]
 
 [[package]]

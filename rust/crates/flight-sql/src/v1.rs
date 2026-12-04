@@ -303,7 +303,7 @@ impl Service {
         let charge = call
             .reserve(result.len())
             .map_err(|status| call.error(error::map_status(status)))?;
-        let body = call.retain_store_read_body(crate::wire::retain(result, charge));
+        let body = call.retain_store_read_body(rtdb_flight_wire::retain(result, charge));
         let mut call = call;
         if let Some(guard) = call.take_store_reply()? {
             return self.store_reply_stream(call, guard, body);
@@ -485,7 +485,7 @@ impl Service {
                 &call.cancellation,
             ))
             .await
-            .ok_or_else(crate::error::cancelled)
+            .ok_or_else(rtdb_flight_wire::error::cancelled)
             .map_err(error::map_status)?
             .map_err(error::anomaly)?;
         self.check_attachment(call, database)?;
@@ -497,7 +497,7 @@ impl Service {
             scope.revalidate(self.0.node.now()).map_err(error::anomaly)?;
         }
         if call.cancellation.is_cancelled() {
-            return Err(error::map_status(crate::error::cancelled()));
+            return Err(error::map_status(rtdb_flight_wire::error::cancelled()));
         }
         if self
             .0

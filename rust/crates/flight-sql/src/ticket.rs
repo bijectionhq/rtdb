@@ -14,7 +14,9 @@ use serde_json::{Map, Value};
 use sha2::Sha256;
 use tonic::Status;
 
-use crate::{error::{invalid, status}, protocol::XTDB_BASE64, state::Owner, wire};
+use rtdb_flight_wire::error::{invalid, status};
+use rtdb_flight_wire as wire;
+use crate::{protocol::XTDB_BASE64, state::Owner};
 
 const MAC_BYTES: usize = 32;
 const NONCE_BYTES: usize = 16;

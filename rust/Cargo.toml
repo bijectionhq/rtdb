@@ -78,6 +78,7 @@ rtdb-server = { path = "crates/server", default-features = false }
 rtdb-metrics = { path = "crates/metrics" }
 rtdb-store-api = { path = "crates/store-api" }
 rtdb-native-api = { path = "crates/native-api" }
+rtdb-flight-wire = { path = "crates/flight-wire" }
 rtdb-flight-sql = { path = "crates/flight-sql" }
 rtdb-ffi = { path = "crates/ffi" }
 rtdb-tls = { path = "crates/tls" }
