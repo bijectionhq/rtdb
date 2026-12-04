@@ -431,8 +431,8 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
             Err(error) if error.code == LOSS_SUCCESSOR_UNROOTED => {}
             Err(error) => panic!("the release failed: {error:?}"),
         }
-        collector.collect_db(successor.0).await.unwrap();
-        collector.collect_db(db.0).await.unwrap();
+        collector.collect_db(&node.lifecycle().log().database(successor.0)).await.unwrap();
+        collector.collect_db(&node.lifecycle().log().database(db.0)).await.unwrap();
         if cell.objects().list(Some(&files)).await.unwrap().is_empty() && cell.objects().list(Some(&roots)).await.unwrap().is_empty() {
             collected = true;
             break;

@@ -870,7 +870,7 @@ async fn fork_racing_a_pass(cell: &Cell, handle: &DatabaseLog) -> MultiDatabase 
     let reclamation = Reclamation::over(&cell.storage);
     let (forked, pass) = futures::join!(
         parent.forks().fork_cold(CHILD, ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW),
-        reclamation.collect_db(DATABASE),
+        reclamation.collect_db(handle),
     );
     let (forked, basis) = forked.unwrap();
     pass.unwrap();
@@ -929,7 +929,7 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     writer.flush_writer().flush().await.unwrap();
     crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
     for db in [DATABASE, CHILD] {
-        Reclamation::over(&cell.storage).collect_db(db).await.unwrap();
+        Reclamation::over(&cell.storage).collect_db(&handle.sibling(db)).await.unwrap();
     }
 
     let child = wake_db(&cell, &handle, CHILD).await;

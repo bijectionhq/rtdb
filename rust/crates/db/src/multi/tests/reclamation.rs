@@ -1,0 +1,147 @@
+use std::collections::BTreeSet;
+
+use bytes::Bytes;
+use logkeeper_contract::{EndCause, Head};
+use rtdb_log::db_log::Epoch;
+use rtdb_storage::{ObjectKey, ObjectStore, sealing::Passthrough};
+
+use crate::{
+    LostEnd,
+    domain::{
+        DisposalTombstone, disposed, forget_left_child, lineage, lineage_secrets,
+        retirements::{self, Retirement},
+        root_registry::{RegisteredPin, deregister_roots, read_registry, register_roots},
+        versioned::delete_missing_ok,
+    },
+    erasure_test::collection::{Collected, Family, Reclamation},
+    test_support::{Cell, CHILD, DATABASE},
+};
+
+#[tokio::test]
+async fn a_lost_head_fences_collection_before_the_release_marker() {
+    let cell = Cell::new();
+    cell.create(CHILD).await;
+    let store = cell.store.as_ref();
+    let object = Passthrough::collection("release-test/object").unwrap();
+    object.write(store, Bytes::new()).await.unwrap();
+    for at in [1, retirements::DISPOSED_AT] {
+        let record = Retirement::new(at, [0; 32], BTreeSet::from([object.key().clone()]), BTreeSet::new());
+        retirements::record(store, CHILD, &record).await.unwrap();
+    }
+    let lost = Head::End {
+        end: logkeeper_contract::Lsn(0), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
+        cause: EndCause::Lost { successor: None }, last_masking: logkeeper_contract::Lsn(0),
+    };
+    let reclamation = Reclamation::over(&cell.storage);
+    assert_eq!(reclamation.collect_after_head(CHILD, LostEnd::is_lost(&lost)).await.unwrap(), Collected::default());
+    assert_eq!(retirements::pending(store, CHILD).await.unwrap().len(), 2);
+    assert!(store.head_fresh(object.key()).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_collection_pass_that_missed_the_lost_head_leaves_the_unmarked_final_record() {
+    let cell = Cell::new();
+    cell.create(CHILD).await;
+    let store = cell.store.as_ref();
+    let object = Passthrough::collection("release-test/object").unwrap();
+    object.write(store, Bytes::new()).await.unwrap();
+    let record = Retirement::new(retirements::DISPOSED_AT, [0; 32], BTreeSet::from([object.key().clone()]), BTreeSet::new());
+    retirements::record(store, CHILD, &record).await.unwrap();
+
+    let reclamation = Reclamation::over(&cell.storage);
+    assert_eq!(reclamation.collect_db(&cell.logs.observer(CHILD)).await.unwrap().pending, 1);
+    assert_eq!(retirements::pending(store, CHILD).await.unwrap()[0].1, record);
+    assert!(store.head_fresh(object.key()).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_child_disposal_can_resume_after_removing_its_lineage_and_birth() {
+    let cell = Cell::new();
+    let store = cell.store.as_ref();
+    lineage::record_child(store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }).await.unwrap();
+    lineage_secrets::write_birth(store, CHILD, DATABASE).await.unwrap();
+    DisposalTombstone::write(store, CHILD, Some(DATABASE)).await.unwrap();
+    let pin = RegisteredPin { child: CHILD, root: (1, [1; 32]) };
+    register_roots(store, DATABASE, Epoch(1), [], None, vec![pin.clone()]).await.unwrap();
+
+    lineage::forget_child(store, DATABASE, CHILD).await.unwrap();
+    lineage::remove(store, CHILD).await.unwrap();
+    lineage_secrets::forget_birth(store, CHILD).await.unwrap();
+    Reclamation::over(&cell.storage).forget_ended(CHILD).await.unwrap();
+    assert!(disposed(store, CHILD).await.unwrap());
+
+    deregister_roots(store, DATABASE, &[pin]).await.unwrap();
+    Reclamation::over(&cell.storage).forget_ended(CHILD).await.unwrap();
+    assert!(!disposed(store, CHILD).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_child_disposal_resumes_its_parents_sweep_after_the_loss_marker_goes() {
+    let cell = Cell::new();
+    let store = cell.store.as_ref();
+    DisposalTombstone::write(store, DATABASE, None).await.unwrap();
+    DisposalTombstone::write(store, CHILD, Some(DATABASE)).await.unwrap();
+
+    Reclamation::over(&cell.storage).forget_ended(CHILD).await.unwrap();
+    assert!(!disposed(store, CHILD).await.unwrap());
+    assert!(!disposed(store, DATABASE).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_parent_disposal_recovers_the_child_tombstones_after_deregistering_its_roots() {
+    let cell = Cell::new();
+    let store = cell.store.as_ref();
+    DisposalTombstone::write(store, CHILD, Some(DATABASE)).await.unwrap();
+    let pin = RegisteredPin { child: CHILD, root: (1, [1; 32]) };
+    register_roots(store, DATABASE, Epoch(1), [], None, vec![pin]).await.unwrap();
+    let reclamation = Reclamation::over(&cell.storage);
+    let prefix = format!("released-pins/{}", DATABASE.simple());
+    reclamation.deregister_disposal_roots(DATABASE, &prefix).await.unwrap();
+    assert!(read_registry(store, DATABASE).await.unwrap().is_none());
+    assert!(disposed(store, CHILD).await.unwrap());
+
+    reclamation.finish_disposal(DATABASE).await.unwrap();
+    assert!(!disposed(store, CHILD).await.unwrap());
+    assert!(store.list(Some(&ObjectKey::new(format!("collection/{prefix}")).unwrap())).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_family_refresh_skips_a_child_removed_after_it_read_the_tree() {
+    let cell = Cell::new();
+    let store = cell.store.as_ref();
+    lineage::record_child(store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }).await.unwrap();
+    let reclamation = Reclamation::over(&cell.storage);
+    let mut family = Family::of(&reclamation, DATABASE).await.unwrap();
+    assert!(family.has_birth(CHILD));
+    let tree = lineage::tree(store, DATABASE).await.unwrap();
+
+    DisposalTombstone::write(store, CHILD, Some(DATABASE)).await.unwrap();
+    lineage::forget_child(store, DATABASE, CHILD).await.unwrap();
+    lineage::remove(store, CHILD).await.unwrap();
+    forget_left_child(store, DATABASE, CHILD).await.unwrap();
+    assert!(!disposed(store, CHILD).await.unwrap());
+
+    family.refresh_members(tree).await.unwrap();
+    assert!(!family.has_birth(CHILD));
+}
+
+#[tokio::test]
+async fn a_stale_tombstone_observation_leaves_the_replacement_intact() {
+    let store = rtdb_storage::MemoryStore::default();
+    DisposalTombstone::write(&store, CHILD, Some(DATABASE)).await.unwrap();
+    let mut observed = DisposalTombstone::read(&store, CHILD).await.unwrap();
+    let old = store.list(None).await.unwrap().pop().unwrap();
+    delete_missing_ok(&store, &old.key).await.unwrap();
+    DisposalTombstone::write(&store, CHILD, Some(DATABASE)).await.unwrap();
+
+    observed.pop().unwrap().delete(&store).await.unwrap();
+    assert_eq!(DisposalTombstone::read(&store, CHILD).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_unversioned_disposal_tombstone_is_refused() {
+    let store = rtdb_storage::MemoryStore::default();
+    let key = ObjectKey::new(format!("disposed/{}", CHILD.simple())).unwrap();
+    store.put(&key, Bytes::new()).await.unwrap();
+    assert_eq!(DisposalTombstone::read(&store, CHILD).await.unwrap_err().code, "rtdb/disposal-tombstone-format");
+}

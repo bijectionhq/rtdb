@@ -101,7 +101,7 @@ impl LogCell {
         DatabaseLog::open(log, self.verifier(), self.limits, &Self::scope(), db_id)
     }
 
-    fn observer(&self, db_id: Uuid) -> DatabaseLog {
+    pub(crate) fn observer(&self, db_id: Uuid) -> DatabaseLog {
         self.database_log(Arc::new(self.handle(OBSERVER)), db_id)
     }
 

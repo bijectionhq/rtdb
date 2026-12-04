@@ -329,7 +329,7 @@ rule DisposalPass {
     -- Past that deadline a kept condemned file raises an `ErasureIncident::ReachedPastDeadline` naming the live member whose own roots, or birth root, reach it, counted as `rtdb_erasure_reached_past_deadline_total`, and the pass fails with it.
     -- Past is judged by the lower bound of a fresh keeper witness, never by the node's clock; a pass that gets none judges nothing, and the kept file is judged again by the next pass.
     -- The swept database's BirthRecord goes once it has no children or open edges, and the database leaves its parent's children.
-    -- Its manifest still names the parent until any released predecessor has collected and no parent registry pins the database, so a retry can finish that work.
+    -- Its tombstone names the parent until any released predecessor has collected and no parent registry pins the database, so a retry can finish that work.
     -- Each pass first executes every OwedCustodyDestroy of the family it can, then, while one it waits on is still owed, deletes nothing and is refused with the retryable `rtdb.multi/disposal-awaits-destroy`, retried by its timer.
     -- A disposal that leaves a member of the family undisposed waits only on the destroys its own database originated, whose revocations its own erase-progress records, manifest and BirthRecord explain; a parent's owed destroy keeps its evidence in the parent, so a child's disposal does not wait on it.
     -- The family's last disposal, once every member of the lineage tree is disposed, waits on every OwedCustodyDestroy of the family, since it takes the lineage key with it.
@@ -349,10 +349,15 @@ rule DisposalPass {
 }
 
 rule TombstoneCollection {
-    -- A disposed database's tombstone, `disposed/<database>`, is the last record of its disposal in the domain's store, and nothing lists it: every reader asks by id.
+    -- A disposed database's tombstone, `disposed/<database>/<version>`, is the last record of its disposal in the domain's store.
+    -- Readers find its versions by database id, and a deleting reader deletes only a version it observed before revalidating the lineage and registry.
     -- It goes once the database has left its lineage and nothing reads it: its lineage manifest and BirthRecord are gone, it is no longer among its parent's children, and no registry of its parent pins it.
+    -- A child unlinks from its parent before removing its own manifest.
+    -- Its tombstone records the parent until the disposal finishes.
+    -- A family refresh revalidates the parent link after reading the child's tombstone.
     -- A founder's goes after its family's lineage key is destroyed, so a disposal that stops before then finds its tombstone and repeats whole.
     -- A tombstone a registered pin still needs stays, and the release of that pin, by the parent writer's `ForkReleased` or by the parent's own disposal, deletes it.
+    -- A parent's disposal records the children whose pins it releases before deregistering them, and retries their tombstone cleanup from those records.
     -- A pin is never released for a child that is neither disposed nor registered, so a pin taken before the child's birth root, while the child is not yet among the parent's children, keeps it whatever the child's tombstone.
     -- Once it has gone the id has no tombstone, no root object and no release: `Collector::dispose` and `collect_disposed` answer it done, a `collect` pass finds nothing, and an erase pass over it as issuer is done.
     -- Only a caller that knows the id was born reads that as finished: a disposal holds the `LogEnded` its checked drop `End` built, and an erase issuer has a ledger.
@@ -380,7 +385,10 @@ rule ReleaseLostRoots {
     -- Each deferral within `DEADLINE_MARGIN` of the deadline it waits on raises the incident a disposal would.
     -- The release writes one final `RetirementRecord` at the disposal position: everything the lost database's current roots reach, what its log names beyond them, and its root objects.
     -- It then records `collection/loss-released/<database>`, from which point its newest root object is no longer one of its current roots, and deregisters its roots, keeping each pin whose child is neither disposed nor registered.
-    -- The final record cannot settle before that marker, since the lost database's newest root is current until then, so a release that stops before it repeats whole and finds its record written, and one that stops after it deregisters the roots again before it collects.
+    -- Ordinary collection defers on a lost `End` until the release marker exists.
+    -- An ordinary pass that observes the final record before observing the marker defers as well.
+    -- A release that stops before the marker finds its retirement record on retry.
+    -- A release that stops after the marker finishes deregistering the roots on retry before collecting.
     -- The record then settles as any other: it waits while a root of the lost database is current, a pin, an open edge or a fork child's birth root among them, and deletes only what no current root of the lineage reaches.
     -- Its segment keys follow the ordinary drop and orphan rules.
     -- Its lineage manifest, BirthRecord and erase ledger stay while a child or an open fork edge links to it.

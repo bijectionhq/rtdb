@@ -568,6 +568,7 @@ The register of formats:
 | 97 | Ordered-index pack spans and manifests bind the captured table erase mask. The writer carries pack references in L0 compaction outputs, and an ordered-index rebuild can witness the erase it masked with `Publication.ordered_index_erase`. The decoder refuses earlier spans and an erase witness on other publications. Format 96 is below the readable floor. |
 | 98 | Adds the `quarantine/<cell>/<db>` register (register format 1), which preserves the first writer equivocation with its segment genesis and seals. Writers check it before append or recovery, and the adapter refuses a new write as `WriterQuarantined` (reason 45). |
 | 99 | A quarantine record carries a pending, verified or accepted state. The verified state records the exact keeper-verified recovery bound. A record without a state is refused. |
+| 100 | Disposal tombstones live at `disposed/<database>/<version>` and hold the parent id, or the database's own id for a founder. A parent persists the child ids of pins it will deregister under `collection/released-pins/<parent>/`. Format 99 and unversioned tombstones are refused. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

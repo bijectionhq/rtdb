@@ -1071,7 +1071,7 @@ impl Storage for NodeStorage {
             let agent = self.agent()?;
             let storage = agent.databases.storage();
             let reclamation = Reclamation::over(&storage);
-            reclamation.collect_db(db.0).await?;
+            reclamation.collect_db(&agent.log.database(db.0)).await?;
             let Some(lost) = reclamation.lost_predecessor(db.0).await? else { return Ok(()) };
             let Some(ended) = agent.lost_end(lost).await? else { return Ok(()) };
             match reclamation.release_lost(ended).await {

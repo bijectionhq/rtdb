@@ -697,7 +697,8 @@ impl FlushRead<'_> {
     /// Collects this database (`Collection::collect`): the files and root objects its roots retired that nothing
     /// current in its lineage still reaches.
     pub(super) async fn collect(&self) -> Result<()> {
-        self.database.options.domain_storage.collect(self.database.options.database).await
+        let Some(seat) = self.database.db_log.seat() else { return Ok(()) };
+        self.database.options.domain_storage.collect(&seat.log).await
     }
 
     pub(super) async fn collect_or_warn(&self) {

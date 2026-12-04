@@ -27,6 +27,14 @@ fn record_key(database: Uuid) -> Result<ObjectKey> {
     Ok(record(database)?.key().clone())
 }
 
+pub(super) async fn has_birth(store: &dyn ObjectStore, database: Uuid) -> Result<bool> {
+    match store.head_fresh(&record_key(database)?).await {
+        Ok(_) => Ok(true),
+        Err(StorageError::MissingObject(_)) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// Records `database`'s place in its fork family from the root it is born on, before that root or its head is
 /// written: a fork child's parent, or `database` itself for one created empty. A repeat is a completed retry.
 pub(crate) async fn record_birth(store: &dyn ObjectStore, database: Uuid, root: &ColdRoot) -> Result<()> {

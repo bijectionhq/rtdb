@@ -310,7 +310,7 @@ pub trait Storage: Send + Sync {
     fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll>;
     /// `Collector::run_erasures`: `db`'s erase job over itself and every descendant, in any pool.
     fn erase(&self, db: Db) -> Fut<'_, ()>;
-    /// Whether storage has tombstoned `db` (`disposed/<db>`, read fresh): its disposal began, and its `dispose` timer
+    /// Whether storage has tombstoned `db` (under `disposed/<db>`, read fresh): its disposal began, and its `dispose` timer
     /// owns the rest. The timers' disposal backstop arms nothing for such a database. The tombstone goes last once the
     /// disposal has finished, and a marker the backstop arms after that settles at once. Refuses [`DISPOSED_UNKNOWN`]
     /// while storage does not answer it.

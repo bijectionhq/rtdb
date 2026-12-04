@@ -111,14 +111,15 @@ pub async fn registered_root(store: &dyn ObjectStore, db_id: Uuid, through: u64,
     Ok(decode_registry(&bytes)?.live.contains(&(through, digest)))
 }
 
-/// Deregisters every root of the disposed `db_id` but the pins in `kept`.
-pub async fn deregister_roots(store: &dyn ObjectStore, db_id: Uuid, kept: &[RegisteredPin]) -> Result<()> {
+/// Deregisters the disposed `db_id`'s own roots and the pins it recorded for release.
+pub async fn deregister_roots(store: &dyn ObjectStore, db_id: Uuid, released: &[RegisteredPin]) -> Result<()> {
     let registry = registry(db_id);
     loop {
         let observed = registry.read(store).await?;
         let Some(bytes) = observed.bytes.as_ref() else { return Ok(()) };
         let current = decode_registry(bytes)?;
-        let next = Registry { epoch: current.epoch, live: Vec::new(), pins: kept.to_vec(), pending: Vec::new() };
+        let pins = current.pins.into_iter().filter(|pin| !released.contains(pin)).collect();
+        let next = Registry { epoch: current.epoch, live: Vec::new(), pins, pending: Vec::new() };
         if next.pins.is_empty() {
             return registry.remove(store).await;
         }

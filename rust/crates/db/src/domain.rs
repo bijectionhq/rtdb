@@ -10,7 +10,7 @@ use rtdb_crypt::{KeyService, database_keys::DatabaseKeys};
 use rtdb_directory::Registers;
 use rtdb_storage::{read_tiers::ReadTiers, cache::BufferPool, sealing::{Passthrough, keyrings::{LeaseClock, UnitKeyrings}, unit_store::UnitStore}};
 use rtdb_storage::{ObjectKey, ObjectStore};
-use rtdb_types::{Result, Timestamp};
+use rtdb_types::{Anomaly, Result, Timestamp};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -137,7 +137,7 @@ pub trait AdapterErasure: Send + Sync {
 #[async_trait::async_trait]
 pub trait Collection: Send + Sync {
     /// Deletes what `db`'s roots retired that nothing current in its lineage still reaches.
-    async fn collect(&self, storage: &DomainStorage, db: Uuid) -> Result<()>;
+    async fn collect(&self, storage: &DomainStorage, log: &rtdb_log::DatabaseLog) -> Result<()>;
 
     /// Runs the erase jobs `issuer`'s erase ledger owes.
     async fn run_erasures(&self, storage: &DomainStorage, issuer: Uuid) -> Result<()>;
@@ -363,7 +363,7 @@ impl DomainStorage {
         custody_due::owe(self.store.as_ref(), custody_due::Owed { destroy, revocation, deadline }).await
     }
 
-    /// Whether `db_id` is disposed: its tombstone `disposed/<db_id>`, read fresh.
+    /// Whether `db_id` is disposed: a tombstone under `disposed/<db_id>`, read fresh.
     pub async fn disposed(&self, db_id: Uuid) -> Result<bool> {
         disposed(self.store.as_ref(), db_id).await
     }
@@ -418,9 +418,9 @@ impl DomainStorage {
 }
 
 impl DomainStorage {
-    /// Asks the domain's [`Collection`] to collect `db`.
-    pub(crate) async fn collect(&self, db: Uuid) -> Result<()> {
-        self.collection.collect(self, db).await
+    /// Asks the domain's [`Collection`] to collect the database of `log`.
+    pub(crate) async fn collect(&self, log: &rtdb_log::DatabaseLog) -> Result<()> {
+        self.collection.collect(self, log).await
     }
 
     /// Asks the domain's [`Collection`] to run the erase jobs `issuer`'s erase ledger owes.
@@ -467,8 +467,46 @@ pub async fn loss_links(store: &dyn ObjectStore, seeds: impl IntoIterator<Item =
     Ok(links)
 }
 
-pub fn tombstone(db_id: Uuid) -> Result<Passthrough> {
-    Ok(Passthrough::tombstone(db_id)?)
+#[derive(Debug)]
+pub struct DisposalTombstone {
+    key: ObjectKey,
+    parent: Option<Uuid>,
+}
+
+impl DisposalTombstone {
+    pub fn parent(&self) -> Option<Uuid> { self.parent }
+
+    pub async fn write(store: &dyn ObjectStore, db: Uuid, parent: Option<Uuid>) -> Result<()> {
+        let version = Passthrough::tombstone(db, Uuid::new_v4())?;
+        store.write(version.key(), bytes::Bytes::copy_from_slice(parent.unwrap_or(db).as_bytes()), rtdb_storage::Precondition::Absent).await?;
+        Ok(())
+    }
+
+    pub async fn read(store: &dyn ObjectStore, db: Uuid) -> Result<Vec<Self>> {
+        let prefix = ObjectKey::new(format!("disposed/{}", db.simple()))?;
+        let mut observed = Vec::new();
+        for object in store.list(Some(&prefix)).await? {
+            let version = object.key.as_str().strip_prefix(prefix.as_str()).and_then(|tail| tail.strip_prefix('/'));
+            if version.and_then(|id| Uuid::parse_str(id).ok()).is_none() {
+                return Err(Anomaly::unsupported("rtdb/disposal-tombstone-format", "A disposal tombstone has no version"));
+            }
+            match store.read_object(&object.key, ObjectRead::Fresh).await {
+                Ok(bytes) => {
+                    let parent = Uuid::from_slice(&bytes).map_err(|_| Anomaly::fault(
+                        "rtdb/disposal-tombstone", "A disposal tombstone has a malformed parent id"))?;
+                    observed.push(Self { key: object.key, parent: (parent != db).then_some(parent) });
+                }
+                Err(rtdb_storage::Error::MissingObject(_)) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(observed)
+    }
+
+    // The publication's unique key is the version precondition. A later write uses a different key.
+    pub async fn delete(self, store: &dyn ObjectStore) -> Result<()> {
+        versioned::delete_missing_ok(store, &self.key).await
+    }
 }
 
 /// Records that a lost database's newest root object no longer counts as a current root of its lineage.
@@ -485,11 +523,7 @@ pub async fn released(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
 }
 
 pub async fn disposed(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
-    match store.read_object(tombstone(db_id)?.key(), ObjectRead::Fresh).await {
-        Ok(_) => Ok(true),
-        Err(rtdb_storage::Error::MissingObject(_)) => Ok(false),
-        Err(error) => Err(error.into()),
-    }
+    Ok(!DisposalTombstone::read(store, db_id).await?.is_empty())
 }
 
 /// Deletes the tombstone of the disposed `child`, which has left `parent`'s children, once no registry of `parent` pins
@@ -497,28 +531,31 @@ pub async fn disposed(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
 /// A tombstone a pin still needs stays, and the release of that pin, by the parent's writer or by the parent's own
 /// disposal, comes back for it.
 pub async fn forget_left_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
-    if !disposed(store, child).await? || lineage::lineage(store, parent).await?.children.contains(&child) {
+    let observed = DisposalTombstone::read(store, child).await?;
+    if observed.is_empty() || lineage::lineage(store, parent).await?.children.contains(&child)
+        || lineage::exists(store, child).await? || lineage_secrets::has_birth(store, child).await?
+    {
         return Ok(());
     }
     let pinned = child_is_pinned(store, parent, child).await?;
     if pinned { return Ok(()); }
-    if let Some(recorded_parent) = lineage::lineage(store, child).await?.parent() {
-        // The child's disposal uses its manifest to retry collection of a released parent after unlinking.
-        if recorded_parent != parent || released(store, parent).await? { return Ok(()); }
-        lineage::remove(store, child).await?;
-    }
-    forget_tombstone(store, child).await
+    let observed = observed.into_iter().filter(|tombstone| tombstone.parent == Some(parent)).collect();
+    forget_tombstones(store, child, observed).await
 }
 
-pub async fn child_is_pinned(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<bool> {
+async fn child_is_pinned(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<bool> {
     Ok(root_registry::read_registry(store, parent).await?
         .is_some_and(|registry| registry.pins.iter().any(|pin| pin.child == child)))
 }
 
-/// Deletes `db_id`'s tombstone, the last record of its disposal in the domain's store.
-pub async fn forget_tombstone(store: &dyn ObjectStore, db_id: Uuid) -> Result<()> {
-    if released(store, db_id).await? {
-        versioned::delete_missing_ok(store, loss_released(db_id)?.key()).await?;
+/// Removes the observed tombstones after clearing any loss release marker.
+pub async fn forget_tombstones(store: &dyn ObjectStore, db: Uuid, observed: Vec<DisposalTombstone>) -> Result<()> {
+    if observed.is_empty() { return Ok(()); }
+    if released(store, db).await? {
+        versioned::delete_missing_ok(store, loss_released(db)?.key()).await?;
     }
-    versioned::delete_missing_ok(store, tombstone(db_id)?.key()).await
+    for tombstone in observed {
+        tombstone.delete(store).await?;
+    }
+    Ok(())
 }

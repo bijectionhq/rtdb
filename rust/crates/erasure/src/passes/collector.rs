@@ -34,8 +34,9 @@ impl Collector {
             super::collection::Disposal::Absent => return Ok(()),
             super::collection::Disposal::Undisposed => {
                 ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await?;
+                let parent = crate::erasure_writer::domain::lineage::lineage(store, db_id).await?.parent();
                 reclamation.record_disposal(db_id).await?;
-                crate::erasure_writer::domain::tombstone(db_id)?.write(store, bytes::Bytes::new()).await?;
+                crate::erasure_writer::domain::DisposalTombstone::write(store, db_id, parent).await?;
             }
             super::collection::Disposal::Disposing => {}
         }

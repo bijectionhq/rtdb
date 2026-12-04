@@ -36,9 +36,9 @@ pub struct Passthrough {
 }
 
 impl Passthrough {
-    /// `disposed/<database>`: an empty tombstone.
-    pub fn tombstone(database: Uuid) -> Result<Self> {
-        Self::publication(format!("disposed/{}", database.simple()))
+    /// `disposed/<database>/<version>`: one publication of a disposal tombstone.
+    pub fn tombstone(database: Uuid, version: Uuid) -> Result<Self> {
+        Self::publication(format!("disposed/{}/{}", database.simple(), version.simple()))
     }
 
     /// `db/<database>/roots/<name>`: a root object.
@@ -102,7 +102,7 @@ mod tests {
     fn each_passthrough_names_its_plaintext_family() {
         let database = Uuid::from_u128(7);
         let cases = [
-            (Passthrough::tombstone(database).unwrap(), KeyFamily::EmptyTombstone),
+            (Passthrough::tombstone(database, Uuid::from_u128(8)).unwrap(), KeyFamily::DisposalTombstone),
             (Passthrough::root_object(database, "00000000000000000001").unwrap(), KeyFamily::RootOfPositions),
             (Passthrough::register_revision(Register::Roots, "a/0000000000000001").unwrap(), KeyFamily::RegistryOfNames),
             (Passthrough::register_revision(Register::Lineage, "a/0000000000000001").unwrap(), KeyFamily::ManifestOfIds),

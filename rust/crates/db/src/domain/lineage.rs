@@ -210,6 +210,10 @@ pub async fn lineage(store: &dyn ObjectStore, database: Uuid) -> Result<Lineage>
     decode(manifest(database).read(store).await?.bytes.as_ref())
 }
 
+pub(super) async fn exists(store: &dyn ObjectStore, database: Uuid) -> Result<bool> {
+    Ok(manifest(database).read(store).await?.bytes.is_some())
+}
+
 /// The lineage tree `database` belongs to, each member with its manifest: its ancestors to the top, then every
 /// descendant of the top, ended ones included, read through the manifests' links and never by listing the domain.
 /// Refuses a tree deeper than [`MAX_FORK_DEPTH`] or a member with more than [`MAX_FORK_FANOUT`] children, so one walk

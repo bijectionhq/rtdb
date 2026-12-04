@@ -216,7 +216,7 @@ impl Cell {
 pub async fn collect_all(cell: &Cell) -> crate::erasure_test::collection::Collected {
     let mut collected = crate::erasure_test::collection::Collected::default();
     for db in [DATABASE, CHILD, SIBLING, OTHER] {
-        let pass = Reclamation::over(&cell.storage).collect_db(db).await.unwrap();
+        let pass = Reclamation::over(&cell.storage).collect_db(&cell.logs.observer(db)).await.unwrap();
         collected.deleted += pass.deleted;
         collected.pending += pass.pending;
     }

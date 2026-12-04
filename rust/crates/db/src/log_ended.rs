@@ -79,6 +79,11 @@ pub struct LostEnd {
 }
 
 impl LostEnd {
+    /// Whether a checked head declares a loss, including a loss with no successor.
+    pub fn is_lost(head: &Head) -> bool {
+        matches!(head, Head::End { cause: EndCause::Lost { .. }, .. })
+    }
+
     /// The witness of `db`'s declared loss, from `head`, `db`'s head as read from its log. Refuses [`NOT_LOST`] for any
     /// other head, and for a loss that names no successor: nothing then reads the lost database's files in its place.
     pub fn checked(db: Uuid, head: &Head) -> Result<Self> {

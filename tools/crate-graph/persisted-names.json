@@ -1,5 +1,5 @@
 {
- "format_version": 99,
+ "format_version": 100,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -862,6 +862,8 @@
    "rtdb/delivery-generation",
    "rtdb/deployment-admin-principal",
    "rtdb/derived-waiting-full",
+   "rtdb/disposal-tombstone",
+   "rtdb/disposal-tombstone-format",
    "rtdb/duplicate-struct-field",
    "rtdb/empty-valid-time",
    "rtdb/encoded-union-leg",
@@ -1074,6 +1076,7 @@
    "rtdb/read-set-miss",
    "rtdb/receipt-decoding",
    "rtdb/receipt-encoding",
+   "rtdb/released-pin",
    "rtdb/replay-removed",
    "rtdb/request-cancelled",
    "rtdb/requirement-failed",
@@ -1250,6 +1253,7 @@
    "quarantine/",
    "receipt/",
    "recovery-custody/",
+   "released-pins/",
    "retired/",
    "retry/",
    "roots/",
