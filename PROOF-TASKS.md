@@ -27,7 +27,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: accept an equal segment at another version; accept a roll to another database; accept a roll to an earlier version.
 
 ## P4 OwedDestroysOutliveNoLineage and destroy ordering
-- status: claimed: codex-rtdb 2026-12-04T15:48:22+01:00
+- status: written 28b4ee5554
 - answered: bug, fixed in 7aaaae9e3d: `owe_committed_revocations` owes each group the request names that the head holds revoked by this database, not the latest revocation's, and `transact_in` replies only once that owe succeeds, so retrying A owes A or fails.
 - answered: bug, fixed in bdf77ea91a: `Work::batchable` refuses a request with any `revoked_groups`, as it refuses an erase, so every revocation goes through `transact_in`, which awaits `owe_committed_revocations` before it replies.
 - answered: no other commit route can revoke. Funded writes are refused by `Transact::check_funded_shape` (`uses_custody`); managed workloads only carry a client transaction under `Write`/`CustodyWrite`, whose `check_write` denies `RevokeCustodyGroup`, or `CloseWriterGuarded`, which must have no ops; adapter submits carry only key-value `adapter::Op`s; Store appends, timed or not, refuse any op beside their one Store op and any `otherwise`; source ingest and binds build only `Put`/`Delete`/source ops; session writes build only `Put`/`Delete`/`Erase`/`Declare`; Store holds, beacons, closure scans and terminals append control records. The inherited revocation `revoke_inherited` issues goes through `transact_in`.
