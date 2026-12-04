@@ -193,6 +193,13 @@ impl OrderedIndexMaintenance {
     ) -> Result<()> {
         let catalog = snapshot.trie_catalog();
         let live = live_tries(catalog, &definition.table);
+        if let Err(refusal) = admit_rebuild(&live, &self.memory) {
+            rtdb_index::artefact::refusals::record_ordered_index_rebuild_refused();
+            tracing::warn!(metric = rtdb_index::artefact::refusals::ORDERED_INDEX_REBUILD_REFUSED_TOTAL,
+                table = %definition.table.schema_and_table(), index = %definition.name, bytes = refusal.bytes, budget = refusal.budget,
+                "Ordered index rebuild refused: its table's live data exceeds the rebuild budget, so the table is read without the index");
+            return Ok(());
+        }
         let sources = trie_sources(snapshot, &definition.table, &live)?;
         let inputs = erase_cuts(&self.storage, &self.memory, &sources, &source_columns(definition), cancellation).await?;
         let pages = PackPages::over(self.storage.object_store(), None);
@@ -236,6 +243,23 @@ impl OrderedIndexMaintenance {
         settle(rtdb_index::publish_derived_run(self.store.as_ref(), publisher, catalog, entry, base, &anchors,
             StagedDerived { file: &path, sha256, length, record }, retires).await)
     }
+}
+
+/// A rebuild holds every change of its table's live tries at once, so it is refused where their data files together
+/// exceed this share of the maintenance memory budget.
+const REBUILD_MEMORY_SHARE: u64 = 4;
+
+/// The live data a refused rebuild would have read, and the budget it exceeded.
+#[derive(Debug, PartialEq, Eq)]
+struct RebuildRefusal {
+    bytes: u64,
+    budget: u64,
+}
+
+fn admit_rebuild(live: &[&CatalogTrie], memory: &MemoryBudget) -> std::result::Result<(), RebuildRefusal> {
+    let budget = memory.limit_bytes() as u64 / REBUILD_MEMORY_SHARE;
+    let bytes = live.iter().fold(0u64, |total, trie| total.saturating_add(u64::try_from(trie.data_file_size).unwrap_or(u64::MAX)));
+    if bytes > budget { Err(RebuildRefusal { bytes, budget }) } else { Ok(()) }
 }
 
 /// The outcome of a publication: `InputNotLive` means compaction replaced an anchor after the plan, and
@@ -822,6 +846,16 @@ mod tests {
     use rtdb_storage::ReservedReads;
     use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
     use rtdb_types::Interval;
+
+    #[test]
+    fn a_rebuild_over_more_live_data_than_its_budget_is_refused_and_counted() -> Result<()> {
+        let trie = |through: u64, size: i64| CatalogTrie::notification(TrieKey::l0(rtdb_types::kernel::Pos(through)).unwrap(), size, None);
+        let (small, large) = (trie(1, 100)?, trie(2, 1 << 20)?);
+        let memory = MemoryBudget::new(1 << 12);
+        assert_eq!(admit_rebuild(&[&small], &memory), Ok(()));
+        assert_eq!(admit_rebuild(&[&small, &large], &memory), Err(RebuildRefusal { bytes: 100 + (1 << 20), budget: 1 << 10 }));
+        Ok(())
+    }
 
     #[test]
     fn erasure_cuts_share_complete_keys_and_keep_keyless_iids_separate() -> Result<()> {

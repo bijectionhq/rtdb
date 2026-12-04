@@ -33,6 +33,7 @@ sha2.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 rtdb-expr.workspace = true

@@ -54,6 +54,7 @@ entity Checkpoint {
 -- Posting and correction pages carry Arrow IPC payloads.
 -- The checkpoint checksum binds its frontier, page scope, source row count, and optional revision root reference.
 -- Maintenance advances a checkpoint over the level-0 tries after it, and rebuilds from every live trie once compaction has written one past it.
+-- A rebuild is refused while its table's live data files exceed a quarter of the maintenance memory budget, counted under `rtdb_ordered_index_rebuild_refused_total` with a warning naming the table and index, and the table is read without the index.
 -- A reader finds a page in the pack whose span holds its generation, and validates its size and digest before decoding its contents.
 -- Arrow references bind the measured subtree count, domain, and coefficient alongside the full key fences.
 -- One Arrow reference row binds the pointer identity once and carries its first and last typed fences separately.

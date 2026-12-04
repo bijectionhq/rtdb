@@ -81,6 +81,20 @@ pub trait ArtefactBuilder: Send + Sync {
     async fn wait_for_work(&self) { std::future::pending::<()>().await }
 }
 
+/// Process-wide counts of artefact builds a kind refused, which `CollectionMetrics` exports.
+pub mod refusals {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// Ordered-index rebuilds refused because the table's live data exceeds the rebuild budget; the table is read
+    /// without the index meanwhile.
+    pub const ORDERED_INDEX_REBUILD_REFUSED_TOTAL: &str = "rtdb_ordered_index_rebuild_refused_total";
+
+    static ORDERED_INDEX_REBUILD_REFUSED: AtomicU64 = AtomicU64::new(0);
+
+    pub fn ordered_index_rebuild_refused() -> u64 { ORDERED_INDEX_REBUILD_REFUSED.load(Ordering::Relaxed) }
+    pub fn record_ordered_index_rebuild_refused() { ORDERED_INDEX_REBUILD_REFUSED.fetch_add(1, Ordering::Relaxed); }
+}
+
 /// What a kind of artefact is handed to build one database's artefacts.
 pub struct ArtefactDatabase {
     pub name: String,

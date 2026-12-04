@@ -2578,6 +2578,7 @@ contract OrderedIndexReplay {
         -- It advances by replaying the level-0 tries after it, and a reader replays them after it too.
         -- Once compaction has written a live trie past the checkpoint, neither advances on it: maintenance rebuilds and a read is not accelerated.
         -- A rebuild replays every live trie of the table as one block at the newest source position, and retires every pack the definition version still records in the same publication.
+        -- A rebuild is refused, and the table read without the index, while its live data files exceed a quarter of the maintenance memory budget.
 
     @invariant ErasureBeforePublication
         -- A step identifies the last erase of each entity across its inputs before projecting events into the ordered index.
