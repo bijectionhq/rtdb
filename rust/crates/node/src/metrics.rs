@@ -39,7 +39,7 @@ impl CatalogMetrics for NodeMetrics {
         };
         rows.push(CatalogMetric::Counter {
             name: INTERACTIVE_CONFLICTS.into(), tags: BTreeMap::new(),
-            count: crate::sql_write::conflicts::interactive() as f64,
+            count: rtdb_session::interactive_conflicts() as f64,
         });
         for database in databases.rows() {
             push_allocator(&mut rows, "buffer-pool", database.name(), database.storage.pool_retained_bytes(), database.storage.scan_byte_limit());

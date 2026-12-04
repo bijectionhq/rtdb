@@ -1,5 +1,8 @@
 //! SQL session state and the ports that open a node’s reads and writes.
 
+mod write_retry;
+pub use write_retry::{FirstAttempt, ResolveAttempt, ResolvedWrite, RetryKey, Writer, complete_write, interactive_conflicts};
+
 mod control;
 pub use control::{ControlExecutionOptions, ControlFrontend, ControlResult, control_schema, transaction_settings};
 

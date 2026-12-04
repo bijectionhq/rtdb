@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, net::IpAddr, sync::{Arc, Weak}, tim
 
 use async_trait::async_trait;
 use rtdb_index_store::{StoreChangedKeys, StoreChanges};
-use rtdb_session::{StoreWatch, StoreWatchResult};
+use rtdb_session::{StoreWatch, StoreWatchResult, Writer};
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_storage::cache::BufferPool;
 use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, Parked, ReclaimedKeys, Role, WritePipeline};
@@ -26,7 +26,7 @@ use uuid::Uuid;
 
 use crate::serving::{
     ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyScan, QueryHead, QuerySource, QueryView, ROW_VISIBILITY,
-    Adapter, AttachmentHealth, Custody, Feed, Health, Lifecycle, RowVisibility, Workload, Writer, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface,
+    Adapter, AttachmentHealth, Custody, Feed, Health, Lifecycle, RowVisibility, Workload, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface,
     TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
 };

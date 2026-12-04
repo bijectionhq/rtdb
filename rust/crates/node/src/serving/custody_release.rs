@@ -419,7 +419,8 @@ mod tests {
     use tokio::sync::Mutex;
 
     use super::*;
-    use crate::serving::{QuerySource, QueryView, Writer, reads::apply_test_transaction};
+    use crate::serving::{QuerySource, QueryView, reads::apply_test_transaction};
+    use rtdb_session::Writer;
 
     const DATABASE_ID: [u8; 16] = [1; 16];
     const GROUP: CustodyGroupId = [2; 16];

@@ -8,7 +8,7 @@ use rtdb_index::{head::HeadState, read::Read};
 use rtdb_index_store::{KeyRange, StorePage, StoreRead, closure_fence::ClosureMarkerReads, closure_fence::closure_marker_ranges, closure_fence::needs_closure_check, sizes::StorageSizes};
 use rtdb_index_meta::{FoldMeta, RestoreMark, Cut};
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
-use rtdb_session::{StoreTouches, StoreWatch, StoreWatchResult};
+use rtdb_session::{StoreTouches, StoreWatch, StoreWatchResult, Writer};
 use rtdb_index_meta::store_rows::StoreReads;
 use rtdb_index_store::{StoreChangedKeys, StoreChanges, StoreView};
 use rtdb_query::{QueryContext};
@@ -608,14 +608,6 @@ pub trait Health: Send + Sync {
     /// Runs a flush cut on this node's writer if policy calls for one, and reports whether one published; a follower
     /// has none to run.
     async fn finish_block(&self) -> Result<bool>;
-}
-
-/// Transactions submitted to the attachment's database, and their receipts.
-#[async_trait]
-pub trait Writer: Send + Sync {
-    async fn transact(&self, request: Transact, cancellation: &CancellationToken) -> Result<Receipt>;
-
-    async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt>;
 }
 
 pub enum TransactionWriter<'a> {
