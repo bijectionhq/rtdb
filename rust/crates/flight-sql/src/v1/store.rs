@@ -31,20 +31,27 @@ use rtdb_metrics::dst_trace;
 use rtdb_types::{Timestamp, rtdb_v1::{At, Basis}};
 use tonic::Status;
 
-use super::MAX_WAIT;
+use crate::v1::MAX_WAIT;
 use rtdb_native_api::error;
 #[cfg(feature = "multi")]
 use rtdb_store_api::{StoreAction, StoreAppendInput, append_reply, database_id, ranges, reads_within, v1 as proto, within};
 use crate::service::{Call, Service};
 
+#[path = "store/access.rs"]
 pub(crate) mod access;
 #[cfg(feature = "multi")]
+#[path = "store/hold_version.rs"]
 mod hold_version;
+#[path = "store/purge.rs"]
 mod purge;
+#[path = "store/read_reply.rs"]
 mod read_reply;
+#[path = "store/sizes.rs"]
 mod sizes;
 #[cfg(feature = "multi")]
+#[path = "store/timed_append.rs"]
 pub(crate) mod timed_append;
+#[path = "store/writer.rs"]
 mod writer;
 
 pub(crate) const ADDRESS_CLOSE_PROVIDER_READY: bool = false;
@@ -185,7 +192,14 @@ fn read_batch_basis(at: At, database_id: [u8; 16], expected_pages: usize, pages:
 }
 
 impl Service {
-    pub(super) async fn store_action(&self, call: &Call, name: &str, body: Bytes) -> Result<Vec<u8>, Status> {
+    pub(crate) async fn serve_store_action(
+        &self, call: Call, action: arrow_flight::Action,
+    ) -> Result<tonic::Response<crate::service::Output<arrow_flight::Result>>, Status> {
+        let outcome = self.store_action(&call, &action.r#type, action.body).await;
+        self.action_body_response(call, outcome)
+    }
+
+    async fn store_action(&self, call: &Call, name: &str, body: Bytes) -> Result<Vec<u8>, Status> {
         match StoreAction::decode(name, body, cfg!(feature = "multi"))? {
             StoreAction::Read(request) => self.store_read(call, request).await,
             StoreAction::Append(request) => self.store_append(call, request).await,
@@ -456,7 +470,7 @@ impl Service {
         if let Some(key_sha256) = &trace_key {
             dst_trace::record("store_request", || serde_json::json!({"key_sha256": key_sha256}));
         }
-        let decided = super::writer(driver, "rtdb.store.v1")?.transact(transaction, &call.cancellation).await;
+        let decided = crate::v1::writer(driver, "rtdb.store.v1")?.transact(transaction, &call.cancellation).await;
         let reply = (|| {
             if decided.is_ok() {
                 self.check_attachment(call, &database)?;

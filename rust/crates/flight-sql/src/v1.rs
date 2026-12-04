@@ -1,4 +1,12 @@
-use rtdb_native_api::{action::{CAPABILITIES, CLOSE_EXACT_READ, CUSTODY_RELEASE, OPEN_EXACT_READ, MANAGED_WORKLOAD, RETIRED_BRANCH_ACTIONS, SCOPED_HOLD, TRANSACT, TX_STATUS, Ticket, decode_action_body, is_admin_action}, error, transact::{self, check_key, require_main_source}, v1 as proto};
+use rtdb_native_api::{
+    action::{
+        CAPABILITIES, CLOSE_EXACT_READ, CUSTODY_RELEASE, MANAGED_WORKLOAD, OPEN_EXACT_READ,
+        RETIRED_BRANCH_ACTIONS, SCOPED_HOLD, TRANSACT, TX_STATUS, Ticket, decode_action_body,
+    },
+    error,
+    transact::{self, check_key, require_main_source},
+    v1 as proto,
+};
 use std::{sync::Arc, time::Duration};
 
 use arrow_flight::{self as flight, FlightData};
@@ -11,16 +19,13 @@ use rtdb_tx::transact::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASU
 use rtdb_types::{Timestamp, rtdb_v1::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF}};
 use tonic::{Response, Status};
 
-use crate::{
-    service::{Call, Output, Service, result_stream},
-};
+use crate::service::{Call, Output, Service};
 
 mod changes;
 pub(crate) mod custody;
 pub(crate) mod exact_read;
 mod query;
 mod scoped_hold;
-pub(crate) mod store;
 pub(crate) mod appointment;
 mod workload;
 
@@ -30,18 +35,11 @@ const APPLIED_POSITION: &str = "query.applied-position";
 const FOLLOWER_PROGRESS: &str = "query.follower-progress";
 const MAX_PAGE_ROWS: u32 = 4096;
 const MAX_CHANGE_GROUPS: u32 = 256;
-const MAX_WAIT: Duration = Duration::from_secs(30);
-pub(crate) use store::access as store_access;
+pub(crate) const MAX_WAIT: Duration = Duration::from_secs(30);
 #[derive(Default)]
 pub(crate) struct State {
     plans: query::PlanCache,
     scoped_reads: custody::ScopedReads,
-}
-
-/// The v1 actions a store-only listener serves: the ordered-bytes store and
-/// deployment administration.
-pub(crate) fn store_only_admits(name: &str) -> bool {
-    rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name) || is_admin_action(name)
 }
 
 fn requires_live_funding(request: &proto::TransactRequest) -> bool {
@@ -224,7 +222,6 @@ impl Service {
                 .and_then(|request| self.close_exact_read(&call, &request.scope)),
             SCOPED_HOLD => rtdb_types::boxed(|| self.scoped_hold_action(&call, &action.body)).await,
             name if RETIRED_BRANCH_ACTIONS.contains(&name) => Err(error::anomaly(rtdb_tx::transact::branches_retired())),
-            name if rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name) => rtdb_types::boxed(|| self.store_action(&call, name, action.body)).await,
             TRANSACT => rtdb_types::boxed(|| self.v1_transact(&call, action.body)).await,
             MANAGED_WORKLOAD => rtdb_types::boxed(|| self.managed_workload_action(&call, action.body)).await,
             TX_STATUS => match decode_action_body(action.body) {
@@ -235,16 +232,7 @@ impl Service {
             name if rtdb_native_api::deployment::ACTIONS.contains(&name) => rtdb_types::boxed(|| self.admin_action(&call, name, action.body)).await,
             _ => Err(error::unsupported("admin")),
         };
-        let result = outcome.map_err(|status| call.error(status))?;
-        let charge = call
-            .reserve(result.len())
-            .map_err(|status| call.error(error::map_status(status)))?;
-        let body = call.retain_store_read_body(rtdb_flight_wire::retain(result, charge));
-        let mut call = call;
-        if let Some(guard) = call.take_store_reply()? {
-            return self.store_reply_stream(call, guard, body);
-        }
-        result_stream(call, vec![Ok(flight::Result { body })]).map_err(error::map_status)
+        self.action_body_response(call, outcome)
     }
 
     async fn v1_transact(&self, call: &Call, source: Bytes) -> Result<Vec<u8>, Status> {
@@ -454,30 +442,6 @@ fn trailer(message: impl Message) -> FlightData {
     FlightData {
         app_metadata: message.encode_to_vec().into(),
         ..Default::default()
-    }
-}
-
-#[cfg(test)]
-mod store_only_tests {
-    use super::*;
-    use rtdb_native_api::action::MANAGED_CREATE;
-
-    #[test]
-    fn release_checked_readers_admit_only_the_store_read_actions() {
-        let actions = rtdb_store_api::action::actions(cfg!(feature = "multi"))
-            .filter(|name| rtdb_store_api::action::is_reader_action(name))
-            .collect::<Vec<_>>();
-        assert_eq!(actions, [rtdb_store_api::action::READ, rtdb_store_api::action::WATCH, rtdb_store_api::action::CHANGED_KEYS, rtdb_store_api::action::RANK]);
-    }
-
-    #[test]
-    fn a_store_only_listener_admits_the_store_and_administration_alone() {
-        for action in [rtdb_store_api::action::READ, rtdb_store_api::action::APPEND, rtdb_store_api::action::WATCH, rtdb_store_api::action::STORAGE_SIZES, MANAGED_CREATE, rtdb_native_api::deployment::DELETE, rtdb_native_api::deployment::RECLAIM_KEYS] {
-            assert!(store_only_admits(action), "{action}");
-        }
-        for action in [CAPABILITIES, TX_STATUS, MANAGED_WORKLOAD, "rtdb.v1.Transact", CUSTODY_RELEASE] {
-            assert!(!store_only_admits(action), "{action}");
-        }
     }
 }
 

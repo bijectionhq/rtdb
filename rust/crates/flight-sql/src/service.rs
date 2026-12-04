@@ -125,7 +125,7 @@ pub(crate) struct Call {
     pub(crate) adapter_attachment: Option<Arc<rtdb_node::Database>>,
     store_read: Option<Arc<StoreReadLease>>,
     _reservation: Arc<MemoryReservation>,
-    store_reply: std::sync::Mutex<Option<crate::v1::store::StoreReplyGuard>>,
+    store_reply: std::sync::Mutex<Option<crate::store::StoreReplyGuard>>,
     egress: Option<Arc<crate::server::FlightEgress>>,
     routed_delivery: bool,
     #[cfg(feature = "multi")]
@@ -159,7 +159,7 @@ impl Call {
         }
     }
 
-    pub(crate) fn retain_store_reply(&self, guard: crate::v1::store::StoreReplyGuard) -> Result<(), Status> {
+    pub(crate) fn retain_store_reply(&self, guard: crate::store::StoreReplyGuard) -> Result<(), Status> {
         let mut slot = self.store_reply.lock().map_err(|_| Status::internal("Store reply ownership is unavailable"))?;
         if slot.is_some() {
             return Err(Status::internal("An action owns one Store reply"));
@@ -168,7 +168,7 @@ impl Call {
         Ok(())
     }
 
-    pub(crate) fn take_store_reply(&mut self) -> Result<Option<crate::v1::store::StoreReplyGuard>, Status> {
+    pub(crate) fn take_store_reply(&mut self) -> Result<Option<crate::store::StoreReplyGuard>, Status> {
         Ok(self.store_reply.get_mut().map_err(|_| Status::internal("Store reply ownership is unavailable"))?.take())
     }
 
@@ -214,7 +214,7 @@ impl Call {
         Ok(())
     }
 
-    pub(crate) fn handoff_store_reply(&self, guard: crate::v1::store::StoreReplyGuard) -> Result<(), Status> {
+    pub(crate) fn handoff_store_reply(&self, guard: crate::store::StoreReplyGuard) -> Result<(), Status> {
         let egress = self.egress.as_ref().ok_or_else(|| Status::unavailable("The retained Store watch has no socket fence"))?;
         egress.retain_store_reply(guard, self.store_read.clone())
             .map_err(|_| Status::unavailable("The retained Store watch expired before delivery"))
@@ -389,7 +389,7 @@ impl Service {
         let transport = request.extensions().get::<crate::server::FlightConnectInfo>();
         let is_handshake = matches!(kind, CallKind::Handshake);
         #[cfg(feature = "multi")]
-        let timed_store = crate::v1::store::timed_append::requested_database_id(request.metadata())?;
+        let timed_store = crate::store::timed_append::requested_database_id(request.metadata())?;
         #[cfg(not(feature = "multi"))]
         let timed_store: Option<[u8; 16]> = None;
         if timed_store.is_some() && (!is_handshake || self.follower_only()
@@ -398,7 +398,7 @@ impl Service {
         {
             return Err(Status::invalid_argument("Timed Store enrollment requires a direct writer handshake"));
         }
-        let store_access_probe = crate::v1::store_access::probe(request.metadata(), is_handshake)?;
+        let store_access_probe = crate::store::access::probe(request.metadata(), is_handshake)?;
         if timed_store.is_some() && store_access_probe.is_some() {
             return Err(Status::invalid_argument("A timed Store handshake cannot probe access"));
         }
@@ -605,7 +605,7 @@ impl Service {
                     Some(attachment) => attachment,
                     None => catalog.database(placed_name()?).map_err(status)?,
                 };
-                return Err(crate::v1::store_access::store_denial(&caller, &attachment, expected));
+                return Err(crate::store::access::store_denial(&caller, &attachment, expected));
             }
             if store_action { StoreRelease::require(None)?; }
             if self.follower_only() && (!caller.verified_credential || caller.principal.label_scope().is_some()) {
@@ -711,6 +711,21 @@ impl Service {
             isolated_watch };
         self.publish(); Ok(call)
     }
+    pub(crate) fn action_body_response(
+        &self, call: Call, outcome: Result<Vec<u8>, Status>,
+    ) -> Result<Response<Output<flight::Result>>, Status> {
+        let result = outcome.map_err(|status| call.error(status))?;
+        let charge = call
+            .reserve(result.len())
+            .map_err(|status| call.error(rtdb_native_api::error::map_status(status)))?;
+        let body = call.retain_store_read_body(rtdb_flight_wire::retain(result, charge));
+        let mut call = call;
+        if let Some(guard) = call.take_store_reply()? {
+            return self.store_reply_stream(call, guard, body);
+        }
+        result_stream(call, vec![Ok(flight::Result { body })]).map_err(rtdb_native_api::error::map_status)
+    }
+
     pub async fn admit_database(&self, database: &str) -> Result<bool, Status> {
         Ok(self.0.node.catalog().database(database).is_ok())
     }
@@ -804,7 +819,7 @@ impl FlightService for Service {
             && !call.session.fresh_replica && !self.follower_only();
         let fenced_purge = retained_basis_append && self.supports_store_purge_floor(&call).await;
         let owned_store = retained_basis_append && self.admits_owned_store_handshake(&call).await;
-        let address_closes = owned_store && crate::v1::store::ADDRESS_CLOSE_PROVIDER_READY;
+        let address_closes = owned_store && crate::store::ADDRESS_CLOSE_PROVIDER_READY;
         #[cfg(feature = "multi")]
         let timed_append = call.session.timed_store.as_ref().map(|session| session.database_id);
         #[cfg(feature = "multi")]
@@ -817,7 +832,7 @@ impl FlightService for Service {
         if let Some(database_id) = timed_append {
             reply.metadata_mut().insert(rtdb_store_api::action::TIMED_APPEND_CAPABILITY, tonic::metadata::MetadataValue::from_static("1"));
             reply.metadata_mut().insert_bin(
-                crate::v1::store::timed_append::DATABASE_ID_HEADER,
+                crate::store::timed_append::DATABASE_ID_HEADER,
                 tonic::metadata::MetadataValue::from_bytes(&database_id),
             );
         }
@@ -831,7 +846,7 @@ impl FlightService for Service {
         }
         if address_closes {
             use rtdb_store_api::action::{ADDRESS_CLOSE_CAPABILITY, FACT_CLOSE_CAPABILITY, GROUPED_CLOSE_CAPABILITY};
-            use crate::v1::store::FACT_CLOSE_PROVIDER_READY;
+            use crate::store::FACT_CLOSE_PROVIDER_READY;
             let metadata = reply.metadata_mut();
             metadata.insert(ADDRESS_CLOSE_CAPABILITY, tonic::metadata::MetadataValue::from_static("1"));
             metadata.insert(GROUPED_CLOSE_CAPABILITY, tonic::metadata::MetadataValue::from_static("1"));
@@ -982,8 +997,9 @@ impl FlightService for Service {
         if native_action::requests_funded_offer(name) {
             return Err(rtdb_native_api::error::funding_kernel_unavailable());
         }
-        if native_action::is_action(name) || rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name) {
-            if self.0.config.store_only && name != native_action::TRANSACT && !crate::v1::store_only_admits(name) {
+        let store = rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name);
+        if native_action::is_action(name) || store {
+            if self.0.config.store_only && name != native_action::TRANSACT && !store_only_admits(name) {
                 return Err(Status::unimplemented(format!("This listener serves rtdb.store.v1, not {name}")));
             }
             let kind = match name {
@@ -996,12 +1012,16 @@ impl FlightService for Service {
                 native_action::TRANSACT => CallKind::V1Appointment,
                 name if rtdb_store_api::action::is_reader_action(name) => CallKind::StoreRead,
                 name if rtdb_store_api::action::is_writer_action(name) => CallKind::StoreWriter,
-                name if rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name) => CallKind::Store,
+                _ if store => CallKind::Store,
                 _ => CallKind::V1Action,
             };
             let call = self.call_with_kind(&request, request.get_ref().encoded_len(), kind)
                 .await.map_err(|status| kind.v1_admission_status(status))?;
-            return rtdb_types::boxed(|| self.v1_action(call, request.into_inner())).await;
+            let action = request.into_inner();
+            if store {
+                return rtdb_types::boxed(|| self.serve_store_action(call, action)).await;
+            }
+            return rtdb_types::boxed(|| self.v1_action(call, action)).await;
         }
         let kind = CallKind::action(name);
         let admitted = rtdb_types::boxed(|| self.call_with_kind(&request, request.get_ref().encoded_len(), kind)).await;
@@ -1184,5 +1204,35 @@ mod tests {
         let selected = routed_answer_deadline(Some(short), true, rtdb_node::process_clock()).unwrap();
         assert!(short.covers(selected) && selected.covers(short));
         assert!(routed_answer_deadline(Some(long), false, rtdb_node::process_clock()).unwrap().covers(long));
+    }
+}
+
+/// The v1 actions a store-only listener serves: the ordered-bytes store and
+/// deployment administration.
+fn store_only_admits(name: &str) -> bool {
+    rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name) || native_action::is_admin_action(name)
+}
+
+#[cfg(test)]
+mod store_only_tests {
+    use super::*;
+    use rtdb_native_api::action::{CAPABILITIES, CUSTODY_RELEASE, MANAGED_CREATE, MANAGED_WORKLOAD, TX_STATUS};
+
+    #[test]
+    fn release_checked_readers_admit_only_the_store_read_actions() {
+        let actions = rtdb_store_api::action::actions(cfg!(feature = "multi"))
+            .filter(|name| rtdb_store_api::action::is_reader_action(name))
+            .collect::<Vec<_>>();
+        assert_eq!(actions, [rtdb_store_api::action::READ, rtdb_store_api::action::WATCH, rtdb_store_api::action::CHANGED_KEYS, rtdb_store_api::action::RANK, rtdb_store_api::action::READ_WRITER_HANDOFF]);
+    }
+
+    #[test]
+    fn a_store_only_listener_admits_the_store_and_administration_alone() {
+        for action in [rtdb_store_api::action::READ, rtdb_store_api::action::APPEND, rtdb_store_api::action::WATCH, rtdb_store_api::action::STORAGE_SIZES, MANAGED_CREATE, rtdb_native_api::deployment::DELETE, rtdb_native_api::deployment::RECLAIM_KEYS] {
+            assert!(store_only_admits(action), "{action}");
+        }
+        for action in [CAPABILITIES, TX_STATUS, MANAGED_WORKLOAD, "rtdb.v1.Transact", CUSTODY_RELEASE] {
+            assert!(!store_only_admits(action), "{action}");
+        }
     }
 }

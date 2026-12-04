@@ -32,6 +32,8 @@ pub const GATEWAY_ANSWER_DEADLINE_HEADER: &str = "x-rtdb-answer-deadline";
 pub const ISOLATED_WATCH_FORWARD: &str = "isolated-watch";
 
 mod v1;
+#[path = "v1/store.rs"]
+mod store;
 mod trace_scope;
 #[cfg(feature = "multi")]
 mod admin;
