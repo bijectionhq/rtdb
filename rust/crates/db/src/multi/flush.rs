@@ -36,10 +36,6 @@ const CATALOG_CODEC: u64 = 1;
 /// How many times a root is cut again because an erase entry naming a table it sketches landed while it was written.
 const DROP_ATTEMPTS: usize = 4;
 
-/// The longest a hold delays the drop of covered log segments (IDEAL §0.1, §10: pins expire within `W_max`), counted in
-/// keeper time from the first flush it delayed. Past it the drop goes ahead under the hold, and an incident is counted.
-pub(crate) const W_MAX: Duration = Duration::from_secs(24 * 60 * 60);
-
 /// What a root covers: a flush cut's `FlushCut`, with the fold metadata frozen there, or the head as it stands.
 #[derive(Clone)]
 pub(super) enum RootCut {
@@ -684,7 +680,7 @@ impl MultiDatabase {
             }
             erasure_incidents::record_segment_drop_forced();
             tracing::error!(metric = erasure_incidents::SEGMENT_DROP_FORCED_TOTAL, code = %refusal.code, through = coverage.through.0,
-                since, "A hold outlived W_MAX or an erase's deadline: the covered log segments drop under it");
+                since, "A hold outlived W_max or an erase's deadline: the covered log segments drop under it");
         }
         self.require_authority(tenure)?;
         self.stream.drop_covered(&coverage).await.map_err(|error| self.mutation_failed(error))?;
@@ -692,13 +688,15 @@ impl MultiDatabase {
         self.refresh().await
     }
 
-    /// Whether a hold that first delayed a drop at `since` delays it no longer at `lower`: it has for [`W_MAX`], or an
-    /// open erase's `erase_by − L_KEY` is reached, by which every copy of what it erased, the log's too, must be gone.
+    /// Whether a hold that first delayed a drop at `since` delays it no longer at `lower`: an open erase's
+    /// `erase_by − L_KEY` is reached, by which every copy of what it erased, the log's too, must be gone; or the hold has
+    /// delayed it for `W_max` (IDEAL §10: no pin outlives it), the most history a database keeps,
+    /// [`super::MAX_HISTORY_WINDOW`].
     fn drop_hold_lapsed(&self, since: i64, lower: i64) -> bool {
         let micros = |bound: Duration| i64::try_from(bound.as_micros()).unwrap_or(i64::MAX);
         let erase_due = self.state().transactions.head().meta.earliest_erase_by(u64::MAX)
             .is_some_and(|erase_by| lower >= erase_by.0.saturating_sub(micros(L_KEY)));
-        erase_due || lower >= since.saturating_add(micros(W_MAX))
+        erase_due || lower >= since.saturating_add(micros(super::MAX_HISTORY_WINDOW))
     }
 }
 

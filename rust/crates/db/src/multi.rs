@@ -401,7 +401,8 @@ pub struct MultiDatabase {
     /// later catch-up refuses with it: nothing rebuilds a rewound log.
     regressed: Option<Anomaly>,
     /// The keepers' lower time bound at which a hold first delayed the drop of covered log segments, cleared once a
-    /// drop runs: a hold delays it at most [`flush::W_MAX`] from there.
+    /// drop runs: a hold delays it at most `W_max` ([`MAX_HISTORY_WINDOW`]) from there, or until an open erase's
+    /// `erase_by − L_KEY`.
     drop_held_since: Option<i64>,
     /// A scratch residence's lease on the root it installed last.
     /// Holds each cut's upload until a test releases a permit.

@@ -21,7 +21,7 @@ pub mod erasure_incidents {
     pub const UNSEALED_TOTAL: &str = "rtdb_erasure_unsealed_total";
     /// Flushes whose drop of covered log segments an active hold delayed, each retried at the next flush.
     pub const SEGMENT_DROP_HELD_TOTAL: &str = "rtdb_erasure_segment_drop_held_total";
-    /// Drops of covered log segments that went ahead under a hold past `W_MAX` or an erase's `erase_by − L_KEY`.
+    /// Drops of covered log segments that went ahead under a hold past `W_max` or an erase's `erase_by − L_KEY`.
     pub const SEGMENT_DROP_FORCED_TOTAL: &str = "rtdb_erasure_segment_drop_forced_total";
 
     static PUNCTURE_LATE: AtomicU64 = AtomicU64::new(0);
