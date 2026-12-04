@@ -11,14 +11,10 @@ use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_db::CredentialRef;
 use rtdb_directory::{Cell, Db, LossRecord, LossStage, NameRecord, NamedRecord, Pool, Registers, RetryId, SurvivingCut, Tier, now_ms};
-use std::sync::Mutex;
-
-use logkeeper_contract::{CellId, EndCause, Head, KeyDigest, NodeId, PoolId, Scope};
-use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
-use rtdb_log::PoolLog;
+use logkeeper_contract::{EndCause, Head, KeyDigest};
 
 use rtdb_cell::seam::SourceDeclaration;
-use rtdb_cell::testing::{self, AppliedSourceCommand, BoundSource, FakeStorage, Node, UNREGISTERED_SOURCE_KIND, RESTORED, ROOT_CUT, cut_time_at, evidence, head, key, node, parked_checkpoint, pool, registers};
+use rtdb_cell::testing::{self, AppliedSourceCommand, BoundSource, FakeStorage, Node, SharedLog, UNREGISTERED_SOURCE_KIND, RESTORED, ROOT_CUT, cut_time_at, evidence, head, key, node, parked_checkpoint, pool, registers};
 use rtdb_cell::edge::{Control, writer_digest};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::wire::{self, Act, Acted, Answered, LossStep};
@@ -95,19 +91,6 @@ impl Acts for Scripted {
     }
 }
 
-/// One cell's log for pool `p` of cell `c`: Logkeeper's reference log, whose keepers' clocks and faults the tests drive.
-fn log_world() -> Arc<Mutex<MemoryLogWorld>> { MemoryLog::world(std::time::Duration::from_millis(100)) }
-
-/// Pool `p`'s log as the node writing under `me` holds it, fetching the roots its checkpoints name from the roots a
-/// node's lifecycle remembers before it seals over a parked head.
-fn pool_log(world: &Arc<Mutex<MemoryLogWorld>>, me: KeyDigest) -> PoolLog {
-    let scope = Scope { cell: CellId::new("c").expect("a cell name"), pool: PoolId::new("p").expect("a pool name") };
-    let verifier = world.lock().unwrap().identities();
-    let roots = Arc::new(rtdb_db::ParentRoots::cached());
-    let handle = MemoryLog::handle(world, me, NodeId(u128::from(me[0])), scope.cell.clone(), scope.pool.clone(), roots);
-    PoolLog::new(Arc::new(handle), verifier, None, scope)
-}
-
 fn options() -> LifecycleOptions { LifecycleOptions { pool: Some(pool("p")), tier: Tier::Standard, ..Default::default() } }
 
 fn local(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>) {
@@ -118,7 +101,7 @@ fn local(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>) {
 /// [`local`], with the storage double its node writes through.
 fn local_with_storage(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>, Arc<FakeStorage>) {
     let storage = Arc::new(FakeStorage::default());
-    let log = pool_log(&log_world(), key(1));
+    let log = SharedLog::default().as_writer(key(1));
     let local = Arc::new(Local { node: node(registers, &storage, vec![(pool("p"), log)], "x", key(1)), fail_after_acting: AtomicUsize::new(0), seal_fault: AtomicU8::new(SealFault::None as u8) });
     (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options()), local, storage)
 }
@@ -300,9 +283,9 @@ impl Acts for Routed {
 
 fn two_nodes(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Routed>, Arc<FakeStorage>) {
     let storage = Arc::new(FakeStorage::default());
-    let shared = log_world();
-    let x = node(registers, &storage, vec![(pool("p"), pool_log(&shared, key(1)))], "x", key(1));
-    let y = node(registers, &storage, vec![(pool("p"), pool_log(&shared, key(2)))], "y", key(2));
+    let shared = SharedLog::default();
+    let x = node(registers, &storage, vec![(pool("p"), shared.as_writer(key(1)))], "x", key(1));
+    let y = node(registers, &storage, vec![(pool("p"), shared.as_writer(key(2)))], "y", key(2));
     let routed = Arc::new(Routed { nodes: [x, y], entry: AtomicUsize::new(X), lose_answers: AtomicUsize::new(0) });
     (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&routed) as Arc<dyn Acts>, options()), routed, storage)
 }
@@ -680,10 +663,10 @@ async fn a_stale_named_entry_after_a_drop_answers_dropped() {
 }
 
 /// Two nodes of pool `p` over one log: `x` writes, `o` answers the control process's acts through the lifecycle API.
-fn loss_cell(registers: &Registers, storage: &Arc<FakeStorage>, fault: SealFault) -> (Arc<Mutex<MemoryLogWorld>>, Node, Arc<Local>, Arc<LifecycleApi>) {
-    let shared = log_world();
-    let x = node(registers, storage, vec![(pool("p"), pool_log(&shared, key(1)))], "x", key(1));
-    let o = node(registers, storage, vec![(pool("p"), pool_log(&shared, key(3)))], "o", key(3));
+fn loss_cell(registers: &Registers, storage: &Arc<FakeStorage>, fault: SealFault) -> (SharedLog, Node, Arc<Local>, Arc<LifecycleApi>) {
+    let shared = SharedLog::default();
+    let x = node(registers, storage, vec![(pool("p"), shared.as_writer(key(1)))], "x", key(1));
+    let o = node(registers, storage, vec![(pool("p"), shared.as_writer(key(3)))], "o", key(3));
     let local = Local::on(o, fault);
     let api = LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options());
     (shared, x, local, api)
@@ -691,12 +674,12 @@ fn loss_cell(registers: &Registers, storage: &Arc<FakeStorage>, fault: SealFault
 
 /// `db`, flushed and then awake on `x`, whose writer died; with `keepers_lost`, so did two of its keepers, which the
 /// claim names either way.
-async fn awake_then_silenced(shared: &Arc<Mutex<MemoryLogWorld>>, x: &Node, db: Db, keepers_lost: bool) -> LossClaim {
+async fn awake_then_silenced(shared: &SharedLog, x: &Node, db: Db, keepers_lost: bool) -> LossClaim {
     parked_checkpoint(x, db).await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), rtdb_cell::decide::Outcome::Writing { db });
     let Head::Hot { genesis, .. } = head(&x.log, db).await.value else { panic!("awake") };
-    shared.lock().unwrap().silence(key(1));
-    if keepers_lost { shared.lock().unwrap().lose_quorum(genesis.id()); }
+    shared.silence(key(1));
+    if keepers_lost { shared.lose_quorum(genesis.id()); }
     LossClaim {
         keepers: genesis.members[..2].iter().map(|member| format!("{:x}", member.keeper.0)).collect(),
         terminated: evidence().terminated, statement: evidence().statement, confirmed: true,

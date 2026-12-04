@@ -9,12 +9,16 @@ use std::time::Duration;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_directory::{Cell, Db, DueKind, DueMarker, Expect, FileStore, MemberRecord, Millis, NameRecord, NodeId, Pool, Registers, Tier, now_ms};
-use rtdb_logkeeper::log::memory::MemoryLog;
-use rtdb_logkeeper::log::{
-    Appended, BoxFuture, Checkpoint, CheckpointEvidence, DbId, DbRef, Digest32, DurablePoint, EMPTY_CHAIN, FenceCertificate, Fresh, Head, HeadVersion,
-    FetchedRoot, IdentityVerifier, Log, LogError, LogLimits, LogResult, Lsn, Member, Next, Page, Predecessor, Query, Record, RootBasis, RootFetch, SegmentId,
-    SegmentRef, Versioned, Witnessed, WriterKey, root_digest,
+use logkeeper_contract::{
+    BoxFuture, CellId, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, DurablePoint, EMPTY_CHAIN, FenceCertificate,
+    FetchedRoot, Fresh, Head, HeadVersion, Heads, IdentityVerifier, KeyDigest, Lsn, Maintenance, Member, Next, NodeId as LogNode,
+    Page, Predecessor, Query, ReadResult, Reads, Record, Refusal, RootBasis, RootFetch, Scope, Sealed, SegmentId, SegmentRef,
+    Versioned, Witnessed, WriteError, WriteResult, Writer as LogWriter, root_digest,
 };
+pub use logkeeper_testkit::LogCall;
+use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
+use rtdb_db::Withdrawn;
+use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::edge::{Control, Edge, Next as EdgeNext, writer_digest};
@@ -22,7 +26,7 @@ use crate::decide::{LOSS_UNDECLARED, LossEvidence, NOT_LOST, Outcome};
 use crate::lifecycle::{CellLifecycle, Options, Timing};
 use crate::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, SourceDeclaration, SourcePoll, Storage, Writer};
 use crate::timers::{LocalRequests, Runner};
-use crate::{Logs, db_id, pool_id};
+use crate::{Logs, pool_id};
 
 /// What the fake storage holds of a database's newest flush.
 #[derive(Clone)]
@@ -31,7 +35,7 @@ struct Flushed {
     root: Bytes,
 }
 
-pub fn key(n: u8) -> WriterKey { WriterKey([n; 32]) }
+pub fn key(n: u8) -> KeyDigest { [n; 32] }
 
 fn ok<T: Send + 'static>(value: T) -> Fut<'static, T> { Box::pin(async move { Ok(value) }) }
 
@@ -42,8 +46,10 @@ pub const RESTORED: RestoreMark = RestoreMark { cap: 1, at: 2, cap_time_micros: 
 // Storage and writer doubles
 
 struct FakeWriter {
-    log: Arc<dyn Log>,
-    db: DbId,
+    log: DatabaseLog,
+    /// The capability the seal returned, until the self-seal withdraws it.
+    capability: tokio::sync::Mutex<Option<Box<dyn LogWriter>>>,
+    db: Db,
     version: HeadVersion,
     segment: SegmentRef,
     owed: Arc<Mutex<Vec<Owed>>>,
@@ -67,7 +73,7 @@ struct FakeWriter {
     /// What every database's fold holds of its source, shared with the storage double.
     source_fold: Arc<Mutex<SourceFold>>,
     /// The writer key of the node this writer runs on.
-    writer: WriterKey,
+    writer: KeyDigest,
     /// Set while every park fails, as one whose node stops between its source bind and its park.
     refuse_park: Arc<AtomicBool>,
 }
@@ -94,13 +100,13 @@ pub struct SourceFold {
 pub struct AppliedSourceCommand {
     pub db: Db,
     pub bind: bool,
-    pub writer: WriterKey,
+    pub writer: KeyDigest,
 }
 
 impl SourceFold {
     /// Applies a command of `db`'s writer `writer` under `retry_key`, or answers the receipt a repeat finds: the
     /// position of the record that applied it.
-    fn apply(&mut self, db: Db, writer: WriterKey, retry_key: Vec<u8>, command: impl FnOnce(&mut HashMap<Db, BoundSource>) -> Result<()>, bind: bool) -> Result<u64> {
+    fn apply(&mut self, db: Db, writer: KeyDigest, retry_key: Vec<u8>, command: impl FnOnce(&mut HashMap<Db, BoundSource>) -> Result<()>, bind: bool) -> Result<u64> {
         if let Some(at) = self.receipts.get(&(db, retry_key.clone())) { return Ok(*at); }
         command(&mut self.bound)?;
         self.applied.push(AppliedSourceCommand { db, bind, writer });
@@ -162,7 +168,7 @@ fn birth_window(window: Duration) -> Result<Duration> {
 pub async fn parked_checkpoint(node: &Node, db: Db) -> Checkpoint {
     assert_eq!(node.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     assert_eq!(node.lifecycle.park(db).await.expect("park"), Outcome::Done);
-    head(&node.log, db).await.head.checkpoint().cloned().expect("a park from Hot carries a checkpoint")
+    head(&node.log, db).await.value.checkpoint().cloned().expect("a park from Hot carries a checkpoint")
 }
 
 /// The system time the fakes record for a cut at `position`.
@@ -203,8 +209,8 @@ struct Witness {
 impl FakeWriter {
     /// Fences the writer's segment and takes the end and chain digest a quorum of its keepers signed.
     async fn fenced(&self) -> Result<(Lsn, Digest32)> {
-        let certificate = self.log.fence(&self.segment).await.map_err(crate::lifecycle::log_error)?;
-        match certificate.check(&self.segment, self.log.verifier()) {
+        let certificate = self.log.maintenance.fence(&self.segment).await.map_err(write_error)?;
+        match certificate.check(&self.segment, self.log.verifier.as_ref()) {
             Ok((end, chain, true)) => Ok((end, chain)),
             _ => Err(Anomaly::fault("rtdb/fence-certificate", "The fence's certificate does not hold a quorum")),
         }
@@ -213,18 +219,19 @@ impl FakeWriter {
     /// A flush: one record appended after the segment's committed end, and a `Committed` checkpoint over the root cut
     /// through it, which storage keeps as the database's newest durable point.
     async fn flush(&self) -> Result<Checkpoint> {
-        let error = crate::lifecycle::log_error;
-        let query = self.log.query(&self.segment).await.map_err(error)?;
+        let held = self.capability.lock().await;
+        let writer = held.as_ref().ok_or_else(|| log_error(Refusal::Fenced))?;
+        let query = self.log.reads.query(&self.segment).await.map_err(log_error)?;
         let at = Lsn(query.commit.0.saturating_add(1).max(self.segment.genesis.base.0));
-        let appended = self.log.append(&self.segment, at, vec![Record::plain(Bytes::from_static(b"flush"))]).await.map_err(error)?;
-        let last_masking = self.log.query(&self.segment).await.map_err(error)?.last_masking;
+        let appended = writer.append(at, vec![Record::plain(Bytes::from_static(b"flush"))]).await.map_err(write_error)?;
+        let last_masking = self.log.reads.query(&self.segment).await.map_err(log_error)?.last_masking;
         let root = root_at(appended.end);
-        let checkpoint = self.log.checkpoint(&self.segment, appended.end, root_digest(&root), last_masking).map_err(error)?;
+        let checkpoint = writer.checkpoint(appended.end, root_digest(&root), last_masking).map_err(log_error)?;
         self.roots.put(FetchedRoot {
             bytes: root.clone(), db: checkpoint.db.clone(), through: checkpoint.through, chain: checkpoint.chain,
             basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
         });
-        self.flushed.lock().insert(Db(self.db.0), Flushed { checkpoint: checkpoint.clone(), root });
+        self.flushed.lock().insert(self.db, Flushed { checkpoint: checkpoint.clone(), root });
         Ok(checkpoint)
     }
 }
@@ -236,9 +243,17 @@ impl Writer for FakeWriter {
         Box::pin(async move { Ok(self.fenced().await?.0) })
     }
 
-    fn needs_reseal(&self) -> bool { self.log.needs_reseal(self.segment.id) }
+    fn needs_reseal(&self) -> bool {
+        self.capability.try_lock().is_ok_and(|held| held.as_ref().is_some_and(|writer| writer.needs_reseal()))
+    }
 
     fn withdrawn(&self) -> bool { self.withdrawn.lock().contains(&self.segment.id) }
+
+    fn withdraw(&self) -> Fut<'_, Option<Withdrawn>> {
+        Box::pin(async move {
+            Ok(self.capability.lock().await.take().map(|writer| Withdrawn { log: self.log.clone(), writer }))
+        })
+    }
 
     fn park_cold(&self) -> Fut<'_, Vec<Owed>> {
         Box::pin(async move {
@@ -246,8 +261,8 @@ impl Writer for FakeWriter {
                 return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/park", "The writer's node stopped before it parked"));
             }
             // Logkeeper refuses the park's appends `Expired` once the segment is `D_SEG` old.
-            if self.log.needs_reseal(self.segment.id) {
-                return Err(crate::lifecycle::log_error(LogError::Expired));
+            if self.needs_reseal() {
+                return Err(log_error(Refusal::Expired));
             }
             let end = self.fenced().await?;
             *self.end.lock() = end;
@@ -255,12 +270,12 @@ impl Writer for FakeWriter {
         })
     }
 
-    fn seal_parked(&self) -> Fut<'_, Versioned> {
+    fn seal_parked(&self) -> Fut<'_, Versioned<Head>> {
         Box::pin(async move {
             let (through, chain) = *self.end.lock();
             let root = root_at(through);
-            self.log.seal(self.db, self.version, Next::Cold { root, through, chain, leaves: Vec::new(), last_masking: Lsn(0) }).await
-                .map_err(crate::lifecycle::log_error)
+            self.log.heads.seal(&self.log.db, self.version, Next::Park { root, through, chain, last_masking: Lsn(0) }).await
+                .map(Sealed::into_head).map_err(write_error)
         })
     }
 
@@ -271,13 +286,13 @@ impl Writer for FakeWriter {
         Box::pin(async move {
             let set = *self.window.lock();
             let parent = if set.is_zero() {
-                self.born.lock().get(&Db(self.db.0)).copied().unwrap_or(rtdb_db::DEFAULT_HISTORY_WINDOW)
+                self.born.lock().get(&self.db).copied().unwrap_or(rtdb_db::DEFAULT_HISTORY_WINDOW)
             } else {
                 set
             };
             birth_window(window.of(parent))?;
             let from = self.flush().await?;
-            born_child(&self.objects, &self.born, Db(self.db.0), child, parent, window, from).await
+            born_child(&self.objects, &self.born, self.db, child, parent, window, from).await
         })
     }
     fn cut_time(&self, position: u64) -> Fut<'_, Option<i64>> { ok(cut_time_at(position)) }
@@ -286,7 +301,7 @@ impl Writer for FakeWriter {
         ok(())
     }
     fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_db::SourceCursor>) -> Fut<'_, u64> {
-        let db = Db(self.db.0);
+        let db = self.db;
         let applied = self.source_fold.lock().apply(db, self.writer, retry_key, |bound| {
             if source.kind == UNREGISTERED_SOURCE_KIND { return Err(rtdb_db::unknown_source_kind(&source.kind)); }
             bound.insert(db, BoundSource { source, cursor });
@@ -295,7 +310,7 @@ impl Writer for FakeWriter {
         Box::pin(async move { applied })
     }
     fn unbind_source(&self, retry_key: Vec<u8>) -> Fut<'_, ()> {
-        let db = Db(self.db.0);
+        let db = self.db;
         let applied = self.source_fold.lock().apply(db, self.writer, retry_key, |bound| match bound.remove(&db) {
             Some(_) => Ok(()),
             None => Err(Anomaly::incorrect("rtdb/source-not-owner", "Only the database that bound the source runs it")),
@@ -345,7 +360,7 @@ pub struct FakeStorage {
     /// The pending keeper witness every writer shares.
     witness: Arc<Witness>,
     /// The heads `may_serve` reads a loss successor's parent from: the first node's log.
-    heads: Mutex<Option<Arc<dyn Log>>>,
+    heads: Mutex<Option<PoolLog>>,
     refuse_close: AtomicBool,
     /// Each fork edge closed, `(parent, child)`.
     closed_edges: Mutex<Vec<(Db, Db)>>,
@@ -378,15 +393,15 @@ pub struct FakeStorage {
 const LOSS: &str = "loss:";
 
 impl FakeStorage {
-    fn writer(&self, db: Db, log: Arc<dyn Log>, won: &Versioned) -> Arc<dyn Writer> {
-        let segment = won.head.segment().expect("opened on a head that is not Hot");
+    fn writer(&self, db: Db, log: DatabaseLog, won: &Versioned<Head>, capability: Box<dyn LogWriter>) -> Arc<dyn Writer> {
+        let segment = won.value.segment().expect("opened on a head that is not Hot");
         Arc::new(FakeWriter {
-            log, db: db_id(db), version: won.version, segment, owed: Arc::clone(&self.owed), end: Mutex::new((Lsn(0), EMPTY_CHAIN)),
+            log, capability: tokio::sync::Mutex::new(Some(capability)), db, version: won.version, segment, owed: Arc::clone(&self.owed), end: Mutex::new((Lsn(0), EMPTY_CHAIN)),
             window: Arc::clone(&self.window), born: Arc::clone(&self.born), witness: Arc::clone(&self.witness),
             withdrawn: Arc::clone(&self.withdrawn), flushed: Arc::clone(&self.flushed), objects: Arc::clone(&self.objects),
             roots: Arc::clone(&self.roots), reclaims: Arc::clone(&self.reclaims), closure_pages: Arc::clone(&self.closure_pages),
             source_fold: Arc::clone(&self.source_fold), refuse_park: Arc::clone(&self.refuse_park),
-            writer: match &won.head { Head::Hot { writer, .. } => *writer, _ => unreachable!("opened on a head that is not Hot") },
+            writer: match &won.value { Head::Hot { writer, .. } => *writer, _ => unreachable!("opened on a head that is not Hot") },
         })
     }
 
@@ -396,10 +411,10 @@ impl FakeStorage {
         let heads = self.heads.lock().clone();
         let mut found = self.flushed.lock().get(&db).cloned();
         let head = match heads {
-            Some(heads) => match heads.head(db_id(db)).await {
-                Ok(read) => Some(read.head),
-                Err(LogError::NotFound) => None,
-                Err(error) => return Err(crate::lifecycle::log_error(error)),
+            Some(heads) => match heads.database(db.0).head().await {
+                Ok(read) => Some(read.value),
+                Err(Refusal::NotFound) => None,
+                Err(error) => return Err(log_error(error)),
             },
             None => None,
         };
@@ -432,14 +447,19 @@ impl Storage for FakeStorage {
         })
     }
 
-    fn open_writer(&self, db: Db, log: Arc<dyn Log>, won: Versioned, _previous: Head) -> Fut<'_, Arc<dyn Writer>> {
-        ok(self.writer(db, log, &won))
+    fn open_writer(
+        &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, _previous: Head,
+    ) -> Fut<'_, Arc<dyn Writer>> {
+        ok(self.writer(db, log, &won, writer))
     }
 
-    fn reseal_writer(&self, db: Db, log: Arc<dyn Log>) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)> {
+    /// The capability reseals itself, handing over no checkpoint; a fresh writer opens on the head it installed.
+    fn reseal_writer(&self, db: Db, withdrawn: Withdrawn) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)> {
         Box::pin(async move {
-            let won = log.reseal(db_id(db), None).await.map_err(crate::lifecycle::log_error)?;
-            Ok((won.version, self.writer(db, log, &won)))
+            let Withdrawn { log, writer } = withdrawn;
+            let writer = writer.reseal(None).await.map_err(|failed| write_error(failed.error))?;
+            let won = log.head().await.map_err(log_error)?;
+            Ok((won.version, self.writer(db, log, &won, writer)))
         })
     }
 
@@ -456,17 +476,19 @@ impl Storage for FakeStorage {
         Box::pin(async move {
             let Some(parent) = parent else { return Ok(true) };
             let Some(heads) = heads else { return Ok(false) };
-            let head = match heads.head(db_id(parent)).await {
-                Ok(versioned) => versioned.head,
-                Err(LogError::NotFound) => return Ok(false),
-                Err(error) => return Err(crate::lifecycle::log_error(error)),
+            let log = heads.database(parent.0);
+            let head = match log.head().await {
+                Ok(versioned) => versioned.value,
+                Err(Refusal::NotFound) => return Ok(false),
+                Err(error) => return Err(log_error(error)),
             };
-            crate::lifecycle::checked(heads.as_ref(), db_id(parent), &head)?;
-            Ok(matches!(head, Head::End { successor: Some((_, named)), lost: true, .. } if named == db_id(db)))
+            crate::lifecycle::checked(&log, &head)?;
+            Ok(matches!(&head, Head::End { cause: logkeeper_contract::EndCause::Lost { successor: Some(named) }, .. }
+                if address::successor(named).1 == db.0))
         })
     }
 
-    fn cold_restore(&self, _db: Db, _log: Arc<dyn Log>, _as_of: i64) -> Fut<'_, Option<RestoreMark>> { ok(Some(RESTORED)) }
+    fn cold_restore(&self, _db: Db, _log: DatabaseLog, _as_of: i64) -> Fut<'_, Option<RestoreMark>> { ok(Some(RESTORED)) }
 
     /// A parked parent forks from its newest checkpoint; one that never flushed has none to fork from.
     fn cold_fork_root(&self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
@@ -542,42 +564,202 @@ impl Storage for FakeStorage {
 /// What a [`Hooked`] log does to each head it reads back.
 type Forge = Arc<dyn Fn(Head) -> Head + Send + Sync>;
 
-/// A log that runs a hook before its next seal: to interleave another node's act, or to observe what was durable
-/// when the CAS was issued. It can also alter every head it reads back, as a writer of the register could, whose CAS
-/// never inspects the value it installs.
-struct Hooked {
-    inner: Arc<dyn Log>,
-    before_seal: Mutex<Option<BeforeSeal>>,
-    forge: Mutex<Option<Forge>>,
-    /// Where the root of each `Cold` or `End` head this log installs is written, as storage writes it.
-    roots: Option<Arc<FakeRoots>>,
-}
-
 /// What a [`Hooked`] log runs before its next seal.
 type BeforeSeal = Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>;
 
+/// How long the test register's keepers wait on a silent writer.
+const QUIET: Duration = Duration::from_millis(100);
+
+/// The hooks of one node's log, set by a test and shared by every pool's handle of it: a hook run before its next seal,
+/// to interleave another node's act or observe what was durable when the CAS was issued; a forge of every head it
+/// reads back, as a writer of the register could, whose CAS never inspects the value it installs; and faults queued
+/// per call (`logkeeper_testkit::LogCall`).
+#[derive(Default)]
+struct Hooks {
+    before_seal: Mutex<Option<BeforeSeal>>,
+    forge: Mutex<Option<Forge>>,
+    faults: Mutex<HashMap<LogCall, std::collections::VecDeque<WriteError>>>,
+}
+
+impl Hooks {
+    fn fault(&self, call: LogCall) -> Option<WriteError> { self.faults.lock().get_mut(&call)?.pop_front() }
+
+    /// A queued fault of a read, as its refusal: an unknown outcome reads as no quorum answering.
+    fn refusal(&self, call: LogCall) -> Option<Refusal> {
+        self.fault(call).map(|error| match error {
+            WriteError::Definite(refusal) => refusal,
+            WriteError::Unknown(_) => Refusal::Unreachable,
+        })
+    }
+}
+
+/// One cell's head register and keepers, as Logkeeper's reference log keeps them: the world every node's handle of it
+/// shares, with its fault hooks.
+#[derive(Clone)]
+pub struct SharedLog(Arc<std::sync::Mutex<MemoryLogWorld>>);
+
+impl Default for SharedLog {
+    fn default() -> Self { Self(MemoryLog::world(QUIET)) }
+}
+
+impl SharedLog {
+    /// The world, for its fault hooks and its keepers' clocks.
+    pub fn world(&self) -> std::sync::MutexGuard<'_, MemoryLogWorld> { self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) }
+
+    /// The verifier of the world's keepers, as the cell CA's.
+    pub fn verifier(&self) -> Arc<dyn IdentityVerifier> { self.world().identities() }
+
+    /// The log of the node writing under `me`, bound to a pool and to its storage's root objects by [`node`].
+    pub fn as_writer(&self, me: KeyDigest) -> TestLog { TestLog { world: self.clone(), me, hooks: Arc::default() } }
+
+    /// A bare handle of `pool` under `me`, fetching no root: for a test's own calls outside any node.
+    pub fn handle(&self, me: KeyDigest, pool: &Pool) -> MemoryLog {
+        MemoryLog::handle(&self.0, me, LogNode(u128::from(me[0])), test_cell(), pool_id(pool).expect("pool"), Arc::new(logkeeper_contract::NoRoots))
+    }
+
+    pub fn silence(&self, writer: KeyDigest) { self.world().silence(writer) }
+    pub fn lose_quorum(&self, segment: SegmentId) { self.world().lose_quorum(segment) }
+    pub fn lose_member(&self, segment: SegmentId) { self.world().lose_member(segment) }
+    pub fn expire(&self, segment: SegmentId) { self.world().expire(segment) }
+    pub fn set_time(&self, micros: i64) { self.world().set_time(micros) }
+    pub fn short_fence(&self, segment: SegmentId, replies: usize) { self.world().short_fence(segment, replies) }
+    pub fn accept_on_minority(&self, segment: SegmentId, record: Record) { self.world().accept_on_minority(segment, record) }
+    pub fn holds_key(&self, segment: SegmentId) -> bool { self.world().holds_key(segment) }
+    pub fn skew(&self, keeper: logkeeper_contract::KeeperId, micros: i64) { self.world().skew(keeper, micros) }
+
+    /// A second, empty register whose keepers the same cell CA issued: each one's verifier admits the other's
+    /// certificates, as two pools of one cell.
+    pub fn sharing(&self) -> Self { Self(MemoryLog::world_sharing(QUIET, self.world().identities())) }
+}
+
+fn test_cell() -> CellId { CellId::new("c").expect("a cell name") }
+
+/// A node's log before [`node`] binds it to a pool: its world, its key, and its hooks.
+#[derive(Clone)]
+pub struct TestLog {
+    world: SharedLog,
+    me: KeyDigest,
+    hooks: Arc<Hooks>,
+}
+
+impl TestLog {
+    /// Runs `hook` before this log's next seal.
+    pub fn before_seal(&self, hook: impl FnOnce() -> BoxFuture<'static, ()> + Send + 'static) {
+        *self.hooks.before_seal.lock() = Some(Box::new(hook));
+    }
+
+    /// Alters every head this log reads back.
+    pub fn forge(&self, forge: impl Fn(Head) -> Head + Send + Sync + 'static) { *self.hooks.forge.lock() = Some(Arc::new(forge)); }
+
+    /// Fails this log's next `call` with `error`.
+    pub fn inject(&self, call: LogCall, error: WriteError) { self.hooks.faults.lock().entry(call).or_default().push_back(error); }
+
+    /// `pool`'s log as a node over `storage` holds it, outside any node: for a runner or a reader a test builds.
+    pub fn pool_log(&self, pool: &Pool, storage: &FakeStorage) -> PoolLog { self.bind(pool, &storage.roots).0 }
+
+    /// `pool`'s log, fetching checkpoint roots from `roots` and writing there the root of each `Cold` or `End` head it
+    /// installs, as the storage that installed it does.
+    fn bind(&self, pool: &Pool, roots: &Arc<FakeRoots>) -> (PoolLog, Arc<MemoryLog>) {
+        let scope = Scope { cell: test_cell(), pool: pool_id(pool).expect("pool") };
+        let handle = Arc::new(MemoryLog::handle(
+            &self.world.0, self.me, LogNode(u128::from(self.me[0])), scope.cell.clone(), scope.pool.clone(),
+            Arc::clone(roots) as Arc<dyn RootFetch>,
+        ));
+        let hooked = Hooked { inner: Arc::clone(&handle), hooks: Arc::clone(&self.hooks), roots: Arc::clone(roots) };
+        (PoolLog::new(Arc::new(hooked), self.world.verifier(), None, scope), handle)
+    }
+}
+
+/// A node's handle with its [`Hooks`].
+struct Hooked {
+    inner: Arc<MemoryLog>,
+    hooks: Arc<Hooks>,
+    roots: Arc<FakeRoots>,
+}
+
 impl Hooked {
-    fn new(inner: Arc<dyn Log>) -> Arc<Self> { Arc::new(Self {
-            inner, before_seal: Mutex::new(None), forge: Mutex::new(None), roots: None,
-        }) }
-
-    /// `inner`, fetching checkpoint roots from `roots` and writing there the root of each `Cold` or `End` head it installs.
-    fn rooted(inner: Arc<dyn Log>, roots: Arc<FakeRoots>) -> Arc<Self> {
-        inner.set_root_fetch(Arc::clone(&roots) as Arc<dyn RootFetch>);
-        Arc::new(Self { inner, before_seal: Mutex::new(None), forge: Mutex::new(None), roots: Some(roots) })
-    }
-
     /// Writes `installed`'s root, as the storage that installed it does.
-    fn installed(&self, db: DbId, installed: LogResult<Versioned>) -> LogResult<Versioned> {
-        if let (Some(roots), Ok(installed)) = (&self.roots, &installed) {
-            roots.head(self.inner.db_ref(db), &installed.head);
-        }
-        installed
+    fn installed(&self, db: &DbRef, installed: &Versioned<Head>) { self.roots.head(db.clone(), &installed.value) }
+}
+
+impl Heads for Hooked {
+    fn create<'a>(&'a self, db: &'a DbRef, root: Bytes) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
+        Box::pin(async move {
+            if let Some(error) = self.hooks.fault(LogCall::Create) { return Err(error) }
+            let created = Heads::create(&*self.inner, db, root).await?;
+            self.installed(db, &created);
+            Ok(created)
+        })
     }
 
-    fn before_seal(&self, hook: impl FnOnce() -> BoxFuture<'static, ()> + Send + 'static) { *self.before_seal.lock() = Some(Box::new(hook)); }
+    fn adopt<'a>(
+        &'a self, db: &'a DbRef, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn, after: HeadVersion,
+    ) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
+        Box::pin(async move {
+            if let Some(error) = self.hooks.fault(LogCall::Adopt) { return Err(error) }
+            let adopted = Heads::adopt(&*self.inner, db, root, through, chain, basis, last_masking, after).await?;
+            self.installed(db, &adopted);
+            Ok(adopted)
+        })
+    }
 
-    fn forge(&self, forge: impl Fn(Head) -> Head + Send + Sync + 'static) { *self.forge.lock() = Some(Arc::new(forge)); }
+    fn seal<'a>(&'a self, db: &'a DbRef, expected: HeadVersion, next: Next) -> BoxFuture<'a, WriteResult<Sealed>> {
+        let hook = self.hooks.before_seal.lock().take();
+        Box::pin(async move {
+            if let Some(hook) = hook { hook().await; }
+            if let Some(error) = self.hooks.fault(LogCall::Seal) { return Err(error) }
+            let sealed = Heads::seal(&*self.inner, db, expected, next).await?;
+            self.installed(db, sealed.head());
+            Ok(sealed)
+        })
+    }
+}
+
+impl Reads for Hooked {
+    fn head<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, ReadResult<Option<Versioned<Head>>>> {
+        let forge = self.hooks.forge.lock().clone();
+        Box::pin(async move {
+            if let Some(refusal) = self.hooks.refusal(LogCall::Head) { return Err(refusal) }
+            let mut read = Reads::head(&*self.inner, db).await?;
+            if let (Some(forge), Some(read)) = (forge, read.as_mut()) { read.value = forge(read.value.clone()); }
+            Ok(read)
+        })
+    }
+    fn fresh<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, ReadResult<Fresh>> { Reads::fresh(&*self.inner, db) }
+    fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Query>> { Reads::query(&*self.inner, segment) }
+    fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Page>> {
+        Reads::read(&*self.inner, segment, from, max)
+    }
+    fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {
+        Reads::predecessor(&*self.inner, segment)
+    }
+    fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, ReadResult<SegmentRef>> {
+        Reads::genesis(&*self.inner, segment, members)
+    }
+}
+
+impl Maintenance for Hooked {
+    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, WriteResult<FenceCertificate>> {
+        Box::pin(async move {
+            if let Some(error) = self.hooks.fault(LogCall::Fence) { return Err(error) }
+            Maintenance::fence(&*self.inner, segment).await
+        })
+    }
+    fn trim<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a Checkpoint) -> BoxFuture<'a, WriteResult<()>> {
+        Maintenance::trim(&*self.inner, segment, coverage)
+    }
+    fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a Checkpoint) -> BoxFuture<'a, WriteResult<()>> {
+        Maintenance::drop_segment(&*self.inner, segment, coverage)
+    }
+}
+
+impl Clock for Hooked {
+    fn witness<'a>(&'a self, scope: &'a Scope, nonce: [u8; 32]) -> BoxFuture<'a, ReadResult<Witnessed>> {
+        Box::pin(async move {
+            if let Some(refusal) = self.hooks.refusal(LogCall::Witness) { return Err(refusal) }
+            Clock::witness(&*self.inner, scope, nonce).await
+        })
+    }
 }
 
 /// The fence certificate a `Cold` or `End` head's `Sealed` checkpoint carries, if any.
@@ -606,69 +788,10 @@ fn forged_minority(mut head: Head) -> Head {
     head
 }
 
-impl Log for Hooked {
-    fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> {
-        let forge = self.forge.lock().clone();
-        Box::pin(async move {
-            let mut read = self.inner.head(db).await?;
-            if let Some(forge) = forge { read.head = forge(read.head); }
-            Ok(read)
-        })
-    }
-    fn create(&self, db: DbId, root: Bytes) -> BoxFuture<'_, LogResult<Versioned>> {
-        Box::pin(async move { self.installed(db, self.inner.create(db, root).await) })
-    }
-    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn, after: HeadVersion)
-        -> BoxFuture<'_, LogResult<Versioned>>
-    {
-        Box::pin(async move { self.installed(db, self.inner.adopt(db, root, through, chain, basis, last_masking, after).await) })
-    }
-    fn verifier(&self) -> &dyn IdentityVerifier { self.inner.verifier() }
-    fn set_root_fetch(&self, roots: Arc<dyn RootFetch>) { self.inner.set_root_fetch(roots) }
-    fn db_ref(&self, db: DbId) -> DbRef { self.inner.db_ref(db) }
-
-    fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> {
-        let hook = self.before_seal.lock().take();
-        Box::pin(async move {
-            if let Some(hook) = hook { hook().await; }
-            self.installed(db, self.inner.seal(db, expected, next).await)
-        })
-    }
-
-    fn reseal(&self, db: DbId, checkpoint: Option<Checkpoint>) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.reseal(db, checkpoint) }
-    fn limits(&self) -> Option<LogLimits> { self.inner.limits() }
-    fn needs_reseal(&self, segment: SegmentId) -> bool { self.inner.needs_reseal(segment) }
-    fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {
-        self.inner.append(segment, at, records)
-    }
-    fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Query>> { self.inner.query(segment) }
-    fn fresh(&self, db: DbId) -> BoxFuture<'_, LogResult<Fresh>> { self.inner.fresh(db) }
-    fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, LogResult<SegmentRef>> {
-        self.inner.genesis(segment, members)
-    }
-    fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Option<SegmentRef>>> {
-        self.inner.predecessor(segment)
-    }
-    fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, LogResult<Page>> {
-        self.inner.read(segment, from, max)
-    }
-    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<FenceCertificate>> { self.inner.fence(segment) }
-    fn checkpoint(&self, segment: &SegmentRef, through: Lsn, root: Digest32, last_masking: Lsn) -> LogResult<Checkpoint> {
-        self.inner.checkpoint(segment, through, root, last_masking)
-    }
-    fn committed_seal(&self, segment: &SegmentRef, through: Lsn) -> LogResult<rtdb_logkeeper::log::BatchSeal> {
-        self.inner.committed_seal(segment, through)
-    }
-    fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a Checkpoint) -> BoxFuture<'a, LogResult<()>> {
-        self.inner.drop_segment(segment, coverage)
-    }
-    fn witness(&self, nonce: [u8; 32]) -> BoxFuture<'_, LogResult<Witnessed>> { self.inner.witness(nonce) }
-}
-
-struct Pools(HashMap<Pool, Arc<dyn Log>>);
+struct Pools(HashMap<Pool, PoolLog>);
 
 impl Logs for Pools {
-    fn of(&self, pool: &Pool) -> Result<Arc<dyn Log>> {
+    fn of(&self, pool: &Pool) -> Result<PoolLog> {
         self.0.get(pool).cloned().ok_or_else(|| Anomaly::incorrect("test", format!("no log for {pool}")))
     }
 }
@@ -678,28 +801,43 @@ impl Logs for Pools {
 
 pub struct Node {
     pub lifecycle: Arc<CellLifecycle>,
-    pub log: Arc<dyn Log>,
+    /// The node's log of its first pool.
+    pub log: PoolLog,
+    /// The node's bare handle of its first pool, for a test's own calls as this node.
+    handle: Arc<MemoryLog>,
 }
 
-pub fn node(registers: &Registers, storage: &Arc<FakeStorage>, logs: Vec<(Pool, Arc<dyn Log>)>, name: &str, me: WriterKey) -> Node {
-    let logs: Vec<(Pool, Arc<dyn Log>)> = logs.into_iter()
-        .map(|(pool, log)| (pool, Hooked::rooted(log, Arc::clone(&storage.roots)) as Arc<dyn Log>)).collect();
+impl Node {
+    /// `db`'s log in the node's first pool.
+    pub fn db(&self, db: Db) -> DatabaseLog { self.log.database(db.0) }
+
+    /// The capability to write `db`'s segment, as this node's key: what the node's writer appends through, for a
+    /// test that appends as it.
+    pub fn writer_of(&self, db: Db) -> Box<dyn LogWriter> {
+        self.handle.writer_of(&self.log.database(db.0).db).expect("this node writes the head's segment")
+    }
+}
+
+pub fn node(registers: &Registers, storage: &Arc<FakeStorage>, logs: Vec<(Pool, TestLog)>, name: &str, me: KeyDigest) -> Node {
+    let logs: Vec<(Pool, (PoolLog, Arc<MemoryLog>))> = logs.into_iter()
+        .map(|(pool, log)| { let bound = log.bind(&pool, &storage.roots); (pool, bound) }).collect();
     let pool = logs[0].0.clone();
-    let log = Arc::clone(&logs[0].1);
-    storage.heads.lock().get_or_insert_with(|| Arc::clone(&log));
+    let (log, handle) = logs[0].1.clone();
+    storage.heads.lock().get_or_insert_with(|| log.clone());
     let options = Options {
         cell: Cell::new("c"), pool, node: NodeId::new(name), me, timing: Timing::default(),
     };
     let storage: Arc<dyn Storage> = Arc::clone(storage) as Arc<dyn Storage>;
-    let lifecycle = CellLifecycle::new(registers.clone(), Arc::new(Pools(logs.into_iter().collect())), storage, options).expect("lifecycle");
-    Node { lifecycle, log }
+    let pools = Pools(logs.into_iter().map(|(pool, (log, _))| (pool, log)).collect());
+    let lifecycle = CellLifecycle::new(registers.clone(), Arc::new(pools), storage, options).expect("lifecycle");
+    Node { lifecycle, log, handle }
 }
 
 pub fn registers() -> Registers { Registers::new(Arc::new(FileStore::in_memory())) }
 
 pub fn pool(name: &str) -> Pool { Pool::new(name) }
 
-pub async fn head(log: &Arc<dyn Log>, db: Db) -> Versioned { log.head(db_id(db)).await.expect("head") }
+pub async fn head(log: &PoolLog, db: Db) -> Versioned<Head> { log.database(db.0).head().await.expect("head") }
 
 async fn created(node: &Node, name: &str) -> Db {
     match node.lifecycle.create(name, rtdb_db::DEFAULT_HISTORY_WINDOW).await.expect("create") {
@@ -708,7 +846,7 @@ async fn created(node: &Node, name: &str) -> Db {
     }
 }
 
-async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: WriterKey) {
+async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest) {
     let record = MemberRecord {
         role: rtdb_directory::MemberRole::Node, zone: "a".into(), addr: format!("{name}:7000"), key_digest: writer_digest(me), peer_cache: None, cache: None,
         reads_up_to: 1, draining: false, utilization: 0.0, expires_at: now_ms() + 3_600_000,
@@ -725,7 +863,7 @@ async fn markers(registers: &Registers, pool: &Pool, db: Db, kind: DueKind) -> V
 
 pub fn runner_of(registers: &Registers, storage: &Arc<FakeStorage>, pool: &Pool, node: &Node, me: &str) -> Runner {
     Runner {
-        registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached(me), log: Arc::clone(&node.log),
+        registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached(me), log: node.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&node.lifecycle), storage: Arc::clone(storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     }
