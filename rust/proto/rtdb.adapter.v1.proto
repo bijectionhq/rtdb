@@ -3,8 +3,8 @@ syntax = "proto3";
 package rtdb.adapter.v1;
 
 // Flight DoExchange commands are the UTF-8 bytes "rtdb.adapter.v1." followed
-// by submit, read, changes, hold, handoff, erase, create, drop, fork, or
-// restore. The first request FlightData is
+// by submit, read, changes, hold, handoff, erase, create, drop, fork,
+// restore, or seal_terminal. The first request FlightData is
 // the IPC schema and carries the command descriptor. The response starts
 // with its own IPC schema. In each direction the schema is:
 //   key: Binary (non-null), value: Binary (nullable), counter: Int64 (nullable)
@@ -638,6 +638,52 @@ message RestoreReply {
   }
 }
 
+// rtdb.adapter.v1.seal_terminal. Seals the database terminally in favour of
+// a successor that was forked from it at its current head. One decision, made
+// atomically under the retry key: the database's head is expected_head, the
+// successor's direct fork parent is this database at exactly that cut, and
+// from then on the database accepts no append, erase, floor change, pin or
+// restore. Its history stays readable under its ordinary history window. The
+// decision never advances the database's position, and a later drop, move or
+// loss of either database does not annul it: an identical request, ordered or
+// replayed, answers the same TerminalSealed for as long as the retry key is
+// retained, and REPLAY_ONLY reaches it even when the database's own route is
+// gone. Erasures that reach the database's history reach the successor through
+// the fork, as they reach any descendant.
+//
+// Defined ahead of service: until RTDB serves this command, the exchange
+// fails with RPC status UNIMPLEMENTED and changes nothing.
+message SealTerminalRequest {
+  // The database being sealed.
+  bytes database_id = 1;
+  // The successor, which must have been forked from database_id at
+  // expected_head. It may live in another cell.
+  bytes successor_database_id = 2;
+  // The head the caller observed: position and recorded time. The seal is
+  // refused HeadMoved unless the head is exactly this cut.
+  Cut expected_head = 3;
+  // A 32-byte digest the caller binds into the decision. RTDB does not
+  // interpret it; it is returned unchanged in TerminalSealed.
+  bytes capture_digest = 4;
+  bytes retry_key = 5;
+  LifecycleMode mode = 6;
+}
+
+message TerminalSealed {
+  bytes database_id = 1;
+  bytes successor_database_id = 2;
+  // The database's final cut, equal to expected_head.
+  Cut final = 3;
+  bytes capture_digest = 4;
+}
+
+message SealTerminalReply {
+  oneof outcome {
+    TerminalSealed sealed = 1;
+    Refusal refusal = 2;
+  }
+}
+
 message Refusal {
   message RetryUnverifiable { uint64 position = 1; }
   message CursorExpired { uint64 floor = 1; }
@@ -735,6 +781,22 @@ message Refusal {
   // holds or is moving. This is not an authorization refusal: the caller may
   // choose another name. Nothing was applied.
   message NameTaken { string name = 1; }
+  // seal_terminal: the database's head is not the expected cut. Nothing was
+  // applied.
+  message HeadMoved { Cut head = 1; }
+  // seal_terminal: the successor is not a direct fork of the database at the
+  // expected cut. fork_cut is the successor's actual parent cut in this
+  // database, absent when it is not a fork of this database. Nothing was
+  // applied.
+  message NotForkedAt { Cut fork_cut = 1; }
+  // The database is terminally sealed: it accepts no append, erase, floor
+  // change, pin or restore, and a seal_terminal naming another successor or
+  // cut is refused with the decision that stands. Reads of its history are
+  // still served.
+  message Terminal {
+    bytes successor_database_id = 1;
+    Cut final = 2;
+  }
 
   oneof reason {
     RetryUnverifiable retry_unverifiable = 1;
@@ -787,6 +849,9 @@ message Refusal {
     NameTaken name_taken = 38;
     // A replay found no decision under the retry key: nothing was decided.
     Empty no_decision = 39;
+    HeadMoved head_moved = 40;
+    NotForkedAt not_forked_at = 41;
+    Terminal terminal = 42;
   }
   // `Budget budget = 13` is retired in favour of `overloaded`.
   reserved 13;
