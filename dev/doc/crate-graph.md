@@ -562,3 +562,20 @@ Every workspace crate is reached by the default workspace build, because the tes
 The workspace's all-features closure is resolved crate by crate, because `cloudwatch`, `all-backends` and `dhat-heap` need crates the offline cache does not hold; the report names them.
 
 2,455 lines of production code compile only under `dst`, `testing`, `test-util` or `test-key`: `logkeeper` 1,279 (`log` 924, `testing` 353), `flight-sql` 685 (`dst` 656), `db` 231 (`multi`), `simulation` 187, `types` 43, `node` 19 and `index` 11.
+
+### 9.6 Concept spread
+
+`concepts.py` tags each module, not each crate, with its §13 concept and counts how many crates each concept's production lines sit in, leaving out crates that hold under 1% of the concept.
+Its `MODULES` table starts from §7 and is the one to edit as modules move; a module it does not name takes its crate's band from `ideal.py`, read as data.
+`multi` is not a §13 module but a concept the regroup has to place: code behind `#[cfg(feature = "multi")]` and the crates only Multi uses (`db`, `multi`, `directory`, `identity`, `logkeeper`).
+
+| Concept | Spread | Production lines | Largest crates |
+|---|---|---|---|
+| multi | 8 | 36.1k | `db` 15.3k, `multi` 8.6k, `flight-sql` 3.2k, `node` 2.4k, `logkeeper` 2.1k, `identity` 2.0k, `directory` 1.5k, `server` 1.0k |
+| erasure | 7 | 14.0k | `reclaim` 4.7k, `db` 3.9k, `storage` 3.5k, `tx` 1.0k, `index` 0.5k, `maintenance` 0.2k, `kafka` 0.2k |
+| writer | 4 | 64.8k | `tx` 40.3k, `db` 10.1k, `replication` 9.8k, `maintenance` 4.0k |
+| log | 4 | 9.5k | `storage` 3.5k, `kafka` 3.1k, `logkeeper` 1.9k, `db` 1.0k |
+| keys | 4 | 12.3k | `storage` 5.9k, `crypt` 3.8k, `format` 2.4k, `store` 0.2k |
+| store | 7 | 16.7k | `storage` 8.6k, `azure` 2.7k, `s3` 2.6k, `directory` 1.5k, `format` 0.6k, `store` 0.3k, `gcs` 0.3k |
+| cell | 2 | 4.0k | `multi` 3.9k, `db` 0.1k |
+| edge | 1 | 0.6k | `multi` |
