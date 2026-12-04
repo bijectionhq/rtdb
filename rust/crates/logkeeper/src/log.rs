@@ -300,6 +300,14 @@ pub enum LogError {
 
 pub type LogResult<T> = std::result::Result<T, LogError>;
 
+/// How long before its segment's lifetime a writer rolls: a writer tick (`AgentOptions::reseal_every`) and as much
+/// again as a margin. Logkeeper refuses a segment's appends `Expired` once it reaches its lifetime, so a writer that
+/// rolled only then would have its writes refused until the next tick rolled it.
+pub const ROLL_LEAD: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// [`ROLL_LEAD`] for a segment of `lifetime`, at most a quarter of it.
+pub fn roll_lead(lifetime: std::time::Duration) -> std::time::Duration { ROLL_LEAD.min(lifetime / 4) }
+
 /// The log layer RTDB codes against, mirroring Logkeeper's `IdealLogApi`; the adapter implementing it passes straight
 /// through.
 pub trait Log: Send + Sync {
@@ -338,7 +346,8 @@ pub trait Log: Send + Sync {
     /// (ruling 3). `NotWriter` otherwise. Hygiene, never a second reader rule.
     fn reseal(&self, db: DbId, checkpoint: Option<Checkpoint>) -> BoxFuture<'_, LogResult<Versioned>>;
     /// Whether the writer must self-seal `segment`: a member fenced or expired it, or was lost, or the segment's age
-    /// reached `D_seg` ([`roll_due`]), or it nears the record count its AEAD allows under one key.
+    /// is within [`roll_lead`] of its lifetime ([`roll_due`]), or it nears the record count its AEAD allows under one
+    /// key.
     fn needs_reseal(&self, segment: SegmentId) -> bool;
     /// Appends a contiguous batch at `at`; the writer key alone may, and only until the segment is fenced. The log
     /// client seals each payload under the segment's `K_S` before it leaves the process.

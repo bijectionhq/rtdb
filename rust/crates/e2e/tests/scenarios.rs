@@ -416,7 +416,7 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     let parked = node.checkpoint(db).await;
     assert!(parked.is_ok(), "the park that roots D: {parked:?}");
     assert!(retired(&cell, s1).await, "the drop under a covering checkpoint deletes S1's K_S");
-    // A park of a segment due to roll rolls first.
+    // A park of a segment within its roll lead rolls first.
     assert!(node.head_version(db).await.unwrap().1.0 <= before.0 + 2, "the drops add no head CAS to the park's");
 
     let reading = node.lifecycle().log().read(&rtdb_logkeeper::log::SegmentRef::new(g1.clone()), rtdb_logkeeper::Lsn(1), 16).await;
@@ -723,7 +723,7 @@ async fn rolled_past(node: &Node, db: Db, from: rtdb_logkeeper::log::SegmentId) 
         // its outcome unknown, one the pipeline speculated on is withdrawn when the segment seals, and one sent while
         // the node reopens the database on the new segment finds no writer: a client recovers or retries each.
         if let Err(error) = node.put(db, &[(100, value.as_str())]).await {
-            assert!(["rtdb/writer-fenced", "rtdb/log-unavailable", "rtdb/no-writer", "rtdb/speculative-write-withdrawn"].contains(&error.code.as_ref()), "{error:?}");
+            assert!(["rtdb/writer-fenced", "rtdb/segment-expired", "rtdb/log-unavailable", "rtdb/no-writer", "rtdb/speculative-write-withdrawn"].contains(&error.code.as_ref()), "{error:?}");
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -735,7 +735,7 @@ async fn rolled_past(node: &Node, db: Db, from: rtdb_logkeeper::log::SegmentId) 
 /// A client retries each under the same idempotency key, so an interrupted attempt that did commit is answered from its
 /// receipt rather than applied again: a further retry of the acknowledged key changes no row.
 async fn put_after_roll(node: &Node, db: Db, rows: &[(i64, &str)]) {
-    const RETRIED: [&str; 4] = ["rtdb/no-writer", "rtdb/writer-fenced", "rtdb/log-unavailable", "rtdb/speculative-write-withdrawn"];
+    const RETRIED: [&str; 5] = ["rtdb/no-writer", "rtdb/writer-fenced", "rtdb/segment-expired", "rtdb/log-unavailable", "rtdb/speculative-write-withdrawn"];
     let key = uuid::Uuid::new_v4().into_bytes();
     for _ in 0..100 {
         match node.put_keyed(db, rows, key).await {
@@ -788,10 +788,11 @@ async fn a_segment_drop_without_a_covering_checkpoint_is_refused_and_the_writer_
     let first = log.query(&segment).await.unwrap().commit;
     let short = log.checkpoint(&segment, first, [7; 32], g1.masking_base).expect("the first write ends a batch");
 
-    let s2 = rolled_past(&node, db, s1).await;
-    node.put(db, &[(2, "on S2")]).await.unwrap();
+    rolled_past(&node, db, s1).await;
+    put_after_roll(&node, db, &[(2, "on S2")]).await;
+    // A loaded run may roll again before this read: any segment above S1 serves.
     let (Head::Hot { genesis: g2, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the roll keeps it awake") };
-    assert_eq!(g2.id(), s2);
+    assert_ne!(g2.id(), s1);
     let end = g2.predecessor_end();
     assert!(short.through < end, "S1 was written past the short checkpoint");
     // Logkeeper verifies the checkpoint, fetching its root, before it weighs its coverage.

@@ -1516,3 +1516,27 @@ async fn an_erase_acknowledged_while_a_cut_uploads_is_absorbed_by_its_publicatio
     second.transact(&put(4, 4, "after the reseal")).await.unwrap();
     assert_eq!(super::visible_docs(&second).await, 2);
 }
+
+/// A segment past its lifetime refuses the write `Expired`, which appended nothing: the writer keeps its tenure, the
+/// refusal surfaces as retryable, and the retry lands once.
+#[tokio::test]
+async fn an_expired_segment_refuses_a_write_without_withdrawing_its_writer() {
+    use rtdb_logkeeper::log::{LogError, memory::{FaultLog, LogCall}};
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let Head::Cold { root, through, last_masking, basis, .. } = cold.head.clone() else { panic!("born Cold") };
+    let won = handle.seal(db(), cold.version, Next::Hot { writer: KEY, checkpoint: None }).await.unwrap();
+    let faults = Arc::new(FaultLog::new(Arc::new(handle.clone())));
+    let mut writer = residence(&cell).await;
+    writer.open_writer(Won {
+        log: Arc::clone(&faults) as Arc<dyn Log>, db: db(), version: won.version, segment: won.head.segment().unwrap(),
+        root: ColdImage::of_head(root, basis, through, last_masking), tail: Vec::new(),
+    }).await.unwrap();
+
+    faults.inject(LogCall::Append, LogError::Expired);
+    let refused = writer.transact(&put(1, 1, "expired")).await.err().map(|error| error.code);
+    assert_eq!(refused.as_deref(), Some(crate::db_log::SEGMENT_EXPIRED));
+    writer.transact(&put(1, 1, "retried")).await.expect("the writer kept its tenure");
+    assert_eq!(visible_docs(&writer).await, 1);
+}

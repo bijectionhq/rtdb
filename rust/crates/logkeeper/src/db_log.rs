@@ -21,6 +21,9 @@ pub struct Page {
 pub enum DbLogError {
     /// A successor writes the history.
     Fenced,
+    /// The segment reached its lifetime: the writer rolls onto a fresh one before it appends again. Never withdraws
+    /// the writer.
+    Expired,
     Conflict { head: Lsn },
     /// Below what the log retains: the first readable position is `base`.
     Trimmed { base: Lsn },

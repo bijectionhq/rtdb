@@ -384,12 +384,12 @@ impl DbLog {
     }
 }
 
-/// A seated append's refusal as the log reports it: a fenced segment is a successor's promise above `epoch`, and an
-/// expired one, which accepted nothing, reads the same, since its writer self-seals either way.
+/// A seated append's refusal as the log reports it: a fenced segment is a successor's promise above `epoch`.
 pub(crate) fn log_error(error: rtdb_logkeeper::log::LogError) -> DbLogError {
     use rtdb_logkeeper::log::LogError;
     match error {
-        LogError::Fenced | LogError::Expired => DbLogError::Fenced,
+        LogError::Fenced => DbLogError::Fenced,
+        LogError::Expired => DbLogError::Expired,
         LogError::Gap { accepted } => DbLogError::Conflict { head: accepted },
         LogError::NotWriter | LogError::NotInScope => DbLogError::Unauthorized,
         LogError::Ended => DbLogError::Ended { size: Lsn(0) },
@@ -621,11 +621,16 @@ pub(crate) fn log_record_regressed(at: Lsn) -> Anomaly {
     log_regressed(format!("position {} holds a different record than the one this process applied", at.0))
 }
 
+/// The code of a write the log refused because its segment reached its lifetime: the writer rolls, and a retry lands
+/// on the fresh segment.
+pub const SEGMENT_EXPIRED: &str = "rtdb/segment-expired";
+
 pub(crate) fn db_log_error(error: DbLogError) -> Anomaly {
     let (category, code) = match error {
         DbLogError::Fenced | DbLogError::Unauthorized => {
             (AnomalyCategory::Unavailable, "rtdb/writer-fenced")
         }
+        DbLogError::Expired => (AnomalyCategory::Unavailable, SEGMENT_EXPIRED),
         DbLogError::Ended { .. } => (AnomalyCategory::NotFound, "rtdb/database-ended"),
         DbLogError::Conflict { .. } => (AnomalyCategory::Conflict, "rtdb/log-conflict"),
         DbLogError::Trimmed { .. } => (AnomalyCategory::Incorrect, rtdb_index::read::HISTORY_WINDOW),

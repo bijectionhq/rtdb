@@ -232,6 +232,9 @@ impl Cell {
             standing,
             options: AgentOptions {
                 park_after: None, member_ttl: MEMBER_TTL, timers_every: Duration::from_millis(500), admission: options.admission,
+                // A tick inside a short segment lifetime's roll lead, so a scenario's writer rolls before Logkeeper
+                // expires its segment.
+                reseal_every: Duration::from_millis(250),
                 ..AgentOptions::default()
             },
         })?;

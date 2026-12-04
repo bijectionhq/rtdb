@@ -13,6 +13,7 @@ use std::{
     collections::HashMap,
     io,
     sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 
 use bytes::Bytes;
@@ -143,7 +144,7 @@ impl LogTier {
         let mut pools = self.pools.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         Arc::clone(pools.entry(pool.clone()).or_insert_with(|| Arc::new(LogkeeperLog::new(
             api, Arc::clone(&self.verifier), self.cell.clone(), pool.clone(), self.limits,
-        ))))
+        ).rolling_within(self.config.segment_lifetime))))
     }
 }
 
@@ -154,11 +155,41 @@ pub struct LogkeeperLog {
     cell: CellId,
     pool: PoolId,
     limits: LogLimits,
+    /// The client's segment lifetime, past which it refuses appends `Expired`.
+    lifetime: Duration,
+    /// When this handle's own seals installed the segment each database writes. Logkeeper keeps the age it expires a
+    /// segment by to itself; this one trails it by the seal's latency, well inside [`super::roll_lead`].
+    installed: Mutex<Installed>,
+}
+
+#[derive(Default)]
+struct Installed {
+    segments: HashMap<DbId, SegmentId>,
+    at: HashMap<SegmentId, Instant>,
+}
+
+impl Installed {
+    fn record(&mut self, db: DbId, head: &Head) {
+        if let Some(previous) = self.segments.remove(&db) {
+            self.at.remove(&previous);
+        }
+        if let Head::Hot { segment, .. } = head {
+            self.segments.insert(db, *segment);
+            self.at.insert(*segment, Instant::now());
+        }
+    }
 }
 
 impl LogkeeperLog {
     pub fn new(log: Arc<dyn LogApi>, verifier: Arc<dyn IdentityVerifier>, cell: CellId, pool: PoolId, limits: LogLimits) -> Self {
-        Self { log, verifier, cell, pool, limits }
+        Self { log, verifier, cell, pool, limits, lifetime: logkeeper_contract::next::log::D_SEG, installed: Mutex::default() }
+    }
+
+    /// A handle over a client whose segments live `lifetime` rather than `D_SEG`.
+    pub fn rolling_within(self, lifetime: Duration) -> Self { Self { lifetime, ..self } }
+
+    fn installed(&self, db: DbId, head: &Head) {
+        self.installed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).record(db, head);
     }
 
     fn db(&self, db: DbId) -> contract::DbRef {
@@ -297,7 +328,11 @@ impl Log for LogkeeperLog {
     fn seal(&self, db: DbId, expected: HeadVersion, sealed: Next) -> BoxFuture<'_, LogResult<Versioned>> {
         Box::pin(async move {
             match self.log.seal(&self.db(db), contract::HeadVersion(expected.0), next(sealed)).await {
-                Ok(value) => Ok(versioned(value)),
+                Ok(value) => {
+                    let value = versioned(value);
+                    self.installed(db, &value.head);
+                    Ok(value)
+                }
                 Err(refusal) => Err(error(refusal)),
             }
         })
@@ -306,14 +341,20 @@ impl Log for LogkeeperLog {
     fn reseal(&self, db: DbId, checkpoint: Option<Checkpoint>) -> BoxFuture<'_, LogResult<Versioned>> {
         Box::pin(async move {
             match self.log.reseal(&self.db(db), checkpoint).await {
-                Ok(value) => Ok(versioned(value)),
+                Ok(value) => {
+                    let value = versioned(value);
+                    self.installed(db, &value.head);
+                    Ok(value)
+                }
                 Err(refusal) => Err(error(refusal)),
             }
         })
     }
 
     fn needs_reseal(&self, segment: SegmentId) -> bool {
+        let installed = self.installed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).at.get(&segment).copied();
         self.log.needs_reseal(segment)
+            || installed.is_some_and(|at| at.elapsed() + super::roll_lead(self.lifetime) >= self.lifetime)
     }
 
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {

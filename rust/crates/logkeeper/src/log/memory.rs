@@ -613,7 +613,7 @@ impl Log for MemoryLogHandle {
         let state = self.log.state.lock().unwrap();
         state.segments.get(&segment).is_some_and(|held| {
             let age = Duration::from_micros(u64::try_from(state.now.saturating_sub(held.opened)).unwrap_or(0));
-            held.genesis.writer == self.key.0 && (held.degraded || held.fenced || roll_due(age, held.records.len() as u64, D_SEG, MAX_SEGMENT_RECORDS))
+            held.genesis.writer == self.key.0 && (held.degraded || held.fenced || roll_due(age + super::roll_lead(D_SEG), held.records.len() as u64, D_SEG, MAX_SEGMENT_RECORDS))
         })
     }
 

@@ -243,12 +243,14 @@ async fn another_node_fences_a_live_writer_only_after_its_silence() {
 }
 
 #[tokio::test]
-async fn a_segment_older_than_d_seg_asks_its_writer_to_roll() {
+async fn a_segment_within_the_roll_lead_of_d_seg_asks_its_writer_to_roll() {
     let log = MemoryLog::default();
     let (writer, segment, _) = awake(&log, ONE).await;
+    let rolls_at = i64::try_from((D_SEG - crate::log::ROLL_LEAD).as_micros()).unwrap();
+    log.set_time(rolls_at - 1);
     assert!(!writer.needs_reseal(segment.id));
-    log.set_time(i64::try_from(D_SEG.as_micros()).unwrap());
-    assert!(writer.needs_reseal(segment.id), "no segment key outlives a day of writes");
+    log.set_time(rolls_at);
+    assert!(writer.needs_reseal(segment.id), "it rolls before Logkeeper refuses its appends at D_SEG");
 }
 
 #[tokio::test]

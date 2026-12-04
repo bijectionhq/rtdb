@@ -1890,11 +1890,12 @@ async fn a_writer_that_sees_fenced_reseals_and_keeps_serving() {
     assert!(!x.lifecycle.reseal(db).await.expect("once"), "the fresh segment needs no reseal");
 }
 
-/// IDEAL §0.1's roll: once its segment is `D_SEG` old by the keepers' clocks (`roll_due`), the writer self-seals onto a
-/// fresh segment, a fresh `K_S` and fresh members, from the writer tick's `reseal`, and keeps serving. Logkeeper never
-/// rolls on its own: it only turns `needs_reseal`. The roll drops nothing, so the old segment's key stays.
+/// IDEAL §0.1's roll: once its segment is within `ROLL_LEAD` of `D_SEG` by the keepers' clocks (`roll_due`), the writer
+/// self-seals onto a fresh segment, a fresh `K_S` and fresh members, from the writer tick's `reseal`, and keeps
+/// serving. Logkeeper never rolls on its own: it only turns `needs_reseal`. The roll drops nothing, so the old
+/// segment's key stays.
 #[tokio::test]
-async fn a_writer_whose_segment_reaches_d_seg_rolls_onto_a_fresh_segment() {
+async fn a_writer_whose_segment_nears_d_seg_rolls_onto_a_fresh_segment() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
@@ -1905,12 +1906,12 @@ async fn a_writer_whose_segment_reaches_d_seg_rolls_onto_a_fresh_segment() {
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     let before = head(&x.log, db).await;
     let old = before.head.segment().expect("awake");
-    let d_seg = i64::try_from(rtdb_logkeeper::log::D_SEG.as_micros()).unwrap();
+    let rolls_at = i64::try_from((rtdb_logkeeper::log::D_SEG - rtdb_logkeeper::log::ROLL_LEAD).as_micros()).unwrap();
 
-    shared.set_time(d_seg - 1);
-    assert!(!x.lifecycle.reseal(db).await.expect("not yet"), "a segment short of D_SEG does not roll");
-    shared.set_time(d_seg);
-    assert!(x.lifecycle.writer(db).expect("writer").needs_reseal(), "D_SEG reached: the writer must roll");
+    shared.set_time(rolls_at - 1);
+    assert!(!x.lifecycle.reseal(db).await.expect("not yet"), "a segment short of the roll lead does not roll");
+    shared.set_time(rolls_at);
+    assert!(x.lifecycle.writer(db).expect("writer").needs_reseal(), "within the roll lead of D_SEG: the writer must roll");
     assert!(x.lifecycle.reseal(db).await.expect("roll"));
     let after = head(&x.log, db).await;
     let new = after.head.segment().expect("still awake");
