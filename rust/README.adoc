@@ -54,7 +54,7 @@ link:crates/query-accelerate/README.adoc[rtdb-query-accelerate] — Candidate II
 
 link:crates/query-scan/README.adoc[rtdb-query-scan] — IID page planning, merge ordering and identity predicate narrowing for scans.
 
-link:crates/query-system/README.adoc[rtdb-query-system] — System-table definitions, catalog bindings and allocation bounds.
+link:crates/query-system/README.adoc[rtdb-query-system] — System-table definitions, catalog bindings and funded Arrow page construction.
 
 Semantic types, event headers, temporal ceilings, schemas, immutable tries, metadata, and wire codecs are passive objects.
 Temporal calculators and batch builders are single-writer transients that publish only completed values.

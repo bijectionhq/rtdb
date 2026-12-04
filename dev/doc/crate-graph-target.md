@@ -162,8 +162,8 @@ flowchart TB
   Candidate and prepared-query values are passive, and ordered streams advance on their caller’s task.
 - `rtdb-query-scan` owns IID page planning, merge ordering and identity predicate narrowing for scans.
   The scan task plan and queue are passive, caller-owned transients.
-- `rtdb-query-system` owns system-table definitions, catalog bindings and allocation bounds.
-  Definitions and bindings are passive values.
+- `rtdb-query-system` owns system-table definitions, catalog bindings, allocation bounds and Arrow page construction.
+  Definitions and bindings are passive values, and page builders are caller-owned transients.
 
 ## God objects and the primitives that replace them
 

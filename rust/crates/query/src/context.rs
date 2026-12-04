@@ -364,10 +364,6 @@ impl CatalogSnapshot {
     fn database_capture(&self, name: &str) -> Result<&DatabaseCapture> {
         self.databases.get(name).ok_or_else(|| Anomaly::incorrect("xtdb/unknown-db", format!("Unknown database: {name}")))
     }
-    pub(crate) fn runtime_scan_type(&self, table: &TableBinding, field: &rtdb_plan::Field) -> LogicalType {
-        if rtdb_query_system::definition(&table.name.table).is_some() && !table.columns.contains_key(&field.name) { LogicalType::Null }
-        else { rtdb_columnar::execution_type(&field.data_type) }
-    }
     pub(crate) fn admits_range_event_positions(&self, name: &QualifiedTable) -> bool {
         matches!(&self.restricted_table,
             Some((table, None)) if table == name)
