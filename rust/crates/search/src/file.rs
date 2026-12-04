@@ -56,6 +56,13 @@ pub(crate) use tree_file::LogicalDocument;
 pub(crate) use tree_rank::{TreeRankOrder, TreeRanked};
 pub(crate) use paged::PagedRanked;
 pub(crate) use write::{BuildMode, FileSpec, write_group_as};
+pub(crate) struct TreeFileSpec<'a> {
+    pub(crate) locator: &'a TreeLocator,
+    pub(crate) columns: &'a [String],
+    pub(crate) identity: &'a str,
+    pub(crate) version: i64,
+}
+
 const NO_DOC: u32 = u32::MAX;
 const NULL_DOC: u32 = u32::MAX - 1;
 

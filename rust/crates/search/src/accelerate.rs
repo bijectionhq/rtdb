@@ -444,8 +444,8 @@ impl SearchAccelerator {
                 crate::runtime::corrupt_file("Recorded search tree has no matching root locator")))?;
             let field = definition.columns.iter().position(|indexed| indexed == column).ok_or_else(|| FileError::Corrupt(
                 crate::runtime::corrupt_file("Recorded search definition omits its indexed column")))?;
-            return Box::pin(runtime.exact_tree(storage, &recorded.key, &definition.columns, identity, definition.version,
-                locator, field, queries, load.needs_all_runs())).await;
+            let spec = crate::file::TreeFileSpec { locator, columns: &definition.columns, identity, version: definition.version };
+            return Box::pin(runtime.exact_tree(storage, &recorded.key, spec, field, queries, load.needs_all_runs())).await;
         }
         runtime.file_with_locator(database, storage, &recorded.key, &definition.columns, recorded.locator.as_ref()).await
     }

@@ -837,9 +837,10 @@ impl SearchRuntime {
     }
 
     pub(crate) async fn exact_tree(
-        &self, storage: &Arc<BufferPool>, key: &ObjectKey, columns: &[String], identity: &str,
-        version: i64, locator: &crate::file::TreeLocator, column: usize, queries: &[&rtdb_text::Query], all_runs: bool,
+        &self, storage: &Arc<BufferPool>, key: &ObjectKey, spec: crate::file::TreeFileSpec<'_>,
+        column: usize, queries: &[&rtdb_text::Query], all_runs: bool,
     ) -> std::result::Result<Arc<SearchFile>, FileError> {
+        let crate::file::TreeFileSpec { locator, columns, identity, version } = spec;
         let memory = storage.prepaid_metadata_budget().unwrap_or(&self.file_admission);
         let tree = self.tree_file(storage, key, locator, columns, identity, version, false).await?;
         Box::pin(tree.exact(columns, column, queries, all_runs, memory)).await
