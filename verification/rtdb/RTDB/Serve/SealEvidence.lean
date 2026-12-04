@@ -248,72 +248,194 @@ theorem a_second_issuer_reads_back_the_first_kept_seal (first competing : Eviden
 theorem loss_of_the_batch_does_not_change_a_kept_reply (kept : Evidence) (fromLog : Option Evidence) :
     (some kept).or fromLog = some kept := rfl
 
-def keptExact (verifiedUnderGenesis : Evidence → Prop) (cut : Nat) (kept : Option Evidence) : Prop :=
-  ∃ seal, kept = some seal ∧ custodyAdmitted verifiedUnderGenesis cut (some seal)
+structure FenceReply where
+  keeper : Nat
+  accepted : Nat
+  chain : Nat
+  deriving DecidableEq
+
+structure FenceCheckpoint where
+  database : Nat
+  headerDatabase : Nat
+  segment : Nat
+  base : Nat
+  baseChain : Nat
+  through : Nat
+  chain : Nat
+  members : List Nat
+  replies : List FenceReply
+  sealed : Bool
+  deriving DecidableEq
+
+structure FenceCut where
+  database : Nat
+  epoch : Nat
+  through : Nat
+  chain : Nat
+  deriving DecidableEq
+
+structure ParkedFence where
+  epoch : Nat
+  checkpoint : FenceCheckpoint
+  deriving DecidableEq
+
+def fenceBound (cut : FenceCut) (parked : ParkedFence) : Prop :=
+  cut.epoch ≠ 0 ∧ parked.epoch = cut.epoch ∧
+  parked.checkpoint.database = cut.database ∧ parked.checkpoint.headerDatabase = parked.checkpoint.database ∧
+  parked.checkpoint.through = cut.through ∧ parked.checkpoint.chain = cut.chain ∧
+  parked.checkpoint.sealed = true
+
+def fenceQuorum (trusted : Nat → FenceReply → Prop) (quorum : Nat) (cp : FenceCheckpoint) : Prop :=
+  (cp.replies.map FenceReply.keeper).Nodup ∧ quorum ≤ cp.replies.length ∧
+  cp.base - 1 ≤ cp.through ∧
+  (cp.through = cp.base - 1 → cp.chain = cp.baseChain) ∧
+  (cp.base - 1 < cp.through → ∃ reply ∈ cp.replies, reply.accepted = cp.through) ∧
+  ∀ reply ∈ cp.replies, reply.keeper ∈ cp.members ∧ trusted cp.segment reply ∧
+    cp.base - 1 ≤ reply.accepted ∧ reply.accepted ≤ cp.through ∧
+    (reply.accepted = cp.base - 1 → reply.chain = cp.baseChain) ∧
+    (reply.accepted = cp.through → reply.chain = cp.chain)
+
+theorem an_empty_fence_has_distinct_trusted_members_at_the_certified_end
+    {trusted : Nat → FenceReply → Prop} {quorum : Nat} {cp : FenceCheckpoint}
+    (checked : fenceQuorum trusted quorum cp) (empty : cp.through < cp.base) :
+    (cp.replies.map FenceReply.keeper).Nodup ∧ quorum ≤ cp.replies.length ∧
+    cp.through = cp.base - 1 ∧ cp.chain = cp.baseChain ∧
+    ∀ reply ∈ cp.replies, reply.keeper ∈ cp.members ∧ trusted cp.segment reply ∧
+      reply.accepted = cp.through ∧ reply.chain = cp.chain := by
+  obtain ⟨distinct, enough, floor, baseChain, _, replies⟩ := checked
+  have atBase : cp.through = cp.base - 1 := by omega
+  refine ⟨distinct, enough, atBase, baseChain atBase, ?_⟩
+  intro reply member
+  obtain ⟨belongs, signature, above, below, _, endChain⟩ := replies reply member
+  have atEnd : reply.accepted = cp.through := by omega
+  exact ⟨belongs, signature, atEnd, endChain atEnd⟩
+
+inductive TerminalEvidence where
+  | exact (seal : Evidence)
+  | fenceBacked (parked : ParkedFence)
+
+def terminalFenceAdmitted (trusted : Nat → FenceReply → Prop) (quorum : Nat)
+    (cut : FenceCut) (parked : ParkedFence) : Prop :=
+  fenceBound cut parked ∧ 0 < cut.through ∧ cut.through < parked.checkpoint.base ∧
+    fenceQuorum trusted quorum parked.checkpoint
+
+def terminalEvidenceAdmitted (verifiedUnderGenesis : Evidence → Prop)
+    (trusted : Nat → FenceReply → Prop) (quorum : Nat)
+    (cut : FenceCut) (settledCheckpoint : Option FenceCheckpoint) : Option TerminalEvidence → Prop
+  | none => False
+  | some (.exact seal) => custodyAdmitted verifiedUnderGenesis cut.through (some seal)
+  | some (.fenceBacked parked) =>
+      settledCheckpoint = some parked.checkpoint ∧ terminalFenceAdmitted trusted quorum cut parked
+
+def keepTerminalEvidence (stored : Option TerminalEvidence) (parked : Option ParkedFence)
+    (exactSeal : Option Evidence) : Option TerminalEvidence :=
+  stored.or ((exactSeal.map TerminalEvidence.exact).or (parked.map TerminalEvidence.fenceBacked))
+
+theorem a_new_terminal_fence_uses_the_parked_register
+    (parked : Option ParkedFence) (exactSeal : Option Evidence) (kept : ParkedFence)
+    (winner : keepTerminalEvidence none parked exactSeal = some (.fenceBacked kept)) :
+    parked = some kept := by
+  cases exactSeal with
+  | some seal => simp [keepTerminalEvidence] at winner
+  | none =>
+    cases parked with
+    | none => simp [keepTerminalEvidence] at winner
+    | some registered =>
+      have same : registered = kept := by simpa [keepTerminalEvidence] using winner
+      exact congrArg some same
 
 inductive TerminalRecovery where
   | deciding
   | sealed
-  | fenceOnly
   deriving DecidableEq
 
-def emptyFenceAt (cut : Nat) (fencedCheckpoint : Option (Nat × Nat)) : Prop :=
-  ∃ base, fencedCheckpoint = some (cut, base) ∧ cut < base
-
 open Classical in
-noncomputable def recoverTerminal (verifiedUnderGenesis : Evidence → Prop) (cut : Nat)
-    (replayedEnd : Option Nat) (kept : Option Evidence)
-    (fencedCheckpoint : Option (Nat × Nat)) : TerminalRecovery :=
-  if replayedEnd = some cut then
-    if cut = 0 ∨ keptExact verifiedUnderGenesis cut kept then .sealed
-    else if emptyFenceAt cut fencedCheckpoint then .fenceOnly else .deciding
-  else .deciding
+noncomputable def recoverTerminal (verifiedUnderGenesis : Evidence → Prop)
+    (trusted : Nat → FenceReply → Prop) (quorum : Nat) (cut : FenceCut)
+    (replayedEnd : Option Nat) (kept : Option TerminalEvidence)
+    (settledCheckpoint : Option FenceCheckpoint) : TerminalRecovery :=
+  if replayedEnd = some cut.through ∧
+    (cut.through = 0 ∨ terminalEvidenceAdmitted verifiedUnderGenesis trusted quorum cut settledCheckpoint kept)
+  then .sealed else .deciding
 
-theorem terminal_recovery_requires_the_original_end_and_exact_evidence_at_a_positive_cut
-    (verifiedUnderGenesis : Evidence → Prop) (cut : Nat) (replayedEnd : Option Nat)
-    (kept : Option Evidence) (fencedCheckpoint : Option (Nat × Nat)) :
-    recoverTerminal verifiedUnderGenesis cut replayedEnd kept fencedCheckpoint = .sealed ↔
-      replayedEnd = some cut ∧ (cut = 0 ∨ keptExact verifiedUnderGenesis cut kept) := by
+theorem terminal_recovery_requires_the_original_end_and_kept_evidence_at_a_positive_cut
+    (verifiedUnderGenesis : Evidence → Prop) (trusted : Nat → FenceReply → Prop)
+    (quorum : Nat) (cut : FenceCut) (replayedEnd : Option Nat)
+    (kept : Option TerminalEvidence) (settledCheckpoint : Option FenceCheckpoint) :
+    recoverTerminal verifiedUnderGenesis trusted quorum cut replayedEnd kept settledCheckpoint = .sealed ↔
+      replayedEnd = some cut.through ∧
+        (cut.through = 0 ∨ terminalEvidenceAdmitted verifiedUnderGenesis trusted quorum cut settledCheckpoint kept) := by
   classical
-  by_cases atEnd : replayedEnd = some cut <;>
-    by_cases ready : cut = 0 ∨ keptExact verifiedUnderGenesis cut kept <;>
-    by_cases fence : emptyFenceAt cut fencedCheckpoint <;>
-    simp [recoverTerminal, atEnd, ready, fence]
+  by_cases ready : replayedEnd = some cut.through ∧
+    (cut.through = 0 ∨ terminalEvidenceAdmitted verifiedUnderGenesis trusted quorum cut settledCheckpoint kept) <;>
+    simp [recoverTerminal, ready]
 
 theorem terminal_recovery_of_an_empty_log_needs_no_batch
-    (verifiedUnderGenesis : Evidence → Prop) :
-    recoverTerminal verifiedUnderGenesis 0 (some 0) none none = .sealed := by
-  classical
-  simp [recoverTerminal]
+    (verifiedUnderGenesis : Evidence → Prop) (trusted : Nat → FenceReply → Prop)
+    (quorum : Nat) (cut : FenceCut) (empty : cut.through = 0) :
+    recoverTerminal verifiedUnderGenesis trusted quorum cut (some cut.through) none none = .sealed := by
+  simp [recoverTerminal, empty]
 
-theorem terminal_recovery_without_a_kept_seal_retries_an_ordinary_positive_cut
-    (verifiedUnderGenesis : Evidence → Prop) (cut : Nat) (positive : cut ≠ 0) :
-    recoverTerminal verifiedUnderGenesis cut (some cut) none none = .deciding := by
-  classical
-  simp [recoverTerminal, positive, keptExact, emptyFenceAt]
+theorem terminal_recovery_without_kept_evidence_retries_a_positive_cut
+    (verifiedUnderGenesis : Evidence → Prop) (trusted : Nat → FenceReply → Prop)
+    (quorum : Nat) (cut : FenceCut) (positive : cut.through ≠ 0) (settled : Option FenceCheckpoint) :
+    recoverTerminal verifiedUnderGenesis trusted quorum cut (some cut.through) none settled = .deciding := by
+  simp [recoverTerminal, positive, terminalEvidenceAdmitted]
 
-theorem terminal_recovery_definitely_refuses_a_positive_fence_only_cut
-    (verifiedUnderGenesis : Evidence → Prop) (cut base : Nat) (positive : cut ≠ 0)
-    (empty : cut < base) :
-    recoverTerminal verifiedUnderGenesis cut (some cut) none (some (cut, base)) = .fenceOnly := by
-  classical
-  have fence : emptyFenceAt cut (some (cut, base)) := ⟨base, rfl, empty⟩
-  simp [recoverTerminal, positive, keptExact, fence]
+theorem terminal_recovery_with_a_kept_fence_verifies_the_settled_checkpoint
+    {verifiedUnderGenesis : Evidence → Prop} {trusted : Nat → FenceReply → Prop}
+    {quorum : Nat} {cut : FenceCut} {endAt : Option Nat} {parked : ParkedFence}
+    {settled : Option FenceCheckpoint}
+    (positive : cut.through ≠ 0)
+    (sealed : recoverTerminal verifiedUnderGenesis trusted quorum cut endAt
+      (some (.fenceBacked parked)) settled = .sealed) :
+    endAt = some cut.through ∧ settled = some parked.checkpoint ∧
+      terminalFenceAdmitted trusted quorum cut parked := by
+  obtain ⟨checkedEnd, ready⟩ :=
+    (terminal_recovery_requires_the_original_end_and_kept_evidence_at_a_positive_cut
+      verifiedUnderGenesis trusted quorum cut endAt _ settled).mp sealed
+  exact ⟨checkedEnd, ready.resolve_left positive⟩
+
+theorem a_new_terminal_fence_settles_with_its_registered_quorum
+    {verifiedUnderGenesis : Evidence → Prop} {trusted : Nat → FenceReply → Prop}
+    {quorum : Nat} {cut : FenceCut} {endAt : Option Nat} {parked : ParkedFence}
+    {settled : Option FenceCheckpoint} {registered : Option ParkedFence} {exactSeal : Option Evidence}
+    (positive : cut.through ≠ 0)
+    (kept : keepTerminalEvidence none registered exactSeal = some (.fenceBacked parked))
+    (sealed : recoverTerminal verifiedUnderGenesis trusted quorum cut endAt
+      (keepTerminalEvidence none registered exactSeal) settled = .sealed) :
+    registered = some parked ∧ settled = some parked.checkpoint ∧ fenceBound cut parked ∧
+      (parked.checkpoint.replies.map FenceReply.keeper).Nodup ∧ quorum ≤ parked.checkpoint.replies.length ∧
+      ∀ reply ∈ parked.checkpoint.replies, reply.keeper ∈ parked.checkpoint.members ∧
+        trusted parked.checkpoint.segment reply ∧ reply.accepted = cut.through ∧ reply.chain = cut.chain := by
+  rw [kept] at sealed
+  obtain ⟨_, same, bound, _, empty, checked⟩ :=
+    terminal_recovery_with_a_kept_fence_verifies_the_settled_checkpoint positive sealed
+  have ⟨_, _, _, _, through, chain, _⟩ := bound
+  obtain ⟨distinct, enough, _, _, replies⟩ :=
+    an_empty_fence_has_distinct_trusted_members_at_the_certified_end checked
+      (by simpa only [through] using empty)
+  refine ⟨a_new_terminal_fence_uses_the_parked_register registered exactSeal parked kept,
+    same, bound, distinct, enough, ?_⟩
+  intro reply member
+  obtain ⟨belongs, signature, atEnd, endChain⟩ := replies reply member
+  exact ⟨belongs, signature, atEnd.trans through, endChain.trans chain⟩
 
 theorem terminal_recovery_at_another_end_stays_deciding
-    (verifiedUnderGenesis : Evidence → Prop) (cut other : Nat) (kept : Option Evidence)
-    (differentEnd : other ≠ cut) :
-    recoverTerminal verifiedUnderGenesis cut (some other) kept none = .deciding := by
-  classical
+    (verifiedUnderGenesis : Evidence → Prop) (trusted : Nat → FenceReply → Prop)
+    (quorum : Nat) (cut : FenceCut) (other : Nat) (kept : Option TerminalEvidence)
+    (settled : Option FenceCheckpoint) (differentEnd : other ≠ cut.through) :
+    recoverTerminal verifiedUnderGenesis trusted quorum cut (some other) kept settled = .deciding := by
   simp [recoverTerminal, differentEnd]
 
-theorem terminal_recovery_with_a_bad_signature_at_an_ordinary_positive_cut_stays_deciding
-    (verifiedUnderGenesis : Evidence → Prop) (seal : Evidence) (cut : Nat)
-    (positive : cut ≠ 0) (bad : ¬ verifiedUnderGenesis seal) :
-    recoverTerminal verifiedUnderGenesis cut (some cut) (some seal) none = .deciding := by
-  classical
-  have unfit := a_custody_seal_with_a_bad_signature_is_refused verifiedUnderGenesis seal cut bad
-  simp [recoverTerminal, positive, keptExact, unfit, emptyFenceAt]
+theorem terminal_recovery_with_a_bad_batch_signature_stays_deciding
+    (verifiedUnderGenesis : Evidence → Prop) (trusted : Nat → FenceReply → Prop)
+    (quorum : Nat) (cut : FenceCut) (seal : Evidence)
+    (positive : cut.through ≠ 0) (bad : ¬ verifiedUnderGenesis seal) :
+    recoverTerminal verifiedUnderGenesis trusted quorum cut (some cut.through)
+      (some (.exact seal)) none = .deciding := by
+  have unfit := a_custody_seal_with_a_bad_signature_is_refused verifiedUnderGenesis seal cut.through bad
+  simp [recoverTerminal, positive, terminalEvidenceAdmitted, unfit]
 
 def hourMicros : Nat := 3600000000
 

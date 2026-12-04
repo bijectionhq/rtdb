@@ -1526,3 +1526,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(flight-sql): submit writes and read settlements through the session` (wire-protocols): built: no. Run `cargo test --locked -p rtdb-session --lib workload_settlement_uses_the_granted_original_namespace`, `cargo test --locked -p rtdb-native-api --lib unmatched_appointment_status_returns_unknown_transaction`, and `cargo test --locked -p rtdb-flight-sql --test flight managed_workload`.
 
 - `refactor(conformance): put placed fixtures behind dev dependencies` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-conformance --test fixtures`, `cargo check --locked -p rtdb-conformance --example rtdb-conformance-fixtures` and `python3 -m unittest discover -s rust/conformance -p test_emit_sql_logic_case.py`.
+
+- H6 parked provenance, terminal recovery and keeper quorum: run `python3 verification/rtdb/shell_gate.py seal-evidence && (cd verification/rtdb && python3 -m unittest shell_gate.ShellTests.test_terminal_fence_is_kept_from_the_parked_register && lake build RTDB.Serve.SealEvidence) && (cd rust && cargo test --locked -p rtdb-cell --lib lifecycle::terminal::order)`.

@@ -575,6 +575,26 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in checks:
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
+    def test_terminal_fence_is_kept_from_the_parked_register(self):
+        for law, original, replacement in (
+            ("terminal fence evidence comes from the parked register for the settled epoch and chain",
+             "match registers.parked_seals().parked_seal(cell, db).await? {",
+             "match fence_from_ended_head(&head.value) {"),
+            ("the terminal fence certificate matches the settled head and its epoch",
+             "*end == at && *settled_chain == chain", "*end == at"),
+            ("terminal recovery checks evidence already stored",
+             "return Ok(check(&kept));", "return Ok(true);"),
+            ("fence-backed evidence verifies the bound checkpoint under trusted keeper identities",
+             "checkpoint.verify_evidence(verifier).ok()?;", ""),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
+
+        law = "fence-backed evidence binds the database, epoch, cut and chain"
+        for guard in ("self.writer_epoch == writer_epoch", "checkpoint.db.db == database",
+                      "checkpoint.genesis().db == checkpoint.db", "checkpoint.through == through",
+                      "checkpoint.chain == chain"):
+            self.check_rejected_replacements("seal-evidence", law, guard, ("true",))
+
     def test_receipt_seals_keep_the_first_reply_and_sweep_only_closed_hours(self):
         kept = ("if let Some(bytes) = receipt_seals::seal(store, domain, database, receipt.system_time, key).await? {\n"
                 "            return kept(bytes).map(Some);\n        }")

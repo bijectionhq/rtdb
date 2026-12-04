@@ -307,7 +307,11 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## H6 FenceBacked evidence for an empty continuation's terminal cut
 
-- status: todo
+- status: claimed
+- claimed: codex-rtdb 2026-12-04T23:38:49+01:00
+- proof: Both order paths require retained evidence at a positive cut.
+  The fence arm comes from the parked register and matches the settled decision.
+  The empty-continuation law specializes the pinned Logkeeper fence contract to a quorum signing the same end and chain.
 - find: HEADS-v1 H6's exact-batch rule names terminal cuts alongside erase, revocation and fork cuts.
 - replace: Erase, revocation and fork receipts anchor on the exact writer batch.
   At a positive cut backed only by an empty continuation's fence, a terminal receipt instead carries the separately tagged FenceBacked arm with the parked Sealed checkpoint and its signing members' cell-CA certificate chains.
