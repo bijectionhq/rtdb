@@ -5294,6 +5294,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-index",
  "rtdb-index-catalog",
+ "rtdb-index-io",
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-lineage",

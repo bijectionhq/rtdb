@@ -350,6 +350,13 @@ The read fold applies those masks, while the erasure band writes and reads the l
 Its pooled and fresh page adapters are passive objects.
 Artefact builders also use its passive file input adapters to open Arrow input, download objects and account for their reads.
 
+### Remaining fold composition
+
+`rtdb-index` owns the installed `HeadState`, the paged catalog and trie inventory, the captured `Snapshot` and the read that composes them.
+The catalogue and snapshot read boundaries share the storage and format edges that determine their depth.
+At the lane's depth-13 graph, extracting a paged catalog below `HeadState`, extracting the complete snapshot with its trie inventory, or putting the head and read entry points above the residual index each yields maximum depth 14 in `whatif.py`.
+The artefact builder and its snapshot source use that same read composition.
+
 ## Sequencing
 
 - Wave 1, under way: the equivalence moves of [crate-graph.md](crate-graph.md) §6 fixes 1 and 3–7 and 9, plus the upward-edge ratchet.
@@ -373,5 +380,5 @@ The node supplies typed query captures and open transactions through the passive
 
 Search, vector, spatial and ordered indexes supply their read or build ports through node wiring.
 The erasure audit receives the persisted search-file inspector independently of which indexes the node builds or accelerates.
-`SearchAudit` is the fold's passive port for this inspection.
+`rtdb-index-io` declares the passive `SearchAudit` port for this inspection.
 `SearchRunAudit` reads the persisted search format on the audit caller's task and owns no state.

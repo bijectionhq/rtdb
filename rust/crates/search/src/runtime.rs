@@ -1212,7 +1212,7 @@ impl SearchRuntime {
 pub struct SearchRunAudit;
 
 #[async_trait::async_trait]
-impl rtdb_index::artefact::SearchAudit for SearchRunAudit {
+impl rtdb_index_io::SearchAudit for SearchRunAudit {
     fn record_reveals_values(&self, record: &rtdb_format::log::proto::ArtefactRecord) -> bool {
         crate::file::record_reveals_values(record)
     }
