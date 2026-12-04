@@ -415,7 +415,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Held-row proof candidate configuration
 
-- status: written
+- status: written 29de6d5bb7
 - claimed: codex-rtdb 2026-12-04T17:27:30+01:00
 - proof: the named baseline requires the ghost-configured constructor and the selector, and the law uses the constructor's field postcondition at each push.
   A mutation flips the candidate's captured-basis check.
