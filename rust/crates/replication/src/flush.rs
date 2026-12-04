@@ -257,7 +257,7 @@ pub async fn write_root(
     let sealed = catalog.with_sealed_sketches(store).await?;
     let delta = sealed.write_delta(since, through)?;
     for (key, bytes) in delta.objects()? {
-        store.put(&key, bytes).await?;
+        store.put_unit(&UnitName::new(key)?, ObjectForm::Opaque, bytes).await?;
     }
     let root = delta
         .root()
