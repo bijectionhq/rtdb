@@ -312,8 +312,8 @@ async fn owned_native_relations_are_scoped_to_the_durable_principal() {
     let first = owner.state_mut().execute_tx(vec![insert(10)], options.clone()).await.unwrap();
     assert!(first.committed(), "{:?}", first.error());
     let id = EntityId::Integer(1);
-    assert_eq!(rows(owner.open_owned_read().await.unwrap().open_point(&relation, &id).await.unwrap().unwrap()).await[0][..2], [Value::I64(1), Value::I64(10)]);
-    assert!(other.open_owned_read().await.unwrap().open_point(&relation, &id).await.unwrap().is_none());
+    assert_eq!(rows(owner.open_owned_read().await.unwrap().rows().open_point(&relation, &id).await.unwrap().unwrap()).await[0][..2], [Value::I64(1), Value::I64(10)]);
+    assert!(other.open_owned_read().await.unwrap().rows().open_point(&relation, &id).await.unwrap().is_none());
 
     let physical = relation.table("xtdb");
     let raw = TxOp::PutDocs {
@@ -334,7 +334,7 @@ async fn owned_native_relations_are_scoped_to_the_durable_principal() {
     assert!(owner.query_sql("SELECT * FROM docs", vec![]).await.is_err());
     let second = other.state_mut().execute_tx(vec![insert(12)], options).await.unwrap();
     assert!(second.committed(), "{:?}", second.error());
-    assert_eq!(rows(other.open_owned_read().await.unwrap().open_point(&relation, &id).await.unwrap().unwrap()).await[0][..2], [Value::I64(1), Value::I64(12)]);
+    assert_eq!(rows(other.open_owned_read().await.unwrap().rows().open_point(&relation, &id).await.unwrap().unwrap()).await[0][..2], [Value::I64(1), Value::I64(12)]);
     drop(other);
     drop(owner);
     stop(&node, driver).await;
@@ -360,16 +360,16 @@ async fn held_owned_points_share_one_cut_and_close_refuses_new_reads() {
 
     let held = writer.open_owned_read().await.unwrap();
     let id = EntityId::Integer(1);
-    let first = rows(held.open_point(&relation, &id).await.unwrap().unwrap()).await;
+    let first = rows(held.rows().open_point(&relation, &id).await.unwrap().unwrap()).await;
     let updated = TxOp::OwnedReplaceDocs {
         relation: relation.clone(), documents: documents(20), valid_from: Some(Timestamp(0)), valid_to: None,
     };
     let write = writer.state_mut().execute_tx(vec![updated], options).await.unwrap();
     assert!(write.committed());
     assert!(write.tx_key().system_time > held.present().system_time);
-    assert_eq!(rows(held.open_point(&relation, &id).await.unwrap().unwrap()).await, first);
+    assert_eq!(rows(held.rows().open_point(&relation, &id).await.unwrap().unwrap()).await, first);
     held.close();
-    assert!(held.open_point(&relation, &id).await.is_err());
+    assert!(held.rows().open_point(&relation, &id).await.is_err());
     drop(held);
     drop(writer);
     stop(&node, driver).await;
@@ -397,12 +397,12 @@ async fn held_owned_point_reads_an_explicit_valid_instant_at_the_original_system
         relation: relation.clone(), documents: documents(11), valid_from: Some(Timestamp(10)), valid_to: Some(Timestamp(20)),
     };
     assert!(writer.state_mut().execute_tx(vec![update], AutonomousTxOptions::default()).await.unwrap().committed());
-    let cursor = held.open_point_at(&relation, &id, Some(Timestamp(10))).await.unwrap().unwrap();
+    let cursor = held.rows().open_point_at(&relation, &id, Some(Timestamp(10))).await.unwrap().unwrap();
     assert_eq!(rows(cursor).await[0][..2], [Value::I64(1), Value::I64(10)]);
-    let cursor = held.open_point_at(&relation, &id, Some(Timestamp(20))).await.unwrap().unwrap();
+    let cursor = held.rows().open_point_at(&relation, &id, Some(Timestamp(20))).await.unwrap().unwrap();
     assert!(rows(cursor).await.is_empty());
-    assert!(held.open_point_at(&relation, &id, Some(Timestamp::MAX)).await.is_err());
-    assert!(rows(held.open_point(&relation, &id).await.unwrap().unwrap()).await.is_empty());
+    assert!(held.rows().open_point_at(&relation, &id, Some(Timestamp::MAX)).await.is_err());
+    assert!(rows(held.rows().open_point(&relation, &id).await.unwrap().unwrap()).await.is_empty());
     drop(held);
     drop(writer);
     stop(&node, driver).await;
@@ -521,7 +521,7 @@ async fn held_owned_valid_during_clips_winners_and_omits_deleted_windows() {
     assert!(writer.state_mut().execute_tx(vec![delete(60, 90)], AutonomousTxOptions::default()).await.unwrap().committed());
 
     let valid = Interval::from_micros(10, 70).unwrap();
-    let mut history = held.open_valid_during_observed(&relation, &id, valid, held.system_time()).await.unwrap();
+    let mut history = held.rows().open_valid_during_observed(&relation, &id, valid, held.system_time()).await.unwrap();
     assert!(history.witness().is_err());
     let mut actual = Vec::new();
     while let Some(batch) = history.next_batch().await.unwrap() {
@@ -547,7 +547,7 @@ async fn held_owned_valid_during_clips_winners_and_omits_deleted_windows() {
     assert!(history.witness().unwrap().is_none(), "standalone holds do not issue ordered witnesses");
     drop(history);
     let missing = EntityId::Integer(2);
-    let mut absent = held.open_valid_during_observed(&relation, &missing, valid, held.system_time()).await.unwrap();
+    let mut absent = held.rows().open_valid_during_observed(&relation, &missing, valid, held.system_time()).await.unwrap();
     assert!(absent.witness().is_err());
     assert!(absent.next_batch().await.unwrap().is_none());
     assert!(absent.witness().unwrap().is_none());
@@ -579,13 +579,13 @@ async fn normal_owned_points_and_commits_keep_colliding_full_ids_independent() {
     let held = session.open_owned_read().await.unwrap();
     let mut versions = Vec::new();
     for (id, expected) in [(&first, 1), (&second, 2)] {
-        let mut point = held.open_point(&relation, id).await.unwrap().unwrap();
+        let mut point = held.rows().open_point(&relation, id).await.unwrap().unwrap();
         let batch = point.next_batch().await.unwrap().unwrap();
         versions.push(rtdb_types::OwnedPointVersion {
             history: initial.tx_key().system_time,
             position: rtdb_query::owned_row_event_position(batch.batch(), 0).unwrap(),
         });
-        let found = rows(held.open_point(&relation, id).await.unwrap().unwrap()).await;
+        let found = rows(held.rows().open_point(&relation, id).await.unwrap().unwrap()).await;
         assert_eq!(found[0][..2], [id.as_value(), Value::I64(expected)]);
     }
     assert_ne!(versions[0].position, versions[1].position);
@@ -604,9 +604,9 @@ async fn normal_owned_points_and_commits_keep_colliding_full_ids_independent() {
     ).await.unwrap();
     assert!(changed.committed(), "{:?}", changed.error());
     let after = session.open_owned_read().await.unwrap();
-    assert!(rows(after.open_point(&relation, &first).await.unwrap().unwrap()).await.is_empty());
-    assert_eq!(rows(after.open_point(&relation, &second).await.unwrap().unwrap()).await[0][..2], [second.as_value(), Value::I64(3)]);
-    assert_eq!(rows(held.open_point(&relation, &first).await.unwrap().unwrap()).await[0][..2], [first.as_value(), Value::I64(1)]);
+    assert!(rows(after.rows().open_point(&relation, &first).await.unwrap().unwrap()).await.is_empty());
+    assert_eq!(rows(after.rows().open_point(&relation, &second).await.unwrap().unwrap()).await[0][..2], [second.as_value(), Value::I64(3)]);
+    assert_eq!(rows(held.rows().open_point(&relation, &first).await.unwrap().unwrap()).await[0][..2], [first.as_value(), Value::I64(1)]);
     drop(after);
     drop(held);
     drop(session);
@@ -642,10 +642,10 @@ async fn owned_erase_revokes_old_holds_without_erasing_a_colliding_identity() {
     assert!(separate.committed(), "{:?}", separate.error());
 
     let before = session.open_owned_read().await.unwrap();
-    let mut stale_cursor = before.open_point(&relation, &erased).await.unwrap().unwrap();
-    let unaffected_cursor = before.open_point(&unrelated, &retained).await.unwrap().unwrap();
+    let mut stale_cursor = before.rows().open_point(&relation, &erased).await.unwrap().unwrap();
+    let unaffected_cursor = before.rows().open_point(&unrelated, &retained).await.unwrap().unwrap();
     let old_valid = before.present().system_time;
-    let mut observation = before.open_point(&relation, &erased).await.unwrap().unwrap();
+    let mut observation = before.rows().open_point(&relation, &erased).await.unwrap().unwrap();
     let batch = observation.next_batch().await.unwrap().unwrap();
     let expected = Some(rtdb_types::OwnedPointVersion {
         history: initial.tx_key().system_time,
@@ -660,15 +660,15 @@ async fn owned_erase_revokes_old_holds_without_erasing_a_colliding_identity() {
     assert!(purge.committed(), "{:?}", purge.error());
     before.check().unwrap();
     before.check_relation(&unrelated).unwrap();
-    assert!(before.open_point(&relation, &erased).await.is_err());
+    assert!(before.rows().open_point(&relation, &erased).await.is_err());
     assert!(stale_cursor.next_batch().await.is_err());
     assert_eq!(rows(unaffected_cursor).await[0][0], retained.as_value());
 
     let after = session.open_owned_read().await.unwrap();
-    assert!(rows(after.open_point(&relation, &erased).await.unwrap().unwrap()).await.is_empty());
-    assert_eq!(rows(after.open_point(&relation, &retained).await.unwrap().unwrap()).await[0][0], retained.as_value());
-    assert!(after.open_historical_point(&relation, &erased, old_valid, old_valid).await.is_err());
-    assert!(after.open_historical_point(&relation, &retained, old_valid, old_valid).await.unwrap().is_some());
+    assert!(rows(after.rows().open_point(&relation, &erased).await.unwrap().unwrap()).await.is_empty());
+    assert_eq!(rows(after.rows().open_point(&relation, &retained).await.unwrap().unwrap()).await[0][0], retained.as_value());
+    assert!(after.rows().open_historical_point(&relation, &erased, old_valid, old_valid).await.is_err());
+    assert!(after.rows().open_historical_point(&relation, &retained, old_valid, old_valid).await.unwrap().is_some());
     let changes = after.changes(&relation, old_valid, 1).await.unwrap();
     assert_eq!(changes.groups.len(), 1);
     assert_eq!(changes.groups[0].system_time, purge.tx_key().system_time);
@@ -781,7 +781,7 @@ async fn ordered_owned_unique_groups_swaps_and_refuses_conflicts() {
     let swap = session.state_mut().execute_tx(vec![replace(2, 1, None), replace(1, 2, None)], AutonomousTxOptions::default()).await.unwrap();
     assert!(swap.committed(), "{:?}", swap.error());
     let held = session.open_owned_read().await.unwrap();
-    let key = rows(held.open_point(&relation, &EntityId::Integer(2)).await.unwrap().unwrap()).await;
+    let key = rows(held.rows().open_point(&relation, &EntityId::Integer(2)).await.unwrap().unwrap()).await;
     assert_eq!(key[0][1], Value::Binary(vec![1]));
     let path = OwnedRelation::new("order-key").unwrap();
     let valid = held.system_time();
@@ -5524,10 +5524,10 @@ async fn held_owned_changes_preserve_whole_groups_and_cover_the_ordered_cut() {
     assert_eq!(unrelated.covered_through, first_time);
     assert!(reopened.changes(&other, first_time, 1).await.unwrap().groups.is_empty());
     let id = EntityId::Integer(1);
-    let mut old = reopened.open_historical_point(&relation, &id, first_time, Timestamp(15)).await.unwrap().unwrap();
+    let mut old = reopened.rows().open_historical_point(&relation, &id, first_time, Timestamp(15)).await.unwrap().unwrap();
     let batch = old.next_batch().await.unwrap().unwrap();
     assert_eq!(batch.batch().num_rows(), 1);
-    assert!(reopened.open_historical_point(&relation, &id, reopened.present().system_time.next().unwrap(), Timestamp(15)).await.is_err());
+    assert!(reopened.rows().open_historical_point(&relation, &id, reopened.present().system_time.next().unwrap(), Timestamp(15)).await.is_err());
     drop(old);
     drop(reopened);
     drop(writer);
@@ -5652,10 +5652,10 @@ async fn derived_owned_root_points_use_the_visible_marker_and_a_closed_scope() {
         ).await.unwrap().unwrap();
         assert_eq!(payload(cursor.next_batch().await.unwrap().unwrap().batch()), Value::I64(expected));
     }
-    let mut cursor = old.open_point(&facts, &second_key).await.unwrap().unwrap();
+    let mut cursor = old.rows().open_point(&facts, &second_key).await.unwrap().unwrap();
     assert_eq!(payload(cursor.next_batch().await.unwrap().unwrap().batch()), Value::I64(5));
     drop(cursor);
-    let mut timeline = fresh.open_valid_during_observed(
+    let mut timeline = fresh.rows().open_valid_during_observed(
         &facts, &fact, Interval::ALL, old.system_time(),
     ).await.unwrap();
     let first_batch = timeline.next_batch().await.unwrap().unwrap();
@@ -5664,19 +5664,19 @@ async fn derived_owned_root_points_use_the_visible_marker_and_a_closed_scope() {
     assert!(timeline.witness().unwrap().is_none());
     drop(timeline);
     drop(fresh);
-    assert!(old.open_point(&other, &fact).await.is_err());
+    assert!(old.rows().open_point(&other, &fact).await.is_err());
     assert!(old.changes(&facts, Timestamp::MIN, 1).await.is_err());
 
-    let mut cursor = old.open_point(&facts, &fact).await.unwrap().unwrap();
+    let mut cursor = old.rows().open_point(&facts, &fact).await.unwrap().unwrap();
     let batch = cursor.next_batch().await.unwrap().unwrap();
     let index = batch.batch().schema_ref().index_of("payload").unwrap();
     let field = batch.batch().schema_ref().field(index);
     assert_eq!(rtdb_columnar::read_value(field, batch.batch().column(index).as_ref(), 0).unwrap(), Value::I64(1));
     drop(cursor);
 
-    assert!(old.open_valid_during_observed(&other, &fact, Interval::ALL, old.system_time()).await.is_err());
-    assert!(old.open_valid_during_observed(&facts, &fact, Interval::ALL, second.tx_key().system_time).await.is_err());
-    let mut timeline = old.open_valid_during_observed(&facts, &fact, Interval::ALL, old.system_time()).await.unwrap();
+    assert!(old.rows().open_valid_during_observed(&other, &fact, Interval::ALL, old.system_time()).await.is_err());
+    assert!(old.rows().open_valid_during_observed(&facts, &fact, Interval::ALL, second.tx_key().system_time).await.is_err());
+    let mut timeline = old.rows().open_valid_during_observed(&facts, &fact, Interval::ALL, old.system_time()).await.unwrap();
     let historical = timeline.next_batch().await.unwrap().unwrap();
     assert_eq!(historical.batch(), first_batch.batch());
     assert!(timeline.next_batch().await.unwrap().is_none());

@@ -193,3 +193,9 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: every `FoldMetaEffect` variant reaches exactly the sub-folds P7 names and leaves every other sub-fold equal; `Witnessed` alone changes two (`Head::witness` then `Retention::expire_pins` over the new bound) within one clone; a refused effect leaves the whole `FoldMeta` value unchanged, including any sub-fold a two-sub-fold effect had already stepped.
 - maps-to: `dev/doc/db.allium` FoldMeta apply; P7 dispatcher list
 - mutation-controls: `Witnessed` stepping Retention against the old bound; a refusal after `Head::witness` that keeps the witnessed head; an effect routed to an extra sub-fold — each must fail.
+
+## Held row admission correspondence
+- status: todo
+- files: `verification/verus/system_time/proof.rs`, `rust/crates/node/src/node/owned_rows.rs`
+- obligation: Check the mounted node correspondence against the relocated point admission, expiry nomination and valid-history routines.
+- maps-to: `dev/doc/tx.allium` read basis and `dev/doc/fts.allium` `CapturedReadAdmission`

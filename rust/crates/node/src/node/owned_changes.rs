@@ -344,7 +344,7 @@ impl OwnedReadSession {
         if self.witness_scope != Some(scope) || !(1..=8).contains(&groups) {
             return Err(change_feed_uncovered());
         }
-        let policy = self.lifetime_point_policy(relation).await?.ok_or_else(change_feed_uncovered)?;
+        let policy = self.rows().lifetime_point_policy(relation).await?.ok_or_else(change_feed_uncovered)?;
         let cutoff = rtdb_types::OwnedLifetimeFloor::expiry_replay_cutoff(self.present.system_time);
         let context = self.log_context(relation)?;
         let mut candidates = Vec::new();
@@ -384,7 +384,7 @@ impl OwnedReadSession {
                     next_eligible = rtdb_types::OwnedLifetimeFloor::expiry_replay_eligible_present(expiry);
                     break;
                 }
-                let (nomination, created, expires) = self.nominate_expired_identity(relation, &touch.id, scope).await?;
+                let (nomination, created, expires) = self.rows().nominate_expired_identity(relation, &touch.id, scope).await?;
                 if created != group.publication.system_time || expires != expiry {
                     return Err(change_feed_uncovered());
                 }
@@ -502,7 +502,7 @@ impl OwnedReadSession {
             return Err(change_feed_uncovered());
         }
         let system = publication.system_time;
-        let context = self.position_read_context(relation, id, system, system).await?;
+        let context = self.rows().position_read_context(relation, id, system, system).await?;
         let cut = if before {
             let previous = publication.tx_id.0.checked_sub(1).filter(|id| *id >= 0)
                 .ok_or_else(change_feed_uncovered)?;
@@ -678,7 +678,7 @@ impl OwnedReadSession {
         }
         self.admit_read().await?;
         for relation in relations.iter().filter(|relation| relation.world().is_none()) {
-            self.lifetime_point_policy(relation).await?;
+            self.rows().lifetime_point_policy(relation).await?;
         }
         let guard = self.relation_release_guard_for(relations, true)?;
         let guarded = Arc::clone(&self.context).with_owned_read_guard(guard);
