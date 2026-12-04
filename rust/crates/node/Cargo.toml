@@ -25,7 +25,6 @@ parking_lot.workspace = true
 rtdb-host.workspace = true
 rtdb-store.workspace = true
 rtdb-keys.workspace = true
-rtdb-reclaim = { path = "../reclaim" }
 rtdb-search.workspace = true
 rtdb-testkit.workspace = true
 rtdb-text.workspace = true
