@@ -8,7 +8,6 @@ mod envelope;
 mod framed_key;
 pub mod key_state;
 mod key_table;
-pub mod receiver_clock;
 mod service;
 mod source;
 pub mod store_watch_drain;

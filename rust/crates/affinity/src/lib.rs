@@ -39,16 +39,6 @@ use sha2::{
     Sha256,
 };
 
-mod router;
-
-pub use router::{
-    Lease,
-    Membership,
-    MembershipRefused,
-    Router,
-    Worker,
-};
-
 /// Domain separator of the score. The historical `funrun` name is part of the
 /// specified bytes; renaming it means regenerating every vector.
 const DOMAIN: &[u8] = b"bijection.funrun.affinity.v1\0";

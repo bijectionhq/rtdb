@@ -21,7 +21,6 @@ clock	rust/crates/storage/src/log/read_only.rs	clock	2
 clock	rust/crates/storage/src/object_store.rs	clock	1
 clock	rust/crates/storage/src/publication_batch/segments.rs	clock	4
 clock	rust/crates/storage/src/read_lease.rs	clock	3
-clock	rust/crates/storage/src/release.rs	clock	1
 clock	rust/crates/storage/src/sealing/delivery.rs	clock	10
 clock	rust/crates/storage/src/sealing/mod.rs	clock	1
 clock	rust/crates/tx/src/transact/store_clock.rs	clock	1

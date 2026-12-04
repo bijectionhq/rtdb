@@ -88,7 +88,6 @@ rust/crates/logkeeper/**	lk-w9
 rust/crates/maintenance/**	r-w5-compaction
 rust/crates/maintenance/src/allocation.rs	r-w3-storage
 rust/crates/maintenance/src/artefact.rs	r-w3-storage
-rust/crates/maintenance/src/edges.rs	r-w3-storage
 rust/crates/maintenance/src/eraser.rs	r-w7-erase
 rust/crates/maintenance/src/gc.rs	r-w3-storage
 rust/crates/maintenance/src/key_tables.rs	r-w7-erase

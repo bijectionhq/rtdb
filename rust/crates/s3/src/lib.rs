@@ -1,8 +1,6 @@
 mod credential;
 mod classic_keys;
-mod scoped;
 pub use classic_keys::classic_key_aliases;
-pub use scoped::{SCOPED_S3_CLOCK_ALLOWANCE, SCOPED_S3_WRITE_TTL, ScopedS3Writes, WriteAuthorization};
 #[cfg(feature = "versioning")]
 mod versions;
 #[cfg(feature = "versioning")]

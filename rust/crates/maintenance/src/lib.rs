@@ -1,6 +1,5 @@
 mod artefact;
 mod driver;
-pub mod edges;
 mod entity_history;
 mod erase_mask;
 mod failure;

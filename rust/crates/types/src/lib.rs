@@ -25,8 +25,6 @@ mod logical;
 mod ordered;
 mod position;
 mod term;
-mod db_log;
-pub use db_log::{LogEndpoint, valid_log_identity};
 mod placed_attempt;
 pub use placed_attempt::{PLACED_ATTEMPT_OUTCOME_TABLE, PlacedAttempt, PlacedAttemptScope, PlacedAttemptSeed, PlacedDecision, PlacedReservation, PlacedTerminal, PlacedTransfer, PlacedTransferDebt};
 mod pg;

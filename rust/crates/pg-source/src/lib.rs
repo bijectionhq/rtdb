@@ -4,7 +4,6 @@ mod decoder;
 mod driver;
 #[cfg(feature = "replication-ingest")]
 mod indexer;
-mod intake;
 #[cfg(feature = "replication-ingest")]
 mod metrics;
 mod snapshot;
