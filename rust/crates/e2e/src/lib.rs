@@ -36,9 +36,10 @@ use rtdb_server::config::NodeConfiguration;
 use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_storage::MemoryStore;
 use rtdb_storage::sealing::keyrings::UnitKeyrings;
-use rtdb_tx::transact::{Cell as TxCell, Op, Receipt, Row, Transact, Window};
+use rtdb_index::fold_meta::{RankedIndexDefinition, RankedIndexKind};
+use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Receipt, Row, Transact, Window};
 use rtdb_node::serving::{QuerySource, cut::Reads};
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::At};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::{At, RANKED_INDEX_DECLARATIONS}};
 use signed_logkeeper::stream::log::port::PortError;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -85,11 +86,13 @@ pub struct NodeOptions {
     pub max_segment_records: Option<u64>,
     /// The writer tick's period (`AgentOptions::reseal_every` and β); 250 ms by default.
     pub writer_tick: Option<Duration>,
+    /// How often a writer runs its compaction and artefact jobs (`AgentOptions::job_every`); 30 s by default.
+    pub job_every: Option<Duration>,
 }
 
 impl Default for NodeOptions {
     fn default() -> Self {
-        Self { pool: POOL.into(), admission: AdmissionOptions::default(), segment_lifetime: None, max_segment_records: None, writer_tick: None }
+        Self { pool: POOL.into(), admission: AdmissionOptions::default(), segment_lifetime: None, max_segment_records: None, writer_tick: None, job_every: None }
     }
 }
 
@@ -177,6 +180,9 @@ impl Cell {
 
     pub fn keepers(&self) -> &MemoryKeepers { &self.keepers }
 
+    /// The directory the domain's key media live under.
+    pub fn key_files(&self) -> &std::path::Path { &self.key_files.0 }
+
     pub fn registers(&self) -> &Registers { &self.registers }
 
     /// The storage domain's object store, as S3 holds it.
@@ -255,6 +261,7 @@ impl Cell {
                 // expires its segment.
                 reseal_every: options.writer_tick.unwrap_or(Duration::from_millis(250)),
                 witness_beacon_every: options.writer_tick.unwrap_or(AgentOptions::default().witness_beacon_every),
+                job_every: options.job_every.unwrap_or(AgentOptions::default().job_every),
                 ..AgentOptions::default()
             },
         })?;
@@ -752,6 +759,10 @@ impl Node {
     }
 
     async fn transact(&self, db: Db, op: Op, key: [u8; 16]) -> Result<Receipt> {
+        self.transact_requiring(db, op, key, Vec::new()).await
+    }
+
+    async fn transact_requiring(&self, db: Db, op: Op, key: [u8; 16], require: Vec<String>) -> Result<Receipt> {
         match self.wake(db).await? {
             Verdict::Accept { .. } => {}
             other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-accepted", format!("{other:?}"))),
@@ -762,7 +773,7 @@ impl Node {
             custody_request_digest: None,
             request_memory: None,
             key: key.to_vec(),
-            require: vec![],
+            require,
             window: Window::default(),
             guards: vec![],
             ops: vec![op],
@@ -770,6 +781,15 @@ impl Node {
             requires: vec![],
         };
         driver.transact(request, &CancellationToken::new()).await
+    }
+
+    /// Declares the search index `name` over `docs.v`.
+    pub async fn declare_search(&self, db: Db, name: &str) -> Result<()> {
+        let definition = RankedIndexDefinition {
+            columns: vec!["v".into()], kind: RankedIndexKind::Search { analyzer: "english_stop".into(), history: true },
+        };
+        let op = Op::Declare { table: docs(), change: Declaration::RankedIndex { name: name.into(), definition } };
+        self.transact_requiring(db, op, uuid::Uuid::new_v4().into_bytes(), vec![RANKED_INDEX_DECLARATIONS.into()]).await.map(drop)
     }
 
     /// Waits until a root of `db` newer than `after` is in storage, and returns its `through`: the newest durable root.
@@ -781,6 +801,18 @@ impl Node {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/no-root", format!("No root of {db} past {after:?} within 10s")))
+    }
+
+    /// How many search files the files of `docs` in `db` carry, as a linearizable read on this node sees them.
+    pub async fn search_files(&self, db: Db) -> Result<usize> {
+        let database = self.server.node().catalog().database(&catalog_name(LineageDbId(db.0)))?;
+        let driver = database.serving_driver().ok_or_else(|| Anomaly::fault("rtdb.e2e/no-driver", "A placed database serves through a driver"))?;
+        let source = QuerySource::new(At::Linearizable, Reads::Tables(vec![docs()]));
+        let view = driver.query(source, false, self.server.node().now(), &CancellationToken::new()).await?;
+        let tries = view.snapshot.head().catalog.tries(&docs()).await?;
+        Ok(tries.descriptors().iter()
+            .map(|file| file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == "search")).count())
+            .sum())
     }
 
     /// Parks `db` if this node writes it.

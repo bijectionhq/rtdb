@@ -34,5 +34,8 @@ tokio-postgres = "0.7"
 tokio-util.workspace = true
 uuid.workspace = true
 
+[dev-dependencies]
+rtdb-maintenance.workspace = true
+
 [lints]
 workspace = true

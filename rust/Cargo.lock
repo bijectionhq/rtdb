@@ -5109,6 +5109,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-lineage",
  "rtdb-logkeeper",
+ "rtdb-maintenance",
  "rtdb-multi",
  "rtdb-node",
  "rtdb-server",

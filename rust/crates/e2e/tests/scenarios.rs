@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_directory::{Db, DueKind, DueMarker, SurvivingCut};
-use rtdb_e2e::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, segment_members};
+use rtdb_e2e::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, now_micros, segment_members};
 use logkeeper_contract::next::log::{Head as Register, HeadRecord};
 use rtdb_logkeeper::log::{SegmentId, DbId, Head, HeadVersion, LogError, Lsn, Predecessor, SegmentRef};
 use rtdb_multi::cell::lifecycle::{LossEvidence, Outcome};
@@ -435,6 +435,117 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
         assert!(records.iter().all(|(_, record)| !contains(&record.bytes, b"personal")), "what the keeper kept is ciphertext");
         assert_eq!(cell.segment_key(POOL, logged).await.unwrap(), SegmentKey::Retired, "and no key opens it");
     }
+    node.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_or_passthrough_and_no_trace_of_the_successor_is_left() {
+    let cell = Cell::new();
+    let node = cell.start_node_with(NodeOptions { job_every: Some(Duration::from_millis(200)), ..NodeOptions::default() }).await.unwrap();
+    let parent = node.create("parent").await.unwrap();
+    node.declare_search(parent, "docs_v").await.unwrap();
+    // Each id is written twice, so compaction leaves a historical trie, which a search file covers at any size.
+    for value in ["zebracorn first", "zebracorn second"] {
+        for id in 0..8 {
+            node.put(parent, &[(id, value)]).await.unwrap();
+        }
+    }
+    node.checkpoint(parent).await.unwrap();
+    node.put(parent, &[(8, "zebracorn woken")]).await.unwrap();
+    let mut searched = false;
+    for _ in 0..300 {
+        if node.search_files(parent).await.unwrap() > 0 { searched = true; break; }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(searched, "the writer's jobs build a search file within 30s");
+    let child = match node.lifecycle().fork("parent", "child", None, CHILD_WINDOW).await.unwrap() {
+        Outcome::Created { db } => db,
+        other => panic!("the fork answered {other:?}"),
+    };
+    node.erase(parent, &[1]).await.unwrap();
+    let outcomes = node.storage().run_erasures(parent.0).await.unwrap();
+    let outcome = outcomes.values().next().expect("the erase has a ledger entry");
+    assert!(outcome.reached.contains(&child.0) && outcome.punctured > 0, "{outcome:?}");
+
+    node.put(parent, &[(9, "zebracorn awake")]).await.unwrap();
+    let evidence = LossEvidence {
+        keepers: segment_members(node.lifecycle().log(), parent).await.unwrap().into_iter().take(2).map(|keeper| keeper.0).collect(),
+        terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
+        statement: "both instances terminated by the operator".into(),
+        confirmed: true,
+    };
+    let successor = Db(uuid::Uuid::new_v4());
+    let (prepared, _) = node.lifecycle().prepare_loss("parent", &evidence, successor).await.unwrap();
+    assert_eq!(prepared, Outcome::Created { db: successor }, "the prepare makes D′");
+    let refused = node.lifecycle().seal_loss("parent", &evidence, successor).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_multi::cell::lifecycle::NOT_LOST, "every keeper of a healthy database answers the fence");
+    let mut disposed = false;
+    for _ in 0..10 {
+        if node.dispose_due().await.unwrap().contains(&successor) { disposed = true; break; }
+    }
+    assert!(disposed, "D′'s Dispose fires and settles");
+    // Its fork edge timer closes the parent's edge to it; any other timer of D′ would be a trace of it.
+    let registers = node.lifecycle().registers();
+    for marker in registers.markers_of(&node.pool(), &successor.to_string()).await.unwrap() {
+        assert_eq!(marker.kind, DueKind::ForkEdge, "{marker:?}");
+        node.agent().timer_runner().fire(&marker, now_micros() / 1000).await.unwrap();
+    }
+    assert!(registers.markers_of(&node.pool(), &successor.to_string()).await.unwrap().is_empty(), "the edge timer settles");
+
+    let id = [successor.0.to_string(), successor.0.simple().to_string()];
+    let names = |text: &str| id.iter().any(|form| text.contains(form.as_str()));
+    let mut left: Vec<String> = Vec::new();
+    let (ended, _) = node.head_version(successor).await.unwrap();
+    assert!(matches!(ended, Head::End { successor: None, lost: false, .. }), "D′'s head ends, unlost and with no successor: {ended:?}");
+    // The tombstones a disposal leaves by design, written out here: they name D′ and hold none of its data or keys.
+    let simple = successor.0.simple();
+    let tombstones = [
+        format!("register head/{POOL}/"), format!("object disposed/{simple}"), format!("object collection/disposal-sealed/{simple}"),
+    ];
+    let keys_destroyed = |path: &str| path.ends_with(&format!("/keys/e2e/lineage/{simple}/destroyed.obj"));
+    for key in cell.registers().store().list("", None, usize::MAX).await.unwrap() {
+        if names(&key) { left.push(format!("register {key}")); }
+    }
+    let raw: Arc<dyn ObjectStore> = cell.objects().clone();
+    for object in raw.list(None).await.unwrap() {
+        let key = object.key.to_string();
+        if names(&key) { left.push(format!("object {key}")); }
+    }
+    let mut pending = vec![cell.key_files().to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() { pending.push(path); continue; }
+            let bytes = std::fs::read(&path).unwrap();
+            let named = names(&path.to_string_lossy()) || contains(&bytes, successor.0.as_bytes()) || id.iter().any(|form| contains(&bytes, form.as_bytes()));
+            if named && !keys_destroyed(&path.to_string_lossy()) { left.push(format!("key file {}", path.display())); }
+        }
+    }
+    left.retain(|trace| !tombstones.iter().any(|tombstone| trace.starts_with(tombstone.as_str()) && (!tombstone.starts_with("register") || trace.ends_with(&format!("/{simple}")))));
+    assert!(left.is_empty(), "D′ left behind: {left:#?}");
+
+    // Written out here rather than taken from the store's own key families, so a family the store wrongly passes
+    // through fails this test.
+    let passthrough = |key: &str| {
+        ["~rtdb-v1/", "roots/", "lineage/", "unrooted/", "family/", "disposed/", "collection/", "tags/"].iter().any(|prefix| key.starts_with(prefix))
+            || key.strip_prefix("db/").and_then(|rest| rest.split_once('/')).is_some_and(|(_, rest)| rest.starts_with("roots/"))
+    };
+    let mut stray = Vec::new();
+    let mut units = 0;
+    for object in raw.list(None).await.unwrap() {
+        let bytes = raw.get(&object.key).await.unwrap();
+        assert!(!contains(&bytes, b"zebracorn"), "{} holds a written value in plaintext", object.key);
+        let sealed = rtdb_storage::sealing::unit::stored_length(&object.key, &bytes).is_ok_and(|length| length == bytes.len() as u64)
+            && rtdb_storage::sealing::unit::UnitHeader::parse(&object.key, &bytes).is_ok();
+        if sealed {
+            units += 1;
+        } else if !passthrough(object.key.as_str()) {
+            stray.push(object.key.to_string());
+        }
+    }
+    assert!(units > 0, "the store holds sealed units");
+    assert!(stray.is_empty(), "objects neither sealed nor in a passthrough family: {stray:#?}");
+    assert_eq!(rtdb_maintenance::gc::erasure_incidents::unsealed(), 0, "no erase or audit reached an unsealed object");
     node.kill().await;
 }
 
