@@ -33,7 +33,7 @@
       "require": {
         "Flight delegates unscoped feed reading and delivery together": "let context = self\\.wire_context\\(&call, &database, false\\)\\.await\\?;\\s*super::feed\\(driver\\)\\?\\.changes_with_delivery\\(change, context, &call\\.cancellation\\)\\s*\\.await\\.map_err\\(error::anomaly\\)\\?",
         "Flight's workload poll re-admits the current attachment and returns its cut": "let \\(page, cut\\) = change\\.poll_workload\\(\\s*driver\\.workload\\(\\), self\\.0\\.node\\.runtime_clock\\(\\), &call\\.cancellation,\\s*\\|\\| async \\{\\s*let \\(admitted, cut\\) = self\\.workload_root_cut\\(&call\\)\\.await\\?;\\s*if !Arc::ptr_eq\\(&admitted, &database\\) \\|\\| cut\\.custody_groups\\.is_some\\(\\) \\{\\s*return Err\\(error::unavailable\\(\"The Original Changes attachment is unavailable\"\\)\\);\\s*\\}\\s*Ok\\(cut\\)",
-        "Flight's workload delivery view uses the cut returned by the poll": "let source = rtdb_node::serving::QuerySource::new\\(rtdb_types::rtdb_v1::At::Exactly\\(cut\\.basis\\), change\\.reads\\(\\)\\);\\s*let view = super::workload_root\\(driver\\)\\?\\.query_workload_root\\(source, cut, now, &call\\.cancellation\\)"
+        "Flight's workload delivery view uses the cut returned by the poll": "let source = rtdb_node::serving::QuerySource::new\\(rtdb_types::rtdb_v1::At::Exactly\\(cut\\.basis\\), rtdb_node::serving::cut::Reads::Tables\\(change\\.read_tables\\(\\)\\)\\);\\s*let view = super::workload_root\\(driver\\)\\?\\.query_workload_root\\(source, cut, now, &call\\.cancellation\\)"
       }
     },
     {

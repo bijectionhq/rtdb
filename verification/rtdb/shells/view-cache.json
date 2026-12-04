@@ -82,7 +82,7 @@
         "the Multi query head role takes the admitted head path": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?async fn query_head\\(&self, at: At, now: Timestamp, cancellation: &CancellationToken\\) -> Result<QueryHead> \\{\\s*self\\.open_query_head\\(at, now, cancellation\\)\\.await",
         "the Multi writer submits the request through the routed writer": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: Transact,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<Receipt> \\{\\s*self\\.transact_routed\\(request, None, cancellation\\)\\.await",
         "the Multi writer looks up the receipt on its database": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &\\[u8\\], cancellation: &CancellationToken\\) -> Result<Receipt> \\{\\s*self\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.database\\.lock\\(\\)\\.await\\.writes\\(\\)\\.tx_status\\(key\\)\\.await",
-        "the Multi workload watches the database applied head": "(?s)impl Workload for MultiServing \\{(?:(?!\\n\\}).)*?async fn watch_applied\\(&self\\) -> rtdb_log::AppliedWatch \\{\\s*self\\.database\\.lock\\(\\)\\.await\\.watch_applied\\(\\)"
+        "the Multi workload watches the database applied head": "(?s)impl WorkloadFeed for MultiServing \\{(?:(?!\\n\\}).)*?async fn watch_applied\\(&self\\) -> rtdb_log::AppliedWatch \\{\\s*self\\.database\\.lock\\(\\)\\.await\\.watch_applied\\(\\)"
       }
     },
     {
