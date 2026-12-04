@@ -88,7 +88,7 @@ No prover runs until the final pass: a written task names its checker command in
   Current readiness covers the writer's `dst` target and preserves prior database-crate evidence.
 
 ## P8 Later, when their source lands
-- status: written
+- status: written 100d0d2808
 - claimed: codex-rtdb 2026-12-04T17:00:00+01:00
 - question: a surviving row can contain the same value as an erased row, and a bloom rebuilt only from surviving rows can still report a false positive for an erased value.
   Does the page obligation mean that no erased version contributes payload or statistics, with summaries equal to recomputation over surviving versions?
