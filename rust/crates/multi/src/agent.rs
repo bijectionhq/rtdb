@@ -1086,16 +1086,16 @@ impl Writer for NodeWriter {
 
     /// The drain order (§9 Q7). A database busy under its lock reads as zero rather than wait.
     fn unflushed_bytes(&self) -> u64 {
-        self.serving.database().try_lock().map_or(0, |database| database.unflushed_bytes())
+        self.serving.database().try_lock().map_or(0, |database| database.write_view().unflushed_bytes())
     }
 
     /// A database busy under its lock is appending, which folds the witness anyway; the next tick looks again.
     fn witness_beacon_due(&self, beta: Duration) -> bool {
-        self.serving.database().try_lock().is_ok_and(|database| database.witness_beacon_due(beta))
+        self.serving.database().try_lock().is_ok_and(|database| database.write_view().witness_beacon_due(beta))
     }
 
     fn witness_beacon(&self) -> Fut<'_, ()> {
-        Box::pin(async move { self.serving.database().lock().await.witness_beacon().await })
+        Box::pin(async move { self.serving.database().lock().await.writes().witness_beacon().await })
     }
 
     fn close(&self) -> Fut<'_, ()> {

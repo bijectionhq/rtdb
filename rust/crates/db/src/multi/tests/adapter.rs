@@ -36,13 +36,13 @@ fn put_value(bytes: &'static [u8], value: &'static [u8]) -> adapter::Op {
 
 async fn writer_with_history(cell: &Cell) -> (MultiDatabase, u64) {
     let mut writer = cell.writer(DATABASE, 1).await;
-    writer.transact(&put(1, 1, "history")).await.unwrap();
-    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    writer.writes().transact(&put(1, 1, "history")).await.unwrap();
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     (writer, epoch)
 }
 
 async fn submit(writer: &mut MultiDatabase, epoch: u64, submit: adapter::Submit) -> Receipt {
-    writer.adapter_submit(epoch, PRINCIPAL, submit).await.unwrap()
+    writer.writes().adapter_submit(epoch, PRINCIPAL, submit).await.unwrap()
 }
 
 #[tokio::test]
@@ -120,7 +120,7 @@ async fn a_submission_after_a_beacon_uses_the_next_log_position() {
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let data_cut = writer.head().cut();
-    writer.witness_beacon().await.unwrap();
+    writer.writes().witness_beacon().await.unwrap();
     let beacon = cell.committed(DATABASE).await;
     assert!(beacon.0 > data_cut.basis.position());
     assert_eq!(writer.head().cut(), data_cut);
@@ -133,7 +133,7 @@ async fn a_submission_after_a_beacon_uses_the_next_log_position() {
 
     let mut follower = cell.reader(DATABASE).await;
     let key = adapter::receipt_key(&PRINCIPAL, &write.retry_key);
-    let replayed = follower.tx_status(&key).await.unwrap();
+    let replayed = follower.writes().tx_status(&key).await.unwrap();
     assert_eq!((replayed.basis, replayed.adapter), (applied.basis, applied.adapter));
 }
 
@@ -172,14 +172,14 @@ async fn a_submission_bound_to_a_departed_epoch_is_fenced() {
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
 
-    let stale = writer.adapter_submit(epoch + 1, PRINCIPAL, submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")])).await;
+    let stale = writer.writes().adapter_submit(epoch + 1, PRINCIPAL, submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")])).await;
     let error = stale.unwrap_err();
     assert_eq!(error.code, ADAPTER_FENCED, "a binding to another epoch");
     assert_eq!(error.context.get("epoch").and_then(|epoch| epoch.as_u64()), Some(epoch));
 
     let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
     assert_eq!(handed.epoch, epoch);
-    let after = writer.adapter_submit(epoch, PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"two")])).await;
+    let after = writer.writes().adapter_submit(epoch, PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"two")])).await;
     assert_eq!(after.unwrap_err().code, ADAPTER_FENCED, "the departed writer's binding no longer applies");
 
     let successor = cell.writer(DATABASE, 2).await;
@@ -202,7 +202,7 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
     assert_eq!(head.version, HeadVersion(handed.version), "the head still names the handed-off writer");
     let segment = head.value.segment().expect("awake");
     assert!(cell.logs.handle(1).query(&segment).await.unwrap().fenced, "the old writer fenced its own segment");
-    assert!(writer.transact(&put(2, 2, "after the handoff")).await.is_err(), "the old writer appends nothing more");
+    assert!(writer.writes().transact(&put(2, 2, "after the handoff")).await.is_err(), "the old writer appends nothing more");
 
     let claimed = cell.logs.handle(2)
         .seal(&segment.genesis.db, HeadVersion(handed.version), Next::Hot { checkpoint: None }).await
@@ -236,7 +236,7 @@ async fn a_byte_table_holding_keys_is_not_read_as_empty_by_a_visibility_declarat
     submit(&mut writer, epoch, write).await;
 
     let visibility = rtdb_tx::transact::Declaration::Visibility(rtdb_index::fold_meta::Visibility { column: "label".into() });
-    let declared = writer.transact(&request(2, Op::Declare { table: bytes_table(), change: visibility })).await.unwrap();
+    let declared = writer.writes().transact(&request(2, Op::Declare { table: bytes_table(), change: visibility })).await.unwrap();
     assert!(matches!(&declared.outcome, Outcome::Refused { error } if error.code == "rtdb/visibility-declaration"), "{declared:?}");
 }
 
@@ -247,7 +247,7 @@ async fn an_erased_byte_table_key_reads_absent() {
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"subject", b"personal")]);
     submit(&mut writer, epoch, write).await;
-    writer.transact(&request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
+    writer.writes().transact(&request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
     crate::erase_rows(&mut writer, crate::EraseRows {
         table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
         selector: crate::EraseSelector::Keys(vec![crate::EraseKey::Bytes(b"subject".to_vec())]), reach: crate::EraseReach::IssuerAndDescendants,
@@ -272,9 +272,9 @@ async fn a_retry_after_its_receipt_expired_is_refused_rather_than_applied_again(
     // A retention of D_seg ages the segment out on the keepers' clock, so the node reopens its writer on a fresh one.
     drop(writer);
     let mut writer = cell.writer(DATABASE, 1).await;
-    let epoch = writer.adapter_writer().await.unwrap().epoch;
-    writer.transact(&put(2, 2, "witnessed")).await.unwrap();
-    writer.transact(&put(3, 3, "folds the witness")).await.unwrap();
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    writer.writes().transact(&put(2, 2, "witnessed")).await.unwrap();
+    writer.writes().transact(&put(3, 3, "folds the witness")).await.unwrap();
     assert!(writer.head().meta.witnessed_lo().is_some_and(|lo| lo.0 > applied.system_time.0), "the keepers' witness folded");
 
     let retried = submit(&mut writer, epoch, first).await;
@@ -291,10 +291,10 @@ async fn a_cut_names_the_digest_of_the_frame_committed_at_it() {
     let write = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"two")]);
     let second = submit(&mut writer, epoch, write).await;
     let Some(Evidence::Applied { batch_digest, .. }) = first.adapter else { panic!("a writing adapter receipt"); };
-    let at_first = writer.adapter_frame_digest(first.basis.position()).await.unwrap();
+    let at_first = writer.write_view().adapter_frame_digest(first.basis.position()).await.unwrap();
     assert_eq!(at_first, batch_digest, "a read at the cut names the digest the applied receipt returned");
-    assert_eq!(writer.adapter_frame_digest(first.basis.position()).await.unwrap(), at_first, "the digest is stable");
-    assert_ne!(writer.adapter_frame_digest(second.basis.position()).await.unwrap(), at_first, "each position's own frame");
-    let beyond = writer.adapter_frame_digest(second.basis.position() + 1).await;
+    assert_eq!(writer.write_view().adapter_frame_digest(first.basis.position()).await.unwrap(), at_first, "the digest is stable");
+    assert_ne!(writer.write_view().adapter_frame_digest(second.basis.position()).await.unwrap(), at_first, "each position's own frame");
+    let beyond = writer.write_view().adapter_frame_digest(second.basis.position() + 1).await;
     assert_eq!(beyond.unwrap_err().code, "rtdb.adapter/frame-unavailable");
 }

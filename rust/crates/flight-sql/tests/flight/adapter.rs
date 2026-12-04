@@ -527,7 +527,7 @@ mod erase {
         let integers = [1, 2, 3].map(EntityId::Integer);
         let strings = ["sa", "sb", "sc"].map(|id| EntityId::String(id.into()));
         let (integer_kept, string_kept) = (EntityId::Integer(4), EntityId::String("z".into()));
-        let written = serving.database().lock().await.transact(&request(1, vec![
+        let written = serving.database().lock().await.writes().transact(&request(1, vec![
             put("ints", &[&integers[..], &[integer_kept.clone()]].concat()),
             put("strs", &[&strings[..], &[string_kept.clone()]].concat()),
             erasable("ints"),

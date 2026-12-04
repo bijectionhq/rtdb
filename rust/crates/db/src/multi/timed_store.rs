@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::pipeline::{Append, AttemptError, Planned, plan, receipt_for};
-use super::{MultiDatabase, next, no_writer};
+use super::{pipeline::{Writes, WriteView}, next, no_writer};
 use rtdb_log::SignedTime;
 
 /// What the Kernel authorizes: the exact effect record, at its position in this database id's log.
@@ -63,61 +63,13 @@ pub struct TimedStoreReceipt {
     pub durable_by: SignedTime,
 }
 
-impl MultiDatabase {
-    pub fn supports_timed_store_append(&self) -> bool {
-        self.db_log.cell_limits().is_ok() && matches!(self.role(), super::Role::Writer(_))
-    }
-
+impl Writes<'_> {
     pub(super) async fn append_timed_store_serial(&mut self, request: TimedStoreAppend) -> Result<TimedStoreReceipt> {
         let result = self.order_timed_store(request).await;
-        if result.is_err() && self.writer.as_ref().is_some_and(|writer| writer.recovering) {
+        if result.is_err() && self.database.write_state.writer.as_ref().is_some_and(|writer| writer.recovering) {
             self.recover_after_failure().await;
         }
         result
-    }
-
-    /// Refuses a decision before `decision_before` that witnessed time already shows late: the newest witnessed lower
-    /// bound has reached it. Whether it is in time is the `hi` witnessed at its own append.
-    pub(super) async fn admit_timed(&self, decision_before: Timestamp, cutoff: TimedLogCutoff) -> Result<SignedTime> {
-        if decision_before > cutoff.before() {
-            return Err(late());
-        }
-        let signed = rtdb_log::signed_time::fresh(self.time_witnesses.as_ref()).await?;
-        if signed.lower >= decision_before {
-            return Err(late());
-        }
-        Ok(signed)
-    }
-
-    /// Decides the authorization and its effect at the durable head, prefetching both requests' reads.
-    #[expect(clippy::too_many_arguments, reason = "the pair, the reads and admission it charges, and the decision's inputs are each the caller's own")]
-    async fn preview_pair(
-        &self, companion: &Transact, effect: &Transact, reads: &mut ReadSet, now: Timestamp,
-        claims: &rtdb_crypt::tokens::VerifiedClaims, cutoff: TimedLogCutoff,
-        admission: &mut rtdb_index::catalog::pressure::Admission,
-    ) -> Result<(Append, Append)> {
-        let writer_epoch = self.authority()?;
-        let coordinates = self.state().coordinates;
-        let features = self.write_features();
-        let writer = self.writer.as_ref().ok_or_else(no_writer)?;
-        let head = writer.pipeline.read_head(companion)?;
-        let cut = head.cut();
-        loop {
-            let position = writer.frame(coordinates, false)?.position;
-            match writer.pipeline.preview_timed_store_pair(position, companion, effect, reads, now, features, claims, cutoff)? {
-                (Decision::NeedReads(more), _) | (_, Decision::NeedReads(more)) => {
-                    reads.merge(prefetch(&head, &self.buffers, &more, cut, admission).await?)?;
-                }
-                (companion, candidate) => {
-                    let companion = append(plan(companion, writer_epoch, coordinates)?)?;
-                    let candidate = append(plan(candidate, writer_epoch, coordinates)?)?;
-                    if candidate.at != next(companion.at)? {
-                        return Err(invalid("The timed effect must immediately follow its authorization"));
-                    }
-                    return Ok((companion, candidate));
-                }
-            }
-        }
     }
 
     async fn order_timed_store(&mut self, request: TimedStoreAppend) -> Result<TimedStoreReceipt> {
@@ -125,33 +77,33 @@ impl MultiDatabase {
         if decision_before.0 <= 0 {
             return Err(invalid("The dispatch deadline must be within the certified log cutoff"));
         }
-        let db_log = self.db_log.cell_limits()?.db_log;
+        let db_log = self.database.db_log.cell_limits()?.db_log;
         if db_log != application_log {
             return Err(invalid("The writer serves a different application log"));
         }
-        self.refresh().await?;
-        self.erasure().require_armed_erasure()?;
-        let writer_epoch = self.authority()?;
-        let admitted = self.admit_timed(decision_before, log_cutoff).await?;
+        self.database.refresh().await?;
+        self.database.erasure().require_armed_erasure()?;
+        let writer_epoch = self.database.authority()?;
+        let admitted = self.database.write_view().admit_timed(decision_before, log_cutoff).await?;
         let remaining = decision_before.0.saturating_sub(admitted.lower.0).max(0) as u64;
         let local_deadline = tokio::time::Instant::now().checked_add(Duration::from_micros(remaining))
             .ok_or_else(authorization_expired)?;
 
-        let mut admission = self.admit(&preview)?;
-        let claims = self.custody.tokens().verify_claims_in(std::iter::empty(), None).await;
-        let now = self.sample_ordering_clock(&preview).await;
-        let writer = self.writer.as_ref().ok_or_else(no_writer)?;
+        let mut admission = self.database.write_view().admit(&preview)?;
+        let claims = self.database.custody.tokens().verify_claims_in(std::iter::empty(), None).await;
+        let now = self.database.write_view().sample_ordering_clock(&preview).await;
+        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         let head = writer.pipeline.read_head(&preview)?;
         let keys: BTreeSet<_> = writer.pipeline.read_keys(&preview, None).into_iter()
             .chain(writer.pipeline.read_keys(&effect, None)).collect();
-        let buffers = Arc::clone(&self.buffers);
+        let buffers = Arc::clone(&self.database.buffers);
         let mut reads = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
 
-        let (_, candidate) = self.preview_pair(&preview, &effect, &mut reads, now, &claims, log_cutoff, &mut admission).await?;
+        let (_, candidate) = self.database.write_view().preview_pair(&preview, &effect, &mut reads, now, &claims, log_cutoff, &mut admission).await?;
         let commitment = TimedStoreCommitment {
             db_log,
-            database_id: self.options.database,
-            position: self.state().coordinates.position(candidate.at)?,
+            database_id: self.database.options.database,
+            position: self.database.state().coordinates.position(candidate.at)?,
             effect: record_digest(&candidate)?,
         };
         let confirmed = tokio::time::timeout_at(local_deadline, authorize(commitment))
@@ -160,14 +112,14 @@ impl MultiDatabase {
             return Err(invalid("The Kernel changed its original authorization key"));
         }
         let (confirmed_companion, confirmed_effect) =
-            self.preview_pair(&confirmed, &effect, &mut reads, now, &claims, log_cutoff, &mut admission).await?;
+            self.database.write_view().preview_pair(&confirmed, &effect, &mut reads, now, &claims, log_cutoff, &mut admission).await?;
         require_same_append(&candidate, &confirmed_effect)?;
         require_separate_writes(&confirmed_companion, &confirmed_effect)?;
-        self.admit_timed(decision_before, log_cutoff).await?;
+        self.database.write_view().admit_timed(decision_before, log_cutoff).await?;
 
-        let features = self.write_features();
-        let coordinates = self.state().coordinates;
-        let writer = self.writer.as_mut().ok_or_else(no_writer)?;
+        let features = self.database.write_view().write_features();
+        let coordinates = self.database.state().coordinates;
+        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let frame = writer.frame(coordinates, confirmed.takes_terminal(None))?;
         let decision = writer.pipeline.decide(frame, &confirmed, &reads, now, features, &claims)?;
         writer.took(coordinates, frame, &decision)?;
@@ -184,8 +136,8 @@ impl MultiDatabase {
         }
 
         // The effect goes only once its authorization is durable; no other command holds either position.
-        let admitted = self.admit_timed(decision_before, log_cutoff).await?;
-        let writer = self.writer.as_mut().ok_or_else(no_writer)?;
+        let admitted = self.database.write_view().admit_timed(decision_before, log_cutoff).await?;
+        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         // The effect is a before-T write, so it reserves its terminal.
         let frame = writer.frame(coordinates, true)?;
         let decision = writer.pipeline.decide_timed_store(frame, &effect, &reads, now, features, &claims, log_cutoff)?;
@@ -207,12 +159,62 @@ impl MultiDatabase {
         if !settled {
             return Err(late());
         }
-        let durable_by = SignedTime { upper: witnessed, ..rtdb_log::signed_time::fresh(self.time_witnesses.as_ref()).await? };
+        let durable_by = SignedTime { upper: witnessed, ..rtdb_log::signed_time::fresh(self.database.time_witnesses.as_ref()).await? };
         Ok(TimedStoreReceipt {
             receipt: receipt_for(receipts, coordinates.position(terminal_at)?, &effect.key)?,
             admitted,
             durable_by,
         })
+    }
+}
+
+impl WriteView<'_> {
+    pub fn supports_timed_store_append(&self) -> bool {
+        self.database.db_log.cell_limits().is_ok() && matches!(self.database.role(), super::Role::Writer(_))
+    }
+
+    /// Refuses a decision before `decision_before` that witnessed time already shows late: the newest witnessed lower
+    /// bound has reached it. Whether it is in time is the `hi` witnessed at its own append.
+    pub(super) async fn admit_timed(&self, decision_before: Timestamp, cutoff: TimedLogCutoff) -> Result<SignedTime> {
+        if decision_before > cutoff.before() {
+            return Err(late());
+        }
+        let signed = rtdb_log::signed_time::fresh(self.database.time_witnesses.as_ref()).await?;
+        if signed.lower >= decision_before {
+            return Err(late());
+        }
+        Ok(signed)
+    }
+
+    /// Decides the authorization and its effect at the durable head, prefetching both requests' reads.
+    #[expect(clippy::too_many_arguments, reason = "the pair, the reads and admission it charges, and the decision's inputs are each the caller's own")]
+    async fn preview_pair(
+        &self, companion: &Transact, effect: &Transact, reads: &mut ReadSet, now: Timestamp,
+        claims: &rtdb_crypt::tokens::VerifiedClaims, cutoff: TimedLogCutoff,
+        admission: &mut rtdb_index::catalog::pressure::Admission,
+    ) -> Result<(Append, Append)> {
+        let writer_epoch = self.database.authority()?;
+        let coordinates = self.database.state().coordinates;
+        let features = self.write_features();
+        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
+        let head = writer.pipeline.read_head(companion)?;
+        let cut = head.cut();
+        loop {
+            let position = writer.frame(coordinates, false)?.position;
+            match writer.pipeline.preview_timed_store_pair(position, companion, effect, reads, now, features, claims, cutoff)? {
+                (Decision::NeedReads(more), _) | (_, Decision::NeedReads(more)) => {
+                    reads.merge(prefetch(&head, &self.database.buffers, &more, cut, admission).await?)?;
+                }
+                (companion, candidate) => {
+                    let companion = append(plan(companion, writer_epoch, coordinates)?)?;
+                    let candidate = append(plan(candidate, writer_epoch, coordinates)?)?;
+                    if candidate.at != next(companion.at)? {
+                        return Err(invalid("The timed effect must immediately follow its authorization"));
+                    }
+                    return Ok((companion, candidate));
+                }
+            }
+        }
     }
 }
 

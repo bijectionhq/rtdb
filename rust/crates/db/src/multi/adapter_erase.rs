@@ -199,7 +199,7 @@ impl AdapterErase<'_> {
                 if let Some(predicate) = &predicate {
                     self.db.erasure().seal_predicate(&key, predicate).await?;
                 }
-                self.db.transact(&Transact {
+                self.db.writes().transact(&Transact {
                     key: key.clone(),
                     require: vec![],
                     window: Window::default(),
@@ -243,7 +243,7 @@ impl AdapterErase<'_> {
         }
         let digest = match position {
             0 => None,
-            position => Some(self.db.adapter_frame_digest(position).await?),
+            position => Some(self.db.write_view().adapter_frame_digest(position).await?),
         };
         let publication = self.db.erasure().erase_publication();
         crate::domain::erase_progress::record_frame(
@@ -361,7 +361,7 @@ impl AdapterErase<'_> {
 
     /// The receipt recorded under `key`, or `None` while none is.
     async fn recorded_receipt(&mut self, key: &[u8]) -> Result<Option<rtdb_tx::transact::Receipt>> {
-        match self.db.tx_status(key).await {
+        match self.db.writes().tx_status(key).await {
             Ok(receipt) => Ok(Some(receipt)),
             Err(error) if error.code == "rtdb/unknown-transaction" => Ok(None),
             Err(error) => Err(error),

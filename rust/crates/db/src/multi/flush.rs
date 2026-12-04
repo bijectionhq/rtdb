@@ -314,7 +314,7 @@ impl FlushWriter<'_> {
             let position = u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?;
             let tx_lsn = state.coordinates.lsn(position)?;
             let seal = self.seal_tip(writer_epoch).await?;
-            self.database.append_group(writer_epoch, vec![Record::FlushCut { tx_lsn: tx_lsn.0, seal }]).await?;
+            self.database.writes().append_group(writer_epoch, vec![Record::FlushCut { tx_lsn: tx_lsn.0, seal }]).await?;
         }
         self.cut_upload().await.map(Some)
     }
@@ -382,7 +382,7 @@ impl FlushWriter<'_> {
     async fn seal_tip(&mut self, writer_epoch: WriterEpoch) -> Result<[u8; rtdb_format::db_log::BATCH_SEAL_BYTES]> {
         let base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.base;
         if self.database.state().head < base {
-            self.database.append_group(writer_epoch, vec![Record::Beacon]).await?;
+            self.database.writes().append_group(writer_epoch, vec![Record::Beacon]).await?;
         }
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let seal = seat.writer.committed_seal(self.database.state().head).await
@@ -403,7 +403,7 @@ impl FlushWriter<'_> {
             keys.publish().await?;
         }
         if !uploaded.publications.is_empty() {
-            self.database.append_group(writer_epoch, uploaded.publications).await?;
+            self.database.writes().append_group(writer_epoch, uploaded.publications).await?;
         }
         let root_published = self.publish_root(writer_epoch, RootCut::Flush { through: Pos(cut.through()), meta: Arc::clone(&cut.meta) }).await?;
         self.drop_covered_segments(writer_epoch).await?;
@@ -439,7 +439,7 @@ impl FlushWriter<'_> {
         self.database.erasure_work().refresh_ledgers_now().await?;
         let tables = self.database.state().transactions.head().catalog.sketch_drops(&self.database.ledger_reads.current());
         if tables.is_empty() { return Ok(false) }
-        self.database.append_group(writer_epoch, vec![Record::SketchesDropped { tables }]).await?;
+        self.database.writes().append_group(writer_epoch, vec![Record::SketchesDropped { tables }]).await?;
         Ok(true)
     }
 
@@ -453,7 +453,7 @@ impl FlushWriter<'_> {
         let (store, domain, database) = (Arc::clone(&self.database.store), self.database.options.domain.clone(), self.database.options.database);
         for issuer in chain {
             for erase in crate::domain::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
-                self.database.append_control(writer_epoch, Record::Punctured { issuer, erase }).await?;
+                self.database.writes().append_control(writer_epoch, Record::Punctured { issuer, erase }).await?;
                 let publication = self.database.flush_read().publications().publication();
                 crate::domain::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;
                 publication.keys.publish().await?;
@@ -499,7 +499,7 @@ impl FlushWriter<'_> {
         if !self.database.state().transactions.head().catalog.sketch_drops(&self.database.ledger_reads.current()).is_empty() {
             return Ok(None);
         }
-        let root_published = self.database.append_group(writer_epoch, vec![Record::RootPublish(root_publish)]).await?;
+        let root_published = self.database.writes().append_group(writer_epoch, vec![Record::RootPublish(root_publish)]).await?;
         // The root is registered and published; an erase it escaped is run for it here. A failure re-arms the issuer's
         // job as a due item, so it does not fail the publish.
         if let Err(error) = self.database.erasure_work().cover_unrooted().await {
@@ -562,7 +562,7 @@ impl FlushWriter<'_> {
         let decision = state.transactions.head().catalog.decide(at, &record);
         if decision == Decision::Applied {
             crate::domain::record_unrooted(self.database.store.as_ref(), self.database.options.database, at.0, &published_keys(&record)?).await?;
-            self.database.append_group(writer_epoch, vec![Record::Publish(record)]).await?;
+            self.database.writes().append_group(writer_epoch, vec![Record::Publish(record)]).await?;
             self.database.erasure_work().masked_under(&planned);
             // With no rows to flush, nothing else would name the publication in a root.
             if let Err(error) = self.publish_catalog(writer_epoch).await {
@@ -648,7 +648,7 @@ impl FlushWriter<'_> {
         };
         self.database.require_authority(writer_epoch)?;
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
-        self.database.db_log.drop_covered(&coverage).await.map_err(|error| if matches!(error, rtdb_log::DbLogError::Unavailable) { rtdb_log::db_log::db_log_error(error) } else { self.database.mutation_failed(error) })?;
+        self.database.db_log.drop_covered(&coverage).await.map_err(|error| if matches!(error, rtdb_log::DbLogError::Unavailable) { rtdb_log::db_log::db_log_error(error) } else { self.database.writes().mutation_failed(error) })?;
         self.database.refresh().await
     }
 
@@ -797,7 +797,7 @@ impl FlushRead<'_> {
     /// A cut freezes the applied head, so no decided write may be waiting to apply, and no timed write may straddle the cut.
     pub(super) fn settled_for_flush(&self, writer_epoch: WriterEpoch) -> Result<bool> {
         let state = self.database.state();
-        let writer = self.database.writer.as_ref().filter(|writer| writer.writer_epoch.epoch == writer_epoch.epoch).ok_or_else(no_writer)?;
+        let writer = self.database.write_state.writer.as_ref().filter(|writer| writer.writer_epoch.epoch == writer_epoch.epoch).ok_or_else(no_writer)?;
         Ok(writer.acknowledged == state.head && writer.pipeline.in_flight() == 0
             && state.transactions.recover_pending().is_none())
     }
@@ -815,19 +815,6 @@ impl FlushRead<'_> {
             .map(|(child, pin)| RegisteredPin { child: uuid::Uuid::from_bytes(child), root: (pin.at, pin.root) })
             .collect();
         crate::domain::register_roots(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch, roots, pending, pins).await
-    }
-}
-
-impl MultiDatabase {
-    /// Appends consecutive control records as one acknowledged group and reports the position of the last.
-    pub(super) async fn append_group(&mut self, writer_epoch: WriterEpoch, records: Vec<Record>) -> Result<Lsn> {
-        let mut writes = Vec::with_capacity(records.len());
-        for record in records {
-            writes.push(self.reserve_control(writer_epoch, record)?);
-        }
-        let last = writes.last().map(|write| write.at).ok_or_else(no_writer)?;
-        self.commit_group(writer_epoch, writes).await?;
-        Ok(last)
     }
 }
 

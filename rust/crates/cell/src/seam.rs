@@ -203,14 +203,14 @@ pub trait Writer: Send + Sync {
     fn restore_points(&self) -> Fut<'_, RestorePoints>;
     /// Every timer the database's fold owes now (storage's `MultiDatabase::due`).
     fn owed(&self) -> Fut<'_, Vec<Owed>>;
-    /// One reclaim pass (storage's `MultiDatabase::reclaim_keys`): destroys the key of each custody group the fold has
+    /// One reclaim pass (storage's `ErasureWork::reclaim_keys`): destroys the key of each custody group the fold has
     /// revoked and this database created. Repeatable; fails while a key it owes is still not destroyed.
     fn reclaim(&self) -> Fut<'_, ()>;
     /// Whether a revoked custody group's key this writer failed to destroy is still owed (storage's
     /// `MultiDatabase::revocation_owed`). A writer busy under its lock reads as not owing.
     fn reclaim_due(&self) -> bool;
     /// One step of the Store closure scan that progresses, past routes waiting on a later write (storage's
-    /// `MultiDatabase::advance_store_closure`); answers whether one did. A writer owing none answers `false`.
+    /// `Writes::advance_store_closure`); answers whether one did. A writer owing none answers `false`.
     fn scan_store_closure(&self) -> Fut<'_, bool>;
     /// Bytes above the newest root: the order of a reseal storm (§9 Q7), largest first.
     fn unflushed_bytes(&self) -> u64;

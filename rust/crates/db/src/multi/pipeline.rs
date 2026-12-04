@@ -11,14 +11,14 @@ use rtdb_log::db_log::Epoch;
 use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, db_log::{Record, StoreWatchReceiver}};
 use rtdb_tx::transact::{
-    COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
+    COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Erasure, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
     Lookup, ReadKey, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, read_until, workload,
 };
 use rtdb_index::{
-    catalog::{Decision as CatalogDecision, pressure::Admission},
+    catalog::{Decision as CatalogDecision, pressure::{Admission, UnpublishedBudget}},
     fold_meta::{FoldMetaEffect, PinnedRoot, SourceBinding, SourceCursor},
     head::HeadState,
-    store::{KeyRange, StoreWriterClaim},
+    store::{KeyRange, StoreWriterClaim, StoreWriterHandoff},
 };
 use rtdb_maintenance::CapRewrite;
 use rtdb_query::{ReadSet, prefetch};
@@ -43,6 +43,7 @@ use super::{
     Entry, LogAppend, LogBudget, WriterEpoch, MultiDatabase, Parked, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
     StoreVersionHoldRequest, DbLog, Uuid, Writer, missing_receipt, next, no_writer,
     store_hold::{StoreReadPoint, StoreWatchDrain},
+    envelope, erasure_pending, obligation_sink, terminal_outcome,
 };
 
 const CAPACITY: usize = 64;
@@ -346,7 +347,7 @@ impl WritePipeline {
     }
 
     /// Advances the Store closure scan by a step that progresses, past routes that cannot yet
-    /// ([`MultiDatabase::advance_store_closure`]); answers whether one did. The writer tick drives it.
+    /// ([`Writes::advance_store_closure`]); answers whether one did. The writer tick drives it.
     pub async fn scan_store_closure(&self) -> Result<bool> {
         self.request(Command::ScanStoreClosure).await
     }
@@ -547,7 +548,7 @@ impl Authority {
                         ("log_chosen", serde_json::json!({"key_sha256": dst_trace::digest(tx.admission().0)}))
                     }
                     record => {
-                        let (original_position, outcome) = super::terminal_outcome(record)?;
+                        let (original_position, outcome) = terminal_outcome(record)?;
                         ("log_terminal", serde_json::json!({"original_position": original_position, "outcome": outcome}))
                     }
                 };
@@ -634,7 +635,7 @@ async fn run(
     let mut waiting = Waiting::default();
     #[cfg(test)]
     {
-        waiting.held = Arc::clone(&database.lock().await.waiting_held);
+        waiting.held = Arc::clone(&database.lock().await.write_state.waiting_held);
     }
     upload = start_cut(&database, &append_settlement).await;
     loop {
@@ -683,7 +684,7 @@ async fn run(
                     upload = start_cut(&database, &append_settlement).await;
                 }
                 let _settlement = append_settlement.lock().await;
-                if let Err(error) = Box::pin(async { database.lock().await.advance_store_closure(&mut closure_route).await }).await {
+                if let Err(error) = Box::pin(async { database.lock().await.writes().advance_store_closure(&mut closure_route).await }).await {
                     tracing::warn!(code = %error.code, "A Store closure scan could not advance");
                 }
             }
@@ -699,24 +700,24 @@ async fn run(
                 let _ = work.reply.send(result);
             }
             Command::Workload(request, reply) => {
-                let result = Box::pin(async { database.lock().await.managed_workload(*request).await }).await;
+                let result = Box::pin(async { database.lock().await.writes().managed_workload(*request).await }).await;
                 let _ = reply.send(result);
             }
             Command::Funded { transaction, scope, owner, command, managed, reply } => {
                 let result = Box::pin(async {
-                    database.lock().await.transact_funded_serial(
+                    database.lock().await.writes().transact_funded_serial(
                         &transaction, scope.as_ref().map(Scope::authority), owner, command, managed.as_deref(),
                     ).await
                 }).await;
                 let _ = reply.send(result);
             }
             Command::Status(key, reply) => {
-                let result = database.lock().await.tx_status(&key).await;
+                let result = database.lock().await.writes().tx_status(&key).await;
                 let _ = reply.send(result);
             }
             Command::ScanStoreClosure(reply) => {
                 let _settlement = append_settlement.lock().await;
-                let result = Box::pin(async { database.lock().await.advance_store_closure(&mut closure_route).await }).await;
+                let result = Box::pin(async { database.lock().await.writes().advance_store_closure(&mut closure_route).await }).await;
                 let _ = reply.send(result);
             }
             Command::ConfirmRead(cut, reply) => {
@@ -725,7 +726,7 @@ async fn run(
             }
             Command::Shutdown { reply } => {
                 input.close();
-                let result = Box::pin(async { database.lock().await.shutdown_writer().await }).await;
+                let result = Box::pin(async { database.lock().await.writes().shutdown_writer().await }).await;
                 let _ = reply.send(result);
                 return;
             }
@@ -766,7 +767,7 @@ async fn run(
             }
             Command::AdapterSubmit { epoch, principal, submit, reply } => {
                 let result = Box::pin(async {
-                    database.lock().await.adapter_submit(epoch, principal, *submit).await
+                    database.lock().await.writes().adapter_submit(epoch, principal, *submit).await
                 }).await;
                 let appended = result.as_ref().is_ok_and(|receipt| {
                     !receipt.replayed && matches!(receipt.adapter, Some(rtdb_tx::adapter::Evidence::Applied { .. }))
@@ -795,7 +796,7 @@ async fn run(
                 let _ = reply.send(result);
             }
             Command::TimedStore(request, reply) => {
-                let result = Box::pin(async { database.lock().await.append_timed_store_serial(*request).await }).await;
+                let result = Box::pin(async { database.lock().await.writes().append_timed_store_serial(*request).await }).await;
                 let _ = reply.send(result);
             }
             Command::PublishDerived(record, reply) => {
@@ -987,6 +988,7 @@ async fn burst(
         let authority = database
             .lock()
             .await
+            .write_view()
             .append_authority(front.write.entry.epoch);
         let authority = match authority {
             Ok(authority) => authority,
@@ -1054,7 +1056,7 @@ async fn burst(
         };
         let positions: Vec<_> = accepted.writes().iter().map(|write| write.at).collect();
         let mut database_guard = database.lock().await;
-        let mut receipts = match database_guard.publish_staged(authority.writer_epoch, accepted).await {
+        let mut receipts = match database_guard.writes().publish_staged(authority.writer_epoch, accepted).await {
             Ok(receipts) => receipts.into_iter(),
             Err(error) => {
                 drop(database_guard);
@@ -1068,7 +1070,7 @@ async fn burst(
         for ((work, original_timed), position) in waiters.into_iter().zip(positions) {
             if original_timed {
                 let result = async {
-                    let (write, redecide) = database_guard.decide_terminal(authority.writer_epoch, position, upper)?;
+                    let (write, redecide) = database_guard.writes().decide_terminal(authority.writer_epoch, position, upper)?;
                     let queued = take_redecisions(&mut staged, &redecide)?;
                     stage_batch(&mut database_guard, &mut staged, queued).await;
                     Ok(write)
@@ -1097,7 +1099,7 @@ async fn burst(
                         if database_guard.state().coordinates.lsn(receipt.basis.position()) == Ok(position)
                             && receipt.key == work.key().key =>
                     {
-                        database_guard
+                        database_guard.write_view()
                             .project_receipt(receipt, work.scope.as_ref().map(Scope::authority))
                             .await
                     }
@@ -1149,7 +1151,7 @@ async fn stage_batch(database: &mut MultiDatabase, staged: &mut VecDeque<Staged>
     {
         let requests: Vec<_> = queued.iter().map(|work| work.request.clone()).collect();
         let claims = VerifiedClaims::union(queued.iter().map(|work| &work.claims));
-        match database.decide_group(&requests, &claims).await {
+        match database.writes().decide_group(&requests, &claims).await {
             Ok(decisions) => {
                 for (work, decision) in queued.into_iter().zip(decisions) {
                     stage(database, staged, work, decision).await;
@@ -1163,7 +1165,7 @@ async fn stage_batch(database: &mut MultiDatabase, staged: &mut VecDeque<Staged>
         }
     } else {
         for work in queued {
-            let decision = database.decide_one(
+            let decision = database.writes().decide_one(
                 &work.request,
                 work.scope.as_ref().map(Scope::authority),
                 &work.claims,
@@ -1187,7 +1189,7 @@ async fn stage(
         }),
         Ok(Planned::Answer(receipt)) => {
             let receipt =
-                database.project_receipt(receipt, work.scope.as_ref().map(Scope::authority)).await;
+                database.write_view().project_receipt(receipt, work.scope.as_ref().map(Scope::authority)).await;
             trace_store_receipt(database, &work.request, &receipt);
             let _ = work.reply.send(receipt);
         }
@@ -1225,7 +1227,7 @@ async fn fail(
     waiters: Vec<(Work, bool)>,
     error: AttemptError,
 ) {
-    let error = database.lock().await.begin_write_recovery(error);
+    let error = database.lock().await.writes().begin_write_recovery(error);
     for (work, _) in waiters {
         let _ = work.reply.send(Err(error.clone()));
     }
@@ -1237,8 +1239,8 @@ async fn fail(
         )));
     }
     let mut database = database.lock().await;
-    if database.writer.is_some() {
-        database.recover_after_failure().await;
+    if database.write_state.writer.is_some() {
+        database.writes().recover_after_failure().await;
     } else if let Err(error) = database.refresh().await {
         tracing::warn!(database = %database.options.database, code = %error.code, "Refresh after a failed write did not finish; the next read retries it");
     }
@@ -1303,43 +1305,65 @@ pub(super) async fn resolve_at_next(
 }
 
 
+pub(super) struct WriteState {
+    pub(super) writer: Option<Writer>,
+    pub(super) decision_clock: Arc<rtdb_tx::WitnessDecisionClock>,
+    /// Bytes admitted before they are absorbed into a flush.
+    pub(super) unpublished: Arc<UnpublishedBudget>,
+    #[cfg(test)]
+    pub(super) waiting_held: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl WriteState {
+    pub(super) fn new(unpublished: Arc<UnpublishedBudget>, decision_clock: Arc<rtdb_tx::WitnessDecisionClock>) -> Self {
+        Self {
+            writer: None,
+            decision_clock,
+            unpublished,
+            #[cfg(test)]
+            waiting_held: Arc::default(),
+        }
+    }
+}
+
+pub struct Writes<'a> {
+    pub(super) database: &'a mut MultiDatabase,
+}
+
 impl MultiDatabase {
+    pub fn writes(&mut self) -> Writes<'_> {
+        Writes { database: self }
+    }
+}
+
+pub struct WriteView<'a> {
+    pub(super) database: &'a MultiDatabase,
+}
+
+impl MultiDatabase {
+    pub fn write_view(&self) -> WriteView<'_> {
+        WriteView { database: self }
+    }
+}
+
+impl WriteView<'_> {
     /// A read-only query at the durable head, its prefetched rows reserved from the read budget.
     pub(super) async fn durable_lookup<T>(
         &self, first: BTreeSet<ReadKey>, mut query: impl FnMut(&TransactState, &ReadSet) -> Result<Lookup<T>>,
     ) -> Result<(T, ReadSet)> {
-        let state = self.durable_transactions().clone();
-        let mut admission = Admission::read(&self.options.memory)?;
-        read_until(state.head(), &self.buffers, &mut admission, first, |set| query(&state, set)).await
+        let state = self.database.durable_transactions().clone();
+        let mut admission = Admission::read(&self.database.options.memory)?;
+        read_until(state.head(), &self.database.buffers, &mut admission, first, |set| query(&state, set)).await
     }
 }
 
-impl MultiDatabase {
+impl Writes<'_> {
     pub async fn managed_appointment_status(&mut self, appointment: &workload::ManagedAppointment, key: &[u8]) -> Result<Receipt> {
         appointment.check_key(key)?;
-        self.refresh().await?;
-        let writer_epoch = self.authority()?;
-        self.check_managed_appointment(writer_epoch.epoch, appointment, Timestamp::MIN).await?;
-        Ok(self.durable_lookup(appointment.read_keys(&self.options.lineage_keys), |state, set| appointment.status(state, set, key)).await?.0)
-    }
-
-    /// Checks the appointment is current, and returns the reads that showed it, for the append's final check.
-    pub(super) async fn check_managed_appointment(&self, epoch: Epoch, appointment: &workload::ManagedAppointment, at: Timestamp) -> Result<ReadSet> {
-        self.append_authority(epoch)?;
-        let now = self.keeper_time().await?.upper.max(self.durable_transactions().cut().system_time.next()?).max(at);
-        Ok(self.durable_lookup(appointment.read_keys(&self.options.lineage_keys), |state, set| appointment.check_current(state, set, now)).await?.1)
-    }
-
-    pub fn write_features(&self) -> &'static [&'static str] {
-        if self.supports_row_custody() { CUSTODY_FEATURES } else { FEATURES }
-    }
-
-    pub(super) fn new_pipeline(&self) -> Result<TransactPipeline> {
-        let state = self.state();
-        let durable = state.transactions.clone();
-        let mut pipeline = TransactPipeline::new(durable, CAPACITY)?;
-        pipeline.set_lineage_erasures(self.ledger_reads.current());
-        Ok(pipeline)
+        self.database.refresh().await?;
+        let writer_epoch = self.database.authority()?;
+        self.database.write_view().check_managed_appointment(writer_epoch.epoch, appointment, Timestamp::MIN).await?;
+        Ok(self.database.write_view().durable_lookup(appointment.read_keys(&self.database.options.lineage_keys), |state, set| appointment.status(state, set, key)).await?.0)
     }
 
     /// Steps along the Store closure scan's routes, past each that cannot yet progress, until a step appends a page, no
@@ -1356,47 +1380,24 @@ impl MultiDatabase {
         }
     }
 
-    /// Whether the fold owes a Store closure scan step that can progress without another write: a scan route whose
-    /// next page is ready under the current Store writer.
-    pub(super) async fn store_closure_owed(&self) -> Result<bool> {
-        let Some(writer) = self.writer.as_ref() else { return Ok(false); };
-        let head = writer.pipeline.durable().head().clone();
-        if head.meta.store().writer_claim_at(head.cut().basis.position()).is_none() { return Ok(false); }
-        let pipeline = &writer.pipeline;
-        let (mut after, mut first) = (None, None);
-        loop {
-            let mut admission = Admission::read(&self.options.memory)?;
-            let (route, _) = read_until(&head, &self.buffers, &mut admission, BTreeSet::new(),
-                |set| pipeline.next_closure_scan_route(set, after)).await?;
-            let Some(route) = route else { return Ok(false); };
-            if first == Some(route) { return Ok(false); }
-            first.get_or_insert(route);
-            let mut admission = Admission::read(&self.options.memory)?;
-            let (ready, _) = read_until(&head, &self.buffers, &mut admission, BTreeSet::new(),
-                |set| pipeline.closure_scan_ready(set, route)).await?;
-            if ready { return Ok(true); }
-            after = Some(route);
-        }
-    }
-
     async fn scan_store_closure(&mut self, after: &mut Option<ClosureRoute>) -> Result<ScanStep> {
-        let Some(writer) = self.writer.as_ref() else { return Ok(ScanStep::Idle); };
+        let Some(writer) = self.database.write_state.writer.as_ref() else { return Ok(ScanStep::Idle); };
         let head = writer.pipeline.durable().head().clone();
         let Some(claim) = head.meta.store().writer_claim_at(head.cut().basis.position()) else { return Ok(ScanStep::Idle); };
-        let buffers = Arc::clone(&self.buffers);
-        let mut admission = Admission::read(&self.options.memory)?;
+        let buffers = Arc::clone(&self.database.buffers);
+        let mut admission = Admission::read(&self.database.options.memory)?;
         let previous = *after;
         let pipeline = &writer.pipeline;
         let (route, mut reads) = read_until(&head, &buffers, &mut admission, BTreeSet::new(),
             |set| pipeline.next_closure_scan_route(set, previous)).await?;
         let Some(route) = route else { return Ok(ScanStep::Idle); };
         *after = Some(route);
-        let writer_epoch = self.authority()?;
-        self.erasure().require_armed_erasure()?;
-        let coordinates = self.state().coordinates;
-        let now = (self.clock)();
+        let writer_epoch = self.database.authority()?;
+        self.database.erasure().require_armed_erasure()?;
+        let coordinates = self.database.state().coordinates;
+        let now = (self.database.clock)();
         let decision = loop {
-            let writer = self.writer.as_mut().ok_or_else(no_writer)?;
+            let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
             let frame = writer.frame(coordinates, false)?;
             match writer.pipeline.decide_closure_scan(frame.position, route, claim, &reads, now)? {
                 None => return Ok(ScanStep::Stalled(route)),
@@ -1413,10 +1414,10 @@ impl MultiDatabase {
             Err(error) => Err(error),
         };
         let Err(mut error) = result else { return Ok(ScanStep::Appended); };
-        if self.writer.as_ref().is_some_and(|writer| !writer.recovering && writer.pipeline.in_flight() != 0) {
+        if self.database.write_state.writer.as_ref().is_some_and(|writer| !writer.recovering && writer.pipeline.in_flight() != 0) {
             error = self.begin_write_recovery(AttemptError::Local(error));
         }
-        if self.writer.as_ref().is_some_and(|writer| writer.recovering) {
+        if self.database.write_state.writer.as_ref().is_some_and(|writer| writer.recovering) {
             self.recover_after_failure().await;
         }
         Err(error)
@@ -1428,22 +1429,22 @@ impl MultiDatabase {
         scope: Option<ScopedTransact<'_>>,
         claims: &dyn ClaimVerifier,
     ) -> Result<Planned> {
-        let mut admission = self.admit(request)?;
-        let buffers = Arc::clone(&self.buffers);
-        let now = self.sample_ordering_clock(request).await;
-        let features = self.write_features();
+        let mut admission = self.database.write_view().admit(request)?;
+        let buffers = Arc::clone(&self.database.buffers);
+        let now = self.database.write_view().sample_ordering_clock(request).await;
+        let features = self.database.write_view().write_features();
         let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet| match scope {
             Some(scope) => pipeline.decide_scoped(frame, request, reads, now, SCOPED_FEATURES, claims, scope),
             None => pipeline.decide(frame, request, reads, now, features, claims),
         };
         if request.validates_only() {
-            let mut validating = match self.writer.as_ref().filter(|writer| !writer.recovering) {
+            let mut validating = match self.database.write_state.writer.as_ref().filter(|writer| !writer.recovering) {
                 Some(_) => None,
-                None => Some(self.new_pipeline()?),
+                None => Some(self.database.write_view().new_pipeline()?),
             };
             let pipeline = match validating.as_mut() {
                 Some(pipeline) => pipeline,
-                None => &mut self.writer.as_mut().ok_or_else(no_writer)?.pipeline,
+                None => &mut self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.pipeline,
             };
             // A validation answers at the durable head and takes no position.
             let validate = |pipeline: &mut TransactPipeline, reads: &ReadSet| decide(pipeline, Frame::at(0), reads);
@@ -1452,28 +1453,13 @@ impl MultiDatabase {
                 Decision::Append { .. } | Decision::NeedReads(_) => Err(order_error("Validation allocated a log record")),
             };
         }
-        let writer_epoch = self.authority()?;
-        self.erasure().require_armed_erasure()?;
-        let coordinates = self.state().coordinates;
-        let writer = self.writer.as_mut().ok_or_else(no_writer)?;
+        let writer_epoch = self.database.authority()?;
+        self.database.erasure().require_armed_erasure()?;
+        let coordinates = self.database.state().coordinates;
+        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let timed = request.takes_terminal(None);
         let decision = resolve_at_next(writer, coordinates, timed, &buffers, request, scope, &mut admission, decide).await?;
         plan(decision, writer_epoch, coordinates).map(|planned| planned.holding(admission))
-    }
-
-    /// Admission (§2.1): runs before time assignment, any prefetch and any append, and refuses with no effect.
-    /// The returned reservation is held until the batch applies, so a committed batch never fails for memory.
-    pub(super) fn admit(&self, request: &Transact) -> Result<Admission> {
-        if self.seat_state.seating.parking() {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking",
-                "The database is parking and admits no new batch"));
-        }
-        if self.committed.is_none() {
-            return Err(no_writer());
-        }
-        let head = self.durable_transactions().head();
-        let max_l0 = request.tables().iter().map(|table| head.catalog.l0_count(table)).max().unwrap_or(0);
-        self.unpublished.admit(request.admission_bytes()?, max_l0)
     }
 
     async fn decide_group(
@@ -1481,18 +1467,18 @@ impl MultiDatabase {
         requests: &[Transact],
         claims: &dyn ClaimVerifier,
     ) -> Result<Vec<Result<Planned>>> {
-        let writer_epoch = self.authority()?;
-        self.erasure().require_armed_erasure()?;
-        let coordinates = self.state().coordinates;
-        let features = self.write_features();
-        let buffers = Arc::clone(&self.buffers);
+        let writer_epoch = self.database.authority()?;
+        self.database.erasure().require_armed_erasure()?;
+        let coordinates = self.database.state().coordinates;
+        let features = self.database.write_view().write_features();
+        let buffers = Arc::clone(&self.database.buffers);
         let mut decisions = Vec::with_capacity(requests.len());
         for request in requests {
             let decision = async {
-                let mut admission = self.admit(request)?;
-                let now = self.sample_ordering_clock(request).await;
-                if self.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
-                let writer = self.writer.as_mut().ok_or_else(no_writer)?;
+                let mut admission = self.database.write_view().admit(request)?;
+                let now = self.database.write_view().sample_ordering_clock(request).await;
+                if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
+                let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
                 let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
                     pipeline.decide(frame, request, reads, now, features, claims);
                 let timed = request.takes_terminal(None);
@@ -1504,75 +1490,63 @@ impl MultiDatabase {
         Ok(decisions)
     }
 
-    pub(super) fn sample_ordering_clock(&self, request: &Transact)
-        -> impl std::future::Future<Output = Timestamp> + use<>
-    {
-        let supplied = request.store_writer_reading_floor();
-        let inherited = (request.store_append().is_some() || supplied.is_some())
-            .then(|| self.writer.as_ref()?.pipeline.last_store_reading()).flatten();
-        let floor = inherited.into_iter().chain(supplied).max();
-        let clock = Arc::clone(&self.clock);
-        let skew = self.options.drift_micros;
-        async move { rtdb_tx::transact::sample_store_clock(&*clock, floor, skew).await }
-    }
-
     pub(super) async fn managed_workload(&mut self, request: workload::Request) -> Result<workload::Reply> {
         let result = self.managed_workload_serial(&request).await;
-        if result.is_err() && self.writer.as_ref().is_some_and(|writer| writer.recovering) {
+        if result.is_err() && self.database.write_state.writer.as_ref().is_some_and(|writer| writer.recovering) {
             self.recover_after_failure().await;
         }
         result
     }
 
     async fn managed_workload_serial(&mut self, request: &workload::Request) -> Result<workload::Reply> {
-        self.refresh().await?;
-        let writer_epoch = self.authority()?;
+        self.database.refresh().await?;
+        let writer_epoch = self.database.authority()?;
         let claims = match &request.operation {
             workload::Operation::Submit { authority: authority @ workload::Authority::OriginalFamilyWrite { .. }, transaction: Some(transaction), .. } => {
                 let scope = authority.original_family_claim_scope(request.namespace)?;
-                self.custody.tokens().verify_original_family_claims(transaction.claims(), &scope).await
+                self.database.custody.tokens().verify_original_family_claims(transaction.claims(), &scope).await
             }
             workload::Operation::Submit { authority, transaction: Some(transaction), .. } => {
                 let binding = authority.assignment_binding()?.ok_or_else(workload::denied)?;
-                self.custody.tokens().verify_workload_claims(transaction.claims(), binding).await
+                self.database.custody.tokens().verify_workload_claims(transaction.claims(), binding).await
             }
-            _ => self.custody.tokens().verify_claims_in(std::iter::empty(), None).await,
+            _ => self.database.custody.tokens().verify_claims_in(std::iter::empty(), None).await,
         };
-        let now = (self.clock)();
-        self.append_authority(writer_epoch.epoch)?;
-        let upper = self.keeper_time().await?.upper;
-        let decision_time = now.max(self.durable_transactions().cut().system_time.next()?);
+        let now = (self.database.clock)();
+        self.database.write_view().append_authority(writer_epoch.epoch)?;
+        let upper = self.database.keeper_time().await?.upper;
+        let decision_time = now.max(self.database.durable_transactions().cut().system_time.next()?);
         request.check_expiry(upper.max(decision_time))?;
-        let (prepared, _) = self.durable_lookup(request.read_keys(&self.options.lineage_keys), |state, set| request.prepare(state, set, decision_time)).await?;
+        let (prepared, _) = self.database.write_view().durable_lookup(request.read_keys(&self.database.options.lineage_keys), |state, set| request.prepare(state, set, decision_time)).await?;
         let (mut transaction, admission) = match prepared {
             workload::Prepared::Answer(reply) => return Ok(reply),
             workload::Prepared::Append { transaction, admission } => (transaction, admission),
         };
-        self.erasure().require_armed_erasure()?;
-        let mut held = self.admit(&transaction)?;
-        let buffers = Arc::clone(&self.buffers);
+        self.database.erasure().require_armed_erasure()?;
+        let mut held = self.database.write_view().admit(&transaction)?;
+        let buffers = Arc::clone(&self.database.buffers);
         let mut features = FEATURES.to_vec();
         let now = if matches!(admission.family(), workload::Family::CustodyWrite | workload::Family::OriginalFamilyWrite)
             && admission.cutoff().is_some()
         {
             let cutoff = admission.cutoff().filter(|cutoff| decision_time < *cutoff)
                 .ok_or_else(workload::denied)?;
-            if self.append_authority(writer_epoch.epoch)?.witnessed_lower() >= cutoff { return Err(workload::denied()); }
+            if self.database.write_view().append_authority(writer_epoch.epoch)?.witnessed_lower() >= cutoff { return Err(workload::denied()); }
             for claim in transaction.claims() {
                 claims.verify(claim)?;
             }
-            let vault = self.custody.tokens().custody_vault().with_origins(self.durable_transactions().head().meta.custody().origins());
+            let vault = self.database.custody.tokens().custody_vault().with_origins(self.database.durable_transactions().head().meta.custody().origins());
             prepare_custody(&mut transaction, &vault).await?;
-            let clock = self.append_authority(writer_epoch.epoch)?.witnessed_lower();
+            let clock = self.database.write_view().append_authority(writer_epoch.epoch)?.witnessed_lower();
             if clock >= cutoff { return Err(workload::denied()); }
-            self.durable_lookup(request.read_keys(&self.options.lineage_keys), |state, set| request.check_effect(state, set, clock)).await?;
+            self.database.write_view().durable_lookup(request.read_keys(&self.database.options.lineage_keys), |state, set| request.check_effect(state, set, clock)).await?;
             features.push(ROW_CUSTODY);
-            (self.clock)()
+            (self.database.clock)()
         } else {
             now
         };
-        let coordinates = self.state().coordinates;
-        let writer = self.writer.as_mut().ok_or_else(no_writer)?;
+        let coordinates = self.database.state().coordinates;
+        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
             pipeline.decide_workload(frame, &transaction, reads, now, &features, &claims, &admission);
         let timed = transaction.takes_terminal(Some(&admission));
@@ -1586,7 +1560,7 @@ impl MultiDatabase {
         let (upper, receipts) = self.commit_one(writer_epoch, write).await?;
         let (position, receipts) = if let Some(cutoff) = admission.cutoff() {
             // The original's own witnessed `hi`: its terminal folds that witness, and the ack waits for the terminal.
-            let current = self.durable_lookup(request.read_keys(&self.options.lineage_keys), |state, set| request.check_terminal(state, set, upper, &claims)).await;
+            let current = self.database.write_view().durable_lookup(request.read_keys(&self.database.options.lineage_keys), |state, set| request.check_terminal(state, set, upper, &claims)).await;
             let terminal_clock = if current.is_ok() {
                 upper
             } else {
@@ -1612,8 +1586,8 @@ impl MultiDatabase {
         at: Lsn,
         upper: Timestamp,
     ) -> Result<(Append, Vec<TxKey>)> {
-        let coordinates = self.state().coordinates;
-        let writer = self.writer.as_mut().ok_or_else(no_writer)?;
+        let coordinates = self.database.state().coordinates;
+        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let Terminal {
             position,
             record,
@@ -1642,27 +1616,13 @@ impl MultiDatabase {
         ))
     }
 
-    pub(super) fn append_authority(&self, epoch: Epoch) -> Result<Authority> {
-        let writer_epoch = self.authority()?;
-        if writer_epoch.epoch != epoch {
-            return Err(no_writer());
-        }
-        let writer = self.writer.as_ref().ok_or_else(no_writer)?;
-        Ok(Authority {
-            db_log: self.db_log.clone(),
-            writer_epoch,
-            next: next(writer.acknowledged)?,
-            budget: self.log_budget(),
-        })
-    }
-
     pub(super) async fn publish_staged(
         &mut self,
         writer_epoch: WriterEpoch,
         accepted: Acknowledged<Append>,
     ) -> Result<Vec<Receipt>> {
         let (cut, writes, charges, tail) = accepted.into_parts();
-        if !acknowledged::belongs_to(&cut, self.db_log.number(), writer_epoch.epoch.0) {
+        if !acknowledged::belongs_to(&cut, self.database.db_log.number(), writer_epoch.epoch.0) {
             return Err(order_error("The acknowledged group belongs to a different database log or writer epoch"));
         }
         let through = Lsn(cut.through);
@@ -1671,17 +1631,17 @@ impl MultiDatabase {
             Record::StorePurgeReclaim { keep_from, .. } => Some(*keep_from),
             _ => None,
         });
-        if self.committed.is_none() {
-            self.catch_up(through).await?;
+        if self.database.committed.is_none() {
+            self.database.catch_up(through).await?;
         }
-        let coordinates = self.state().coordinates;
+        let coordinates = self.database.state().coordinates;
         let mut anchors = Vec::new();
         for write in &writes {
             anchors.extend(write.entry.witnessed.iter()
                 .map(|folded| FoldMetaEffect::Witnessed { lo: Timestamp(folded.witness.lo) }));
             anchors.extend(control_effect(&write.entry.record, coordinates.position(write.at)?));
         }
-        let mut state = self.committed.take().ok_or_else(no_writer)?;
+        let mut state = self.database.committed.take().ok_or_else(no_writer)?;
         // Each admission drops here, once its batch is in the live index.
         for (Append { at, entry, .. }, charge) in writes.into_iter().zip(charges) {
             if at > state.head {
@@ -1691,7 +1651,7 @@ impl MultiDatabase {
                     Err(error) => Err(error),
                 };
                 #[cfg(test)]
-                let applied = match self.apply_fault.take() { Some(fault) => Err(fault), None => applied };
+                let applied = match self.database.apply_fault.take() { Some(fault) => Err(fault), None => applied };
                 if let Err(error) = applied {
                     self.withdraw_writer();
                     return Err(error);
@@ -1701,12 +1661,12 @@ impl MultiDatabase {
                 }
             }
         }
-        self.install_committed(state);
-        self.require_authority(writer_epoch)?;
-        let coordinates = self.state().coordinates;
-        let folded = self.state().transactions.head().clone();
-        let reloaded = reload.then(|| self.new_pipeline()).transpose()?;
-        let writer = self
+        self.database.install_committed(state);
+        self.database.require_authority(writer_epoch)?;
+        let coordinates = self.database.state().coordinates;
+        let folded = self.database.state().transactions.head().clone();
+        let reloaded = reload.then(|| self.database.write_view().new_pipeline()).transpose()?;
+        let writer = self.database.write_state
             .writer
             .as_mut()
             .filter(|writer| !writer.recovering && writer.writer_epoch.epoch == writer_epoch.epoch)
@@ -1750,11 +1710,11 @@ impl MultiDatabase {
             AttemptError::Local(error) => error,
         };
         let pressure = anomaly.code == "rtdb/log-flush-pressure";
-        if pressure || self.db_log.quota_bytes().is_some() && anomaly.code == "rtdb/log-full" {
+        if pressure || self.database.db_log.quota_bytes().is_some() && anomaly.code == "rtdb/log-full" {
             self.note_flush_pressure();
         }
-        if let Some(writer) = &mut self.writer {
-            tracing::debug!(database = %self.options.database, epoch = ?writer.writer_epoch.epoch,
+        if let Some(writer) = &mut self.database.write_state.writer {
+            tracing::debug!(database = %self.database.options.database, epoch = ?writer.writer_epoch.epoch,
                 refusal = %anomaly.code, "Recovering the log writer after an interrupted write");
             writer.pipeline.withdraw();
             writer.recovering = true;
@@ -1766,28 +1726,28 @@ impl MultiDatabase {
     /// does not finish leaves the writer recovering, or withdraws it, so the next write retries it.
     pub(super) async fn recover_after_failure(&mut self) {
         if let Err(error) = self.recover_writer().await {
-            tracing::warn!(database = %self.options.database, code = %error.code,
+            tracing::warn!(database = %self.database.options.database, code = %error.code,
                 message = error.message.as_deref().unwrap_or(""), "Writer recovery after a failed write did not finish");
         }
     }
 
     pub(super) async fn recover_writer(&mut self) -> Result<()> {
         Box::pin(async move {
-        let Some(writer) = self.writer.as_ref().filter(|writer| writer.recovering) else {
+        let Some(writer) = self.database.write_state.writer.as_ref().filter(|writer| writer.recovering) else {
             return Ok(());
         };
         let writer_epoch = writer.writer_epoch;
         let acknowledged = writer.acknowledged;
-        self.require_authority(writer_epoch)?;
+        self.database.require_authority(writer_epoch)?;
         // A recovering writer reads the head under its own writer epoch: a fenced or ended log refuses it.
-        let Some(head) = self.db_log.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(super::db_log_error)? else {
-            self.seat_state.epoch = None;
+        let Some(head) = self.database.db_log.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(super::db_log_error)? else {
+            self.database.seat_state.epoch = None;
             self.withdraw_writer();
             return Err(no_writer());
         };
-        self.catch_up(head).await?;
-        self.require_authority(writer_epoch)?;
-        let state = self.committed.as_ref().ok_or_else(no_writer)?;
+        self.database.catch_up(head).await?;
+        self.database.require_authority(writer_epoch)?;
+        let state = self.database.committed.as_ref().ok_or_else(no_writer)?;
         if head < acknowledged {
             // The writer acknowledged commits the log no longer holds.
             self.withdraw_writer();
@@ -1802,15 +1762,15 @@ impl MultiDatabase {
             state.floor.0 + offset as u64 > acknowledged.0 && reload_writer_fold(record)
         });
         if reload {
-            let pipeline = self.new_pipeline()?;
-            let writer = self.writer.as_mut().ok_or_else(no_writer)?;
+            let pipeline = self.database.write_view().new_pipeline()?;
+            let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
             writer.pipeline = pipeline;
             writer.next = next(head)?;
             writer.acknowledged = head;
             writer.recovering = false;
             return Ok(());
         }
-        let writer = self.writer.as_mut().ok_or_else(no_writer)?;
+        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         for (offset, record) in state.records.iter().enumerate() {
             let position = state.floor.0 + offset as u64;
             if position <= acknowledged.0 {
@@ -1878,7 +1838,7 @@ impl MultiDatabase {
         reserve: u64,
     ) -> Result<(Timestamp, Vec<Receipt>)> {
         Box::pin(async move {
-        let authority = self.append_authority(writer_epoch.epoch)?;
+        let authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
         let Appended { upper, accepted } = authority
             .append(vec![write], reserve)
             .await
@@ -1894,7 +1854,7 @@ impl MultiDatabase {
     /// Appends one ordered group of control records and applies it on read-back.
     pub(super) async fn commit_group(&mut self, writer_epoch: WriterEpoch, writes: Vec<Append>) -> Result<Vec<Receipt>> {
         Box::pin(async move {
-        let authority = self.append_authority(writer_epoch.epoch)?;
+        let authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
         let Appended { accepted, .. } = authority
             .append(writes, 0)
             .await
@@ -1906,9 +1866,418 @@ impl MultiDatabase {
     }
 
     pub(super) fn withdraw_writer(&mut self) {
-        if let Some(mut writer) = self.writer.take() {
+        if let Some(mut writer) = self.database.write_state.writer.take() {
             writer.pipeline.withdraw();
         }
+    }
+}
+
+impl WriteView<'_> {
+    /// Checks the appointment is current, and returns the reads that showed it, for the append's final check.
+    pub(super) async fn check_managed_appointment(&self, epoch: Epoch, appointment: &workload::ManagedAppointment, at: Timestamp) -> Result<ReadSet> {
+        self.append_authority(epoch)?;
+        let now = self.database.keeper_time().await?.upper.max(self.database.durable_transactions().cut().system_time.next()?).max(at);
+        Ok(self.durable_lookup(appointment.read_keys(&self.database.options.lineage_keys), |state, set| appointment.check_current(state, set, now)).await?.1)
+    }
+
+    pub fn write_features(&self) -> &'static [&'static str] {
+        if self.database.supports_row_custody() { CUSTODY_FEATURES } else { FEATURES }
+    }
+
+    pub(super) fn new_pipeline(&self) -> Result<TransactPipeline> {
+        let state = self.database.state();
+        let durable = state.transactions.clone();
+        let mut pipeline = TransactPipeline::new(durable, CAPACITY)?;
+        pipeline.set_lineage_erasures(self.database.ledger_reads.current());
+        Ok(pipeline)
+    }
+
+    /// Whether the fold owes a Store closure scan step that can progress without another write: a scan route whose
+    /// next page is ready under the current Store writer.
+    pub(super) async fn store_closure_owed(&self) -> Result<bool> {
+        let Some(writer) = self.database.write_state.writer.as_ref() else { return Ok(false); };
+        let head = writer.pipeline.durable().head().clone();
+        if head.meta.store().writer_claim_at(head.cut().basis.position()).is_none() { return Ok(false); }
+        let pipeline = &writer.pipeline;
+        let (mut after, mut first) = (None, None);
+        loop {
+            let mut admission = Admission::read(&self.database.options.memory)?;
+            let (route, _) = read_until(&head, &self.database.buffers, &mut admission, BTreeSet::new(),
+                |set| pipeline.next_closure_scan_route(set, after)).await?;
+            let Some(route) = route else { return Ok(false); };
+            if first == Some(route) { return Ok(false); }
+            first.get_or_insert(route);
+            let mut admission = Admission::read(&self.database.options.memory)?;
+            let (ready, _) = read_until(&head, &self.database.buffers, &mut admission, BTreeSet::new(),
+                |set| pipeline.closure_scan_ready(set, route)).await?;
+            if ready { return Ok(true); }
+            after = Some(route);
+        }
+    }
+
+    /// Admission (§2.1): runs before time assignment, any prefetch and any append, and refuses with no effect.
+    /// The returned reservation is held until the batch applies, so a committed batch never fails for memory.
+    pub(super) fn admit(&self, request: &Transact) -> Result<Admission> {
+        if self.database.seat_state.seating.parking() {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking",
+                "The database is parking and admits no new batch"));
+        }
+        if self.database.committed.is_none() {
+            return Err(no_writer());
+        }
+        let head = self.database.durable_transactions().head();
+        let max_l0 = request.tables().iter().map(|table| head.catalog.l0_count(table)).max().unwrap_or(0);
+        self.database.write_state.unpublished.admit(request.admission_bytes()?, max_l0)
+    }
+
+    pub(super) fn sample_ordering_clock(&self, request: &Transact)
+        -> impl std::future::Future<Output = Timestamp> + use<>
+    {
+        let supplied = request.store_writer_reading_floor();
+        let inherited = (request.store_append().is_some() || supplied.is_some())
+            .then(|| self.database.write_state.writer.as_ref()?.pipeline.last_store_reading()).flatten();
+        let floor = inherited.into_iter().chain(supplied).max();
+        let clock = Arc::clone(&self.database.clock);
+        let skew = self.database.options.drift_micros;
+        async move { rtdb_tx::transact::sample_store_clock(&*clock, floor, skew).await }
+    }
+
+    pub(super) fn append_authority(&self, epoch: Epoch) -> Result<Authority> {
+        let writer_epoch = self.database.authority()?;
+        if writer_epoch.epoch != epoch {
+            return Err(no_writer());
+        }
+        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
+        Ok(Authority {
+            db_log: self.database.db_log.clone(),
+            writer_epoch,
+            next: next(writer.acknowledged)?,
+            budget: self.log_budget(),
+        })
+    }
+}
+
+impl Writes<'_> {
+    pub(super) fn install_writer(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
+        self.database.write_state.writer = Some(Writer {
+            writer_epoch,
+            pipeline: self.database.write_view().new_pipeline()?,
+            next: next(self.database.state().head)?,
+            acknowledged: self.database.state().head,
+            recovering: false,
+            flush_pressure: false,
+        });
+        Ok(())
+    }
+
+    pub(super) async fn refuse_pending(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
+        if let Some(terminal) = self.database.state().transactions.recover_pending() {
+            if self.database.write_state.writer.is_some() {
+                self.withdraw_writer();
+                return Err(no_writer());
+            }
+            // No writer is installed yet: the writer epoch this database was opened under is what authorises the terminal.
+            if self.database.seat_state.epoch.is_none_or(|opened| opened.epoch != writer_epoch.epoch) {
+                return Err(no_writer());
+            }
+            self.append_under(writer_epoch, envelope(terminal, self.database.state().coordinates)?).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn transact(&mut self, request: &Transact) -> Result<Receipt> {
+        self.transact_in(request, None).await
+    }
+
+    pub async fn transact_scoped(
+        &mut self,
+        request: &Transact,
+        scope: ScopedTransact<'_>,
+    ) -> Result<Receipt> {
+        self.transact_in(request, Some(scope)).await
+    }
+
+    async fn transact_in(
+        &mut self,
+        request: &Transact,
+        scope: Option<ScopedTransact<'_>>,
+    ) -> Result<Receipt> {
+        let result = Box::pin(self.transact_serial(request, scope)).await;
+        if result.is_err() {
+            Box::pin(self.recover_after_failure()).await;
+        } else if obligation_sink::revokes_custody(request) {
+            // The receipt waits on the owed destroy alone; a retry of the request owes it again.
+            let owed = self.database.erasure().owe_committed_revocations().await;
+            // A failed destroy of the key is retried by the due item `revoke_custody_keys` arms, and by collection.
+            if let Err(error) = self.database.erasure_work().revoke_custody_keys().await {
+                tracing::warn!(db_id = %self.database.options.database, %error, "A revoked custody group's key was not destroyed yet");
+            }
+            self.database.erasure().arm_obligations().await;
+            owed?;
+        }
+        self.database.write_view().project_receipt(result?, scope).await
+    }
+
+    async fn transact_serial(
+        &mut self,
+        request: &Transact,
+        scope: Option<ScopedTransact<'_>>,
+    ) -> Result<Receipt> {
+        self.database.refresh().await?;
+        if request.uses_erasure() {
+            self.database.erasure_work().finish_pending_erasure().await?;
+        }
+        let claims = self.database
+            .custody
+            .tokens()
+            .verify_claims_in(request.claims(), scope.map(|scope| scope.labels))
+            .await;
+        let planned = match self.decide_one(request, scope, &claims).await {
+            Err(error) if error.code == rtdb_index::fold_meta::UNIT_UNREADABLE => {
+                self.database.erasure_work().follow_successors().await?;
+                // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
+                self.database.erasure_work().refresh_ledgers_now().await?;
+                self.decide_one(request, scope, &claims).await?
+            }
+            planned => planned?,
+        };
+        let write = match planned {
+            Planned::Answer(receipt) => return self.database.erasure_work().complete_erase_receipt(receipt, scope).await,
+            Planned::Append(write) => write,
+        };
+        let writer_epoch = self.database.authority()?;
+        let original = write.at;
+        let (upper, receipts) = self.commit_one(writer_epoch, write).await?;
+        // Before `complete_erase_receipt` arms the receipt.
+        if request.uses_erasure() {
+            self.database.erasure().write_owed_ledger_entry(self.database.state().coordinates.position(original)?).await?;
+            // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before
+            // the erase is acknowledged.
+            self.database.erasure_work().refresh_ledgers().await?;
+            self.database.publish_exact_mirror();
+        }
+        if request.window.before.is_none() {
+            let receipt = receipt_for(receipts, self.database.state().coordinates.position(original)?, &request.key)?;
+            return self.database.erasure_work().complete_erase_receipt(receipt, scope).await;
+        }
+        let (terminal, _) = self
+            .decide_terminal(writer_epoch, original, upper)
+            .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
+        let position = terminal.at;
+        let (_, receipts) = self.commit_one(writer_epoch, terminal).await?;
+        let receipt = receipt_for(receipts, self.database.state().coordinates.position(position)?, &request.key)?;
+        self.database.erasure_work().complete_erase_receipt(receipt, scope).await
+    }
+
+    pub async fn original_custody_receipt(&mut self, key: &[u8], basis: Basis) -> Result<Receipt> {
+        self.database.refresh().await?;
+        Ok(self.database.write_view().durable_lookup(BTreeSet::new(), |state, set| state.original_custody_receipt(set, key, None, basis)).await?.0)
+    }
+
+    pub async fn store_writer_handoff_receipt(&mut self, handoff: StoreWriterHandoff) -> Result<Receipt> {
+        self.database.seat_lifecycle().confirm_fresh_read().await?;
+        Ok(self.database.write_view().durable_lookup(BTreeSet::new(), |state, set| state.store_writer_handoff_receipt(set, handoff)).await?.0)
+    }
+
+    pub async fn original_writer_receipt(&mut self, key: &[u8], basis: Basis) -> Result<Receipt> {
+        self.database.refresh().await?;
+        Ok(self.database.write_view().durable_lookup(BTreeSet::new(), |state, set| state.original_writer_receipt(set, key, None, basis)).await?.0)
+    }
+
+    pub async fn tx_status(&mut self, key: &[u8]) -> Result<Receipt> {
+        self.tx_status_in(key, None).await
+    }
+
+    pub async fn tx_status_scoped(
+        &mut self,
+        key: &[u8],
+        scope: ScopedTransact<'_>,
+    ) -> Result<Receipt> {
+        self.tx_status_in(key, Some(scope)).await
+    }
+
+    async fn tx_status_in(
+        &mut self,
+        key: &[u8],
+        scope: Option<ScopedTransact<'_>>,
+    ) -> Result<Receipt> {
+        self.database.refresh().await?;
+        let receipt = self.database.write_view().current_tx_status(key, scope).await?;
+        if receipt.erasure == Some(Erasure::Pending) {
+            return Err(erasure_pending());
+        }
+        self.database.write_view().project_receipt(receipt, scope).await
+    }
+
+    pub(super) fn note_flush_pressure(&mut self) {
+        if let Some(writer) = &mut self.database.write_state.writer
+            && !std::mem::replace(&mut writer.flush_pressure, true)
+        {
+            self.database.applied.send_modify(|_| {});
+        }
+    }
+
+    /// Appends `record` under `writer_epoch`, without checking that `writer_epoch`'s writer is installed.
+    async fn append_under(&mut self, writer_epoch: WriterEpoch, record: Record) -> Result<Option<Receipt>> {
+        let at = next(self.database.state().head)?;
+        let mut entry = Entry {
+            epoch: writer_epoch.epoch,
+            record,
+            witnessed: Vec::new(),
+        };
+        let encoded = self.database.db_log.encode(at, &mut entry, None)?;
+        let tail: [u8; 32] = Sha256::digest(&encoded.bytes).into();
+        let charge = retained_charge(encoded.bytes.len());
+        self.database.write_view().log_budget().admit(charge, LogAppend::Settlement)?;
+        match self.database.db_log.append(vec![(at, encoded)]).await {
+            Ok(head) if head == at => {}
+            Ok(_) => {
+                self.database.write_state.writer = None;
+                self.database.committed = None;
+                self.database.clear_exact_mirror();
+                return Err(Anomaly::fault(
+                    "rtdb/log-position",
+                    "The append acknowledged a different position",
+                ));
+            }
+            Err(error) => return Err(self.mutation_failed(error)),
+        };
+        if rtdb_metrics::dst_trace::enabled()
+            && let Some((original_position, outcome)) = terminal_outcome(&entry.record)
+        {
+            rtdb_metrics::dst_trace::record("log_terminal", || serde_json::json!({
+                "stream_id": format!("{:032x}", self.database.log_number()), "epoch": writer_epoch.epoch.0,
+                "position": at.0, "payload_sha256": rtdb_metrics::dst_trace::hex(&tail),
+                "original_position": original_position, "outcome": outcome,
+            }));
+        }
+        let mut state = self.database
+            .committed
+            .take()
+            .expect("append requires a recovered prefix");
+        let receipt = match state.apply(at, entry, charge) {
+            Ok(receipt) => receipt,
+            Err(error) => {
+                self.database.write_state.writer = None;
+                return Err(error);
+            }
+        };
+        state.read_back(tail);
+        self.database.install_committed(state);
+        Ok(receipt)
+    }
+
+    /// Settles what the writer left pending and withdraws it. The control plane ends the writer epoch afterwards; this
+    /// database appends nothing more under it.
+    pub async fn shutdown_writer(&mut self) -> Result<()> {
+        let result = async {
+            let Ok(writer_epoch) = self.database.authority() else { return Ok(()) };
+            self.refuse_pending(writer_epoch).await?;
+            self.database.erasure_work().finish_pending_erasure().await
+        }.await;
+        self.database.seat_state.epoch = None;
+        self.withdraw_writer();
+        result
+    }
+
+    /// Appends a `Beacon`, whose signed header folds the witness of this writer's newest append, so an "after T" action
+    /// does not wait on the next write for its interval to be in the log.
+    pub async fn witness_beacon(&mut self) -> Result<()> {
+        let writer_epoch = self.database.authority()?;
+        self.append_control(writer_epoch, Record::Beacon).await
+    }
+
+    pub(super) async fn append_control(&mut self, writer_epoch: WriterEpoch, record: Record) -> Result<()> {
+        Box::pin(async move {
+        let write = self.reserve_control(writer_epoch, record)?;
+        self.commit_one(writer_epoch, write).await?;
+        Ok(())
+        }).await
+    }
+
+    fn reserve_control(&mut self, writer_epoch: WriterEpoch, record: Record) -> Result<Append> {
+        self.database.authority()?;
+        let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;
+        Ok(Append {
+            at,
+            admit_before: None,
+            _admission: None,
+            settled: None,
+            entry: Entry {
+                epoch: writer_epoch.epoch,
+                record,
+                witnessed: Vec::new(),
+            },
+        })
+    }
+
+    pub(super) fn mutation_failed(&mut self, error: DbLogError) -> Anomaly {
+        if matches!(error, DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }) {
+            self.database.seat_state.epoch = None;
+        }
+        if matches!(error, DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }
+            | DbLogError::Conflict { .. } | DbLogError::Unavailable)
+        {
+            self.withdraw_writer();
+        }
+        db_log_error(error)
+    }
+
+    /// Appends consecutive control records as one acknowledged group and reports the position of the last.
+    pub(super) async fn append_group(&mut self, writer_epoch: WriterEpoch, records: Vec<Record>) -> Result<Lsn> {
+        let mut writes = Vec::with_capacity(records.len());
+        for record in records {
+            writes.push(self.reserve_control(writer_epoch, record)?);
+        }
+        let last = writes.last().map(|write| write.at).ok_or_else(no_writer)?;
+        self.commit_group(writer_epoch, writes).await?;
+        Ok(last)
+    }
+}
+
+impl WriteView<'_> {
+    /// A writer answers through its pipeline, which reports a key it is still deciding as pending.
+    pub(crate) async fn current_tx_status(&self, key: &[u8], scope: Option<ScopedTransact<'_>>) -> Result<Receipt> {
+        let namespace = scope.map(|scope| scope.receipt_namespace);
+        let first = BTreeSet::from([TransactState::receipt_read_key(key, namespace)]);
+        let writer = self.database.write_state.writer.as_ref().filter(|writer| !writer.recovering);
+        Ok(self.durable_lookup(first, |state, set| match writer {
+            Some(writer) => writer.pipeline.tx_status(set, key, namespace),
+            None => state.tx_status(set, key, namespace),
+        }).await?.0)
+    }
+
+    pub(super) async fn project_receipt(
+        &self,
+        receipt: Receipt,
+        scope: Option<ScopedTransact<'_>>,
+    ) -> Result<Receipt> {
+        match scope {
+            Some(scope) => rtdb_replication::project_scoped_receipt(
+                self.database.durable_transactions().head(), &self.database.buffers, &self.database.options.memory, receipt, scope.labels,
+            ).await,
+            None => Ok(receipt),
+        }
+    }
+
+    pub(super) fn log_budget(&self) -> LogBudget {
+        let state = self.database.state();
+        LogBudget {
+            byte_limit: self.database.db_log.quota_bytes(),
+            retained_bytes: state.retained_bytes(),
+        }
+    }
+
+    /// The bytes written and not yet in a flushed root: the live set, the frozen set a flush is uploading included,
+    /// and what admission reserved for batches still applying. The quantity admission counts against the unpublished
+    /// budget.
+    pub fn unflushed_bytes(&self) -> u64 {
+        self.database.write_state.unpublished.unpublished()
+    }
+
+    /// Whether the witness of this writer's newest append has waited `beta` with no append to fold it into.
+    pub fn witness_beacon_due(&self, beta: std::time::Duration) -> bool {
+        self.database.write_state.writer.is_some() && self.database.witnessed.beacon_due(beta)
     }
 }
 

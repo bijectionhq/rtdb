@@ -60,7 +60,7 @@ impl ErasureView<'_> {
     /// cannot be read for is owed. Writes nothing.
     pub async fn obligations(&self) -> Result<ObligationSet> {
         let revoke = self.revocation_owed_checked().await;
-        let closure = self.database.store_closure_owed().await.unwrap_or(true);
+        let closure = self.database.write_view().store_closure_owed().await.unwrap_or(true);
         let state = self.database.state();
         let through = state.coordinates.position(state.head)?;
         let meta = &state.transactions.head().meta;

@@ -90,7 +90,7 @@ check stamp 'StampSource|ChallengeStamps|StampedInterval|StampDecisionClock|Keep
 drift_reads=(
   'rust/crates/db/src/domain.rs:drift_micros: self.options.drift_micros,'
   'rust/crates/db/src/multi.rs:if options.drift_micros < 0 {'
-  'rust/crates/db/src/multi/pipeline.rs:let skew = self.options.drift_micros;'
+  'rust/crates/db/src/multi/pipeline.rs:let skew = self.database.options.drift_micros;'
   # The DST fixture's virtual witness source, built only under the `dst` feature.
   'rust/crates/flight-sql/src/dst.rs:lower: Timestamp(now.saturating_sub(self.drift_micros)),'
   'rust/crates/flight-sql/src/dst.rs:upper: Timestamp(now.saturating_add(self.drift_micros)),'

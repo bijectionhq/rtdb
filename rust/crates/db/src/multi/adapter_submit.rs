@@ -10,7 +10,7 @@ use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::Datab
 
 use crate::log_entry::RecordLog;
 
-use super::{MultiDatabase, Role, no_writer, park::fenced_end, seat::{SeatLifecycle, Seating, write_anomaly}};
+use super::{pipeline::{Writes, WriteView}, Role, no_writer, park::fenced_end, seat::{SeatLifecycle, Seating, write_anomaly}};
 
 /// The writer an adapter exchange binds to at admission: the log it appends to and its writer epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,24 +71,43 @@ impl SeatLifecycle<'_> {
         let version = super::seat::seat_version(&seat).await?.0;
         let last_writer = seat.segment().genesis.writer;
         self.database.seat_state.epoch = None;
-        self.database.withdraw_writer();
+        self.database.writes().withdraw_writer();
         self.database.seat_state.seating = Seating::HandedOff;
         Ok(AdapterHandoff { epoch, cut, version, last_writer })
     }
 }
 
-impl MultiDatabase {
+impl Writes<'_> {
+    /// The writer this database appends as, for an exchange to bind; refuses `rtdb/no-writer` on a follower.
+    pub async fn adapter_writer(&mut self) -> Result<AdapterWriter> {
+        self.database.refresh().await?;
+        match self.database.role() {
+            Role::Writer(epoch) => Ok(AdapterWriter { db_log: adapter::log_database_id(self.database.database_id()), epoch: epoch.0 }),
+            Role::Follower => Err(no_writer()),
+        }
+    }
+
+    /// Resolves one submission by `principal` under the writer epoch its exchange bound.
+    /// Refuses [`ADAPTER_FENCED`] once that epoch no longer holds this database's writer epoch.
+    pub async fn adapter_submit(&mut self, epoch: u64, principal: [u8; 32], submit: adapter::Submit) -> Result<Receipt> {
+        self.database.refresh().await?;
+        self.database.write_view().require_adapter_epoch(epoch)?;
+        self.transact(&Transact::adapter(principal, submit)).await
+    }
+}
+
+impl WriteView<'_> {
     /// The digest named by the applied adapter receipt at `position`, or the stored frame for other cuts.
     /// Refuses `rtdb.adapter/frame-unavailable` once the log is trimmed below it.
     pub async fn adapter_frame_digest(&self, position: u64) -> Result<[u8; 32]> {
-        let state = self.state();
+        let state = self.database.state();
         let lsn = state.coordinates.lsn(position)?;
         if lsn < state.log_floor || lsn > state.head {
             return Err(frame_unavailable());
         }
-        let page = self.db_log.read(lsn).await.map_err(rtdb_log::db_log::db_log_error)?;
+        let page = self.database.db_log.read(lsn).await.map_err(rtdb_log::db_log::db_log_error)?;
         let (_, bytes) = page.records.into_iter().find(|(at, _)| *at == lsn).ok_or_else(frame_unavailable)?;
-        if let rtdb_format::db_log::Record::Tx { payload, .. } = self.db_log.decode(lsn, &bytes)?.record
+        if let rtdb_format::db_log::Record::Tx { payload, .. } = self.database.db_log.decode(lsn, &bytes)?.record
             && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(&payload)?
             && let Some(adapter::Evidence::Applied { batch_digest, .. }) = tx.receipt().adapter
         {
@@ -97,28 +116,11 @@ impl MultiDatabase {
         Ok(rtdb_fold::digest::stored_frame_digest(&bytes))
     }
 
-    /// The writer this database appends as, for an exchange to bind; refuses `rtdb/no-writer` on a follower.
-    pub async fn adapter_writer(&mut self) -> Result<AdapterWriter> {
-        self.refresh().await?;
-        match self.role() {
-            Role::Writer(epoch) => Ok(AdapterWriter { db_log: adapter::log_database_id(self.database_id()), epoch: epoch.0 }),
-            Role::Follower => Err(no_writer()),
-        }
-    }
-
     fn require_adapter_epoch(&self, epoch: u64) -> Result<()> {
-        match self.role() {
+        match self.database.role() {
             Role::Writer(current) if current.0 == epoch => Ok(()),
             Role::Writer(current) => Err(fenced(Some(current.0))),
             Role::Follower => Err(fenced(None)),
         }
-    }
-
-    /// Resolves one submission by `principal` under the writer epoch its exchange bound.
-    /// Refuses [`ADAPTER_FENCED`] once that epoch no longer holds this database's writer epoch.
-    pub async fn adapter_submit(&mut self, epoch: u64, principal: [u8; 32], submit: adapter::Submit) -> Result<Receipt> {
-        self.refresh().await?;
-        self.require_adapter_epoch(epoch)?;
-        self.transact(&Transact::adapter(principal, submit)).await
     }
 }

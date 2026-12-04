@@ -151,7 +151,7 @@ impl Forks<'_> {
             if rtdb_maintenance::capped_files_remain(&catalog, at).await? {
                 return Ok(true);
             }
-            self.database.append_control(writer_epoch, Record::ForkMaterialized { at }).await?;
+            self.database.writes().append_control(writer_epoch, Record::ForkMaterialized { at }).await?;
             Ok(false)
         }).await
     }
@@ -174,7 +174,7 @@ impl Forks<'_> {
             // A full pin budget refuses `Busy` here, rather than wedge every replay on a record that cannot fold.
             let pin = PinnedRoot { at: through, root };
             self.database.state().transactions.head().meta.apply(FoldMetaEffect::ForkPinned { child: child.0.into_bytes(), pin })?;
-            self.database.append_control(writer_epoch, Record::Fork { child: child.0, at: through, root }).await?;
+            self.database.writes().append_control(writer_epoch, Record::Fork { child: child.0, at: through, root }).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             Ok((through, root))
         }).await
@@ -188,7 +188,7 @@ impl Forks<'_> {
         for child in children {
             let store = self.database.store.as_ref();
             if crate::domain::disposed(store, child).await? || crate::domain::has_registered_root(store, child).await? {
-                self.database.append_control(writer_epoch, Record::ForkReleased { child }).await?;
+                self.database.writes().append_control(writer_epoch, Record::ForkReleased { child }).await?;
                 released = true;
             }
         }

@@ -63,7 +63,7 @@ impl Forks<'_> {
             }
             let position = crate::head::batch_at(&point.head, &self.database.buffers, point.cap).await?;
             let record = Record::Restored { cap: point.cap.0, position, at: point.at, root: point.root, kept: kept.clone() };
-            self.database.append_control(writer_epoch, record).await?;
+            self.database.writes().append_control(writer_epoch, record).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
             if let Err(error) = self.database.flush_writer().publish_catalog(writer_epoch).await {
@@ -116,7 +116,7 @@ impl Forks<'_> {
     /// changes nothing and returns the head as it was.
     pub async fn restore_cold(&mut self, log: &DatabaseLog, time: Timestamp) -> Result<(Versioned<Head>, Restored)> {
         Box::pin(async move {
-            if self.database.writer.is_some() {
+            if self.database.write_state.writer.is_some() {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake", "A writer restores with restore_to"));
             }
             let head = log.head().await.map_err(log_anomaly)?;

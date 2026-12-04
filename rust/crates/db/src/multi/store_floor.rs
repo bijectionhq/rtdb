@@ -21,7 +21,7 @@ impl StoreRetention<'_> {
         &mut self, since: Basis, keep_from: u64, retention_micros: i64, reads: &[KeyRange], writer: Option<StoreWriterClaim>,
     ) -> Result<()> {
         if let Some((writer_epoch, clock)) = self.admit_store_purge_floor(since, keep_from, retention_micros, reads, writer).await? {
-            self.database.append_control(writer_epoch, Record::StorePurgeReclaim { since, keep_from, clock }).await?;
+            self.database.writes().append_control(writer_epoch, Record::StorePurgeReclaim { since, keep_from, clock }).await?;
         }
         Ok(())
     }
@@ -88,7 +88,7 @@ impl StoreRetention<'_> {
         // A successor can fence the writer without adding any log record.
         let Some(confirmed) = self.database.db_log.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(db_log_error)? else {
             self.database.seat_state.epoch = None;
-            self.database.withdraw_writer();
+            self.database.writes().withdraw_writer();
             return Err(no_writer());
         };
         if confirmed != head {
@@ -103,7 +103,7 @@ impl StoreRetention<'_> {
         let writer_epoch = self.database.authority()?;
         self.database.erasure().require_armed_erasure()?;
         let state = self.database.state();
-        let writer = self.database.writer.as_ref().ok_or_else(no_writer)?;
+        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         if writer.acknowledged != state.head {
             return Err(prefix_unsettled("The writer's acknowledged and applied log positions differ"));
         }

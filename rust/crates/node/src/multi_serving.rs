@@ -464,7 +464,7 @@ impl MultiServing {
         let buffers = database.buffers();
         let database_id = database.database_id();
         let tokens = database.token_authority();
-        let mut features = database.write_features().to_vec();
+        let mut features = database.write_view().write_features().to_vec();
         features.extend([
             "query", "query.track", "query.page", rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS,
             "query.linearizable", "changes", "changes.progress-only", "transact", "tx-status",
@@ -952,7 +952,7 @@ impl Health for MultiServing {
         let Ok(database) = self.database.try_lock() else { return AttachmentHealth::Busy };
         if let Some(failure) = database.failure() { return AttachmentHealth::Failed(failure.clone()) }
         match database.role() {
-            Role::Writer(epoch) => AttachmentHealth::Writing { writer_epoch: epoch.0, unflushed_bytes: database.unflushed_bytes() },
+            Role::Writer(epoch) => AttachmentHealth::Writing { writer_epoch: epoch.0, unflushed_bytes: database.write_view().unflushed_bytes() },
             Role::Follower => AttachmentHealth::Following,
         }
     }
@@ -1017,7 +1017,7 @@ impl Writer for MultiServing {
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.tx_status(key).await
+                self.database.lock().await.writes().tx_status(key).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1045,7 +1045,7 @@ impl Workload for MultiServing {
     }
 
     async fn managed_appointment_ready(&self, appointment: &workload::ManagedAppointment) -> Result<bool> {
-        self.database.lock().await.managed_appointment_ready(appointment).await
+        self.database.lock().await.writes().managed_appointment_ready(appointment).await
     }
 
     async fn managed_appointment_status(
@@ -1053,7 +1053,7 @@ impl Workload for MultiServing {
     ) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.managed_appointment_status(appointment, key).await
+                self.database.lock().await.writes().managed_appointment_status(appointment, key).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1139,7 +1139,7 @@ impl Adapter for MultiServing {
                     let mut rows = crate::serving::adapter_read::read(&head, &self.storage, &ranges, at).await?;
                     let position = rows.cut.basis.position();
                     if evidence && position > 0 {
-                        rows.frame_digest = Some(self.database.lock().await.adapter_frame_digest(position).await?);
+                        rows.frame_digest = Some(self.database.lock().await.write_view().adapter_frame_digest(position).await?);
                     }
                     Ok::<_, Anomaly>(rows)
                 })).await
@@ -1169,7 +1169,7 @@ impl Adapter for MultiServing {
     }
 
     async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter> {
-        self.serve(async { self.database.lock().await.adapter_writer().await }).await
+        self.serve(async { self.database.lock().await.writes().adapter_writer().await }).await
     }
 
     async fn adapter_submit(
@@ -1189,7 +1189,7 @@ impl Adapter for MultiServing {
 #[async_trait]
 impl TimedStore for MultiServing {
     async fn admits_timed_append(&self) -> bool {
-        self.database.lock().await.supports_timed_store_append()
+        self.database.lock().await.write_view().supports_timed_store_append()
     }
 
     async fn append_timed_store(
@@ -1354,7 +1354,7 @@ impl Custody for MultiServing {
     async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.original_custody_receipt(key, basis).await
+                self.database.lock().await.writes().original_custody_receipt(key, basis).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1362,7 +1362,7 @@ impl Custody for MultiServing {
     async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff, cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.store_writer_handoff_receipt(handoff).await
+                self.database.lock().await.writes().store_writer_handoff_receipt(handoff).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1370,7 +1370,7 @@ impl Custody for MultiServing {
     async fn original_writer_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.original_writer_receipt(key, basis).await
+                self.database.lock().await.writes().original_writer_receipt(key, basis).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1414,7 +1414,7 @@ impl RowVisibility for MultiServing {
                               cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.tx_status_scoped(key, scope.transaction_scope()).await
+                self.database.lock().await.writes().tx_status_scoped(key, scope.transaction_scope()).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1926,12 +1926,12 @@ mod tests {
             cells: StructFields::from([("title".into(), Cell::Value(Value::Utf8("other".into())))]),
             ..rows[0].clone()
         });
-        let first = writer.transact(&initial).await.unwrap();
+        let first = writer.writes().transact(&initial).await.unwrap();
         let notes = || Reads::Tables(vec![TableRef::new("public", "notes")]);
         let original = cut::read(&writer.head(), writer.head().cut(), &notes()).await.unwrap();
         let follower = Arc::new(MultiServing::new(cell.reader(id).await, Arc::clone(&memory)));
         let reader = follower.assign_follower().await.unwrap();
-        let second = writer.transact(&write(2, "two", Some(Timestamp(20)))).await.unwrap();
+        let second = writer.writes().transact(&write(2, "two", Some(Timestamp(20)))).await.unwrap();
         let cancellation = CancellationToken::new();
         let select = |at, progress| reader.query(QuerySource::new(at, notes()), Timestamp(10), progress, &cancellation);
         let read = || StoreRead {
@@ -2635,7 +2635,7 @@ mod tests {
         let own = child.transact(note(3, 3, "own"), &cancellation).await.unwrap().basis;
 
         clock.store(30, Ordering::Relaxed);
-        parent.transact(&erase_note(4, 1)).await.unwrap();
+        parent.writes().transact(&erase_note(4, 1)).await.unwrap();
         cell.past_lease();
         child.transact(note(5, 4, "later"), &cancellation).await.unwrap();
         child.coalesced_head().await.unwrap();
@@ -2678,7 +2678,7 @@ mod tests {
         child.transact(protected, &cancellation).await.unwrap();
 
         let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
-        parent.transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+        parent.writes().transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
         cell.past_lease();
         let view = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
         let installed = view.custody_scan.clone().expect("the child holds custody groups");
@@ -2724,7 +2724,7 @@ mod tests {
         assert!(titles(view, &cell).await.contains(&Value::Utf8("revoked".into())));
 
         let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
-        parent.transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+        parent.writes().transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
         cell.past_lease();
         assert!(child.mirrored_head(At::Exactly(written)).await.unwrap().is_none(), "the parent's revocation counts as masking past the mirror");
         let view = child.query(notes_at(At::Exactly(written)), false, Timestamp(10), &cancellation).await.unwrap();
@@ -2750,7 +2750,7 @@ mod tests {
         parent.transact(note(3, 2, "kept"), &cancellation).await.unwrap();
         let mut parent = parent.database().lock().await;
         let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
-        parent.transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+        parent.writes().transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_db::ForkCut::Head, rtdb_db::DEFAULT_HISTORY_WINDOW).await.unwrap();
@@ -2784,7 +2784,7 @@ mod tests {
         writer.database().lock().await.forks().retained_root(None).await.unwrap();
         let mut database = writer.database().lock().await;
         let inventory_sha256 = database.head().meta.custody_inventory(group).unwrap().sha256;
-        database.transact(&single(3, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+        database.writes().transact(&single(3, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
         drop(database);
         assert!(notes_revoked(&writer).await, "the revocation tainted the flushed file holding the row");
 
@@ -2809,7 +2809,7 @@ mod tests {
         assert!(imaged_titles(&child).await.unwrap().contains(&pii), "the child's own row before the erase");
 
         clock.store(30, Ordering::Relaxed);
-        parent.transact(&erase_note(3, 1)).await.unwrap();
+        parent.writes().transact(&erase_note(3, 1)).await.unwrap();
         cell.past_lease();
         let titles = imaged_titles(&child).await.unwrap();
         assert!(!titles.contains(&pii), "{titles:?}");
@@ -2833,7 +2833,7 @@ mod tests {
         assert!(titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
 
         clock.store(30, Ordering::Relaxed);
-        parent.transact(&erase_note(3, 1)).await.unwrap();
+        parent.writes().transact(&erase_note(3, 1)).await.unwrap();
         cell.past_lease();
         assert!(child.mirrored_head(At::Exactly(written)).await.unwrap().is_none(), "the parent's erase counts as masking past the mirror");
         let view = child.query(notes_at(At::Exactly(written)), false, Timestamp(30), &cancellation).await.unwrap();
@@ -2922,7 +2922,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         let mut parent = parent.database().lock().await;
         let inventory_sha256 = parent.head().meta.custody_inventory([5; 16]).unwrap().sha256;
-        parent.transact(&single(5, Op::RevokeCustodyGroup { group: [5; 16], inventory_sha256 })).await.unwrap();
+        parent.writes().transact(&single(5, Op::RevokeCustodyGroup { group: [5; 16], inventory_sha256 })).await.unwrap();
         drop(parent);
         cell.advance_lease(L_KEY / 2);
         let view = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
@@ -2937,7 +2937,7 @@ mod tests {
         let before = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap().cut;
         let mut parent = parent.database().lock().await;
         let inventory_sha256 = parent.head().meta.custody_inventory([5; 16]).unwrap().sha256;
-        parent.transact(&single(5, Op::RevokeCustodyGroup { group: [5; 16], inventory_sha256 })).await.unwrap();
+        parent.writes().transact(&single(5, Op::RevokeCustodyGroup { group: [5; 16], inventory_sha256 })).await.unwrap();
         assert!(parent.token_authority().custody_vault().destroyed([5; 16]).await.unwrap(), "the revocation destroyed the key at once");
         drop(parent);
         cell.advance_lease(L_KEY / 2);
@@ -3026,10 +3026,10 @@ mod tests {
         let mut database = cell.writer(id, 1).await.with_row_custody().unwrap();
         let group = [5; 16];
         database.token_authority().custody_vault().create(group).await.unwrap();
-        database.transact(&single(1, Op::CreateCustodyGroup { group })).await.unwrap();
-        let written = database.transact(&write(2, "one", None)).await.unwrap();
+        database.writes().transact(&single(1, Op::CreateCustodyGroup { group })).await.unwrap();
+        let written = database.writes().transact(&write(2, "one", None)).await.unwrap();
         let inventory_sha256 = database.head().meta.custody_inventory(group).unwrap().sha256;
-        database.transact(&single(3, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+        database.writes().transact(&single(3, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
         let writer = MultiServing::new(database, Arc::clone(&cell.memory));
 
         for reply in both_heads(&writer, At::Exactly(written.basis)).await {
@@ -3089,7 +3089,7 @@ mod tests {
     async fn an_exact_read_at_an_old_cut_is_served_from_the_mirror_while_the_log_runs_ahead_with_row_writes() {
         let (cell, writer, mut successor, written) = superseded_writer().await;
         for key in 2..6 {
-            successor.transact(&note(key, i64::from(key), "later")).await.unwrap();
+            successor.writes().transact(&note(key, i64::from(key), "later")).await.unwrap();
         }
 
         let mirrored = writer.mirrored_head(At::Exactly(written)).await.unwrap().expect("row writes leave the mirror serving");
@@ -3104,7 +3104,7 @@ mod tests {
         let (cell, writer, mut successor, written) = superseded_writer().await;
         successor.set_history_window(Duration::from_micros(1)).await.unwrap();
         for key in 2..6 {
-            successor.transact(&note(key, i64::from(key), "later")).await.unwrap();
+            successor.writes().transact(&note(key, i64::from(key), "later")).await.unwrap();
             successor.flush_writer().flush().await.unwrap();
         }
 
@@ -3136,8 +3136,8 @@ mod tests {
     #[tokio::test]
     async fn an_exact_read_at_an_old_cut_takes_the_confirmed_path_past_an_erase_and_reads_the_row_erased() {
         let (cell, writer, mut successor, written) = superseded_writer().await;
-        successor.transact(&erase_note(2, 1)).await.unwrap();
-        successor.transact(&note(3, 3, "later")).await.unwrap();
+        successor.writes().transact(&erase_note(2, 1)).await.unwrap();
+        successor.writes().transact(&note(3, 3, "later")).await.unwrap();
 
         assert!(writer.mirrored_head(At::Exactly(written)).await.unwrap().is_none());
         let view = writer.query(notes_at(At::Exactly(written)), false, Timestamp(10), &CancellationToken::new()).await.unwrap();
@@ -3251,7 +3251,7 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
-        let epoch = writer.adapter_writer().await.unwrap().epoch;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         for (index, (key, value)) in writes.iter().enumerate() {
             let key = adapter::Key { table: TableRef::new("public", "bytes"), bytes: Bytes::copy_from_slice(key) };
             let op = match value {
@@ -3266,7 +3266,7 @@ mod tests {
                 ops: vec![op],
                 alternative: None,
             };
-            writer.adapter_submit(epoch, [4; 32], submit).await.unwrap();
+            writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap();
             if index + 1 < writes.len() {
                 clock.fetch_add(61_000_000, Ordering::SeqCst);
                 assert!(writer.flush_writer().flush().await.unwrap().is_some(), "a write past the flush age is flushed");
@@ -3395,7 +3395,7 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
-        let epoch = writer.adapter_writer().await.unwrap().epoch;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let table = TableRef::new("public", "bytes");
         async fn put(writer: &mut MultiDatabase, clock: &AtomicI64, epoch: u64, retry: u8, value: &'static [u8]) -> rtdb_tx::transact::Receipt {
             let requested = Timestamp(clock.fetch_add(10, Ordering::SeqCst) + 10);
@@ -3410,7 +3410,7 @@ mod tests {
                 }],
                 alternative: None,
             };
-            writer.adapter_submit(epoch, [4; 32], submit).await.unwrap()
+            writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap()
         }
         let first = put(&mut writer, &clock, epoch, 1, b"one").await;
         writer.flush_writer().flush().await.unwrap();
@@ -3479,9 +3479,9 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
-        let epoch = writer.adapter_writer().await.unwrap().epoch;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let table = TableRef::new("public", "bytes");
-        writer.transact(&single(2, Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
+        writer.writes().transact(&single(2, Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
         clock.store(110, Ordering::SeqCst);
         let submit = adapter::Submit {
             database_id: adapter::log_database_id(writer.database_id()).0,
@@ -3493,10 +3493,10 @@ mod tests {
             }).collect(),
             alternative: None,
         };
-        let written = writer.adapter_submit(epoch, [4; 32], submit).await.unwrap().basis.position();
+        let written = writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap().basis.position();
         clock.store(120, Ordering::SeqCst);
         let erase = Op::Erase { table: table.clone(), ids: vec![EntityId::Binary(b"erased".to_vec())], permit_digest: None };
-        let erased = writer.transact(&single(3, erase)).await.unwrap().basis.position();
+        let erased = writer.writes().transact(&single(3, erase)).await.unwrap().basis.position();
 
         let driver = &MultiServing::new(writer, Arc::clone(&cell.memory));
         let cancel = &CancellationToken::new();

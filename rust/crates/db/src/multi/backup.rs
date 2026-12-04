@@ -32,7 +32,7 @@ impl Forks<'_> {
             let effect = FoldMetaEffect::Pin { name: name.to_owned(), time, expires, at: None, after };
             let pinned = self.database.state().transactions.head().meta.apply(effect)?;
             let held = pinned.pin(name).ok_or_else(|| Anomaly::incorrect("rtdb/pin-expiry", "The pin would expire before it is held"))?;
-            self.database.append_control(writer_epoch, Record::HistoryPin { name: name.to_owned(), time: time.0, expires: held.expires.0, after }).await?;
+            self.database.writes().append_control(writer_epoch, Record::HistoryPin { name: name.to_owned(), time: time.0, expires: held.expires.0, after }).await?;
             Ok(held)
         }).await
     }
@@ -46,7 +46,7 @@ impl Forks<'_> {
                 return Ok(());
             }
             let writer_epoch = self.database.authority()?;
-            self.database.append_control(writer_epoch, Record::HistoryPinReleased { name: name.to_owned() }).await
+            self.database.writes().append_control(writer_epoch, Record::HistoryPinReleased { name: name.to_owned() }).await
         }).await
     }
 

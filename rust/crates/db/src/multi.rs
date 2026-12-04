@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_format::db_log::Record;
@@ -6,22 +6,19 @@ use rtdb_index::{
     catalog::pressure::{Limits, UnpublishedBudget},
     fold_meta::FoldMetaEffect,
     head::{Cut, HeadState},
-    store::{KeyRange, StoreWriterHandoff},
+    store::KeyRange,
 };
 use rtdb_storage::{IoClass, IoRegion};
 use logkeeper_contract::Lsn;
-use rtdb_log::DbLogError;
 use rtdb_store::{DatabaseKeys, StoredTokenKeys};
 use rtdb_storage::ObjectStore;
 use rtdb_tx::transact::{
-    Decision, Erasure, Frame, Receipt, ScopedTransact, Transact, TransactPipeline, TransactState,
-    TransactionRecord,
+    Decision, Frame, TransactPipeline, TransactState, TransactionRecord,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, rtdb_v1::Basis};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use rtdb_log::db_log::{DbLog, Epoch, QuorumHead, db_log_error, next, retained_charge};
+use rtdb_log::db_log::{DbLog, Epoch, QuorumHead, db_log_error, next};
 
 use crate::head::Catalogs;
 
@@ -59,7 +56,7 @@ mod fresh;
 pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
 #[cfg(feature = "test-util")]
 pub mod test_support;
-mod pipeline;
+pub(crate) mod pipeline;
 mod store_floor;
 pub(crate) mod store_hold;
 mod timed_store;
@@ -67,7 +64,6 @@ pub use flush::Parked;
 use flush::FlushCut;
 pub(crate) use flush::page_cache;
 pub use pipeline::{PlannedPublisher, WritePipeline};
-use pipeline::{Append, AttemptError, Planned, receipt_for};
 pub use reclaim::ReclaimedKeys;
 pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use store_hold::{StoreReadTurn, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
@@ -387,8 +383,7 @@ pub struct MultiDatabase {
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     seat_state: seat::SeatState,
     custody: custody::Custody,
-    /// One per database, so each observation covers the ones before it.
-    decision_clock: Arc<rtdb_tx::WitnessDecisionClock>,
+    write_state: pipeline::WriteState,
     /// The interval the keepers witnessed at this database's newest append, which its seat takes.
     witnessed: Arc<rtdb_log::WitnessedTime>,
     /// Bound to the log each seating installs.
@@ -397,8 +392,6 @@ pub struct MultiDatabase {
     time_witnesses: Arc<dyn rtdb_log::WitnessSource>,
     catalogs: Catalogs,
     flush_cut: FlushCut,
-    /// The unpublished bytes admitted and not yet absorbed into a flush (§2.1).
-    unpublished: Arc<UnpublishedBudget>,
     committed: Option<Committed>,
     /// Fails the next acknowledged entry's apply.
     #[cfg(test)]
@@ -407,14 +400,10 @@ pub struct MultiDatabase {
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
     ledger_reads: crate::domain::erase_ledger::LedgerReads,
     applied: tokio::sync::watch::Sender<u64>,
-    writer: Option<Writer>,
     store_reads: store_hold::StoreReads,
     /// Set once the log moved backwards (`rtdb/log-regressed`). Every
     /// later catch-up refuses with it: nothing rebuilds a rewound log.
     regressed: Option<Anomaly>,
-    /// How many derived publications the pipeline's waiting slot holds.
-    #[cfg(test)]
-    waiting_held: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl MultiDatabase {
@@ -454,24 +443,20 @@ impl MultiDatabase {
             clock,
             seat_state: seat::SeatState::unseated(),
             custody: custody::Custody::new(token_keys, tokens),
-            decision_clock,
+            write_state: pipeline::WriteState::new(unpublished, decision_clock),
             witnessed,
             keepers,
             time_witnesses,
             catalogs,
             flush_cut,
-            unpublished,
             committed: None,
             #[cfg(test)]
             apply_fault: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
             ledger_reads: crate::domain::erase_ledger::LedgerReads::default(),
             applied: tokio::sync::watch::channel(0).0,
-            writer: None,
             store_reads: store_hold::StoreReads::default(),
             regressed: None,
-            #[cfg(test)]
-            waiting_held: Arc::default(),
         })
     }
 
@@ -494,7 +479,7 @@ impl MultiDatabase {
         let micros = u64::try_from(window.as_micros()).unwrap_or(u64::MAX);
         let effect = FoldMetaEffect::SetHistoryWindow { micros };
         self.state().transactions.head().meta.apply(effect)?;
-        self.append_control(writer_epoch, Record::HistoryWindow { micros }).await
+        self.writes().append_control(writer_epoch, Record::HistoryWindow { micros }).await
     }
 
     /// The earliest system time from which an old-cut read is readable: the head image's folded history floor,
@@ -524,185 +509,10 @@ impl MultiDatabase {
     }
 
     pub fn role(&self) -> Role {
-        self.writer
+        self.write_state.writer
             .as_ref()
             .filter(|writer| !writer.recovering)
             .map_or(Role::Follower, |writer| Role::Writer(writer.writer_epoch.epoch))
-    }
-
-    fn install_writer(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
-        self.writer = Some(Writer {
-            writer_epoch,
-            pipeline: self.new_pipeline()?,
-            next: next(self.state().head)?,
-            acknowledged: self.state().head,
-            recovering: false,
-            flush_pressure: false,
-        });
-        Ok(())
-    }
-
-    async fn refuse_pending(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
-        if let Some(terminal) = self.state().transactions.recover_pending() {
-            if self.writer.is_some() {
-                self.withdraw_writer();
-                return Err(no_writer());
-            }
-            // No writer is installed yet: the writer epoch this database was opened under is what authorises the terminal.
-            if self.seat_state.epoch.is_none_or(|opened| opened.epoch != writer_epoch.epoch) {
-                return Err(no_writer());
-            }
-            self.append_under(writer_epoch, envelope(terminal, self.state().coordinates)?).await?;
-        }
-        Ok(())
-    }
-
-    pub async fn transact(&mut self, request: &Transact) -> Result<Receipt> {
-        self.transact_in(request, None).await
-    }
-
-    pub async fn transact_scoped(
-        &mut self,
-        request: &Transact,
-        scope: ScopedTransact<'_>,
-    ) -> Result<Receipt> {
-        self.transact_in(request, Some(scope)).await
-    }
-
-    async fn transact_in(
-        &mut self,
-        request: &Transact,
-        scope: Option<ScopedTransact<'_>>,
-    ) -> Result<Receipt> {
-        let result = Box::pin(self.transact_serial(request, scope)).await;
-        if result.is_err() {
-            Box::pin(self.recover_after_failure()).await;
-        } else if obligation_sink::revokes_custody(request) {
-            // The receipt waits on the owed destroy alone; a retry of the request owes it again.
-            let owed = self.erasure().owe_committed_revocations().await;
-            // A failed destroy of the key is retried by the due item `revoke_custody_keys` arms, and by collection.
-            if let Err(error) = self.erasure_work().revoke_custody_keys().await {
-                tracing::warn!(db_id = %self.options.database, %error, "A revoked custody group's key was not destroyed yet");
-            }
-            self.erasure().arm_obligations().await;
-            owed?;
-        }
-        self.project_receipt(result?, scope).await
-    }
-
-    async fn transact_serial(
-        &mut self,
-        request: &Transact,
-        scope: Option<ScopedTransact<'_>>,
-    ) -> Result<Receipt> {
-        self.refresh().await?;
-        if request.uses_erasure() {
-            self.erasure_work().finish_pending_erasure().await?;
-        }
-        let claims = self
-            .custody
-            .tokens()
-            .verify_claims_in(request.claims(), scope.map(|scope| scope.labels))
-            .await;
-        let planned = match self.decide_one(request, scope, &claims).await {
-            Err(error) if error.code == rtdb_index::fold_meta::UNIT_UNREADABLE => {
-                self.erasure_work().follow_successors().await?;
-                // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
-                self.erasure_work().refresh_ledgers_now().await?;
-                self.decide_one(request, scope, &claims).await?
-            }
-            planned => planned?,
-        };
-        let write = match planned {
-            Planned::Answer(receipt) => return self.erasure_work().complete_erase_receipt(receipt, scope).await,
-            Planned::Append(write) => write,
-        };
-        let writer_epoch = self.authority()?;
-        let original = write.at;
-        let (upper, receipts) = self.commit_one(writer_epoch, write).await?;
-        // Before `complete_erase_receipt` arms the receipt.
-        if request.uses_erasure() {
-            self.erasure().write_owed_ledger_entry(self.state().coordinates.position(original)?).await?;
-            // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before
-            // the erase is acknowledged.
-            self.erasure_work().refresh_ledgers().await?;
-            self.publish_exact_mirror();
-        }
-        if request.window.before.is_none() {
-            let receipt = receipt_for(receipts, self.state().coordinates.position(original)?, &request.key)?;
-            return self.erasure_work().complete_erase_receipt(receipt, scope).await;
-        }
-        let (terminal, _) = self
-            .decide_terminal(writer_epoch, original, upper)
-            .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
-        let position = terminal.at;
-        let (_, receipts) = self.commit_one(writer_epoch, terminal).await?;
-        let receipt = receipt_for(receipts, self.state().coordinates.position(position)?, &request.key)?;
-        self.erasure_work().complete_erase_receipt(receipt, scope).await
-    }
-
-    pub async fn original_custody_receipt(&mut self, key: &[u8], basis: Basis) -> Result<Receipt> {
-        self.refresh().await?;
-        Ok(self.durable_lookup(BTreeSet::new(), |state, set| state.original_custody_receipt(set, key, None, basis)).await?.0)
-    }
-
-    pub async fn store_writer_handoff_receipt(&mut self, handoff: StoreWriterHandoff) -> Result<Receipt> {
-        self.seat_lifecycle().confirm_fresh_read().await?;
-        Ok(self.durable_lookup(BTreeSet::new(), |state, set| state.store_writer_handoff_receipt(set, handoff)).await?.0)
-    }
-
-    pub async fn original_writer_receipt(&mut self, key: &[u8], basis: Basis) -> Result<Receipt> {
-        self.refresh().await?;
-        Ok(self.durable_lookup(BTreeSet::new(), |state, set| state.original_writer_receipt(set, key, None, basis)).await?.0)
-    }
-
-    pub async fn tx_status(&mut self, key: &[u8]) -> Result<Receipt> {
-        self.tx_status_in(key, None).await
-    }
-
-    pub async fn tx_status_scoped(
-        &mut self,
-        key: &[u8],
-        scope: ScopedTransact<'_>,
-    ) -> Result<Receipt> {
-        self.tx_status_in(key, Some(scope)).await
-    }
-
-    async fn tx_status_in(
-        &mut self,
-        key: &[u8],
-        scope: Option<ScopedTransact<'_>>,
-    ) -> Result<Receipt> {
-        self.refresh().await?;
-        let receipt = self.current_tx_status(key, scope).await?;
-        if receipt.erasure == Some(Erasure::Pending) {
-            return Err(erasure_pending());
-        }
-        self.project_receipt(receipt, scope).await
-    }
-
-    /// A writer answers through its pipeline, which reports a key it is still deciding as pending.
-    pub(crate) async fn current_tx_status(&self, key: &[u8], scope: Option<ScopedTransact<'_>>) -> Result<Receipt> {
-        let namespace = scope.map(|scope| scope.receipt_namespace);
-        let first = BTreeSet::from([TransactState::receipt_read_key(key, namespace)]);
-        let writer = self.writer.as_ref().filter(|writer| !writer.recovering);
-        Ok(self.durable_lookup(first, |state, set| match writer {
-            Some(writer) => writer.pipeline.tx_status(set, key, namespace),
-            None => state.tx_status(set, key, namespace),
-        }).await?.0)
-    }
-
-    async fn project_receipt(
-        &self,
-        receipt: Receipt,
-        scope: Option<ScopedTransact<'_>>,
-    ) -> Result<Receipt> {
-        match scope {
-            Some(scope) => rtdb_replication::project_scoped_receipt(
-                self.durable_transactions().head(), &self.buffers, &self.options.memory, receipt, scope.labels,
-            ).await,
-            None => Ok(receipt),
-        }
     }
 
     /// The applied head: the live index over the current catalog, and the fold metadata.
@@ -738,22 +548,22 @@ impl MultiDatabase {
     /// Registering under the new writer epoch ends every earlier one, so it collects what an earlier writer epoch uploaded and left
     /// unpublished (IDEAL §5), when one has left a tag.
     async fn start_writer(&mut self, writer_epoch: WriterEpoch, first: Option<Record>) -> Result<()> {
-        self.refuse_pending(writer_epoch).await?;
-        self.install_writer(writer_epoch)?;
+        self.writes().refuse_pending(writer_epoch).await?;
+        self.writes().install_writer(writer_epoch)?;
         let started = async {
             if let Some(first) = first {
-                self.append_control(writer_epoch, first).await?;
+                self.writes().append_control(writer_epoch, first).await?;
             }
             self.flush_read().register_roots(writer_epoch, None).await?;
             if crate::domain::tags::any_before(self.store.as_ref(), self.options.database, writer_epoch.epoch.0).await? {
                 self.flush_read().collect_or_warn().await;
             }
-            self.raise_format_floor(writer_epoch).await?;
+            self.writes().raise_format_floor(writer_epoch).await?;
             self.erasure_work().finish_pending_erasure().await?;
             self.erasure_work().revoke_custody_keys().await.map(drop)
         }.await;
         if started.is_err() {
-            self.withdraw_writer();
+            self.writes().withdraw_writer();
         }
         started
     }
@@ -787,7 +597,7 @@ impl MultiDatabase {
     }
 
     pub async fn assign_follower(&mut self, owner: &Arc<()>) -> Result<()> {
-        if self.writer.is_some() || self.seat_state.epoch.is_some() || self.seat_state.assigned_follower.strong_count() != 0 {
+        if self.write_state.writer.is_some() || self.seat_state.epoch.is_some() || self.seat_state.assigned_follower.strong_count() != 0 {
             return Err(follower_unavailable());
         }
         self.refresh().await?;
@@ -819,7 +629,7 @@ impl MultiDatabase {
     }
 
     fn follower_state(&self, owner: &Arc<()>) -> Result<&Committed> {
-        if !self.seat_state.assigned_follower.ptr_eq(&Arc::downgrade(owner)) || self.writer.is_some() {
+        if !self.seat_state.assigned_follower.ptr_eq(&Arc::downgrade(owner)) || self.write_state.writer.is_some() {
             return Err(follower_unavailable());
         }
         self.committed.as_ref().ok_or_else(follower_unavailable)
@@ -838,29 +648,6 @@ impl MultiDatabase {
         AppliedWatch { applied: self.applied.subscribe(), db_log: self.db_log.clone() }
     }
 
-    fn log_budget(&self) -> LogBudget {
-        let state = self.state();
-        LogBudget {
-            byte_limit: self.db_log.quota_bytes(),
-            retained_bytes: state.retained_bytes(),
-        }
-    }
-
-    fn note_flush_pressure(&mut self) {
-        if let Some(writer) = &mut self.writer
-            && !std::mem::replace(&mut writer.flush_pressure, true)
-        {
-            self.applied.send_modify(|_| {});
-        }
-    }
-
-    /// The bytes written and not yet in a flushed root: the live set, the frozen set a flush is uploading included,
-    /// and what admission reserved for batches still applying. The quantity admission counts against the unpublished
-    /// budget.
-    pub fn unflushed_bytes(&self) -> u64 {
-        self.unpublished.unpublished()
-    }
-
     /// The parent this database succeeds as a declared loss, from the marker its `ForkRoot` set in its fold: it serves
     /// only once the parent's checked `End` names it as its lost successor.
     pub fn lost_parent(&self) -> Option<Uuid> {
@@ -870,7 +657,7 @@ impl MultiDatabase {
     fn install_committed(&mut self, state: Committed) {
         let head = state.head.0;
         self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
-        self.unpublished.set_live(state.transactions.head().live().live_batch_bytes());
+        self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());
         self.committed = Some(state);
         self.publish_exact_mirror();
     }
@@ -889,117 +676,6 @@ impl MultiDatabase {
         self.committed.as_ref().map(|state| state.floor)
     }
 
-    /// Appends `record` under `writer_epoch`, without checking that `writer_epoch`'s writer is installed.
-    async fn append_under(&mut self, writer_epoch: WriterEpoch, record: Record) -> Result<Option<Receipt>> {
-        let at = next(self.state().head)?;
-        let mut entry = Entry {
-            epoch: writer_epoch.epoch,
-            record,
-            witnessed: Vec::new(),
-        };
-        let encoded = self.db_log.encode(at, &mut entry, None)?;
-        let tail: [u8; 32] = Sha256::digest(&encoded.bytes).into();
-        let charge = retained_charge(encoded.bytes.len());
-        self.log_budget().admit(charge, LogAppend::Settlement)?;
-        match self.db_log.append(vec![(at, encoded)]).await {
-            Ok(head) if head == at => {}
-            Ok(_) => {
-                self.writer = None;
-                self.committed = None;
-                self.clear_exact_mirror();
-                return Err(Anomaly::fault(
-                    "rtdb/log-position",
-                    "The append acknowledged a different position",
-                ));
-            }
-            Err(error) => return Err(self.mutation_failed(error)),
-        };
-        if rtdb_metrics::dst_trace::enabled()
-            && let Some((original_position, outcome)) = terminal_outcome(&entry.record)
-        {
-            rtdb_metrics::dst_trace::record("log_terminal", || serde_json::json!({
-                "stream_id": format!("{:032x}", self.log_number()), "epoch": writer_epoch.epoch.0,
-                "position": at.0, "payload_sha256": rtdb_metrics::dst_trace::hex(&tail),
-                "original_position": original_position, "outcome": outcome,
-            }));
-        }
-        let mut state = self
-            .committed
-            .take()
-            .expect("append requires a recovered prefix");
-        let receipt = match state.apply(at, entry, charge) {
-            Ok(receipt) => receipt,
-            Err(error) => {
-                self.writer = None;
-                return Err(error);
-            }
-        };
-        state.read_back(tail);
-        self.install_committed(state);
-        Ok(receipt)
-    }
-
-    /// Settles what the writer left pending and withdraws it. The control plane ends the writer epoch afterwards; this
-    /// database appends nothing more under it.
-    pub async fn shutdown_writer(&mut self) -> Result<()> {
-        let result = async {
-            let Ok(writer_epoch) = self.authority() else { return Ok(()) };
-            self.refuse_pending(writer_epoch).await?;
-            self.erasure_work().finish_pending_erasure().await
-        }.await;
-        self.seat_state.epoch = None;
-        self.withdraw_writer();
-        result
-    }
-
-    /// Whether the witness of this writer's newest append has waited `beta` with no append to fold it into.
-    pub fn witness_beacon_due(&self, beta: std::time::Duration) -> bool {
-        self.writer.is_some() && self.witnessed.beacon_due(beta)
-    }
-
-    /// Appends a `Beacon`, whose signed header folds the witness of this writer's newest append, so an "after T" action
-    /// does not wait on the next write for its interval to be in the log.
-    pub async fn witness_beacon(&mut self) -> Result<()> {
-        let writer_epoch = self.authority()?;
-        self.append_control(writer_epoch, Record::Beacon).await
-    }
-
-    async fn append_control(&mut self, writer_epoch: WriterEpoch, record: Record) -> Result<()> {
-        Box::pin(async move {
-        let write = self.reserve_control(writer_epoch, record)?;
-        self.commit_one(writer_epoch, write).await?;
-        Ok(())
-        }).await
-    }
-
-    fn reserve_control(&mut self, writer_epoch: WriterEpoch, record: Record) -> Result<Append> {
-        self.authority()?;
-        let at = self.writer.as_mut().ok_or_else(no_writer)?.reserve()?;
-        Ok(Append {
-            at,
-            admit_before: None,
-            _admission: None,
-            settled: None,
-            entry: Entry {
-                epoch: writer_epoch.epoch,
-                record,
-                witnessed: Vec::new(),
-            },
-        })
-    }
-
-    fn mutation_failed(&mut self, error: DbLogError) -> Anomaly {
-        if matches!(error, DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }) {
-            self.seat_state.epoch = None;
-        }
-        if matches!(error, DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }
-            | DbLogError::Conflict { .. } | DbLogError::Unavailable)
-        {
-            self.withdraw_writer();
-        }
-        db_log_error(error)
-    }
-
     pub async fn refresh(&mut self) -> Result<()> {
         Box::pin(async move {
         // Opened from a Cold head with no seat: its root is its whole state, and there is no tail to ask the log for.
@@ -1010,14 +686,14 @@ impl MultiDatabase {
             // A successor fenced the seat: this database keeps the prefix it has and no longer writes.
             Err(error) if error.code == "rtdb/writer-fenced" && self.committed.is_some() => {
                 self.seat_state.epoch = None;
-                self.withdraw_writer();
+                self.writes().withdraw_writer();
             }
             replayed => replayed?,
         }
         self.erasure_work().refresh_ledgers().await?;
-        if self.writer.as_ref().is_some_and(|writer| self.state().epoch > writer.writer_epoch.epoch) {
+        if self.write_state.writer.as_ref().is_some_and(|writer| self.state().epoch > writer.writer_epoch.epoch) {
             self.seat_state.epoch = None;
-            self.withdraw_writer();
+            self.writes().withdraw_writer();
         }
         Ok(())
         }).await
@@ -1033,7 +709,7 @@ impl MultiDatabase {
             return Err(regressed.clone());
         }
         if end.is_none()
-            && self.writer.as_ref().is_some_and(|writer| !writer.recovering)
+            && self.write_state.writer.as_ref().is_some_and(|writer| !writer.recovering)
             && let Some(state) = &self.committed
         {
             match IoRegion::in_class(IoClass::Foreground, state.verify_unchanged_head(&self.db_log)).await {
@@ -1045,7 +721,7 @@ impl MultiDatabase {
         }
         let previous = self.committed.take();
         // A cancelled replay drops the prefix and its writer together.
-        let writer = self.writer.take();
+        let writer = self.write_state.writer.take();
         let class = if writer.as_ref().is_some_and(|writer| !writer.recovering) {
             IoClass::Foreground
         } else {
@@ -1058,7 +734,7 @@ impl MultiDatabase {
             }
         };
         let result = IoRegion::in_class(class, replay).await;
-        self.writer = writer;
+        self.write_state.writer = writer;
         let replayed = match result {
             Ok(replayed) => replayed,
             Err(error) => return Err(self.keep_replayed(error)),
@@ -1074,7 +750,7 @@ impl MultiDatabase {
                 self.committed = resume.map(|resume| *resume);
                 self.publish_exact_mirror();
                 if self.committed.is_none() {
-                    self.withdraw_writer();
+                    self.writes().withdraw_writer();
                 }
                 error
             }
@@ -1087,7 +763,7 @@ impl MultiDatabase {
     fn fail_regressed(&mut self, error: Anomaly) -> Anomaly {
         tracing::error!(database = %self.options.database, code = %error.code,
             "{}", error.message.as_deref().unwrap_or(""));
-        self.withdraw_writer();
+        self.writes().withdraw_writer();
         self.regressed = Some(error.clone());
         error
     }
@@ -1100,7 +776,7 @@ impl MultiDatabase {
 
     fn durable_transactions(&self) -> &TransactState {
         let replay = &self.state().transactions;
-        self.writer
+        self.write_state.writer
             .as_ref()
             .map(|writer| writer.pipeline.durable())
             .filter(|durable| durable.head().cut() == replay.head().cut())
@@ -1109,19 +785,19 @@ impl MultiDatabase {
 
     #[track_caller]
     fn authority(&self) -> Result<WriterEpoch> {
-        if let Some(writer) = self.writer.as_ref().filter(|writer| !writer.recovering) {
+        if let Some(writer) = self.write_state.writer.as_ref().filter(|writer| !writer.recovering) {
             return Ok(writer.writer_epoch);
         }
         tracing::debug!(database = %self.options.database, caller = %std::panic::Location::caller(),
-            local_epoch = ?self.writer.as_ref().map(|writer| writer.writer_epoch.epoch),
+            local_epoch = ?self.write_state.writer.as_ref().map(|writer| writer.writer_epoch.epoch),
             log_epoch = ?self.committed.as_ref().map(|state| state.epoch),
-            recovering = self.writer.as_ref().is_some_and(|writer| writer.recovering), "Log writer refused authority");
+            recovering = self.write_state.writer.as_ref().is_some_and(|writer| writer.recovering), "Log writer refused authority");
         Err(no_writer())
     }
 
     /// An admitted operation continues only while the writer it was admitted under is still this database's writer.
     fn require_authority(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
-        if self.writer.as_ref().is_none_or(|writer| writer.writer_epoch.epoch != writer_epoch.epoch) {
+        if self.write_state.writer.as_ref().is_none_or(|writer| writer.writer_epoch.epoch != writer_epoch.epoch) {
             return Err(no_writer());
         }
         Ok(())

@@ -391,7 +391,7 @@ impl StoreRetention<'_> {
         let admission = OrderedStoreWatchTurn { receipt: hold.id, receiver };
         let use_record = OrderedStoreHold { id, change_history, watch_turn: Some(admission), ..retained };
         self.database.state().store_holds().check_new(use_record, lower)?;
-        self.database.append_control(writer_epoch, Record::StoreHold {
+        self.database.writes().append_control(writer_epoch, Record::StoreHold {
             change: StoreHoldChange::Retain(use_record), lower_bound_micros: lower,
         }).await?;
         turn.require_unexpired(self.database.keeper_time().await?.upper.0)?;
@@ -412,7 +412,7 @@ impl StoreRetention<'_> {
             return Err(erasure_pending());
         }
         let lower = self.database.keeper_time().await?.lower.0;
-        self.database.append_control(writer_epoch, Record::StoreHold {
+        self.database.writes().append_control(writer_epoch, Record::StoreHold {
             change: StoreHoldChange::Release(hold), lower_bound_micros: lower,
         }).await
     }
@@ -572,7 +572,7 @@ impl StoreRetention<'_> {
             return Ok(Timestamp::MIN);
         }
         let (time, _) = self.database
-            .durable_lookup(BTreeSet::from([ReadKey::BatchTime { pos }]), |_, reads| {
+            .write_view().durable_lookup(BTreeSet::from([ReadKey::BatchTime { pos }]), |_, reads| {
                 Ok(Lookup::Found(reads.batch_time(pos)?))
             })
             .await?;
@@ -633,7 +633,7 @@ impl StoreRetention<'_> {
             return Err(watch_gap());
         }
         for change in changes {
-            self.database.append_control(writer_epoch, Record::StoreHold { change, lower_bound_micros: lower }).await?;
+            self.database.writes().append_control(writer_epoch, Record::StoreHold { change, lower_bound_micros: lower }).await?;
         }
         let upper = self.database.keeper_time().await?.upper.0;
         if matches!(reply, StoreVersionHoldReply::Held(hold) if upper >= hold.expires_at.0) {

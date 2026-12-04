@@ -37,6 +37,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(db): split the serialized write pipeline from the database root` (codex-multidb): built: no. Run `cargo check --locked -p rtdb-db -p rtdb-node -p rtdb-multi -p rtdb-flight-sql --tests` and `cargo test --locked -p rtdb-db --lib multi::tests::adapter`, `cargo test --locked -p rtdb-db --lib funded`, `cargo test --locked -p rtdb-db --lib timed`, `cargo test --locked -p rtdb-db --lib waiting_tests`.
 - `refactor(db): split flush cuts and root publication from the database root` (codex-multidb): built: no. Run `cargo check --locked -p rtdb-db -p rtdb-node -p rtdb-multi --tests` and `cargo test --locked -p rtdb-db --lib flush`, `cargo test --locked -p rtdb-db --lib multi::tests::seated`, `cargo test --locked -p rtdb-db --lib multi::tests::erasure`.
 - `refactor(db): split the seat lifecycle from the database root` (codex-multidb): built: no. Run `cargo check --locked -p rtdb-db -p rtdb-multi -p rtdb-node -p rtdb-flight-sql --tests` and `cargo test --locked -p rtdb-db --lib multi::tests::seated`, `cargo test --locked -p rtdb-db --lib multi::tests::adapter`, `cargo test --locked -p rtdb-e2e --test scenarios roll`.
 - `refactor(db): split erasure work from the database root` (codex-multidb): built: no. Run `cargo check --locked -p rtdb-db -p rtdb-node -p rtdb-multi --tests` and `cargo test --locked -p rtdb-db --lib multi::tests::erasure`, `cargo test --locked -p rtdb-db --lib revocation`.

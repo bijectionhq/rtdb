@@ -21,7 +21,7 @@ use rtdb_types::{Result, Timestamp};
 use super::pipeline::{
     AttemptError, MANAGED_APPOINTMENT_FEATURES, Planned, SCOPED_FEATURES, order_error, plan, receipt_for, resolve_at_next,
 };
-use super::{Lsn, MultiDatabase, WriterEpoch, no_writer};
+use super::{Lsn, pipeline::{Writes, WriteView}, WriterEpoch, no_writer};
 use crate::replay::LogCoordinates;
 
 pub(super) enum Ordered {
@@ -43,24 +43,12 @@ pub(super) struct PendingOriginal {
 /// Funded records leave this much of the log's record limit for the envelope around the transaction.
 const ENVELOPE_BYTES: usize = 1024;
 
-impl MultiDatabase {
-    pub fn supports_funded_transact(&self) -> bool {
-        self.db_log.cell_limits().is_ok_and(|limits| limits.max_record_bytes > ENVELOPE_BYTES)
-    }
-
-    pub fn supports_funded_appointment(&self) -> bool {
-        self.supports_funded_transact()
-    }
-
-    pub fn decision_clock(&self) -> Arc<dyn DecisionClock> {
-        Arc::clone(&self.decision_clock) as Arc<dyn DecisionClock>
-    }
-
+impl Writes<'_> {
     pub async fn managed_appointment_ready(&mut self, appointment: &workload::ManagedAppointment) -> Result<bool> {
-        self.refresh().await?;
-        let writer_epoch = self.authority()?;
-        self.check_managed_appointment(writer_epoch.epoch, appointment, Timestamp::MIN).await?;
-        Ok(self.supports_funded_appointment())
+        self.database.refresh().await?;
+        let writer_epoch = self.database.authority()?;
+        self.database.write_view().check_managed_appointment(writer_epoch.epoch, appointment, Timestamp::MIN).await?;
+        Ok(self.database.write_view().supports_funded_appointment())
     }
 
     pub(super) async fn transact_funded_serial(
@@ -78,52 +66,52 @@ impl MultiDatabase {
         &mut self, request: &Transact, scope: Option<ScopedTransact<'_>>, owner: [u8; 32], command: FundingCommand,
         managed: Option<&workload::ManagedAppointment>,
     ) -> Result<Ordered> {
-        self.refresh().await?;
-        let limits = self.db_log.cell_limits()?;
-        let clock = Arc::clone(&self.decision_clock);
-        if command.is_appointment() && !self.supports_funded_appointment() {
+        self.database.refresh().await?;
+        let limits = self.database.db_log.cell_limits()?;
+        let clock = Arc::clone(&self.database.write_state.decision_clock);
+        if command.is_appointment() && !self.database.write_view().supports_funded_appointment() {
             return Err(rtdb_tx::transact::appointment_unavailable());
         }
-        if !self.supports_funded_transact() || !clock.funded_offers_for(self.database_id()).await {
+        if !self.database.write_view().supports_funded_transact() || !clock.funded_offers_for(self.database.database_id()).await {
             return Err(rtdb_tx::transact::funding_unsupported());
         }
-        self.erasure().require_armed_erasure()?;
-        let mut held = self.admit(request)?;
-        let buffers = Arc::clone(&self.buffers);
+        self.database.erasure().require_armed_erasure()?;
+        let mut held = self.database.write_view().admit(request)?;
+        let buffers = Arc::clone(&self.database.buffers);
         let record_limit = limits.max_record_bytes.saturating_sub(ENVELOPE_BYTES);
-        let writer_epoch = self.authority()?;
+        let writer_epoch = self.database.authority()?;
         let (mut funding, claims) = match managed {
             Some(appointment) => {
                 let FundingCommand::Appointment(command) = command else { return Err(workload::denied()) };
-                self.check_managed_appointment(writer_epoch.epoch, appointment, Timestamp::MIN).await?;
-                appointment.check_request(self.durable_transactions(), request, command)?;
+                self.database.write_view().check_managed_appointment(writer_epoch.epoch, appointment, Timestamp::MIN).await?;
+                appointment.check_request(self.database.durable_transactions(), request, command)?;
                 (FundingInput::managed_appointment(command, appointment),
-                    self.custody.tokens().verify_workload_claims(request.claims(), appointment.claim_binding()?).await)
+                    self.database.custody.tokens().verify_workload_claims(request.claims(), appointment.claim_binding()?).await)
             }
             None => (FundingInput::new(command, owner),
-                self.custody.tokens().verify_claims_in(request.claims(), scope.map(|scope| scope.labels)).await),
+                self.database.custody.tokens().verify_claims_in(request.claims(), scope.map(|scope| scope.labels)).await),
         };
         let namespace = scope.map(|scope| scope.receipt_namespace);
-        let durable = self.durable_transactions().clone();
+        let durable = self.database.durable_transactions().clone();
         let evidence = prefetch(durable.head(), &buffers, &TransactState::funding_read_keys(request, &funding, namespace),
             durable.cut(), &mut held).await?;
         funding.verify(request, &durable, &evidence, scope, clock.as_ref()).await;
         let observed = funding.appointment_observed_at().unwrap_or(Timestamp::MIN);
         if let Some(appointment) = managed {
-            self.check_managed_appointment(writer_epoch.epoch, appointment, observed).await?;
+            self.database.write_view().check_managed_appointment(writer_epoch.epoch, appointment, observed).await?;
         }
-        let coordinates = self.state().coordinates;
-        let now = (self.clock)();
+        let coordinates = self.database.state().coordinates;
+        let now = (self.database.clock)();
         let features = if managed.is_some() { MANAGED_APPOINTMENT_FEATURES }
             else if scope.is_some() { SCOPED_FEATURES }
-            else { self.write_features() };
-        let writer = self.writer.as_mut().ok_or_else(no_writer)?;
+            else { self.database.write_view().write_features() };
+        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
             pipeline.decide_funded(frame, request, reads, now, features, &claims, scope, funding, record_limit);
         let decision = resolve_at_next(writer, coordinates, command.takes_terminal(), &buffers, request, scope, &mut held, decide)
             .await?;
         let mut write = match plan(decision, writer_epoch, coordinates)?.holding(held) {
-            Planned::Answer(receipt) => return self.project_receipt(receipt, scope).await.map(|receipt| Ordered::Published(Box::new(receipt))),
+            Planned::Answer(receipt) => return self.database.write_view().project_receipt(receipt, scope).await.map(|receipt| Ordered::Published(Box::new(receipt))),
             Planned::Append(write) => write,
         };
         let original = match &write.entry.record {
@@ -138,14 +126,14 @@ impl MultiDatabase {
         if let Some((_, decision_before, cutoff)) = guard {
             let admit_before = managed.map_or(decision_before, |appointment| decision_before.min(appointment.expires_at()));
             if let Some(appointment) = managed {
-                self.check_managed_appointment(writer_epoch.epoch, appointment, observed).await?;
+                self.database.write_view().check_managed_appointment(writer_epoch.epoch, appointment, observed).await?;
             }
-            self.admit_timed(admit_before, cutoff).await?;
+            self.database.write_view().admit_timed(admit_before, cutoff).await?;
             write.admit_before = Some(admit_before);
         }
         let (witnessed, receipts) = self.commit_one(writer_epoch, write).await?;
         if !original.needs_terminal() {
-            return self.project_receipt(receipt_for(receipts, coordinates.position(at)?, &request.key)?, scope).await
+            return self.database.write_view().project_receipt(receipt_for(receipts, coordinates.position(at)?, &request.key)?, scope).await
                 .map(|receipt| Ordered::Published(Box::new(receipt)));
         }
         Ok(Ordered::Pending(PendingOriginal { at, writer_epoch, coordinates, guarded: guard.is_some(), witnessed }))
@@ -165,6 +153,20 @@ impl MultiDatabase {
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         let terminal_at = terminal.at;
         let (_, receipts) = self.commit_one(writer_epoch, terminal).await?;
-        self.project_receipt(receipt_for(receipts, coordinates.position(terminal_at)?, &request.key)?, scope).await
+        self.database.write_view().project_receipt(receipt_for(receipts, coordinates.position(terminal_at)?, &request.key)?, scope).await
+    }
+}
+
+impl WriteView<'_> {
+    pub fn supports_funded_transact(&self) -> bool {
+        self.database.db_log.cell_limits().is_ok_and(|limits| limits.max_record_bytes > ENVELOPE_BYTES)
+    }
+
+    pub fn supports_funded_appointment(&self) -> bool {
+        self.supports_funded_transact()
+    }
+
+    pub fn decision_clock(&self) -> Arc<dyn DecisionClock> {
+        Arc::clone(&self.database.write_state.decision_clock) as Arc<dyn DecisionClock>
     }
 }

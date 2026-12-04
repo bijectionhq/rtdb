@@ -60,7 +60,7 @@ impl ErasureView<'_> {
             head,
             buffers: Arc::clone(&self.database.buffers),
             custody: Arc::clone(&self.database.options.custody_keys),
-            writer: self.database.writer.is_some().then(|| self.database.flush_read().publications()),
+            writer: self.database.write_state.writer.is_some().then(|| self.database.flush_read().publications()),
             domain: self.database.options.domain.clone(),
             database: self.database.options.database,
         })

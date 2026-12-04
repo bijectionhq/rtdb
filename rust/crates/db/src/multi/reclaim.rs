@@ -64,7 +64,7 @@ impl ErasureWork<'_> {
                 ops: vec![Op::RevokeCustodyGroup { group, inventory_sha256: inventory.sha256 }],
                 otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
             };
-            self.database.transact(&request).await?;
+            self.database.writes().transact(&request).await?;
         }
         Ok(())
     }
@@ -94,7 +94,7 @@ impl ErasureWork<'_> {
             let recorded = async {
                 let writer_epoch = self.database.authority()?;
                 self.database.erasure().ensure_pending_ledger_entry().await?;
-                self.database.append_control(writer_epoch, Record::EraseRecorded { at: basis.position() }).await
+                self.database.writes().append_control(writer_epoch, Record::EraseRecorded { at: basis.position() }).await
             }.await;
             self.database.erasure().arm_obligations().await;
             recorded
@@ -104,7 +104,7 @@ impl ErasureWork<'_> {
     pub(super) async fn complete_erase_receipt(&mut self, mut receipt: Receipt, scope: Option<ScopedTransact<'_>>) -> Result<Receipt> {
         if receipt.erasure == Some(Erasure::Pending) {
             self.finish_pending_erasure().await?;
-            let stored = self.database.current_tx_status(&receipt.key, scope).await?;
+            let stored = self.database.write_view().current_tx_status(&receipt.key, scope).await?;
             if !matches!(stored.erasure, Some(Erasure::Armed { .. })) {
                 return Err(erasure_pending());
             }
@@ -120,8 +120,8 @@ impl ErasureWork<'_> {
         let resident: Vec<_> = head.catalog.tables().filter(|table| head.catalog.is_resident(table)).cloned().collect();
         let followed = head.make_resident(&resident).await?;
         self.database.committed.as_mut().ok_or_else(super::no_writer)?.transactions.rebase(followed)?;
-        let pipeline = self.database.new_pipeline()?;
-        self.database.writer.as_mut().ok_or_else(super::no_writer)?.pipeline = pipeline;
+        let pipeline = self.database.write_view().new_pipeline()?;
+        self.database.write_state.writer.as_mut().ok_or_else(super::no_writer)?.pipeline = pipeline;
         Ok(())
     }
 }

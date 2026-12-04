@@ -60,7 +60,7 @@ impl SeatLifecycle<'_> {
             // An idle writer opened from the root at this position. Order a beacon so the
             // next park keeps the original root object and its checkpoint immutable.
             if self.database.state().head == opened {
-                self.database.witness_beacon().await?;
+                self.database.writes().witness_beacon().await?;
             }
             let end = self.database.state().head;
             let through = Pos(self.database.state().coordinates.position(end)?);
@@ -71,7 +71,7 @@ impl SeatLifecycle<'_> {
             let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
                 seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
             self.database.seat_state.epoch = None;
-            self.database.withdraw_writer();
+            self.database.writes().withdraw_writer();
             if fenced != end {
                 return Err(tail_moving());
             }
@@ -94,7 +94,7 @@ impl SeatLifecycle<'_> {
         let (end, _) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
             seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
         self.database.seat_state.epoch = None;
-        self.database.withdraw_writer();
+        self.database.writes().withdraw_writer();
         self.database.seat_state.seating = Seating::Unseated;
         Ok(end)
     }

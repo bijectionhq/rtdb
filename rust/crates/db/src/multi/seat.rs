@@ -276,7 +276,7 @@ impl SeatLifecycle<'_> {
     /// When the genesis names the root it opens from, the root's basis is checked as [`SeatLifecycle::check_root_basis`]
     /// checks it.
     pub async fn open_writer(&mut self, won: Won) -> Result<Pos> {
-        if self.database.writer.is_some() {
+        if self.database.write_state.writer.is_some() {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/open-writer",
                 "An active writer reopens only through a fresh database"));
         }
@@ -428,7 +428,7 @@ impl SeatLifecycle<'_> {
     /// no writer is seated here, or its capability was already taken.
     pub async fn withdraw(&mut self) -> Option<Withdrawn> {
         self.database.seat_state.epoch = None;
-        self.database.withdraw_writer();
+        self.database.writes().withdraw_writer();
         let seat = self.database.db_log.seat()?.clone();
         let writer = seat.writer.withdraw().await?;
         Some(Withdrawn { log: seat.log, writer })

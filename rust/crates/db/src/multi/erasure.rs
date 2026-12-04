@@ -93,7 +93,7 @@ impl ErasureWork<'_> {
             self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, &chain, self.database.options.erase_ledger_bytes, marks.as_ref(),
             ancestor_marks, resolver.as_ref().map(|resolver| resolver as &dyn crate::domain::erase_ledger::PredicateResolver),
         ).await?;
-        if let Some(writer) = self.database.writer.as_mut() {
+        if let Some(writer) = self.database.write_state.writer.as_mut() {
             writer.pipeline.set_lineage_erasures(erasures);
         }
         self.database.publish_exact_mirror();

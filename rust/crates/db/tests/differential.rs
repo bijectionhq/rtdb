@@ -120,7 +120,7 @@ async fn multi_route() -> [(Documents, Documents); 2] {
         for write in writes {
             key += 1;
             time.fetch_add(10, Ordering::SeqCst);
-            writer.transact(&write.transact(key)).await.unwrap();
+            writer.writes().transact(&write.transact(key)).await.unwrap();
         }
         let live = documents(&writer.head(), &buffers, &memory, &docs()).await;
         writer.flush_writer().flush().await.unwrap().expect("live rows are due");
