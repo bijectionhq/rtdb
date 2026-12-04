@@ -102,7 +102,7 @@ struct MergeOutput {
 
 enum MergePages {
     Retained(RetainedPages),
-    Writing(ArrowFileWriter),
+    Writing(ArrowFileWriter<File>),
     Spilled,
 }
 
@@ -198,7 +198,7 @@ fn disk_remaining(directory: &Path, limit: u64) -> Result<u64> {
     limit.checked_sub(disk_usage(directory)?).ok_or_else(|| crate::invalid("Compaction temporary disk budget exceeded"))
 }
 
-fn limit_writer(writer: &mut ArrowFileWriter, directory: &Path, limit: u64) -> Result<()> {
+fn limit_writer(writer: &mut ArrowFileWriter<File>, directory: &Path, limit: u64) -> Result<()> {
     if limit == u64::MAX { return Ok(()); }
     let allowance = writer.bytes_written().checked_add(disk_remaining(directory, limit)?).ok_or_else(|| crate::invalid("Compaction temporary disk budget overflow"))?;
     writer.set_byte_limit(allowance)

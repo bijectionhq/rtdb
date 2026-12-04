@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::fs::File;
 use std::io::{BufWriter, Cursor, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::sync::Arc;
@@ -2088,15 +2087,15 @@ impl<W: Write> JavaFile<W> {
     fn finish(self) -> Result<W> { self.writer.finish() }
 }
 
-pub struct ArrowFileWriter { writer: JavaFile<LimitedFile>, allocation: WriterAllocation }
+pub struct ArrowFileWriter<W: Write> { writer: JavaFile<LimitedFile<W>>, allocation: WriterAllocation }
 
 enum WriterAllocation {
     CallerReserved,
     Owned { memory: Arc<MemoryBudget>, _schema: Arc<MemoryReservation>, blocks: Vec<Arc<MemoryReservation>>, block_bound: usize },
 }
 
-struct LimitedFile {
-    file: BufWriter<File>,
+struct LimitedFile<W: Write> {
+    file: BufWriter<W>,
     _buffer: Option<Arc<MemoryReservation>>,
     position: u64,
     limit: u64,
@@ -2104,7 +2103,7 @@ struct LimitedFile {
     page_sha256: Option<sha2::Sha256>,
 }
 
-impl Write for LimitedFile {
+impl<W: Write> Write for LimitedFile<W> {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         if self.position.checked_add(bytes.len() as u64).is_none_or(|position| position > self.limit) {
             return Err(std::io::Error::other("Arrow output byte limit exceeded"));
@@ -2122,24 +2121,26 @@ impl Write for LimitedFile {
     fn flush(&mut self) -> std::io::Result<()> { self.file.flush() }
 }
 
-impl ArrowFileWriter {
+impl<W: Write + Seek> ArrowFileWriter<W> {
     /// The file must be empty and positioned at offset zero.
     /// The caller reserves schema translation, Arrow encoding and footer scratch through `finish`.
-    pub fn new(file: File, schema: &Schema) -> Result<Self> {
+    pub fn new(file: W, schema: &Schema) -> Result<Self> {
         Self::new_bounded(file, schema, u64::MAX)
     }
 
     /// Rejects a write before the file would exceed `byte_limit`, including its footer.
     /// The caller reserves schema translation, Arrow encoding and footer scratch through `finish`.
-    pub fn new_bounded(file: File, schema: &Schema, byte_limit: u64) -> Result<Self> {
+    pub fn new_bounded(file: W, schema: &Schema, byte_limit: u64) -> Result<Self> {
         Self::new_file(file, schema, byte_limit, None, None)
     }
 
     fn new_file(
-        mut file: File, schema: &Schema, limit: u64, sha256: Option<sha2::Sha256>,
+        mut file: W, schema: &Schema, limit: u64, sha256: Option<sha2::Sha256>,
         buffer: Option<Arc<MemoryReservation>>,
     ) -> Result<Self> {
-        if file.metadata().map_err(invalid)?.len() != 0 || file.stream_position().map_err(invalid)? != 0 { return Err(invalid("Arrow output file must be empty and positioned at zero")); }
+        if file.stream_position().map_err(invalid)? != 0 || file.seek(SeekFrom::End(0)).map_err(invalid)? != 0 {
+            return Err(invalid("Arrow output file must be empty and positioned at zero"));
+        }
         let capacity = buffer.as_ref().map_or(0, |buffer| buffer.bytes());
         let file = BufWriter::with_capacity(capacity, file);
         let writer = JavaFile::new(LimitedFile { file, _buffer: buffer, position: 0, limit, sha256, page_sha256: None }, schema)?;
@@ -2148,28 +2149,28 @@ impl ArrowFileWriter {
 
     /// Reserves schema translation, block inventory and footer copies for this writer's lifetime.
     /// The file must be empty at offset zero; callers separately reserve each page's encoding scratch.
-    pub fn new_reserved(file: File, schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn new_reserved(file: W, schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Self> {
         Self::new_bounded_reserved(file, schema, u64::MAX, memory)
     }
 
     /// Buffers small IPC writes under a memory reservation until the file is finished.
-    pub fn new_buffered_reserved(file: File, schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn new_buffered_reserved(file: W, schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Self> {
         Self::new_funded_file(file, schema, u64::MAX, memory, None, Some(memory.reserve(64 * 1024)?))
     }
 
     /// Applies both the output-byte limit and the shared schema/footer memory budget.
     /// The file must be empty at offset zero; callers separately reserve each page's encoding scratch.
-    pub fn new_bounded_reserved(file: File, schema: &Schema, byte_limit: u64, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn new_bounded_reserved(file: W, schema: &Schema, byte_limit: u64, memory: &Arc<MemoryBudget>) -> Result<Self> {
         Self::new_funded_file(file, schema, byte_limit, memory, None, None)
     }
 
     /// Writes the same IPC format while hashing exactly the bytes accepted by the file.
-    pub fn new_hashed_bounded_reserved(file: File, schema: &Schema, byte_limit: u64, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn new_hashed_bounded_reserved(file: W, schema: &Schema, byte_limit: u64, memory: &Arc<MemoryBudget>) -> Result<Self> {
         Self::new_funded_file(file, schema, byte_limit, memory, Some(sha2::Digest::new()), None)
     }
 
     fn new_funded_file(
-        file: File, schema: &Schema, byte_limit: u64, memory: &Arc<MemoryBudget>,
+        file: W, schema: &Schema, byte_limit: u64, memory: &Arc<MemoryBudget>,
         sha256: Option<sha2::Sha256>, buffer: Option<Arc<MemoryReservation>>,
     ) -> Result<Self> {
         let reservation = memory.reserve(schema_translation_bound(schema)?)?;
@@ -2232,7 +2233,7 @@ impl ArrowFileWriter {
     }
 
     /// Finishes the JVM-compatible end marker and returns the caller-owned file at its end.
-    pub fn finish(self) -> Result<File> {
+    pub fn finish(self) -> Result<W> {
         self.finish_file()?.file.into_inner().map_err(invalid)
     }
 
@@ -2242,7 +2243,7 @@ impl ArrowFileWriter {
         Ok((file.position, sha2::Digest::finalize(hash).into()))
     }
 
-    fn finish_file(self) -> Result<LimitedFile> {
+    fn finish_file(self) -> Result<LimitedFile<W>> {
         let _footer = match &self.allocation {
             WriterAllocation::CallerReserved => None,
             WriterAllocation::Owned { memory, _schema, blocks, block_bound } => Some(memory.reserve(allocation_add(_schema.bytes(), allocation_mul(blocks.len(), *block_bound)?)?)?),

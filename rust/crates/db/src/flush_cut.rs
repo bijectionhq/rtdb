@@ -393,7 +393,7 @@ fn write_node<'a>(
 }
 
 fn write_file_page(
-    writer: &mut Option<ArrowFileWriter>,
+    writer: &mut Option<ArrowFileWriter<std::fs::File>>,
     temporary: &std::fs::File,
     memory: &Arc<MemoryBudget>,
     page: &arrow_array::RecordBatch,

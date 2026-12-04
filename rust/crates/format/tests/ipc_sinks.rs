@@ -290,6 +290,22 @@ fn incremental_sinks_match_buffered_jvm_end_markers() {
 }
 
 #[test]
+fn the_incremental_writer_accepts_an_empty_memory_sink_at_zero() {
+    let batch = page();
+    let schema = batch.schema();
+    let expected = write_file(&schema, std::slice::from_ref(&batch)).unwrap();
+    let mut writer = ArrowFileWriter::new(std::io::Cursor::new(Vec::new()), &schema).unwrap();
+    writer.write(&batch).unwrap();
+    assert_eq!(writer.finish().unwrap().into_inner(), expected);
+
+    let occupied = std::io::Cursor::new(vec![0]);
+    assert!(ArrowFileWriter::new(occupied, &schema).is_err());
+    let mut displaced = std::io::Cursor::new(Vec::new());
+    displaced.set_position(1);
+    assert!(ArrowFileWriter::new(displaced, &schema).is_err());
+}
+
+#[test]
 fn buffered_file_writer_flushes_reference_bytes_and_releases_its_reservation() {
     let small = page();
     let schema = small.schema();

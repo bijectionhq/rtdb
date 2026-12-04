@@ -40,7 +40,7 @@ pub fn cell_width(rows: usize, minimum: Timestamp, maximum: Timestamp, page_size
 }
 
 struct FinalWriter<'a> {
-    data: ArrowFileWriter,
+    data: ArrowFileWriter<File>,
     metadata: MetadataBuilder,
     schema: &'a OutputSchema,
     arrow_schema: arrow_schema::SchemaRef,

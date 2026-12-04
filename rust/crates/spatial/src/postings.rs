@@ -136,9 +136,9 @@ impl Postings {
         Ok(())
     }
 
-    pub(crate) fn write(
+    pub(crate) fn write<W: std::io::Write + std::io::Seek>(
         mut self,
-        open_writer: impl FnOnce(&Schema, u64, &Arc<MemoryBudget>) -> Result<ArrowFileWriter>,
+        open_writer: impl FnOnce(&Schema, u64, &Arc<MemoryBudget>) -> Result<ArrowFileWriter<W>>,
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<(u64, Vec<u8>)> {
         let schema = Arc::new(schema());
