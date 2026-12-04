@@ -3,6 +3,10 @@ use std::sync::Arc;
 use rtdb_fold::artefact_contracts::ArtefactKind;
 use rtdb_keys::storage::artefact_io::LocalArtefactStager;
 use rtdb_observe::CatalogMetrics;
+use rtdb_ordered_index::{
+    CacheSynchronization, DecodeScheduler, DecodeWork, ExclusiveState, ExclusiveValue, MemoLoad,
+    MemoSlot, MemoValue, OrderedIndexRuntime,
+};
 use rtdb_plan::CatalogUsers;
 use rtdb_query::ScanAccelerator;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, RuntimeAssembly};
@@ -48,10 +52,47 @@ pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node,
             rtdb_session::install_expression_effects();
             rtdb_metrics::arrow_flow::install(clock);
         },
-        ordered_accelerator: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator),
-        ordered_inventory: || Arc::new(rtdb_ordered_index::Inventory),
+        ordered_accelerator: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new(ORDERED_RUNTIME)),
+        ordered_inventory: || Arc::new(rtdb_ordered_index::Inventory::new(ORDERED_RUNTIME)),
     };
     Node::open_with_memory(options, services, memory, assembly).await
+}
+
+const ORDERED_RUNTIME: OrderedIndexRuntime = OrderedIndexRuntime {
+    decoder: &InlineDecode,
+    caches: &TestCaches,
+};
+
+struct InlineDecode;
+
+impl DecodeScheduler for InlineDecode {
+    fn decode(&self, work: DecodeWork) -> DecodeWork { work }
+}
+
+struct TestCaches;
+
+impl CacheSynchronization for TestCaches {
+    fn exclusive(&self, value: Box<ExclusiveValue>) -> Box<dyn ExclusiveState> {
+        Box::new(LockedCache(parking_lot::Mutex::new(value)))
+    }
+
+    fn once(&self) -> Box<dyn MemoSlot> {
+        Box::new(MemoCache(tokio::sync::OnceCell::new()))
+    }
+}
+
+struct LockedCache(parking_lot::Mutex<Box<ExclusiveValue>>);
+
+impl ExclusiveState for LockedCache {
+    fn with(&self, action: &mut dyn FnMut(&mut ExclusiveValue)) { action(self.0.lock().as_mut()); }
+}
+
+struct MemoCache(tokio::sync::OnceCell<MemoValue>);
+
+impl MemoSlot for MemoCache {
+    fn get_or_try_init<'a>(&'a self, load: MemoLoad<'a>) -> MemoLoad<'a> {
+        Box::pin(async move { self.0.get_or_try_init(|| load).await.cloned() })
+    }
 }
 
 pub fn trace_recording(
