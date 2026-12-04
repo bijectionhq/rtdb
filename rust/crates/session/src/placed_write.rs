@@ -12,7 +12,8 @@ use rtdb_query::ClaimReads;
 use rtdb_sql::PreparedDml;
 use rtdb_resolve::ScheduledOperation;
 use rtdb_resolve::ScheduledWrite;
-use rtdb_tx::{TxOp, transact::Op};
+use rtdb_tx::TxOp;
+use rtdb_cell::transaction::ResolvedEffects;
 use rtdb_types::transaction_api::submission::SubmitOptions;
 use rtdb_format::transaction_result::TransactionResult;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, MemoryBudget, Result, Timestamp, rtdb_v1::{At, ClaimEvidence}};
@@ -35,7 +36,7 @@ pub trait PlacedWriteHost: ServingAttachment {
     fn open_batch(&self, read: DatabaseRead, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch>;
     async fn apply_batch(batch: &mut Self::Batch, operation: ScheduledOperation<PreparedDml>) -> Result<()>;
     fn batch_read(batch: &Self::Batch) -> Result<PlacedBatchRead>;
-    async fn materialize_batch(&self, batch: Self::Batch) -> Result<(Vec<Op>, ClaimEvidence)>;
+    async fn materialize_batch(&self, batch: Self::Batch) -> Result<(ResolvedEffects, ClaimEvidence)>;
 }
 
 pub struct PlacedBatchRead {

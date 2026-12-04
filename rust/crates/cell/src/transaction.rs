@@ -1,8 +1,10 @@
+use std::sync::Arc;
+
 mod native_request;
 pub use native_request::native_transaction;
 
-use rtdb_tx::transact::{Erasure, FundedReceipt, Outcome, Receipt, STORE_DENIAL_COMMITTED};
-use rtdb_types::{Anomaly, transaction_api::{AppointmentEvidence, DecisionClockEvidence, NativeOutcome, NativeReceipt, NativeTxStatus}};
+use rtdb_tx::transact::{Erasure, FundedReceipt, Guard, Op, Outcome, Receipt, Transact, Window, STORE_DENIAL_COMMITTED};
+use rtdb_types::{Anomaly, MemoryBudget, Result, rtdb_v1::Claim, transaction_api::{AppointmentEvidence, DecisionClockEvidence, NativeOutcome, NativeReceipt, NativeTxStatus}};
 
 pub fn native_receipt(receipt: Receipt) -> NativeReceipt {
     let outcome = match receipt.outcome {
@@ -67,6 +69,27 @@ pub fn native_appointment_status(receipt: Receipt, owner: Option<[u8; 32]>) -> N
         log,
     };
     NativeTxStatus::Appointment { receipt: native_receipt(receipt), evidence }
+}
+
+/// Effects materialized against one admitted read and ready for writer submission.
+pub struct ResolvedEffects(Vec<Op>);
+
+impl From<Vec<Op>> for ResolvedEffects {
+    fn from(ops: Vec<Op>) -> Self {
+        Self(ops)
+    }
+}
+
+impl ResolvedEffects {
+    pub fn guarded(self, key: Vec<u8>, claim: Claim, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<Transact> {
+        let mut request = Transact {
+            key, require: Vec::new(), window: Window::default(), guards: vec![Guard::Unchanged(claim)], ops: self.0,
+            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: Some(fingerprint), request_memory: None,
+        };
+        let bytes = request.canonical_request()?.as_bytes().len();
+        request.request_memory = Some(memory.reserve(bytes)?);
+        Ok(request)
+    }
 }
 
 #[cfg(test)]

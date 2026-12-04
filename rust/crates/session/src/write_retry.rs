@@ -4,7 +4,8 @@ use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_types::transaction_api::submission::{BOUNDED_RETRY_METADATA_KEY, SubmitOptions};
 use rtdb_format::transaction_result::{RetainedAnomaly, TransactionResult};
-use rtdb_tx::transact::{Guard, Op, Outcome, Receipt, Transact, Window};
+use rtdb_cell::transaction::ResolvedEffects;
+use rtdb_tx::transact::{Outcome, Receipt, Transact};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TransactionKey, TxId, Value, rtdb_v1::Claim};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -48,7 +49,7 @@ const DECIDED_KEY: &str = "rtdb/idempotency-key";
 
 /// An attempt's resolution, keyed when it is sent.
 pub struct ResolvedWrite {
-    pub ops: Vec<Op>,
+    pub ops: ResolvedEffects,
     pub claim: Claim,
 }
 
@@ -125,7 +126,7 @@ async fn decide(
                 Err(error) => return recorded.map(|receipt| (key, Decided::Receipt(receipt))).ok_or(error),
             },
         };
-        let request = request(key.clone(), resolved, fingerprint, memory)?;
+        let request = resolved.ops.guarded(key.clone(), resolved.claim, fingerprint, memory)?;
         match send(writer, request, cancellation).await? {
             None => return Ok((key, Decided::TakenKey)),
             Some(receipt) if matches!(receipt.outcome, Outcome::Otherwise { .. }) => {
@@ -167,16 +168,6 @@ async fn send(writer: &dyn Writer, request: Transact, cancellation: &Cancellatio
 /// post-send fence or an unavailable log does, rather than this caller's own cancellation.
 fn unknown(error: &Anomaly, cancellation: &CancellationToken) -> bool {
     error.category == AnomalyCategory::Interrupted && !cancellation.is_cancelled()
-}
-
-fn request(key: Vec<u8>, resolved: ResolvedWrite, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<Transact> {
-    let mut request = Transact {
-        key, require: Vec::new(), window: Window::default(), guards: vec![Guard::Unchanged(resolved.claim)], ops: resolved.ops,
-        otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: Some(fingerprint), request_memory: None,
-    };
-    let bytes = request.canonical_request()?.as_bytes().len();
-    request.request_memory = Some(memory.reserve(bytes)?);
-    Ok(request)
 }
 
 /// The idempotency key a write's metadata carries, which its client resends to retry it.
@@ -333,7 +324,7 @@ mod tests {
     impl ResolveAttempt for Resolutions {
         async fn resolve(&mut self) -> Result<ResolvedWrite> {
             self.0 += 1;
-            Ok(ResolvedWrite { ops: Vec::new(), claim: Claim::from_bytes(vec![1]) })
+            Ok(ResolvedWrite { ops: Vec::new().into(), claim: Claim::from_bytes(vec![1]) })
         }
     }
 
@@ -390,7 +381,7 @@ mod tests {
         writer.0.lock().unwrap().decisions = [Outcome::Otherwise { failed: vec![0] }].into();
         let before = conflicts::interactive();
         let mut resolutions = Resolutions::default();
-        let read = FirstAttempt::Read(ResolvedWrite { ops: Vec::new(), claim: Claim::from_bytes(vec![1]) });
+        let read = FirstAttempt::Read(ResolvedWrite { ops: Vec::new().into(), claim: Claim::from_bytes(vec![1]) });
         let retry = RetryKey::new(Some("alice"), &None);
         let refused = decide(&writer, &retry, [9; 32], read, &mut resolutions, &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
         assert_eq!(refused.code, "rtdb/serialization-failure");

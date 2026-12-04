@@ -154,8 +154,8 @@ impl crate::PlacedWriteHost for Database {
         })
     }
 
-    async fn materialize_batch(&self, batch: Self::Batch) -> Result<(Vec<rtdb_tx::transact::Op>, rtdb_types::rtdb_v1::ClaimEvidence)> {
-        batch.materialize(self.storage.engine_files(), &self.memory).await
+    async fn materialize_batch(&self, batch: Self::Batch) -> Result<(rtdb_cell::transaction::ResolvedEffects, rtdb_types::rtdb_v1::ClaimEvidence)> {
+        batch.materialize(self.storage.engine_files(), &self.memory).await.map(|(ops, evidence)| (ops.into(), evidence))
     }
 }
 

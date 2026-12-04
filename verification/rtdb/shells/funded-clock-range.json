@@ -44,7 +44,7 @@
         "rust/crates/session/src/node_runtime/database.rs"
       ],
       "require": {
-        "the placed resolver uses the supplied read and the attachment resources": "fn open_batch\\([^\\n]*\\) -> Result<Self::Batch> \\{\\s*rtdb_resolve::WriterBatch::open\\(read\\.into_engine_read\\(\\),\\s+now,\\s+options,\\s+Arc::clone\\(&self\\.resolve\\)\\)\\s*\\}[\\s\\S]*?async fn materialize_batch\\([^\\n]*\\) -> Result<\\(Vec<rtdb_tx::transact::Op>,\\s+rtdb_types::rtdb_v1::ClaimEvidence\\)> \\{\\s*batch\\.materialize\\(self\\.storage\\.engine_files\\(\\),\\s+&self\\.memory\\)\\.await\\s*\\}"
+        "the placed resolver uses the supplied read and the attachment resources": "fn open_batch\\([^\\n]*\\) -> Result<Self::Batch> \\{\\s*rtdb_resolve::WriterBatch::open\\(read\\.into_engine_read\\(\\),\\s+now,\\s+options,\\s+Arc::clone\\(&self\\.resolve\\)\\)\\s*\\}[\\s\\S]*?async fn materialize_batch\\([^\\n]*\\) -> Result<\\(rtdb_cell::transaction::ResolvedEffects,\\s+rtdb_types::rtdb_v1::ClaimEvidence\\)> \\{\\s*batch\\.materialize\\(self\\.storage\\.engine_files\\(\\),\\s+&self\\.memory\\)\\.await\\.map\\(\\|\\(ops, evidence\\)\\| \\(ops\\.into\\(\\), evidence\\)\\)\\s*\\}"
       }
     },
     {
@@ -58,7 +58,13 @@
         "rust/crates/session/src/write_retry.rs"
       ],
       "require": {
-        "each session attempt guards its resolved operations with its claim": "let\\s+resolved\\s+=\\s+match\\s+std::mem::replace\\(&mut first,\\s+FirstAttempt::None\\)\\s+\\{[\\s\\S]*?FirstAttempt::None\\s+=>\\s+match\\s+fresh\\.resolve\\(\\)\\.await\\s+\\{\\s+Ok\\(resolved\\)\\s+=>\\s+resolved,[\\s\\S]*?let\\s+request\\s+=\\s+request\\(key\\.clone\\(\\),\\s+resolved,\\s+fingerprint,\\s+memory\\)\\?;\\s+match\\s+send\\(writer,\\s+request,\\s+cancellation\\)\\.await\\?[\\s\\S]*?fn\\s+request\\(key:\\s+Vec<u8>,\\s+resolved:\\s+ResolvedWrite,[\\s\\S]*?guards:\\s+vec!\\[Guard::Unchanged\\(resolved\\.claim\\)\\],\\s+ops:\\s+resolved\\.ops,"
+        "each session attempt guards its resolved operations with its claim": "let\\s+resolved\\s+=\\s+match\\s+std::mem::replace\\(&mut first,\\s+FirstAttempt::None\\)\\s+\\{[\\s\\S]*?FirstAttempt::None\\s+=>\\s+match\\s+fresh\\.resolve\\(\\)\\.await\\s+\\{\\s+Ok\\(resolved\\)\\s+=>\\s+resolved,[\\s\\S]*?let\\s+request\\s+=\\s+resolved\\.ops\\.guarded\\(key\\.clone\\(\\),\\s+resolved\\.claim,\\s+fingerprint,\\s+memory\\)\\?;\\s+match\\s+send\\(writer,\\s+request,\\s+cancellation\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/transaction.rs"],
+      "require": {
+        "the cell guards the supplied resolved effects with the admitted claim": "pub fn guarded\\(self, key: Vec<u8>, claim: Claim,[\\s\\S]*?guards:\\s+vec!\\[Guard::Unchanged\\(claim\\)\\],\\s+ops:\\s+self\\.0,"
       }
     },
     {
