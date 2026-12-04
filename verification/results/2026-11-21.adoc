@@ -1820,7 +1820,7 @@ In the alternative naming model, differing naming epochs and differing input dig
 Four controlled weakenings fail at their declared theorems.
 The model assumes that identity encoding is injective over the fields that matter and that the provider implements exact deletion.
 It covers the identity relation for arbitrary lists of publications.
-Reader and recovery coverage and concurrent admission are separate obligations. link:../lean/RetirementIdentity.lean[Lean reference]
+Reader and recovery coverage and concurrent admission are separate obligations. link:https://github.com/bijectionhq/rtdb/blob/29a5e51da2c0664e2f9c50ea569b826e40181abf/verification/lean/RetirementIdentity.lean[Historical Lean reference]
 
 The runtime record attests to a provider observation at staging time.
 It does not yet establish that the selected catalog was published with that physical identity.
