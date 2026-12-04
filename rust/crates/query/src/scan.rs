@@ -2536,7 +2536,7 @@ impl ScanVerifier<'_> {
         iids: &BTreeSet<Iid>) -> Result<Option<Option<crate::columnar::ColumnBatch>>> {
         use rtdb_types::point_trace::{self, QueryStage};
         let context = &self.execution.context;
-        let sampled = iids.len() == 1 && point_trace::selects_application(context.application_name.as_ref().map(|(name, _)| name.as_ref()));
+        let sampled = iids.len() == 1 && point_trace::selects_application(context.tracing.application_name.as_ref().map(|(name, _)| name.as_ref()));
         let started = sampled.then(point_trace::now_ns);
         let point = self.resolve_point_batch(scan, bounds, read, iids, sampled);
         let result = if rtdb_types::authority_trace::enabled() {

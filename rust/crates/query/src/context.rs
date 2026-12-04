@@ -547,6 +547,20 @@ impl Default for QueryOptions {
     }
 }
 
+/// Where a query's executions are observed and its spans are parented, and the application name the spans carry.
+#[derive(Clone, Default)]
+pub(crate) struct QueryTracing {
+    pub observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>,
+    pub tracer: Option<Arc<dyn rtdb_plan::Tracer>>,
+    pub parent: Option<rtdb_plan::SpanContext>,
+    pub application_name: Option<(Arc<str>, Arc<rtdb_columnar::MemoryReservation>)>,
+}
+
+impl QueryTracing {
+    /// The tracer, if it records query spans.
+    pub fn query_tracer(&self) -> Option<&Arc<dyn rtdb_plan::Tracer>> { self.tracer.as_ref().filter(|tracer| tracer.query_enabled()) }
+}
+
 #[derive(Clone)]
 pub struct QueryContext {
     pub catalog: CatalogSnapshot,
@@ -557,10 +571,7 @@ pub struct QueryContext {
     pub cancellation: CancellationToken,
     pub(crate) owner_cancellation: CancellationToken,
     pub(crate) spill: Arc<SpillRegion>,
-    pub(crate) execution_observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>,
-    pub(crate) tracer: Option<Arc<dyn rtdb_plan::Tracer>>,
-    pub(crate) trace_parent: Option<rtdb_plan::SpanContext>,
-    pub(crate) application_name: Option<(Arc<str>, Arc<rtdb_columnar::MemoryReservation>)>,
+    pub(crate) tracing: QueryTracing,
     pub(crate) operator_root: Option<Arc<Self>>,
     pub(crate) read_basis: Option<Arc<crate::settings::ReadBasis>>,
     pub(crate) snapshot_admission: Option<Arc<dyn crate::settings::SnapshotAdmission>>,
@@ -600,7 +611,7 @@ impl QueryContext {
         } else {
             SpillRegion::new(options.spill_limit_bytes)?
         });
-        Ok(Arc::new(Self { catalog, memory, current_time: current_time.into(), timezone: timezone.into(), options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, execution_observer: None, tracer: None, trace_parent: None, application_name: None, operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, accelerators: Arc::from(Vec::new()), query_cpu: None, plaintext: None, delivery_guard: None, spatial_refinement: false, shared_plans: None, label_filter: None, cell_opener: None }))
+        Ok(Arc::new(Self { catalog, memory, current_time: current_time.into(), timezone: timezone.into(), options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, accelerators: Arc::from(Vec::new()), query_cpu: None, plaintext: None, delivery_guard: None, spatial_refinement: false, shared_plans: None, label_filter: None, cell_opener: None }))
     }
 
     pub fn with_delivery_owner(mut self: Arc<Self>, owner: Arc<dyn Send + Sync>, deadline: std::time::Instant) -> Arc<Self> {
@@ -614,10 +625,10 @@ impl QueryContext {
         Arc::make_mut(&mut self).delivery_guard = Some(guard);
         self
     }
-    pub fn execution_observer(&self) -> Option<&Arc<dyn rtdb_plan::ExecutionObserver>> { self.execution_observer.as_ref() }
+    pub fn execution_observer(&self) -> Option<&Arc<dyn rtdb_plan::ExecutionObserver>> { self.tracing.observer.as_ref() }
     /// Applies only to cursors opened from this context; existing cursors retain their original observer.
     pub fn with_observer(mut self: Arc<Self>, observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>) -> Arc<Self> {
-        Arc::make_mut(&mut self).execution_observer = observer;
+        Arc::make_mut(&mut self).tracing.observer = observer;
         self
     }
     /// Scans opened from this context consult these before opening; see `ScanAccelerator`.
@@ -627,23 +638,23 @@ impl QueryContext {
     }
     /// Applies explicit span parentage to subsequently opened executions without thread-local context.
     pub fn with_tracer(mut self: Arc<Self>, tracer: Option<Arc<dyn rtdb_plan::Tracer>>, parent: Option<rtdb_plan::SpanContext>) -> Arc<Self> {
-        let context = Arc::make_mut(&mut self);
-        context.tracer = tracer;
-        context.trace_parent = parent;
+        let tracing = &mut Arc::make_mut(&mut self).tracing;
+        tracing.tracer = tracer;
+        tracing.parent = parent;
         self
     }
 
     pub fn start_preparation_span(&self, name: &'static str) -> Option<Box<dyn rtdb_plan::TraceSpan>> {
-        self.tracer.as_ref().filter(|tracer| tracer.query_enabled())?.start(self.trace_parent, name, &[])
+        self.tracing.query_tracer()?.start(self.tracing.parent, name, &[])
     }
 
     pub fn with_application_name(mut self: Arc<Self>, name: Option<&str>) -> Arc<Self> {
-        if rtdb_types::point_trace::selects_application(name) || self.tracer.as_ref().is_some_and(|tracer| tracer.query_enabled()) {
+        if rtdb_types::point_trace::selects_application(name) || self.tracing.query_tracer().is_some() {
             let application_name = name.and_then(|name| {
                 let reservation = self.memory.reserve(name.len().checked_add(64)?).ok()?;
                 Some((Arc::from(name), reservation))
             });
-            Arc::make_mut(&mut self).application_name = application_name;
+            Arc::make_mut(&mut self).tracing.application_name = application_name;
         }
         self
     }
@@ -1045,7 +1056,7 @@ impl ApplyArguments {
 
 impl Execution {
     pub fn in_operator(mut self) -> Self {
-        if self.context.operator_root.is_none() && (self.analysis.is_some() || self.context.trace_parent.is_some()) {
+        if self.context.operator_root.is_none() && (self.analysis.is_some() || self.context.tracing.parent.is_some()) {
             self.context = self.context.operator_scope();
         }
         self

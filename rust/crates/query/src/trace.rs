@@ -53,7 +53,7 @@ impl OperatorCounter {
 }
 
 pub(crate) fn operator_evidence_enabled(context: &QueryContext) -> bool {
-    context.trace_parent.is_some() && context.tracer.as_ref().is_some_and(|tracer| tracer.query_enabled())
+    context.tracing.parent.is_some() && context.tracing.query_tracer().is_some()
 }
 
 pub(crate) fn observed_wall_nanos() -> u64 {
@@ -107,10 +107,10 @@ pub(crate) struct QueryTrace {
 }
 impl QueryTrace {
     pub fn start(context: &Arc<QueryContext>, text: Option<&str>) -> Option<Self> {
-        let tracer = context.tracer.as_ref().filter(|tracer| tracer.query_enabled())?;
-        let mut span = tracer.start(context.trace_parent, "xtdb.query", &[])?;
+        let tracer = context.tracing.query_tracer()?;
+        let mut span = tracer.start(context.tracing.parent, "xtdb.query", &[])?;
         if let Some(text) = text { span.attribute("query.text", TraceValue::Text(text)); }
-        if let Some((name, _)) = &context.application_name { span.attribute("application.name", TraceValue::Text(name)); }
+        if let Some((name, _)) = &context.tracing.application_name { span.attribute("application.name", TraceValue::Text(name)); }
         Some(Self { span, memory: Arc::clone(&context.memory), spill: Arc::clone(&context.spill) })
     }
     pub fn context(&self) -> SpanContext { self.span.context() }
@@ -130,8 +130,8 @@ pub(crate) struct CursorTrace {
 }
 impl CursorTrace {
     pub fn new(context: &Arc<QueryContext>, kind: &'static str, name: &str, pages: bool) -> Option<Self> {
-        let tracer = context.tracer.as_ref().filter(|tracer| tracer.query_enabled())?.clone();
-        let parent = context.trace_parent?;
+        let tracer = context.tracing.query_tracer()?.clone();
+        let parent = context.tracing.parent?;
         let reservation = context.memory.reserve(name.len().checked_add(2048)?).ok()?;
         Some(Self { tracer, parent, name: name.into(), kind, span: None, started: false, total: Duration::ZERO,
             first: None, rows: 0, pulls: 0, end: SystemTime::now(), pages,

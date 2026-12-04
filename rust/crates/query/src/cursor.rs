@@ -263,7 +263,7 @@ impl PreparedQuery {
             return Ok(None);
         }
         let context = context.apply_settings(&self.settings, rtdb_expr::Parameters::Values(&[]))?;
-        let operator = if context.tracer.as_ref().is_some_and(|tracer| tracer.query_enabled()) {
+        let operator = if context.tracing.query_tracer().is_some() {
             context.operator_scope()
         } else { Arc::clone(&context) };
         let schema = self.emit_result_schema(&operator, types)?;
@@ -313,11 +313,11 @@ impl PreparedQuery {
         let projected = OwnedBatch::with_funded_columns(projected, reservation).with_schema_reservation(arrow.reservation);
         let query_span = crate::trace::QueryTrace::start(&context, text);
         let parent = query_span.as_ref().map(|span| span.context());
-        let operator = operator.with_tracer(context.tracer.clone(), parent);
+        let operator = operator.with_tracer(context.tracing.tracer.clone(), parent);
         let operator_trace = crate::trace::operator_trace(&self.relation, &operator);
-        let context = Arc::clone(&context).with_tracer(context.tracer.clone(), parent);
+        let context = Arc::clone(&context).with_tracer(context.tracing.tracer.clone(), parent);
         let trace = crate::trace::CursorTrace::new(&context, "output", "query.cursor.output", true);
-        let sample = Some(ExecutionSample::new(context.execution_observer.clone(), ExecutionTimer::Query));
+        let sample = Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query));
         Ok(Some(QueryCursor { schema, runtime_schema, result_arrow: None, input: Some(QueryInput::Projection { batch: Some(projected), trace: operator_trace }), context,
             sample, trace, query_span, plan_reservation: self._plan_reservation.clone() }))
     }
@@ -421,8 +421,8 @@ impl PreparedQuery {
         bind: impl FnOnce(&Arc<MemoryBudget>) -> Result<BoundParameters>) -> Result<QueryCursor> {
         let query_span = crate::trace::QueryTrace::start(&context, text);
         let context = match &query_span {
-            None if context.trace_parent.is_none() => context,
-            span => Arc::clone(&context).with_tracer(context.tracer.clone(), span.as_ref().map(|span| span.context())),
+            None if context.tracing.parent.is_none() => context,
+            span => Arc::clone(&context).with_tracer(context.tracing.tracer.clone(), span.as_ref().map(|span| span.context())),
         };
         if let QueryOutput::Plan(plan) = &self.output {
             let reservation = context.memory.reserve(plan.copy_bound()?)?;
@@ -470,7 +470,7 @@ impl PreparedQuery {
                 },
             }
         })).await.flatten().ok_or_else(cancelled)??;
-        let sample = Some(ExecutionSample::new(context.execution_observer.clone(), ExecutionTimer::Query));
+        let sample = Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query));
         if let (QueryOutput::Analyze(schema), Some(analysis)) = (&self.output, analysis) {
             match input {
                 QueryInput::Columns(ColumnOutput { mut input, .. }) | QueryInput::ColumnPages(mut input) | QueryInput::Ordered(mut input) => {
@@ -890,7 +890,7 @@ impl QueryCursor {
 
     fn from_output(schema: &Schema, input: QueryInput, context: Arc<QueryContext>, sample: Option<ExecutionSample>) -> Result<Self> {
         let runtime_schema = RuntimeSchema::fixed(schema, &context.memory)?;
-        let sample = sample.or_else(|| Some(ExecutionSample::new(context.execution_observer.clone(), ExecutionTimer::Query)));
+        let sample = sample.or_else(|| Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query)));
         Ok(Self { schema: Arc::clone(&runtime_schema), runtime_schema, result_arrow: None, input: Some(input), context: context.execution_child().with_plaintext(), sample, trace: None, query_span: None, plan_reservation: None })
     }
     pub fn schema(&self) -> &Schema { self.schema.schema() }
@@ -1003,7 +1003,7 @@ impl QueryCursor {
             Err(error) => { self.release_input(); self.record_error(); Err(error) }
         }
     }
-    fn record_error(&self) { if let Some(observer) = &self.context.execution_observer { observer.record_error(ExecutionError::Query); } }
+    fn record_error(&self) { if let Some(observer) = &self.context.tracing.observer { observer.record_error(ExecutionError::Query); } }
     /// Records an error while consuming a returned batch, such as row encoding or transport writing.
     /// Do not call this for `next_batch` failures, which the cursor already records.
     pub fn record_consumer_error(&self) { self.record_error(); }
@@ -1436,7 +1436,7 @@ mod tests {
         let query = PreparedQuery::new_in(parameter_values()?, &memory)?;
         for value in [7, 8] {
             let mut cursor = query.execute(Arc::clone(&context), vec![Value::I64(value)]).await?;
-            assert!(cursor.context().trace_parent.is_none());
+            assert!(cursor.context().tracing.parent.is_none());
             let page = cursor.next_batch().await?.unwrap();
             assert_eq!(rtdb_columnar::read_value(page.batch().schema_ref().field(0), page.batch().column(0).as_ref(), 0)?, Value::I64(value));
         }
