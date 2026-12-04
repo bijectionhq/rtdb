@@ -1,5 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
-use rtdb_format::{CustodyIndex, PublishRecord, keys::TrieKey, log::proto::publication};
+use rtdb_format::{CustodyIndex, PublishRecord, log::proto::publication};
+use rtdb_types::object_keys::TrieKey;
 use rtdb_index::{CatalogTrie, catalog::{BoundedCatalog, TableTries}, fold_meta::FoldMeta};
 use rtdb_storage::{ExpectedObject, reclaim::kernel::{Edge, Name}};
 use rtdb_trie::{FileClass, FileMeta};

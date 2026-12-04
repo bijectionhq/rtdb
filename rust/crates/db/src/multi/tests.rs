@@ -650,7 +650,7 @@ async fn an_unrooted_upload_survives_collection_until_its_writer_epoch_is_fenced
     writer.writes().transact(&put(1, 1, "rooted")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let upload = rtdb_storage::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(9).simple())).unwrap();
-    writer.flush_read().publications().publication().store.put_unit(&rtdb_storage::UnitName::new(upload.clone()).unwrap(), rtdb_storage::ObjectForm::Opaque, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
+    writer.flush_read().publications().publication().store.put_unit(&rtdb_storage::UnitName::new(upload.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
     assert_eq!(crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap()[&upload][0].db_writer,
         crate::domain::tags::TagWriter::Epoch(writer.authority().unwrap().epoch.0),
         "tagged before it was uploaded");
@@ -2103,7 +2103,7 @@ async fn a_worker_builds_a_compaction_at_the_writers_root_and_a_lost_build_is_co
     let built = worker.build(&request, &cancellation).await.unwrap().expect("the root offers the job");
     let lost = worker.build(&request, &cancellation).await.unwrap().expect("a second worker builds the same job");
     let objects = |record: &rtdb_format::PublishRecord| record.publication().outputs.iter()
-        .map(|output| rtdb_storage::ObjectKey::new(rtdb_format::keys::published_object_key(output.name).unwrap()).unwrap())
+        .map(|output| rtdb_storage::ObjectKey::new(rtdb_types::object_keys::published_object_key(output.name).unwrap()).unwrap())
         .collect::<Vec<_>>();
     let (published, abandoned) = (objects(&built), objects(&lost));
     assert!(published.iter().all(|key| !abandoned.contains(key)), "each build writes under fresh names");
@@ -2226,7 +2226,7 @@ async fn table_files(catalog: &rtdb_index::catalog::BoundedCatalog, table: &Tabl
     let mut files = Vec::new();
     for descriptor in catalog.tries(table).await.unwrap().descriptors() {
         for name in descriptor.object_names() {
-            files.push(rtdb_storage::ObjectKey::new(rtdb_format::keys::published_object_key(name).unwrap()).unwrap());
+            files.push(rtdb_storage::ObjectKey::new(rtdb_types::object_keys::published_object_key(name).unwrap()).unwrap());
         }
     }
     files
@@ -2596,7 +2596,7 @@ async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_p
     let sealing = UnitStore::new(Arc::clone(&raw), Arc::clone(&keyrings))
         .sealing(Arc::clone(&keys), crate::domain::tags::WriterUploadTag::new(Arc::clone(&raw), DATABASE, Some(0)));
     let orphan = rtdb_storage::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
-    sealing.put_unit(&rtdb_storage::UnitName::new(orphan.clone()).unwrap(), rtdb_storage::ObjectForm::Opaque, bytes::Bytes::from_static(b"uploaded under an ended writer epoch")).await.unwrap();
+    sealing.put_unit(&rtdb_storage::UnitName::new(orphan.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"uploaded under an ended writer epoch")).await.unwrap();
     keys.publish().await.unwrap();
     let copy = Arc::new(MemoryStore::default());
     copy.put(&orphan, cell.store.read_object(&orphan, ObjectRead::Whole).await.unwrap()).await.unwrap();
@@ -3704,7 +3704,7 @@ async fn a_worker_builds_a_derived_artefact_at_the_writers_root_and_the_writer_r
     let cancellation = tokio_util::sync::CancellationToken::new();
     let request = cell.storage.artefact_requests(DATABASE, root, &cancellation).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Artefact { kind, table: offered, .. }
-            if kind == rtdb_format::entity_history::KIND && *offered == table()))
+            if kind == rtdb_types::object_keys::ENTITY_HISTORY_KIND && *offered == table()))
         .expect("the flushed trie lacks its entity history");
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &cancellation).await.unwrap()
         .expect("the root offers the artefact");
@@ -3852,7 +3852,7 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     let file = rtdb_storage::ObjectKey::new(format!("~objects/{}/{:016x}", Uuid::from_u128(7).simple(), 1)).unwrap();
     // Uploaded under a writer epoch that has since ended, so only the unrooted publication keeps it.
     let (keys, sealing) = writer.options.units.publication(crate::domain::WriterUploadTag::new(cell.store.clone(), DATABASE, Some(0)));
-    sealing.put_unit(&rtdb_storage::UnitName::new(file.clone()).unwrap(), rtdb_storage::ObjectForm::Opaque, bytes::Bytes::from_static(b"published")).await.unwrap();
+    sealing.put_unit(&rtdb_storage::UnitName::new(file.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"published")).await.unwrap();
     keys.publish().await.unwrap();
     crate::domain::record_unrooted(cell.store.as_ref(), DATABASE, rooted + 1, std::slice::from_ref(&file)).await.unwrap();
 

@@ -1358,7 +1358,7 @@ mod tests {
         use rtdb_types::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion};
 
         let directory = tempfile::tempdir().unwrap();
-        let open = || Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_format::keys::is_compacted_primary_file));
+        let open = || Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_types::object_keys::is_compacted_primary_file));
         let store = open();
         let mut writer = CapturingWriter {
             store: open(),

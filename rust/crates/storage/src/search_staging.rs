@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use rtdb_format::search_manifest::SearchStagingOwner;
+use rtdb_types::search_staging::SearchStagingOwner;
 
 use crate::ObjectStore;
 

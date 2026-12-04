@@ -5,7 +5,7 @@ use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope};
 use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionState, PartitionValue, TrieCatalog, TrieState, catalog::{BoundedCatalog, Decision, pages::read::PageCache}, fold_meta::FoldMeta};
 use rtdb_index_catalog::TableCatalog;
 use rtdb_format::PublishRecord;
-use rtdb_format::keys::{ArtefactId, ArtefactOwner, TableSlug, TrieKey};
+use rtdb_types::object_keys::{ArtefactId, ArtefactOwner, TableSlug, TrieKey};
 use rtdb_maintenance::ArtefactDriver;
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDefinition, ArtefactJob, SnapshotSource, available_artefact_jobs, retired_artefacts, stray_artefacts};
 use rtdb_storage::{ObjectKey, ObjectStore, catalog_authority::CatalogAuthority};
@@ -121,7 +121,7 @@ async fn a_stored_artefact_build_registers_no_catalog() {
     state.publish_catalog_cut(selected, rtdb_types::CatalogCheckpoint { boundary: selected.through, root: [1; 32] }).unwrap();
 
     let directory = tempfile::tempdir().unwrap();
-    let open = || Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_format::keys::is_compacted_primary_file));
+    let open = || Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_types::object_keys::is_compacted_primary_file));
     let collector = open();
     let builder = Arc::new(HeldBuild::default());
     let (driver, handle) = ArtefactDriver::new(state, builder.clone(), Arc::new(Applying),
@@ -162,7 +162,7 @@ fn a_stray_is_an_unrecorded_object_of_a_settled_definition_no_longer_in_force_un
 
 #[test]
 fn a_retired_record_is_one_of_the_kind_on_a_live_trie_whose_settled_definition_left_force() {
-    let live: rtdb_format::keys::TrieKey = "l02-rc-p0-b00".parse().unwrap();
+    let live: rtdb_types::object_keys::TrieKey = "l02-rc-p0-b00".parse().unwrap();
     let with = |id: &str, version: i64| ArtefactRecord { definition_version: Some(version), ..record(id) };
     let other = ArtefactRecord { kind: Some("other".into()), ..record("gone") };
     let catalog = catalog().with_artefacts(&table(), [(live.clone(), with("body", 1)), (live.clone(), with("title", 5)), (live.clone(), with("title", 9)), (live.clone(), other),
@@ -209,7 +209,7 @@ fn a_pack_can_replace_existing_singletons_with_live_primaries_from_different_blo
     for member in job.tries() {
         let trie = packed.trie(&table(), &member).unwrap();
         let recorded = trie.artefact("search", &aid("body"), 1).unwrap();
-        assert_eq!(ArtefactOwner::of(&member, recorded).unwrap(), job.owner);
+        assert_eq!(rtdb_format::artefact_keys::artefact_owner(&member, recorded).unwrap(), job.owner);
     }
 }
 

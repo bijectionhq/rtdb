@@ -26,10 +26,10 @@ pub fn framed(key: &ObjectKey) -> bool {
     let key = key.as_str();
     primary_data(key)
         || run_index(key)
-        || key.parse::<rtdb_format::keys::PhysicalObjectName>().is_ok()
-        || rtdb_format::entity_history::is_ranged_artefact(key)
-        || rtdb_format::keys::is_ranged_spatial_artefact(key)
-        || rtdb_format::term_directory::page_digest(key).is_some()
+        || key.parse::<rtdb_types::object_keys::PhysicalObjectName>().is_ok()
+        || rtdb_types::object_keys::is_ranged_artefact(key)
+        || rtdb_types::object_keys::is_ranged_spatial_artefact(key)
+        || rtdb_types::object_keys::table_page_digest(key, rtdb_types::object_keys::TERM_DIRECTORY_PAGE_OWNER).is_some()
 }
 
 pub fn primary_data(key: &str) -> bool {
@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn ranged_spatial_postings_use_authenticated_frames() {
-        use rtdb_format::keys::{ArtefactId, SPATIAL_ARTEFACT_KIND, TableSlug, spatial_posting_id};
+        use rtdb_types::object_keys::{ArtefactId, SPATIAL_ARTEFACT_KIND, TableSlug, spatial_posting_id};
 
         let table = TableSlug::for_oid(16_384);
         let trie = "l00-rc-b00".parse().unwrap();

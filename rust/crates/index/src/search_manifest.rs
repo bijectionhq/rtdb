@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::{log::proto::{RetiredSearchRun, RetiredTermDirectory, SearchRun, SearchRunChange, TermDirectoryRoot}, term_directory};
-use rtdb_format::keys::ArtefactId;
+use rtdb_types::object_keys::ArtefactId;
 use rtdb_types::{ReplicaPosition, Timestamp};
 #[cfg(test)]
 use rtdb_types::{Anomaly, Result};
@@ -462,7 +462,7 @@ mod tests {
 
     #[test]
     fn a_retired_search_run_is_collected_after_the_horizon_whatever_a_reader_holds() {
-        use rtdb_format::keys::TrieKey;
+        use rtdb_types::object_keys::TrieKey;
         use rtdb_types::{kernel::Pos, TableRef};
 
         let state = crate::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();

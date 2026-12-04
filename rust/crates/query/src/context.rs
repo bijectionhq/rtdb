@@ -1382,7 +1382,7 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
 
 #[cfg(test)]
 mod accelerator_tests {
-    use rtdb_format::keys::TrieKey;
+    use rtdb_types::object_keys::TrieKey;
     use rtdb_index::{CatalogTrie, PartitionState, TrieCatalog};
     use rtdb_types::{Iid, kernel::Pos};
 

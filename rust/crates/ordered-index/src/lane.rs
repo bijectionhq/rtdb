@@ -12,7 +12,7 @@ use rtdb_index::{
 use rtdb_types::{Result, StorageEpoch, StorageVersion, Timestamp};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_format::keys::ORDERED_INDEX_ARTEFACT_KIND;
+use rtdb_types::object_keys::ORDERED_INDEX_ARTEFACT_KIND;
 
 use super::OrderedIndexMaintenance;
 

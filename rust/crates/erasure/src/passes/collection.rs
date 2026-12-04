@@ -1026,7 +1026,7 @@ impl Reclamation<'_> {
             for table in tables {
                 for descriptor in catalog.tries(&table).await?.descriptors() {
                     for name in descriptor.object_names() {
-                        reachable.insert(ObjectKey::new(rtdb_format::keys::published_object_key(name)?)?);
+                        reachable.insert(ObjectKey::new(rtdb_types::object_keys::published_object_key(name)?)?);
                     }
                     reachable.extend(super::erasure::successor_objects(self.storage.store().as_ref(), self.storage.units(), descriptor).await?);
                 }

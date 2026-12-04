@@ -4,7 +4,6 @@ pub mod erase;
 mod image;
 pub mod ledger;
 pub mod names;
-pub mod pages;
 pub mod roots;
 mod trace;
 

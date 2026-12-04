@@ -2,7 +2,8 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_fold::digest::{CatalogMetadata, sigma_cat};
-use rtdb_format::{catalog::TableEntry, keys::TableSlug};
+use rtdb_format::catalog::TableEntry;
+use rtdb_types::object_keys::TableSlug;
 use rtdb_storage::ObjectStore;
 use rtdb_types::{Anomaly, ObjectNameKey, Result, TableRef, Timestamp, kernel::{DatabaseId, Digest, ObjectName, ObjectRef, Pos}};
 use serde::Serialize;

@@ -364,10 +364,10 @@ impl ObjectStore for FaultStore {
         self.owner.around(Operation::Put, Some(key), self.inner.write(key, bytes, precondition)).await
     }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> { self.owner.around(Operation::PutFile, Some(key), self.inner.put_file(key, source)).await }
-    async fn put_unit(&self, name: &rtdb_storage::UnitName, form: rtdb_storage::ObjectForm, bytes: Bytes) -> Result<rtdb_storage::StoredUnit> {
+    async fn put_unit(&self, name: &rtdb_storage::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> Result<rtdb_storage::StoredUnit> {
         self.owner.around(Operation::Put, Some(name.key()), self.inner.put_unit(name, form, bytes)).await
     }
-    async fn put_unit_file(&self, name: &rtdb_storage::UnitName, form: rtdb_storage::ObjectForm, source: &Path) -> Result<rtdb_storage::StoredUnit> {
+    async fn put_unit_file(&self, name: &rtdb_storage::UnitName, form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> Result<rtdb_storage::StoredUnit> {
         self.owner.around(Operation::PutFile, Some(name.key()), self.inner.put_unit_file(name, form, source)).await
     }
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.owner.around(Operation::List, directory, self.inner.list(directory)).await }

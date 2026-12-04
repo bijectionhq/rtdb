@@ -4,7 +4,8 @@ use arrow_array::Array;
 use rtdb_format::term_directory;
 use rtdb_format::log::proto::{SourceReceipt, TermDirectoryRoot};
 use rtdb_index_io::ObjectPageStore;
-use rtdb_format::{Retirement, keys::{ArtefactId, TableSlug, TrieKey}, log::proto::{SearchRun, SearchRunChange}};
+use rtdb_format::{Retirement, log::proto::{SearchRun, SearchRunChange}};
+use rtdb_types::object_keys::{ArtefactId, TableSlug, TrieKey};
 use rtdb_index::{PartitionValue, Snapshot, StagedDerived, TrieCatalog, catalog::Decision};
 use rtdb_index::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
 use rtdb_index::artefact::{ArtefactDefinition, ArtefactPublisher, SnapshotSource};
@@ -1073,8 +1074,8 @@ fn normalized_revisions_preserve_order_and_frequency() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::{PublishRecord, data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, keys::PhysicalObjectName,
-        log::proto::publication};
+    use rtdb_format::{PublishRecord, data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, log::proto::publication};
+    use rtdb_types::object_keys::PhysicalObjectName;
     use rtdb_index::{BoundedCatalog, CatalogTrie, DerivedPublisher, PartitionState, TrieCatalog, catalog::pages::read::PageCache, fold_meta::FoldMeta};
     use rtdb_index_catalog::{TableCatalog, TableMeta};
     use rtdb_index::table_history::{HistoryVisitor, TableHistorySource};
@@ -1588,7 +1589,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let local = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
         assert!(!builder(Arc::new(local)).can_stage_logical().await.unwrap());
-        let local = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_format::keys::is_compacted_primary_file);
+        let local = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_types::object_keys::is_compacted_primary_file);
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let slug = TableSlug::recorded("public$docs").unwrap();
         for builder in [builder(Arc::new(local)), builder(Arc::new(MemoryStore::default()))] {

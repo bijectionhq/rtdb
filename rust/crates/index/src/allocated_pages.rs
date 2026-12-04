@@ -1,13 +1,11 @@
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_format::{
-    cow_tree::{PageAddress, PageDigest, PageStore, RootRef, page_children},
-    keys::PhysicalObjectName,
-};
-use rtdb_reclaim::{Edge, Edges, Position};
+use rtdb_format::cow_tree::{PageAddress, PageDigest, PageStore, RootRef, page_children};
+use rtdb_types::object_keys::PhysicalObjectName;
+use rtdb_storage::reclaim::kernel::{Edge, Edges, Position};
 use rtdb_types::{Anomaly, Result};
 
-use super::{
+use rtdb_storage::reclaim::{
     allocate::{AllocationWriter, StoredAllocation},
     names::ObjectCoordinate,
 };
@@ -95,17 +93,17 @@ impl PageStore for AllocatedPages<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::ObjectRead;
+    use rtdb_storage::ObjectRead;
     use std::{collections::BTreeMap, ops::RangeInclusive, sync::Arc};
 
     use super::*;
-    use crate::{
+    use rtdb_storage::{
         MemoryStore, ObjectKey, ObjectStore,
         reclaim::ledger::{Ledger, ReclamationLedger},
         sealing::cipher::Cipher,
     };
     use rtdb_format::cow_tree::{self, Edit, NoSummary, Row, page_key};
-    use rtdb_reclaim::{EdgeSet, DatabaseId, SourcePosition, SourceWatermarks, Src};
+    use rtdb_storage::reclaim::kernel::{EdgeSet, DatabaseId, SourcePosition, SourceWatermarks, Src};
     use rtdb_types::MemoryBudget;
 
     struct StoredPages {

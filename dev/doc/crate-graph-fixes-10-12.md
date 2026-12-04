@@ -278,6 +278,10 @@ Staying in the store:
 - The disk cache stays a Monitor Object: a reader waits on another reader's fetch of the same object through its `Claims` signal, and it stays in the store.
 ### Edges removed and depth
 
+The normal `storage → format` edge is gone.
+Durable object addresses and staging identities are passive values in `rtdb-types`, and Arrow page layout is a passive parser in `rtdb-columnar`.
+The fold adapts allocated pages and publication overlays, and publication writers encode the store's sealed-page receipt at their own wire boundary.
+
 - `storage → format` (45 production references at the §3 count) goes entirely: fix 10 takes the key, envelope and sealing references, and this fix takes `cow_tree`, `page_directory`, `page_layout`, `search_manifest`, `ipc` and `log::proto`.
 - `storage → reclaim` loses `cow_pages`' references, and `storage → crypt` its last, the log's sealing.
 - The Kafka client stack serves Kafka Connect after the classic Kafka log backend was retired.

@@ -1,8 +1,8 @@
 use std::fmt;
 use std::str::FromStr;
 
-use rtdb_types::kernel::{DatabaseId, ObjectName};
-use rtdb_types::{Anomaly, Result, kernel::Pos, lex_hex};
+use crate::kernel::{DatabaseId, ObjectName};
+use crate::{Anomaly, Result, kernel::Pos, lex_hex};
 use rtdb_java_date::CivilDate;
 use serde::Serialize;
 use uuid::{Uuid, Variant};
@@ -116,17 +116,17 @@ impl FromStr for PhysicalObjectName {
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize)]
 pub struct TableSlug(String);
 
-pub fn skipped_tx_key(position: rtdb_types::SourcePosition) -> String {
+pub fn skipped_tx_key(position: crate::SourcePosition) -> String {
     let digits = position.0.to_string();
     format!("skipped-txs/{}{digits}", digits.len() - 1)
 }
 
-pub fn skipped_tx_position(path: &str) -> Option<rtdb_types::SourcePosition> {
+pub fn skipped_tx_position(path: &str) -> Option<crate::SourcePosition> {
     let name = path.strip_prefix("skipped-txs/")?;
     (1..=2).find_map(|width| {
         let (_, digits) = name.split_at_checked(width)?;
         let position = digits.parse::<i64>().ok().filter(|position| *position >= 0)?;
-        let source = rtdb_types::SourcePosition(position);
+        let source = crate::SourcePosition(position);
         (skipped_tx_key(source) == path).then_some(source)
     })
 }
@@ -183,22 +183,6 @@ impl FromStr for ArtefactId {
         Ok(parsed)
     }
 }
-
-macro_rules! named_by_artefact_id {
-    ($($record:ty),*) => {$(
-        impl $record {
-            /// The definition and layout the record names, by ordinal and encoding.
-            pub fn artefact_id(&self) -> ArtefactId { ArtefactId::new(self.definition_ordinal(), self.encoding()) }
-
-            pub fn names(&self, id: &ArtefactId) -> bool { self.definition_ordinal() == id.ordinal && self.encoding() == id.encoding }
-
-            /// Whether the record names a definition at all: an empty encoding names none.
-            pub fn names_any(&self) -> bool { self.definition_ordinal.is_some() && !self.encoding().is_empty() && self.encoding().len() <= 512 }
-        }
-    )*};
-}
-
-named_by_artefact_id!(crate::log::proto::ArtefactRecord, crate::log::proto::SearchRun, crate::log::proto::TermDirectoryRoot);
 
 pub const ORDERED_INDEX_ARTEFACT_KIND: &str = "ordered-index";
 
@@ -277,11 +261,6 @@ impl TableSlug {
             if component.is_empty() || matches!(component, "." | "..") || component.contains(['/', '\\', '\0']) { return Err(invalid_key(component)); }
         }
         Ok(format!("{}/{kind}/{id}-v{definition_version}.bin", self.owner_prefix(owner)))
-    }
-
-    /// The object a record on `trie`'s entry names: under the trie's own prefix, or under its partition group's for a group-scoped record.
-    pub fn recorded_artefact_key(&self, trie: &TrieKey, record: &crate::log::proto::ArtefactRecord) -> Result<String> {
-        self.owner_artefact_key(&ArtefactOwner::of(trie, record)?, record.kind(), &record.artefact_id(), record.definition_version())
     }
 
 }
@@ -408,23 +387,6 @@ impl ArtefactPack {
 }
 
 impl ArtefactOwner {
-    /// The owner of a record on `trie`'s entry: the trie, or its partition group for a group-scoped record.
-    pub fn of(trie: &TrieKey, record: &crate::log::proto::ArtefactRecord) -> Result<Self> {
-        match record.scope() {
-            crate::log::proto::ArtefactScope::Trie => Ok(Self::Trie(trie.clone())),
-            crate::log::proto::ArtefactScope::PartGroup => trie.part_group().map(Self::Group)
-                .ok_or_else(|| Anomaly::incorrect("rtdb.format/invalid-artefact-scope", format!("Trie {trie} belongs to no partition group"))),
-            crate::log::proto::ArtefactScope::Pack => {
-                if record.pack_members.len() > ArtefactPack::MAX_MEMBERS { return Err(invalid_key("artefact pack members")); }
-                let members = record.pack_members.iter().map(|key| key.parse()).collect::<Result<Vec<_>>>()?;
-                let pack = ArtefactPack::new(members)?;
-                if !pack.members().contains(trie) || !pack.members().iter().map(ToString::to_string).eq(record.pack_members.iter().cloned()) {
-                    return Err(invalid_key("artefact pack owner"));
-                }
-                Ok(Self::Pack(pack))
-            }
-        }
-    }
     /// The tries whose data files the artefact is derived from.
     pub fn tries(&self) -> Vec<TrieKey> {
         match self { Self::Trie(trie) => vec![trie.clone()], Self::Group(group) => group.members(), Self::Pack(pack) => pack.members().to_vec() }
@@ -569,20 +531,13 @@ mod catalog_retirement_tests {
     }
 
     #[test]
-    fn artefact_keys_and_records_hold_no_index_name() {
+    fn artefact_keys_hold_no_index_name() {
         let slug = TableSlug::for_oid(16_384);
         let id = ArtefactId::new(16_390, "standard.a1p2f16");
         let trie: TrieKey = "l00-rc-b00".parse().unwrap();
         let key = slug.artefact_key(&trie, "search", &id, 7).unwrap();
         assert_eq!(key, "tables/16384/artefacts/l00-rc-b00/search/16390~standard.a1p2f16-v7.bin");
         assert_eq!(slug.parse_artefact_key(&key), Some((ArtefactOwner::Trie(trie), "search".into(), id.clone(), 7)));
-        let record = crate::log::proto::ArtefactRecord {
-            kind: Some("search".into()), definition_ordinal: Some(id.ordinal), encoding: Some(id.encoding.clone()),
-            definition_version: Some(7), ..Default::default()
-        };
-        assert_eq!(record.artefact_id(), id);
-        let encoded = prost::Message::encode_to_vec(&record);
-        assert!(!encoded.windows(b"my_index".len()).any(|window| window == b"my_index"), "a record carries no index name");
         assert!("my_index~standard.a1p2f16".parse::<ArtefactId>().is_err(), "an id naming an index is not an artefact id");
     }
 
@@ -592,4 +547,124 @@ mod catalog_retirement_tests {
         assert!(!is_compacted_catalog_file("tables/docs/artefacts/l00-rc-b00/search/16384~f16-v1.bin"));
         assert!(!is_compacted_catalog_file("tables/docs/artefacts/packs/pack~l02-rc-p0-b00~l02-rc-p1-b00/search/16384~f16-v1.bin"));
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum ObjectKind {
+    File,
+    Manifest,
+}
+
+impl ObjectKind {
+    fn path(self) -> &'static str {
+        match self {
+            Self::File => "file",
+            Self::Manifest => "manifest",
+        }
+    }
+}
+
+/// A SHA-256 digest of the complete stored ciphertext identifies the expected bytes.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct ObjectId {
+    pub database: Uuid,
+    pub kind: ObjectKind,
+    pub epoch: u64,
+    pub seq: u64,
+    pub digest: [u8; 32],
+}
+
+impl fmt::Display for ObjectId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "db/{}/{}/{}/{}/",
+            self.database,
+            self.kind.path(),
+            self.epoch,
+            self.seq
+        )?;
+        for byte in self.digest {
+            write!(f, "{byte:02x}")?;
+        }
+        Ok(())
+    }
+}
+
+impl FromStr for ObjectId {
+    type Err = Anomaly;
+
+    fn from_str(key: &str) -> Result<Self> {
+        fn parse(key: &str) -> Option<ObjectId> {
+            let mut parts = key.split('/');
+            if parts.next()? != "db" {
+                return None;
+            }
+            let database = parts.next()?.parse().ok()?;
+            let kind = match parts.next()? {
+                "file" => ObjectKind::File,
+                "manifest" => ObjectKind::Manifest,
+                _ => return None,
+            };
+            let epoch = parts.next()?.parse().ok()?;
+            let seq = parts.next()?.parse().ok()?;
+            let hex = parts.next()?;
+            if hex.len() != 64 || !hex.is_ascii() || parts.next().is_some() {
+                return None;
+            }
+            let mut digest = [0; 32];
+            for (i, byte) in digest.iter_mut().enumerate() {
+                *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()?;
+            }
+            Some(ObjectId {
+                database,
+                kind,
+                epoch,
+                seq,
+                digest,
+            })
+        }
+
+        parse(key)
+            .filter(|id| id.to_string() == key)
+            .ok_or_else(|| Anomaly::fault("rtdb.format/invalid-log-envelope", "Expected a canonical epoch-scoped object key"))
+    }
+}
+
+pub const ENTITY_HISTORY_KIND: &str = "entity-history";
+pub const ENTITY_HISTORY_ENCODING: &str = "headers-2";
+
+pub fn entity_history_id() -> ArtefactId { ArtefactId::built_in(ENTITY_HISTORY_ENCODING) }
+pub const ENTITY_HISTORY_VERSION: i64 = 2;
+pub fn is_ranged_artefact(key: &str) -> bool {
+    key.strip_prefix("tables/").and_then(|tail| tail.split_once("/artefacts/"))
+        .and_then(|(slug, _)| TableSlug::recorded(slug).ok())
+        .and_then(|slug| slug.parse_artefact_key(key))
+        .is_some_and(|(owner, kind, artefact, generation)| matches!(owner, ArtefactOwner::Trie(_))
+            && ((kind == ENTITY_HISTORY_KIND && artefact == entity_history_id() && generation == ENTITY_HISTORY_VERSION)
+                || (kind == "search" && artefact.encoding.ends_with("f16w"))))
+}
+
+
+pub const TERM_DIRECTORY_PAGE_OWNER: &str = "term-directory";
+
+/// The digest of a page stored under a table's `owner` tree, as `page_key` names it.
+pub fn table_page_digest(key: &str, owner: &str) -> Option<[u8; 32]> {
+    let (slug, file) = key
+        .strip_prefix("tables/")?
+        .split_once(&format!("/{owner}/pages/"))?;
+    TableSlug::recorded(slug).ok()?;
+    let hex = file.strip_suffix(".arrow")?;
+    if hex.len() != 64
+        || !hex
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return None;
+    }
+    let mut hash = [0; 32];
+    for (i, byte) in hash.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(hash)
 }

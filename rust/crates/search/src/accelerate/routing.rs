@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 
-use rtdb_format::keys::{ArtefactOwner, TrieKey};
+use rtdb_types::object_keys::{ArtefactOwner, TrieKey};
 use rtdb_index::{Snapshot, TrieCatalog};
 use rtdb_storage::ObjectKey;
 use rtdb_types::{MemoryBudget, MemoryReservation, Result, TableRef, TemporalBounds};
@@ -20,7 +20,7 @@ pub(crate) struct TableRouting {
 pub(crate) struct Pack {
     pub key: ObjectKey,
     pub owner: ArtefactOwner,
-    pub artefact_id: rtdb_format::keys::ArtefactId,
+    pub artefact_id: rtdb_types::object_keys::ArtefactId,
     pub locator: TreeLocator,
     pub members: BTreeMap<u32, TrieKey>,
     sections: Option<Vec<Section>>,
@@ -60,7 +60,7 @@ impl TableRouting {
         Self::open_formats(snapshot, definition, &[(crate::lane::history_id(definition), file::LOGICAL_FORMAT_VERSION)], budget)
     }
 
-    fn open_formats(snapshot: &Snapshot, definition: &SearchDefinition, ids: &[(rtdb_format::keys::ArtefactId, i32)], budget: Option<&Arc<MemoryBudget>>) -> Result<Self> {
+    fn open_formats(snapshot: &Snapshot, definition: &SearchDefinition, ids: &[(rtdb_types::object_keys::ArtefactId, i32)], budget: Option<&Arc<MemoryBudget>>) -> Result<Self> {
         let mut packs = BTreeMap::<ObjectKey, Pack>::new();
         let mut bytes = 1024usize;
         let mut reservation = budget.map(|budget| budget.reserve(bytes)).transpose()?;
@@ -80,9 +80,9 @@ impl TableRouting {
                     i64::try_from(locator.length).ok() == record.file_size
                         && locator.format() == expected
                 }) else { continue; };
-                let owner = ArtefactOwner::of(&trie.key, record)?;
+                let owner = rtdb_format::artefact_keys::artefact_owner(&trie.key, record)?;
                 let Some(member) = owner.tries().iter().position(|key| key == &trie.key) else { continue; };
-                let key = ObjectKey::new(entry.slug.recorded_artefact_key(&trie.key, record)?)?;
+                let key = ObjectKey::new(rtdb_format::artefact_keys::recorded_artefact_key(&entry.slug, &trie.key, record)?)?;
                 let pack = packs.entry(key.clone()).or_insert_with(|| {
                     bytes = bytes.saturating_add(stats.len()).saturating_add(768);
                     Pack { key, owner, artefact_id: record.artefact_id(), locator: locator.clone(),

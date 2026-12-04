@@ -75,14 +75,14 @@ type DefinitionKey = (String, Vec<(Option<(i64, i64)>, Option<i64>)>);
 
 /// A recorded search file a scan could not read, awaiting the lane's check; its owner is the trie or partition group the file was built over.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Suspect { pub database: String, pub table: rtdb_types::TableRef, pub owner: rtdb_format::keys::ArtefactOwner, pub artefact_id: rtdb_format::keys::ArtefactId, pub version: i64 }
+pub struct Suspect { pub database: String, pub table: rtdb_types::TableRef, pub owner: rtdb_types::object_keys::ArtefactOwner, pub artefact_id: rtdb_types::object_keys::ArtefactId, pub version: i64 }
 
 /// The recorded files, logical runs and term directories scans could not read, which each database's lane waits on and repairs.
 #[derive(Default)]
 pub struct Repairs {
     files: Mutex<BTreeSet<Suspect>>,
     runs: Mutex<BTreeSet<(String, rtdb_types::TableRef, [u8; 32])>>,
-    term_directories: Mutex<BTreeSet<(String, rtdb_types::TableRef, rtdb_format::keys::ArtefactId, i64)>>,
+    term_directories: Mutex<BTreeSet<(String, rtdb_types::TableRef, rtdb_types::object_keys::ArtefactId, i64)>>,
     reported: Mutex<BTreeMap<String, Arc<RepairSignal>>>,
 }
 
@@ -140,18 +140,18 @@ impl Repairs {
         self.runs.lock().remove(&(database.to_owned(), table.clone(), id));
     }
 
-    fn mark_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_format::keys::ArtefactId, version: i64) {
+    fn mark_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_types::object_keys::ArtefactId, version: i64) {
         let mut directories = self.term_directories.lock();
         if directories.len() < 1024 && directories.insert((database.to_owned(), table.clone(), id.clone(), version)) {
             self.notifier(database).report();
         }
     }
 
-    pub(crate) fn term_directory_suspect(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_format::keys::ArtefactId, version: i64) -> bool {
+    pub(crate) fn term_directory_suspect(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_types::object_keys::ArtefactId, version: i64) -> bool {
         self.term_directories.lock().contains(&(database.to_owned(), table.clone(), id.clone(), version))
     }
 
-    pub(crate) fn clear_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_format::keys::ArtefactId, version: i64) {
+    pub(crate) fn clear_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_types::object_keys::ArtefactId, version: i64) {
         self.term_directories.lock().remove(&(database.to_owned(), table.clone(), id.clone(), version));
     }
 
@@ -679,10 +679,10 @@ impl BuiltFiles {
 
 /// A trie's search file as a scan reads it: the trie's data file, the identity the file's kept answers go by, the file, and which of its members the trie is.
 /// The tries of a partition group share one file, each its own member.
-pub struct TrieFile { pub trie: rtdb_format::keys::TrieKey, pub data: rtdb_storage::ObjectKey, pub identity: String, pub file: Arc<SearchFile>, pub member: u32 }
+pub struct TrieFile { pub trie: rtdb_types::object_keys::TrieKey, pub data: rtdb_storage::ObjectKey, pub identity: String, pub file: Arc<SearchFile>, pub member: u32 }
 
 pub struct SearchBuild<'a> {
-    pub trie: &'a rtdb_format::keys::TrieKey,
+    pub trie: &'a rtdb_types::object_keys::TrieKey,
     pub data: &'a ObjectKey,
     pub columns: &'a [String],
     pub analyzer: rtdb_text::Analyzer,
@@ -868,12 +868,12 @@ impl SearchRuntime {
         Ok(tree)
     }
 
-    pub(crate) async fn logical_file(&self, storage: &Arc<BufferPool>, slug: &rtdb_format::keys::TableSlug,
+    pub(crate) async fn logical_file(&self, storage: &Arc<BufferPool>, slug: &rtdb_types::object_keys::TableSlug,
         run: &rtdb_format::log::proto::SearchRun, columns: &[String]) -> Result<Arc<crate::file::TreeFile>> {
         self.open_logical(storage, slug, run, columns, false).await
     }
 
-    pub(crate) async fn open_logical(&self, storage: &Arc<BufferPool>, slug: &rtdb_format::keys::TableSlug,
+    pub(crate) async fn open_logical(&self, storage: &Arc<BufferPool>, slug: &rtdb_types::object_keys::TableSlug,
         run: &rtdb_format::log::proto::SearchRun, columns: &[String], fresh: bool) -> Result<Arc<crate::file::TreeFile>> {
         let key = ObjectKey::new(run.object_key()?)?;
         let locator = std::str::from_utf8(run.locator()).ok().and_then(crate::file::TreeLocator::decode)
@@ -1203,7 +1203,7 @@ impl SearchRuntime {
         })
     }
 
-    pub(crate) fn report_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_format::keys::ArtefactId, version: i64) {
+    pub(crate) fn report_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_types::object_keys::ArtefactId, version: i64) {
         self.record_serving_gap();
         self.repairs.mark_term_directory(database, table, id, version);
     }
@@ -1218,7 +1218,7 @@ impl rtdb_index::artefact::SearchAudit for SearchRunAudit {
     }
 
     async fn visit_run_versions(
-        &self, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &rtdb_format::keys::TableSlug,
+        &self, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &rtdb_types::object_keys::TableSlug,
         run: &rtdb_format::log::proto::SearchRun,
         visit: &mut (dyn FnMut(rtdb_types::Iid, rtdb_types::Timestamp, u64) -> Result<()> + Send),
     ) -> Result<usize> {
@@ -1230,7 +1230,7 @@ impl rtdb_index::artefact::SearchAudit for SearchRunAudit {
 /// names, read from the run's object as it is stored now, under the columns its root records: what an erase's audit
 /// reads to confirm that no erased version remains in a reachable run. Returns the number of document pages read.
 async fn visit_run_versions(
-    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &rtdb_format::keys::TableSlug, run: &rtdb_format::log::proto::SearchRun,
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &rtdb_types::object_keys::TableSlug, run: &rtdb_format::log::proto::SearchRun,
     mut visit: impl FnMut(rtdb_types::Iid, rtdb_types::Timestamp, u64) -> Result<()> + Send,
 ) -> Result<usize> {
     let key = ObjectKey::new(run.object_key()?)?;
@@ -1407,7 +1407,7 @@ mod tests {
         store.put(&data, data_file()).await.unwrap();
         let columns = vec!["body".to_string()];
         let runtime = SearchRuntime::new(1 << 20);
-        let trie: rtdb_format::keys::TrieKey = "l00-rc-b00".parse().unwrap();
+        let trie: rtdb_types::object_keys::TrieKey = "l00-rc-b00".parse().unwrap();
         let build = || SearchBuild { trie: &trie, data: &data, columns: &columns, analyzer: rtdb_text::Analyzer::Simple };
         let (first, second) = tokio::join!(
             runtime.built("xtdb", &pool, build(), &memory, &cancellation),

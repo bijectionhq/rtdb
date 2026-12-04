@@ -1,13 +1,13 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
-use rtdb_format::keys::spatial_posting_id;
+use rtdb_types::object_keys::spatial_posting_id;
 use rtdb_index::artefact::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCursor, QueryOptions};
 use rtdb_types::{Anomaly, Result, SpatialGeometryEncoding, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
 
-pub(crate) use rtdb_format::keys::SPATIAL_ARTEFACT_KIND as KIND;
+pub(crate) use rtdb_types::object_keys::SPATIAL_ARTEFACT_KIND as KIND;
 
 pub(crate) struct Definition {
     pub(crate) name: String,
@@ -22,7 +22,7 @@ pub(crate) struct Definition {
 }
 
 impl Definition {
-    pub(crate) fn artefact_id(&self) -> rtdb_format::keys::ArtefactId {
+    pub(crate) fn artefact_id(&self) -> rtdb_types::object_keys::ArtefactId {
         spatial_posting_id(self.ordinal)
     }
 

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::keys::TrieKey;
+use rtdb_types::object_keys::TrieKey;
 use rtdb_index::{CatalogTrie, PartitionState, Snapshot, StagedWrite, StoredOperation, TransactionBuffer};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{kernel::Pos, EntityId, LineageKeys, Interval, LogicalType, ScalarType, TableRef, Timestamp, TransactionKey, TxId, Value};

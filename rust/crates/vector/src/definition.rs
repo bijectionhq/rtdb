@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use arrow_array::{Float32Array, Float64Array, RecordBatch};
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, estimate_read_value_bytes, read_execution_value};
-use rtdb_format::keys::ArtefactId;
+use rtdb_types::object_keys::ArtefactId;
 use rtdb_index::artefact::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_types::{Anomaly, ListKind, LogicalType, Result, ScalarType, TableRef, Value};
@@ -312,7 +312,7 @@ fn sql_row<'a>(
         approximate: Approximate::new(Method::parse(&catalog_text(cell(6)?)?)?, recall)?,
         generation: catalog_integer(cell(8)?)?,
         row_id: catalog_text(cell(9)?)?,
-        ordinal: rtdb_format::keys::BUILT_IN_ARTEFACT_ORDINAL,
+        ordinal: rtdb_types::object_keys::BUILT_IN_ARTEFACT_ORDINAL,
     })
 }
 

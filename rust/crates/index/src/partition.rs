@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
-use rtdb_format::keys::TrieKey;
+use rtdb_types::object_keys::TrieKey;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, CatalogCheckpoint, LineageKeys, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
 

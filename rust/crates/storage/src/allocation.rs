@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rtdb_format::keys::PhysicalObjectName;
+use rtdb_types::object_keys::PhysicalObjectName;
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 

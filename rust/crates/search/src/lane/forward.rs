@@ -5,7 +5,7 @@ use rtdb_index::artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 
 use super::*;
 
-pub(crate) fn forward_id(definition: &SearchDefinition) -> rtdb_format::keys::ArtefactId {
+pub(crate) fn forward_id(definition: &SearchDefinition) -> rtdb_types::object_keys::ArtefactId {
     definition.artefact_id_for(crate::file::LOGICAL_FORMAT_VERSION).suffixed("w")
 }
 

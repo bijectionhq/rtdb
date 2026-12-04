@@ -3,9 +3,11 @@
 
 use std::path::Path;
 
-use rtdb_format::{Retirement, derived_retirement, keys::{TrieKey, published_object_key}, log::proto::{ArtefactRecord, publication}};
+use rtdb_format::{Retirement, derived_retirement, log::proto::{ArtefactRecord, publication}};
+use rtdb_types::object_keys::{TrieKey, published_object_key};
 use rtdb_storage::{ObjectKey, ObjectStore, UnitName, allocation::ObjectAllocator};
-use rtdb_format::{catalog::TableEntry, page_layout::ObjectForm};
+use rtdb_format::catalog::TableEntry;
+use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, ObjectName, Pos}};
 use sha2::{Digest as _, Sha256};
 
@@ -77,7 +79,7 @@ pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn Derive
     };
     let file = publication::DerivedFile {
         object: Some(publication::PhysicalObject {
-            sealed: stored.sealed_under(),
+            sealed: rtdb_format::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
             name: Some(name.into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), version: version.clone(),
         }),
         metadata: Some(ArtefactRecord { published_version: version, ..staged.record }),
@@ -117,7 +119,8 @@ pub fn any_published(catalog: &TrieCatalog, table: &TableRef, tries: &[TrieKey])
 mod tests {
     use rtdb_storage::ObjectRead;
     use parking_lot::Mutex;
-    use rtdb_format::{PublishRecord, keys::PhysicalObjectName};
+    use rtdb_format::PublishRecord;
+    use rtdb_types::object_keys::PhysicalObjectName;
     use rtdb_storage::MemoryStore;
     use rtdb_types::{kernel::Pos, Timestamp, kernel::ObjectName};
 
@@ -174,7 +177,7 @@ mod tests {
         let mut extended = descriptor.clone();
         extended.artefacts.push(artefact.clone());
         let trie = CatalogTrie::published(&extended).unwrap();
-        let slug = rtdb_format::keys::TableSlug::recorded("docs").unwrap();
+        let slug = rtdb_types::object_keys::TableSlug::recorded("docs").unwrap();
         assert_eq!(trie.artefact_key(&slug, &record).unwrap(), ObjectKey::new(published_object_key(*fresh).unwrap()).unwrap());
 
         let rebuilt_over = TrieCatalog::default().with_live_tries(table.clone(), [trie], Timestamp(0)).unwrap();
@@ -211,8 +214,8 @@ mod tests {
         async fn write(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_storage::Precondition)
         -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.0.write(key, bytes, precondition).await }
         async fn put_file(&self, key: &ObjectKey, file: &Path) -> rtdb_storage::Result<()> { self.0.put_file(key, file).await }
-        async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_storage::ObjectForm, bytes: bytes::Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_storage::ObjectForm, source: &Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
         async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> { self.0.list(prefix).await }
         async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.0.delete(key).await }
     }
@@ -252,7 +255,7 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let entry = TableEntry::new(7, table.clone()).unwrap();
         let publisher = Recording::default();
-        let retirement = Retirement::Version { kind: "spatial".into(), definition: rtdb_format::keys::ArtefactId::new(16_390, "f3"), version: 1 };
+        let retirement = Retirement::Version { kind: "spatial".into(), definition: rtdb_types::object_keys::ArtefactId::new(16_390, "f3"), version: 1 };
         assert_eq!(retire_derived(&publisher, &entry, Pos(3), vec![retirement.clone()]).await.unwrap(), Decision::Applied);
         let published = publisher.0.lock().pop().unwrap();
         assert!(published.is_derived());

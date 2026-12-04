@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use prost::Message;
+use rtdb_types::search_staging::SearchStagingOwner;
 use rtdb_types::{kernel::Pos, Anomaly, Result};
 
 use crate::log::proto::{ArtefactRecord, SearchRun, SearchRunChange, SourceReceipt};
@@ -63,19 +64,13 @@ impl SearchRun {
         self.validate()?;
         let object = self.object.clone().ok_or_else(|| Anomaly::incorrect("rtdb.format/unpublished-search-run",
             "A search run is read only from the object it was published as"))?;
-        crate::keys::published_object_key(object.try_into()?)
+        rtdb_types::object_keys::published_object_key(object.try_into()?)
     }
 }
 
 pub const MAX_PENDING_BYTES: usize = 40 * 1024;
 
 const STAGE_PREFIX: &[u8] = b"RTDB-search-stage-v2\0";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SearchStagingOwner {
-    Directory { region: uuid::Uuid, writer_epoch: u64 },
-    Local { attachment: uuid::Uuid },
-}
 
 pub struct StagedSearchRun {
     pub run: SearchRun,
@@ -178,7 +173,7 @@ fn invalid(reason: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod naming_tests {
     use super::*;
-    use crate::keys::PhysicalObjectName;
+    use rtdb_types::object_keys::PhysicalObjectName;
 
     fn run() -> SearchRun {
         SearchRun {
@@ -193,7 +188,7 @@ mod naming_tests {
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
         let published = SearchRun { object: Some(producer.history_name().into()), ..run() };
         let key = published.object_key().unwrap();
-        assert_eq!(key, crate::keys::published_object_key(producer.history_name()).unwrap());
+        assert_eq!(key, rtdb_types::object_keys::published_object_key(producer.history_name()).unwrap());
         assert!(!key.contains(&"ab".repeat(32)) && !key.contains("docs"));
     }
 }

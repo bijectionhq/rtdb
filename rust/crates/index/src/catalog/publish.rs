@@ -460,7 +460,7 @@ mod tests {
             data: Some(publication::PhysicalObject { sealed: None,
                 name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(1), version: None,
             }),
-            trie_key: Some(rtdb_format::keys::TrieKey::l0(rtdb_types::kernel::Pos(output.name.seq)).unwrap().to_string()),
+            trie_key: Some(rtdb_types::object_keys::TrieKey::l0(rtdb_types::kernel::Pos(output.name.seq)).unwrap().to_string()),
             ..Default::default()
         }).collect();
         PublishRecord::new(&p, outputs).unwrap()
@@ -669,7 +669,7 @@ mod tests {
         let mut catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
         catalog.last_erase = Some(Pos(8));
         let mut pack = derived(1, 50, 1);
-        pack.metadata.as_mut().unwrap().kind = Some(rtdb_format::keys::ORDERED_INDEX_ARTEFACT_KIND.into());
+        pack.metadata.as_mut().unwrap().kind = Some(rtdb_types::object_keys::ORDERED_INDEX_ARTEFACT_KIND.into());
         let build = derive(9, &[(1, pack)]);
         let witnessed = |erase| {
             let mut wire = rtdb_format::log::proto::Publication::from(&build);
@@ -707,7 +707,7 @@ mod tests {
         file
     }
     fn retirement(version: u64) -> rtdb_format::Retirement {
-        rtdb_format::Retirement::Version { kind: "spatial".into(), definition: rtdb_format::keys::ArtefactId::new(16_390, "f3"), version }
+        rtdb_format::Retirement::Version { kind: "spatial".into(), definition: rtdb_types::object_keys::ArtefactId::new(16_390, "f3"), version }
     }
     fn retire(base: u64, version: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
         rtdb_format::derived_retirement(TABLE, Pos(base), vec![retirement(version)],

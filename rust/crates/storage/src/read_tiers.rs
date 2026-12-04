@@ -107,7 +107,7 @@ mod tests {
     use std::{net::SocketAddr, ops::Range, path::Path, sync::atomic::{AtomicUsize, Ordering}, time::Duration};
 
     use async_trait::async_trait;
-    use rtdb_format::page_layout::ObjectForm;
+    use rtdb_columnar::page_layout::ObjectForm;
     use rtdb_types::MemoryBudget;
 
     use super::*;
@@ -154,8 +154,8 @@ mod tests {
         async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: crate::Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
         async fn put_file(&self, key: &ObjectKey, path: &Path) -> Result<()> { self.inner.put_file(key, path).await }
-        async fn put_unit(&self, name: &crate::UnitName, _form: crate::ObjectForm, bytes: Bytes) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &crate::UnitName, _form: crate::ObjectForm, source: &std::path::Path) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
         async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.inner.list(directory).await }
         async fn delete(&self, key: &ObjectKey) -> Result<()> { self.inner.delete(key).await }
     }

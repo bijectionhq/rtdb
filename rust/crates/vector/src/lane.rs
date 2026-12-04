@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::{data::EventBatch, keys::ArtefactOwner, log::proto::ArtefactRecord};
+use rtdb_format::{data::EventBatch, log::proto::ArtefactRecord};
+use rtdb_types::object_keys::ArtefactOwner;
 use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactJob, ArtefactKind, ArtefactSource};
 use rtdb_query::DatabaseSnapshot;

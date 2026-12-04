@@ -386,7 +386,7 @@ impl ReplicaEnvelope {
                 format!("Oversized payload belongs to version {} epoch {}, reader is version {} epoch {}", message_version.0, message_epoch.0, version.0, epoch.0),
             ));
         }
-        let key = crate::keys::oversized_key(message.payload_id.as_deref().unwrap_or_default())?;
+        let key = rtdb_types::object_keys::oversized_key(message.payload_id.as_deref().unwrap_or_default())?;
         Ok(Some(key))
     }
 

@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use hyper_util::rt::TokioIo;
 use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
-use rtdb_format::db_log::ObjectId;
+use rtdb_types::object_keys::ObjectId;
 use logkeeper_contract::{Lsn, WriteError};
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
 use rtdb_simulation::scheduler::{Effect, Io, Owner};
@@ -472,13 +472,13 @@ impl ObjectStore for ScheduledObjects {
             "The DST object store accepts only in-memory publications".to_owned(),
         ))
     }
-    async fn put_unit(&self, name: &rtdb_storage::UnitName, form: rtdb_storage::ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> {
+    async fn put_unit(&self, name: &rtdb_storage::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> {
         self.complete("object.put", Some(name.key())).await?;
         let stored = self.store.put_unit(name, form, bytes).await?;
         self.complete("object.put.reply", Some(name.key())).await?;
         Ok(stored)
     }
-    async fn put_unit_file(&self, _: &rtdb_storage::UnitName, _: rtdb_storage::ObjectForm, _: &Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> {
+    async fn put_unit_file(&self, _: &rtdb_storage::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: &Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> {
         Err(StorageError::Task("The DST object store accepts only in-memory publications".to_owned()))
     }
 
@@ -499,7 +499,7 @@ impl ObjectStore for ScheduledObjects {
 impl rtdb_storage::search_staging::SearchStaging for ScheduledObjects {
     async fn search_staging_owner(
         &self,
-    ) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
+    ) -> rtdb_types::Result<Option<rtdb_types::search_staging::SearchStagingOwner>> {
         rtdb_storage::search_staging::of(&self.store).search_staging_owner().await
     }
 }

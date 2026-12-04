@@ -394,7 +394,7 @@ async fn a_descendants_artefact_built_while_an_ancestor_erase_lands_is_refused_a
     let (cell, mut parent, mut child) = erased_in_a_family().await;
     let cancellation = tokio_util::sync::CancellationToken::new();
     let artefact = |requests: Vec<rtdb_maintenance::jobs::JobRequest>| requests.into_iter()
-        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_format::entity_history::KIND))
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_types::object_keys::ENTITY_HISTORY_KIND))
         .expect("the child's flushed trie lacks its entity history");
     let request = artefact(cell.storage.artefact_requests(CHILD, child.flush_read().job_root().unwrap(), &cancellation).await.unwrap());
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
@@ -563,7 +563,7 @@ async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_w
     let key = rtdb_storage::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(0xe4a5e).simple())).unwrap();
     let uploads = crate::domain::tags::EraseUploads::new(Arc::clone(&raw), DATABASE);
     let (_keys, sealing) = parent.options.units.publication(uploads.clone());
-    sealing.put_unit(&rtdb_storage::UnitName::new(key.clone()).unwrap(), rtdb_storage::ObjectForm::Opaque, bytes::Bytes::from_static(b"patch")).await.unwrap();
+    sealing.put_unit(&rtdb_storage::UnitName::new(key.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"patch")).await.unwrap();
     // The interleaving the pass has to survive: a later writer epoch registers and collection runs between the upload and the
     // keyring compare-and-swap that would name it.
     let _later = cell.writer(DATABASE, 2).await;
@@ -936,7 +936,7 @@ async fn published_data(db: &MultiDatabase) -> Vec<Stored> {
 fn stored(object: &rtdb_format::log::proto::publication::PhysicalObject) -> Stored {
     let sealed = object.sealed.as_ref().unwrap();
     let name: rtdb_types::kernel::ObjectName = object.name.clone().unwrap().try_into().unwrap();
-    let key = rtdb_storage::ObjectKey::new(rtdb_format::keys::published_object_key(name).unwrap()).unwrap();
+    let key = rtdb_storage::ObjectKey::new(rtdb_types::object_keys::published_object_key(name).unwrap()).unwrap();
     Stored { key, seal: sealed.seal().unwrap(), pages: sealed.page_count() }
 }
 
@@ -1045,7 +1045,7 @@ async fn a_read_through_the_patched_view_never_returns_the_erased_row() {
 /// The metadata `descriptor` names, opened.
 async fn opened_metadata(cell: &Cell, descriptor: &rtdb_format::log::proto::publication::File) -> rtdb_format::metadata::MetadataFile {
     let name: rtdb_types::kernel::ObjectName = descriptor.metadata.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
-    let key = rtdb_storage::ObjectKey::new(rtdb_format::keys::published_object_key(name).unwrap()).unwrap();
+    let key = rtdb_storage::ObjectKey::new(rtdb_types::object_keys::published_object_key(name).unwrap()).unwrap();
     let bytes = cell.units().read_object(&key, ObjectRead::Whole).await.unwrap();
     let length = bytes.len() as u64;
     let run_index = descriptor.run_index.as_ref().map(rtdb_format::run_index::RunIndexRef::from);
@@ -2047,7 +2047,7 @@ async fn history_request(cell: &Cell, writer: &MultiDatabase) -> Option<rtdb_mai
     let cancellation = tokio_util::sync::CancellationToken::new();
     cell.storage.artefact_requests(DATABASE, writer.flush_read().job_root().unwrap(), &cancellation).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Artefact { kind, table: offered, .. }
-            if kind == rtdb_format::entity_history::KIND && *offered == table()))
+            if kind == rtdb_types::object_keys::ENTITY_HISTORY_KIND && *offered == table()))
 }
 
 /// Builds the entity history `writer`'s newest root lacks, and has `writer` publish it.
@@ -2062,7 +2062,7 @@ async fn build_history(cell: &Cell, writer: &mut MultiDatabase) {
 
 /// The entity histories `file` carries.
 fn histories(file: &rtdb_format::log::proto::publication::File) -> usize {
-    file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_format::entity_history::KIND)).count()
+    file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_types::object_keys::ENTITY_HISTORY_KIND)).count()
 }
 
 #[tokio::test]
@@ -2713,7 +2713,7 @@ async fn a_childs_history_built_before_an_erase() -> (Cell, MultiDatabase, Multi
     child.forks().retained_root(None).await.unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let request = cell.storage.artefact_requests(CHILD, child.flush_read().job_root().unwrap(), &cancellation).await.unwrap().into_iter()
-        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_format::entity_history::KIND))
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_types::object_keys::ENTITY_HISTORY_KIND))
         .expect("the child's tries lack their entity history");
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
     (cell, parent, child, request, built)
@@ -2724,10 +2724,10 @@ async fn history_objects(db: &MultiDatabase) -> BTreeSet<rtdb_storage::ObjectKey
     let catalog = db.head().catalog.clone();
     let tries = catalog.tries(&table()).await.unwrap();
     tries.descriptors().iter().flat_map(|descriptor| descriptor.artefacts.iter())
-        .filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_format::entity_history::KIND))
+        .filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_types::object_keys::ENTITY_HISTORY_KIND))
         .map(|artefact| {
             let name: rtdb_types::kernel::ObjectName = artefact.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
-            rtdb_storage::ObjectKey::new(rtdb_format::keys::published_object_key(name).unwrap()).unwrap()
+            rtdb_storage::ObjectKey::new(rtdb_types::object_keys::published_object_key(name).unwrap()).unwrap()
         })
         .collect()
 }
@@ -2783,7 +2783,7 @@ async fn a_history_planned_after_the_erase_is_left_in_the_view_and_open_by_its_n
     child.forks().retained_root(None).await.unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let request = cell.storage.artefact_requests(CHILD, child.flush_read().job_root().unwrap(), &cancellation).await.unwrap().into_iter()
-        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_format::entity_history::KIND))
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_types::object_keys::ENTITY_HISTORY_KIND))
         .expect("the child's tries lack their entity history");
     assert_eq!(request.ledger.newest(*DATABASE.as_bytes()), Some(position), "the job is planned under the erase");
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");

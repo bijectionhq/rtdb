@@ -346,7 +346,7 @@ mod tests {
 
         let memory = MemoryBudget::new(8 << 20);
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let slug = rtdb_format::keys::TableSlug::recorded("public$docs").unwrap();
+        let slug = rtdb_types::object_keys::TableSlug::recorded("public$docs").unwrap();
         let pages = rtdb_index_io::ObjectPageStore { store: Arc::clone(&store), storage: Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20)),
             prefix: rtdb_format::term_directory::page_prefix(&slug) };
         let build = async || {

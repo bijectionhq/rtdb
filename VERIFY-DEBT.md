@@ -60,6 +60,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(query): extract funded rows and cursor contracts` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-cursor --tests` and `cargo test --locked -p rtdb-query --lib pages::tests`.
 - `build(log): pin Logkeeper with the equivocation recovery bound` (codex-equiv-recover): built: no. Run `cargo check --locked -p rtdb-db -p rtdb-cell -p rtdb-multi --tests`.
+- `refactor(storage): take publication wire formats out of object storage` (codex-cg-inversions): built: no. Run `cargo check --locked -p rtdb-storage -p rtdb-s3 -p rtdb-db -p rtdb-erasure -p rtdb-index -p rtdb-maintenance -p rtdb-query -p rtdb-search --all-targets --all-features`, `cargo test --locked -p rtdb-types --lib object_keys`, `cargo test --locked -p rtdb-columnar --lib page_layout`, `cargo test --locked -p rtdb-index --lib allocated_pages` and `cargo test --locked -p rtdb-index --lib publication_overlays_round_trip_and_refuse_duplicate_pages`.
 
 - `test(node): move the visible row fixture to testkit` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-node -p rtdb-e2e -p rtdb-flight-sql --tests`, `cargo test --locked -p rtdb-flight-sql --test flight adapter::erase`, and `cargo test --locked -p rtdb-e2e --test scenarios`.
 

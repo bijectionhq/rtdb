@@ -5,15 +5,9 @@ use std::time::Duration;
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::{
-    PublishRecord,
-    ipc::ArrowFileWriter,
-    keys::{PhysicalObjectName, TrieKey, published_object_key},
-    log::proto::{TemporalMetadata, publication},
-    metadata::MetadataBuilder,
-    page_directory::PageDirectory,
-    page_layout::ObjectForm,
-};
+use rtdb_format::{PublishRecord, ipc::ArrowFileWriter, log::proto::{TemporalMetadata, publication}, metadata::MetadataBuilder, page_directory::PageDirectory};
+use rtdb_types::object_keys::{PhysicalObjectName, TrieKey, published_object_key};
+use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_index::catalog::BoundedCatalog;
 use rtdb_index::{
     BlockPages, FrozenLive, IndexBatch, LiveTable, StoredEvent, StoredOperation, TableWrite,
@@ -326,7 +320,7 @@ impl FreshNames {
 
 fn physical(name: PhysicalObjectName, stored: StoredUnit) -> publication::PhysicalObject {
     publication::PhysicalObject {
-        sealed: stored.sealed_under(),
+        sealed: rtdb_format::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
         name: Some(
             ObjectName {
                 database_id: legacy_database_id(name.database_id),

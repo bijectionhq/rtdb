@@ -7,7 +7,7 @@ use crate::reclaim::{
 use crate::sealing::{cipher::Cipher, unit_store::UnitName};
 use crate::{AppleSync, Error, IoRegion, ReservedReads, Result};
 use async_trait::async_trait;
-use rtdb_format::page_layout::ObjectForm;
+use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_types::HostClock;
 use bytes::Bytes;
 use parking_lot::RwLock;
@@ -73,13 +73,6 @@ pub struct StoredUnit {
 pub struct SealedPages {
     pub seal: rtdb_types::kernel::UnitSeal,
     pub pages: u32,
-}
-
-impl StoredUnit {
-    /// The publication record of what the unit is sealed under.
-    pub fn sealed_under(&self) -> Option<rtdb_format::log::proto::publication::SealedUnder> {
-        rtdb_format::sealed_under(self.sealed.map(|sealed| (sealed.seal, sealed.pages)))
-    }
 }
 
 pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
@@ -561,7 +554,7 @@ impl ObjectStore for MemoryStore {
 
 #[async_trait::async_trait]
 impl crate::search_staging::SearchStaging for MemoryStore {
-    async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> { Ok(None) }
+    async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_types::search_staging::SearchStagingOwner>> { Ok(None) }
 }
 
 impl ReservedReads for MemoryStore {
@@ -1376,8 +1369,8 @@ impl ObjectStore for LocalStore {
 
 #[async_trait::async_trait]
 impl crate::search_staging::SearchStaging for LocalStore {
-    async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
-        use rtdb_format::search_manifest::SearchStagingOwner;
+    async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_types::search_staging::SearchStagingOwner>> {
+        use rtdb_types::search_staging::SearchStagingOwner;
         let ledger = self.catalog.clone().ok_or_else(crate::search_staging::unsupported_search_staging)?;
         let attachment = self.io.read(ledger, (), |ledger, _| ledger.search_attachment()).await?;
         Ok(Some(SearchStagingOwner::Local { attachment }))

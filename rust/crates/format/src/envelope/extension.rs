@@ -6,7 +6,7 @@
 use rtdb_types::TableRef;
 
 use super::{ADMITTED_OFFLOAD_STORAGE, ReplicaBody, SourceBody};
-use crate::keys::TrieKey;
+use rtdb_types::object_keys::TrieKey;
 use crate::log::proto::{ResolvedTx, Tx};
 
 /// A source record XTDB would otherwise skip or apply without the feature it carries:

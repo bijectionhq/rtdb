@@ -1822,7 +1822,7 @@ pub fn encode_padded_page(schema: &Schema, page: &RecordBatch, metadata_length: 
 }
 
 /// An Arrow file of `schema` whose record-batch blocks are `blocks`, each an encoded block with its metadata and body
-/// lengths, in order, with the page of the file's [`crate::page_layout::ObjectForm::ArrowIpc`] layout each block is.
+/// lengths, in order, with the page of the file's [`rtdb_columnar::page_layout::ObjectForm::ArrowIpc`] layout each block is.
 pub fn write_prepared_file(schema: &Schema, blocks: &[(Vec<u8>, i32, i64)]) -> Result<(Vec<u8>, Vec<u32>)> {
     let mut writer = java_stream::FileWriter::new(Vec::new(), schema)?;
     let mut offsets = Vec::with_capacity(blocks.len());
@@ -1831,7 +1831,7 @@ pub fn write_prepared_file(schema: &Schema, blocks: &[(Vec<u8>, i32, i64)]) -> R
         writer.write_prepared(schema, block, *metadata_length, *body_length)?;
     }
     let bytes = writer.finish()?;
-    let layout = crate::page_layout::PageLayout::of(crate::page_layout::ObjectForm::ArrowIpc, &bytes)?;
+    let layout = rtdb_columnar::page_layout::PageLayout::of(rtdb_columnar::page_layout::ObjectForm::ArrowIpc, &bytes)?;
     let mut starts = Vec::with_capacity(layout.page_count());
     let mut at = 0u64;
     for page in layout.pages() {

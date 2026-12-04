@@ -1,7 +1,4 @@
-use rtdb_format::{
-    db_log::{ObjectId, ObjectKind},
-    keys::PhysicalObjectName,
-};
+use rtdb_types::object_keys::{ObjectId, ObjectKind, PhysicalObjectName};
 use rtdb_reclaim::{Digest, Grant, DatabaseId, Name};
 use rtdb_types::kernel::ObjectName;
 use uuid::{Uuid, Variant};

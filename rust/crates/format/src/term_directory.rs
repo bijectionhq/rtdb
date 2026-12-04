@@ -1,14 +1,14 @@
 use prost::Message;
 use sha2::{Digest, Sha256};
 
-use crate::{cow_tree::RootRef, keys::TableSlug, log::proto::{ArtefactRecord, RetiredTermDirectory, SearchRun, SearchRunChange, TermDirectoryRoot}, search_manifest::RECORD_KIND};
+use crate::{cow_tree::RootRef, log::proto::{ArtefactRecord, RetiredTermDirectory, SearchRun, SearchRunChange, TermDirectoryRoot}, search_manifest::RECORD_KIND};
+use rtdb_types::object_keys::TableSlug;
 use rtdb_types::{Anomaly, Result};
 
-const PAGE_OWNER: &str = "term-directory";
+use rtdb_types::object_keys::TERM_DIRECTORY_PAGE_OWNER;
 
-pub fn page_prefix(slug: &TableSlug) -> String { format!("{}/{PAGE_OWNER}", slug.table_prefix()) }
+pub fn page_prefix(slug: &TableSlug) -> String { format!("{}/{TERM_DIRECTORY_PAGE_OWNER}", slug.table_prefix()) }
 
-pub fn page_digest(key: &str) -> Option<crate::cow_tree::PageDigest> { crate::cow_tree::table_page_digest(key, PAGE_OWNER) }
 
 impl TermDirectoryRoot {
     pub fn page_root(&self) -> Result<Option<RootRef>> {

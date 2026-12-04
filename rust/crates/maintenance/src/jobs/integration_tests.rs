@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use rtdb_format::{PublishRecord, keys::TrieKey, log::proto::publication};
+use rtdb_format::{PublishRecord, log::proto::publication};
+use rtdb_types::object_keys::TrieKey;
 use rtdb_index::catalog::{BoundedCatalog, CatalogEvent, pages::read::PageCache, Taint};
 use rtdb_index_catalog::TableCatalog;
 use crate::{ErasedSource, NoErasures, RecencyMode, available_jobs, available_jobs_erasing};
@@ -61,9 +62,9 @@ async fn four_current_files_of_one_partition_split_into_the_next_level() {
 #[tokio::test]
 async fn a_job_reads_its_inputs_through_the_names_they_were_published_under() {
     let jobs = available_jobs(&catalog(vec![file(1, 0, &[])])).await.unwrap();
-    let slug = rtdb_format::keys::TableSlug::recorded("public$foo").unwrap();
+    let slug = rtdb_types::object_keys::TableSlug::recorded("public$foo").unwrap();
     let input = jobs[0].inputs()[0].trie();
-    assert_eq!(input.data_key(&slug).unwrap().as_str(), rtdb_format::keys::published_object_key(name(1)).unwrap());
+    assert_eq!(input.data_key(&slug).unwrap().as_str(), rtdb_types::object_keys::published_object_key(name(1)).unwrap());
 }
 
 #[tokio::test]

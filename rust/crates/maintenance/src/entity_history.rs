@@ -2,8 +2,8 @@ use std::{fs::File, io::BufWriter, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::{data::EventBatch, entity_history::{self, HistoryWriter}, keys::ArtefactOwner,
-    log::proto::ArtefactRecord};
+use rtdb_format::{data::EventBatch, entity_history::{self, HistoryWriter}, log::proto::ArtefactRecord};
+use rtdb_types::object_keys::ArtefactOwner;
 use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Result, TableRef, kernel::Pos};
@@ -16,7 +16,7 @@ use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactDefinition
 pub struct EntityHistoryArtefacts;
 
 impl ArtefactKind for EntityHistoryArtefacts {
-    fn name(&self) -> &str { entity_history::KIND }
+    fn name(&self) -> &str { rtdb_types::object_keys::ENTITY_HISTORY_KIND }
     fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder>> {
         Ok(Arc::new(EntityHistoryBuilder { store: database.store, memory: database.memory }))
     }
@@ -28,7 +28,7 @@ struct EntityHistoryBuilder {
 }
 
 fn definition(table: TableRef) -> ArtefactDefinition {
-    ArtefactDefinition { table, kind: entity_history::KIND.into(), id: entity_history::id(), version: entity_history::VERSION,
+    ArtefactDefinition { table, kind: rtdb_types::object_keys::ENTITY_HISTORY_KIND.into(), id: rtdb_types::object_keys::entity_history_id(), version: rtdb_types::object_keys::ENTITY_HISTORY_VERSION,
         historical: true, group_bytes: None, packed: true }
 }
 
@@ -103,8 +103,8 @@ impl EntityHistoryBuilder {
             })
         }).await.map_err(crate::invalid)??;
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        let record = ArtefactRecord { kind: Some(entity_history::KIND.into()), definition_ordinal: Some(entity_history::id().ordinal), encoding: Some(entity_history::ENCODING.into()),
-            definition_version: Some(entity_history::VERSION), stats: Some(root.encode()), file_size: Some(size), ..Default::default() };
+        let record = ArtefactRecord { kind: Some(rtdb_types::object_keys::ENTITY_HISTORY_KIND.into()), definition_ordinal: Some(rtdb_types::object_keys::entity_history_id().ordinal), encoding: Some(rtdb_types::object_keys::ENTITY_HISTORY_ENCODING.into()),
+            definition_version: Some(rtdb_types::object_keys::ENTITY_HISTORY_VERSION), stats: Some(root.encode()), file_size: Some(size), ..Default::default() };
         Ok(Staged { _directory: temporary, output, record })
     }
 }

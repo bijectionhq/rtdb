@@ -315,7 +315,7 @@ pub async fn run_rank_partition<S: RankSource>(
 mod tests {
     use super::*;
     use crate::SearchRowLocation;
-    use rtdb_format::keys::TrieKey;
+    use rtdb_types::object_keys::TrieKey;
     use rtdb_types::{kernel::Pos, Iid, Interval, TemporalBounds, Timestamp};
 
     fn ranking(limit: usize, partitions: usize) -> QueryRanking {

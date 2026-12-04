@@ -2,12 +2,9 @@ use rtdb_storage::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
-use rtdb_format::{
-    keys::PhysicalObjectName,
-    log::proto::publication,
-    page_layout::ObjectForm,
-    page_patch::{blooming_blocks, patch_block, patch_metadata},
-};
+use rtdb_format::{log::proto::publication, page_patch::{blooming_blocks, patch_block, patch_metadata}};
+use rtdb_types::object_keys::PhysicalObjectName;
+use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_index::CatalogTrie;
 use rtdb_index_mask::ErasedSubjects;
 use rtdb_storage::{
@@ -230,7 +227,7 @@ impl<'a> Patcher<'a> {
         let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, ObjectForm::Opaque, Bytes::from(rebuilt.bytes)).await?;
         let replacement = publication::File {
             metadata: Some(publication::PhysicalObject {
-                sealed: stored.sealed_under(),
+                sealed: rtdb_format::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
                 name: Some(ObjectName { database_id: legacy_database_id(name.database_id), seq: name.sequence }.into()),
                 sha256: Some(stored.sha256.to_vec()),
                 length: Some(stored.length),

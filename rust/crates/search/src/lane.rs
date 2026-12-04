@@ -5,7 +5,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::ArrowFile, keys::{ArtefactId, ArtefactOwner}, log::proto::ArtefactRecord};
+use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::ArrowFile, log::proto::ArtefactRecord};
+use rtdb_types::object_keys::{ArtefactId, ArtefactOwner};
 use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision, read::Read};
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDefinition, ArtefactJob};
 use rtdb_query::DatabaseSnapshot;
@@ -224,7 +225,7 @@ impl ArtefactBuilder for SearchBuilder {
             let recorded = job.tries().iter().filter_map(|key| catalog.trie(&suspect.table, key))
                 .filter(|trie| trie.state == rtdb_index::TrieState::Live)
                 .any(|trie| trie.artefact(KIND, &suspect.artefact_id, suspect.version).is_some_and(|record| {
-                    ArtefactOwner::of(&trie.key, record).is_ok_and(|owner| owner == suspect.owner)
+                    rtdb_format::artefact_keys::artefact_owner(&trie.key, record).is_ok_and(|owner| owner == suspect.owner)
                 }));
             if recorded { jobs.push(job); }
             else { self.runtime.repairs().clear(&suspect); }

@@ -6,7 +6,8 @@ use arrow_array::{ArrayRef, builder::{ArrayBuilder, BooleanBuilder, Date32Builde
 use arrow_schema::Field;
 use futures::{StreamExt, stream::BoxStream};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::{keys::TrieKey, log::proto::ArtefactRecord};
+use rtdb_format::log::proto::ArtefactRecord;
+use rtdb_types::object_keys::TrieKey;
 use rtdb_index::{CatalogTrie, Snapshot, TrieState};
 use rtdb_plan::{CatalogUser, Scan, TableBinding};
 use rtdb_observe::{CatalogMetric, CatalogRows};

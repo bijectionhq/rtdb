@@ -11,7 +11,8 @@ use std::{collections::BTreeMap, io::Write, path::Path, sync::Arc};
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::{keys::{ArtefactId, ORDERED_INDEX_ARTEFACT_KIND}, log::proto::ArtefactRecord};
+use rtdb_format::log::proto::ArtefactRecord;
+use rtdb_types::object_keys::{ArtefactId, ORDERED_INDEX_ARTEFACT_KIND};
 use rtdb_index::TrieCatalog;
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Result, kernel::ObjectName};
@@ -302,8 +303,8 @@ impl PackPages {
 
 #[cfg(test)]
 fn test_name(sequence: u64) -> ObjectName {
-    let producer: rtdb_format::keys::PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().expect("a producer name");
-    rtdb_format::keys::PhysicalObjectName { sequence, ..producer }.history_name()
+    let producer: rtdb_types::object_keys::PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().expect("a producer name");
+    rtdb_types::object_keys::PhysicalObjectName { sequence, ..producer }.history_name()
 }
 
 #[cfg(test)]

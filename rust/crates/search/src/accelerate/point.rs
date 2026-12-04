@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use futures::{FutureExt, TryStreamExt};
-use rtdb_format::{entity_history::{self, HistoryRoot}, keys::TrieKey};
+use rtdb_format::entity_history::{self, HistoryRoot};
+use rtdb_types::object_keys::TrieKey;
 use rtdb_storage::ObjectKey;
 use rtdb_index::{RowSource, TrieState};
 use rtdb_query::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation};
@@ -163,7 +164,7 @@ impl PackedVisibility {
             .and_then(|entry| entry.artefact(crate::lane::KIND, &id, definition.version)) else { return Ok(BTreeMap::new()); };
         let Some(table) = request.snapshot.table_entry(&definition.table) else { return Ok(BTreeMap::new()); };
         let root = HistoryRoot::decode(record.stats(), record.file_size())?;
-        let key = ObjectKey::new(table.slug.recorded_artefact_key(trie, record)?)?;
+        let key = ObjectKey::new(rtdb_format::artefact_keys::recorded_artefact_key(&table.slug, trie, record)?)?;
         let file = rtdb_query::HistoryObject::open(request, key, record.file_size()).await?;
         let bytes = file.read(root.range()).await?;
         let _directory = request.memory.reserve(bytes.as_slice().len().saturating_mul(2).saturating_add(4096))?;

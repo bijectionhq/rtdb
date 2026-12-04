@@ -1,6 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_format::{keys::published_object_key, log::proto::publication};
+use rtdb_format::log::proto::publication;
+use rtdb_types::object_keys::published_object_key;
 use rtdb_index::{CatalogTrie, catalog::BoundedCatalog, footprint::{ObjectReach, PageIndex, PageKind, Site, footprint}};
 use rtdb_index_mask::ErasedSubjects;
 use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool, sealing::{keyrings::PublicationKeys, unit_store::UnitStore}};
@@ -423,7 +424,7 @@ mod tests {
     }
 
     fn history() -> ArtefactRecord {
-        ArtefactRecord { kind: Some(rtdb_format::entity_history::KIND.into()), ..Default::default() }
+        ArtefactRecord { kind: Some(rtdb_types::object_keys::ENTITY_HISTORY_KIND.into()), ..Default::default() }
     }
 
     fn run(blocks: Vec<i64>) -> ArtefactRecord {
@@ -437,7 +438,7 @@ mod tests {
     /// The level-0 file through position 4 carrying `artefacts`, whose summary bounds its iids to `first..=last`.
     fn file(first: u8, last: u8, artefacts: Vec<publication::DerivedFile>) -> publication::File {
         publication::File {
-            trie_key: Some(rtdb_format::keys::TrieKey::l0(Pos(4)).unwrap().to_string()),
+            trie_key: Some(rtdb_types::object_keys::TrieKey::l0(Pos(4)).unwrap().to_string()),
             summary: Some(publication::Summary {
                 metadata: Some(TrieMetadata {
                     temporal_metadata: Some(TemporalMetadata { min_system_from: Some(50), ..Default::default() }),

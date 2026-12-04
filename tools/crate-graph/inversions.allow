@@ -3,5 +3,4 @@
 # so a move that removes an inversion deletes its line in the same commit, and the list only shrinks.
 # The fix that removes each is in dev/doc/crate-graph.md §4.
 rtdb-crypt rtdb-reclaim  # band: keys -> erasure
-rtdb-storage rtdb-format  # band: store -> fold
 rtdb-storage rtdb-reclaim  # band: store -> erasure; the store port carries erasure verbs, and removing them is the post-M4 store/erasure design change

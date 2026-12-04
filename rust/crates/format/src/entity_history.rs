@@ -8,14 +8,15 @@ use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, EventHeader, EventOp, EventOrigin, EventPosition, Iid, Interval, Result, Timestamp};
 use sha2::{Digest, Sha256};
+#[cfg(test)]
+use rtdb_types::object_keys::{
+    ENTITY_HISTORY_ENCODING as ENCODING, ENTITY_HISTORY_KIND as KIND, ENTITY_HISTORY_VERSION as VERSION,
+    entity_history_id as id, is_ranged_artefact,
+};
 
-use crate::{data::{EncodedEvent, EventBatch, origin_array}, keys::{TableSlug, TrieKey}};
+use crate::data::{EncodedEvent, EventBatch, origin_array};
+use rtdb_types::object_keys::{TableSlug, TrieKey};
 
-pub const KIND: &str = "entity-history";
-pub const ENCODING: &str = "headers-2";
-
-pub fn id() -> crate::keys::ArtefactId { crate::keys::ArtefactId::built_in(ENCODING) }
-pub const VERSION: i64 = 2;
 const ROOT_MAGIC: &[u8; 8] = b"RTDBHST2";
 const ENTRY_BYTES: usize = 88;
 const ROWS_PER_RANGE: usize = 2048;
@@ -38,19 +39,10 @@ fn schema() -> &'static SchemaRef {
     &SCHEMA
 }
 
-pub fn is_ranged_artefact(key: &str) -> bool {
-    key.strip_prefix("tables/").and_then(|tail| tail.split_once("/artefacts/"))
-        .and_then(|(slug, _)| TableSlug::recorded(slug).ok())
-        .and_then(|slug| slug.parse_artefact_key(key))
-        .is_some_and(|(owner, kind, artefact, generation)| matches!(owner, crate::keys::ArtefactOwner::Trie(_))
-            && ((kind == KIND && artefact == id() && generation == VERSION)
-                || (kind == "search" && artefact.encoding.ends_with("f16w"))))
-}
-
 #[cfg(test)]
 mod ranged_artefact_tests {
     use super::*;
-    use crate::keys::ArtefactId;
+    use rtdb_types::object_keys::ArtefactId;
     use rtdb_types::kernel::Pos;
 
     #[test]
@@ -70,7 +62,7 @@ pub fn owner(slug: &TableSlug, trie: &TrieKey) -> [u8; 32] {
     Sha256::digest(format!("rtdb/entity-history/{}/{}", slug.as_str(), trie).as_bytes()).into()
 }
 
-pub fn forward_owner(slug: &TableSlug, trie: &TrieKey, definition: &crate::keys::ArtefactId, generation: i64) -> [u8; 32] {
+pub fn forward_owner(slug: &TableSlug, trie: &TrieKey, definition: &rtdb_types::object_keys::ArtefactId, generation: i64) -> [u8; 32] {
     Sha256::digest(format!("rtdb/search-forward/{}/{trie}/{definition}/{generation}", slug.as_str()).as_bytes()).into()
 }
 

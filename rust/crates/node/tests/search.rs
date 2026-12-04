@@ -236,7 +236,7 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
     let mut expected_files = std::collections::BTreeMap::new();
     for trie in snapshot.trie_catalog().current_tries(&docs) {
         for record in trie.artefacts.iter().filter(|record| record.kind() == "search") {
-            let key = slug.recorded_artefact_key(&trie.key, record).unwrap();
+            let key = rtdb_format::artefact_keys::recorded_artefact_key(&slug, &trie.key, record).unwrap();
             expected_files.insert(key, record.file_size.unwrap());
         }
     }
@@ -727,7 +727,7 @@ async fn corruption_in_a_scoring_only_page_falls_back_and_queues_repair() {
     let (trie, record) = snapshot.trie_catalog().current_tries(&table).into_iter().find_map(|trie| {
         trie.artefacts.iter().find(|record| record.encoding().ends_with("f13")).map(|record| (trie, record))
     }).unwrap();
-    let key = rtdb_storage::ObjectKey::new(slug.recorded_artefact_key(&trie.key, record).unwrap()).unwrap();
+    let key = rtdb_storage::ObjectKey::new(rtdb_format::artefact_keys::recorded_artefact_key(&slug, &trie.key, record).unwrap()).unwrap();
     let store = placed.cell.buffers.object_store();
     let original = store.read_object(&key, ObjectRead::Whole).await.unwrap();
     let trailer = original.len() - 10;
@@ -1220,8 +1220,8 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
             let plain = TableRef::new("public", "plain_docs");
             let plain_tries = old_catalog.current_tries(&plain);
             assert!(!plain_tries.is_empty());
-            assert!(plain_tries.iter().all(|trie| trie.artefact(rtdb_format::entity_history::KIND,
-                &rtdb_format::entity_history::id(), rtdb_format::entity_history::VERSION).is_some()));
+            assert!(plain_tries.iter().all(|trie| trie.artefact(rtdb_types::object_keys::ENTITY_HISTORY_KIND,
+                &rtdb_types::object_keys::entity_history_id(), rtdb_types::object_keys::ENTITY_HISTORY_VERSION).is_some()));
             let plain_snapshot = placed.head("xtdb").await.snapshot;
             let plain_entry = plain_snapshot.table_entry(&plain).unwrap();
             let primary_meta = rtdb_storage::ObjectKey::new(plain_entry.slug.metadata_key(&plain_tries[0].key)).unwrap();

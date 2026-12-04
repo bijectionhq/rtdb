@@ -1,14 +1,15 @@
 //! An erase's footprint (IDEAL §6.2 step 2): the pages an erased entity's versions reached in one database's
 //! publications, as the union over every page kind of that kind's locator.
 //!
-//! A unit's pages are its own ([`rtdb_format::page_layout`]), each a leaf of its keyring, so a locator answers in pages:
+//! A unit's pages are its own ([`rtdb_columnar::page_layout`]), each a leaf of its keyring, so a locator answers in pages:
 //! a data file's event pages are routed by its page index, and an object built over every row of its file (its
 //! statistics, write history and other derived files) or over a whole table (its sketch page) is reached whole.
 //! Catalog pages and roots are value-free and are never reached.
 
 use std::collections::BTreeSet;
 
-use rtdb_format::{keys::{ORDERED_INDEX_ARTEFACT_KIND, published_object_key}, log::proto::publication};
+use rtdb_format::log::proto::publication;
+use rtdb_types::object_keys::{ORDERED_INDEX_ARTEFACT_KIND, published_object_key};
 use rtdb_storage::ObjectKey;
 use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos}};
 
@@ -160,7 +161,7 @@ fn is_search_run(artefact: &publication::DerivedFile) -> bool {
 }
 
 fn is_write_history(artefact: &publication::DerivedFile) -> bool {
-    artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_format::entity_history::KIND)
+    artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_types::object_keys::ENTITY_HISTORY_KIND)
 }
 
 /// Each derived object of `file` that `select` picks, reached whole where the file may hold a subject.
@@ -221,7 +222,7 @@ impl Locator for SearchRunLocator {
     async fn reach(&self, site: &Site<'_>, erased: &ErasedSubjects, _: &dyn PageIndex) -> Result<Vec<ObjectReach>> {
         let Site::File { table, file } = site else { return Ok(Vec::new()) };
         if erased.of(table).is_none() { return Ok(Vec::new()) }
-        let own = file.trie_key.as_deref().and_then(|key| key.parse::<rtdb_format::keys::TrieKey>().ok())
+        let own = file.trie_key.as_deref().and_then(|key| key.parse::<rtdb_types::object_keys::TrieKey>().ok())
             .filter(|key| key.level() == 0).map(|key| key.through().0 as i64);
         let mut reached = Vec::new();
         for artefact in file.artefacts.iter().filter(|artefact| is_search_run(artefact)) {
@@ -388,7 +389,7 @@ mod tests {
     async fn a_write_history_object_is_found_through_its_locator_and_reached_whole() {
         let (table, erased) = subjects();
         let mut history = file(50);
-        let record = rtdb_format::log::proto::ArtefactRecord { kind: Some(rtdb_format::entity_history::KIND.into()), ..Default::default() };
+        let record = rtdb_format::log::proto::ArtefactRecord { kind: Some(rtdb_types::object_keys::ENTITY_HISTORY_KIND.into()), ..Default::default() };
         history.artefacts.push(publication::DerivedFile { object: Some(sealed(4, 9)), metadata: Some(record), planned: None });
         let site = Site::File { table: &table, file: &history };
         let reached = WriteHistoryLocator.reach(&site, &erased, &Routed(None)).await.unwrap();
@@ -418,7 +419,7 @@ mod tests {
             };
             let record = rtdb_format::log::proto::SearchRunChange { run: Some(run), ..Default::default() }.to_artefact().unwrap();
             publication::File {
-                trie_key: Some(rtdb_format::keys::TrieKey::l0(Pos(through as u64)).unwrap().to_string()),
+                trie_key: Some(rtdb_types::object_keys::TrieKey::l0(Pos(through as u64)).unwrap().to_string()),
                 artefacts: vec![publication::DerivedFile { object: Some(sealed(1, 5)), metadata: Some(record), planned: None }],
                 ..Default::default()
             }

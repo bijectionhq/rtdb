@@ -46,7 +46,7 @@ struct Definition {
 
 impl Definition {
     /// The artefact id its packs are recorded under: a digest of the definition and the page layout, never its name.
-    fn artefact_id(&self) -> Result<rtdb_format::keys::ArtefactId> {
+    fn artefact_id(&self) -> Result<rtdb_types::object_keys::ArtefactId> {
         let mut digest = Sha256::new();
         serde_json::to_writer(
             &mut digest,
@@ -61,7 +61,7 @@ impl Definition {
         )
         .map_err(format_error)?;
         let digest = hex::encode(&digest.finalize()[..16]);
-        Ok(rtdb_format::keys::ArtefactId::built_in(format!("oi{PAGE_LAYOUT_VERSION}h{digest}")))
+        Ok(rtdb_types::object_keys::ArtefactId::built_in(format!("oi{PAGE_LAYOUT_VERSION}h{digest}")))
     }
 
     fn payload_bytes_for(&self, table: &TableRef) -> Result<usize> {
@@ -384,7 +384,7 @@ mod tests {
             version: 12345,
         };
         let id = definition.artefact_id()?;
-        assert_eq!(id.ordinal, rtdb_format::keys::BUILT_IN_ARTEFACT_ORDINAL);
+        assert_eq!(id.ordinal, rtdb_types::object_keys::BUILT_IN_ARTEFACT_ORDINAL);
         assert!(id.encoding.starts_with(&format!("oi{PAGE_LAYOUT_VERSION}h")));
         assert!(!id.encoding.contains("path") && !id.encoding.contains("key"));
         let other = Definition { version: 12346, ..definition.clone() };

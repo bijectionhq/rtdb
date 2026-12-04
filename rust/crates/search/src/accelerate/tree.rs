@@ -1,6 +1,6 @@
 
 use async_lock::OnceCell;
-use rtdb_format::keys::TrieKey;
+use rtdb_types::object_keys::TrieKey;
 use rtdb_types::AnomalyKind;
 use rtdb_format::{log::proto::{SearchRun, TermDirectoryRoot}, term_directory};
 use rtdb_plan::ColumnId;

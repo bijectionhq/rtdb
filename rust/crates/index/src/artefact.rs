@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_format::{keys::{ArtefactId, ArtefactOwner, ArtefactPack, TableSlug, TrieKey}, log::proto::{ArtefactRecord, ArtefactScope, SearchRun}};
+use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope, SearchRun};
+use rtdb_types::object_keys::{ArtefactId, ArtefactOwner, ArtefactPack, TableSlug, TrieKey};
 use rtdb_storage::{ObjectKey, cache::BufferPool};
 use rtdb_types::{Anomaly, Iid, MemoryBudget, Result, StorageEpoch, StorageVersion, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;

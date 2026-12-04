@@ -1,7 +1,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::{Excluded, Included}, sync::Arc};
 
 use rtdb_java_date::CivilDate;
-use rtdb_format::{IidPrefixRange, keys::{ArtefactId, BRANCH_FACTOR, PartGroup, TableSlug, TrieKey, published_object_key}, log::proto as log_pb, run_index::RunIndexRef};
+use rtdb_format::{IidPrefixRange, log::proto as log_pb, run_index::RunIndexRef};
+use rtdb_types::object_keys::{ArtefactId, BRANCH_FACTOR, PartGroup, TableSlug, TrieKey, published_object_key};
 use rtdb_storage::{ExpectedObject, ObjectKey};
 use rtdb_types::kernel::ObjectName;
 use rtdb_types::{kernel::Pos, Anomaly, Result, TableRef, Timestamp};
@@ -69,7 +70,7 @@ impl PublishedObject {
         let key = object_key(published_object_key(name)?)?;
         match object.sealed.as_ref().and_then(|sealed| sealed.overlay.as_ref()) {
             Some(overlay) => {
-                let view = rtdb_storage::sealing::view::PageView::of(key, overlay)
+                let view = crate::page_view::page_view(key, overlay)
                     .and_then(|view| view.key())
                     .map_err(|error| invalid(format!("A published file's {what} overlay is malformed: {error}")))?;
                 Ok(Self { name, key: view, expected: None })
@@ -170,7 +171,7 @@ impl CatalogTrie {
     /// A published trie resolves the record it holds, not its definition version, which several of its files may share.
     pub fn artefact_key(&self, slug: &TableSlug, record: &log_pb::ArtefactRecord) -> Result<ObjectKey> {
         match &self.objects {
-            TrieObjects::Keyed => object_key(slug.recorded_artefact_key(&self.key, record)?),
+            TrieObjects::Keyed => object_key(rtdb_format::artefact_keys::recorded_artefact_key(slug, &self.key, record)?),
             TrieObjects::Published { derived, .. } => {
                 let (_, object) = derived.iter().find(|(held, _)| held == record)
                     .ok_or_else(|| invalid("The trie was published without the derived file a record names"))?;
@@ -638,17 +639,17 @@ impl TrieCatalog {
                     }
                     continue;
                 }
-                let Ok(owner) = rtdb_format::keys::ArtefactOwner::of(&key, &record) else { continue; };
+                let Ok(owner) = rtdb_format::artefact_keys::artefact_owner(&key, &record) else { continue; };
                 let Some(trie) = state.shards.get_mut(&Shard::of(&key)).and_then(|shard| shard.tries.get_mut(&key.through())).filter(|trie| trie.key == key) else { continue };
                 let (kind, id, version) = (record.kind(), record.artefact_id(), record.definition_version());
                 let held = trie.artefacts.iter_mut().find(|held| same_artefact(held, kind, &id, version));
                 match held {
                     None => trie.artefacts.push(record),
                     Some(held) if trie.state == TrieState::Live && held.scope() == log_pb::ArtefactScope::Trie
-                        && matches!(owner, rtdb_format::keys::ArtefactOwner::Pack(_)) => *held = record,
+                        && matches!(owner, rtdb_types::object_keys::ArtefactOwner::Pack(_)) => *held = record,
                     Some(held) if trie.state == TrieState::Live && held.scope() == log_pb::ArtefactScope::Pack
                         && record.scope() == log_pb::ArtefactScope::Trie
-                        && rtdb_format::keys::ArtefactOwner::of(&key, held).is_ok_and(|owner| owner.tries().iter().any(|member| {
+                        && rtdb_format::artefact_keys::artefact_owner(&key, held).is_ok_and(|owner| owner.tries().iter().any(|member| {
                             self.trie(table, member).is_none_or(|trie| matches!(trie.state, TrieState::Garbage { .. }))
                         })) => *held = record,
                     Some(held) if held.scope() == log_pb::ArtefactScope::PartGroup
@@ -706,7 +707,7 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtd
 
 #[cfg(test)]
 mod published_tests {
-    use rtdb_format::keys::PhysicalObjectName;
+    use rtdb_types::object_keys::PhysicalObjectName;
     use rtdb_types::kernel::ObjectName;
 
     use super::*;

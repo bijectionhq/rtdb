@@ -24,7 +24,8 @@ use async_trait::async_trait;
 use futures::{StreamExt, future::BoxFuture, stream::{BoxStream, FuturesOrdered}};
 use rtdb_columnar::{BufferIdentity, IidView, MemoryBudget, MemoryReservation, OwnedBatch, from_field};
 use rtdb_columnar::arrow_flow;
-use rtdb_format::{data::{EventBatch, PutText}, ipc::PageProjection, keys::{TableSlug, TrieKey}, metadata::MetadataNode};
+use rtdb_format::{data::{EventBatch, PutText}, ipc::PageProjection, metadata::MetadataNode};
+use rtdb_types::object_keys::{TableSlug, TrieKey};
 #[cfg(test)]
 use rtdb_format::{ipc::PageDecoder, metadata::MetadataFile, page_directory::PageDirectory};
 use rtdb_index::{CatalogTrie, IndexBatch, LiveTable, LocatedRows, RowSource, Snapshot, TrieState};
@@ -3313,8 +3314,8 @@ mod tests {
 
     fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_types::LineageKeys::for_tests().table(table).of(id) }
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::OuterRows, parameters::BoundParameters};
-    use rtdb_format::{data::{StoredEvent, StoredOperation, build_event_batch},
-        ipc::write_file, keys::TrieKey, metadata::MetadataBuilder};
+    use rtdb_format::{data::{StoredEvent, StoredOperation, build_event_batch}, ipc::write_file, metadata::MetadataBuilder};
+    use rtdb_types::object_keys::TrieKey;
     use rtdb_index::{LiveIndex, PartitionState, TransactionBuffer};
     use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable};
     use rtdb_storage::{MemoryStore, ObjectRead, ObjectStore, Result as StorageResult, StoredObject};
@@ -4030,7 +4031,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_published_trie_is_read_under_its_descriptor_object_names() {
-        use rtdb_format::{keys::PhysicalObjectName, log::proto::publication};
+        use rtdb_format::log::proto::publication;
+        use rtdb_types::object_keys::PhysicalObjectName;
 
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let snapshot = state.value().snapshot();
@@ -4330,8 +4332,8 @@ mod tests {
         async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
         -> StorageResult<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
         async fn put_file(&self, key: &ObjectKey, path: &std::path::Path) -> StorageResult<()> { self.inner.put_file(key, path).await }
-        async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_storage::ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_storage::ObjectForm, source: &std::path::Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
         async fn list(&self, directory: Option<&ObjectKey>) -> StorageResult<Vec<StoredObject>> { self.inner.list(directory).await }
         async fn delete(&self, key: &ObjectKey) -> StorageResult<()> { self.inner.delete(key).await }
     }
@@ -4524,8 +4526,8 @@ mod tests {
     async fn a_point_read_resolves_a_trie_without_table_history_from_its_selected_page() {
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let snapshot = absorbed_fixture_snapshot(&state);
-        assert!(snapshot.trie_catalog().iter_tries(&table).all(|trie| trie.artefact(rtdb_format::entity_history::KIND,
-            &rtdb_format::entity_history::id(), rtdb_format::entity_history::VERSION).is_none()));
+        assert!(snapshot.trie_catalog().iter_tries(&table).all(|trie| trie.artefact(rtdb_types::object_keys::ENTITY_HISTORY_KIND,
+            &rtdb_types::object_keys::entity_history_id(), rtdb_types::object_keys::ENTITY_HISTORY_VERSION).is_none()));
         let (mut scan, execution, _) = descriptor_scan(snapshot, table, Arc::new(BufferPool::new(store, 1 << 20)));
         let at = |micros| TemporalFilter::At(Expr::Literal(Value::Timestamp { value: micros, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) }));
         (scan.valid_time, scan.system_time) = (at(150), at(150));

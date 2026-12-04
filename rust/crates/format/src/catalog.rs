@@ -2,7 +2,7 @@ use arrow_schema::Schema;
 use rtdb_types::{Anomaly, Result, TableRef};
 
 use crate::generated::xtdb::block::proto as pb;
-use crate::keys::{TableSlug, TrieKey};
+use rtdb_types::object_keys::{TableSlug, TrieKey};
 
 pub const FIRST_TABLE_OID: u32 = 16_384;
 
@@ -67,7 +67,7 @@ pub fn replay_artefact_file(
         let run = change.run.ok_or_else(|| invalid("Search publication has no replay run"))?;
         return Ok(Some(run.object_key()?));
     }
-    Ok(Some(slug.recorded_artefact_key(trie, record)?))
+    Ok(Some(crate::artefact_keys::recorded_artefact_key(slug, trie, record)?))
 }
 
 pub const DECLARED_COLUMNS: &str = "io.rtdb.sql.declared-columns.v1";

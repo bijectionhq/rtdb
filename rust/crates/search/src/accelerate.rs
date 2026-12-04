@@ -11,7 +11,7 @@ use arrow_schema::DataType;
 use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::keys::ArtefactOwner;
+use rtdb_types::object_keys::ArtefactOwner;
 use rtdb_index::{Snapshot, TrieState};
 use rtdb_plan::{BinaryOp, Catalog, Expr};
 use rtdb_query::{ScanAccelerator, ScanRequest, ScanSelection};
@@ -299,7 +299,7 @@ impl SearchAccelerator {
 enum TrieFiles { Complete(Found), Partial(Found) }
 
 /// A partition's search files, and the recorded tries left unopened because no lifespan section of theirs meets the bounds.
-struct Found { files: Vec<TrieFile>, skipped: Vec<rtdb_format::keys::TrieKey> }
+struct Found { files: Vec<TrieFile>, skipped: Vec<rtdb_types::object_keys::TrieKey> }
 
 /// Whether the scan's other sources leave a file's document visible in the query's bounds, and whether that is exact.
 enum Judged { Hidden, Visible { exact: bool } }
@@ -308,7 +308,7 @@ enum Judged { Hidden, Visible { exact: bool } }
 /// A trie left unopened may still hold an event that cuts, a delete say, so a document whose entity it covers is no longer exact.
 struct Cutter<'a> {
     files: &'a [TrieFile],
-    skipped: &'a [rtdb_format::keys::TrieKey],
+    skipped: &'a [rtdb_types::object_keys::TrieKey],
     segments: Vec<&'a Arc<rtdb_index::LiveTable>>,
     /// The read's erases of the table: a document's versions they erase are no version of it.
     erased: Option<&'a rtdb_index_mask::ErasedIids>,
@@ -318,7 +318,7 @@ struct Cutter<'a> {
 }
 
 impl<'a> Cutter<'a> {
-    fn new(files: &'a [TrieFile], skipped: &'a [rtdb_format::keys::TrieKey], request: &'a ScanRequest<'_>) -> Self {
+    fn new(files: &'a [TrieFile], skipped: &'a [rtdb_types::object_keys::TrieKey], request: &'a ScanRequest<'_>) -> Self {
         let table = &request.scan.table.name.table;
         Self { files, skipped, segments: request.snapshot.iter_segments(table).collect(),
             erased: request.snapshot.lineage_erasures().table(table), bounds: request.bounds, memory: request.memory, cancellation: request.cancellation }
@@ -414,7 +414,7 @@ impl SearchAccelerator {
         let Some((format, record)) = prefer_paged.then_some(crate::file::FORMAT_VERSION).into_iter().chain(formats).find_map(|format| {
             trie.artefact(KIND, &definition.artefact_id_for(format), definition.version).map(|record| (format, record))
         }) else { return Ok(None) };
-        let owner = ArtefactOwner::of(&trie.key, record)?;
+        let owner = rtdb_format::artefact_keys::artefact_owner(&trie.key, record)?;
         let member = owner.tries().iter().position(|key| key == &trie.key)
             .ok_or_else(|| Anomaly::fault("rtdb.search/artefact-owner", "Search artefact does not contain its recorded trie"))? as u32;
         let stats = record.stats.as_deref().and_then(crate::file::CatalogStatsReader::open);
@@ -424,7 +424,7 @@ impl SearchAccelerator {
             .filter(|locator| locator.format() == format && i64::try_from(locator.length).ok() == record.file_size);
         let sections = stats.and_then(crate::file::CatalogStatsReader::sections);
         Ok(Some(Recorded {
-            key: ObjectKey::new(entry.slug.recorded_artefact_key(&trie.key, record)?)?,
+            key: ObjectKey::new(rtdb_format::artefact_keys::recorded_artefact_key(&entry.slug, &trie.key, record)?)?,
             artefact_id: record.artefact_id(), owner, member, format, locator, tree, sections,
         }))
     }
@@ -480,7 +480,7 @@ impl SearchAccelerator {
     /// The search files of the partition's live tries that can hold a visible event: every such trie's, its recorded one or one this node builds from its data file, unless the tries the lane should have indexed but has not exceed max_unindexed_bytes.
     /// The lane never indexes level 0, the partial level-1 current trie, or history for a definition that excludes it, so those do not count.
     async fn trie_files(
-        &self, request: &ScanRequest<'_>, definition: &SearchDefinition, column: &str, queries: &[&Query], load: LoadSearch, exclude: Option<&BTreeSet<rtdb_format::keys::TrieKey>>,
+        &self, request: &ScanRequest<'_>, definition: &SearchDefinition, column: &str, queries: &[&Query], load: LoadSearch, exclude: Option<&BTreeSet<rtdb_types::object_keys::TrieKey>>,
     ) -> Result<TrieFiles> {
         let snapshot = request.snapshot;
         let bounds = request.bounds;
@@ -567,7 +567,7 @@ struct Recorded {
     key: ObjectKey,
     owner: ArtefactOwner,
     member: u32,
-    artefact_id: rtdb_format::keys::ArtefactId,
+    artefact_id: rtdb_types::object_keys::ArtefactId,
     format: i32,
     locator: Option<crate::file::FooterLocator>,
     tree: Option<crate::file::TreeLocator>,

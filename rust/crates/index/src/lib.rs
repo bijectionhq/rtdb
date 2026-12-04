@@ -1,3 +1,4 @@
+pub mod allocated_pages;
 pub mod artefact;
 pub mod catalog;
 pub mod derived;
@@ -33,3 +34,5 @@ pub use catalog::DerivedPublisher;
 pub use rtdb_format::catalog::TableEntry;
 pub use rtdb_format::data::{StoredEvent, StoredOperation};
 mod search_manifest;
+
+pub mod page_view;

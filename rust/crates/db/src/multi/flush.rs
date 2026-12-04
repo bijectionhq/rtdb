@@ -5,7 +5,8 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
-use rtdb_format::{PublishRecord, db_log::Record, keys::published_object_key};
+use rtdb_format::{PublishRecord, db_log::Record};
+use rtdb_types::object_keys::published_object_key;
 use rtdb_fold::digest::{Digest, chain_link, chain_seed, stored_frame_digest};
 use rtdb_index::{
     catalog::{BoundedCatalog, CatalogEvent, Decision, pages::read::PageCache, pages::root_key, pressure::Limits},
@@ -896,7 +897,7 @@ pub(crate) fn cut_in_progress() -> Anomaly {
 
 /// Carries the current ordered packs in the same record that replaces their L0 anchors.
 async fn carry_ordered_packs(head: &HeadState, record: PublishRecord) -> Result<PublishRecord> {
-    use rtdb_format::keys::ORDERED_INDEX_ARTEFACT_KIND;
+    use rtdb_types::object_keys::ORDERED_INDEX_ARTEFACT_KIND;
     use rtdb_format::log::proto::Publication;
 
     let publication = record.publication();
@@ -943,6 +944,6 @@ async fn carry_ordered_packs(head: &HeadState, record: PublishRecord) -> Result<
 pub(super) fn published_keys(record: &PublishRecord) -> Result<Vec<ObjectKey>> {
     record.wire().outputs.iter().flat_map(|file| file.object_names())
         .chain(record.derivations().iter().flat_map(|derivation| derivation.artefacts().iter().map(|(name, _)| *name)))
-        .map(|name| -> Result<ObjectKey> { Ok(ObjectKey::new(rtdb_format::keys::published_object_key(name)?)?) })
+        .map(|name| -> Result<ObjectKey> { Ok(ObjectKey::new(rtdb_types::object_keys::published_object_key(name)?)?) })
         .collect()
 }

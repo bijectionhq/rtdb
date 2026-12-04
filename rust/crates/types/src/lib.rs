@@ -31,6 +31,8 @@ mod uri;
 mod utf8;
 mod version;
 mod object_sort;
+pub mod object_keys;
+pub mod search_staging;
 pub mod transit_value;
 
 pub use text_fingerprint::text_pair_fingerprint;

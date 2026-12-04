@@ -5,12 +5,9 @@
 use rtdb_storage::ObjectRead;
 use std::{io::Write as _, sync::Arc};
 
-use rtdb_format::{
-    PublishRecord,
-    keys::{PhysicalObjectName, published_object_key},
-    log::proto::publication,
-    page_layout::ObjectForm,
-};
+use rtdb_format::{PublishRecord, log::proto::publication};
+use rtdb_types::object_keys::{PhysicalObjectName, published_object_key};
+use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_index::catalog::BoundedCatalog;
 use rtdb_storage::{ObjectKey, ObjectStore, UnitName, reclaim::names::legacy_database_id};
 use rtdb_types::{
@@ -79,7 +76,7 @@ async fn copy(store: &Arc<dyn ObjectStore>, form: ObjectForm, object: &publicati
     fresh.1 += 1;
     let stored = store.put_unit_file(&UnitName::new(ObjectKey::new(target.to_string())?)?, form, staged.path()).await?;
     Ok(publication::PhysicalObject {
-        sealed: stored.sealed_under(),
+        sealed: rtdb_format::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
         name: Some(ObjectName { database_id: legacy_database_id(target.database_id), seq: target.sequence }.into()),
         sha256: Some(stored.sha256.to_vec()),
         length: Some(stored.length),

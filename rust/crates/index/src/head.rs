@@ -364,7 +364,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use rtdb_columnar::MemoryBudget;
-    use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, keys::TrieKey, log::proto::publication};
+    use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, log::proto::publication};
+    use rtdb_types::object_keys::TrieKey;
     use rtdb_storage::MemoryStore;
     use rtdb_types::{
         EntityId, Interval, LogicalType, ScalarType, StructFields, Value,
@@ -594,7 +595,7 @@ mod tests {
         metadata.write_leaf(&page).unwrap();
         let bytes = metadata.finish().unwrap().0.write().unwrap();
         let (data, meta) = (allocated(20), allocated(21));
-        let key = rtdb_storage::ObjectKey::new(rtdb_format::keys::published_object_key(meta).unwrap()).unwrap();
+        let key = rtdb_storage::ObjectKey::new(rtdb_types::object_keys::published_object_key(meta).unwrap()).unwrap();
         let digest: [u8; 32] = sha2::Sha256::digest(&bytes).into();
         let length = bytes.len() as u64;
         store.put(&key, bytes.into()).await.unwrap();

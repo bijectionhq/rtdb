@@ -1317,7 +1317,7 @@ def main():
         "rust/crates/expr/src/search.rs",
         "rust/crates/expr/src/evaluate.rs",
         "rust/crates/query/src/accelerate.rs",
-        "rust/crates/format/src/keys.rs",
+        "rust/crates/types/src/object_keys.rs",
         "rust/crates/index/src/trie_catalog.rs",
         "rust/crates/index/tests/catalogs.rs",
         "rust/crates/maintenance/src/gc.rs",

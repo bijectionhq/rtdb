@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
-use rtdb_format::keys::ORDERED_INDEX_ARTEFACT_KIND;
+use rtdb_types::object_keys::ORDERED_INDEX_ARTEFACT_KIND;
 use rtdb_index::catalog::Decision;
 use rtdb_maintenance::jobs::JobKind;
 use rtdb_node::*;

@@ -293,7 +293,7 @@ impl TableTries {
         let life = |file: &LiveFile| body.and_then(|body| body.cat.life_of(&file.meta().object.name));
         let admitted = |file: &LiveFile| life(file).map_or(Pos(0), |life| life.admitted_in(own));
         let capped_at = |file: &LiveFile| if life(file).is_some_and(|life| life.producer == own) { admitted(file) } else {
-            file.descriptor().trie_key.as_deref().and_then(|key| key.parse::<rtdb_format::keys::TrieKey>().ok())
+            file.descriptor().trie_key.as_deref().and_then(|key| key.parse::<rtdb_types::object_keys::TrieKey>().ok())
                 .map_or(Pos(0), |key| key.through())
         };
         Self { table: table.clone(), files: live().map(|file| file.meta().clone()).collect(),
@@ -858,7 +858,8 @@ mod tests {
     use std::collections::HashMap;
 
     use parking_lot::Mutex;
-    use rtdb_format::{CustodyGroup, CustodyIndex, page_layout::ObjectForm};
+    use rtdb_format::{CustodyGroup, CustodyIndex};
+    use rtdb_columnar::page_layout::ObjectForm;
     use rtdb_storage::MemoryStore;
     use rtdb_types::{MemoryBudget, kernel::Publication};
 
@@ -882,7 +883,7 @@ mod tests {
             data: Some(publication::PhysicalObject { sealed: None,
                 name: Some(output(seq).name.into()), sha256: Some(output(seq).digest.to_vec()), length: Some(1), version: None,
             }),
-            trie_key: Some(rtdb_format::keys::TrieKey::l0(rtdb_types::kernel::Pos(seq)).unwrap().to_string()),
+            trie_key: Some(rtdb_types::object_keys::TrieKey::l0(rtdb_types::kernel::Pos(seq)).unwrap().to_string()),
             ..Default::default()
         }
     }

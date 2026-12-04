@@ -69,7 +69,9 @@ rust/crates/fold/**	r-w2-fold
 rust/crates/format/**	r-w2-replication
 rust/crates/format/src/cow_tree.rs	r-w3-storage
 rust/crates/format/src/data.rs	r-w5-compaction
-rust/crates/format/src/keys.rs	r-w3-storage
+rust/crates/types/src/object_keys.rs	r-w3-storage
+rust/crates/columnar/src/page_layout.rs	r-w3-storage
+rust/crates/index/src/allocated_pages.rs	r-w3-storage
 rust/crates/gcs/**	r-w2-replication
 rust/crates/identity/**	eg-w8-access
 rust/crates/identity-issuer/**	eg-w8-access

@@ -215,7 +215,7 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 mod tests {
     use super::*;
     use crate::layout::CURRENT_STORAGE_VERSION;
-    use rtdb_format::keys::{TableSlug, TrieKey, is_compacted_primary_file};
+    use rtdb_types::object_keys::{TableSlug, TrieKey, is_compacted_primary_file};
 
     fn cut(epoch: StorageEpoch, offset: i64) -> CatalogCut {
         CatalogCut {

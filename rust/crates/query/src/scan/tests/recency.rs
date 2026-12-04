@@ -4,12 +4,8 @@ use crate::columnar::BatchCursor;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::{
-    data::{StoredOperation, build_event_batch},
-    ipc::write_file,
-    keys::TrieKey,
-    metadata::MetadataBuilder,
-};
+use rtdb_format::{data::{StoredOperation, build_event_batch}, ipc::write_file, metadata::MetadataBuilder};
+use rtdb_types::object_keys::TrieKey;
 use rtdb_index::{CatalogTrie, TransactionBuffer};
 use rtdb_plan::{Expr, TemporalFilter};
 use rtdb_storage::{

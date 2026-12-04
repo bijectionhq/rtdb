@@ -17,10 +17,8 @@ mod swap;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_format::{
-    keys::{TableSlug, published_object_key},
-    log::proto::publication,
-};
+use rtdb_format::log::proto::publication;
+use rtdb_types::object_keys::{TableSlug, published_object_key};
 use rtdb_index::{CatalogTrie, catalog::Successors};
 use rtdb_storage::{
     ObjectKey, ObjectStore,
@@ -258,7 +256,7 @@ impl Successors for LineageSuccessors {
                 let view = PageView::new(key, overlay)?;
                 let replaced = followed.get_or_insert_with(|| file.as_ref().clone());
                 let sealed = replaced.data.as_mut().and_then(|data| data.sealed.as_mut()).ok_or_else(|| corrupt("a patched data object is unsealed"))?;
-                sealed.overlay = Some(view.overlay());
+                sealed.overlay = Some(rtdb_index::page_view::page_overlay(&view));
             }
         }
         Ok(followed.map_or_else(|| Arc::clone(file), Arc::new))

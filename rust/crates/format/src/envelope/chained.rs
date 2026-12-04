@@ -411,7 +411,7 @@ mod tests {
                     version: None,
                 }),
                 trie_key: Some(
-                    crate::keys::TrieKey::l0(rtdb_types::kernel::Pos(14))
+                    rtdb_types::object_keys::TrieKey::l0(rtdb_types::kernel::Pos(14))
                         .unwrap()
                         .to_string(),
                 ),

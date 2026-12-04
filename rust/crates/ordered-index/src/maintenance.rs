@@ -10,7 +10,8 @@ use std::{
 
 use arrow_buffer::Buffer;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_format::{Retirement, data::EventBatch, ipc::PageDecoder, keys::{ORDERED_INDEX_ARTEFACT_KIND, TrieKey}};
+use rtdb_format::{Retirement, data::EventBatch, ipc::PageDecoder};
+use rtdb_types::object_keys::{ORDERED_INDEX_ARTEFACT_KIND, TrieKey};
 use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionValue, Snapshot, StagedDerived, TrieCatalog, TrieState, catalog::Decision};
 use rtdb_index_io::read_page;
 use rtdb_query::DatabaseSnapshot;
@@ -1112,8 +1113,8 @@ mod tests {
         async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> rtdb_storage::Result<()> {
             self.inner.put_file(key, source).await
         }
-        async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_storage::ObjectForm, bytes: bytes::Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_storage::ObjectForm, source: &std::path::Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
 
         async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> {
             self.inner.list(prefix).await

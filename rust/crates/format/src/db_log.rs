@@ -2,7 +2,7 @@
 
 mod wire;
 
-use std::{fmt, str::FromStr};
+use rtdb_types::object_keys::{ObjectId, ObjectKind};
 
 use prost::Message;
 use rtdb_types::{Anomaly, Result, kernel, rtdb_v1::Basis};
@@ -11,88 +11,6 @@ use uuid::Uuid;
 use crate::PublishRecord;
 
 const RECORD_HEADER: &[u8] = b"RTDBR\x01";
-
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub enum ObjectKind {
-    File,
-    Manifest,
-}
-
-impl ObjectKind {
-    fn path(self) -> &'static str {
-        match self {
-            Self::File => "file",
-            Self::Manifest => "manifest",
-        }
-    }
-}
-
-/// A SHA-256 digest of the complete stored ciphertext identifies the expected bytes.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct ObjectId {
-    pub database: Uuid,
-    pub kind: ObjectKind,
-    pub epoch: u64,
-    pub seq: u64,
-    pub digest: [u8; 32],
-}
-
-impl fmt::Display for ObjectId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "db/{}/{}/{}/{}/",
-            self.database,
-            self.kind.path(),
-            self.epoch,
-            self.seq
-        )?;
-        for byte in self.digest {
-            write!(f, "{byte:02x}")?;
-        }
-        Ok(())
-    }
-}
-
-impl FromStr for ObjectId {
-    type Err = Anomaly;
-
-    fn from_str(key: &str) -> Result<Self> {
-        fn parse(key: &str) -> Option<ObjectId> {
-            let mut parts = key.split('/');
-            if parts.next()? != "db" {
-                return None;
-            }
-            let database = parts.next()?.parse().ok()?;
-            let kind = match parts.next()? {
-                "file" => ObjectKind::File,
-                "manifest" => ObjectKind::Manifest,
-                _ => return None,
-            };
-            let epoch = parts.next()?.parse().ok()?;
-            let seq = parts.next()?.parse().ok()?;
-            let hex = parts.next()?;
-            if hex.len() != 64 || !hex.is_ascii() || parts.next().is_some() {
-                return None;
-            }
-            let mut digest = [0; 32];
-            for (i, byte) in digest.iter_mut().enumerate() {
-                *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()?;
-            }
-            Some(ObjectId {
-                database,
-                kind,
-                epoch,
-                seq,
-                digest,
-            })
-        }
-
-        parse(key)
-            .filter(|id| id.to_string() == key)
-            .ok_or_else(|| invalid("Expected a canonical epoch-scoped object key"))
-    }
-}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Pin {

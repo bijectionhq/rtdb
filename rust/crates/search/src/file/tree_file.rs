@@ -861,7 +861,8 @@ fn lower_bound(len: usize, before: impl Fn(usize) -> bool) -> usize {
 mod tests {
     use super::*;
     use super::super::FileSpec;
-    use rtdb_format::{keys::TableSlug, log::proto::SearchRun};
+    use rtdb_format::log::proto::SearchRun;
+    use rtdb_types::object_keys::TableSlug;
     use rtdb_storage::{MemoryStore, ObjectStore};
     use rtdb_text::{Query, Scorer};
     fn tokens(text: &str) -> Vec<String> { rtdb_text::Analyzer::Simple.tokens(text) }
@@ -901,7 +902,7 @@ mod tests {
         run.digest = Some(Sha256::digest(&bytes).to_vec());
         run.file_size = Some(encoded.length as i64);
         run.locator = Some(encoded.text.into_bytes());
-        let producer: rtdb_format::keys::PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        let producer: rtdb_types::object_keys::PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
         run.object = Some(producer.history_name().into());
         Ok((slug, run, bytes, range.start as usize..range.end as usize))
     }

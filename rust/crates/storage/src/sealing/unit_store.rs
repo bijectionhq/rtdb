@@ -17,7 +17,7 @@ use crate::ReservedReads;
 use async_trait::async_trait;
 use bytes::Bytes;
 use keyhome::Keyring;
-use rtdb_format::page_layout::{ObjectForm, PageLayout};
+use rtdb_columnar::page_layout::{ObjectForm, PageLayout};
 use rtdb_types::kernel::{KeyringId, LineageId, UnitSeal};
 
 use super::{
@@ -1036,7 +1036,7 @@ mod tests {
     async fn a_page_view_reads_its_patched_page_from_the_patch_and_every_other_page_from_its_base_once_that_page_is_punctured() {
         use std::collections::{BTreeMap, BTreeSet};
         use super::super::{keyrings::Puncture, view::PatchPage};
-        let page = rtdb_format::page_layout::FIXED_PAGE_BYTES as usize;
+        let page = rtdb_columnar::page_layout::FIXED_PAGE_BYTES as usize;
         let (raw, store, _) = store().await;
         let (base, patch) = (ObjectKey::new("~objects/b/1").unwrap(), ObjectKey::new("data/d/patches/i/0000000000000001-p.pages").unwrap());
         let original: Vec<u8> = (0..3 * page).map(|byte| (byte / page) as u8 + 1).collect();
