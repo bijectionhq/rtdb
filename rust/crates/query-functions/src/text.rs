@@ -661,7 +661,7 @@ fn computed_text(
         return Ok(None);
     }
     let written = stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
-        column(expr, &output, schema, batch, execution)
+        text_column(expr, &output, schema, batch, execution)
     })?;
     if written.is_some() {
         return Ok(written);
