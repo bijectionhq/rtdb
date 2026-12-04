@@ -200,7 +200,7 @@ mod tests {
         assert_eq!(child.retention().history_window(), std::time::Duration::from_micros(5));
         assert_eq!(child.lineage().edge(), Some(lineage(3)));
         assert_eq!(child.lineage().id(), LineageId(PARENT), "a fork child joins its parent's fork family");
-        assert_eq!(child.lineage().ancestors(), [rtdb_lineage::Ancestor { database_id: PARENT, forked_at: 3 }]);
+        assert_eq!(child.lineage().ancestors(), [rtdb_types::lineage::Ancestor { database_id: PARENT, forked_at: 3 }]);
 
         let placed = child.custody_placement_at([5; 16], PLACEMENT, child.head().basis)?.and_then(|entry| entry.occurrence);
         assert_eq!(placed.map(|occurrence| occurrence.written), Some(Basis::new(PARENT, 1)),
@@ -259,7 +259,7 @@ mod tests {
         assert_eq!(child.lineage().fork_caps(), [ForkCap { at: 3, position: 1, system_time: Timestamp(150) }]);
         assert_eq!(child.lineage().inherited_cap(Pos(3)), Some(Timestamp(150)), "a file the root holds is capped at the cut");
         assert_eq!(child.lineage().inherited_cap(Pos(4)), None, "a file the child admits is its own");
-        assert_eq!(child.lineage().ancestors(), [rtdb_lineage::Ancestor { database_id: PARENT, forked_at: 3 }]);
+        assert_eq!(child.lineage().ancestors(), [rtdb_types::lineage::Ancestor { database_id: PARENT, forked_at: 3 }]);
         assert_eq!(child.retention().history_window(), parent.retention().history_window());
         assert_eq!(child.materialized_through(3).lineage().fork_caps(), []);
         Ok(())
@@ -335,8 +335,8 @@ mod tests {
         assert_eq!(grandchild.lineage().inherited_cap(Pos(6)), None);
         assert_eq!(grandchild.lineage().id(), LineageId(PARENT), "every generation of forks shares the founder's lineage");
         assert_eq!(grandchild.lineage().ancestors(), [
-            rtdb_lineage::Ancestor { database_id: CHILD, forked_at: 5 },
-            rtdb_lineage::Ancestor { database_id: PARENT, forked_at: 3 },
+            rtdb_types::lineage::Ancestor { database_id: CHILD, forked_at: 5 },
+            rtdb_types::lineage::Ancestor { database_id: PARENT, forked_at: 3 },
         ]);
         Ok(())
     }

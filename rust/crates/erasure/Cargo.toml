@@ -31,7 +31,6 @@ rtdb-writer.workspace = true
 rtdb-format.workspace = true
 rtdb-index.workspace = true
 rtdb-index-mask.workspace = true
-rtdb-lineage.workspace = true
 rtdb-log.workspace = true
 rtdb-directory.workspace = true
 rtdb-maintenance.workspace = true

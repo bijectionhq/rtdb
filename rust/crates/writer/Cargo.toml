@@ -42,7 +42,6 @@ rtdb-temporal.workspace = true
 rtdb-tx.workspace = true
 rtdb-trie.workspace = true
 rtdb-types.workspace = true
-rtdb-lineage.workspace = true
 rtdb-maintenance.workspace = true
 logkeeper-contract.workspace = true
 rtdb-log.workspace = true

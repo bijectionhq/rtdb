@@ -20,7 +20,6 @@ rtdb-affinity.workspace = true
 rtdb-writer.workspace = true
 rtdb-directory.workspace = true
 rtdb-identity.workspace = true
-rtdb-lineage.workspace = true
 rtdb-log.workspace = true
 rtdb-logkeeper = { path = "../logkeeper" }
 rtdb-types.workspace = true

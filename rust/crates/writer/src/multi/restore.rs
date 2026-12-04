@@ -8,7 +8,7 @@ use rtdb_index::placed_roots::{ColdImage, ColdRoot};
 use rtdb_log::{checked_head, log_anomaly, write_anomaly};
 use rtdb_format::db_log::{KeptFork, Record};
 use rtdb_index_meta::{FoldMetaEffect, PinnedRoot};
-use rtdb_lineage::Digest;
+use rtdb_types::lineage::Digest;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;

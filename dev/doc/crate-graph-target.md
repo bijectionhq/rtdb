@@ -427,7 +427,7 @@ It supplies lineage masks through the fold's ledger read port.
 
 `rtdb-index-mask` holds the passive erase and revocation masks, the per-table erase coordinates and the remasking port.
 The read fold applies those masks, while the erasure band writes and reads the ledgers that supply them.
-`rtdb-lineage` owns the passive ancestor coordinate and format decodes the custody group cell.
+`rtdb-types::lineage` owns the passive ancestor coordinate and format decodes the custody group cell.
 
 `rtdb-index-io` implements the fold's copy-on-write page storage port over the store.
 Its pooled and fresh page adapters are passive objects.

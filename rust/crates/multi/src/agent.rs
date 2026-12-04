@@ -65,7 +65,8 @@ use rtdb_cell::fresh::FreshProbes;
 use rtdb_cell::{Logs, rank};
 use rtdb_edge::front::Holdings;
 use rtdb_edge::relay::NodeActs;
-use rtdb_cell::peer::{Answer, Dialer, LineageDbId, NodeRef, Request, Verdict, catalog_name};
+use rtdb_cell::peer::{Answer, Dialer, NodeRef, Request, Verdict, catalog_name};
+use rtdb_types::lineage::LineageDbId;
 
 /// The install refusal for a record or page format this binary cannot read. Never a poison.
 pub const FORMAT_UNSUPPORTED: &str = "rtdb.fold/format-unsupported";

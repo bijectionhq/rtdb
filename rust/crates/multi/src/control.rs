@@ -89,7 +89,7 @@ impl ControlPlane {
         match request {
             Request::Create { name, pool, tier, window_secs } => {
                 peer::data_pool(pool.as_str())?;
-                rtdb_lineage::validate_deployment_name(&name)?;
+                rtdb_types::lineage::validate_deployment_name(&name)?;
                 let tier = tier.unwrap_or_default();
                 asked_window(tier, window_secs)?;
                 self.control.route_new(&name, &pool, tier).await?;
@@ -117,7 +117,7 @@ impl ControlPlane {
                 }
             }
             Request::Fork { parent, child, as_of_micros, tier, window_secs } => {
-                rtdb_lineage::validate_deployment_name(&child)?;
+                rtdb_types::lineage::validate_deployment_name(&child)?;
                 let route = self.control.route_record(&parent).await?.value;
                 let tier = tier.unwrap_or(route.tier);
                 asked_window(tier, window_secs)?;
@@ -133,7 +133,7 @@ impl ControlPlane {
                 let pool = self.edge.route(&name).await?;
                 let db = self.bound(&pool, &name).await?;
                 if let Some(keep) = &keep_undone {
-                    rtdb_lineage::validate_deployment_name(keep)?;
+                    rtdb_types::lineage::validate_deployment_name(keep)?;
                     let tier = self.control.route_record(&name).await?.value.tier;
                     self.control.route_new(keep, &pool, tier).await?;
                 }
@@ -193,7 +193,7 @@ impl ControlPlane {
                 }
             }
             Request::Resolve { name } => {
-                rtdb_lineage::validate_deployment_name(&name)?;
+                rtdb_types::lineage::validate_deployment_name(&name)?;
                 let route = self.registers().routes().route(&self.control.cell, &name).await?;
                 let db = match route {
                     Some(route) => self.bound(&route.value.pool, &name).await?,

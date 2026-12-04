@@ -5138,7 +5138,6 @@ dependencies = [
  "rtdb-identity",
  "rtdb-index",
  "rtdb-index-meta",
- "rtdb-lineage",
  "rtdb-log",
  "rtdb-logkeeper",
  "rtdb-testkit",
@@ -5337,7 +5336,6 @@ dependencies = [
  "rtdb-index-pages",
  "rtdb-index-reader",
  "rtdb-keys",
- "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",
  "rtdb-page-patch",
@@ -5669,7 +5667,6 @@ dependencies = [
  "rtdb-index-reader",
  "rtdb-java-date",
  "rtdb-keys",
- "rtdb-lineage",
  "rtdb-log",
  "rtdb-metrics",
  "rtdb-native-api",
@@ -5881,7 +5878,6 @@ dependencies = [
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-keys",
- "rtdb-lineage",
  "rtdb-storage",
  "rtdb-store",
  "rtdb-testkit",
@@ -5916,7 +5912,6 @@ name = "rtdb-index-mask"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "rtdb-lineage",
  "rtdb-types",
  "serde",
  "sha2 0.10.9",
@@ -5936,7 +5931,6 @@ dependencies = [
  "rtdb-index-catalog",
  "rtdb-index-mask",
  "rtdb-index-writer",
- "rtdb-lineage",
  "rtdb-testkit",
  "rtdb-types",
  "serde",
@@ -6154,15 +6148,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-lineage"
-version = "0.1.0"
-dependencies = [
- "rtdb-types",
- "serde",
- "uuid",
-]
-
-[[package]]
 name = "rtdb-log"
 version = "0.1.0"
 dependencies = [
@@ -6350,7 +6335,6 @@ dependencies = [
  "rtdb-kafka",
  "rtdb-kafka-connect",
  "rtdb-keys",
- "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",
  "rtdb-metrics",
@@ -7235,7 +7219,6 @@ dependencies = [
  "rtdb-index-reader",
  "rtdb-index-snapshot",
  "rtdb-keys",
- "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",
  "rtdb-search",
@@ -7518,7 +7501,6 @@ dependencies = [
  "rtdb-index-store",
  "rtdb-index-writer",
  "rtdb-keys",
- "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",
  "rtdb-metrics",

@@ -13,7 +13,6 @@ rtdb-directory.workspace = true
 rtdb-index-mask.workspace = true
 rtdb-index-meta.workspace = true
 rtdb-keys.workspace = true
-rtdb-lineage.workspace = true
 rtdb-storage.workspace = true
 rtdb-store.workspace = true
 rtdb-types.workspace = true

@@ -547,7 +547,7 @@ impl LifecycleApi {
     /// The database the deployment `name` binds, with its `named/` record written so the drop resolves it, or the one
     /// its `Dropped` record names; else the `Gone` to answer. A pool `caller` may not act for is `Forbidden`.
     async fn deployment_database(&self, caller: &Caller, name: &str) -> Result<std::result::Result<Db, Reason>> {
-        rtdb_lineage::validate_deployment_name(name)?;
+        rtdb_types::lineage::validate_deployment_name(name)?;
         let Some(route) = self.registers().routes().route(self.cell(), name).await? else { return Ok(Err(gone(GoneCause::Unspecified))) };
         let pool = route.value.pool;
         if !caller.admits(&pool) { return Ok(Err(Reason::Forbidden(Empty {}))) }
@@ -713,7 +713,7 @@ impl LifecycleApi {
         let Some(pool) = caller.create_pool(&self.options) else {
             return Ok(Err(Reason::Unsupported(Unsupported { feature: "create.pool".into() })));
         };
-        rtdb_lineage::validate_deployment_name(&request.name)?;
+        rtdb_types::lineage::validate_deployment_name(&request.name)?;
         let window_secs = window_secs(request.window_micros)?;
         if let Some(secs) = window_secs { check_window(self.options.tier, Duration::from_secs(secs))?; }
         let planned = planned.ok_or_else(unplanned)?;
@@ -784,7 +784,7 @@ impl LifecycleApi {
             Ok(parent) => parent,
             Err(reason) => return Ok(Err(reason)),
         };
-        rtdb_lineage::validate_deployment_name(&request.child_name)?;
+        rtdb_types::lineage::validate_deployment_name(&request.child_name)?;
         let db = planned.ok_or_else(unplanned)?;
         // The child takes the parent's tier, and is born with the parent's window at the cut, capped by that tier.
         self.control.route_new(&request.child_name, &parent.pool, parent.tier).await?;
@@ -817,7 +817,7 @@ impl LifecycleApi {
         let keep_as = request.keep_undone.as_ref().map(|keep| keep.keep_as.clone());
         let kept = match &keep_as {
             Some(keep_as) => {
-                rtdb_lineage::validate_deployment_name(keep_as)?;
+                rtdb_types::lineage::validate_deployment_name(keep_as)?;
                 let kept = planned.ok_or_else(unplanned)?;
                 self.control.route_new(keep_as, &resolved.pool, resolved.tier).await?;
                 Some(kept)

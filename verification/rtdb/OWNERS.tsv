@@ -113,7 +113,6 @@ rust/crates/kafka/**	r-w2-replication
 rust/crates/kafka-connect/src/environment_pattern.rs	r-w2-replication
 rust/crates/keyhome/**	r-w7-erase
 rust/crates/keystore-file/**	r-w7-erase
-rust/crates/lineage/**	eg-multi-holder
 rust/crates/logkeeper/**	lk-w9
 rust/crates/maintenance/**	r-w5-compaction
 rust/crates/maintenance/src/allocation.rs	r-w3-storage
@@ -204,6 +203,7 @@ rust/crates/tx/src/transact/codec.rs	r-w2-replication
 rust/crates/tx/src/transact/custody_*	r-w7-erase
 rust/crates/tx/src/transact/erase_apply.rs	r-w7-erase
 rust/crates/types/**	r-w1-core
+rust/crates/types/src/lineage.rs	eg-multi-holder
 rust/crates/types/src/interval_step.rs	r-w4-temporal
 rust/crates/types/src/position.rs	r-w2-replication
 rust/crates/types/src/time.rs	r-w4-temporal

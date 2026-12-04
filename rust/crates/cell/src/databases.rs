@@ -19,7 +19,7 @@ use rtdb_types::Result;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
-use crate::peer::LineageDbId;
+use rtdb_types::lineage::LineageDbId;
 
 /// What the node needs from storage to build and dispose of databases.
 #[async_trait::async_trait]

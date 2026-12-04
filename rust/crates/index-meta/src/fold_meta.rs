@@ -9,7 +9,7 @@ use rtdb_types::{
     kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId, LineageId, Pos},
     rtdb_v1::Basis,
 };
-use rtdb_lineage::Ancestor;
+use rtdb_types::lineage::Ancestor;
 use serde::{Deserialize, Serialize};
 
 mod addresses;

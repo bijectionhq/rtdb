@@ -29,7 +29,7 @@ impl CellLifecycle {
     /// [`CellLifecycle::create_as`]: a repeat finds the child its earlier attempt made and binds it, rather than fork
     /// again.
     pub async fn fork_as(&self, parent: &str, child: &str, from: ForkAt, window: ChildWindow, planned: Option<Db>) -> Result<Outcome> {
-        rtdb_lineage::validate_deployment_name(child)?;
+        rtdb_types::lineage::validate_deployment_name(child)?;
         // The depth limit is storage's: `fork_cold` refuses `rtdb/fork-depth` when the child would exceed it.
         let (parent_db, _) = match self.bound(parent).await? {
             Ok(bound) => bound,

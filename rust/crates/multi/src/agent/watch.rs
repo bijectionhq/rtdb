@@ -24,7 +24,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::Agent;
 use super::deadlines::{Left, MIN_TICK, next_visit};
-use rtdb_cell::peer::LineageDbId;
+use rtdb_types::lineage::LineageDbId;
 
 #[cfg(test)]
 mod drop_record_tests {

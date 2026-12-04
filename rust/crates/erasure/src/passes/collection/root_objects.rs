@@ -16,7 +16,7 @@
 //!   newest, which is never retired.
 
 use rtdb_index_pages::{BoundedCatalog, PageCache};
-use rtdb_lineage::Digest;
+use rtdb_types::lineage::Digest;
 use rtdb_types::ObjectNameKey;
 
 use super::*;

@@ -792,7 +792,7 @@ pub struct LedgerErasures {
     pub store: Arc<dyn ObjectStore>,
     pub domain: String,
     pub database: Uuid,
-    pub ancestors: Vec<rtdb_lineage::Ancestor>,
+    pub ancestors: Vec<rtdb_types::lineage::Ancestor>,
 }
 
 impl LedgerErasures {

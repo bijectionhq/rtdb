@@ -12,7 +12,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_types::{Iid, Interval, TableRef, Timestamp};
 
-use rtdb_lineage::Ancestor;
+use rtdb_types::lineage::Ancestor;
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`. Every version of a subject ordered at or below `(t_e, ordinal)` is erased.

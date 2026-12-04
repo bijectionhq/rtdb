@@ -95,7 +95,7 @@ The `index-*` and `query-*` entries are placement candidates until their respect
 | `testkit` | 2,262 | test | shared test fixtures | testkit |
 
 The `base` directory contains timestamp source mounted by `types` and has no workspace package.
-The `multi-cli` directory contains a launcher source outside workspace membership, so consolidation starts by checking its active consumers and proof mounts.
+The `multi-cli` directory contains the `rtdb-multi` launcher, while `multi` contains the `rtdb-host` library.
 
 ## Boundaries
 

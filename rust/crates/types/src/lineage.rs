@@ -1,11 +1,6 @@
-//! Database identity shared by storage and the control plane: [`LineageDbId`], the id of one database's history, its root
-//! digests, and the rule a database name must meet.
-//!
-//! The name lifecycle that lived here (the intent states and the idempotent step plan over the P4 name item) is gone:
-//! every lifecycle event is now one seal on the database's head register plus create-only and CAS writes on the
-//! registers around it (IDEAL draft 4, SPEC r4 §3.3), which `rtdb_cell::lifecycle` runs.
+//! Database identity, root digests and register-safe names.
 
-use rtdb_types::{Anomaly, Result};
+use crate::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

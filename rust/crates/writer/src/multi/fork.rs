@@ -16,7 +16,7 @@ use std::time::Duration;
 use rtdb_format::db_log::Record;
 use rtdb_index_meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_index_reader::history::{ForkFrom, RestorableRange, basis_retired, before_history};
-use rtdb_lineage::{Digest, LineageDbId};
+use rtdb_types::lineage::{Digest, LineageDbId};
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::RootPublish};
 use uuid::Uuid;

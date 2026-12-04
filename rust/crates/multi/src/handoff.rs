@@ -11,7 +11,8 @@ use rtdb_identity::NodeIdentity;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use rtdb_cell::rank;
-use rtdb_cell::peer::{Answer, Dialer, LineageDbId, Request, Verdict};
+use rtdb_cell::peer::{Answer, Dialer, Request, Verdict};
+use rtdb_types::lineage::LineageDbId;
 
 const SEAL_WITHIN: Duration = Duration::from_secs(30);
 

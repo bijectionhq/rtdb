@@ -37,7 +37,6 @@ rtdb-erasure.workspace = true
 rtdb-format.workspace = true
 rtdb-identity.workspace = true
 rtdb-index.workspace = true
-rtdb-lineage.workspace = true
 rtdb-log.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-search.workspace = true

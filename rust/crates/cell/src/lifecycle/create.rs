@@ -52,7 +52,7 @@ impl CellLifecycle {
         if source.is_some() && planned.is_none() {
             return Err(Anomaly::incorrect("rtdb.multi/create-source", "A create that binds a source plans its database's id"));
         }
-        rtdb_lineage::validate_deployment_name(name)?;
+        rtdb_types::lineage::validate_deployment_name(name)?;
         let db = planned.map_or_else(|| Db(uuid::Uuid::new_v4()), Planned::db);
         let claimed = matches!(planned, Some(Planned::Claimed(_)));
         // A decided create answers before anything reads where its head is: wherever a retry finds the head awake, the

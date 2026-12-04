@@ -7,7 +7,8 @@
 //! is attached, so it is never parked under the host's sessions. Another node taking the database over ends the
 //! attachment; the host opens it again.
 
-use rtdb_cell::peer::{LineageDbId, Verdict, catalog_name};
+use rtdb_cell::peer::{Verdict, catalog_name};
+use rtdb_types::lineage::LineageDbId;
 use rtdb_directory::{Pool, Registers};
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_native_api::deployment::DeploymentLifecycle;
@@ -41,7 +42,7 @@ struct Attached {
 impl EmbeddedNode {
     /// Starts the node `arguments` describe, serving `configuration`, and attaches the database `name`.
     pub async fn open(arguments: &Arguments, configuration: NodeConfiguration, name: &str, runtime_clock: &'static dyn rtdb_types::HostClock) -> Result<Self> {
-        rtdb_lineage::validate_deployment_name(name)?;
+        rtdb_types::lineage::validate_deployment_name(name)?;
         let node = start_node(arguments, configuration, runtime_clock).await?;
         match attach(&node, name).await {
             Ok(attached) => Ok(Self { node, attached }),

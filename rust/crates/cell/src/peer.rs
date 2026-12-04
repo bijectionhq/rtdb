@@ -36,7 +36,7 @@ const REQUEST_WITHIN: Duration = Duration::from_secs(10);
 /// The TLS server name a peer dials. Peers are verified by their certificate's URI SAN, never by DNS name.
 const PEER_SERVER_NAME: &str = "rtdb-peer";
 
-pub use rtdb_lineage::LineageDbId;
+use rtdb_types::lineage::LineageDbId;
 
 /// The name the node's catalog attaches a database id under, and the key `rank` orders candidates by: its simple hex.
 pub fn catalog_name(db_id: LineageDbId) -> String { db_id.to_string() }
