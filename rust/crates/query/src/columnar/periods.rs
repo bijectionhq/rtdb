@@ -9,7 +9,8 @@ use rtdb_plan::{Expr, Schema};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, TimeUnit, Value};
 
 use {rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes}, super::calendar::{BinStride, CalendarCell, CalendarOperand}, rtdb_query_functions::CalendarType, super::size_error};
-use crate::{QueryContext, parameters::BoundParameters};
+use rtdb_query_functions::parameters::BoundParameters;
+use crate::{QueryContext};
 use rtdb_query_columnar::nonnull;
 
 pub(crate) fn is_zoned_micros(ty: &LogicalType) -> bool {
@@ -403,7 +404,8 @@ mod tests {
     use tokio_util::sync::CancellationToken;
 
     use {rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes}, super::{bounds, construct, range_bins}};
-    use crate::{QueryContext, parameters::BoundParameters};
+    use rtdb_query_functions::parameters::BoundParameters;
+    use crate::{QueryContext};
 use rtdb_query_columnar::nonnull;
 
     fn context(timezone: &str) -> Arc<QueryContext> {

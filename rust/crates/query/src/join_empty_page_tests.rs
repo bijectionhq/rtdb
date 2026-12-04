@@ -5,7 +5,8 @@ use rtdb_plan::{ColumnId, Expr, Field, Schema};
 use rtdb_storage::{MemoryStore,cache::BufferPool};
 use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
-use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions,context::OuterRows,parameters::BoundParameters};
+use rtdb_query_functions::parameters::BoundParameters;
+use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions,context::OuterRows};
 
 fn schema(id: u32) -> Schema { Schema::new(vec![Field { id: ColumnId(id),name: format!("c{id}"),qualifier: None,qualified_only: false,unnamed: false,data_type: LogicalType::Scalar(ScalarType::I64) }]).unwrap() }
 

@@ -4,7 +4,7 @@ use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, OrdinalityScope, Relation, Rela
 use rtdb_storage::{MemoryStore, cache::BufferPool};
 use rtdb_types::{LogicalType, Result, ScalarType, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
-use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, crate::context::{Execution, OuterRows}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::operators::build_column_pages, crate::parameters::BoundParameters, crate::runtime_schema::EmittedRelation};
+use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, crate::context::{Execution, OuterRows}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::operators::build_column_pages, rtdb_query_functions::parameters::BoundParameters, crate::runtime_schema::EmittedRelation};
 
 fn execution(batch_rows: usize) -> Execution {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));

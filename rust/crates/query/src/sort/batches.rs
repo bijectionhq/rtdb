@@ -1076,7 +1076,7 @@ fn sparse_sorted_span_releases_large_variable_width_backing() {
 
 #[test]
 fn limited_block_drops_unselected_payload_and_releases_each_consumed_source() {
-    use {rtdb_query_columnar::Column, crate::context::OuterRows, crate::parameters::BoundParameters};
+    use {rtdb_query_columnar::Column, crate::context::OuterRows, rtdb_query_functions::parameters::BoundParameters};
     use rtdb_plan::{ColumnId, Field};
     use rtdb_types::{LogicalType, ScalarType};
 
@@ -1185,7 +1185,8 @@ fn declared_arrow_sort_key_types_cover_only_infallible_scalar_reads() {
 #[test]
 fn mixed_sort_observes_byte_keys_without_copying_and_reports_the_reached_uri_error() {
     use arrow_array::{ArrayRef, BinaryArray, StringArray};
-    use crate::{context::OuterRows, parameters::BoundParameters};
+    use rtdb_query_functions::parameters::BoundParameters;
+    use crate::{context::OuterRows};
     use rtdb_plan::{ColumnId, Field};
 
     let context = super::object_sort_tests::context(ObjectSort::TimSort);

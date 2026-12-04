@@ -46,7 +46,7 @@ async fn cursor_with_extra(context: &Arc<QueryContext>, pages: Vec<Vec<InputRow>
     let mut fields: Vec<_> = [LogicalType::Scalar(ScalarType::FixedSizeBinary(16)),timestamp(Timestamp(0),false).logical_type(),timestamp(Timestamp(0),false).logical_type().maybe(),LogicalType::Scalar(ScalarType::I64)].into_iter().enumerate().map(|(index,data_type)| Field { id: ColumnId(index as u32),name: format!("c{index}"),qualifier: None,qualified_only: false,unnamed: false,data_type }).collect();
     if extra { fields.push(Field { id: ColumnId(4),name: "extra".into(),qualifier: None,qualified_only: false,unnamed: false,data_type: LogicalType::Scalar(ScalarType::Utf8) }); }
     let schema = Schema::new(fields).unwrap();
-    let execution = Execution { context: Arc::clone(context),parameters: Arc::new(crate::parameters::BoundParameters::infer(vec![],&context.memory).unwrap()),outer: OuterRows::empty(&context.memory).unwrap(),bindings: None,analysis: None };
+    let execution = Execution { context: Arc::clone(context),parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(vec![],&context.memory).unwrap()),outer: OuterRows::empty(&context.memory).unwrap(),bindings: None,analysis: None };
     (BatchPatchGaps::new(input,&schema,[ColumnId(0),ColumnId(1),ColumnId(2),ColumnId(3)],&Expr::Literal(timestamp(Timestamp(from),false)),&Expr::Literal(timestamp(Timestamp(to),false)),execution).unwrap(),polls,dropped)
 }
 

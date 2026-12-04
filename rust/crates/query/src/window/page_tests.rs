@@ -6,7 +6,8 @@ use rtdb_plan::Field;
 use rtdb_storage::{MemoryStore,cache::BufferPool};
 use rtdb_types::{ScalarType, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
-use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions,context::OuterRows,parameters::BoundParameters};
+use rtdb_query_functions::parameters::BoundParameters;
+use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions,context::OuterRows};
 
 struct Input { pages: VecDeque<Vec<Vec<Value>>>,memory: Arc<MemoryBudget> }
 #[async_trait]

@@ -13,7 +13,8 @@ use rtdb_types::{AnomalyKind, IntervalUnit, LogicalType, Result, ScalarType, Tim
 use rtdb_java_date::{ZoneId, java_date::MILLIS_PER_DAY};
 
 use {rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes, plain_scalar}, super::{observed_scalar_column, size_error}};
-use crate::{QueryContext, parameters::BoundParameters};
+use rtdb_query_functions::parameters::BoundParameters;
+use crate::{QueryContext};
 use rtdb_query_functions::{CalendarInput, CalendarType};
 
 enum IntervalSource<'a> {
@@ -573,7 +574,8 @@ mod tests {
     use rtdb_types::{IntervalUnit, LogicalType, ScalarType, TimeUnit, Timestamp, Value};
 
     use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn, owned_projection_bytes, plain_scalar}, super::super::{BatchExpressions, single_batch}};
-    use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, context::{Execution, OuterRows}, parameters::BoundParameters};
+    use rtdb_query_functions::parameters::BoundParameters;
+    use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, context::{Execution, OuterRows}};
 
     fn execution(timezone: &str) -> Execution {
         let memory = MemoryBudget::new(1 << 20);

@@ -4,7 +4,8 @@ use std::time::Duration;
 use rtdb_columnar::{BatchBuilder, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_expr::{EvalContext, EvaluationScope, Parameters, evaluate_async};
 use rtdb_plan::{Binder, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, CopyFormat, DiscardTarget, Expr, Identifier, Schema, TransactionOptions};
-use rtdb_query::{BoundParameters, QueryContext, QueryCursor};
+use rtdb_query::{QueryContext, QueryCursor};
+use rtdb_query_functions::parameters::BoundParameters;
 use rtdb_tx::UserMetadata;
 use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, Result, ScalarType, TimeUnit, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
@@ -749,7 +750,7 @@ mod tests {
     use rtdb_columnar::{MemoryBudget, OwnedBatch};
     use rtdb_expr::{EvalContext, EvaluationScope};
     use rtdb_plan::{Expr, Schema};
-    use rtdb_query::BoundParameters;
+    use rtdb_query_functions::parameters::BoundParameters;
     use rtdb_types::LogicalType;
     use super::{control_requires_catalog, control_string, execute_arguments, session_parameter_text};
 

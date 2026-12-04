@@ -21,6 +21,7 @@ rtdb-multi.workspace = true
 rtdb-node.workspace = true
 rtdb-auth.workspace = true
 rtdb-query.workspace = true
+rtdb-query-functions.workspace = true
 rtdb-columnar.workspace = true
 rtdb-types.workspace = true
 rtdb-plan.workspace = true

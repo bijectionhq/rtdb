@@ -190,7 +190,7 @@ async fn evaluate_retained_fragment(context: Arc<QueryContext>, fragment: &ScanF
     let database = context.catalog.database(fragment.database())?.clone();
     let [snapshot] = database.partitions() else { return Err(invalid("fragment-partitions", "A fragment reads a database of one partition")) };
     let memory = Arc::clone(&context.memory);
-    let mut arguments = crate::BoundParameters::new(Vec::new(), Vec::new(), &memory)?;
+    let mut arguments = rtdb_query_functions::parameters::BoundParameters::new(Vec::new(), Vec::new(), &memory)?;
     arguments.use_execution_budget(&memory);
     let execution = Execution { parameters: Arc::new(arguments), outer: OuterRows::empty(&memory)?, context, bindings: None, analysis: None };
     if snapshot.has_overlays() || snapshot.system_time_cap() != Some(fragment.basis.system_time)

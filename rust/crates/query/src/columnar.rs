@@ -622,7 +622,7 @@ mod tests {
         let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)));
         let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
         let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(), &tokio_util::sync::CancellationToken::new()).unwrap();
-        let execution = crate::context::Execution { context, parameters: Arc::new(crate::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
+        let execution = crate::context::Execution { context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
             outer: crate::context::OuterRows::empty(&memory).unwrap(), bindings: None, analysis: None };
         let modulo = Expr::binary(BinaryOp::Modulo, schema.fields()[0].expression(), Expr::Literal(Value::I64(3)));
         let mut cursor = BatchExpressions::new(Box::new(Input(Some(batch))), schema, vec![modulo], execution);
@@ -637,7 +637,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20))))].into(), false).unwrap();
         let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(), &tokio_util::sync::CancellationToken::new()).unwrap();
-        let execution = crate::context::Execution { context: Arc::clone(&context), parameters: Arc::new(crate::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
+        let execution = crate::context::Execution { context: Arc::clone(&context), parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
             outer: crate::context::OuterRows::empty(&memory).unwrap(), bindings: None, analysis: None };
         let baseline = memory.used_bytes();
         let batch = ColumnBatch::settled(vec![], len, memory.reserve(0).unwrap()).unwrap();
@@ -685,7 +685,7 @@ mod tests {
             &tokio_util::sync::CancellationToken::new()).unwrap();
         let execution = crate::context::Execution {
             context: Arc::clone(&context),
-            parameters: Arc::new(crate::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
+            parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
             outer: crate::context::OuterRows::empty(&memory).unwrap(),
             bindings: None,
             analysis: None,
@@ -981,7 +981,7 @@ mod tests {
         let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(),
             &tokio_util::sync::CancellationToken::new()).unwrap();
         let execution = crate::context::Execution {
-            context, parameters: Arc::new(crate::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
+            context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
             outer: crate::context::OuterRows::empty(&memory).unwrap(), bindings: None, analysis: None,
         };
         let leaf = Expr::Field {
@@ -1027,7 +1027,7 @@ mod tests {
         let context = crate::QueryContext::new(catalog, Arc::clone(memory), Timestamp(0), "UTC", Default::default(),
             &tokio_util::sync::CancellationToken::new()).unwrap();
         crate::context::Execution {
-            context, parameters: Arc::new(crate::parameters::BoundParameters::infer(Vec::new(), memory).unwrap()),
+            context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), memory).unwrap()),
             outer: crate::context::OuterRows::empty(memory).unwrap(), bindings: None, analysis: None,
         }
     }
@@ -1323,7 +1323,7 @@ mod tests {
         let context = crate::QueryContext::new(catalog, Arc::clone(memory), Timestamp(at), timezone, Default::default(),
             &tokio_util::sync::CancellationToken::new()).unwrap();
         crate::context::Execution {
-            context, parameters: Arc::new(crate::parameters::BoundParameters::infer(Vec::new(), memory).unwrap()),
+            context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), memory).unwrap()),
             outer: crate::context::OuterRows::empty(memory).unwrap(), bindings: None, analysis: None,
         }
     }
@@ -1554,7 +1554,7 @@ mod tests {
             let backing = memory.reserve(binding.get_array_memory_size()).unwrap();
             let binding = rtdb_columnar::OwnedBatch::with_reservation(binding, backing).unwrap();
             let mut cursor = record_projection_cursor(batch(vec![None; source.len()]), schema, vec![expression], &memory);
-            cursor.execution.parameters = Arc::new(crate::parameters::BoundParameters::from_arrow(binding, 1, vec![parameter_ty], &memory).unwrap());
+            cursor.execution.parameters = Arc::new(rtdb_query_functions::parameters::BoundParameters::from_arrow(binding, 1, vec![parameter_ty], &memory).unwrap());
             cursor.scalar_fallbacks = Some(0);
             let page = cursor.next_batch().await.unwrap().unwrap();
             assert_eq!(cursor.scalar_fallbacks, Some(0));
@@ -1645,7 +1645,7 @@ mod tests {
                 batch(&source, vec![None; source.len()]), schema.clone(),
                 vec![expr(Expr::Parameter { index: 0, data_type: parameter_ty.clone() })], &memory,
             );
-            cursor.execution.parameters = Arc::new(crate::parameters::BoundParameters::from_arrow(binding, 1, vec![parameter_ty], &memory).unwrap());
+            cursor.execution.parameters = Arc::new(rtdb_query_functions::parameters::BoundParameters::from_arrow(binding, 1, vec![parameter_ty], &memory).unwrap());
             cursor.scalar_fallbacks = Some(0);
             let page = cursor.next_batch().await.unwrap().unwrap();
             assert_eq!(cursor.scalar_fallbacks, Some(0));
@@ -1717,7 +1717,7 @@ mod tests {
 
         let expression = expr(Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::Utf8) });
         let mut cursor = record_projection_cursor(batch(&[Some("a|b|")], &[None]), schema.clone(), vec![expression], &memory);
-        cursor.execution.parameters = Arc::new(crate::parameters::BoundParameters::infer(vec![Value::Utf8("|".into())], &memory).unwrap());
+        cursor.execution.parameters = Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(vec![Value::Utf8("|".into())], &memory).unwrap());
         cursor.scalar_fallbacks = Some(0);
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(cursor.scalar_fallbacks, Some(0));
@@ -1921,7 +1921,7 @@ mod tests {
                 data_type: result_type.clone(),
             };
             let batch = ColumnBatch::settled(vec![], 2, memory.reserve(4096).unwrap()).unwrap();
-            let parameters = Arc::new(crate::parameters::BoundParameters::from_arrow(source, 1, vec![ty], &memory).unwrap());
+            let parameters = Arc::new(rtdb_query_functions::parameters::BoundParameters::from_arrow(source, 1, vec![ty], &memory).unwrap());
             let schema = Schema::default();
             let (selected, owner) = if fixed {
                 let mut execution = record_projection_execution(&memory);
@@ -1974,7 +1974,7 @@ mod tests {
         let expr = Expr::Parameter { index: 0, data_type: logical.clone() };
         let mut cursor = record_projection_cursor(input, Schema::default(), vec![expr], &memory);
         cursor.execution.parameters = Arc::new(
-            crate::parameters::BoundParameters::from_arrow(source, 0, vec![logical.clone()], &memory).unwrap(),
+            rtdb_query_functions::parameters::BoundParameters::from_arrow(source, 0, vec![logical.clone()], &memory).unwrap(),
         );
         cursor.scalar_fallbacks = Some(0);
 
@@ -2158,7 +2158,7 @@ mod tests {
         let args = vec![input.expression(), Expr::Literal(Value::I64(1)), Expr::Parameter { index: 0, data_type: length_type.clone() }];
         let expr = Expr::Call { name: "substring".into(), return_type: rtdb_plan::function_type_with_args("substring", &args).unwrap(), args };
         let mut cursor = record_projection_cursor(batch, schema, vec![expr], &memory);
-        cursor.execution.parameters = Arc::new(crate::parameters::BoundParameters::from_arrow(parameters, 1, vec![length_type], &memory).unwrap());
+        cursor.execution.parameters = Arc::new(rtdb_query_functions::parameters::BoundParameters::from_arrow(parameters, 1, vec![length_type], &memory).unwrap());
         cursor.scalar_fallbacks = Some(0);
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(page.columns[0].value(0).unwrap(), Value::Binary(vec![255, 255]));
@@ -2526,7 +2526,7 @@ mod tests {
         let batch = ColumnBatch::settled(vec![], 2, memory.reserve(4096).unwrap()).unwrap();
         let mut cursor = record_projection_cursor(batch, Schema::default(), vec![expression], &memory);
         cursor.execution.parameters = Arc::new(
-            crate::parameters::BoundParameters::from_arrow(binding, 1, vec![text], &memory).unwrap(),
+            rtdb_query_functions::parameters::BoundParameters::from_arrow(binding, 1, vec![text], &memory).unwrap(),
         );
         cursor.scalar_fallbacks = Some(0);
         let page = cursor.next_batch().await.unwrap().unwrap();
@@ -5608,7 +5608,7 @@ pub(crate) mod projection {
 
     pub(super) fn byte_run_parameter(
         expr: &Expr,
-        parameters: &crate::parameters::BoundParameters,
+        parameters: &rtdb_query_functions::parameters::BoundParameters,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
         let Expr::Parameter { index, data_type } = expr else { return Ok(None); };
@@ -6717,7 +6717,7 @@ mod integer_comparison_tests {
         let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(),
             &tokio_util::sync::CancellationToken::new()).unwrap();
         let execution = crate::context::Execution {
-            context, parameters: Arc::new(crate::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
+            context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
             outer: crate::context::OuterRows::empty(&memory).unwrap(), bindings: None, analysis: None,
         };
         let column = schema.fields()[0].expression();

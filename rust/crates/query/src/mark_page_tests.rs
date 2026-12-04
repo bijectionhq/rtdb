@@ -5,7 +5,8 @@ use rtdb_plan::{BinaryOp,ColumnId,Field};
 use rtdb_storage::{MemoryStore,cache::BufferPool};
 use rtdb_types::{LogicalType,ScalarType,Timestamp};
 use tokio_util::sync::CancellationToken;
-use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions,context::OuterRows,parameters::BoundParameters,runtime_schema::EmittedRelation};
+use rtdb_query_functions::parameters::BoundParameters;
+use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions,context::OuterRows,runtime_schema::EmittedRelation};
 
 fn execution(batch_rows: usize) -> Execution {
     execution_threshold(batch_rows,100_000)

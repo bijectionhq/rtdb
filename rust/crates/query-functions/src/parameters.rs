@@ -3,7 +3,6 @@ use std::sync::{Arc, OnceLock};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_types::{AllocationScope, LogicalType, Result, Value};
 
-use crate::{invalid};
 use rtdb_query_cursor::OwnedRow;
 
 pub struct BoundParameters {
@@ -11,7 +10,7 @@ pub struct BoundParameters {
     types: Arc<ParameterTypes>,
 }
 
-pub(crate) struct ParameterTypes {
+pub struct ParameterTypes {
     types: Vec<LogicalType>,
     _reservation: Arc<MemoryReservation>,
 }
@@ -22,7 +21,7 @@ impl ParameterTypes {
         Ok(Arc::new(Self { types, _reservation: reservation }))
     }
 
-    pub(crate) fn from_scope(types: Vec<LogicalType>, scope: AllocationScope) -> Result<Arc<Self>> {
+    pub fn from_scope(types: Vec<LogicalType>, scope: AllocationScope) -> Result<Arc<Self>> {
         let bytes = type_bytes(&types)?;
         let mut reservation = scope.into_reservation()?.expect("Parameter type scope admitted the layout");
         Arc::get_mut(&mut reservation).expect("Parameter type scope owns its reservation").shrink_to(bytes)?;
@@ -40,12 +39,12 @@ enum Input {
     },
 }
 
-pub(crate) enum OverlayValue {
+pub enum OverlayValue {
     Scalar(Value),
     Arrow(ArrowBinding),
 }
 
-pub(crate) struct ArrowBinding {
+pub struct ArrowBinding {
     batch: Arc<rtdb_query_columnar::ColumnBatch>,
     column: usize,
     row: usize,
@@ -54,12 +53,12 @@ pub(crate) struct ArrowBinding {
 }
 
 impl ArrowBinding {
-    pub(crate) fn new(batch: Arc<rtdb_query_columnar::ColumnBatch>, column: usize, row: usize, memory: Arc<MemoryBudget>) -> Option<Self> {
+    pub fn new(batch: Arc<rtdb_query_columnar::ColumnBatch>, column: usize, row: usize, memory: Arc<MemoryBudget>) -> Option<Self> {
         batch.columns.get(column)?.expression_cell(row)?;
         Some(Self { batch, column, row, memory, scalar: LazyValue::default() })
     }
 
-    pub(crate) fn from_list_cell(
+    pub fn from_list_cell(
         cell: rtdb_columnar::ArrowCell<'_>, backing: &Arc<MemoryReservation>,
         declared: &LogicalType, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<Self>> {
@@ -208,7 +207,7 @@ impl rtdb_expr::ParameterLookup for BoundParameters {
 }
 
 impl BoundParameters {
-    pub(crate) fn captured_arrow_cell(&self, index: usize) -> Option<rtdb_query_columnar::FundedArrowCell<'_>> {
+    pub fn captured_arrow_cell(&self, index: usize) -> Option<rtdb_query_columnar::FundedArrowCell<'_>> {
         if index >= self.types().len() { return None; }
         let Input::Overlay { outer, values, .. } = &self.input else { return None; };
         match values.iter().rev().find(|(slot, _)| *slot == index) {
@@ -219,7 +218,7 @@ impl BoundParameters {
         }
     }
 
-    pub(crate) fn arrow_input(&self, index: usize) -> Option<(&OwnedBatch, usize)> {
+    pub fn arrow_input(&self, index: usize) -> Option<(&OwnedBatch, usize)> {
         if index >= self.types().len() { return None; }
         match &self.input {
             Input::Row(_) => None,
@@ -273,7 +272,7 @@ impl BoundParameters {
         Ok(self.with_overlay(values, types, reservation))
     }
 
-    pub(crate) fn overlay_sources(self: &Arc<Self>, values: Vec<(usize, OverlayValue)>, types: Arc<ParameterTypes>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn overlay_sources(self: &Arc<Self>, values: Vec<(usize, OverlayValue)>, types: Arc<ParameterTypes>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let reservation = memory.reserve(overlay_bytes(&values, 256)?)?;
         Ok(self.with_overlay(values, types, reservation))
     }
@@ -317,6 +316,10 @@ fn overlay_bytes(values: &Vec<(usize, OverlayValue)>, fixed: usize) -> Result<us
     values.iter().try_fold(slots.checked_add(fixed).ok_or_else(size_error)?, |bytes, (_, value)| {
         bytes.checked_add(value.retained_bytes()?).ok_or_else(size_error)
     })
+}
+
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }
 
 fn size_error() -> rtdb_types::Anomaly { invalid("parameter-size", "Parameter metadata exceeds addressable memory") }

@@ -50,6 +50,7 @@ rtdb-sql.workspace = true
 rtdb-xtql.workspace = true
 rtdb-expr.workspace = true
 rtdb-query.workspace = true
+rtdb-query-functions.workspace = true
 rtdb-tx.workspace = true
 rtdb-resolve.workspace = true
 rtdb-writer.workspace = true

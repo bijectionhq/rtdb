@@ -1,3 +1,4 @@
+use rtdb_query_functions::parameters::{ArrowBinding, OverlayValue, ParameterTypes};
 use rtdb_types::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
@@ -15,7 +16,6 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     invalid,
     read_capture::{AdmittedDatabase, DatabaseCapture, ReadAdmission},
-    parameters::{ArrowBinding, OverlayValue, ParameterTypes},
     runtime_schema::RuntimeSchema,
     spill::SpillRegion,
 };
@@ -894,7 +894,7 @@ pub(crate) fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted
 #[derive(Clone)]
 pub(crate) struct Execution {
     pub context: Arc<QueryContext>,
-    pub parameters: Arc<crate::parameters::BoundParameters>,
+    pub parameters: Arc<rtdb_query_functions::parameters::BoundParameters>,
     pub outer: Arc<OuterRows>,
     pub bindings: Option<Arc<crate::materialized::BindingScope>>,
     pub analysis: Option<Arc<crate::analysis::AnalysisNode>>,
@@ -957,7 +957,7 @@ impl OuterRows {
     }
 }
 
-struct ExpressionInputs<'a> { parameters: &'a crate::parameters::BoundParameters, outer: &'a OuterRows }
+struct ExpressionInputs<'a> { parameters: &'a rtdb_query_functions::parameters::BoundParameters, outer: &'a OuterRows }
 
 impl rtdb_expr::ParameterLookup for ExpressionInputs<'_> {
     fn width(&self) -> usize { rtdb_expr::ParameterLookup::width(self.parameters) }
@@ -1206,7 +1206,7 @@ mod apply_argument_tests {
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
-        let parameters = crate::parameters::BoundParameters::infer(vec![Value::I64(7), Value::I64(8)], &memory).unwrap();
+        let parameters = rtdb_query_functions::parameters::BoundParameters::infer(vec![Value::I64(7), Value::I64(8)], &memory).unwrap();
         Execution {
             context,
             parameters: Arc::new(parameters),

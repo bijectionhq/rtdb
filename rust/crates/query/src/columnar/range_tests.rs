@@ -9,7 +9,7 @@ use rtdb_storage::{MemoryStore, cache::BufferPool};
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 
-use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn}, crate::columnar::admitted_predicate_selection, rtdb_query_functions::Predicate, crate::context::{Execution, OuterRows}, crate::parameters::BoundParameters};
+use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn}, crate::columnar::admitted_predicate_selection, rtdb_query_functions::Predicate, crate::context::{Execution, OuterRows}, rtdb_query_functions::parameters::BoundParameters};
 
 fn input(scalar: ScalarType) -> Field {
     Field {

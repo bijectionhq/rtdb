@@ -554,7 +554,8 @@ mod facts_tests {
         use arrow_array::{ArrayRef, BinaryArray, StringArray};
         use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
         use rtdb_types::ScalarType;
-        use crate::{columnar::BatchRow, context::{Execution, OuterRows}, parameters::BoundParameters};
+        use rtdb_query_functions::parameters::BoundParameters;
+        use crate::{columnar::BatchRow, context::{Execution, OuterRows}};
 
         let context = hash_context();
         let execution = Execution {

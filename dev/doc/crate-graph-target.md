@@ -149,8 +149,9 @@ flowchart TB
 - `rtdb-query-columnar` owns funded Arrow batches, selected rows, layouts and float-vector packing.
   Batches and selections are passive values that share their charges with retained views.
   Batch operators receive budget and cancellation checks from the caller.
-- `rtdb-query-functions` owns typed vector expression binding and evaluation.
+- `rtdb-query-functions` owns typed vector expression binding, funded parameter bindings and evaluation.
   Bound kernels and comparable cells are passive values.
+  Parameter bindings are passive, and a monitor protects each lazily decoded Arrow cell.
   Evaluation receives a session timezone and clock reading with its input.
 - `rtdb-query-cursor` owns funded rows and pages with passive cursor contracts and scan counters.
   Row and page charges live with the passive objects that retain them.

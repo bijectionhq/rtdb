@@ -1787,7 +1787,7 @@ mod template_tests {
         use arrow_array::{BinaryArray, RecordBatch, StringArray};
         use arrow_buffer::NullBuffer;
         use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema};
-        use {rtdb_query_columnar::Column, crate::parameters::BoundParameters};
+        use {rtdb_query_columnar::Column, rtdb_query_functions::parameters::BoundParameters};
         use rtdb_expr::ParameterLookup;
 
         let memory = MemoryBudget::new(1 << 20);

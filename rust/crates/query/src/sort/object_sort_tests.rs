@@ -63,7 +63,8 @@ async fn arrow_wave4_sort_matches_scalar_keys_for_decimals_in_memory_and_spill()
     use async_trait::async_trait;
     use rtdb_plan::{ColumnId, Field};
     use rtdb_types::ScalarType;
-    use crate::{context::OuterRows, parameters::BoundParameters};
+    use rtdb_query_functions::parameters::BoundParameters;
+    use crate::{context::OuterRows};
     use rtdb_query_columnar::{BatchCursor, Column, ColumnBatch};
 
     struct Batches(VecDeque<ColumnBatch>);
@@ -148,7 +149,7 @@ async fn sorted_output_keeps_equal_key_order_and_memory_and_spill_page_sizes() {
     use rtdb_plan::{ColumnId, Field};
     use rtdb_types::ScalarType;
     use std::collections::VecDeque;
-    use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch}, crate::context::OuterRows, crate::parameters::BoundParameters};
+    use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch}, crate::context::OuterRows, rtdb_query_functions::parameters::BoundParameters};
 
     struct Batches(VecDeque<ColumnBatch>);
     #[async_trait]
@@ -211,7 +212,7 @@ mod limited {
     use async_trait::async_trait;
     use rtdb_plan::{ColumnId, Field};
     use rtdb_types::ScalarType;
-    use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch}, crate::context::OuterRows, crate::parameters::BoundParameters};
+    use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch}, crate::context::OuterRows, rtdb_query_functions::parameters::BoundParameters};
 
     struct Batches(VecDeque<ColumnBatch>);
     #[async_trait]

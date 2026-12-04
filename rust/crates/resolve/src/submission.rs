@@ -414,7 +414,7 @@ fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &Sub
         };
         let parameters = match binding {
             BoundArgumentRow::Arrow { batch, row, types } => {
-                arrow = rtdb_query::BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), memory)?;
+                arrow = rtdb_query_functions::parameters::BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), memory)?;
                 arrow.evaluator()
             }
             BoundArgumentRow::Values { values: input, .. } => {
@@ -1222,7 +1222,7 @@ fn static_patch_and_timed_put_encode_mixed_float_and_temporal_bindings_as_rows_w
             &rtdb_sql::PrepareOptions { parameter_types: mixed.execution_types().enumerate().collect(), ..Default::default() }).unwrap().unwrap();
         let (_, binding, source_types) = mixed.indexed_bound_rows_with_source_types().next().unwrap().unwrap();
         let BoundArgumentRow::Arrow { batch, row, types } = binding else { panic!("Arrow arguments"); };
-        let args = rtdb_query::BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap();
+        let args = rtdb_query_functions::parameters::BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap();
         let context = EvalContext { parameters: args.evaluator(), ..EvalContext::default() };
         materialize(&plan.input, Some(StaticArrowRow { batch: batch.batch(), row, types: source_types.unwrap() }), &context, &mut |projected| {
             for (name, source) in [("embedding", 1), ("observed_at", 4)] {
@@ -1253,7 +1253,7 @@ fn static_patch_records_selects_temporal_and_vector_children_of_a_bound_arrow_re
         &rtdb_sql::PrepareOptions { parameter_types: arguments.execution_types().enumerate().collect(), ..Default::default() }).unwrap().unwrap();
     let (_, binding, source_types) = arguments.indexed_bound_rows_with_source_types().next().unwrap().unwrap();
     let BoundArgumentRow::Arrow { batch, row, types } = binding else { panic!("Expected Arrow"); };
-    let args = rtdb_query::BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap();
+    let args = rtdb_query_functions::parameters::BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap();
     let context = EvalContext { parameters: args.evaluator(), ..EvalContext::default() };
     let record = batch.batch().column(0).as_any().downcast_ref::<arrow_array::StructArray>().unwrap();
     materialize(&plan.input, Some(StaticArrowRow { batch: batch.batch(), row, types: source_types.unwrap() }), &context, &mut |cells| {

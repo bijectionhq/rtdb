@@ -433,7 +433,7 @@ mod tests {
         let arguments = fields.iter().map(from_field).collect::<Result<Vec<_>>>().unwrap();
         let record = arrow_array::RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(fields)), arrays).unwrap();
         let input = rtdb_columnar::OwnedBatch::new(record, &memory).unwrap();
-        let bound = crate::BoundParameters::from_arrow(input, 0, arguments.clone(), &memory).unwrap();
+        let bound = rtdb_query_functions::parameters::BoundParameters::from_arrow(input, 0, arguments.clone(), &memory).unwrap();
         let params = bound.evaluator();
         let mut types = TextTypes::default();
         assert!(matches!(types.text(&batch.columns[0], 1).unwrap(), TextCell::Utf8("invoice paid")));

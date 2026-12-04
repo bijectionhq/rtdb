@@ -1,3 +1,4 @@
 = rtdb-query-functions
 
 Typed vector expression binding and evaluation.
+Bound parameter values retain their Arrow backing through expression evaluation.
