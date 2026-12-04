@@ -13,6 +13,7 @@ rtdb-keys.workspace = true
 rtdb-store.workspace = true
 rtdb-session.workspace = true
 rtdb-observe.workspace = true
+rtdb-metrics.workspace = true
 rtdb-format.workspace = true
 rtdb-fold.workspace = true
 rtdb-types.workspace = true
@@ -38,9 +39,6 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
-
-[dev-dependencies]
-rtdb-metrics.workspace = true
 
 [lints]
 workspace = true
