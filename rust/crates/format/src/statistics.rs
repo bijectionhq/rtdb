@@ -819,7 +819,10 @@ mod float_list_tests {
         let mut expected = actual.clone();
         let Value::Struct(root) = expected.last_mut().unwrap() else { unreachable!() };
         root.insert("count".into(), Value::I64(scalar_count as i64));
-        root.insert("bytes".into(), Value::Struct(StructFields::from([("bloom".into(), Value::Binary(bloom.to_bytes().unwrap()))])));
+        let word = Value::Binary(b"word".to_vec());
+        root.insert("bytes".into(), Value::Struct(StructFields::from([
+            ("bloom".into(), Value::Binary(bloom.to_bytes().unwrap())), ("min".into(), word.clone()), ("max".into(), word),
+        ])));
         let ipc = |columns| MetadataFile::from_nodes(vec![
             MetadataNode::Leaf { data_page_index: 0, columns: LeafColumns::new(columns) },
         ], false).unwrap().write().unwrap();
