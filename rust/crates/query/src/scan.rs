@@ -525,8 +525,8 @@ impl Fragment {
                 let bytes = bytes.into_ipc_buffer();
                 let mut evidence = observe.then(ProjectionEvidence::default);
                 let batches = match &mut evidence {
-                    Some(evidence) => rtdb_query_scan::decode_batches_observed(bytes, memory, |batch| evidence.decoded(batch))?,
-                    None => rtdb_query_scan::decode_batches(bytes, memory)?,
+                    Some(evidence) => rtdb_query_columnar::decode_batches_observed(bytes, memory, |batch| evidence.decoded(batch))?,
+                    None => rtdb_query_columnar::decode_batches(bytes, memory)?,
                 };
                 Ok(FragmentState::Remote { batches: batches.into(), evidence })
             }

@@ -7,6 +7,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde_json.workspace = true
+rtdb-format.workspace = true
+futures.workspace = true
+bytes.workspace = true
+arrow-ipc.workspace = true
+arrow-data.workspace = true
 stacker.workspace = true
 async-trait.workspace = true
 rtdb-observe.workspace = true

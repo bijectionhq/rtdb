@@ -430,7 +430,7 @@ impl Node {
 
     /// Serves the fragment with a reservation for the response's retained bytes.
     pub async fn scan_fragment_retained(&self, fragment: &rtdb_query_scan::ScanFragment, catch_up: Duration,
-        cancellation: &CancellationToken) -> Result<rtdb_query_scan::FragmentBytes> {
+        cancellation: &CancellationToken) -> Result<rtdb_query_columnar::FragmentBytes> {
         self.ensure_open()?;
         let database = self.catalog.database(fragment.database())?;
         if fragment.origin.as_ref() != Some(database.fragment_origin()) {

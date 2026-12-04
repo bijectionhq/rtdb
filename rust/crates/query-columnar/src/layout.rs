@@ -86,3 +86,12 @@ pub fn captured_list_child(field: &ArrowField) -> bool {
         || (field.metadata().is_empty()
             && matches!(field.data_type(), DataType::List(child) if rtdb_columnar::lendable_list_child(child.as_ref())))
 }
+
+pub fn may_have_date64(ty: &LogicalType) -> bool {
+    match ty {
+        LogicalType::Scalar(ScalarType::DateMilli) => true,
+        LogicalType::Maybe(value) | LogicalType::RunEndEncoded { value, .. } => may_have_date64(value),
+        LogicalType::Union(legs) => legs.iter().any(may_have_date64),
+        _ => false,
+    }
+}

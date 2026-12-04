@@ -284,7 +284,7 @@ impl Pushdowns {
             let Some(bloom) = filter.bloom.as_ref().filter(|bloom| bloom.seed == seed) else { continue; };
             let Some(column) = columns.root_column(&field.name) else { return Ok(false); };
             // A mixed column's persisted byte Bloom does not cover its Date64 leg.
-            if rtdb_query_scan::may_have_date64(&field.data_type) { continue; }
+            if rtdb_query_columnar::may_have_date64(&field.data_type) { continue; }
             if let Some(bytes) = column.bloom() {
                 let _reservation = memory.reserve(bytes.len().checked_mul(8).and_then(|bytes| bytes.checked_add(1 << 20)).ok_or_else(size_error)?)?;
                 if !bloom.filter.intersects(&BloomFilter::from_bytes(bytes)?) { return Ok(false); }

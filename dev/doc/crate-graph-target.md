@@ -170,6 +170,7 @@ The host reads the sealing store’s retry counters into its metrics registry.
   Batch operators receive budget and cancellation checks from the caller.
   Borrowed scalar and ordered Arrow keys serve both sorting and equality indexes.
   Funded result schemas publish batches that retain the reservations of borrowed Arrow columns.
+  The shared Arrow IPC codec frames batches for delegated scans and spill replay.
   The cross-join cursor retains its left pages and advances its right input on the caller’s task.
 - `rtdb-query-functions` owns typed vector expression binding, funded parameter bindings, calendar and period kernels, and evaluation.
   Bound kernels and comparable cells are passive values.

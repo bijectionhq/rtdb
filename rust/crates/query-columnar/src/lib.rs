@@ -5,7 +5,7 @@ mod selection;
 
 pub use float_vector::{FloatVector, RelayoutInput, nonnull, relayout};
 pub use float_vectors::{PackedFloatColumn, float_vector_kind, pack_float_vectors};
-pub use layout::{can_interleave_layout, compact_arrow_rows, flat, nested_layout, scalar_layout};
+pub use layout::{may_have_date64, can_interleave_layout, compact_arrow_rows, flat, nested_layout, scalar_layout};
 pub use selection::PredicateSelection;
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
@@ -62,3 +62,9 @@ pub use cursors::{BatchProject, coalesce_pages, single_batch};
 mod batch_contract;
 #[cfg(test)]
 mod apply_contract;
+
+mod fragment;
+pub use fragment::{FragmentBytes, decode_batches, decode_batches_observed, encode_batch};
+
+#[cfg(test)]
+mod fragment_contract;

@@ -2,6 +2,7 @@
 //! A test that returns false proves that no row of the page satisfies the scan predicates.
 
 use std::future::Future;
+use rtdb_query_columnar::may_have_date64;
 
 use rtdb_format::{bloom::{BLOOM_K, BloomFilter}, metadata::LeafStatistics};
 use rtdb_plan::{BinaryOp, Expr, Scan, UnaryOp};
@@ -113,15 +114,6 @@ impl PageTest {
             },
             Self::Presence { column: name, leg } => columns.root_column(name).and_then(|column| column.flag(leg)) == Some(true),
         })
-    }
-}
-
-pub fn may_have_date64(ty: &LogicalType) -> bool {
-    match ty {
-        LogicalType::Scalar(ScalarType::DateMilli) => true,
-        LogicalType::Maybe(value) | LogicalType::RunEndEncoded { value, .. } => may_have_date64(value),
-        LogicalType::Union(legs) => legs.iter().any(may_have_date64),
-        _ => false,
     }
 }
 
