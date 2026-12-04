@@ -184,11 +184,11 @@ fn standalone_reopens_the_exact_private_authority_and_drains_on_parent_eof() {
 }
 
 #[test]
-fn standalone_refuses_classic_state_during_initialization_and_open() {
+fn standalone_requires_an_empty_stage_and_a_native_authority() {
     let state = private_dir();
     let session = private_dir();
-    let authority = state.path().join("authority.json");
-    private_file(&authority, br#"{"format":2}"#);
+    let retained = state.path().join("retained-state");
+    private_file(&retained, b"retained");
 
     assert!(
         !command("initialize-standalone", state.path(), UUID)
@@ -199,8 +199,9 @@ fn standalone_refuses_classic_state_during_initialization_and_open() {
     );
     let rejected = launch(state.path(), session.path(), UUID).output().unwrap();
     assert!(!rejected.status.success());
-    assert!(String::from_utf8_lossy(&rejected.stderr).contains("explicit migration and cutover"));
-    assert_eq!(fs::read(&authority).unwrap(), br#"{"format":2}"#);
+    assert!(!state.path().join("native-authority.json").exists());
+    assert!(!session.path().join("ready.json").exists());
+    assert_eq!(fs::read(&retained).unwrap(), b"retained");
     assert_eq!(fs::read_dir(state.path()).unwrap().count(), 1);
 }
 

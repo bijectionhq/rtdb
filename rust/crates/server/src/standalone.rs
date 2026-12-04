@@ -248,15 +248,6 @@ pub async fn serve_with_sync(
     let target = &launch.target;
     target.validate()?;
     private_directory(&target.state)?;
-    match target.state.join("authority.json").symlink_metadata() {
-        Ok(_) => {
-            return Err(invalid(
-                "Classic standalone authority requires an explicit migration and cutover",
-            ));
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => (),
-        Err(error) => return Err(io_error(error)),
-    }
     let authority_file = target.state.join(AUTHORITY);
     let file = private_input(&authority_file)?;
     fs2::FileExt::try_lock_exclusive(&file).map_err(io_error)?;
