@@ -20,7 +20,7 @@
         "the serving shell uses the holder-confirmed head": "(?s)async fn linearizable_head\\(&self\\) -> Result<HeadState> \\{\\s*self\\.handle\\.linearizable_head\\(\\)\\.await\\s*\\}",
         "the mirror applies read admission to the same head that it returns": "(?s)async fn mirror_admits\\b(?:(?!\\n    \\}).)*?let Some\\(reply\\) = self\\.handle\\.mirrored_head\\(source\\.at\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let admitted = self\\.admit_read\\(&reply, source\\)\\.await\\?;\\s*Ok\\(Some\\(\\(Arc::new\\(reply\\), admitted\\)\\)\\)",
         "read admission selects the cut and checks erasure on the same head": "async fn admit_read\\(&self, head: &HeadState, source: &QuerySource\\) -> Result<AdmittedRead> \\{\\s*let selected = rtdb_cell::read_capture::resolve\\(head, &self\\.storage, source\\.at\\)\\.await\\?;\\s*cut::require_erasures_masked\\(head, selected, &source\\.reads\\)\\.await\\?;\\s*Ok\\(AdmittedRead \\{ selected, custody_scan: CustodyScan::at\\(&head,",
-        "a query head carries the captured head and its admitted cut": "(?s)async fn open_query_head\\b(?:(?!\\n    \\}).)*?let \\(head, AdmittedRead \\{ selected, custody_scan \\}\\) =\\s*self\\.admitted_reply\\(&QuerySource::new\\(at, cut::Reads::Unknown\\)\\).await\\?;\\s*Ok\\(QueryHead \\{\\s*head: HeadState::clone\\(&head\\), cut: selected,",
+        "a query head carries the captured head and its admitted cut": "(?s)async fn open_query_head\\b(?:(?!\\n    \\}).)*?let \\(head, AdmittedRead \\{ selected, custody_scan \\}\\) =\\s*self\\.admitted_reply\\(&QuerySource::new\\(at, cut::Reads::Unknown\\)\\).await\\?;\\s*Ok\\(QueryHead \\{\\s*head: head\\.as_ref\\(\\)\\.clone\\(\\)\\.into\\(\\), cut: selected,",
         "an active query carries the captured head and its admission into the view": "(?s)async fn open_query_view\\b(?:(?!\\n    \\}).)*?let \\(reply, admitted\\) = self\\.admitted_reply\\(&source\\)\\.await\\?;\\s*self\\.open_admitted\\(reply, admitted, &source, track\\)\\.await",
         "the active query view opens the read at the admitted head and cut": "(?s)async fn open_admitted\\b[^}]*let AdmittedRead \\{ selected, custody_scan \\} = admitted;\\s*let snapshot = cut::read\\(&reply, selected, &source\\.reads\\)\\.await\\?;(?:(?!\\n    \\}).)*?Ok\\(QueryView \\{\\s*snapshot, cut: selected,"
       },
@@ -85,7 +85,7 @@
         "rust/crates/cell/src/read_capture.rs"
       ],
       "require": {
-        "statement residency retains a typed read at the captured cut": "(?s)pub async fn resident\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<DatabaseRead> \\{\\s*let resident = self::read\\(head, cut, tables\\)\\.await\\?;(?:(?!\\n\\}).)*?let cap = resident\\.tx_basis\\(\\)\\.map\\(\\|_\\| cut\\.system_time\\);\\s*resident\\.with_system_time_cap\\(cap\\)\\s*\\}",
+        "statement residency retains a typed read at the captured cut": "(?s)async fn resident\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<DatabaseRead> \\{\\s*let resident = self::read\\(head, cut, tables\\)\\.await\\?;(?:(?!\\n\\}).)*?let cap = resident\\.tx_basis\\(\\)\\.map\\(\\|_\\| cut\\.system_time\\);\\s*resident\\.with_system_time_cap\\(cap\\)\\s*\\}",
         "the cell makes the requested tables resident on the same captured head": "pub async fn read\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<DatabaseRead> \\{\\s*rtdb_fold::read::read\\(&head\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)"
       }
     },
@@ -179,7 +179,7 @@
         "rust/crates/session/src/query_view.rs"
       ],
       "require": {
-        "the held query delegates residency against its captured head and cut": "(?s)impl HeldQueryRead for QueryHead \\{.*?async fn resident\\(&self, tables: &\\[TableRef\\]\\) -> Result<DatabaseRead> \\{\\s*rtdb_cell::read_capture::resident\\(&self\\.head, self\\.cut, tables\\)\\.await\\s*\\}"
+        "the held query delegates residency against its captured head and cut": "(?s)impl HeldQueryRead for QueryHead \\{.*?async fn resident\\(&self, tables: &\\[TableRef\\]\\) -> Result<DatabaseRead> \\{\\s*self\\.head\\.resident\\(self\\.cut, tables\\)\\.await\\s*\\}"
       }
     }
   ]

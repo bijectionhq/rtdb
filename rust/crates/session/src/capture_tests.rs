@@ -79,15 +79,15 @@ async fn installed_head() -> HeadState {
 #[tokio::test]
 async fn a_statement_makes_only_the_tables_it_scans_resident_in_a_capture() {
     let head = installed_head().await;
-    assert!(head.snapshot.engine_read().trie_entries(&docs()).is_empty() && head.snapshot.engine_read().trie_entries(&other()).is_empty());
+    assert!(head.snapshot.trie_entries(&docs()).is_empty() && head.snapshot.trie_entries(&other()).is_empty());
     let cut = head.cut();
     let capture = Arc::new(LogQueryCapture {
         attachment: std::sync::Weak::<()>::new(),
-        read: QueryHead { head, cut, custody_groups: Default::default(), custody_scan: None, key_generation: None },
+        read: QueryHead { head: head.into(), cut, custody_groups: Default::default(), custody_scan: None, key_generation: None },
     });
     let residency = CaptureResidency::new(capture, "xtdb", std::iter::empty());
 
-    let partitions = residency.resident("xtdb", &[docs()]).await.unwrap().unwrap();
+    let partitions = residency.resident("xtdb", &[docs()]).await.unwrap().unwrap().into_reads();
     assert_eq!(partitions.len(), 1);
     assert_eq!(partitions[0].trie_entries(&docs()).len(), 1);
     assert!(partitions[0].trie_entries(&other()).is_empty());
@@ -97,10 +97,10 @@ async fn a_statement_makes_only_the_tables_it_scans_resident_in_a_capture() {
 async fn an_exact_read_statement_makes_only_the_tables_it_scans_resident() {
     let head = installed_head().await;
     let cut = head.cut();
-    let read = QueryHead { head, cut, custody_groups: Default::default(), custody_scan: None, key_generation: Some(1) };
+    let read = QueryHead { head: head.into(), cut, custody_groups: Default::default(), custody_scan: None, key_generation: Some(1) };
     let residency = HeadResidency::new(read, "xtdb");
 
-    let partitions = residency.resident("xtdb", &[other()]).await.unwrap().unwrap();
+    let partitions = residency.resident("xtdb", &[other()]).await.unwrap().unwrap().into_reads();
     assert_eq!(partitions.len(), 1);
     assert_eq!(partitions[0].trie_entries(&other()).len(), 1);
     assert!(partitions[0].trie_entries(&docs()).is_empty());

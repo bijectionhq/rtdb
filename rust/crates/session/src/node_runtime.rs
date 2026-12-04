@@ -229,7 +229,7 @@ impl Node {
         // not refuse it.
         let head = tokio::time::timeout(catch_up, database.serving_driver().query_head(At::Exactly(basis), self.now(), cancellation));
         let head = cancellation.run_until_cancelled(head).await.ok_or_else(cancelled)?.map_err(|_| missed())??;
-        let read = crate::cut::read(&head.head, head.cut, &crate::cut::Reads::Tables(Vec::new())).await?
+        let read = head.head.read(head.cut, &[]).await?
             .with_system_time_cap(Some(fragment.basis.system_time))?;
         let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::new(vec![read.into_engine_read()], Arc::clone(database.storage.engine_files()), rtdb_query::open_source))]);
         let catalog = CatalogSnapshot::new(database.name(), snapshots, false)?;

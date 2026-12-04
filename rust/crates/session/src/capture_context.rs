@@ -6,7 +6,7 @@ use rtdb_cell::read_capture::DatabaseRead;
 use rtdb_query::{QueryContext, QueryDeliveryGuard};
 use rtdb_types::{Anomaly, Instant, Result, Timestamp, rtdb_v1::At};
 
-use crate::{CaptureResidency, LogQueryCapture, QueryBasis, QueryCapture, QueryHead, cut::{self, Reads}};
+use crate::{CaptureResidency, LogQueryCapture, QueryBasis, QueryCapture, QueryHead};
 
 #[derive(Clone, Copy)]
 pub enum CatalogReadCut {
@@ -50,7 +50,7 @@ where
         None => Arc::new(open().await?),
     };
     let read = &log_capture.read;
-    let unloaded = cut::read(&read.head, read.cut, &Reads::Tables(Vec::new())).await?;
+    let unloaded = read.head.read(read.cut, &[]).await?;
     let context = build(unloaded.clone())?;
     let guard = delivery(log_capture.attachment.clone(), read.custody_groups.clone(), InflightBasis::of(&read.head));
     let mut context = context.with_wire_snapshot_store(unloaded.into_engine_read(), None, read.cut.system_time, clock)?.with_delivery_guard(guard);

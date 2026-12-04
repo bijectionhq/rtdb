@@ -158,7 +158,7 @@ impl MultiFollower {
                 let source = QuerySource::new(At::Exactly(basis), cut::Reads::Unknown);
                 let (head, cut) = self.select(&source, now).await?;
                 let custody_scan = CustodyScan::at(&head, self.serving.tokens.custody_keys());
-                Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: None })
+                Ok(QueryHead { head: head.into(), cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: None })
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -407,7 +407,7 @@ impl MultiServing {
                 let (head, AdmittedRead { selected, custody_scan }) =
                     self.admitted_reply(&QuerySource::new(at, cut::Reads::Unknown)).await?;
                 Ok(QueryHead {
-                    head: HeadState::clone(&head), cut: selected, custody_groups: BTreeSet::new(),
+                    head: head.as_ref().clone().into(), cut: selected, custody_groups: BTreeSet::new(),
                     custody_scan, key_generation: None,
                 })
             }).await.ok_or_else(interrupted)?
@@ -1668,7 +1668,7 @@ mod tests {
                 .unwrap().with_wire_cut(first.system_time, first.system_time.into()).unwrap()
         };
         let original = context(original, None);
-        let unloaded = cut::read(&scope.head, scope.cut, &Reads::Tables(Vec::new())).await.unwrap();
+        let unloaded = scope.head.read(scope.cut, &[]).await.unwrap();
         let retained = context(unloaded, Some(cut::HeadResidency::new(scope, "xtdb")));
         retained.retain_wire_scope((Instant::now() + Duration::from_secs(2)).into_std()).await.unwrap();
         for (sql, expected) in [

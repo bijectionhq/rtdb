@@ -3,8 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use async_trait::async_trait;
 use rtdb_types::applied_cut::Cut;
 use rtdb_types::custody_release::CustodyGroupId;
-use rtdb_fold::HeadState;
-use rtdb_cell::read_capture::DatabaseRead;
+use rtdb_cell::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_query::{DatabaseSnapshot, QueryContext};
 use rtdb_types::{Instant, Result, TableRef, Timestamp, rtdb_v1::{Basis, Claim}};
@@ -14,7 +13,7 @@ use crate::{CustodyContributors, CustodyScan, HeldQueryRead, ScopedLabels};
 /// The head a session capture reads against and the cut it selected there: each of its statements makes its own tables
 /// resident against the head.
 pub struct QueryHead {
-    pub head: HeadState,
+    pub head: CapturedHead,
     pub cut: Cut,
     pub custody_groups: BTreeSet<CustodyGroupId>,
     /// Set where the head holds custody groups: a context reading `head` installs it to open the sealed rows.
@@ -42,7 +41,7 @@ impl HeldQueryRead for QueryHead {
     fn cut(&self) -> Cut { self.cut }
 
     async fn resident(&self, tables: &[TableRef]) -> Result<DatabaseRead> {
-        rtdb_cell::read_capture::resident(&self.head, self.cut, tables).await
+        self.head.resident(self.cut, tables).await
     }
 }
 

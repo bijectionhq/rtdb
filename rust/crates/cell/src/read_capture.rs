@@ -6,6 +6,35 @@ use rtdb_types::{
     rtdb_v1::{At, Basis},
 };
 
+/// A held head from which statements load their tables at the selected cut.
+pub struct CapturedHead(HeadState);
+
+impl From<HeadState> for CapturedHead {
+    fn from(head: HeadState) -> Self {
+        Self(head)
+    }
+}
+
+impl CapturedHead {
+    pub async fn read(&self, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
+        read(&self.0, cut, tables).await
+    }
+
+    pub async fn resident(&self, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
+        resident(&self.0, cut, tables).await
+    }
+}
+
+impl EraseBasis for CapturedHead {
+    fn erase_position(&self) -> u64 {
+        self.0.erase_position()
+    }
+
+    fn erase_masks(&self) -> std::sync::Arc<rtdb_fold::erase_mask::LineageErasures> {
+        self.0.erase_masks()
+    }
+}
+
 /// A database cut admitted by the cell's read law.
 #[derive(Clone, Debug)]
 pub struct DatabaseRead(Read);
@@ -128,7 +157,7 @@ pub async fn read(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<Dat
 }
 
 /// `read`'s partition with `tables` resident.
-pub async fn resident(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
+async fn resident(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
     let resident = self::read(head, cut, tables).await?;
     // A head read is left uncapped, and this replaces a partition `with_wire_cut` capped even there.
     let cap = resident.tx_basis().map(|_| cut.system_time);

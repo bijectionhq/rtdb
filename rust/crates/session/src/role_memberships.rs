@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{MemoryBudget, MemoryReservation, estimate_read_value_bytes, read_value};
-use rtdb_fold::HeadState;
+use rtdb_cell::read_capture::CapturedHead;
 use rtdb_types::applied_cut::Cut;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_observe::CatalogRows;
@@ -9,11 +9,11 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{cut::{self, Reads}, prepare_query};
+use crate::prepare_query;
 
 /// The head and storage that fund a read of role membership.
 pub struct MembershipRead<'a> {
-    pub head: &'a HeadState,
+    pub head: &'a CapturedHead,
     pub cut: Cut,
     pub storage: &'a DatabaseFiles,
 }
@@ -25,7 +25,7 @@ pub async fn role_memberships(
     let empty = || Ok(CatalogRows::new(Vec::new(), memory.reserve(0)?));
     let Some(MembershipRead { head, cut, storage }) = read else { return empty(); };
     let memberships = TableRef::new("xt", "role_membership");
-    let read = cut::read(head, cut, &Reads::Tables(vec![memberships.clone()])).await?;
+    let read = head.read(cut, std::slice::from_ref(&memberships)).await?;
     if !read.contains_table(&memberships) { return empty(); }
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![read.into_engine_read()], Arc::clone(storage.engine_files()), rtdb_query::open_source))]), false)?;
     let context = QueryContext::with_owner(catalog, Arc::clone(memory), now(), "UTC", QueryOptions::default(), cancellation, owner)?;

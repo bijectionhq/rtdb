@@ -70,7 +70,7 @@ impl StatementRead {
         deadline: Instant, cancellation: &CancellationToken,
     ) -> Result<Self> {
         let custody = head.custody_scan.take();
-        let loaded = cut::read(&head.head, head.cut, &cut::Reads::Tables(Vec::new())).await?;
+        let loaded = head.head.read(head.cut, &[]).await?;
         let snapshot = DatabaseSnapshot::new(vec![loaded.into_engine_read()], Arc::clone(files.storage().engine_files()), open_source);
         let time = head.cut.system_time;
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into(), false)?

@@ -146,6 +146,7 @@ async fn admit_snapshot(snapshot: &Snapshot, storage: &BufferPool, transaction_s
 }
 
 /// The resolved partitions a statement opens under its captured cut.
+#[derive(Debug)]
 pub struct StatementPartitions(Vec<Read>);
 
 impl From<Vec<Read>> for StatementPartitions {
@@ -155,6 +156,11 @@ impl From<Vec<Read>> for StatementPartitions {
 }
 
 impl StatementPartitions {
+    pub fn into_reads(self) -> Vec<Read> {
+        self.0
+    }
+
+
     pub fn from_read(read: Read) -> Self {
         Self(vec![read])
     }
@@ -823,7 +829,7 @@ impl QueryContext {
         let catalog = &mut Arc::make_mut(&mut self).catalog;
         for (database, partitions) in resident {
             let Some(partitions) = partitions else { continue };
-            if let Some(capture) = catalog.database_capture_mut(database) { capture.set_reads(partitions.0); }
+            if let Some(capture) = catalog.database_capture_mut(database) { capture.set_reads(partitions.into_reads()); }
         }
         catalog.read_view = Arc::default();
         Ok(self)
