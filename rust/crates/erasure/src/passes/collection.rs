@@ -136,7 +136,7 @@ struct SuccessorRooted {
 
 impl SuccessorRooted {
     /// Refuses [`LOSS_SUCCESSOR_UNROOTED`] while `lost`'s successor has no registered root.
-    async fn read(store: &dyn ObjectStore, lost: crate::erasure_writer::LostEnd) -> Result<Self> {
+    async fn read(store: &dyn ObjectStore, lost: rtdb_log::LostEnd) -> Result<Self> {
         if !has_registered_root(store, lost.successor()).await? {
             return Err(Anomaly::new(rtdb_types::AnomalyCategory::Busy, LOSS_SUCCESSOR_UNROOTED, format!(
                 "{} keeps its roots until its successor {} registers one of its own", lost.db(), lost.successor())));
@@ -154,7 +154,7 @@ pub struct ByReachability;
 
 #[async_trait::async_trait]
 impl crate::erasure_writer::domain::Collection for ByReachability {
-    async fn dispose(&self, storage: &crate::erasure_writer::domain::DomainStorage, ended: crate::erasure_writer::LogEnded) -> Result<()> {
+    async fn dispose(&self, storage: &crate::erasure_writer::domain::DomainStorage, ended: rtdb_directory::log_ended::LogEnded) -> Result<()> {
         Collector::over(storage).dispose(ended).await
     }
 
@@ -414,7 +414,7 @@ impl Reclamation<'_> {
         let head = log.reads.head(&log.db).await.map_err(rtdb_log::log_error)?;
         let lost = if let Some(head) = head {
             log.check_head(&head.value).map_err(rtdb_log::log_error)?;
-            crate::erasure_writer::LostEnd::is_lost(&head.value)
+            rtdb_log::LostEnd::is_lost(&head.value)
         } else {
             false
         };
@@ -868,7 +868,7 @@ impl Reclamation<'_> {
     ///   log names beyond them, and its root objects), marks the database released and deregisters its roots, keeping
     ///   the pins a fork child still needs; a retry after the marker deregisters them again before it collects.
     ///   The record settles by reachability. Once no child or fork edge remains, disposal takes the prefixes and marker.
-    pub async fn release_lost(&self, lost: crate::erasure_writer::LostEnd) -> Result<Collected> {
+    pub async fn release_lost(&self, lost: rtdb_log::LostEnd) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let db_id = lost.db();
         match disposal(store, db_id).await? {
@@ -890,7 +890,7 @@ impl Reclamation<'_> {
     /// Releases the predecessor before disposing of the successor named by its loss decision.
     /// A checked drop suffices here because the successor can no longer publish a root.
     pub async fn release_lost_to_dropped(
-        &self, lost: crate::erasure_writer::LostEnd, dropped: crate::erasure_writer::LogEnded,
+        &self, lost: rtdb_log::LostEnd, dropped: rtdb_directory::log_ended::LogEnded,
     ) -> Result<()> {
         let store = self.storage.store().as_ref();
         let db_id = lost.db();

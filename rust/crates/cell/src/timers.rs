@@ -155,7 +155,7 @@ pub trait Requests: Send + Sync {
     /// `unbound` or `fork`: end `db`'s head unless `name` binds it.
     fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome>;
     /// `dispose`: storage's disposal by reachability. `Some(at)`: files remain, fire again at `at`.
-    fn dispose(&self, ended: rtdb_writer::LogEnded) -> Fut<'_, Option<Millis>>;
+    fn dispose(&self, ended: rtdb_directory::log_ended::LogEnded) -> Fut<'_, Option<Millis>>;
     /// `erasure`: `db`'s erase job over itself and every descendant, touching only domain storage and keyrings.
     fn erase(&self, db: Db) -> Fut<'_, ()>;
     /// `fork_edge`: close the edge `parent → child` and release the hold it took.
@@ -186,7 +186,7 @@ impl Requests for LocalRequests {
         Box::pin(async move { self.lifecycle.end_unbound(db, name.as_deref()).await })
     }
 
-    fn dispose(&self, ended: rtdb_writer::LogEnded) -> Fut<'_, Option<Millis>> { self.storage.dispose(ended) }
+    fn dispose(&self, ended: rtdb_directory::log_ended::LogEnded) -> Fut<'_, Option<Millis>> { self.storage.dispose(ended) }
 
     fn collect(&self, db: Db) -> Fut<'_, ()> { self.storage.collect(db) }
 
@@ -328,7 +328,7 @@ impl Runner {
                 // marker.
                 match self.head(db).await? {
                     Some(head @ Head::End { cause: EndCause::Terminal { .. }, .. }) => {
-                        let ended = rtdb_writer::LogEnded::read(&self.registers, &self.cell(), db.0, &head).await?;
+                        let ended = rtdb_directory::log_ended::LogEnded::read(&self.registers, &self.cell(), db.0, &head).await?;
                         if let Some(at) = self.requests.dispose(ended).await? {
                             self.registers.timers().arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.node.as_str()).await?;
                         }

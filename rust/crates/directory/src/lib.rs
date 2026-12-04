@@ -16,6 +16,7 @@ mod directory_io;
 pub use directory_io::open_for_sync;
 
 pub mod registers;
+pub mod log_ended;
 pub mod store;
 #[cfg(feature = "s3")]
 pub mod s3;

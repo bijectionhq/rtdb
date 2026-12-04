@@ -147,7 +147,7 @@ impl LogCell {
     /// Ends `db_id`'s log as a drop does, parking it first through a writer of node `ENDING_NODE` while it is awake, and
     /// answers the witness its disposal takes; once ended, the witness of that end. A drop is the terminal seal with
     /// an empty memo, at the parked head's `through`.
-    pub async fn end(&self, db_id: Uuid) -> Result<crate::LogEnded> {
+    pub async fn end(&self, db_id: Uuid) -> Result<rtdb_directory::log_ended::LogEnded> {
         let mut current = self.head(db_id).await?;
         if let Head::Hot { .. } = current.value {
             let mut writer = self.writer(db_id, ENDING_NODE).await?;
@@ -159,7 +159,7 @@ impl LogCell {
             let end = Next::End(Ending::Terminal { expected_end: through, memo: bytes::Bytes::new() });
             current = log.heads.seal(&log.db, current.version, end).await.map_err(write_anomaly)?.into_head();
         }
-        crate::LogEnded::checked(db_id, crate::EndWitness::Drop(&current.value))
+        rtdb_directory::log_ended::LogEnded::checked(db_id, rtdb_directory::log_ended::EndWitness::Drop(&current.value))
     }
 
     /// Builds in this process every compaction `writer`'s root of `db_id` offers, and has `writer` accept each one, as a

@@ -3009,7 +3009,7 @@ async fn a_key_destroy_whose_revocation_no_masking_mark_names_yet_is_deferred_an
 
 /// An ended founder whose family owes the destroy of group `[6; 16]` at a revocation no masking mark will name, due by
 /// `deadline`, with its log's end.
-async fn an_ended_founder_owing_a_stuck_destroy(deadline: Timestamp) -> (Cell, crate::LogEnded, crate::domain::custody_due::OwedDestroy) {
+async fn an_ended_founder_owing_a_stuck_destroy(deadline: Timestamp) -> (Cell, rtdb_directory::log_ended::LogEnded, crate::domain::custody_due::OwedDestroy) {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -3137,13 +3137,13 @@ async fn a_disposal_deferred_on_an_owed_destroy_completes_once_the_destroy_is_di
 }
 
 /// `lost`'s `End` naming `successor` as its declared-loss successor, as a checked head reads it.
-fn lost_to(lost: Uuid, successor: Uuid) -> crate::LostEnd {
+fn lost_to(lost: Uuid, successor: Uuid) -> rtdb_log::LostEnd {
     let named = rtdb_log::address::successor_ref(logkeeper_contract::PoolId::new("pool").unwrap(), successor);
     let head = logkeeper_contract::Head::End {
         end: logkeeper_contract::Lsn(1), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
         cause: logkeeper_contract::EndCause::Lost { successor: Some(named) }, last_masking: logkeeper_contract::Lsn(0),
     };
-    crate::LostEnd::checked(lost, &head).unwrap()
+    rtdb_log::LostEnd::checked(lost, &head).unwrap()
 }
 
 /// `DATABASE` with one row rooted at the root its declared-loss successor `CHILD` is born on, and `DATABASE`'s writer.

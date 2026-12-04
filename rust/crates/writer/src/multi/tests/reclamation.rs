@@ -2,11 +2,10 @@ use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use logkeeper_contract::{EndCause, Head};
-use rtdb_log::db_log::Epoch;
+use rtdb_log::{LostEnd, db_log::Epoch};
 use rtdb_storage::{ObjectKey, ObjectStore, sealing::Passthrough, versioned::delete_missing_ok};
 
 use crate::{
-    LostEnd,
     domain::{
         DisposalTombstone, disposed, forget_left_child, lineage, lineage_secrets,
         retirements::{self, Retirement},

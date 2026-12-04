@@ -12,6 +12,8 @@ description = "RTDB registers on the object store: routes, names, members and ti
 s3 = ["dep:aws-sdk-s3", "dep:aws-types"]
 
 [dependencies]
+logkeeper-contract.workspace = true
+rtdb-log.workspace = true
 rtdb-base.workspace = true
 async-trait.workspace = true
 parking_lot.workspace = true
@@ -22,3 +24,6 @@ tokio.workspace = true
 aws-types = { workspace = true, optional = true }
 aws-sdk-s3 = { workspace = true, optional = true }
 sha2.workspace = true
+
+[dev-dependencies]
+bytes.workspace = true

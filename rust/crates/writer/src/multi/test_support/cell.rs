@@ -160,7 +160,7 @@ impl Cell {
     }
 
     /// Ends `db_id`'s log as a drop does: the witness its disposal takes.
-    pub async fn end(&self, db_id: Uuid) -> crate::LogEnded {
+    pub async fn end(&self, db_id: Uuid) -> rtdb_directory::log_ended::LogEnded {
         self.logs.end(db_id).await.unwrap()
     }
 

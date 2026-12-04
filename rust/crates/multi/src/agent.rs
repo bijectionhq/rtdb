@@ -24,7 +24,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_writer::{ChildBirth, ColdImage, ColdParked, ColdRoot, ForkFrom, FreshProbe, JobDispatcher, JobPacing, LogEnded, MultiDatabase, ResealRefused, Roll, Withdrawn, Won};
+use rtdb_directory::log_ended::LogEnded;
+use rtdb_writer::{ChildBirth, ColdImage, ColdParked, ColdRoot, ForkFrom, FreshProbe, JobDispatcher, JobPacing, MultiDatabase, ResealRefused, Roll, Withdrawn, Won};
 use rtdb_index_meta::{SourceBinding, SourceCursor};
 use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers};
 use rtdb_identity::Clock as _;
@@ -549,11 +550,11 @@ impl Agent {
     /// The successor `parent`'s head names as the one it was lost to: `Some` only for a lost `End` that passes
     /// `checked`. A declaration Logkeeper refused leaves `parent` un-ended, so its successor is named by nothing.
     async fn lost_to(&self, parent: uuid::Uuid) -> Result<Option<uuid::Uuid>> {
-        Ok(self.lost_end(parent).await?.map(rtdb_writer::LostEnd::successor))
+        Ok(self.lost_end(parent).await?.map(rtdb_log::LostEnd::successor))
     }
 
     /// The witness of `db`'s declared loss, from its checked head: `None` unless its `End` names a successor.
-    async fn lost_end(&self, db: uuid::Uuid) -> Result<Option<rtdb_writer::LostEnd>> {
+    async fn lost_end(&self, db: uuid::Uuid) -> Result<Option<rtdb_log::LostEnd>> {
         let log = self.log.database(db);
         let head = match log.head().await {
             Ok(versioned) => versioned.value,
@@ -561,7 +562,7 @@ impl Agent {
             Err(error) => return Err(log_error(error)),
         };
         checked(&log, &head)?;
-        Ok(rtdb_writer::LostEnd::checked(db, &head).ok())
+        Ok(rtdb_log::LostEnd::checked(db, &head).ok())
     }
 
     /// Whether `db` may serve, given the parent it succeeds as a declared loss, if any (storage's

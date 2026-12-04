@@ -41,7 +41,7 @@
         "rust/crates/cell/src/timers.rs"
       ],
       "require": {
-        "a disposal timer acts on the checked drop with no database wake": "let\\s+ended\\s+=\\s+rtdb_writer::LogEnded::read\\(\\&self\\.registers,\\s+\\&self\\.cell\\(\\),\\s+db\\.0,\\s+\\&head\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(at\\)\\s+=\\s+self\\.requests\\.dispose\\(ended\\)\\.await\\?\\s+\\{"
+        "a disposal timer acts on the checked drop with no database wake": "let\\s+ended\\s+=\\s+rtdb_directory::log_ended::LogEnded::read\\(\\&self\\.registers,\\s+\\&self\\.cell\\(\\),\\s+db\\.0,\\s+\\&head\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(at\\)\\s+=\\s+self\\.requests\\.dispose\\(ended\\)\\.await\\?\\s+\\{"
       }
     },
     {

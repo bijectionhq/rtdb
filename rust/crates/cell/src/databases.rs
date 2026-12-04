@@ -7,7 +7,8 @@
 
 use std::sync::Arc;
 
-use rtdb_writer::{ColdImage, DomainStorage, LogEnded, MultiDatabase, ParentRoots};
+use rtdb_directory::log_ended::LogEnded;
+use rtdb_writer::{ColdImage, DomainStorage, MultiDatabase, ParentRoots};
 use rtdb_directory::{Domain, Pool, Registers};
 use rtdb_identity::Clock as _;
 use rtdb_erasure::Collector;

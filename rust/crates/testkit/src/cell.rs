@@ -664,7 +664,7 @@ impl Storage for FakeStorage {
         ok(())
     }
 
-    fn dispose(&self, ended: rtdb_writer::LogEnded) -> Fut<'_, Option<Millis>> {
+    fn dispose(&self, ended: rtdb_directory::log_ended::LogEnded) -> Fut<'_, Option<Millis>> {
         self.disposed.lock().push(Db(ended.db()));
         ok(None)
     }
