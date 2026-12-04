@@ -102,9 +102,16 @@ pub(crate) struct CatalogPublication {
 pub struct Snapshot {
     visible: Arc<VisibleState>,
     catalog_publication: Option<CatalogPublication>,
-    catalog_read: Option<CatalogRead>,
-    read_custody: Option<(CatalogRead, std::time::Instant)>,
-    certified_read: Option<Arc<rtdb_types::authority_trace::CertifiedRead>>,
+    holds: ReadHolds,
+}
+
+/// What a snapshot keeps alive for its readers: the custody its storage owner granted over the catalog, an in-memory
+/// serving selection's custody with its deadline, and the certified read.
+#[derive(Clone, Debug, Default)]
+struct ReadHolds {
+    catalog: Option<CatalogRead>,
+    custody: Option<(CatalogRead, std::time::Instant)>,
+    certified: Option<Arc<rtdb_types::authority_trace::CertifiedRead>>,
 }
 
 /// Routing coordinates carried by the captured catalog and its applied event
@@ -138,7 +145,7 @@ impl Snapshot {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(),
                 basis, system_time_cap, read_floor: Timestamp::MIN, lineage_keys, erased: crate::LineageErasures::none(), remask: None, memos: SnapshotMemos::default(),
             }),
-            catalog_publication: None, catalog_read: None, read_custody: None, certified_read: None,
+            catalog_publication: None, holds: ReadHolds::default(),
         }
     }
 
@@ -236,36 +243,36 @@ impl Snapshot {
 
     /// Transfers custody a storage owner granted for this captured catalog into this snapshot and its clones.
     pub fn with_catalog_read(mut self, permit: Arc<dyn std::any::Any + Send + Sync>) -> Self {
-        self.catalog_read = Some(CatalogRead { permit });
+        self.holds.catalog = Some(CatalogRead { permit });
         self
     }
     /// Retains an in-memory serving selection through evaluation and delivery.
     pub fn with_read_custody(mut self, permit: Arc<dyn std::any::Any + Send + Sync>, deadline: std::time::Instant) -> Self {
-        self.read_custody = Some((CatalogRead { permit }, deadline));
+        self.holds.custody = Some((CatalogRead { permit }, deadline));
         self
     }
 
     pub fn read_custody_deadline(&self) -> Option<std::time::Instant> {
-        self.read_custody.as_ref().map(|(_, deadline)| *deadline)
+        self.holds.custody.as_ref().map(|(_, deadline)| *deadline)
     }
 
     /// Clones the storage custody that was attached when the catalog was captured.
     pub fn catalog_read_permit<T: std::any::Any + Send + Sync>(&self) -> Option<Arc<T>> {
-        Arc::clone(&self.catalog_read.as_ref()?.permit).downcast().ok()
+        Arc::clone(&self.holds.catalog.as_ref()?.permit).downcast().ok()
     }
     pub fn with_certified_read(mut self, read: Arc<rtdb_types::authority_trace::CertifiedRead>) -> Self {
-        self.certified_read = Some(read);
+        self.holds.certified = Some(read);
         self
     }
     pub fn certified_read(&self) -> Option<&Arc<rtdb_types::authority_trace::CertifiedRead>> {
-        self.certified_read.as_ref()
+        self.holds.certified.as_ref()
     }
     /// Retains catalog, read-custody and certified-read permits without pinning in-memory live batches.
     pub fn delivery_custody(&self) -> Arc<dyn std::any::Any + Send + Sync> {
         Arc::new((
-            self.catalog_read.clone(),
-            self.read_custody.as_ref().map(|(read, _)| read.clone()),
-            self.certified_read.clone(),
+            self.holds.catalog.clone(),
+            self.holds.custody.as_ref().map(|(read, _)| read.clone()),
+            self.holds.certified.clone(),
         ))
     }
     pub fn tx_basis(&self) -> Option<TransactionKey> { self.visible.basis }
