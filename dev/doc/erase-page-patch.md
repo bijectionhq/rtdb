@@ -101,6 +101,15 @@ For each file as a database reads it, through the overlay, every routed data pag
    Data files write no dictionaries (`ipc.rs`, "Dictionary ... columns, which XTDB never writes"), so no dictionary entry can keep one.
    `a_slot_carries_no_length_hash_or_type_of_the_erased_value` checks that two pages differing only in the erased value, of different lengths, encode byte-identically once redacted.
 
+## What the catalog record keeps
+
+`follow` never rewrites a file's catalog `Summary`, and needs not: it holds no value over a user column.
+Its `TrieMetadata` carries the row count, which a slot keeps, and temporal bounds whose valid-time edges are coarsened to the catalog's grain, which the audit checks (`value_bearing`), and whose system-time edges an erase slot keeps at its own system time.
+Its iid prefixes bound iids a slot keeps, its positions are log positions, and its custody groups name groups, not rows.
+`may_hold_erase` may go on saying a patched file holds none; no read or plan consults the file-level flag, and the leaf temporal statistics planning prunes by are rebuilt from the slotted page.
+Every root `_iid` column gets a bloom whatever else does (`statistics::write_column`), and a leaf carries per-column presence counts, numeric bounds, byte bounds and blooms and no distinct count, all rebuilt from the slotted page; the file's distinct counts live in the column sketches, which a patched metadata drops.
+The point directory holds page and row addresses and the page directory digests, of which the patched pages' are replaced.
+
 ## Landing
 
 `rtdb_format::page_patch` (`redact_event_page`, `patch_block`, `patch_metadata`, `blooming_blocks`) and the padded IPC encoding landed first, then the page view in `UnitStore`, then the hard cutover at FORMAT 80: the overlay on `SealedUnder`, per-page successors and punctures, the per-page reader, collection and audit, with the whole-file successor job and its CBOR replacement patch deleted.
