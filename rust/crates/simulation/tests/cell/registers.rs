@@ -77,8 +77,8 @@ fn check_log_create(tape: Option<&[Decision]>) -> Vec<Decision> {
     use rtdb_logkeeper::{
         LogId,
         log::{
-            CellId, DbId, EMPTY_CHAIN, Head, HeadVersion, Log, LogError, LogLimits, Lsn, NodeId,
-            PoolId, RootBasis, Versioned,
+            CellId, DbId, EMPTY_CHAIN, Head, HeadVersion, Log, LogError, LogLimits, Lsn,
+            MemorySegmentKeys, NodeId, PoolId, RootBasis, Versioned, db_ref,
             logkeeper::{LogConfig, LogTier, MemoryKeepers},
         },
     };
@@ -104,16 +104,18 @@ fn check_log_create(tape: Option<&[Decision]>) -> Vec<Decision> {
                 port,
                 Arc::new(registers),
                 keepers.members(),
-                cell,
+                cell.clone(),
                 limits,
                 LogConfig::new(quiet),
                 identities.clone(),
+                Arc::new(MemorySegmentKeys::new()),
             )
             .unwrap();
             let log = tier.log(&pool).unwrap();
             let db = DbId("00000000-0000-0000-0000-000000000001".parse().unwrap());
             let head = log.create(db, Bytes::from_static(b"empty")).await?;
-            head.head.check_basis(identities.as_ref())?;
+            head.head
+                .check_basis(&db_ref(cell, pool, db), identities.as_ref(), None)?;
             Ok::<_, LogError>(head)
         },
         |ready, chosen| {
