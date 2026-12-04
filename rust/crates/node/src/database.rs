@@ -111,6 +111,20 @@ impl Database {
     }
 }
 
+impl rtdb_session::AdapterAttachment for Database {
+    fn name(&self) -> &str { self.name() }
+
+    fn database_id(&self) -> [u8; 16] { self.database_id() }
+
+    fn adapter(&self) -> Option<&dyn rtdb_session::Adapter> {
+        self.serving_driver().adapter()
+    }
+
+    fn adapter_lifecycle(&self) -> Option<&dyn rtdb_session::AdapterLifecycle> {
+        self.serving_driver().lifecycle().map(|driver| driver as &dyn rtdb_session::AdapterLifecycle)
+    }
+}
+
 pub(crate) struct DatabaseFactory {
     pub options: NodeOptions,
     pub memory: Arc<MemoryBudget>,

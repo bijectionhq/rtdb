@@ -13,6 +13,7 @@ use rtdb_adapter_server::protocol::{DatabaseId, Outcome, Rows, SubmitResult, Wri
 use rtdb_adapter_server::{AdapterCall, AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterRoute, AdapterServer, AdapterSubmitRoute};
 use rtdb_flight_sql::FlightConfig;
 use rtdb_native_api::admin::v1 as admin;
+use rtdb_node::Database;
 use rtdb_session::auth::SessionIdentity;
 use rtdb_types::kernel::{Epoch, DatabaseId as KernelDatabaseId};
 use tonic::Code;
@@ -25,12 +26,12 @@ const TENANT: DatabaseId = DatabaseId([17; 16]);
 struct SurvivingRead;
 
 #[async_trait::async_trait]
-impl AdapterRoute for SurvivingRead {
-    fn database_id(&self, _: &AdapterCall) -> Option<DatabaseId> {
+impl AdapterRoute<Database> for SurvivingRead {
+    fn database_id(&self, _: &AdapterCall<Database>) -> Option<DatabaseId> {
         Some(TENANT)
     }
 
-    async fn read(&self, call: AdapterCall, request: proto::ReadRequest) -> Outcome<AdapterRead> {
+    async fn read(&self, call: AdapterCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
         assert_eq!(call.database.name(), "tenant");
         assert_eq!(call.principal.user(), Some("xtdb"));
         assert_eq!(request.at, Some(11));
@@ -144,12 +145,12 @@ async fn adapter_read_returns_the_surviving_cut_on_its_authenticated_placement()
 struct HeldRead(std::sync::Mutex<Option<Arc<()>>>);
 
 #[async_trait::async_trait]
-impl AdapterRoute for HeldRead {
-    fn database_id(&self, _: &AdapterCall) -> Option<DatabaseId> {
+impl AdapterRoute<Database> for HeldRead {
+    fn database_id(&self, _: &AdapterCall<Database>) -> Option<DatabaseId> {
         Some(TENANT)
     }
 
-    async fn read(&self, _: AdapterCall, request: proto::ReadRequest) -> Outcome<AdapterRead> {
+    async fn read(&self, _: AdapterCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
         use rtdb_keys::storage::{HeldView, ReadLease, sealing::PlaintextView};
         let owner = self.0.lock().unwrap().take().unwrap();
         let held = Arc::new(HeldView::new(owner, Vec::new()));
@@ -235,8 +236,8 @@ struct OrderedSubmit {
 }
 
 #[async_trait::async_trait]
-impl AdapterSubmitRoute for OrderedSubmit {
-    async fn bind_writer(&self, call: &AdapterCall) -> Outcome<WriterBinding> {
+impl AdapterSubmitRoute<Database> for OrderedSubmit {
+    async fn bind_writer(&self, call: &AdapterCall<Database>) -> Outcome<WriterBinding> {
         assert_eq!(call.database.name(), "tenant");
         assert_eq!(call.principal.user(), Some("xtdb"));
         self.bindings.fetch_add(1, Ordering::Relaxed);
@@ -249,7 +250,7 @@ impl AdapterSubmitRoute for OrderedSubmit {
 
     async fn submit(
         &self,
-        call: &AdapterCall,
+        call: &AdapterCall<Database>,
         writer: WriterBinding,
         request: proto::SubmitRequest,
         _: Rows,
@@ -334,12 +335,12 @@ async fn adapter_submit_uses_one_authenticated_writer_binding() {
 struct RecordedHold;
 
 #[async_trait::async_trait]
-impl AdapterHoldRoute for RecordedHold {
-    fn database_id(&self, _: &AdapterCall) -> Option<DatabaseId> {
+impl AdapterHoldRoute<Database> for RecordedHold {
+    fn database_id(&self, _: &AdapterCall<Database>) -> Option<DatabaseId> {
         Some(TENANT)
     }
 
-    async fn hold(&self, call: &AdapterCall, request: rtdb_adapter_server::protocol::FeedHoldRequest) -> Outcome<proto::Cut> {
+    async fn hold(&self, call: &AdapterCall<Database>, request: rtdb_adapter_server::protocol::FeedHoldRequest) -> Outcome<proto::Cut> {
         assert_eq!(call.database.name(), "tenant");
         Ok(proto::Cut { database_id: TENANT.to_wire(), position: request.after.0 + 1, time_micros: Some(request.until.0) })
     }

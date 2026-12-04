@@ -42,3 +42,11 @@ pub trait AdapterLifecycle: Send + Sync {
     /// The adapter's erase, through the database's one erase entry point.
     async fn erase_rows(&self, request: rtdb_tx::adapter::EraseRows, cancellation: &CancellationToken) -> Result<rtdb_tx::adapter::ErasedRows>;
 }
+
+/// The attachment an adapter exchange is admitted against.
+pub trait AdapterAttachment: Send + Sync + 'static {
+    fn name(&self) -> &str;
+    fn database_id(&self) -> [u8; 16];
+    fn adapter(&self) -> Option<&dyn Adapter>;
+    fn adapter_lifecycle(&self) -> Option<&dyn AdapterLifecycle>;
+}

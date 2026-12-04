@@ -33,7 +33,7 @@ mod scan_dispatch;
 pub use scan_dispatch::ScanDispatch;
 
 mod adapter;
-pub use adapter::{Adapter, AdapterLifecycle};
+pub use adapter::{Adapter, AdapterAttachment, AdapterLifecycle};
 
 mod adapter_read;
 pub use adapter_read::{ADAPTER_READ_BYTES, AdapterOrigin, AdapterPage, AdapterRange, AdapterRow, AdapterReader, AdapterRows, AdapterWork, read_adapter_ranges};
