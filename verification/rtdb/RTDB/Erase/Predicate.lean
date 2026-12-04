@@ -181,6 +181,13 @@ theorem unresolved_disposal_pages_by_witness_upper (deadline margin upper : Int)
 theorem unwitnessed_disposal_pages (deadline margin : Int) :
     pagesNearDeadline deadline margin none := by simp [pagesNearDeadline]
 
+theorem widening_the_upper_bound_cannot_delay_a_disposal_incident
+    {deadline margin original reused : Int} (widened : original ≤ reused)
+    (pages : pagesNearDeadline deadline margin (some original)) :
+    pagesNearDeadline deadline margin (some reused) := by
+  rw [unresolved_disposal_pages_by_witness_upper] at pages ⊢
+  exact Int.le_trans pages widened
+
 inductive ReadFailure
   | predicateSpent
   deriving DecidableEq

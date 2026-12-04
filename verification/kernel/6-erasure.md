@@ -281,7 +281,7 @@ Tests in `db/src/multi/tests/erasure.rs` are cited by name alone.
     Proof and correspondence are in `RTDB.Erase.Predicate` and `verification/rtdb/shells/predicate-erasure.json`.
 18. **ER-18 Predicate key spend and disposal.** The key is spent only after every scoped database has a complete recorded resolution and the job has covered every scoped database with a root.
     A forkable root's matching versions are covered by that resolution or inherited from one that covers them.
-    Disposal records resolution before the first tombstone, and a deferred resolution at the witness margin or without a witness raises an incident.
+    Disposal records resolution before the first tombstone, and a deferred resolution at the keeper interval’s upper-bound margin or without a bound raises an incident.
     A read that still needs a spent predicate faults and reports the incident.
 19. **ER-19 Recorded in-flight limit.** Work missing an erase is served through the inclusive aggregate deadline, judged by the lower bound of a fresh keeper witness.
     The aggregate takes the earliest own-fold deadline and the recorded deadlines in each missed IID's interval from its held mask, exclusive, to its retained mask, inclusive.

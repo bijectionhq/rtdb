@@ -176,3 +176,7 @@ The retained Kafka fence and barrier tests stay on Kafka's kernel, while Multi w
 The classic prepared-and-announced recorder and replica sequence read-back have no current matching record types.
 The replacement Multi proof checks the selected root's authenticated page and fold digests, the replay overlap position and digest or decoded epoch and record, application before receipt, and settlement before a root cut.
 The classic three separate areas and their Lean links are retired.
+
+P15 disposal paging uses the upper bound of a keeper interval, which may be reused and widened.
+Widening the upper bound can only page earlier.
+In-flight delivery still checks the lower bound of a fresh challenge.

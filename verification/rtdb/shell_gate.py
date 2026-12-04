@@ -539,6 +539,14 @@ class ShellTests(unittest.TestCase):
             ("if false {",),
         )
 
+    def test_disposal_paging_uses_the_keeper_interval_upper_bound(self):
+        law = "the disposal incident uses the keeper interval upper bound or pages unwitnessed"
+        comparison = "witnesses.bounded_time().await.map_or(true, |now| now.upper >= paging_from)"
+        self.check_rejected_replacements(
+            "predicate-erasure", law, comparison,
+            (comparison.replace("now.upper", "now.lower"), comparison.replace("map_or(true", "map_or(false")),
+        )
+
     def test_inflight_deadline_controls(self):
         shell = "predicate-erasure"
         self.check_rejected_replacements(

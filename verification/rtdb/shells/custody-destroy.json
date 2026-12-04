@@ -18,7 +18,7 @@
         "rust/crates/db/src/domain/erasure.rs"
       ],
       "require": {
-        "the deadline uses the witness upper bound and pages when unwitnessed": "(?s)async fn within_margin\\b[^}]*?let paging_from = Timestamp\\(erase_by\\.0\\.saturating_sub\\(margin\\)\\);.*?Some\\(witnesses\\) => rtdb_log::signed_time::fresh\\(witnesses\\.as_ref\\(\\)\\)\\.await\\.map_or\\(true, \\|now\\| now\\.upper >= paging_from\\),\\s*None => true,"
+        "the disposal incident uses the keeper interval upper bound or pages unwitnessed": "let\\s+paging_from\\s+=\\s+Timestamp\\(erase_by\\.0\\.saturating_sub\\(margin\\)\\);\\s+match\\s+storage\\.collection_witnesses\\.as_ref\\(\\)\\.or\\(storage\\.time_witnesses\\.as_ref\\(\\)\\)\\s+\\{\\s+Some\\(witnesses\\)\\s+=>\\s+witnesses\\.bounded_time\\(\\)\\.await\\.map_or\\(true,\\s+\\|now\\|\\s+now\\.upper\\s+>=\\s+paging_from\\),\\s+None\\s+=>\\s+true,\\s+\\}"
       }
     },
     {
