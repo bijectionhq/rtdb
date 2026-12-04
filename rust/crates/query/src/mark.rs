@@ -518,7 +518,7 @@ mod facts_tests {
     use tokio_util::sync::CancellationToken;
 
     use super::{Column, ColumnBatch, membership_hash};
-    use crate::join_storage::hash_values;
+    use rtdb_query_set_keys::hash_values;
 
     fn hash_context() -> Arc<crate::QueryContext> {
         let database = crate::DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));

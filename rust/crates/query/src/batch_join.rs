@@ -26,11 +26,11 @@ use crate::context::Execution;
 use crate::invalid;
 use crate::join_key::JoinLayout;
 use crate::join_spill::{BlockWriter, Partitions, ReplayStats};
-use crate::join_storage::{HashIndex, combine_cell_hash};
+use rtdb_query_set_keys::{HashIndex, combine_cell_hash};
 use crate::operators::{BatchOutput, build_batch_input};
 use crate::pushdown::{PushdownBuilder, Pushdowns};
 use crate::runtime_schema::EmittedRelation;
-use crate::scalar_key::{ScalarColumn, ScalarKey};
+use rtdb_query_set_keys::{ScalarColumn, ScalarKey};
 use crate::set_keys::{JoinHash, Key, KeyColumns, TypedKeys, borrowed_key_value, direct_key_equal};
 
 /// For each equality, whether its first operand is the build side's key.
@@ -107,7 +107,7 @@ impl ThetaKind {
 
     fn arrow(self, column: &Column, row: usize) -> Option<Option<ThetaValue<'_>>> {
         if matches!(self, Self::Number | Self::Text | Self::Bool) {
-            return Some(match (self, ScalarKey::read(column, row)?) {
+            return Some(match (self, column.arrow_cell(row).and_then(ScalarKey::read)?) {
                 (_, ScalarKey::Null) => None,
                 (Self::Number, ScalarKey::Signed(value)) => Some(ThetaValue::integer(value)),
                 (Self::Number, ScalarKey::Float(value)) => Some(ThetaValue::Number(ThetaNumber::Float(value))),
@@ -835,7 +835,7 @@ impl Spec {
 
     fn anti_probe_hash(&self, probe: &ColumnBatch, row: usize) -> Option<u32> {
         self.probe_keys.iter().try_fold(0, |hash, &position| {
-            match ScalarKey::read(&probe.columns[position], row).expect("An admitted anti key has a scalar reader") {
+            match probe.columns[position].arrow_cell(row).and_then(ScalarKey::read).expect("An admitted anti key has a scalar reader") {
                 ScalarKey::Null => None,
                 key => Some(combine_cell_hash(hash, self.hash.scalar(key) as i32)),
             }

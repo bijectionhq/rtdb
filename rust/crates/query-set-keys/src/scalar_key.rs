@@ -8,10 +8,8 @@ use arrow_schema::{DataType, Field};
 use rtdb_columnar::ArrowCell;
 use rtdb_types::{LogicalType, ScalarType, StatsSeed, UriParts, Value};
 
-use crate::columnar::Column;
-
 #[derive(Clone, Copy, PartialEq)]
-pub(crate) enum ScalarKey<'a> {
+pub enum ScalarKey<'a> {
     Null,
     Bool(bool),
     Signed(i64),
@@ -26,7 +24,7 @@ pub(crate) enum ScalarKey<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum ScalarColumn<'a> {
+pub enum ScalarColumn<'a> {
     Null,
     Bool(&'a BooleanArray),
     I8(&'a Int8Array),
@@ -45,11 +43,11 @@ impl<'a> ScalarColumn<'a> {
         Self::bind_plain(array, field, logical?)
     }
 
-    pub(crate) fn bind_plain(array: &'a dyn Array, field: &Field, logical: &LogicalType) -> Option<Self> {
+    pub fn bind_plain(array: &'a dyn Array, field: &Field, logical: &LogicalType) -> Option<Self> {
         if array.data_type() != field.data_type() || !plain_key_metadata(field) {
             return None;
         }
-        let logical = crate::columnar::float_vector::nonnull(logical);
+        let logical = match logical { LogicalType::Maybe(inner) => inner, logical => logical };
         let array_type = array.as_any();
         Some(match (array.data_type(), logical) {
             (DataType::Null, LogicalType::Null) if field.is_nullable() => Self::Null,
@@ -111,14 +109,14 @@ impl<'a> ScalarColumn<'a> {
     }
 }
 
-pub(crate) fn plain_key_metadata(field: &Field) -> bool {
+pub fn plain_key_metadata(field: &Field) -> bool {
     field.metadata().is_empty() || (!field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY)
         && rtdb_columnar::decimal_field_parameters(field).is_ok())
 }
 
 impl<'a> ScalarKey<'a> {
-    pub fn read(column: &'a Column, row: usize) -> Option<Self> {
-        let Some((array, field, logical, row)) = column.arrow_cell(row)? else {
+    pub fn read(cell: Option<(&'a dyn Array, &'a Field, Option<&'a LogicalType>, usize)>) -> Option<Self> {
+        let Some((array, field, logical, row)) = cell else {
             return Some(Self::Null);
         };
         ScalarColumn::bind(array, field, logical).map(|column| column.read(row))
@@ -126,7 +124,7 @@ impl<'a> ScalarKey<'a> {
 
     pub fn read_resolved(cell: ArrowCell<'a>, logical: &LogicalType) -> Option<Self> {
         let ArrowCell { array, field, row } = cell;
-        let logical = crate::columnar::float_vector::nonnull(logical);
+        let logical = match logical { LogicalType::Maybe(inner) => inner, logical => logical };
         let null = array.is_null(row).then_some(Self::Null);
         Some(match (array.data_type(), logical) {
             (DataType::Null, LogicalType::Null) if field.is_nullable() => Self::Null,
@@ -264,7 +262,7 @@ impl<'a> ScalarKey<'a> {
         })
     }
 
-    pub(crate) fn hash_with(self, hash: fn(&[u8], u32) -> u32, seed: u32) -> u32 {
+    pub fn hash_with(self, hash: fn(&[u8], u32) -> u32, seed: u32) -> u32 {
         match self {
             Self::Null => 0,
             Self::Bool(value) => {

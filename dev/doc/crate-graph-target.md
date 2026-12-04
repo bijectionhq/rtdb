@@ -143,6 +143,8 @@ flowchart TB
 
 ### Query crates
 
+- `rtdb-query-set-keys` owns scalar key comparison, equality hashes and insertion-ordered hash lookup.
+  Scalar keys are passive views, and the passive hash index owns its admitted buffers.
 - `rtdb-query-accelerate` owns candidate IID selections and passive search and ordered scan ports.
   Candidate and prepared-query values are passive, and ordered streams advance on their caller’s task.
 - `rtdb-query-scan` owns iID page planning and merge ordering for scans.

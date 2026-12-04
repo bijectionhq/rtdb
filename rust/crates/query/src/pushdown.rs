@@ -5,7 +5,8 @@ use rtdb_format::{bloom::BloomFilter, transit::{TransitValue, encode_msgpack}};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema};
 use rtdb_columnar::EntityIdRef;
 use rtdb_types::{Iid, LogicalType, Result, ScalarType, StatsSeed, TableIids, Value};
-use crate::{columnar::{Column, ColumnBatch, float_vector::nonnull}, context::Execution, invalid, scalar_key::ScalarKey, set_keys::{BloomKey, borrowed_key_value, direct_bloom_hashes}};
+use crate::{columnar::{Column, ColumnBatch, float_vector::nonnull}, context::Execution, invalid, set_keys::{BloomKey, borrowed_key_value, direct_bloom_hashes}};
+use rtdb_query_set_keys::ScalarKey;
 
 struct IidEntries {
     values: BTreeSet<Iid>,

@@ -20,7 +20,6 @@ mod runtime_schema;
 mod compiled;
 mod operators;
 mod set_keys;
-mod scalar_key;
 mod limit_bounds;
 mod list;
 mod column_table;
@@ -58,7 +57,6 @@ mod optimize;
 mod materialized;
 mod cross;
 mod query_cpu;
-mod join_storage;
 mod join_spill;
 mod mark;
 

@@ -1261,7 +1261,7 @@ impl DistinctSeen {
                 Self::Rows { index, values } => {
                     let cell = input.value(row, argument)?;
                     let value = cell.as_ref();
-                    let hash = crate::join_storage::hash_values(std::iter::once(value))?;
+                    let hash = rtdb_query_set_keys::hash_values(std::iter::once(value))?;
                     let candidates = index.entry((group, hash)).or_default();
                     for &candidate in candidates.iter() {
                         let allocation = execution.scope()?;
@@ -1490,7 +1490,7 @@ impl CollectionVectors {
 
     async fn percentiles(self, groups: usize, kind: PercentileKind, fraction: f64, descending: bool, input_type: LogicalType,
         output: &rtdb_plan::Field, execution: &Execution) -> Result<(Column, Arc<rtdb_columnar::MemoryReservation>)> {
-        use crate::scalar_key::ScalarKey;
+        use rtdb_query_set_keys::ScalarKey;
         let context = &execution.context;
         let memory = &context.memory;
         let bytes = groups.checked_mul(2 * std::mem::size_of::<Value>()).and_then(|bytes| bytes.checked_add(512))
@@ -1534,7 +1534,7 @@ impl CollectionVectors {
                 return Ok(PercentileKey::number(source(position))?.as_f64());
             }
             let (column, row) = source(position);
-            match ScalarKey::read(column, row) {
+            match column.arrow_cell(row).and_then(ScalarKey::read) {
                 Some(ScalarKey::Signed(value)) => return Ok(value as f64),
                 Some(ScalarKey::Float(value)) => return Ok(value),
                 _ => {}
@@ -1566,7 +1566,7 @@ impl CollectionVectors {
                 };
                 Self::spilled_ranks(input, low as u64, high as u64, descending, &input_type, self.projected, execution).await?
             } else {
-                let key = |(batch, row): (usize, usize)| ScalarKey::read(&batches[batch].columns[0], row);
+                let key = |(batch, row): (usize, usize)| batches[batch].columns[0].arrow_cell(row).and_then(ScalarKey::read);
                 let indices = crate::sort::sort_ordinals(rows.len(), context, |left, right| {
                     let (left, right) = if descending { (rows[right], rows[left]) } else { (rows[left], rows[right]) };
                     if let Some(key) = comparison_key {
@@ -1727,7 +1727,8 @@ impl CollectionOrder {
     }
 
     async fn sort(self, input: CollectionVectors, groups: usize, order: &[rtdb_plan::SortExpr], execution: &Execution) -> Result<CollectionVectors> {
-        use crate::{scalar_key::ScalarKey, sort::batches::BatchSort};
+        use crate::{sort::batches::BatchSort};
+        use rtdb_query_set_keys::ScalarKey;
         let context = &execution.context;
         let memory = &context.memory;
         let group = self.positions.len();
@@ -1737,7 +1738,7 @@ impl CollectionOrder {
         let mut sorted = BatchSort::new(source, self.schema, order.to_vec(), execution.clone(), input.projected, 0, i64::MAX as u64)?.in_memory();
         while let Some(batch) = sorted.next_batch().await? {
             let group_at = |row| -> Result<Option<usize>> {
-                Ok(match ScalarKey::read(&batch.columns[group], row) {
+                Ok(match batch.columns[group].arrow_cell(row).and_then(ScalarKey::read) {
                     Some(ScalarKey::Signed(value)) => Some(value as usize),
                     Some(ScalarKey::Null) => None,
                     _ => match batch.columns[group].value(row)? {
@@ -1892,10 +1893,10 @@ impl NumericCell {
         }
     }
 
-    fn key(self) -> crate::scalar_key::ScalarKey<'static> {
+    fn key(self) -> rtdb_query_set_keys::ScalarKey<'static> {
         match self {
-            Self::Integer(value) => crate::scalar_key::ScalarKey::Signed(value),
-            float => crate::scalar_key::ScalarKey::Float(float.as_f64()),
+            Self::Integer(value) => rtdb_query_set_keys::ScalarKey::Signed(value),
+            float => rtdb_query_set_keys::ScalarKey::Float(float.as_f64()),
         }
     }
 }

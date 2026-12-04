@@ -1,0 +1,3 @@
+= rtdb-query-set-keys
+
+Scalar key comparison, equality hashes and insertion-ordered hash lookup.

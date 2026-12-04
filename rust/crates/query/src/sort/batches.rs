@@ -10,9 +10,9 @@ use crate::{
     columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch},
     context::Execution,
     invalid,
-    scalar_key::{ScalarColumn, ScalarKey},
     spill::{SpillFile, SpillReader, SpillWriter},
 };
+use rtdb_query_set_keys::{ScalarColumn, ScalarKey};
 
 use super::{
     BLOCK_ROWS, KeyObservation, KeyTypes, MERGE_FAN_IN, SortPlan, legacy, native_keys::{self, ByteKey, BytePrefix, NativeOrder}, orders_consistently, select,

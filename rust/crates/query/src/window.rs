@@ -6,7 +6,8 @@ use rtdb_types::{LogicalType, Result, ScalarType};
 use crate::{context::Execution, invalid};
 use crate::columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, pack_evaluated_column, poll_nested_batch};
 use crate::columnar::window::{WindowSpan, lend_window_spans};
-use crate::{scalar_key::ScalarKey, set_keys::{BatchKeyIndex, KeyColumns}};
+use crate::{set_keys::{BatchKeyIndex, KeyColumns}};
+use rtdb_query_set_keys::ScalarKey;
 use crate::sort::batches::BatchSort;
 
 mod order;
@@ -115,7 +116,7 @@ impl BatchWindow {
                 let (column, _owner) = batch.remove_window_partition(position);
                 for row in 0..batch.len {
                     context.check_cancelled_at(row)?;
-                    let Some(ScalarKey::Signed(group)) = ScalarKey::read(&column, row) else {
+                    let Some(ScalarKey::Signed(group)) = column.arrow_cell(row).and_then(ScalarKey::read) else {
                         return Err(invalid("window-partition", "Window batch lacks its partition identifier"));
                     };
                     if previous == Some(group) { continue; }

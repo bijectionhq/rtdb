@@ -1,18 +1,17 @@
 use std::sync::Arc;
 use rtdb_columnar::{MemoryBudget,MemoryReservation};
 use rtdb_types::{Result,Value};
-use crate::invalid;
 
-pub(crate) fn hash_values<'a>(values: impl IntoIterator<Item=&'a Value>) -> Result<u32> {
+pub fn hash_values<'a>(values: impl IntoIterator<Item=&'a Value>) -> Result<u32> {
     values.into_iter().try_fold(0u32,|hash,value| Ok(combine_cell_hash(hash,rtdb_columnar::hash_value(value,0)?)))
 }
 /// Folds one cell's `hash_value` into a row hash, as `hash_values` does for each of a row's cells in turn.
-pub(crate) fn combine_cell_hash(hash: u32,cell: i32) -> u32 {
+pub fn combine_cell_hash(hash: u32,cell: i32) -> u32 {
     let cell = (cell as u32).wrapping_mul(0xcc9e_2d51).rotate_left(15).wrapping_mul(0x1b87_3593);
     (hash ^ cell).rotate_left(13).wrapping_mul(5).wrapping_add(0xe654_6b64)
 }
 
-pub(crate) fn partition_count(blocks: usize,minimum: usize) -> Result<usize> {
+pub fn partition_count(blocks: usize,minimum: usize) -> Result<usize> {
     if minimum == 0 || minimum > i32::MAX as usize || !minimum.is_power_of_two() { return Err(invalid("join-partitions","Minimum join partitions must be a positive signed power of two")); }
     let blocks = i32::try_from(blocks).map_err(|_|size_error())?;
     let count = if blocks == 0 { 0 } else { (1u32 << (31 - blocks.leading_zeros())).wrapping_shl(1) as i32 };
@@ -21,9 +20,9 @@ pub(crate) fn partition_count(blocks: usize,minimum: usize) -> Result<usize> {
 
 #[derive(Clone,Copy)]
 enum Slot { Empty,Occupied { hash: u32,row: usize } }
-pub(crate) struct HashIndex { slots: Vec<Slot>,mask: usize,_reservation: Arc<MemoryReservation> }
+pub struct HashIndex { slots: Vec<Slot>,mask: usize,_reservation: Arc<MemoryReservation> }
 impl HashIndex {
-    pub(crate) fn new(hashes: &[u32],memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn new(hashes: &[u32],memory: &Arc<MemoryBudget>) -> Result<Self> {
         if hashes.len() > i32::MAX as usize { return Err(size_error()); }
         let expected = (hashes.len() as f64 / 0.6) as u64;
         let capacity = 1usize.checked_shl(u64::BITS - expected.leading_zeros()).ok_or_else(size_error)?;
@@ -46,7 +45,7 @@ impl HashIndex {
     }
     pub fn candidates(&self,hash: u32) -> Candidates<'_> { Candidates { index: self,next: hash as usize & self.mask,hash,done: false } }
 }
-pub(crate) struct Candidates<'a> { index: &'a HashIndex,next: usize,hash: u32,done: bool }
+pub struct Candidates<'a> { index: &'a HashIndex,next: usize,hash: u32,done: bool }
 impl Iterator for Candidates<'_> {
     type Item = usize;
     fn next(&mut self) -> Option<usize> {
@@ -87,4 +86,8 @@ mod tests {
         assert!(HashIndex::new(&[1],&memory).is_err());assert_eq!(memory.used_bytes(),0);
     }
 
+}
+
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }

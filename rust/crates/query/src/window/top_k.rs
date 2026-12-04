@@ -17,9 +17,9 @@ use crate::{
     columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, ordinal_column_by, poll_nested_batch},
     invalid,
     runtime_schema::EmittedRelation,
-    scalar_key::{ScalarColumn, ScalarKey},
     trace::OperatorCounter,
 };
+use rtdb_query_set_keys::{ScalarColumn, ScalarKey};
 
 pub(crate) struct RowNumberLimit {
     count: usize,
@@ -131,7 +131,7 @@ impl NumericKeyReader<'_> {
         let value = match (self.flat, self.column) {
             (Some(flat), _) => flat.read(row),
             (_, Column::Values(values)) => ScalarKey::from_value(&values[row])?,
-            (_, column) => ScalarKey::read(column, row)?,
+            (_, column) => column.arrow_cell(row).and_then(ScalarKey::read)?,
         };
         self.order.key(value)
     }

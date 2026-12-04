@@ -13,11 +13,11 @@ use crate::{
     columnar::{Column, ColumnBatch, relayout_output},
     invalid,
     join_key::hash_join_row,
-    join_storage::partition_count,
     runtime_schema::schema_bound,
     set_keys::{JoinHash, KeyColumns},
     spill::{SpillFile, SpillReader, SpillWriter},
 };
+use rtdb_query_set_keys::partition_count;
 
 const FRAME_ROWS: usize = 1024;
 
