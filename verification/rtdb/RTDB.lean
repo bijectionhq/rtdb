@@ -14,6 +14,7 @@ import RTDB.System.Compose.Controls
 import RTDB.System.Discharge.Trace
 import RTDB.System.Sim
 import RTDB.Writer.Safety
+import RTDB.Writer.AppendWitness
 import RTDB.Writer.Policy
 import RTDB.Writer.Controls
 import RTDB.Writer.Handoff

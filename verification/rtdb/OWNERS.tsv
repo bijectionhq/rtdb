@@ -609,7 +609,6 @@ verification/rtdb/RTDB/Link/erase_kernel.lean	r-w7-erase
 verification/rtdb/RTDB/Link/fold.lean	r-w2-fold
 verification/rtdb/RTDB/Link/footprint_grant_order.lean	r-w3-reclaim
 verification/rtdb/RTDB/Link/framing_decoders.lean	r-w2-fold
-verification/rtdb/RTDB/Link/guarded_append_sample.lean	r-w6-tenure
 verification/rtdb/RTDB/Link/holder_handoff.lean	eg-multi-route
 verification/rtdb/RTDB/Link/hosted_checkpoint_replay.lean	r-w2-fold
 verification/rtdb/RTDB/Link/hosted_replay_custody.lean	r-w9-retire-docs
@@ -875,7 +874,6 @@ verification/rtdb/link/areas/erase_kernel/**	r-w7-erase
 verification/rtdb/link/areas/fold/**	r-w2-fold
 verification/rtdb/link/areas/footprint_grant_order/**	r-w3-reclaim
 verification/rtdb/link/areas/framing_decoders/**	r-w2-fold
-verification/rtdb/link/areas/guarded_append_sample/**	r-w6-tenure
 verification/rtdb/link/areas/holder_handoff/**	eg-multi-route
 verification/rtdb/link/areas/hosted_checkpoint_replay/**	r-w2-fold
 verification/rtdb/link/areas/hosted_replay_custody/**	r-w9-retire-docs
@@ -1151,7 +1149,6 @@ verification/verus/fold_format_floor/**	r-w2-fold
 verification/verus/fold/**	r-w2-fold
 verification/verus/foreign_contracts/**	r-w0-infra
 verification/verus/framing_decoders/**	r-w2-fold
-verification/verus/guarded_append_sample/**	r-w6-tenure
 verification/verus/holder_handoff/**	eg-multi-route
 verification/verus/hosted_checkpoint_replay/**	r-w2-fold
 verification/verus/hosted_replay_custody/**	r-w9-retire-docs

@@ -416,12 +416,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
   Its Lean composition links the checks to Logkeeper's mirrored selection fence and Study 112's recovery theorem.
 * `verus/key_enrollment` checks the production decision to enroll a missing key under current writer authority in a pristine original residence.
   Its single and joint controls cover authority, residence identity, and durable history.
-* `verus/guarded_append_sample` checks the production function called by `GuardedAppend::sample` over all signed 64-bit inputs, with or without a journal cutoff.
-  The exact acceptance postcondition covers the checked one-microsecond rounding, positivity, the inclusive staging bound, the exclusive guarded cutoff, the optional journal bound, and the returned clock reading.
-  On 2026-11-23, Verus `0.2026.11.20.9da409b` with Rust `1.100.0` and Z3 `4.16.0` verified one item.
-  All nine production mutations failed only the sample decision's postcondition.
-  The clock reading, retained staging sample, and supplied cutoffs are inputs to the proof.
-  The link:../dev/doc/rtdb-multi-bijection.md[writer call sites and Bijection model correspondence] were reviewed by source inspection.
+* `RTDB.Writer.AppendWitness` and `rtdb/shells/append-witness.json` follow the placed timed append through its keeper witness, terminal decision, acknowledgement, and replay.
+  The historical `guarded_append_sample` area checked the classic writer's rounded local sample and staging cutoff.
 * `verus/catalog_reader_admission` checks the Rust directory's serving-owner, residence and journal predicates.
   Each guard has a production-only and a jointly weakened contract control.
 * The fragment residence configuration checks exact storage and journal identity when a database moves or changes journal. link:tla/RTDBReclaim-fragment-residence.cfg[Fragment residence], link:rtdb/evidence/W3-reset-receipt-fragment-landed.md[Checked fragment and reset cases].

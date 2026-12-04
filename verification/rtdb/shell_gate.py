@@ -232,6 +232,22 @@ class ShellTests(unittest.TestCase):
             steps, ("\n                ".join(reversed(steps.splitlines())),),
         )
 
+    def test_placed_timed_append_requires_its_own_witness_and_a_strict_cutoff(self):
+        upper = "let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));"
+        self.check_rejected_replacements(
+            "append-witness", "the append upper bound comes from the keepers or fails closed",
+            upper, (upper.replace("Timestamp::MAX", "Timestamp::MIN"), upper.replace("witness.hi", "witness.lo")),
+        )
+        self.check_rejected_replacements(
+            "append-witness", "the original witness and receipt time both strictly precede the cutoff",
+            "if clock_upper < before && tx.receipt.system_time < before",
+            ("if clock_upper <= before && tx.receipt.system_time < before",),
+        )
+        self.check_rejected_replacements(
+            "append-witness", "replay checks the first folded witness covering the original before settling",
+            "self.witnesses.range(original..).next()", ("self.witnesses.range(original..).next_back()",),
+        )
+
     def test_a_named_or_pinned_child_keeps_its_tombstone(self):
         law = "a child tombstone stays while the parent names or pins the child"
         children = " || lineage::lineage(store, parent).await?.children.contains(&child)"

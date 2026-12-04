@@ -426,7 +426,11 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Guarded append proof after classic log removal
 
-- status: todo
+- status: written
+- claimed: codex-rtdb 2026-12-04T17:28:24+01:00
+- proof: the placed writer checks the acknowledged append end and takes its keeper-witnessed upper bound.
+  Replay uses the first folded witness covering the original position, and equality at the cutoff refuses.
+  The classic local sample registration and stale link ownership are retired.
 - files: `rust/crates/storage/src/log/guarded_sample.rs`, `verification/verus/guarded_append_sample/` and `verification/rtdb/link/areas/guarded_append_sample/`.
 - obligation: Review the guarded append timestamp laws against the placed writer's keeper-witnessed time and checked append.
   Bind each surviving law to the placed writer or retire the classic-only proof and its inventory and link entries.

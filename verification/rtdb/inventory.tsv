@@ -244,7 +244,7 @@ rust/crates/search/src/rank_windows.rs	search_windows	verus	keep	r-w4-query	RTDB
 rust/crates/search/src/rectangle.rs	search_visibility	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/server/src/multi/activation/retirement/decision.rs	replicated_terminal_disposal	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
 rust/crates/storage/src/lease_decision.rs	read_lease	verus	retire	r-w3-storage	legacy cutoff covered by Storage regression during caller migration	design	retired
-rust/crates/storage/src/log/guarded_sample.rs	guarded_append_sample	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
+rust/crates/storage/src/log/guarded_sample.rs	guarded_append_sample	verus	retire	r-w6-tenure	classic local-clock sample retired after placed log cutover; surviving cutoff in RTDB.Writer.AppendWitness	design	retired
 rust/crates/storage/src/read_drain_decision.rs	hosted_replay_custody	verus	retire	r-w9-retire-docs	rooted provider lifetime covered by RTDB.Reclaim.Process and the handoff drain control	design	retired
 rust/crates/storage/src/remote_version_step.rs	reclaim_kernel	verus	keep	r-w3-storage	P25 retained source binding after classic replication removal	design	active
 rust/crates/storage/src/remote_version_step.rs	s3_object_version	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
@@ -1292,10 +1292,10 @@ verification/verus/framing_decoders/native_append.rs	-	verus	keep	r-w2-fold	RTDB
 verification/verus/framing_decoders/native_append.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery.Framing / RTDB.Log.Kafka	design	active
 verification/verus/framing_decoders/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/framing_decoders/proof.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-verification/verus/guarded_append_sample/area.json	-	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
-verification/verus/guarded_append_sample/area.json	guarded_append_sample	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
-verification/verus/guarded_append_sample/proof.rs	-	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
-verification/verus/guarded_append_sample/proof.rs	guarded_append_sample	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
+verification/verus/guarded_append_sample/area.json	-	verus	retire	r-w6-tenure	classic local-clock sample retired after placed log cutover; surviving cutoff in RTDB.Writer.AppendWitness	design	retired
+verification/verus/guarded_append_sample/area.json	guarded_append_sample	verus	retire	r-w6-tenure	classic local-clock sample retired after placed log cutover; surviving cutoff in RTDB.Writer.AppendWitness	design	retired
+verification/verus/guarded_append_sample/proof.rs	-	verus	retire	r-w6-tenure	classic local-clock sample retired after placed log cutover; surviving cutoff in RTDB.Writer.AppendWitness	design	retired
+verification/verus/guarded_append_sample/proof.rs	guarded_append_sample	verus	retire	r-w6-tenure	classic local-clock sample retired after placed log cutover; surviving cutoff in RTDB.Writer.AppendWitness	design	retired
 verification/verus/holder_handoff/README.md	-	verus	retire	eg-multi-route	historical activation epoch check at 57fd618d5f (Draft 4 switches to a versioned head handoff at 2efe059672)	design	retired
 verification/verus/holder_handoff/area.json	-	verus	retire	eg-multi-route	historical activation epoch check at 57fd618d5f (Draft 4 switches to a versioned head handoff at 2efe059672)	design	retired
 verification/verus/holder_handoff/area.json	holder_handoff	verus	retire	eg-multi-route	historical activation epoch check at 57fd618d5f (Draft 4 switches to a versioned head handoff at 2efe059672)	design	retired

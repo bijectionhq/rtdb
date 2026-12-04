@@ -49,6 +49,7 @@
 | P33 Store apply input and effect selection | `tx/src/transact/{store_apply,store_resolve}.rs` `StoreApplyInput` and `decide_store_apply` | `store_append_application` provider and refusal laws |
 | Trie sort, grouping and split after lint cleanup | `trie/src/{leaf_sort_step,partition_step,leaf_split_step}.rs` | `trie_leaf_merge` and `iid_partition` |
 | Held-row proof candidate construction | `index/src/visibility/winner.rs` `event_candidate` and `first_at` | `hosted_held_visible_rows` `original_at_held_cut` |
+| Placed append witness and strict settlement cutoff | `log/src/db_log.rs`, `db/src/{multi/pipeline,multi/timed_store,replay}.rs` and `tx/src/transact/state.rs` | `RTDB.Writer.AppendWitness`, `shells/append-witness.json`, and the retained Store publication guard in `store_append_application` |
 
 P1's trigger uses `CustodyIndex::may_hold`, with P2 covering membership for the original listed and `Any` indexes.
 P16 extends the witness binding so an output must exclude the group through a listing or a plan-backed exclusion.
