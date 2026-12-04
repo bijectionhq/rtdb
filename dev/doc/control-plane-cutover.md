@@ -91,7 +91,8 @@ This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf
   A failed park restarts the job loop, and the holding keeps serving.
   Every other end of a tenancy (planned release, drain, watchdog, certificate standing, `end`, `extend`, and a fenced holding) closes the view and then calls `MultiServing::shutdown_writer()` before the release, end or extend.
   A failed shutdown is logged; the release is still sent.
-  After `open_writer` and `attach_multi` succeed in `Agent::install`, the agent calls `serving.run_jobs(dispatcher, job_every)`, with `job_every` from `domainStorage.jobInterval` (`AgentOptions::job_every`, 30 seconds by default).
+  After `open_writer` and `attach_multi` succeed in `Agent::install`, the agent calls `serving.run_jobs(dispatcher, pacing, demand)`, with `pacing.every` from `domainStorage.jobInterval` (`AgentOptions::job_every`, 30 seconds by default) and `pacing.backstop` twenty times it.
+  The loop passes at once, then when the writer tick finds a new root and notifies `demand` (`Agent::plan_jobs`), never twice within `every`, and otherwise only at the backstop.
   A `run_jobs` error is logged and does not fail the install.
   The node builds one `rtdb_db::JobDispatcher::new(storage.clone(), RosterWorkers::new(table), worker_client_tls(&identity)?)` in `Agent::new` and shares it (`Arc`) across all holdings.
   The worker's job service only serves jobs (`DomainStorage::serve_jobs`).

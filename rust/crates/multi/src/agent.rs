@@ -25,7 +25,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_db::{
-    ChildBirth, ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, LogEnded, MultiDatabase, Reclamation, ResealRefused,
+    ChildBirth, ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, JobPacing, LogEnded, MultiDatabase, Reclamation, ResealRefused,
     Roll, SourceBinding, SourceCursor, SourceFactories, SourceStart, Withdrawn, Won, unknown_source_kind,
 };
 use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
@@ -60,6 +60,9 @@ use rtdb_cell::peer::{Answer, Dialer, LineageDbId, NodeRef, Request, Verdict, ca
 /// The install refusal for a record or page format this binary cannot read. Never a poison.
 pub const FORMAT_UNSUPPORTED: &str = "rtdb.fold/format-unsupported";
 
+/// How many `job_every` a written database waits for a new root before it plans again regardless.
+pub const JOB_BACKSTOP: u32 = 20;
+
 /// How long a planned move waits for its target to take the database over.
 const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
 
@@ -77,7 +80,8 @@ pub struct AgentOptions {
     pub drain_per_second: u32,
     /// How often, before jitter, the node considers an audit of its storage domain's collection.
     pub collection_every: Duration,
-    /// How often each written database plans and dispatches its compaction jobs.
+    /// The least time between a written database's job passes. A database plans at open and when a visit finds a new
+    /// root, and otherwise only [`JOB_BACKSTOP`] times this after its last pass.
     pub job_every: Duration,
     /// How often the node runs its share of the pool's `due/` timers.
     pub timers_every: Duration,
@@ -129,6 +133,10 @@ struct Tenancy {
     appended: Option<Instant>,
     /// Stops [`Agent::watch_appends`]'s task with the tenancy.
     _appends: DropGuard,
+    /// Asks its job loop for a pass (`JobDispatcher::run`).
+    jobs: Arc<Notify>,
+    /// The root, by its end and digest, its job loop last planned at or was asked to.
+    planned: Option<(u64, [u8; 32])>,
 }
 
 /// The databases this node writes, and the writer tick's deadline for each: one value, so a tenancy and its deadline
@@ -595,13 +603,15 @@ impl Agent {
         let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory())));
         let placement = ApplicationPlacement { installation: db_id.0, directory_epoch: version.0, segment };
         self.node.attach_multi(catalog_name(db_id), Arc::clone(&serving), placement, permit).await?;
-        self.run_jobs(db_id, &serving).await;
+        let jobs = Arc::new(Notify::new());
+        let planned = serving.database().lock().await.flush_read().job_root().map(|root| (root.through, root.digest));
+        self.run_jobs(db_id, &serving, Arc::clone(&jobs)).await;
         self.run_source(db_id, &serving).await;
         let appends = self.watch_appends(db_id, serving.watch_applied().await);
         let now = tokio::time::Instant::now();
         self.holdings.lock().insert(db_id, Tenancy {
             version: version.0, serving: Arc::clone(&serving), last_used: now, in_use: 0, due: None, appended: None,
-            _appends: appends,
+            _appends: appends, jobs, planned,
         }, now);
         self.rescheduled.notify_one();
         if rolled && let Some(agent) = self.me.upgrade() {
@@ -611,10 +621,12 @@ impl Agent {
         Ok(Arc::new(NodeWriter { agent: self.me.clone(), db_id, serving, parked: Mutex::new(None) }))
     }
 
-    /// Starts the database's job loop on the node's dispatcher. Compaction is not on the open's path: a loop that does
-    /// not start is logged and the database serves without it.
-    async fn run_jobs(&self, db_id: LineageDbId, serving: &MultiServing) {
-        if let Err(error) = serving.run_jobs(Arc::clone(&self.jobs), self.options.job_every).await {
+    /// Starts the database's job loop on the node's dispatcher, which plans now and then when `demand` asks
+    /// ([`Agent::plan_jobs`]). Compaction is not on the open's path: a loop that does not start is logged and the
+    /// database serves without it.
+    async fn run_jobs(&self, db_id: LineageDbId, serving: &MultiServing, demand: Arc<Notify>) {
+        let pacing = JobPacing { every: self.options.job_every, backstop: self.options.job_every * JOB_BACKSTOP };
+        if let Err(error) = serving.run_jobs(Arc::clone(&self.jobs), pacing, demand).await {
             tracing::warn!(%db_id, code = %error.code, "The job loop did not start; the database serves without compaction");
         }
     }

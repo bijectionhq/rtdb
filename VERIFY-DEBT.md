@@ -308,6 +308,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `test(node): the native suite reads placed attachments` (codex-nativetests): built: no. Run `cargo check --locked -p rtdb-node --features testing --tests` and `cargo test --locked -p rtdb-node --features testing --test native`. The native SQL snapshot-token cases still need the placed query context to install the issuer and admission in `node/src/sql_snapshots.rs`.
 
 - `test(flight-sql): non-ordinal union updates survive writer restart` (codex-nativetests): built: no. Run `cargo check --locked -p rtdb-flight-sql --test flight` and `cargo test --locked -p rtdb-flight-sql --test flight prepared_update_with_non_ordinal_union_arguments_survives_writer_restart`.
+- `perf(multi,db): a written database plans its jobs on a new root, not every 30 s` (eg-s6/idle): built: no. Run `cargo check --locked -p rtdb-db -p rtdb-node -p rtdb-multi -p rtdb-e2e --tests`, `cargo test --locked -p rtdb-db an_idle_writer_plans_at_open_and_then_only_on_demand_or_at_the_backstop`, `cargo test --locked -p rtdb-node a_scratch_database_refuses_to_run_jobs`, `cargo test --locked -p rtdb-multi agent::deadlines`, and the e2e compaction scenarios that set `job_every` (`cargo test --locked -p rtdb-e2e --test scenarios compact`).
 
 ## Regressions
 

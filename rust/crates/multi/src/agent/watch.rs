@@ -5,8 +5,8 @@
 //!   nobody used for `park_after` and whose source committed nothing in it (`Hot{me} → Cold`; its `source` timer then
 //!   polls upstream); self-seals one whose segment a member fenced, whose member was lost or whose segment nears its
 //!   lifetime, onto fresh members (`CellLifecycle::reseal`); appends a `Beacon` that folds a keeper witness that waited β;
-//!   runs a reclaim pass for a revoked custody group's key its writer failed to destroy; and advances a Store closure
-//!   scan its fold owes.
+//!   runs a reclaim pass for a revoked custody group's key its writer failed to destroy; advances a Store closure scan
+//!   its fold owes; and asks its job loop for a pass once its writer published a new root.
 //!   A database is due within a step of an append, a use or a failed chore, β after its last append, at its park, and
 //!   otherwise not at all: an idle database that parks on a timer is visited once, to park it.
 //! * The certificate's renewal standing (SPEC P6): at `Expiring` every database moves to its `rank` successor and no
@@ -111,7 +111,7 @@ impl Agent {
             }
             if self.holdings.lock().get(&db_id).is_none() { return; }
         }
-        let again = self.chores(db).await;
+        let again = self.chores(db).await | self.plan_jobs(db_id);
         let now = tokio::time::Instant::now();
         let left = {
             let holdings = self.holdings.lock();
@@ -124,13 +124,31 @@ impl Agent {
                     // Due, yet not parked: its source is still committing, or the park failed.
                     if due <= now { now + after / 4 } else { due }
                 }),
-                jobs: None,
             }
         };
         let at = next_visit(now, left, self.tick(), self.options.witness_beacon_every, self.options.quiet_visit_every);
         if self.holdings.lock().schedule(db_id, at) {
             self.rescheduled.notify_one();
         }
+    }
+
+    /// Asks `db_id`'s job loop for a pass once its writer published a root it has not asked at: planning reads the
+    /// root's catalog, so only a flush cut, and the publications it carries, offers new work. Answers whether the
+    /// database was busy under its lock, so a visit soon looks again.
+    fn plan_jobs(&self, db_id: LineageDbId) -> bool {
+        let Some((serving, planned)) = self.holdings.lock().get(&db_id).map(|tenancy| (Arc::clone(&tenancy.serving), tenancy.planned)) else {
+            return false;
+        };
+        let Ok(database) = serving.database().try_lock() else { return true };
+        let root = database.flush_read().job_root().map(|root| (root.through, root.digest));
+        drop(database);
+        if root != planned
+            && let Some(tenancy) = self.holdings.lock().get_mut(&db_id)
+        {
+            tenancy.planned = root;
+            tenancy.jobs.notify_one();
+        }
+        false
     }
 
     /// Whether `db_id` is unused for `after` and its source committed nothing in it.

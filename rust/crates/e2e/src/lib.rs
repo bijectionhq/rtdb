@@ -95,7 +95,7 @@ pub struct NodeOptions {
     pub max_segment_records: Option<u64>,
     /// The writer tick's step (`AgentOptions::reseal_every`, `quiet_visit_every` and β); 250 ms by default.
     pub writer_tick: Option<Duration>,
-    /// How often a writer runs its compaction and artefact jobs (`AgentOptions::job_every`); 30 s by default.
+    /// The least time between a writer's job passes (`AgentOptions::job_every`); 30 s by default.
     pub job_every: Option<Duration>,
 }
 

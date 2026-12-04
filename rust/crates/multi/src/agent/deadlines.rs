@@ -65,18 +65,16 @@ pub(crate) struct Left {
     pub appended: Option<Instant>,
     /// When the database is next due to park, if idle parking parks it.
     pub park: Option<Instant>,
-    /// When the database's job planning is next due, if it owes some.
-    pub jobs: Option<Instant>,
 }
 
-/// The next deadline of a database a visit `left` at `now`: within a tick when it wants one, else the earliest of its
-/// witness coming due, its park and its job planning. A database that parks on no timer here is visited every `quiet`;
+/// The next deadline of a database a visit `left` at `now`: within a tick when it wants one, else the earlier of its
+/// witness coming due and its park. A database that parks on no timer here is visited every `quiet`;
 /// one that does is visited at its park and at nothing else while it stays idle.
 pub(crate) fn next_visit(now: Instant, left: Left, tick: Duration, beta: Duration, quiet: Duration) -> Instant {
     if left.again { return now + tick.max(MIN_TICK); }
     let witness = left.appended.map(|at| at + beta).filter(|due| now < *due + tick);
     let idle = left.park.unwrap_or(now + quiet);
-    [witness, left.jobs].into_iter().flatten().fold(idle, Instant::min).max(now + MIN_TICK)
+    witness.map_or(idle, |witness| witness.min(idle)).max(now + MIN_TICK)
 }
 
 #[cfg(test)]
@@ -145,7 +143,7 @@ mod tests {
         assert_eq!((slot, queue.next()), (None, None));
     }
 
-    fn idle() -> Left { Left { again: false, appended: None, park: None, jobs: None } }
+    fn idle() -> Left { Left { again: false, appended: None, park: None } }
 
     #[test]
     fn an_idle_database_is_next_visited_at_its_park_and_not_before() {
@@ -169,7 +167,5 @@ mod tests {
         let late = now + beta + Duration::from_millis(10);
         assert_eq!(next_visit(late, appended, SECOND, beta, quiet), late + MIN_TICK, "a witness that just came due is looked at again");
         assert_eq!(next_visit(now, Left { again: true, ..appended }, SECOND, beta, quiet), now + SECOND);
-        let jobs = now + Duration::from_secs(30);
-        assert_eq!(next_visit(now, Left { jobs: Some(jobs), park: Some(park), ..idle() }, SECOND, beta, quiet), jobs);
     }
 }

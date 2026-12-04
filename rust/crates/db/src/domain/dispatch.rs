@@ -12,6 +12,7 @@ use rtdb_maintenance::jobs::{JobBuilder, JobReply, JobRequest, request_job};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 use tokio::net::TcpStream;
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -95,18 +96,44 @@ impl JobDispatcher {
         Ok(decisions)
     }
 
-    /// Runs a pass every `every` until `cancellation`.
-    pub async fn run(&self, db_id: Uuid, db_writer: &WritePipeline, every: Duration, cancellation: CancellationToken) {
-        loop {
-            if let Err(error) = self.pass(db_id, db_writer, &cancellation).await {
+    /// Runs a pass now, then one each time `demand` is notified, at most one per `pacing.every`, and one
+    /// `pacing.backstop` after the last when nothing asked, until `cancellation`. A demand during a pass or its spacing is
+    /// kept, so the next pass covers it.
+    pub async fn run(&self, db_id: Uuid, db_writer: &WritePipeline, pacing: JobPacing, demand: &Notify, cancellation: CancellationToken) {
+        let cancellation = &cancellation;
+        paced(pacing, demand, cancellation, || async move {
+            if let Err(error) = self.pass(db_id, db_writer, cancellation).await {
                 tracing::warn!(code = %error.code, "A job pass failed");
             }
-            tokio::select! {
-                () = cancellation.cancelled() => return,
-                () = tokio::time::sleep(every) => {}
-            }
+        }).await;
+    }
+}
+
+/// The job loop's schedule ([`JobDispatcher::run`]): `pass` now, then after each demand or backstop, never two within
+/// `pacing.every`.
+async fn paced<F: std::future::Future<Output = ()>>(
+    pacing: JobPacing, demand: &Notify, cancellation: &CancellationToken, mut pass: impl FnMut() -> F,
+) {
+    loop {
+        pass().await;
+        tokio::select! {
+            () = cancellation.cancelled() => return,
+            () = tokio::time::sleep(pacing.every) => {}
+        }
+        tokio::select! {
+            () = cancellation.cancelled() => return,
+            () = demand.notified() => {}
+            () = tokio::time::sleep(pacing.backstop.saturating_sub(pacing.every)) => {}
         }
     }
+}
+
+/// When a writer's job loop plans: on demand, a flushed root that may offer work, at most one pass per `every`, and
+/// `backstop` after the last pass when nothing asked, which retries a pass a worker or a failure left short.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JobPacing {
+    pub every: Duration,
+    pub backstop: Duration,
 }
 
 /// `workers` in descending rendezvous score for `affinity`.
@@ -122,6 +149,35 @@ fn unreachable(message: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+    #[tokio::test(start_paused = true)]
+    async fn an_idle_writer_plans_at_open_and_then_only_on_demand_or_at_the_backstop() {
+        let pacing = JobPacing { every: Duration::from_secs(30), backstop: Duration::from_secs(600) };
+        let demand = Arc::new(Notify::new());
+        let passes = Arc::new(AtomicUsize::new(0));
+        let cancellation = CancellationToken::new();
+        let task = tokio::spawn({
+            let (demand, passes, cancellation) = (Arc::clone(&demand), Arc::clone(&passes), cancellation.clone());
+            async move { paced(pacing, &demand, &cancellation, || { passes.fetch_add(1, SeqCst); async {} }).await }
+        });
+        tokio::time::sleep(Duration::from_secs(599)).await;
+        assert_eq!(passes.load(SeqCst), 1, "an idle writer plans at open and not again before the backstop");
+        demand.notify_one();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(passes.load(SeqCst), 2, "a flushed root is planned at once once the spacing has passed");
+        demand.notify_one();
+        demand.notify_one();
+        tokio::time::sleep(Duration::from_secs(28)).await;
+        assert_eq!(passes.load(SeqCst), 2, "no two passes within the spacing");
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(passes.load(SeqCst), 3, "the demands during the spacing make one pass after it");
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        assert_eq!(passes.load(SeqCst), 4, "the backstop retries once nothing asked");
+        cancellation.cancel();
+        task.await.unwrap();
+    }
+
 
     #[test]
     fn rendezvous_order_is_stable_and_losing_a_worker_keeps_the_others_in_order() {

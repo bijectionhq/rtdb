@@ -9,7 +9,7 @@ mod replay;
 mod terminal;
 
 pub use domain::{
-    ChildBirth, Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, KeyHomeLineageSecrets, KeyHomeSourceCredentials,
+    ChildBirth, Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, JobPacing, KeyHomeLineageSecrets, KeyHomeSourceCredentials,
     WorkerDirectory, child_birth, lineage_of,
 };
 pub use domain::collector::Collector;

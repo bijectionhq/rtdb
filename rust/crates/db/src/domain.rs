@@ -52,7 +52,7 @@ pub(crate) use root_registry::{RegisteredPin, has_registered_root, named_roots, 
 #[cfg(test)]
 pub(crate) use root_registry::{RegisteredRoot, forget_roots};
 pub(crate) use jobs::DomainJobs;
-pub use dispatch::{JobDispatcher, WorkerDirectory};
+pub use dispatch::{JobDispatcher, JobPacing, WorkerDirectory};
 
 pub use rtdb_crypt::StorageDomain as DomainId;
 

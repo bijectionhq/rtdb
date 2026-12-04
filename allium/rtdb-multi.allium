@@ -1165,7 +1165,9 @@ rule WriterTickVisitsOnlyTheDatabasesDue {
     -- A visit parks a database unused for the idle period whose source committed nothing in it, and otherwise runs its writer's self-seal check, witness beacon, reclaim pass and one Store closure scan step, most unflushed bytes first among the databases due.
     -- An idle database that parks on a timer is visited once, to park it; one that parks on none is visited at a long quiet interval.
     -- A segment that nears its lifetime or loses a member while its database is idle rolls at the database's next append, whose refusal rolls it, or seals at its park.
-    -- See: multi/src/agent/watch.rs (run_writer_tick), multi/src/agent/deadlines.rs
+    -- A visit that finds the writer published a root since its job loop last planned asks the loop for a pass: planning reads a root's catalog, so only a new root offers new work.
+    -- The loop plans when the writer opens and when asked, at most once per job interval, and otherwise twenty job intervals after its last pass, so a database plans nothing between its flushes until then.
+    -- See: multi/src/agent/watch.rs (run_writer_tick, plan_jobs), multi/src/agent/deadlines.rs, db/src/domain/dispatch.rs (JobDispatcher::run)
     when: WriterDeadlineDue(node, database)
 
     ensures: VisitedDueDatabase(node, database)

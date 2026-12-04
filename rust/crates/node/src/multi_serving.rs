@@ -6,7 +6,7 @@ use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_storage::cache::BufferPool;
 use rtdb_db::{
     SourceStart,
-    IngestPort, JobDispatcher, MultiDatabase, Parked, ReclaimedKeys, Role, SourceFactories, WritePipeline, unknown_source_kind,
+    IngestPort, JobDispatcher, JobPacing, MultiDatabase, Parked, ReclaimedKeys, Role, SourceFactories, WritePipeline, unknown_source_kind,
 };
 use rtdb_index::{
     erase_inflight::{ERASED_SINCE_BASIS, InflightBasis},
@@ -749,15 +749,15 @@ impl MultiServing {
         self.writes.park().await
     }
 
-    /// Plans and dispatches this writer's jobs every `every` until the writer shuts down or parks.
-    /// A later call replaces the running loop.
-    pub async fn run_jobs(&self, dispatcher: Arc<JobDispatcher>, every: Duration) -> Result<()> {
+    /// Plans and dispatches this writer's jobs now, then on each notification of `demand`, paced by `pacing`
+    /// (`JobDispatcher::run`), until the writer shuts down or parks. A later call replaces the running loop.
+    pub async fn run_jobs(&self, dispatcher: Arc<JobDispatcher>, pacing: JobPacing, demand: Arc<tokio::sync::Notify>) -> Result<()> {
         if !self.is_writer().await {
             return Err(no_writer());
         }
         let cancellation = CancellationToken::new();
         let (writes, db_id, token) = (Arc::clone(&self.writes), Uuid::from_bytes(self.database_id), cancellation.clone());
-        tokio::spawn(async move { dispatcher.run(db_id, &writes, every, token).await });
+        tokio::spawn(async move { dispatcher.run(db_id, &writes, pacing, &demand, token).await });
         if let Some(previous) = self.jobs.lock().expect("job loop lock").replace(cancellation) {
             previous.cancel();
         }
@@ -1599,7 +1599,8 @@ mod tests {
         let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
             .with_safe_default_protocol_versions().unwrap().with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth();
         let dispatcher = Arc::new(JobDispatcher::new(cell.storage().clone(), Arc::new(NoWorkers), Arc::new(tls)));
-        assert_eq!(scratch.run_jobs(dispatcher, Duration::from_secs(30)).await.unwrap_err().code, "rtdb/no-writer");
+        let pacing = JobPacing { every: Duration::from_secs(30), backstop: Duration::from_secs(600) };
+        assert_eq!(scratch.run_jobs(dispatcher, pacing, Default::default()).await.unwrap_err().code, "rtdb/no-writer");
     }
 
     #[tokio::test]

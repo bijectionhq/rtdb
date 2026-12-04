@@ -47,7 +47,7 @@ domainStorage:
   prefix: cells/eu-1        # optional
   domain: pool-a
   collectionInterval: PT10M # optional, default 10 minutes
-  jobInterval: PT30S        # optional, default 30 seconds
+  jobInterval: PT30S        # optional, default 30 seconds: the least time between a database's job passes
   eraseInflight: PT1H       # optional, default 1 hour, from 1 minute to 1 day
   plaintextCache:           # optional; absent, every read opens its unit
     memoryBytes: 268435456
@@ -60,6 +60,8 @@ domainStorage:
     kmsKeyArn: arn:aws:kms:eu-north-1:111122223333:key/mrk-0123
     replicaKmsKeyArn: arn:aws:kms:eu-west-1:111122223333:key/mrk-0123
 ```
+
+A written database plans its compaction and artefact jobs when it opens and when it publishes a new root, at most once per `jobInterval`, and otherwise only twenty `jobInterval`s after its last pass, so an idle database plans nothing between flushes.
 
 Objects live in `bucket` under `prefix`, rooted at `data/<domain>/`.
 `domain` names the storage domain: 1 to 63 bytes of lowercase letters, digits and `-`.
