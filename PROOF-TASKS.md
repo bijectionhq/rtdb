@@ -473,7 +473,11 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Catalog retirement fixtures after the table-drop cutover
 
-- status: todo
+- status: written
+- claimed: codex-rtdb 2026-12-04T17:38:58+01:00
+- proof: The catalog replay types have no retirement event, and losing a live name in the replay suffix now requires an applied publication.
+  The fixture installs retirement metadata at its original positions, and its receipt assertion restores a checkpoint carrying that metadata after the physical publication.
+  Lifetime bounds, earlier held files and refusal of late publications remain covered.
 - files: `verification/rtdb/RTDB/Repr/Exec.lean`, `verification/rtdb/RTDB/Repr/Catalog.lean`, `verification/rtdb/RTDB/Repr/Catalog/Bounded.lean` and `verification/rtdb/RTDB/System/Execution/CatalogReceipts.lean`.
 - obligation: Reconcile the abstract table retirement event and its receipt projection with the removed Rust wire tag and catalog event.
   Retain the catalog-image and file-lifetime invariants for installed retirement metadata.

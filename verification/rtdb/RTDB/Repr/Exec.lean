@@ -83,6 +83,10 @@ private theorem compaction_sound (base : Pos) (inputs : List Name) (outputs : Li
       result.dropMarkersBelow = none ∧ result.absorbsErase = none :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+private def eraseRewrite (seed : Nat) : Publication :=
+  let first := 1 + seed * 8
+  { compaction 5 [first + 1, first + 2] [file (first + 3) 3 3] with absorbsErase := some 8 }
+
 def catalogScenario (seed : Nat) : List (Pos × Record) :=
   let first := 1 + seed * 8
   let second := first + 1
@@ -93,21 +97,30 @@ def catalogScenario (seed : Nat) : List (Pos × Record) :=
   let output := file compacted 1 1
   let merge := compaction 4 [first] [output]
   let conflictingRetry := compaction 4 [first] [{ output with descriptor := output.descriptor + 1 }]
-  let eraseRewrite := { compaction 5 [second, compacted] [file merged 3 3] with absorbsErase := some 8 }
+  let rewrite := eraseRewrite seed
   let prune := { compaction 13 [merged] [] with dropMarkersBelow := some (if seed % 2 = 0 then 3 else 4) }
   [ (4, .publication flush), (5, .publication merge), (6, .publication merge),
     (7, .publication conflictingRetry),
     (8, .noteErase), (9, .publication (compaction 4 [second] [file merged 2 3])),
-    (10, .publication { eraseRewrite with absorbsErase := some 7 }),
-    (11, .publication eraseRewrite), (12, .noteFloor 3),
+    (10, .publication { rewrite with absorbsErase := some 7 }),
+    (11, .publication rewrite), (12, .noteFloor 3),
     (13, .publication { compaction 11 [] [file (first + 4) 1 1] with tail := some ⟨1, 3⟩ }),
-    (14, .publication prune), (15, .publication prune), (16, .retireTable),
-    (17, .publication eraseRewrite), (18, .retireTable) ]
+    (14, .publication prune), (15, .publication prune) ]
 
 theorem catalogScenario_sound (seed : Nat) :
-    (catalogScenario seed).map Prod.fst = List.range' 4 15 ∧
-      (catalogScenario seed).getLast? = some (18, .retireTable) :=
-  ⟨rfl, rfl⟩
+    (catalogScenario seed).map Prod.fst = List.range' 4 12 := rfl
+
+def catalogObservations (seed : Nat) : List Observation :=
+  let prior := run {} (catalogScenario seed)
+  let installed := retire prior.1 16
+  let late := step installed 17 (.publication (eraseRewrite seed))
+  prior.2 ++ [observe installed 16 .applied, observe late.1 17 late.2, observe (retire late.1 18) 18 .applied]
+
+theorem catalogObservations_positions (seed : Nat) :
+    (catalogObservations seed).map Observation.position = List.range' 4 15 := by
+  have observed := (run_fn_sound {} (catalogScenario seed)).2
+  rw [catalogScenario_sound] at observed
+  simp only [catalogObservations, List.map_append, observed] <;> rfl
 
 private def outcomeText : Outcome → String
   | .applied => "applied"
@@ -154,22 +167,20 @@ private theorem renderObservation_sound (seed : Nat) (obs : Observation) :
 
 def catalogFixture (seeds : Nat := 8) : String :=
   (String.intercalate "\n" <| (List.range seeds).flatMap fun seed =>
-    ((run {} (catalogScenario seed)).2).map (renderObservation seed)) ++ "\n"
+    (catalogObservations seed).map (renderObservation seed)) ++ "\n"
 
 theorem catalogFixture_sound (seeds : Nat) :
     ∃ lines : List String, lines.length = seeds * 15 ∧
-      (∀ line ∈ lines, ∃ seed < seeds, ∃ observed ∈ (run {} (catalogScenario seed)).2,
+      (∀ line ∈ lines, ∃ seed < seeds, ∃ observed ∈ catalogObservations seed,
         line = renderObservation seed observed) ∧
       catalogFixture seeds = String.intercalate "\n" lines ++ "\n" := by
   let lines := (List.range seeds).flatMap fun seed =>
-    ((run {} (catalogScenario seed)).2).map (renderObservation seed)
-  have traceSize (seed : Nat) : (run {} (catalogScenario seed)).2.length = 15 := by
-    have trace := congrArg List.length (run_fn_sound {} (catalogScenario seed)).2
-    have scenario := congrArg List.length (catalogScenario_sound seed).1
-    simp only [List.length_map, List.length_range'] at trace scenario
-    exact trace.trans scenario
+    (catalogObservations seed).map (renderObservation seed)
+  have traceSize (seed : Nat) : (catalogObservations seed).length = 15 := by
+    have trace := congrArg List.length (catalogObservations_positions seed)
+    simpa only [List.length_map, List.length_range'] using trace
   have count (indices : List Nat) :
-      (indices.flatMap fun seed => ((run {} (catalogScenario seed)).2).map
+      (indices.flatMap fun seed => (catalogObservations seed).map
         (renderObservation seed)).length = indices.length * 15 := by
     induction indices with
     | nil => rfl

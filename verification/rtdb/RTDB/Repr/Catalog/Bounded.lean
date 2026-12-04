@@ -66,7 +66,6 @@ inductive Record where
   | publication (value : Publication)
   | removed (names : List Name)
   | batchTouch
-  | retireTable
   | noteErase
   | noteFloor (floor : Pos)
   deriving DecidableEq, Repr
@@ -92,13 +91,15 @@ def step (state : State) (position : Pos) : Record → State × Outcome
     | none => ({ state with life := state.life.filter (fun entry => !names.contains entry.file.name) }, .applied)
     | some name => (state, .removedLive name)
   | .batchTouch => ({ state with lastWrite := max state.lastWrite position }, .applied)
-  | .retireTable =>
-    let result := Catalog.retire state.view position
-    ({ state with live := result.live, life := result.life, retired := result.retired }, .applied)
   | .noteErase => ({ state with lastErase := some position }, .applied)
   | .noteFloor floor =>
     if floor ≤ position then ({ state with floor := max state.floor floor }, .applied)
     else (state, .floorBeyondCut floor position)
+
+theorem a_publication_refuses_when_retirement_is_installed (state : State) (position : Pos) (pub : Publication)
+    (installed : state.retired.isSome = true) :
+    step state position (.publication pub) = (state, .refused .tableRetired) := by
+  simp [step, decideB, installed]
 
 theorem floor_in_future_refuses (state : State) (position floor : Pos) (future : position < floor) :
     step state position (.noteFloor floor) = (state, .floorBeyondCut floor position) := by

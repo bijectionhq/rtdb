@@ -118,7 +118,6 @@ theorem suffix_keeps_earlier_files (catalog : TableCat) (history : List (Pos × 
     | mk position record =>
       cases record with
       | publication pub => exact publication_keeps_earlier_files catalog pub position cut earlier file
-      | retireTable => exact retirement_keeps_earlier_files catalog position cut earlier file
       | noteErase => exact Iff.rfl
       | noteFloor _ => exact Iff.rfl
 
@@ -253,7 +252,6 @@ structure StaleAttempt where
   readInput : input ∈ planned.liveNames
   inputGone : input ∉ (foldCatalog planned suffix).liveNames
   withinAttempt : ∀ entry ∈ suffix, base < entry.1 ∧ entry.1 ≤ checked
-  openTable : ∀ entry ∈ suffix, entry.2 ≠ .retireTable
 
 def StaleAttempt.appliedAt (attempt : StaleAttempt) (position : Pos) : Prop :=
   ∃ prior publication later,
@@ -262,13 +260,12 @@ def StaleAttempt.appliedAt (attempt : StaleAttempt) (position : Pos) : Prop :=
 
 theorem StaleAttempt.has_applied_witness (attempt : StaleAttempt) :
     ∃ position, attempt.base < position ∧ position ≤ attempt.checked ∧ attempt.appliedAt position := by
-  obtain ⟨prior, position, record, later, split, _, removal⟩ :=
+  obtain ⟨prior, position, record, later, split, _, publication, sameRecord, _, applied⟩ :=
     stale_has_witness attempt.planned attempt.suffix attempt.input attempt.readInput attempt.inputGone
-  have member : (position, record) ∈ attempt.suffix := by simp [split]
+  subst record
+  have member : (position, .publication publication) ∈ attempt.suffix := by simp [split]
   have bounds := attempt.withinAttempt _ member
-  obtain retired | ⟨publication, rfl, _, applied⟩ := removal
-  · exact False.elim (attempt.openTable _ member retired)
-  · exact ⟨position, bounds.1, bounds.2, prior, publication, later, split, applied⟩
+  exact ⟨position, bounds.1, bounds.2, prior, publication, later, split, applied⟩
 
 theorem lock_free_from_fresh_refusals (attempt : Nat → StaleAttempt)
     (replanned : ∀ n, (attempt n).checked ≤ (attempt (n + 1)).base) :

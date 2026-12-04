@@ -23,10 +23,6 @@ private theorem new_receipt_requires_applied_publication {catalog : Catalog.Tabl
         exact .inr ⟨rfl, rfl, accepted⟩
       · exact .inl prior
     next => exact .inl receipt
-  | retireTable =>
-    change (origin, publication) ∈ (Catalog.retire catalog position).applied at receipt
-    unfold Catalog.retire at receipt
-    split at receipt <;> exact .inl receipt
   | noteErase => exact .inl receipt
   | noteFloor _ => exact .inl receipt
 
@@ -204,9 +200,6 @@ private def fixturePublication : Catalog.Publication :=
 
 private def fixtureDecode : Core.Entry Unit → List Catalog.Record
   | .publish _ => [.publication fixturePublication]
-  | .batch batch => batch.ops.filterMap fun
-    | .dropTable _ => some .retireTable
-    | _ => none
   | _ => []
 
 theorem receipt_keeps_publication_slot_through_retirement :
@@ -214,10 +207,10 @@ theorem receipt_keeps_publication_slot_through_retirement :
     let table : Core.TableRef := ⟨"public", "people"⟩
     let source : Core.Publication := ⟨table, 0, [], some (0, 1), [], none, none⟩
     let apply : Core.Framed Unit := ⟨3, ⟨digest, none⟩, ⟨.publish source, digest⟩⟩
-    let retire : Core.Framed Unit := ⟨4, ⟨digest, none⟩, ⟨.batch ⟨9, [.dropTable table], none, none⟩, digest⟩⟩
-    let view : Log.View (Compose.Database.Slot Unit) := ⟨[none, none, some apply, some retire], 1, by decide⟩
-    let page : Log.Page view := ⟨1, 4, by decide, by decide, by decide⟩
-    let catalog := Catalog.foldCatalog {} (catalogRecords fixtureDecode (page.after + 1) page.records)
+    let view : Log.View (Compose.Database.Slot Unit) := ⟨[none, none, some apply], 1, by decide⟩
+    let page : Log.Page view := ⟨1, 3, by decide, by decide, by decide⟩
+    let published := Catalog.foldCatalog {} (catalogRecords fixtureDecode (page.after + 1) page.records)
+    let catalog := Catalog.restore (Catalog.checkpoint (Catalog.retire published 4))
     Catalog.appliedAt catalog fixturePublication = some 3 ∧ catalog.retired = some 4 ∧
       Catalog.decide (Catalog.foldCatalog {} (catalogRecords fixtureDecode (page.after + 1) (page.records.take 1)))
         3 fixturePublication = .applied := by

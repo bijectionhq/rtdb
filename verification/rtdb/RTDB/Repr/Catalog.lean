@@ -89,7 +89,6 @@ inductive Outcome
 
 inductive Record
   | publication (value : Publication)
-  | retireTable
   | noteErase
   | noteFloor (floor : Pos)
   deriving DecidableEq, Repr
@@ -172,7 +171,6 @@ theorem retire_preserves_applied_receipt (catalog : TableCat) (position : Pos) (
 
 def step (catalog : TableCat) (position : Pos) : Record → TableCat × Outcome
   | .publication pub => publish catalog position pub
-  | .retireTable => (retire catalog position, .applied)
   | .noteErase => ({ catalog with erased := position :: catalog.erased }, .applied)
   | .noteFloor floor => ({ catalog with floor := max catalog.floor floor }, .applied)
 
@@ -402,7 +400,6 @@ theorem step_preserves_open_life (catalog : TableCat) (position : Pos) (record :
     split
     · exact publication_preserves_open_life catalog position publication valid
     · exact valid
-  | retireTable => exact retire_preserves_open_life catalog position valid
   | noteErase => exact valid
   | noteFloor _ => exact valid
 
@@ -424,6 +421,18 @@ private theorem closed_lifetime_bound (entry : Life) {position head : Pos}
       ∀ removed, ({ entry with removed := some position } : Life).removed = some removed → removed ≤ head := by
   simp [bornBeforeHead, beforeHead]
 
+theorem retire_keeps_lifetimes_at_or_before (catalog : TableCat) (position head : Pos)
+    (valid : LifetimesAtOrBefore catalog head) (beforeHead : position ≤ head) :
+    LifetimesAtOrBefore (retire catalog position) head := by
+  unfold retire
+  split
+  · exact valid
+  · intro entry present
+    obtain ⟨prior, priorMember, rfl⟩ := List.mem_map.mp present
+    split
+    · exact closed_lifetime_bound prior (valid prior priorMember).1 beforeHead
+    · exact valid prior priorMember
+
 theorem step_keeps_lifetimes_at_or_before (catalog : TableCat) (position head : Pos) (record : Record)
     (valid : LifetimesAtOrBefore catalog head) (beforeHead : position ≤ head) :
     LifetimesAtOrBefore (step catalog position record).1 head := by
@@ -441,16 +450,6 @@ theorem step_keeps_lifetimes_at_or_before (catalog : TableCat) (position head : 
       · obtain ⟨file, _, rfl⟩ := List.mem_map.mp added
         exact new_lifetime_bound file beforeHead
     · exact valid
-  | retireTable =>
-    change LifetimesAtOrBefore (retire catalog position) head
-    unfold retire
-    split
-    · exact valid
-    · intro entry present
-      obtain ⟨prior, priorMember, rfl⟩ := List.mem_map.mp present
-      split
-      · exact closed_lifetime_bound prior (valid prior priorMember).1 beforeHead
-      · exact valid prior priorMember
   | noteErase => exact valid
   | noteFloor _ => exact valid
 
@@ -466,6 +465,16 @@ theorem fold_keeps_lifetimes_at_or_before (catalog : TableCat) (history : List (
 theorem checkpoint_roundtrip (catalog : TableCat) : restore (checkpoint catalog) = catalog := by
   cases catalog
   rfl
+
+theorem restored_retirement_preserves_lifetimes (catalog : TableCat) (position head : Pos)
+    (matching : OpenLifeMatches catalog) (bounded : LifetimesAtOrBefore catalog head)
+    (beforeHead : position ≤ head) :
+    let restored := restore (checkpoint (retire catalog position))
+    OpenLifeMatches restored ∧ LifetimesAtOrBefore restored head := by
+  dsimp only
+  rw [checkpoint_roundtrip]
+  exact ⟨retire_preserves_open_life catalog position matching,
+    retire_keeps_lifetimes_at_or_before catalog position head bounded beforeHead⟩
 
 theorem catalog_fold_det (start : TableCat) (earlier suffix : List (Pos × Record)) :
     resumeCatalog (checkpoint (foldCatalog start earlier)) suffix =
@@ -520,10 +529,8 @@ theorem live_survives_when_not_an_input (catalog : TableCat) (position : Pos)
 theorem losing_a_live_name_needs_a_removal (catalog : TableCat) (position : Pos)
     (record : Record) (name : Name) (live : name ∈ catalog.liveNames)
     (removed : name ∉ (step catalog position record).1.liveNames) :
-    record = .retireTable ∨
-      ∃ pub, record = .publication pub ∧ name ∈ pub.inputs ∧ decide catalog position pub = .applied := by
+    ∃ pub, record = .publication pub ∧ name ∈ pub.inputs ∧ decide catalog position pub = .applied := by
   cases record with
-  | retireTable => exact Or.inl rfl
   | noteErase => exact False.elim (removed live)
   | noteFloor _ => exact False.elim (removed live)
   | publication pub =>
@@ -535,15 +542,15 @@ theorem losing_a_live_name_needs_a_removal (catalog : TableCat) (position : Pos)
       apply Classical.byContradiction
       intro refused
       exact removed (by simpa only [step, publish_spec, refused, ite_false] using live)
-    exact Or.inr ⟨pub, rfl, input, applied⟩
+    exact ⟨pub, rfl, input, applied⟩
 
 theorem stale_has_witness (start : TableCat) (history : List (Pos × Record)) (name : Name)
     (initiallyLive : name ∈ start.liveNames) (missing : name ∉ (foldCatalog start history).liveNames) :
     ∃ earlier position record suffix,
       history = earlier ++ (position, record) :: suffix ∧
       name ∈ (foldCatalog start earlier).liveNames ∧
-      (record = .retireTable ∨ ∃ pub, record = .publication pub ∧ name ∈ pub.inputs ∧
-        decide (foldCatalog start earlier) position pub = .applied) := by
+      ∃ pub, record = .publication pub ∧ name ∈ pub.inputs ∧
+        decide (foldCatalog start earlier) position pub = .applied := by
   induction history generalizing start with
   | nil => exact False.elim (missing initiallyLive)
   | cons entry rest ih =>
