@@ -31,12 +31,10 @@ TARGETS.update({
     )
 })
 READINESS_FEATURES = {
-    "rtdb-logkeeper": {"dst"},
     "rtdb-db": {"dst"},
     "rtdb-node": {"multi"},
     "rtdb-multi": {"dst"},
     "rtdb-server": {"multi"},
-    "rtdb-flight-sql": {"dst"},
     "rtdb-directory": {"network", "dynamodb"},
 }
 PHASE_1B_CLOSED = "closed p1b = true"
@@ -77,7 +75,10 @@ def readiness_status(evidence):
         options.add_argument("--features", "-F", action="append", default=[])
         if subcommand == "check":
             options.add_argument("--tests", action="store_true")
+        else:
+            options.add_argument("--lib", action="store_true")
         covered = set()
+        historical = set()
         lines = evidence.get(step, "").splitlines()
         for line, detail in zip(lines, lines[1:] + [""]):
             match = re.fullmatch(r"- `" + GUARD + r" (.*)` \(rust\): exit 0", line)
@@ -92,7 +93,7 @@ def readiness_status(evidence):
                 args, extra = options.parse_known_args(command[2:])
             except (ValueError, argparse.ArgumentError):
                 continue
-            if not args.locked or len(args.package) != 1 or not args.features or extra:
+            if not args.locked or len(args.package) != 1 or extra:
                 continue
             if subcommand == "check" and not args.tests:
                 continue
@@ -101,9 +102,24 @@ def readiness_status(evidence):
             package = args.package[0]
             features = set(re.split(r"[,\s]+", ",".join(args.features))) - {""}
             features = {feature.removeprefix(f"{package}/") for feature in features}
+            lib_only = subcommand == "test" and args.lib
+            if lib_only:
+                if package == "rtdb-flight-sql" and "multi" in features:
+                    covered.add(package)
+                continue
             if package in READINESS_FEATURES and READINESS_FEATURES[package] <= features:
                 covered.add(package)
-        results[field] = "pass" if covered == READINESS_FEATURES.keys() else "not_run"
+            if package in {"rtdb-logkeeper", "rtdb-flight-sql"} and "dst" in features:
+                historical.add(package)
+            if package == "rtdb-logkeeper" and "dst" not in features:
+                covered.add(package)
+            if package == "rtdb-simulation" and "dst" in features:
+                covered.add(package)
+            if subcommand == "check" and package == "rtdb-flight-sql" and "multi" in features and "dst" not in features:
+                covered.add(package)
+        current = {"rtdb-logkeeper", "rtdb-simulation", "rtdb-flight-sql"} <= covered
+        previous = historical == {"rtdb-logkeeper", "rtdb-flight-sql"}
+        results[field] = "pass" if READINESS_FEATURES.keys() <= covered and (current or previous) else "not_run"
     closed = f"- {PHASE_1B_CLOSED}" in evidence.get("11", "").splitlines()
     results["runtime_discovery"] = "pass" if closed and all(
         result == "pass" for result in results.values()
@@ -488,25 +504,38 @@ class GateTests(unittest.TestCase):
             self.assertNotIn(option, help_text)
 
     def test_readiness_uses_complete_build_and_test_evidence_and_phase_1b(self):
-        def commands(subcommand, extra=""):
+        def commands(subcommand, extra="", targets=READINESS_FEATURES):
             detail = "\n  - Tests passed: 1" if subcommand == "test" else ""
             return "\n".join(
-                f"- `{GUARD} /host/heavy.sh cargo {subcommand} --locked -p {package} "
-                f"--features={','.join(sorted(features))}{extra}` (rust): exit 0{detail}"
-                for package, features in READINESS_FEATURES.items()
+                f"- `{GUARD} /host/heavy.sh cargo {subcommand} --locked -p {package}"
+                f"{' --features=' + ','.join(sorted(features)) if features else ''}{extra}` (rust): exit 0{detail}"
+                for package, features in targets.items()
             )
 
-        build = commands("check", " --tests")
-        tests = commands("test")
+        old_targets = {**READINESS_FEATURES, "rtdb-logkeeper": {"dst"}, "rtdb-flight-sql": {"dst"}}
+        build = commands("check", " --tests", old_targets)
+        tests = commands("test", targets=old_targets)
         closure = f"- {PHASE_1B_CLOSED}"
         self.assertEqual(readiness_status({"2": build, "3": tests, "11": closure}), {
             "compilation": "pass", "tests": "pass", "runtime_discovery": "pass",
         })
         self.assertEqual(readiness_status({"2": build, "3": tests})["runtime_discovery"], "not_run")
-        self.assertEqual(readiness_status({"2": commands("check")})["compilation"], "not_run")
-        self.assertEqual(readiness_status({"3": commands("test", " one_test")})["tests"], "not_run")
+        self.assertEqual(readiness_status({"2": commands("check", targets=old_targets)})["compilation"], "not_run")
+        self.assertEqual(readiness_status({"3": commands("test", " one_test", old_targets)})["tests"], "not_run")
         self.assertEqual(readiness_status({"3": tests.replace("--features=multi", "--features=")})["tests"], "not_run")
         self.assertEqual(readiness_status({"3": tests.replace("Tests passed: 1", "Tests passed: 0")})["tests"], "not_run")
+
+        live_targets = {**READINESS_FEATURES, "rtdb-simulation": {"dst"}}
+        flight = {"rtdb-flight-sql": {"multi"}}
+        logkeeper = {"rtdb-logkeeper": set()}
+        build = "\n".join((commands("check", " --tests", live_targets), commands("check", " --tests", flight),
+                           commands("check", " --tests", logkeeper)))
+        tests = "\n".join((commands("test", targets=live_targets), commands("test", " --lib", flight),
+                           commands("test", targets=logkeeper)))
+        self.assertEqual(readiness_status({"2": build, "3": tests, "11": closure})["runtime_discovery"], "pass")
+        self.assertEqual(readiness_status({"3": tests.replace(" --lib", "")})["tests"], "not_run")
+        self.assertEqual(readiness_status({"3": tests.replace("rtdb-simulation --features=dst", "rtdb-simulation")})["tests"],
+                         "not_run")
 
     def test_guard_prefix_precedes_semaphore(self):
         self.assertEqual(

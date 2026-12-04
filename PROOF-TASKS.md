@@ -81,6 +81,8 @@ No prover runs until the final pass: a written task names its checker command in
 - proof: The seat-roll shell binds definite equivocation to the fence mark, checks the suspension release cap on covered drops and passes the sampled admission through a teardown reseal.
 
 - Testkit cutover (codex-testkit): update the readiness evidence matcher in `verification/rtdb/gate.py` for the Flight unit test target and the scheduler in `rtdb-simulation`. Preserve the historical feature names when interpreting prior evidence.
+- proof: Current readiness evidence covers the Flight library tests with Multi and the simulation crate with its cell fixtures.
+  The earlier Flight and Logkeeper `dst` evidence remains valid for the historical wave.
 
 ## P8 Later, when their source lands
 - status: todo (config and classic retirement recorded; page payload projection written, schema and literal-value law open)
