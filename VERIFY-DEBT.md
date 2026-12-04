@@ -48,6 +48,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(log): own undropped parked segment lookup` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-writer --lib multi::tests::suspension; cargo test --locked -p rtdb-writer --lib multi::tests::seated.
 - `refactor(fold): own the catalog sketch lookup` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-footprint --lib && cargo test --locked -p rtdb-index-pages --lib sketch && cargo check --locked -p rtdb-erasure --tests`.
 - `refactor(session): read restarts belong to the session` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-session --lib restart::tests` and `cargo check --locked -p rtdb-node -p rtdb-pgwire -p rtdb-flight-sql --all-features --tests`.
+- `docs(rtdb): map crate consolidation` (codex-consolidate). Documentation only. Static crate graph and vocabulary gate.
 
 - `refactor(log): verify recovered fence ends at the log boundary` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-writer --lib multi::tests::seated; cargo test --locked -p rtdb-writer --lib multi::tests::adapter.
 
