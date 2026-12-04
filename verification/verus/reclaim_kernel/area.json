@@ -79,7 +79,7 @@
     "proof::footprint_grant::needs_durable_grant": "rust/crates/tx/src/resolver/footprint_grant.rs",
     "proof::footprint_grant::writer_may_apply": "rust/crates/tx/src/resolver/footprint_grant.rs",
     "proof::footprint_grant::select_older_waiter": "rust/crates/tx/src/resolver/footprint_grant.rs",
-    "proof::footprint_grant::select_next_holder": "rust/crates/tx/src/resolver/footprint_grant.rs",
+    "proof::footprint_grant::select_next_writer": "rust/crates/tx/src/resolver/footprint_grant.rs",
     "proof::footprint_grant::transfer_on_lease_loss": "rust/crates/tx/src/resolver/footprint_grant.rs",
     "proof::footprint_grant::admit_grant_proposal": "rust/crates/tx/src/resolver/footprint_grant.rs",
     "proof::footprint_grant::union_footprint_len": "rust/crates/tx/src/resolver/footprint_grant.rs",
@@ -732,7 +732,7 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/resolver/footprint_grant.rs",
-          "find": "        WriterKind::Sql => {\n            !overlapping || !writer_dominates_grant || !grant_active || matches_active_holder\n        }",
+          "find": "        WriterKind::Sql => {\n            !overlapping || !writer_dominates_grant || !grant_active || matches_active_writer\n        }",
           "replace": "        WriterKind::Sql => true,"
         }
       ],
@@ -749,8 +749,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/resolver/footprint_grant.rs",
-          "find": "        WriterKind::Flight => {\n            !overlapping || !writer_dominates_grant || !grant_active || matches_active_holder\n        }",
-          "replace": "        WriterKind::Flight => {\n            let _ = writer_dominates_grant;\n            !overlapping || !grant_active || matches_active_holder\n        }"
+          "find": "        WriterKind::Flight => {\n            !overlapping || !writer_dominates_grant || !grant_active || matches_active_writer\n        }",
+          "replace": "        WriterKind::Flight => {\n            let _ = writer_dominates_grant;\n            !overlapping || !grant_active || matches_active_writer\n        }"
         }
       ],
       "expect": [

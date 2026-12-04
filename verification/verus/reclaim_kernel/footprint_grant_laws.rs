@@ -1,7 +1,7 @@
 //! Laws over RTDB's shipped `tx::resolver::footprint_grant` sans-IO core.
 use vstd::prelude::*;
 use crate::footprint_grant::{
-    self, GrantHolder, GrantProposalVerdict, TransferVerdict, WaiterEntry, WriterKind,
+    self, GrantWriter, GrantProposalVerdict, TransferVerdict, WaiterEntry, WriterKind,
     age_leq, strictly_older,
 };
 
@@ -12,14 +12,14 @@ verus! {
 /// attempt for the same work key rather than lapsing, and immediately fences
 /// delayed proposals from the prior attempt.
 pub fn durable_grant_survives_lease_loss_with_progress(
-    grant: GrantHolder,
+    grant: GrantWriter,
     replacement_attempt: u64,
     next_progress: u64,
     next_footprint_len: u64,
-) -> (transferred: GrantHolder)
+) -> (transferred: GrantWriter)
     requires
         grant.active,
-        replacement_attempt > grant.holder_attempt,
+        replacement_attempt > grant.writer_attempt,
         next_progress >= grant.progress_step,
         next_footprint_len >= grant.footprint_len,
     ensures
@@ -27,7 +27,7 @@ pub fn durable_grant_survives_lease_loss_with_progress(
         transferred.work_key_id == grant.work_key_id,
         transferred.work_age == grant.work_age,
         transferred.reopened_cut == grant.reopened_cut,
-        transferred.holder_attempt == replacement_attempt,
+        transferred.writer_attempt == replacement_attempt,
         transferred.progress_step == next_progress,
         transferred.footprint_len == next_footprint_len,
 {
@@ -48,7 +48,7 @@ pub fn durable_grant_survives_lease_loss_with_progress(
             let old_admit = footprint_grant::admit_grant_proposal(
                 next,
                 grant.work_key_id,
-                grant.holder_attempt,
+                grant.writer_attempt,
             );
             assert(new_admit == GrantProposalVerdict::AdmitAndRelease);
             assert(old_admit == GrantProposalVerdict::FenceStaleAttempt);
@@ -62,7 +62,7 @@ pub fn durable_grant_survives_lease_loss_with_progress(
 }
 
 /// Strict work-key age rotation: a younger waiter can never overtake an older
-/// waiter, and `select_next_holder` always chooses the oldest eligible waiter
+/// waiter, and `select_next_writer` always chooses the oldest eligible waiter
 /// in the finite queue.
 pub fn strict_age_rotation_bounds_older_waiters(
     waiters: &[WaiterEntry],
@@ -84,7 +84,7 @@ pub fn strict_age_rotation_bounds_older_waiters(
     let second_pick = footprint_grant::select_older_waiter(younger, older);
     assert(first_pick == older);
     assert(second_pick == older);
-    match footprint_grant::select_next_holder(waiters) {
+    match footprint_grant::select_next_writer(waiters) {
         Some(selected) => {
             assert(age_leq(selected, waiters@[older_idx as int]));
             assert(strictly_older(selected, waiters@[younger_idx as int]));
@@ -101,18 +101,18 @@ pub fn strict_age_rotation_bounds_older_waiters(
 /// both Flight and SQL — is excluded from mutating an overlapping footprint
 /// while a durable grant is live, while non-dominating writers (below or beside
 /// the held label, round-4 T3 non-interference), non-overlapping writes, and
-/// the active holder attempt are admitted.
+/// the active writer attempt are admitted.
 pub fn all_writers_fenced_flight_and_sql(writer: WriterKind)
     ensures true,
 {
     let competing_dominating = footprint_grant::writer_may_apply(writer, true, true, true, false);
     let non_dominating = footprint_grant::writer_may_apply(writer, true, false, true, false);
-    let holder = footprint_grant::writer_may_apply(writer, true, true, true, true);
+    let admitted = footprint_grant::writer_may_apply(writer, true, true, true, true);
     let disjoint = footprint_grant::writer_may_apply(writer, false, true, true, false);
     let inactive = footprint_grant::writer_may_apply(writer, true, true, false, false);
     assert(!competing_dominating);
     assert(non_dominating);
-    assert(holder);
+    assert(admitted);
     assert(disjoint);
     assert(inactive);
 }
