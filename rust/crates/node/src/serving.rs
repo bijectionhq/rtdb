@@ -137,6 +137,41 @@ impl Changes {
     pub fn reads(&self) -> cut::Reads {
         cut::Reads::Tables(self.tables.iter().cloned().collect())
     }
+
+    pub async fn poll_workload<Admitted, E>(
+        &self, workload: Option<&dyn Workload>, cancellation: &CancellationToken,
+        mut admit: impl FnMut() -> Admitted, map_anomaly: impl Fn(Anomaly) -> E,
+    ) -> std::result::Result<(ChangePage, WorkloadReadCut), E>
+    where
+        Admitted: std::future::Future<Output = std::result::Result<WorkloadReadCut, E>>,
+    {
+        let started = Instant::now();
+        let mut applied = match workload {
+            Some(workload) => Some(workload.watch_applied().await),
+            None => None,
+        };
+        loop {
+            if let Some(applied) = &mut applied { applied.mark_seen(); }
+            let cut = admit().await?;
+            let workload = workload.ok_or_else(|| map_anomaly(workload::denied()))?;
+            let page = workload.changes_workload_root(self.clone(), cut.basis, cancellation).await.map_err(&map_anomaly)?;
+            let remaining = self.wait.saturating_sub(started.elapsed());
+            let answered = !page.groups.is_empty() || page.restored.is_some()
+                || self.until.is_some() && page.complete || remaining.is_zero();
+            let Some(applied) = applied.as_mut().filter(|_| !answered) else {
+                return Ok((page, cut));
+            };
+            let change = applied.changed(Instant::now() + remaining);
+            let changed = cancellation.run_until_cancelled(change).await.ok_or_else(|| map_anomaly(Anomaly::new(
+                AnomalyCategory::Interrupted, "rtdb/workload-change-cancelled", "The workload change poll was cancelled",
+            )))?;
+            if changed.is_err() {
+                return Err(map_anomaly(Anomaly::new(
+                    AnomalyCategory::Unavailable, "rtdb/unavailable", "The Original Changes attachment is unavailable",
+                )));
+            }
+        }
+    }
 }
 
 pub struct StoreWatch {

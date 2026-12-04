@@ -1032,31 +1032,21 @@ impl Service {
                         wait,
             };
             let (page, context) = if call.session.caller.principal.workload_grant().is_some() {
-                let started = tokio::time::Instant::now();
-                let mut applied = match driver.workload() {
-                    Some(workload) => Some(workload.watch_applied().await),
-                    None => None,
-                };
-                let (page, cut) = loop {
-                    if let Some(applied) = &mut applied { applied.mark_seen(); }
-                    let (admitted, cut) = self.workload_root_cut(&call).await?;
-                    if !Arc::ptr_eq(&admitted, &database) || cut.custody_groups.is_some() {
-                        return Err(error::unavailable("The Original Changes attachment is unavailable"));
-                    }
-                    let page = super::workload_root(driver)?.changes_workload_root(change.clone(), cut.basis, &call.cancellation)
-                        .await.map_err(error::anomaly)?;
-                    let remaining = wait.saturating_sub(started.elapsed());
-                    let answered = !page.groups.is_empty() || page.restored.is_some() || until.is_some() && page.complete || remaining.is_zero();
-                    let Some(applied) = applied.as_mut().filter(|_| !answered) else {
-                        break (page, cut);
-                    };
-                    let change = applied.changed(tokio::time::Instant::now() + remaining);
-                    let changed = call.cancellation.run_until_cancelled(change)
-                        .await.ok_or_else(crate::error::cancelled).map_err(error::map_status)?;
-                    if changed.is_err() {
-                        return Err(error::unavailable("The Original Changes attachment is unavailable"));
-                    }
-                };
+                let (page, cut) = change.poll_workload(
+                    driver.workload(), &call.cancellation,
+                    || async {
+                        let (admitted, cut) = self.workload_root_cut(&call).await?;
+                        if !Arc::ptr_eq(&admitted, &database) || cut.custody_groups.is_some() {
+                            return Err(error::unavailable("The Original Changes attachment is unavailable"));
+                        }
+                        Ok(cut)
+                    },
+                    |anomaly| if anomaly.code == "rtdb/workload-change-cancelled" {
+                        error::map_status(crate::error::cancelled())
+                    } else {
+                        error::anomaly(anomaly)
+                    },
+                ).await?;
                 let now = self.0.node.now();
                 let source = rtdb_node::serving::QuerySource::new(rtdb_types::rtdb_v1::At::Exactly(cut.basis), change.reads());
                 let view = super::workload_root(driver)?.query_workload_root(source, cut, now, &call.cancellation)
