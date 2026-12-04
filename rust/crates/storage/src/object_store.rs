@@ -404,7 +404,6 @@ pub trait ObjectStore: Send + Sync {
     /// Exposes checkpoint staging when writes can use the local store's own admission.
     fn checkpoint_publication_store(&self) -> Option<&LocalStore> { None }
     fn local_erasure_custody(&self) -> Option<&Arc<crate::sealing::LocalErasureCustody>> { None }
-    fn local_classic_key_slots(&self) -> Option<&dyn crate::sealing::ObjectCipher> { None }
     async fn require_erasure_catalog(&self, _cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<()> { Ok(()) }
     /// Resolves the single payload named by an authenticated replica delivery.
     async fn read_replica_payload(&self, _custody: &crate::log::ReplicaObjectCustody,
