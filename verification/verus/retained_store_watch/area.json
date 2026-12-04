@@ -100,8 +100,8 @@
       "mutate": [
         {
           "file": "rust/crates/node/src/serving/store_watch_window.rs",
-          "find": "    if !same_incarnation || after < floor {",
-          "replace": "    if !same_incarnation || after <= floor {"
+          "find": "    if !same_database_id || after < floor {",
+          "replace": "    if !same_database_id || after <= floor {"
         }
       ],
       "expect": [

@@ -11,7 +11,7 @@
     "proof::stage_binding::stage_coordinates": "rust/crates/format/src/stage_binding.rs",
     "proof::stage_binding::StageCoordinates::binds_outcome": "rust/crates/format/src/stage_binding.rs",
     "proof::stage_binding::StageCoordinates::check_binding": "rust/crates/format/src/stage_binding.rs",
-    "proof::stage_binding::checked_journal_fields": "rust/crates/format/src/stage_binding.rs",
+    "proof::stage_binding::checked_log_fields": "rust/crates/format/src/stage_binding.rs",
     "proof::laws::stage_preserves_admitted_coordinates_and_certificate": "verification/verus/acceptance_stage/laws.rs"
   },
   "controls": {
@@ -44,7 +44,7 @@
       "expect": [
         {
           "file": "rust/crates/format/src/stage_binding.rs",
-          "function": "checked_journal_fields",
+          "function": "checked_log_fields",
           "category": "postcondition not satisfied"
         }
       ]
@@ -61,7 +61,7 @@
       "expect": [
         {
           "file": "rust/crates/format/src/stage_binding.rs",
-          "function": "checked_journal_fields",
+          "function": "checked_log_fields",
           "category": "postcondition not satisfied"
         }
       ]
@@ -78,7 +78,7 @@
       "expect": [
         {
           "file": "rust/crates/format/src/stage_binding.rs",
-          "function": "checked_journal_fields",
+          "function": "checked_log_fields",
           "category": "postcondition not satisfied"
         }
       ]
@@ -95,7 +95,7 @@
       "expect": [
         {
           "file": "rust/crates/format/src/stage_binding.rs",
-          "function": "checked_journal_fields",
+          "function": "checked_log_fields",
           "category": "postcondition not satisfied"
         }
       ]

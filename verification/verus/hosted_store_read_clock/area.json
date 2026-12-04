@@ -47,8 +47,8 @@
       "mutate": [
         {
           "file": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
-          "find": "Header { incarnation, at, clock_micros:",
-          "replace": "Header { incarnation, at: 0, clock_micros:"
+          "find": "Header { database_id, at, clock_micros:",
+          "replace": "Header { database_id, at: 0, clock_micros:"
         }
       ],
       "expect": [
@@ -84,8 +84,8 @@
       "mutate": [
         {
           "file": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
-          "find": "if !same_bytes(expected_incarnation.as_slice(), observed_incarnation.as_slice())",
-          "replace": "if expected_at != observed_at && !same_bytes(expected_incarnation.as_slice(), observed_incarnation.as_slice())"
+          "find": "if !same_bytes(expected_database_id.as_slice(), observed_database_id.as_slice())",
+          "replace": "if expected_at != observed_at && !same_bytes(expected_database_id.as_slice(), observed_database_id.as_slice())"
         }
       ],
       "expect": [

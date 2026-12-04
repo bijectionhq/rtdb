@@ -5,7 +5,7 @@
   ],
   "required_functions": {
     "proof::ack::may_acknowledge": "rust/crates/fold/src/ack.rs",
-    "proof::admission_bounds::announced_in_evidence": "rust/crates/fold/src/admission_bounds.rs",
+    "proof::admission_bounds::published_in_evidence": "rust/crates/fold/src/admission_bounds.rs",
     "proof::admission_bounds::fold_matches": "rust/crates/fold/src/admission_bounds.rs",
     "proof::admission_bounds::suffix_verdict": "rust/crates/fold/src/admission_bounds.rs",
     "proof::applied_watermark::replay_preserves_original_watermark_and_receipt": "verification/verus/fold/applied_watermark.rs",
@@ -80,8 +80,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold/src/admission_bounds.rs",
-          "find": "                assert(announced@ != decoded@);\n            }\n            return false;",
-          "replace": "                assert(announced@ != decoded@);\n            }\n            return true;"
+          "find": "                assert(root_published@ != decoded@);\n            }\n            return false;",
+          "replace": "                assert(root_published@ != decoded@);\n            }\n            return true;"
         }
       ],
       "expect": [

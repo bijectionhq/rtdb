@@ -95,7 +95,7 @@
       "defect": "The implementation and local contract admit a fragment solely on valid-time overlap.",
       "mutate": [{
         "file": "rust/crates/types/src/interval_step.rs",
-        "find": "    if intersect(system, requested_system).is_none() { return None; }\n",
+        "find": "    intersect(system, requested_system)?;\n",
         "replace": ""
       }, {
         "file": "rust/crates/types/src/interval_step.rs",

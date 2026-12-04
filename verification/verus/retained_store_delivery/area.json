@@ -24,8 +24,8 @@
       "mutate": [
         {
           "file": "rust/crates/db/src/multi/store_hold/admission.rs",
-          "find": "        Some(at) => same_incarnation && match mode {\n            HeldReadMode::Exact => at == retained,\n            HeldReadMode::Window | HeldReadMode::Watch => retained <= at,\n        },\n    }\n}",
-          "replace": "        Some(at) => same_incarnation && match mode {\n            HeldReadMode::Exact => at >= retained,\n            HeldReadMode::Window | HeldReadMode::Watch => retained <= at,\n        },\n    }\n}"
+          "find": "        Some(at) => same_database_id && match mode {\n            HeldReadMode::Exact => at == retained,\n            HeldReadMode::Window | HeldReadMode::Watch => retained <= at,\n        },\n    }\n}",
+          "replace": "        Some(at) => same_database_id && match mode {\n            HeldReadMode::Exact => at >= retained,\n            HeldReadMode::Window | HeldReadMode::Watch => retained <= at,\n        },\n    }\n}"
         }
       ],
       "expect": [
@@ -41,8 +41,8 @@
       "mutate": [
         {
           "file": "rust/crates/db/src/multi/store_hold/admission.rs",
-          "find": "    same_incarnation && floor <= retained_from && retained_from <= selected\n}",
-          "replace": "    same_incarnation && floor <= selected && retained_from <= selected\n}"
+          "find": "    same_database_id && floor <= retained_from && retained_from <= selected\n}",
+          "replace": "    same_database_id && floor <= selected && retained_from <= selected\n}"
         }
       ],
       "expect": [
