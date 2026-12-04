@@ -28,7 +28,8 @@ use rtdb_logkeeper::log::{BoxFuture, CellId, Checkpoint, DbId, Head, HeadVersion
 use rtdb_multi::agent::admission::AdmissionOptions;
 use rtdb_multi::agent::{Agent, AgentOptions, AgentParts};
 use rtdb_cell::Logs;
-use rtdb_cell::lifecycle::{CellLifecycle, Outcome};
+use rtdb_cell::decide::Outcome;
+use rtdb_cell::lifecycle::CellLifecycle;
 use rtdb_cell::format_gate::PoolFormatGate;
 use rtdb_cell::peer::{LineageDbId, Verdict, catalog_name};
 use rtdb_cell::databases::{MemberWorkers, WriterDatabases};

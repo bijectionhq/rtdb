@@ -30,7 +30,8 @@ use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::lifecycle::{CellLifecycle, Outcome, checked, log_error, millis};
+use super::decide::Outcome;
+use super::lifecycle::{CellLifecycle, checked, log_error, millis};
 use super::rank::{self, K, Neighbourhood};
 use super::seam::{Fut, Owed};
 use super::db_id;

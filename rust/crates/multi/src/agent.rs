@@ -36,7 +36,8 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_cell::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
 use rtdb_cell::edge::writer_digest;
-use rtdb_cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing, checked, log_error, loss_undeclared};
+use rtdb_cell::decide::{Outcome, loss_undeclared};
+use rtdb_cell::lifecycle::{CellLifecycle, Options as CellOptions, Timing, checked, log_error};
 use rtdb_cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Storage, Writer};
 use rtdb_cell::wire::parse_writer;
 use rtdb_cell::timers::{LocalRequests, Runner, TimerSink};

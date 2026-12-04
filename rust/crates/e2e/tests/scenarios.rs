@@ -10,7 +10,7 @@ use rtdb_e2e::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefu
 use logkeeper_contract::next::log::{Head as Register, HeadRecord};
 use rtdb_db::{ColdRoot, Collector, ForkCut, ForkRoot};
 use rtdb_logkeeper::log::{SegmentId, DbId, Head, HeadVersion, LogError, Lsn, Predecessor, RootBasis, SegmentRef};
-use rtdb_cell::lifecycle::{LossEvidence, Outcome};
+use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::seam::ChildWindow;
 use rtdb_cell::wire::{self, Act};
 use rtdb_cell::peer::Verdict;
@@ -479,7 +479,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     let (prepared, _) = node.lifecycle().prepare_loss("zebranameparent", &evidence, successor).await.unwrap();
     assert_eq!(prepared, Outcome::Created { db: successor }, "the prepare makes D′");
     let refused = node.lifecycle().seal_loss("zebranameparent", &evidence, successor).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell::lifecycle::NOT_LOST, "every keeper of a healthy database answers the fence");
+    assert_eq!(refused.code, rtdb_cell::decide::NOT_LOST, "every keeper of a healthy database answers the fence");
     let mut disposed = false;
     for _ in 0..10 {
         if node.dispose_due().await.unwrap().contains(&successor) { disposed = true; break; }

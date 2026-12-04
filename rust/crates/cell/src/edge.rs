@@ -16,7 +16,8 @@ use rtdb_directory::{Cell, Db, FormatVersion, MemberRecord, Millis, NameRecord, 
 use rtdb_logkeeper::log::WriterKey;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use super::lifecycle::{CellLifecycle, Outcome, millis};
+use super::decide::Outcome;
+use super::lifecycle::{CellLifecycle, millis};
 use super::rank::{self, Candidate, K};
 use super::seam::Fut;
 

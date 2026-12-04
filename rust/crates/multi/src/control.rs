@@ -42,7 +42,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell::edge::{Control, Edge, PoolSide, WindowSide};
-use rtdb_cell::lifecycle::{Outcome, check_window};
+use rtdb_cell::decide::{Outcome, check_window};
 use rtdb_cell::rank::{self, Candidate, K};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::admin::{Reply, Request};
@@ -453,7 +453,7 @@ mod tests {
 
     #[test]
     fn a_free_create_defaults_to_one_day() {
-        use rtdb_cell::lifecycle::create_window;
+        use rtdb_cell::decide::create_window;
         let day = Duration::from_secs(86_400);
         assert_eq!(create_window(Tier::Free, None).unwrap(), day, "a free database is born at 1 d");
         assert_eq!(create_window(Tier::Standard, None).unwrap(), 7 * day, "a standard one at 7 d");
@@ -474,7 +474,7 @@ mod tests {
 
     #[test]
     fn a_history_window_is_bounded() {
-        use rtdb_cell::lifecycle::check_history_window;
+        use rtdb_cell::decide::check_history_window;
         assert!(check_history_window(Duration::from_secs(1)).is_ok());
         assert!(check_history_window(rtdb_db::MAX_HISTORY_WINDOW).is_ok());
         assert_eq!(check_history_window(Duration::ZERO).unwrap_err().code, "rtdb.multi/history-window");

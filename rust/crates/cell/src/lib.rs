@@ -19,6 +19,8 @@
 //! | restore | hot: an append under the writer; cold: `Cold{R} → Cold{R′}` | `keep_as` forks first |
 //! | declared loss | `Hot → End{successor: D′, lost}` | operator evidence, `D′` as a `DeclaredLoss` fork before the CAS |
 //!
+//! Each event's decision is a pure function of the head and evidence it read ([`decide`]); [`lifecycle`] executes it.
+//!
 //! **Timer before decision:** any timer that covers a decision is created before that decision's CAS. Timers are
 //! create-only, never seal, and never act outside their pool; a fired timer sends a request into its pool, where a
 //! node does the act under the seal rules ([`timers`]).
@@ -30,6 +32,7 @@
 
 pub mod admin;
 pub mod databases;
+pub mod decide;
 pub mod edge;
 pub mod format_gate;
 pub mod fresh;

@@ -5,6 +5,9 @@
 //! table's "Safe by" column: a timer finds what a crashed step left and finishes or undoes it, and every step re-reads
 //! the head it depends on.
 //!
+//! [`CellLifecycle`] is the act: it takes a database's turn, reads the head, asks [`decide`] what the head leaves it to
+//! do, and executes that (the timers, the seal, the name, the writer it parks, wakes or reseals).
+//!
 //! The writer rule: this node installs a writer and appends only after its own CAS installed `Hot{segment, me}`
 //! ([`CellLifecycle::wake`]). Every act on an awake database runs on its writer: a request for one that another node
 //! writes answers [`Outcome::Redirect`] with the writer's key, and the edge maps that key to an address through the
@@ -17,12 +20,16 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_directory::registers::NameRecord;
 use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, SurvivingCut, Tagged, Tier};
-use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Next, Predecessor, RootBasis, SegmentRef, Versioned, WriterKey};
+use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Next, RootBasis, SegmentRef, Versioned, WriterKey};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
+use super::decide::{
+    self, Continued, Loss, LossEvidence, Outcome, ParkRefused, Place, Reseal, Unbound, Wake, WakeRefused, check_loss_evidence,
+    check_window, create_window, loss_undeclared, not_lost, successor_ended, unended,
+};
 use super::seam::{ChildWindow, ForkAt, ForkPoint, RestoreMark, RestorePoints, Storage, Writer};
 use super::timers::{arm_owed, awake_marker, disposal_marker, orphan_marker, segment_subject};
-use super::{Logs, db_id, pool_id, pool_of};
+use super::{Logs, db_id, pool_id};
 use rtdb_directory::now_ms;
 
 /// How long a create or fork may take before its timer ends what it left, and how far ahead an awake cover fires.
@@ -47,46 +54,6 @@ pub struct Options {
     /// This node's writer key digest: what a `Hot` head names it by.
     pub me: WriterKey,
     pub timing: Timing,
-}
-
-/// What a lifecycle request answers.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Outcome {
-    /// Nothing is left for this request.
-    Done,
-    /// A new database (create, fork, a declared loss's successor) now exists and its name binds it.
-    Created { db: Db },
-    /// This node writes `db` now.
-    Writing { db: Db },
-    /// `writer` writes the database: send the request there.
-    Redirect { writer: WriterKey },
-    /// The name or database lives in another pool.
-    Elsewhere { pool: Pool },
-    /// The database ended (dropped, or its name no longer binds one).
-    Gone,
-}
-
-/// The operator's evidence for a declared loss (SPEC r4 §3.3, §9 Q11): the lost keepers' instances are terminated, so
-/// their disks cannot return and serve the old quorum. Never produced automatically.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LossEvidence {
-    /// The lost keepers, by the ids the segment's genesis names its members by: at least two distinct members, which
-    /// Logkeeper's seal checks against the genesis (`LossEvidence{keepers, statement}`).
-    pub keepers: Vec<u128>,
-    /// The terminated instances, as the cloud names them.
-    pub terminated: Vec<String>,
-    /// The operator's statement of how the termination was established, recorded with the seal.
-    pub statement: String,
-    /// The operator confirmed the termination, not just the loss of contact.
-    pub confirmed: bool,
-}
-
-impl LossEvidence {
-    /// Confirmed, naming at least two distinct keepers and at least one terminated instance, with a statement.
-    pub fn is_complete(&self) -> bool {
-        let keepers: std::collections::BTreeSet<u128> = self.keepers.iter().copied().collect();
-        self.confirmed && keepers.len() >= 2 && !self.terminated.is_empty() && !self.statement.trim().is_empty()
-    }
 }
 
 struct Held {
@@ -242,7 +209,7 @@ impl CellLifecycle {
         // Step 3: a taken name refuses here, after nothing visible happened; the timer ends the head.
         self.bind(name, db).await?;
         // Step 4: the timer may have ended the head between 2 and 3; never report success on an ended database.
-        if self.head(db).await?.is_none_or(|head| head.version != created.version) {
+        if decide::ended_before_bind(self.head(db).await?.as_ref(), created.version) {
             self.unbind(name, db).await?;
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{name}: the new database ended before its name bound; retry")));
         }
@@ -268,23 +235,20 @@ impl CellLifecycle {
         }
         let turn = self.turn(db);
         let _turn = turn.lock().await;
-        match self.head(db).await? {
-            Some(Versioned { version, head: Head::Cold { root, .. } }) => {
-                match self.own.seal(db_id(db), version, Next::End { root: Some(root), successor: None, lost: false, evidence: None, durable: None }).await {
-                    // Ended here: an abandoned create or fork is disposed of like any dropped database.
+        match decide::unbound(self.head(db).await?.as_ref()) {
+            Unbound::End { version, root } => {
+                match self.own.seal(db_id(db), version, decide::end(root, None)).await {
                     Ok(_) => self.arm(&disposal_marker(&self.options.pool, db), None).await?,
                     Err(LogError::Ended | LogError::Moved { .. }) => {}
                     Err(error) => return Err(log_error(error)),
                 }
                 Ok(Outcome::Gone)
             }
-            // A repeat after a seal whose marker failed: arm it now (create-only).
-            Some(Versioned { head: Head::End { successor: None, lost: false, .. }, .. }) => {
+            Unbound::Disposal => {
                 self.arm(&disposal_marker(&self.options.pool, db), None).await?;
                 Ok(Outcome::Done)
             }
-            // Never created, already ended, or awake (so it was bound once and woken): nothing to undo.
-            _ => Ok(Outcome::Done),
+            Unbound::Nothing => Ok(Outcome::Done),
         }
     }
 
@@ -304,38 +268,29 @@ impl CellLifecycle {
 
     async fn wake_locked(&self, db: Db, failover: bool) -> Result<Outcome> {
         if let Some(writer) = self.writer(db) {
-            if !(failover && writer.withdrawn()) {
+            if decide::keeps_writer(failover, writer.withdrawn()) {
                 return Ok(Outcome::Writing { db });
             }
-            // A takeover or the `awake` timer finds a writer storage withdrew on its own (an adapter handoff whose
-            // successor never sealed): drop it, and seal the head onward like any `Hot{me}` with no writer here.
             self.drop_writer(db).await;
         }
         for _ in 0..4 {
             let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
-            match &current.head {
-                Head::End { successor: Some((pool, _)), lost: false, .. } => return Ok(Outcome::Elsewhere { pool: pool_of(pool) }),
-                // Dropped, or a declared loss, whose successor is a new database of this pool that the name binds.
-                Head::End { .. } => return Ok(Outcome::Gone),
-                Head::Hot { writer, .. } if *writer != self.options.me && !failover => return Ok(Outcome::Redirect { writer: *writer }),
-                _ => {}
+            let place = decide::place(&current, self.options.me);
+            if let Wake::Answer(outcome) = decide::wake(&place, failover) {
+                return Ok(outcome);
             }
-            if let Head::Cold { root, .. } = &current.head
+            if let Place::Parked { root, .. } = &place
                 && !self.storage.may_serve(db, root).await?
             {
                 return Err(loss_undeclared(db));
             }
             match self.seal_me(db, &current).await? {
                 Ok(won) => return self.install(db, won, current.head).await,
-                // Another waker won, or the head moved: look again.
-                Err(LogError::Moved { .. }) => continue,
-                // The writer is alive (S1): keepers refuse the fence. Send the request to it.
-                Err(LogError::NotWriter | LogError::NotSilent { .. } | LogError::Fenced) => match current.head {
-                    Head::Hot { writer, .. } => return Ok(Outcome::Redirect { writer }),
-                    _ => continue,
+                Err(error) => match decide::wake_refused(&error, &place, self.options.me) {
+                    WakeRefused::Again => continue,
+                    WakeRefused::Answer(outcome) => return Ok(outcome),
+                    WakeRefused::Fail => return Err(log_error(error)),
                 },
-                Err(LogError::Ended) => continue,
-                Err(error) => return Err(log_error(error)),
             }
         }
         Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/wake-contended", format!("{db}'s head kept moving; retry")))
@@ -417,19 +372,21 @@ impl CellLifecycle {
     pub async fn reseal_reopening<G>(&self, db: Db, reopening: impl FnOnce() -> G) -> Result<bool> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
-        let _reopen = self.writer(db).is_some_and(|writer| writer.needs_reseal() && !writer.withdrawn()).then(reopening);
+        let _reopen = self.writer(db)
+            .is_some_and(|writer| decide::reseal(writer.needs_reseal(), writer.withdrawn()) == Reseal::Reseal)
+            .then(reopening);
         self.reseal_locked(db).await
     }
 
     async fn reseal_locked(&self, db: Db) -> Result<bool> {
         let Some(writer) = self.writer(db) else { return Ok(false) };
-        if !writer.needs_reseal() { return Ok(false); }
-        // Storage withdrew this writer on its own (an adapter handoff) and its segment is fenced: resealing would take
-        // the head back from under the successor's seal. Drop it instead; if the successor never seals, the
-        // `awake` timer seals the head onward ([`CellLifecycle::wake`] with `failover`).
-        if writer.withdrawn() {
-            self.drop_writer(db).await;
-            return Ok(false);
+        match decide::reseal(writer.needs_reseal(), writer.withdrawn()) {
+            Reseal::Keep => return Ok(false),
+            Reseal::Drop => {
+                self.drop_writer(db).await;
+                return Ok(false);
+            }
+            Reseal::Reseal => {}
         }
         // Timer before decision: the reseal's CAS installs a segment of this node.
         let awake = awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake);
@@ -452,21 +409,18 @@ impl CellLifecycle {
         // Logkeeper refuses a segment's appends once it is `D_SEG` old, before the writer tick rolls it: the park's
         // flush and root would be refused `Expired`, so roll first.
         self.reseal_locked(db).await?;
-        match self.park_locked(db).await {
-            Ok(_) => {}
-            // The segment is fenced with a timed write that has no terminal record: only a writer can append it, so
-            // seal onto a new segment of this node (`Hot → Hot{me}`) instead of retrying the park.
-            Err(error) if error.code == "rtdb/park-unsettled" => {
-                self.wake_locked(db, true).await?;
-                return Err(error);
+        if let Err(error) = self.park_locked(db).await {
+            match decide::park_refused(&error.code) {
+                ParkRefused::SealOnward => {
+                    self.wake_locked(db, true).await?;
+                    return Err(error);
+                }
+                ParkRefused::Again => {
+                    self.wake_locked(db, true).await?;
+                    self.park_locked(db).await?;
+                }
+                ParkRefused::Fail => return Err(error),
             }
-            // The segment expired under the park, which appended nothing of the refused batch and released the
-            // writer: seal onto a fresh segment of this node and park from there, once.
-            Err(error) if error.code == rtdb_log::SEGMENT_EXPIRED => {
-                self.wake_locked(db, true).await?;
-                self.park_locked(db).await?;
-            }
-            Err(error) => return Err(error),
         }
         // Hygiene: the awake timers of this wake. A crash leaves them; they find `Cold` and clear.
         for marker in self.registers.markers_of(&self.options.pool, &db.to_string()).await.unwrap_or_default() {
@@ -483,10 +437,7 @@ impl CellLifecycle {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/park", format!("{db}: this node does not write it")));
         };
         // The segment this park leaves behind: the one the `Hot{me}` head names as the park begins.
-        let segment = match self.own.head(db_id(db)).await {
-            Ok(Versioned { head: Head::Hot { writer: key, genesis, .. }, .. }) if key == self.options.me => Some(SegmentRef::new(genesis)),
-            _ => None,
-        };
+        let segment = self.own.head(db_id(db)).await.ok().and_then(|read| decide::parked_segment(&read.head, self.options.me));
         let parked = async {
             let due = writer.park_cold().await?;
             // Timers before the decision: once Cold, nothing runs for the database but its timers.
@@ -575,16 +526,12 @@ impl CellLifecycle {
             return Ok(Outcome::Writing { db });
         }
         let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
-        let handed_off = current.version == handed && matches!(&current.head, Head::Hot { writer, .. } if *writer == last_writer);
-        if !handed_off {
+        if !decide::handed_off(&current, handed, last_writer) {
             return self.wake_locked(db, false).await;
         }
         match self.seal_me(db, &current).await? {
             Ok(won) => self.install(db, won, current.head).await,
-            // Someone else's CAS won, or the old writer's segment is not fenced and its keepers still hear it.
-            Err(LogError::Moved { .. } | LogError::Ended | LogError::NotWriter | LogError::NotSilent { .. } | LogError::Fenced) => {
-                self.wake_locked(db, false).await
-            }
+            Err(error) if decide::handoff_follows(&error) => self.wake_locked(db, false).await,
             Err(error) => Err(log_error(error)),
         }
     }
@@ -622,12 +569,12 @@ impl CellLifecycle {
         let before = self.timer(DueKind::Dispose, db, Duration::ZERO);
         self.arm(&before, None).await?;
         // Step 2: End first.
-        match self.head(db).await? {
-            // No head: nothing a checked `End` backs, so nothing to dispose. The runner clears the marker.
-            None => return Ok(Outcome::Done),
-            Some(Versioned { head: Head::End { .. }, .. }) => {}
-            Some(Versioned { head: Head::Hot { writer, .. }, .. }) => {
-                if writer != self.options.me { return Ok(Outcome::Redirect { writer }); }
+        // No head: nothing a checked `End` backs, so nothing to dispose. The runner clears the marker.
+        let Some(current) = self.head(db).await? else { return Ok(Outcome::Done) };
+        match decide::place(&current, self.options.me) {
+            Place::Ended { .. } => {}
+            Place::Writer(writer) => return Ok(Outcome::Redirect { writer }),
+            Place::Here => {
                 if !self.held.lock().contains_key(&db) {
                     self.wake_locked(db, false).await?;
                 }
@@ -638,16 +585,16 @@ impl CellLifecycle {
                 let Head::Cold { root, .. } = parked.head else {
                     return Err(Anomaly::fault("rtdb.multi/drop", "A park installed a head that is not Cold"));
                 };
-                ended(self.own.seal(db_id(db), parked.version, Next::End { root: Some(root), successor: None, lost: false, evidence: None, durable: None }).await)?;
+                ended(self.own.seal(db_id(db), parked.version, decide::end(root, None)).await)?;
             }
-            Some(Versioned { version, head: Head::Cold { root, .. } }) => {
+            Place::Parked { version, root } => {
                 // A backstop before the decision: a parked database has no `awake` marker (the park cleared them), so
                 // nothing would read the `End` if this crashed between the seal and the disposal marker below and the
                 // drop were never retried. An `awake` marker on a `Cold` head settles without waking it, and on the
                 // `End` runs the disposal backstop (`Runner::backstop_disposal`). If the drop never seals and the
                 // database is woken later, it is one more cover of that writer, under the wake's own window key.
                 self.arm(&awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake), None).await?;
-                ended(self.own.seal(db_id(db), version, Next::End { root: Some(root), successor: None, lost: false, evidence: None, durable: None }).await)?;
+                ended(self.own.seal(db_id(db), version, decide::end(root, None)).await)?;
             }
         }
         // After the decision: the database's disposal marker, of its own key, which a runner that read the head before
@@ -678,11 +625,11 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
-        match current.head {
-            Head::End { successor: Some((pool, _)), lost: false, .. } => return Ok(Outcome::Elsewhere { pool: pool_of(&pool) }),
-            Head::End { .. } => return Ok(Outcome::Gone),
-            Head::Hot { writer, .. } if writer != self.options.me => return Ok(Outcome::Redirect { writer }),
-            Head::Hot { .. } => {
+        match decide::place(&current, self.options.me) {
+            Place::Ended { moved: Some(pool) } => return Ok(Outcome::Elsewhere { pool }),
+            Place::Ended { moved: None } => return Ok(Outcome::Gone),
+            Place::Writer(writer) => return Ok(Outcome::Redirect { writer }),
+            Place::Here => {
                 if !self.held.lock().contains_key(&db) {
                     self.wake_locked(db, false).await?;
                 }
@@ -692,10 +639,10 @@ impl CellLifecycle {
                 let Head::Cold { root, .. } = parked.head else {
                     return Err(Anomaly::fault("rtdb.multi/move", "A park installed a head that is not Cold"));
                 };
-                ended(self.own.seal(db_id(db), parked.version, Next::End { root: Some(root), successor: successor.clone(), lost: false, evidence: None, durable: None }).await)?;
+                ended(self.own.seal(db_id(db), parked.version, decide::end(root, successor)).await)?;
             }
-            Head::Cold { root, .. } => {
-                ended(self.own.seal(db_id(db), current.version, Next::End { root: Some(root), successor: successor.clone(), lost: false, evidence: None, durable: None }).await)?;
+            Place::Parked { version, root } => {
+                ended(self.own.seal(db_id(db), version, decide::end(root, successor)).await)?;
             }
         }
         Ok(Outcome::Elsewhere { pool: to.clone() })
@@ -711,20 +658,15 @@ impl CellLifecycle {
         let from_log = self.logs.of(from)?;
         let old = from_log.head(db_id(db)).await.map_err(log_error)?;
         checked(from_log.as_ref(), db_id(db), &old.head)?;
-        let Head::End { end, root: Some(root), chain, basis, successor: Some((pool, successor)), lost: false, last_masking } = old.head else {
-            return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} has not been moved out of {from}")));
-        };
-        if pool_of(&pool) != self.options.pool || successor != db_id(db) {
-            return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} moved to {pool}, not to {}", self.options.pool)));
-        }
+        let moved = decide::moved_in(old.head, db, from, &self.options.pool)?;
         // Timers before the decision: what the database owes was armed in `A`, whose runners settle a sweep or pin
         // expiry on its `End` without acting, so it is owed here, at the time it was due.
         for marker in self.registers.markers_of(from, &db.to_string()).await? {
-            if !matches!(marker.kind, DueKind::Sweep | DueKind::PinExpiry | DueKind::Erasure | DueKind::Collect) { continue; }
+            if !decide::owed_after_move(marker.kind) { continue; }
             let name = self.registers.marker_name(&marker).await?;
             self.arm(&DueMarker { pool: self.options.pool.clone(), ..marker }, name.as_deref()).await?;
         }
-        match self.own.adopt(db_id(db), root, end, chain, basis, last_masking, old.version).await {
+        match self.own.adopt(db_id(db), moved.root, moved.end, moved.chain, moved.basis, moved.last_masking, old.version).await {
             Ok(_) | Err(LogError::Exists) => {}
             Err(error) => return Err(log_error(error)),
         }
@@ -780,7 +722,7 @@ impl CellLifecycle {
         if planned.is_some() && let Some(existing) = self.head(db).await? {
             let existing = unended(child, existing)?;
             self.bind(child, db).await?;
-            if self.head(db).await?.is_none_or(|head| head.version != existing.version) {
+            if decide::ended_before_bind(self.head(db).await?.as_ref(), existing.version) {
                 self.unbind(child, db).await?;
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{child}: the fork ended before its name bound; retry")));
             }
@@ -794,16 +736,16 @@ impl CellLifecycle {
             let turn = self.turn(parent_db);
             let _turn = turn.lock().await;
             let Some(current) = self.head(parent_db).await? else { return Err(unknown(parent)) };
-            match current.head {
-                Head::End { .. } => return Ok(Outcome::Gone),
-                Head::Hot { writer, .. } if writer != self.options.me => return Ok(Outcome::Redirect { writer }),
-                Head::Hot { .. } => {
+            match decide::place(&current, self.options.me) {
+                Place::Ended { .. } => return Ok(Outcome::Gone),
+                Place::Writer(writer) => return Ok(Outcome::Redirect { writer }),
+                Place::Here => {
                     if !self.held.lock().contains_key(&parent_db) { self.wake_locked(parent_db, false).await?; }
                     // Logkeeper refuses a segment's appends once it is `D_SEG` old, before the writer tick rolls it:
                     // roll first, and once more from a fresh segment of this node if it expired under the fork.
                     self.reseal_locked(parent_db).await?;
                     match self.fork_root(parent_db, db, from, window).await {
-                        Err(error) if error.code == rtdb_log::SEGMENT_EXPIRED => {
+                        Err(error) if decide::expired(&error.code) => {
                             self.drop_writer(parent_db).await;
                             self.wake_locked(parent_db, true).await?;
                             self.fork_root(parent_db, db, from, window).await?
@@ -811,7 +753,7 @@ impl CellLifecycle {
                         point => point?,
                     }
                 }
-                Head::Cold { .. } => self.storage.cold_fork_root(parent_db, db, from, window).await?,
+                Place::Parked { .. } => self.storage.cold_fork_root(parent_db, db, from, window).await?,
             }
         };
         // Step 5: the child's head. On any refusal from here the edge is closed; the timer ends a head left unbound.
@@ -830,7 +772,7 @@ impl CellLifecycle {
     async fn settle_child(&self, child: &str, db: Db, point: ForkPoint) -> Result<()> {
         let created = rtdb_db::adopt_child(self.own.as_ref(), db_id(db), point.fork_root, point.basis).await.map_err(log_error)?;
         self.bind(child, db).await?;
-        if self.head(db).await?.is_none_or(|head| head.version != created.version) {
+        if decide::ended_before_bind(self.head(db).await?.as_ref(), created.version) {
             self.unbind(child, db).await?;
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{child}: the fork ended before its name bound; retry")));
         }
@@ -872,16 +814,16 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Err(unknown(name)) };
-        let mark = match current.head {
-            Head::End { .. } => return Ok((Outcome::Gone, kept, None)),
-            Head::Hot { writer, .. } if writer != self.options.me => return Ok((Outcome::Redirect { writer }, kept, None)),
-            Head::Hot { .. } => {
+        let mark = match decide::place(&current, self.options.me) {
+            Place::Ended { .. } => return Ok((Outcome::Gone, kept, None)),
+            Place::Writer(writer) => return Ok((Outcome::Redirect { writer }, kept, None)),
+            Place::Here => {
                 if !self.held.lock().contains_key(&db) { self.wake_locked(db, false).await?; }
                 let writer = self.writer(db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/restore", "The writer is not here"))?;
                 writer.restore_to(as_of_micros).await?
             }
             // One CAS to a catalog-only root, done by storage on an opened database with no writer (step 1c).
-            Head::Cold { .. } => self.storage.cold_restore(db, Arc::clone(&self.own), as_of_micros).await?,
+            Place::Parked { .. } => self.storage.cold_restore(db, Arc::clone(&self.own), as_of_micros).await?,
         };
         Ok((Outcome::Done, kept, mark))
     }
@@ -947,13 +889,13 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Err(unknown(parent)) };
-        match current.head {
-            Head::Hot { writer, .. } if writer == self.options.me => {
+        match decide::place(&current, self.options.me) {
+            Place::Here => {
                 if !self.held.lock().contains_key(&db) { self.wake_locked(db, false).await?; }
                 self.writer(db).ok_or_else(unreadable)?.cut_time(position).await
             }
-            Head::Cold { .. } => self.storage.cold_cut_time(db, position).await,
-            Head::Hot { .. } | Head::End { .. } => Err(unreadable()),
+            Place::Parked { .. } => self.storage.cold_cut_time(db, position).await,
+            Place::Writer(_) | Place::Ended { .. } => Err(unreadable()),
         }
     }
 
@@ -1082,24 +1024,17 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Err(unknown(name)) };
-        let genesis = match current.head {
-            Head::Hot { genesis, .. } => genesis,
-            Head::End { successor: Some((_, named)), lost: true, .. } if named == db_id(successor) => return self.prepared(successor).await,
-            // Parked: nothing of its keeper state can be lost. A retry after a refused declaration whose failover the
-            // database has since parked lands here too.
-            Head::Cold { .. } => return Err(not_lost(name, db)),
-            Head::End { .. } => return Err(not_hot(name)),
-        };
-        // A retry after a refused declaration: the head names a segment that continues, by a quorum's fence, the one
-        // the evidence names. No `D′`.
-        if sealed_by_quorum(&genesis.predecessor, &evidence.keepers) {
-            return Err(not_lost(name, db));
+        match decide::loss(name, db, current.head, successor, evidence) {
+            Loss::Declare { .. } => {}
+            Loss::Declared => return self.prepared(successor).await,
+            // No `D′`.
+            Loss::SealedOnward => return Err(not_lost(name, db)),
+            Loss::Refused(refused) => return Err(refused),
         }
         // What survives the lost database is its newest checkpoint, else its birth basis (Logkeeper's ruling 5); a
         // successor continues it from either.
         let Some(durable) = self.storage.durable(db).await? else {
-            let lost = Next::End { root: None, successor: None, lost: true, evidence: Some(log_evidence(evidence)), durable: None };
-            return match self.own.seal(db_id(db), current.version, lost).await {
+            return match self.own.seal(db_id(db), current.version, decide::lost(evidence, None)).await {
                 Ok(_) => {
                     self.drop_writer(db).await;
                     Ok((Outcome::Gone, None))
@@ -1150,19 +1085,18 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Err(unknown(name)) };
-        let (segment, genesis) = match current.head {
-            Head::Hot { segment, genesis, .. } => (segment, genesis),
-            Head::End { successor: Some((_, named)), lost: true, .. } if named == db_id(successor) => {
+        let (segment, genesis) = match decide::loss(name, db, current.head, successor, evidence) {
+            Loss::Declare { segment, genesis } => (segment, genesis),
+            Loss::Declared => {
                 self.registers.put_name(&self.options.pool, name, Some(&observed), &NameRecord::bound(successor)).await?;
                 return Ok(Outcome::Created { db: successor });
             }
-            Head::Cold { .. } => return Err(not_lost(name, db)),
-            Head::End { .. } => return Err(not_hot(name)),
+            Loss::SealedOnward => {
+                self.abandon_successor(name, successor).await;
+                return Err(not_lost(name, db));
+            }
+            Loss::Refused(refused) => return Err(refused),
         };
-        if sealed_by_quorum(&genesis.predecessor, &evidence.keepers) {
-            self.abandon_successor(name, successor).await;
-            return Err(not_lost(name, db));
-        }
         if !matches!(self.head(successor).await?, Some(Versioned { head: Head::Cold { .. }, .. })) {
             self.clear_fork_timer(successor).await;
             return Err(successor_ended(successor));
@@ -1172,14 +1106,12 @@ impl CellLifecycle {
         // The timer carries the segment's members: an r4 fence addresses the segment by its genesis.
         let fence = DueMarker::of_segment(self.options.pool.clone(), now_ms(), DueKind::Fence, segment.0);
         self.registers.arm_segment(&fence, self.options.node.as_str(), &segment_subject(db, &genesis)).await?;
-        let lost = Next::End {
-            root: Some(durable.root),
-            successor: Some((pool_id(&self.options.pool)?, db_id(successor))),
-            lost: true,
-            evidence: Some(log_evidence(evidence)),
+        let continued = Continued {
+            successor: (pool_id(&self.options.pool)?, db_id(successor)),
+            root: durable.root,
             durable: durable.point.checkpoint().cloned(),
         };
-        match self.own.seal(db_id(db), current.version, lost).await {
+        match self.own.seal(db_id(db), current.version, decide::lost(evidence, Some(continued))).await {
             Ok(_) => {}
             // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced.
             Err(LogError::NotLost) => {
@@ -1235,67 +1167,6 @@ impl CellLifecycle {
     }
 }
 
-fn check_loss_evidence(evidence: &LossEvidence) -> Result<()> {
-    if evidence.is_complete() { return Ok(()); }
-    Err(Anomaly::new(
-        AnomalyCategory::Forbidden, "rtdb.multi/loss-unconfirmed",
-        "A declared loss needs the operator's confirmation that at least two of the segment's keepers are terminated, \
-         naming them, their instances and how the termination was established",
-    ))
-}
-
-fn log_evidence(evidence: &LossEvidence) -> rtdb_logkeeper::log::LossEvidence {
-    rtdb_logkeeper::log::LossEvidence {
-        keepers: evidence.keepers.iter().copied().map(rtdb_logkeeper::log::KeeperId).collect(),
-        statement: bytes::Bytes::from(evidence.statement.clone()),
-    }
-}
-
-fn not_hot(name: &str) -> Anomaly {
-    Anomaly::incorrect("rtdb.multi/loss-not-hot", format!("{name} is not awake: an ended database has no keeper state to lose"))
-}
-
-/// The code of a loss whose prepared successor was ended before the seal: nothing was decided.
-pub const LOSS_SUCCESSOR_ENDED: &str = "rtdb.multi/loss-successor-ended";
-
-fn successor_ended(successor: Db) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, LOSS_SUCCESSOR_ENDED,
-        format!("The loss successor {successor} was ended before the loss was sealed; declare the loss again"))
-}
-
-/// The code of a declared loss whose segment a quorum still answers: nothing was lost, the name still binds the
-/// database, and it failed over as a takeover does.
-pub const NOT_LOST: &str = "rtdb.multi/not-lost";
-
-fn not_lost(name: &str, db: Db) -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Conflict, NOT_LOST,
-        format!("{name} ({db}) was not lost: its keepers' quorum is reachable, so the loss evidence was wrong. Nothing was \
-                 declared, the name still binds the same database, and it failed over normally"),
-    )
-}
-
-/// Whether `predecessor` is a segment sealed by a quorum's fence that at least two of `keepers` were members of: the
-/// segment a loss declaration names was sealed onward, so it was not lost.
-fn sealed_by_quorum(predecessor: &Predecessor, keepers: &[u128]) -> bool {
-    let Predecessor::Segment { members, .. } = predecessor else { return false };
-    let named: std::collections::BTreeSet<u128> =
-        keepers.iter().copied().filter(|keeper| members.iter().any(|member| member.keeper.0 == *keeper)).collect();
-    named.len() >= 2
-}
-
-/// The code of a planned create or fork whose earlier attempt's head its timer ended before the name bound: that
-/// attempt made nothing, so the caller may plan another database.
-pub const PLANNED_ENDED: &str = "rtdb.multi/planned-ended";
-
-/// A planned database's head from an earlier attempt, unless its timer ended it.
-fn unended(name: &str, existing: Versioned) -> Result<Versioned> {
-    if matches!(existing.head, Head::End { .. }) {
-        return Err(Anomaly::new(AnomalyCategory::Conflict, PLANNED_ENDED, format!("{name}: the planned database ended before its name bound")));
-    }
-    Ok(existing)
-}
-
 fn ended(sealed: std::result::Result<Versioned, LogError>) -> Result<()> {
     match sealed {
         Ok(_) | Err(LogError::Ended) => Ok(()),
@@ -1344,52 +1215,6 @@ pub fn log_error(error: LogError) -> Anomaly {
         LogError::Unavailable | LogError::RootUnavailable => AnomalyCategory::Unavailable,
     };
     Anomaly::new(category, "rtdb.multi/log", format!("{error:?}"))
-}
-
-/// The bounds of a history window (O7): more than zero (storage reads zero as "the default"), at most
-/// [`rtdb_db::MAX_HISTORY_WINDOW`] (35 days). A name's tier may cap it lower ([`check_window`]).
-pub fn check_history_window(window: Duration) -> Result<()> {
-    if window.is_zero() || window > rtdb_db::MAX_HISTORY_WINDOW {
-        return Err(Anomaly::incorrect("rtdb.multi/history-window", format!(
-            "A database's history window is more than 0 and at most 35 days ({} s); {} s was asked",
-            rtdb_db::MAX_HISTORY_WINDOW.as_secs(), window.as_secs(),
-        )));
-    }
-    Ok(())
-}
-
-/// A history window within `tier`'s cap (O7): 1 day for `Free`, 35 days for `Standard`. Refused
-/// `rtdb.multi/history-window`, by the control process and again by the node that applies it.
-pub fn check_window(tier: Tier, window: Duration) -> Result<()> {
-    check_history_window(window)?;
-    let cap = tier.max_history_window();
-    if window > cap {
-        return Err(Anomaly::incorrect("rtdb.multi/history-window", format!(
-            "A {tier} database keeps at most {} s of history; {} s was asked", cap.as_secs(), window.as_secs(),
-        )));
-    }
-    Ok(())
-}
-
-/// The window a new database is born with: `asked` (checked against `tier`), else the tier's default.
-pub fn create_window(tier: Tier, asked: Option<Duration>) -> Result<Duration> {
-    match asked {
-        Some(window) => {
-            check_window(tier, window)?;
-            Ok(window)
-        }
-        None => Ok(tier.default_history_window()),
-    }
-}
-
-/// The code a declared-loss successor answers until its parent's `End` names it as a lost successor.
-pub const LOSS_UNDECLARED: &str = "rtdb.multi/loss-undeclared";
-
-pub fn loss_undeclared(db: Db) -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Unavailable, LOSS_UNDECLARED,
-        format!("{db} succeeds a declared loss; it serves only once its parent's End names it as a lost successor"),
-    )
 }
 
 fn not_writing() -> Anomaly {

@@ -63,7 +63,8 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell::edge::Control;
-use rtdb_cell::lifecycle::{LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcome, PLANNED_ENDED, check_window, millis};
+use rtdb_cell::decide::{LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcome, PLANNED_ENDED, check_window};
+use rtdb_cell::lifecycle::millis;
 use rtdb_cell::seam::Fut;
 use rtdb_cell::wire::{Act, Acted, LossStep};
 use rtdb_cell::peer::{self, Answer, Dialer, LifecycleCall, NodeRef, Verb};

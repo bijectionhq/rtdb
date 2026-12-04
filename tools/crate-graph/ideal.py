@@ -55,7 +55,7 @@ MAP = {
     'rtdb-replication': ('writer', 2, 'sequence, append, flush, replay'),
     'rtdb-db': ('writer', 3, 'one database: domain, multi pipeline, fork, restore, erase'),
     'rtdb-reclaim': ('erasure', 0, 'reachability, ledger, disposal, erase decisions'),
-    'rtdb-cell': ('cell', 0, 'names, routes, members, timers, lifecycle, peer protocol'),
+    'rtdb-cell': ('cell', 0, 'names, routes, members, timers, lifecycle decisions and acts, peer protocol'),
     'rtdb-edge': ('edge', 0, 'SNI splice, client front, peer relay'),
     'rtdb-pg-codec': ('serve', 0, 'Postgres value codec'),
     'rtdb-adapter': ('serve', 0, 'adapter protocol over Flight'),

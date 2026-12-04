@@ -18,7 +18,8 @@ use rtdb_logkeeper::log::{
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::edge::{Control, Edge, Next as EdgeNext, writer_digest};
-use crate::lifecycle::{CellLifecycle, LOSS_UNDECLARED, LossEvidence, NOT_LOST, Options, Outcome, Timing};
+use crate::decide::{LOSS_UNDECLARED, LossEvidence, NOT_LOST, Outcome};
+use crate::lifecycle::{CellLifecycle, Options, Timing};
 use crate::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Storage, Writer};
 use crate::timers::{LocalRequests, Runner};
 use crate::{Logs, db_id, pool_id};

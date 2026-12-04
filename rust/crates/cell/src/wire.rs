@@ -13,7 +13,8 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 use super::edge::writer_digest;
-use super::lifecycle::{CellLifecycle, LossEvidence, Outcome};
+use super::decide::{LossEvidence, Outcome};
+use super::lifecycle::CellLifecycle;
 use super::seam::{ForkAt, RestoreMark, RestorePoints};
 
 /// One lifecycle act a node runs on its own pool's lifecycle.

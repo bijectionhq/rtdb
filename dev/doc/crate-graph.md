@@ -421,6 +421,9 @@ Largest types (lines across all their impl blocks):
 | `multi::CellLifecycle` | 1,068 | 68 | 3 |
 | `node::Node` | 1,017 | 65 | 1 |
 
+`CellLifecycle` is now the act only: its decisions (where a head leaves an act, wake and its refusals, reseal, park, the unbound timer, drop and move `End`s, a pool move's adopt, a declared loss) are pure functions in `rtdb_cell::decide`, which also holds `Outcome`, `LossEvidence`, the window checks and the refusal codes.
+Re-mounting the lifecycle's proof obligations on them is `PROOF-TASKS.md` P7.
+
 `OpenTransaction`, `MultiDatabase` and `OwnedReadSession` are each a writer, a database or a session spread over more than a dozen files by `impl` blocks: the module boundary is the type, not the file.
 
 ### 6.8 Erasure, by crate
