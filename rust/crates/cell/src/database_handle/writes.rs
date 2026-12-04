@@ -1,4 +1,5 @@
-use rtdb_tx::transact::{ROW_CUSTODY, ScopedTransact, prepare_custody};
+use rtdb_tx::transact::{ScopedTransact, prepare_custody};
+use rtdb_types::transaction_api::ROW_CUSTODY;
 use rtdb_types::{
     Result, Timestamp, kernel::LabelScope, rtdb_v1::Basis, store::writer::StoreWriterHandoff,
 };
