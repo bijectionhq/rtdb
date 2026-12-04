@@ -53,7 +53,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: retry without the attempt record check; attempt record written after transact.
 
 ## P7 Area rebinds owed by the crate-graph waves
-- status: written
+- status: written 2107f6f540
 - claimed: codex-rtdb 2026-12-04T17:00:00+01:00
 - proof: the FoldMeta models now cover the surviving sub-folds, and the parked terminal path still binds its position and time check and the pure successor decision before ordering with its recovered seal.
 - question: `rtdb-log` has landed and P25 covers its replay-order binding, but `rtdb-writer` and `rtdb-erasure` have yet to take the remaining `rtdb-db` mounts.
