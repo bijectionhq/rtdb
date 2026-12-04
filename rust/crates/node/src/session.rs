@@ -117,7 +117,7 @@ mod capture_tests {
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
     fn other() -> TableRef { TableRef::new("public", "other") }
-    fn registry() -> rtdb_index::TableCatalog {
+    fn registry() -> rtdb_index_catalog::TableCatalog {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
             rtdb_types::LineageKeys::for_tests()).catalog.table_catalog().with_entries_for([docs(), other()]).unwrap()

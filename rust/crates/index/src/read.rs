@@ -22,7 +22,8 @@ use std::{collections::BTreeSet, ops::Deref, sync::Arc};
 use parking_lot::Mutex;
 use rtdb_types::{Anomaly, HISTORY_WINDOW, Result, TableRef, Timestamp};
 
-use crate::{HeadState, Snapshot, StagedWrite, TableCatalog, TransactionBuffer, fold_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE}, head::Cut};
+use crate::{HeadState, Snapshot, StagedWrite, TransactionBuffer, fold_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE}, head::Cut};
+use rtdb_index_catalog::TableCatalog;
 use rtdb_index_mask::{LineageErasures, MissingPage, RevokedVersion};
 
 /// The writes a writer has decided above its durable root and not yet flushed, with the fold metadata they leave.
@@ -292,7 +293,8 @@ mod tests {
     fn revoked_root() -> Result<(HeadState, Iid)> {
         use rtdb_types::{EntityId, Interval};
         use sha2::{Digest, Sha256};
-        use crate::{LiveIndex, TableCatalog, fold_meta::{Addresses, CustodyTarget, FoldMetaEffect, PlacedOccurrence}};
+        use crate::{LiveIndex, fold_meta::{Addresses, CustodyTarget, FoldMetaEffect, PlacedOccurrence}};
+        use rtdb_index_catalog::TableCatalog;
         let catalog = TableCatalog::default().with_entries_for([docs()])?;
         let keys = LineageKeys::for_tests();
         let timed = |position, time| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };

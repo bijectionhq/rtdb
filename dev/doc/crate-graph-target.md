@@ -298,6 +298,9 @@ Mutable binder state is scoped to the preparation call.
 
 ## Fold crate cuts
 
+`rtdb-index-catalog` owns the passive table registry, definition history and statistics.
+The paged catalog supplies inherited erase coordinates when the registry decides which sketches to drop.
+
 `rtdb-index-mask` holds the passive erase and revocation masks, the per-table erase coordinates and the remasking port.
 The read fold applies those masks, while the erasure band writes and reads the ledgers that supply them.
 `rtdb-lineage` owns the passive ancestor coordinate and format decodes the custody group cell.

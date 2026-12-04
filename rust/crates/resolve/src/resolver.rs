@@ -940,7 +940,7 @@ fn mutation_layout_batch(
                 declared.insert(name.clone(), ty);
             }
             observed = Some(match observed {
-                Some(previous) => rtdb_index::merge_column_types(&previous, &fields),
+                Some(previous) => rtdb_index_catalog::merge_column_types(&previous, &fields),
                 None => fields,
             });
         }
@@ -1928,7 +1928,7 @@ mod tests {
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let header = |row| Ok(EventHeader { position: None, commit_position: 0, iid: Iid([row as u8; 16]),
             system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put });
-        let base = Snapshot::new(Arc::new(rtdb_index::TrieCatalog::default()), Arc::new(rtdb_index::TableCatalog::default()),
+        let base = Snapshot::new(Arc::new(rtdb_index::TrieCatalog::default()), Arc::new(rtdb_index_catalog::TableCatalog::default()),
             Arc::new(rtdb_index::LiveIndex::new(None, rtdb_trie::TrieConfig::default())), rtdb_types::LineageKeys::for_tests());
         let mut old = TransactionBuffer::new(base.clone(), key, Arc::clone(&memory)).unwrap();
         for row in 0..input.len() {

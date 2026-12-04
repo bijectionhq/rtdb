@@ -5,11 +5,8 @@ use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, LineageKeys, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{DatabaseId, ObjectRef, Pos}, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    CatalogTrie, LiveIndex, Snapshot, TableCatalog, TrieCatalog,
-    catalog::{BoundedCatalog, CatalogEvent, CatalogRefusal, pages::read::PageCache, TableTries},
-    fold_meta::{FoldMeta, FoldMetaLimits, RestoreRecord},
-};
+use crate::{CatalogTrie, LiveIndex, Snapshot, TrieCatalog, catalog::{BoundedCatalog, CatalogEvent, CatalogRefusal, pages::read::PageCache, TableTries}, fold_meta::{FoldMeta, FoldMetaLimits, RestoreRecord}};
+use rtdb_index_catalog::TableCatalog;
 
 /// An applied transaction cut: the position a request reads or writes at, and its system time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -241,7 +238,7 @@ impl HeadState {
         let tail = self.live().tail_tables(table, tx(lo)?, tx(hi)?);
         if tail.is_empty() { return Ok(catalog); }
         let seed = self.snapshot.lineage_keys().stats_seed();
-        let mut delta = crate::catalog::TableMeta::default();
+        let mut delta = rtdb_index_catalog::TableMeta::default();
         let mut erased = false;
         for live in &tail {
             let (metadata, _reservation) = live.block_metadata(seed)?;
@@ -694,7 +691,7 @@ mod tests {
         let drop = CatalogEvent::DropSketches(vec![rtdb_format::db_log::DroppedSketches { oid, through: 5 }]);
         let dropped = descendant.step(Pos(1_000), &drop).unwrap();
         let meta = dropped.catalog.table_catalog().metadata(&docs()).cloned().unwrap();
-        assert_eq!(meta.sketches_dropped, Some(crate::SketchDrop { at: Pos(1_000), through: Timestamp(5) }));
+        assert_eq!(meta.sketches_dropped, Some(rtdb_index_catalog::SketchDrop { at: Pos(1_000), through: Timestamp(5) }));
         assert_eq!(dropped.snapshot.column_sketches(&docs()).map(BTreeMap::len), Some(0),
             "planning reads the table's sketches again once its log drops them for the erase");
     }

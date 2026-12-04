@@ -44,7 +44,7 @@ use sha2::{Digest as _, Sha256};
 use super::Revocation;
 use super::publish::{CatalogEvent, CatalogRefusal, Decision, Leaf, Life, LiveFile, TableCat, TableRetirement};
 use super::publish_step::{accepts_erase_position, covers_cut};
-use crate::{SketchDrop, SketchGeneration, TableCatalog};
+use rtdb_index_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 
 pub mod read;
 mod root;
@@ -708,7 +708,7 @@ struct SchemaPage {
     next_oid: u32,
     /// The ordinal each definition version was given, the row that put it and when a later event on the row ended it;
     /// it names the definitions by their rows' `_id`s.
-    definitions: Vec<(crate::catalog::DefinitionKey, crate::catalog::HeldDefinition)>,
+    definitions: Vec<(rtdb_index_catalog::DefinitionKey, rtdb_index_catalog::HeldDefinition)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -864,7 +864,8 @@ mod tests {
 
     use super::*;
     use super::sketch_images::SketchImage;
-    use crate::{TableMeta, fold_meta::FoldMeta};
+    use crate::fold_meta::FoldMeta;
+    use rtdb_index_catalog::TableMeta;
     use rtdb_storage::ReservedReads;
 
     fn database_id() -> DatabaseId { DatabaseId([3; 32]) }
@@ -1979,7 +1980,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_definition_ended_below_the_published_floor_is_pruned_alike_on_writer_and_follower() {
-        use crate::catalog::{DefinitionEvent, DefinitionKey, DefinitionRow};
+        use rtdb_index_catalog::{DefinitionEvent, DefinitionKey, DefinitionRow};
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let key = |version| DefinitionKey { scope: "xt".into(), id: "body".into(), version };

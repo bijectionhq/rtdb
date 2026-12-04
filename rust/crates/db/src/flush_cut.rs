@@ -453,10 +453,8 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_flush_publishes_batch_times_even_without_user_rows() {
-        use rtdb_index::{
-            LiveIndex, StagedWrite, TableCatalog,
-            catalog::{CatalogEvent, pages::read::PageCache},
-        };
+        use rtdb_index::{LiveIndex, StagedWrite, catalog::{CatalogEvent, pages::read::PageCache}};
+        use rtdb_index_catalog::TableCatalog;
         use rtdb_storage::MemoryStore;
         use rtdb_types::{Timestamp, TransactionKey, kernel::DatabaseId};
 

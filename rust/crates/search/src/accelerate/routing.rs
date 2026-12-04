@@ -100,7 +100,8 @@ impl TableRouting {
 mod tests {
     use super::*;
     use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope};
-    use rtdb_index::{CatalogTrie, PartitionValue, TableCatalog};
+    use rtdb_index::{CatalogTrie, PartitionValue};
+    use rtdb_index_catalog::TableCatalog;
     use rtdb_types::{Interval, Timestamp};
 
     #[test]

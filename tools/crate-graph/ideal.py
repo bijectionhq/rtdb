@@ -43,6 +43,7 @@ MAP = {
     'rtdb-format': ('fold', 1, 'file formats: keys, pages, catalog, IPC, envelopes'),
     'rtdb-index-io': ('fold', 2, 'passive page and artefact file adapters'),
     'rtdb-index-mask': ('fold', 2, 'lineage erase and revocation masks'),
+    'rtdb-index-catalog': ('fold', 2, 'table definitions, identities and statistics'),
     'rtdb-index': ('fold', 2, 'catalog, fold meta, live index, snapshots'),
     'rtdb-plan': ('fold', 2, 'logical plan and catalog vocabulary'),
     'rtdb-xtql': ('fold', 3, 'XTQL front end'),

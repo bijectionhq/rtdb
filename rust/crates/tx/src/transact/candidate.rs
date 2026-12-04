@@ -35,7 +35,7 @@ pub(super) struct Candidate<'a> {
     /// The head's table catalog with an oid for each table a custody or hold effect of this arm names that the head
     /// does not hold yet, assigned as the arm first names it.
     /// Staging the record assigns the oids it folds; these only keep the arm's own checks consistent.
-    provisional: Option<rtdb_index::TableCatalog>,
+    provisional: Option<rtdb_index_catalog::TableCatalog>,
 }
 
 impl Rows for Candidate<'_> {

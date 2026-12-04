@@ -11,6 +11,7 @@ rtdb-query-aggregate.workspace = true
 rtdb-query-columnar.workspace = true
 rtdb-query-functions.workspace = true
 rtdb-query-cursor.workspace = true
+rtdb-index-catalog.workspace = true
 rtdb-query-operators.workspace = true
 rtdb-query-set-keys.workspace = true
 rtdb-index-mask.workspace = true

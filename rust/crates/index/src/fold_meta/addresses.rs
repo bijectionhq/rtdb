@@ -1,6 +1,6 @@
 use rtdb_types::{Anomaly, EntityId, Iid, LineageKeys, Result, TableRef};
 
-use crate::catalog::TableCatalog;
+use rtdb_index_catalog::TableCatalog;
 
 /// How fold metadata names a row without holding its id or its table's name: by the table's catalog oid and the row's
 /// keyed iid.

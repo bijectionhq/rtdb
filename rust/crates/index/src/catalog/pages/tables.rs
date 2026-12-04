@@ -10,7 +10,7 @@ use super::{
     BoundedCatalog, CatalogRefusal, Decision, LeafPage, PageCache, PageRef, Revocation, RootImage, TableCat, TablePage,
     TableRetirement, TableTries, WireRef, corrupt, encode,
 };
-use crate::TableCatalog;
+use rtdb_index_catalog::TableCatalog;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Scalars {

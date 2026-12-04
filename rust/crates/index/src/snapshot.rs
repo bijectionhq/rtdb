@@ -5,7 +5,8 @@ use std::any::{Any, TypeId};
 
 use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, LineageKeys, LogicalType, Result, StatsSeed, TableIids, TableRef, Timestamp, TransactionKey, kernel::Pos};
 
-use crate::{CatalogTrie, LiveIndex, LiveTable, StagedWrite, TableCatalog, TableEntry, TrieCatalog, absent_type};
+use crate::{CatalogTrie, LiveIndex, LiveTable, StagedWrite, TableEntry, TrieCatalog};
+use rtdb_index_catalog::{TableCatalog, absent_type};
 
 #[derive(Clone)]
 struct CatalogRead { permit: Arc<dyn std::any::Any + Send + Sync> }
@@ -375,7 +376,7 @@ impl Snapshot {
         let mut declarations = self.visible.table_catalog.metadata(table)
             .map_or_else(StructFields::new, |metadata| metadata.declared_columns.clone());
         for live in self.visible.applied_segments(table) {
-            crate::catalog::add_declarations(&mut declarations, live.declared_columns());
+            rtdb_index_catalog::add_declarations(&mut declarations, live.declared_columns());
         }
         declarations
     }

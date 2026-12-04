@@ -6,7 +6,8 @@ use rtdb_format::keys::TrieKey;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, CatalogCheckpoint, LineageKeys, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
 
-use crate::{CatalogCut, CatalogTrie, FrozenLive, LiveIndex, ServingSearch, Snapshot, StagedWrite, TableCatalog, TrieCatalog, TrieState, catalog::BoundedCatalog, fold_meta::FoldMeta, head::HeadState, snapshot::CatalogPublication};
+use crate::{CatalogCut, CatalogTrie, FrozenLive, LiveIndex, ServingSearch, Snapshot, StagedWrite, TrieCatalog, TrieState, catalog::BoundedCatalog, fold_meta::FoldMeta, head::HeadState, snapshot::CatalogPublication};
+use rtdb_index_catalog::TableCatalog;
 use rtdb_index_mask::LineageErasures;
 
 mod read_selection;
@@ -504,7 +505,7 @@ mod tests {
         let row = |name: &str, version: i64| StructFields::from([
             ("_id".into(), Value::Utf8(name.into())), ("version".into(), Value::I64(version)),
         ]);
-        let key = |name: &str, version: i64| crate::DefinitionKey { scope: "xt".into(), id: name.into(), version };
+        let key = |name: &str, version: i64| rtdb_index_catalog::DefinitionKey { scope: "xt".into(), id: name.into(), version };
         let mut staged: Vec<Arc<crate::StagedWrite>> = Vec::new();
         for (id, change) in [(0, Some("body")), (1, Some("title")), (2, None), (3, Some("body"))] {
             let base = state.resolving_snapshot(&staged).unwrap();

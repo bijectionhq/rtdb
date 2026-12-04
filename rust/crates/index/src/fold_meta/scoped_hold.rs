@@ -200,7 +200,8 @@ mod tests {
     use rtdb_types::{LineageKeys, Interval, StructFields, Value};
 
     use super::*;
-    use crate::{TableCatalog, fold_meta::FoldMetaEffect, head::Cut, visibility::WRITTEN_BASIS_COLUMN};
+    use crate::{fold_meta::FoldMetaEffect, head::Cut, visibility::WRITTEN_BASIS_COLUMN};
+    use rtdb_index_catalog::TableCatalog;
 
     #[test]
     fn a_hold_view_finds_its_publication_by_the_keyed_iid_it_folded() -> Result<()> {

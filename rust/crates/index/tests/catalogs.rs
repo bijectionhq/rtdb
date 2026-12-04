@@ -2,7 +2,8 @@ use rtdb_types::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::{catalog::TableEntry, keys::TableSlug};
-use rtdb_index::{CatalogTrie, Shard, TableCatalog, TableMeta, TrieCatalog, TrieState, merge_column_types};
+use rtdb_index::{CatalogTrie, Shard, TrieCatalog, TrieState};
+use rtdb_index_catalog::{TableCatalog, TableMeta, merge_column_types};
 use rtdb_types::{kernel::Pos, LogicalType, ScalarType, TableRef, Timestamp};
 
 fn table() -> TableRef { TableRef::new("public", "foo") }

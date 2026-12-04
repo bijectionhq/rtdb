@@ -407,12 +407,8 @@ mod tests {
     use rtdb_types::{LineageKeys, StructFields, Timestamp, Value};
 
     use super::*;
-    use crate::{
-        TableCatalog,
-        fold_meta::FoldMetaEffect,
-        head::Cut,
-        visibility::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN, WRITTEN_BASIS_COLUMN},
-    };
+    use crate::{fold_meta::FoldMetaEffect, head::Cut, visibility::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN, WRITTEN_BASIS_COLUMN}};
+    use rtdb_index_catalog::TableCatalog;
 
     #[test]
     fn a_placed_row_is_found_by_the_keyed_iid_its_occurrence_folded() -> Result<()> {

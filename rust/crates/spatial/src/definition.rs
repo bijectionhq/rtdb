@@ -120,7 +120,7 @@ async fn visit(
             let generation = cell("version")
                 .and_then(ArrowCell::int64)
                 .ok_or_else(malformed)?;
-            let key = rtdb_index::DefinitionKey {
+            let key = rtdb_index_catalog::DefinitionKey {
                 scope: "xt".into(),
                 id: text("_id")?.to_owned(), version: generation,
             };

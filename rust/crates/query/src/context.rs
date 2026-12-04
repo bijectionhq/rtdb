@@ -396,7 +396,7 @@ impl CatalogSnapshot {
             if !snapshot.contains_table(table) { continue; }
             include_table_oid(&mut oid, snapshot, table)?;
             let next = snapshot.column_types(table);
-            columns = Some(match columns { Some(previous) => rtdb_index::merge_column_types(&previous, &next), None => next });
+            columns = Some(match columns { Some(previous) => rtdb_index_catalog::merge_column_types(&previous, &next), None => next });
         }
         let mut columns = columns.unwrap_or_default();
         if self.admits_archive_history(&name) {
@@ -1326,7 +1326,8 @@ fn outer_bindings_past_addressable_memory_are_a_program_limit() {
 #[cfg(test)]
 #[tokio::test]
 async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custody() -> Result<()> {
-    use rtdb_index::{LiveIndex, TableCatalog, TransactionBuffer, TrieCatalog};
+    use rtdb_index::{LiveIndex, TransactionBuffer, TrieCatalog};
+    use rtdb_index_catalog::TableCatalog;
     use rtdb_types::{Interval, StructFields, TransactionKey, TxId, Value};
 
     let memory = MemoryBudget::new(4 << 20);

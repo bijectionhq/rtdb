@@ -9,6 +9,7 @@ publish = false
 test-support = []
 
 [dependencies]
+rtdb-index-catalog.workspace = true
 rtdb-index-mask.workspace = true
 rtdb-fold.workspace = true
 rtdb-types.workspace = true

@@ -122,7 +122,7 @@ fn owned_row_revision_with_identity(
 }
 
 /// The ordinal the definition version `key` was given when its row was applied, in the registry the read's cut holds.
-pub fn definition_ordinal(context: &QueryContext, key: &rtdb_index::DefinitionKey) -> Result<Option<u32>> {
+pub fn definition_ordinal(context: &QueryContext, key: &rtdb_index_catalog::DefinitionKey) -> Result<Option<u32>> {
     let database = context.catalog.database(context.catalog.default_database())?;
     Ok(database.partitions().iter().find_map(|snapshot| snapshot.table_catalog().definition_ordinal(key)))
 }

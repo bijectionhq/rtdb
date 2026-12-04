@@ -226,7 +226,8 @@ mod tests {
     /// batches 5 and 6 wrote, each flush published at the two positions after it, with the later file's data object deleted from the store both share.
     async fn head_without_the_later_docs_file() -> (HeadState, Arc<BufferPool>) {
         use rtdb_format::keys::published_object_key;
-        use rtdb_index::{IndexBatch, LiveIndex, StagedWrite, TableCatalog, TableWrite, catalog::{BoundedCatalog, CatalogEvent, pages::read::PageCache}, fold_meta::FoldMeta};
+        use rtdb_index::{IndexBatch, LiveIndex, StagedWrite, TableWrite, catalog::{BoundedCatalog, CatalogEvent, pages::read::PageCache}, fold_meta::FoldMeta};
+        use rtdb_index_catalog::TableCatalog;
         use rtdb_storage::{MemoryStore, ObjectKey, ObjectStore};
         use rtdb_trie::TrieConfig;
         use rtdb_types::{Interval, StructFields, TransactionKey, TxId, kernel::DatabaseId};
