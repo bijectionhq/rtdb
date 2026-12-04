@@ -131,7 +131,7 @@ impl NodeHeads {
             return Ok(Err(gone(GoneCause::Unspecified)));
         };
         if let Some(provisioned) = &named.value.provisioned {
-            if matches!(provisioned.access, rtdb_store::directory::registers::named::TenantAccess::Hidden) {
+            if matches!(provisioned.access, rtdb_types::tenant_access::TenantAccess::Hidden) {
                 return Ok(Err(gone(GoneCause::Unspecified)));
             }
             if !provisioned.access.admits(principal.user_id()) {

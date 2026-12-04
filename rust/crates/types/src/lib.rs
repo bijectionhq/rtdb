@@ -125,6 +125,7 @@ pub mod runtime;
 
 pub mod adapter;
 pub mod adapter_erase;
+pub mod tenant_access;
 pub mod log_address;
 pub mod writer_seal;
 pub mod lost_end;

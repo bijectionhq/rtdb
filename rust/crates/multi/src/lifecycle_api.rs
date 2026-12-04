@@ -82,7 +82,8 @@ use rtdb_adapter_server::protocol::{LifecycleBackend, Outcome as Reply, Suspensi
 use rtdb_store::directory::{Cell, Db, Millis, Pool, Put, Registers, Tagged};
 use rtdb_identity::Clock as _;
 use rtdb_store::directory::registers::retry::{ForkRetry, RetryId, RetryRecord, RetryTimer};
-use rtdb_store::directory::registers::named::{LossRecord, LossStage, NamedRecord, Provisioned, TenantAccess};
+use rtdb_store::directory::registers::named::{LossRecord, LossStage, NamedRecord, Provisioned};
+use rtdb_types::tenant_access::TenantAccess;
 use rtdb_store::directory::registers::name::NameRecord;
 use rtdb_store::directory::registers::route::Tier;
 use logkeeper_contract::KeyDigest;

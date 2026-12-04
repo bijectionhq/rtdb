@@ -397,8 +397,9 @@ impl Agent {
         Some((InUse { agent: self.me.clone(), db_id, version: tenancy.version }, tenancy.version))
     }
 
-    async fn tenant_access(&self, db: Db) -> Result<Option<rtdb_store::directory::registers::named::TenantAccess>> {
-        use rtdb_store::directory::registers::{name::NameRecord, named::TenantAccess};
+    async fn tenant_access(&self, db: Db) -> Result<Option<rtdb_types::tenant_access::TenantAccess>> {
+        use rtdb_store::directory::registers::name::NameRecord;
+        use rtdb_types::tenant_access::TenantAccess;
         let Some(named) = self.registers.named_records().named(self.cell.cell(), db).await? else { return Ok(None); };
         let Some(provisioned) = named.value.provisioned else { return Ok(None); };
         let bound = self.registers.names().name(&self.pool, &named.value.name).await?
@@ -409,7 +410,7 @@ impl Agent {
     /// Serves `db_id` here if this node writes it, wakes it if it is parked, fails it over if its writer is silent, and
     /// otherwise redirects to its writer. `Accept` carries the serving scope this node installed.
     pub async fn wake_verdict(&self, db_id: LineageDbId) -> Result<Verdict> {
-        if matches!(self.tenant_access(Db(db_id.0)).await?, Some(rtdb_store::directory::registers::named::TenantAccess::Hidden)) {
+        if matches!(self.tenant_access(Db(db_id.0)).await?, Some(rtdb_types::tenant_access::TenantAccess::Hidden)) {
             return Ok(Verdict::Gone { rescope: None });
         }
         self.wake_with(db_id, false).await

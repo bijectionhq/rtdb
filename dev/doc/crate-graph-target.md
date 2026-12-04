@@ -258,7 +258,6 @@ The `path` row gives the source file and the file it mounts.
 | normal | `rtdb-session` | `rtdb-fold` | `cut-wiring` | Capture the read view through a database handle from the cell. |
 | normal | `rtdb-session` | `rtdb-keys` | `cut-wiring` | Delegate storage and custody access to the cell-owned database handle. |
 | normal | `rtdb-session` | `rtdb-log` | `cut-wiring` | Get log evidence and witnessed cuts through the cell-owned database handle. |
-| normal | `rtdb-session` | `rtdb-store` | `cut-wiring` | Supply tenant access through a cell contract instead of exposing the directory register type to sessions. |
 | normal | `rtdb-session` | `rtdb-tx` | `cut-wiring` | Submit and observe transactions through the cell-owned database handle. |
 | normal | `rtdb-session` | `rtdb-writer` | `cut-wiring` | Acquire writer capabilities through a cell-owned database handle. |
 | normal | `rtdb-store-api` | `rtdb-fold` | `cut-wiring` | Move Store validation and fencing to the owning operation port. |

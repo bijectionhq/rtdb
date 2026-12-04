@@ -1,9 +1,7 @@
 //! Birth names carry the database name and declared-loss lineage.
 
-use rtdb_types::Result;
+use rtdb_types::{Result, tenant_access::TenantAccess};
 use serde::{Deserialize, Serialize};
-
-use std::collections::BTreeSet;
 
 use super::retry::RetryId;
 use super::{Db, Tagged, cas_provisioning, component, read_provisioning};
@@ -45,19 +43,6 @@ pub struct Provisioned {
     pub history: uuid::Uuid,
     pub access: TenantAccess,
     pub is_fork: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
-pub enum TenantAccess {
-    Hidden,
-    Granted { principals: BTreeSet<String> },
-}
-
-impl TenantAccess {
-    pub fn admits(&self, principal: Option<&str>) -> bool {
-        matches!(self, Self::Granted { principals } if principal.is_some_and(|principal| principals.contains(principal)))
-    }
 }
 
 /// A declared loss: the successor that continues the history, and the prefix the lost database and the successor

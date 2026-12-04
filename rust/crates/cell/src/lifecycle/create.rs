@@ -142,7 +142,7 @@ impl CellLifecycle {
         let provisioned_name = if name.is_none() {
             self.registers.named_records().named(self.cell(), db).await?
                 .filter(|named| named.value.provisioned.as_ref().is_some_and(|provisioned| {
-                    matches!(provisioned.access, rtdb_store::directory::registers::named::TenantAccess::Granted { .. })
+                    matches!(provisioned.access, rtdb_types::tenant_access::TenantAccess::Granted { .. })
                 }))
                 .map(|named| named.value.name)
         } else {

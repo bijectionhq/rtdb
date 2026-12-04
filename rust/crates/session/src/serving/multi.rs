@@ -41,7 +41,7 @@ pub struct MultiServing {
     jobs: std::sync::Mutex<Option<CancellationToken>>,
     source: std::sync::Mutex<Option<RunningSource>>,
     database_id: [u8; 16],
-    access: Option<rtdb_store::directory::registers::named::TenantAccess>,
+    access: Option<rtdb_types::tenant_access::TenantAccess>,
     tokens: TokenAuthority,
     features: Vec<&'static str>,
     memory: Arc<MemoryBudget>,
@@ -356,7 +356,7 @@ impl MultiServing {
         }
     }
 
-    pub fn with_tenant_access(mut self, access: Option<rtdb_store::directory::registers::named::TenantAccess>) -> Self {
+    pub fn with_tenant_access(mut self, access: Option<rtdb_types::tenant_access::TenantAccess>) -> Self {
         self.access = access;
         self
     }
