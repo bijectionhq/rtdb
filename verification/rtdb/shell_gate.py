@@ -410,6 +410,48 @@ class ShellTests(unittest.TestCase):
             bind, (bind.replace("self.retire_cursor()?;", "if cursor.is_none() { self.retire_cursor()?; }"),),
         )
 
+    def test_disposal_cannot_delete_before_its_due_check(self):
+        guard = "self.discharge_before_disposal(db_id).await?;"
+        self.check_rejected_replacements(
+            "custody-destroy", "the due check precedes any disposal pass deletion",
+            guard, ("self.sweep_disposed(&mut family, db_id).await?;",),
+        )
+
+    def test_disposal_waits_for_the_right_origins(self):
+        scope = "let origin = if self.ends_its_family(db_id).await? { None } else { Some(db_id) };"
+        self.check_rejected_replacements(
+            "custody-destroy", "the last disposal checks the family and another disposal checks its own origin",
+            scope, ("let origin = None;", "let origin = Some(db_id);"),
+        )
+
+    def test_family_birth_cannot_be_forgotten_before_owed_destroys(self):
+        guard = "self.refuse_while_owed(db_id, ended, None).await?;"
+        self.check_rejected_replacements(
+            "custody-destroy", "the founder and each forgotten origin are checked before manifest and birth deletion",
+            guard, (f"super::lineage_secrets::forget_birth(store, ended).await?;\n                {guard}",),
+        )
+
+    def test_uncovered_custody_key_cannot_be_destroyed(self):
+        guard = "if !through.covers(origin, owed.revocation) { continue; }"
+        self.check_rejected_replacements(
+            "custody-destroy", "uncovered destroys stay owed and successful destroys discharge their records",
+            guard, ("",),
+        )
+
+    def test_deferred_disposal_incident_obeys_witness_margin(self):
+        near = "if super::erasure::within_margin(self.storage, due.deadline).await {"
+        self.check_rejected_replacements(
+            "custody-destroy", "a remaining relevant due record defers disposal and pages at the earliest deadline",
+            near, ("if true {", "if false {"),
+        )
+
+    def test_serial_custody_receipt_cannot_ignore_an_owed_record_failure(self):
+        before_receipt = "owed?;\n        }\n        self.project_receipt(result?, scope).await"
+        self.check_rejected_replacements(
+            "custody-destroy", "the serial receipt waits on durable revocation debt",
+            before_receipt, (before_receipt.replace("owed?;", "let _ = owed;"),),
+        )
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

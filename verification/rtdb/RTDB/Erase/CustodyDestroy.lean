@@ -1,0 +1,113 @@
+import Std
+
+namespace RTDB.Erase.CustodyDestroy
+
+structure Due where
+  origin : Nat
+  revocation : Nat
+  deadline : Int
+
+def relevant (origin : Nat) (endsFamily : Bool) (due : Due) : Bool :=
+  endsFamily || decide (due.origin = origin)
+
+def waitsOn (origin : Nat) (endsFamily : Bool) (owed : List Due) : List Due :=
+  owed.filter (relevant origin endsFamily)
+
+def disposalMayDelete (origin : Nat) (endsFamily : Bool) (owed : List Due) : Bool :=
+  (waitsOn origin endsFamily owed).isEmpty
+
+theorem a_nonfinal_disposal_waits_exactly_on_its_origin (origin : Nat) (owed : List Due) :
+    disposalMayDelete origin false owed = true ↔ ∀ due ∈ owed, due.origin ≠ origin := by
+  simp [disposalMayDelete, waitsOn, relevant, List.filter_eq_nil_iff]
+
+theorem a_final_disposal_waits_on_the_whole_family (origin : Nat) (owed : List Due) :
+    disposalMayDelete origin true owed = true ↔ owed = [] := by
+  simp [disposalMayDelete, waitsOn, relevant]
+
+def covers (markOrigin : Nat) (through : Option Nat) (due : Due) : Bool :=
+  decide (markOrigin = due.origin) && through.any (fun n => decide (due.revocation ≤ n))
+
+theorem destroy_checks_the_origin_and_revocation (markOrigin : Nat) (through : Option Nat) (due : Due) :
+    covers markOrigin through due = true ↔
+      markOrigin = due.origin ∧ ∃ n, through = some n ∧ due.revocation ≤ n := by
+  cases through <;> simp [covers, Bool.and_eq_true_iff]
+
+structure Revocation where
+  dueWritten : Prop
+  recorded : Prop
+  covered : Prop
+  answered : Prop
+  destroyed : Prop
+
+def Safety (state : Revocation) : Prop :=
+  (state.answered → state.dueWritten) ∧
+    (state.covered → state.recorded) ∧
+    (state.destroyed → state.covered)
+
+inductive Step (before : Revocation) : Revocation → Prop where
+  | owe : Step before { before with dueWritten := True }
+  | record : Step before { before with recorded := True }
+  | mark : before.recorded → Step before { before with covered := True }
+  | answer : before.dueWritten → Step before { before with answered := True }
+  | destroy : before.covered → Step before { before with destroyed := True }
+  | retry : Step before before
+
+theorem order_preserves_revocation_evidence {before after : Revocation}
+    (transition : Step before after) (sound : Safety before) : Safety after := by
+  obtain ⟨answers, marked, destroyed⟩ := sound
+  cases transition with
+  | owe => exact ⟨fun _ => trivial, marked, destroyed⟩
+  | record => exact ⟨answers, fun _ => trivial, destroyed⟩
+  | mark durable => exact ⟨answers, fun _ => durable, fun _ => trivial⟩
+  | answer recorded => exact ⟨fun _ => recorded, marked, destroyed⟩
+  | destroy covered => exact ⟨answers, marked, fun _ => covered⟩
+  | retry => exact ⟨answers, marked, destroyed⟩
+
+inductive History : Revocation → Prop where
+  | initial : History ⟨False, False, False, False, False⟩
+  | step {before after : Revocation} : History before → Step before after → History after
+
+theorem durable_revocations_explain_destroyed_keys {state : Revocation} (history : History state) :
+    (state.answered → state.dueWritten) ∧ (state.destroyed → state.recorded ∧ state.covered) := by
+  have sound : Safety state := by
+    induction history with
+    | initial => simp [Safety]
+    | step _ transition before => exact order_preserves_revocation_evidence transition before
+  exact ⟨sound.1, fun gone => ⟨sound.2.1 (sound.2.2 gone), sound.2.2 gone⟩⟩
+
+theorem a_receipt_without_recorded_debt_breaks_the_order (state : Revocation)
+    (missing : ¬ state.dueWritten) : ¬ Safety { state with answered := True } :=
+  fun broken => missing (broken.1 trivial)
+
+def withinMargin (pagingFrom : Int) (upper : Option Int) : Bool :=
+  upper.isNone || upper.any (fun witness => decide (pagingFrom ≤ witness))
+
+def raisesIncident (due : Option Due) (pagingFrom : Int) (upper : Option Int) : Bool :=
+  due.isSome && withinMargin pagingFrom upper
+
+theorem a_wait_raises_only_in_the_margin_or_without_a_witness
+    (due : Option Due) (pagingFrom : Int) (upper : Option Int) :
+    raisesIncident due pagingFrom upper = true ↔
+      due.isSome = true ∧ (upper = none ∨ ∃ witness, upper = some witness ∧ pagingFrom ≤ witness) := by
+  cases upper <;> simp [raisesIncident, withinMargin, Bool.and_eq_true_iff]
+
+inductive MissingKey where
+  | erased | revoked | fault
+  deriving DecidableEq
+
+def explain (erased revoked : Bool) : MissingKey :=
+  if erased then .erased else if revoked then .revoked else .fault
+
+theorem an_unexplained_missing_key_faults (erased revoked : Bool) :
+    explain erased revoked = .fault ↔ erased = false ∧ revoked = false := by
+  cases erased <;> cases revoked <;> simp [explain]
+
+#print axioms a_nonfinal_disposal_waits_exactly_on_its_origin
+#print axioms a_final_disposal_waits_on_the_whole_family
+#print axioms destroy_checks_the_origin_and_revocation
+#print axioms durable_revocations_explain_destroyed_keys
+#print axioms a_receipt_without_recorded_debt_breaks_the_order
+#print axioms a_wait_raises_only_in_the_margin_or_without_a_witness
+#print axioms an_unexplained_missing_key_faults
+
+end RTDB.Erase.CustodyDestroy

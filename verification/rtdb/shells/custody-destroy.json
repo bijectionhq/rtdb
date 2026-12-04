@@ -1,0 +1,67 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/db/src/domain/collection.rs"
+      ],
+      "require": {
+        "the due check precedes any disposal pass deletion": "async fn dispose_pass\\(&self, db_id: Uuid\\) -> Result<\\(Collected, DisposalProgress\\)> \\{\\s*let store = self\\.storage\\.store\\.as_ref\\(\\);\\s*self\\.discharge_before_disposal\\(db_id\\)\\.await\\?;\\s*self\\.seal_disposal\\(db_id\\)\\.await\\?;\\s*self\\.finish_disposal\\(db_id\\)\\.await\\?;\\s*let mut family = Family::of\\(self, db_id\\)\\.await\\?;\\s*let mut collected = self\\.settle_records\\(&mut family, db_id\\)\\.await\\?;",
+        "the last disposal checks the family and another disposal checks its own origin": "self\\.discharge_family_destroys\\(lineage\\)\\.await\\?;\\s*let origin = if self\\.ends_its_family\\(db_id\\)\\.await\\? \\{ None \\} else \\{ Some\\(db_id\\) \\};\\s*self\\.refuse_while_owed\\(db_id, lineage, origin\\)\\.await",
+        "the family ends only once every member is disposed": "for \\(member, _\\) in super::lineage::tree\\(store, db_id\\)\\.await\\? \\{\\s*if !super::disposed\\(store, member\\)\\.await\\? \\{ return Ok\\(false\\); \\}\\s*\\}\\s*Ok\\(true\\)",
+        "a remaining relevant due record defers disposal and pages at the earliest deadline": "let mut owed = super::custody_due::owed\\(self\\.storage\\.store\\.as_ref\\(\\), lineage\\)\\.await\\?;\\s*owed\\.retain\\(\\|record\\| origin\\.is_none_or\\(\\|origin\\| record\\.destroy\\.origin == origin\\)\\);\\s*let Some\\(due\\) = owed\\.iter\\(\\)\\.min_by_key\\(\\|owed\\| owed\\.deadline\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s*if super::erasure::within_margin\\(self\\.storage, due\\.deadline\\)\\.await \\{\\s*super::erasure::ErasureIncident::DisposalAwaitsDestroy \\{[^}]*\\}\\.raise\\(\\);\\s*\\}\\s*Err\\(Anomaly::new\\(rtdb_types::AnomalyCategory::Busy, super::erasure::DISPOSAL_AWAITS_DESTROY",
+        "the founder and each forgotten origin are checked before manifest and birth deletion": "if lineage\\.parent\\(\\)\\.is_none\\(\\) \\{\\s*self\\.discharge_family_destroys\\(ended\\)\\.await\\?;\\s*self\\.refuse_while_owed\\(db_id, ended, None\\)\\.await\\?;\\s*\\} else if let Some\\(family\\) = family \\{\\s*self\\.refuse_while_owed\\(db_id, family, Some\\(ended\\)\\)\\.await\\?;\\s*\\}\\s*super::lineage::remove\\(store, ended\\)\\.await\\?;\\s*super::lineage_secrets::forget_birth\\(store, ended\\)\\.await\\?;\\s*let Some\\(parent\\) = lineage\\.parent\\(\\) else \\{\\s*return self\\.storage\\.families\\.destroy\\(ended\\)\\.await;",
+        "uncovered destroys stay owed and successful destroys discharge their records": "if !through\\.covers\\(origin, owed\\.revocation\\) \\{ continue; \\}\\s*self\\.storage\\.families\\.destroy_custody\\(&owed, &through\\)\\.await\\?;\\s*self\\.storage\\.units\\.forget_custody\\(origin\\.into_bytes\\(\\), owed\\.destroy\\.group\\);\\s*super::custody_due::discharged\\(store, owed\\.destroy\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/erasure.rs"
+      ],
+      "require": {
+        "the deadline uses the witness upper bound and pages when unwitnessed": "(?s)async fn within_margin\\b[^}]*?let paging_from = Timestamp\\(erase_by\\.0\\.saturating_sub\\(margin\\)\\);.*?Some\\(witnesses\\) => rtdb_log::signed_time::fresh\\(witnesses\\.as_ref\\(\\)\\)\\.await\\.map_or\\(true, \\|now\\| now\\.upper >= paging_from\\),\\s*None => true,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/erase_ledger.rs"
+      ],
+      "require": {
+        "a revocation mark covers only its own origin and earlier positions": "self\\.origin == origin && self\\.revocation\\.is_some_and\\(\\|through\\| through >= position\\)",
+        "the masking proof is from a fresh mark or durable listed revocation": "let revocation = match marks \\{\\s*Some\\(marks\\) => marks\\.fresh\\(origin\\)\\.await\\?\\.revocation,\\s*None => revocations_listed\\(store, domain, origin\\)\\.await\\?\\.into_iter\\(\\)\\.max\\(\\),\\s*\\};\\s*Ok\\(Self \\{ origin, revocation \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/lineage_secrets.rs"
+      ],
+      "require": {
+        "the key home is called only if the masking mark covers the owed revocation": "(?s)let destroy = owed\\.destroy;\\s*if !masked\\.covers\\(destroy\\.origin, owed\\.revocation\\) \\{\\s*return Err\\(Anomaly::new\\(AnomalyCategory::Unavailable, \"rtdb/custody-destroy-unmasked\",.*?\\}\\s*self\\.0\\.keys\\.revoke_custody\\(keyhome::LineageId\\(destroy\\.lineage\\.into_bytes\\(\\)\\), destroy\\.origin\\.into_bytes\\(\\), destroy\\.group\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/reclaim.rs"
+      ],
+      "require": {
+        "the serial writer records due destroys before publishing the revocations": "self\\.owe_custody_destroys\\(&meta, &groups\\)\\.await\\?;\\s*self\\.record_revocations\\(&meta\\)\\.await\\?;",
+        "the masking mark advances after the revocation objects and keys are published": "(?s)for \\(position, groups\\) in by_position \\{\\s*crate::domain::erase_ledger::write_revocation\\(publication\\.store\\.as_ref\\(\\), domain, self\\.database\\.options\\.database, position, groups\\)\\.await\\?;\\s*\\}\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;\\s*\\}\\s*if let Some\\(marks\\) = self\\.database\\.options\\.domain_storage\\.masking_marks\\(\\) \\{\\s*marks\\.advance\\(self\\.database\\.options\\.database, MaskingMark \\{ erase: None, revocation: newest \\}\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi.rs"
+      ],
+      "require": {
+        "the serial receipt waits on durable revocation debt": "(?s)else if obligation_sink::revokes_custody\\(request\\) \\{.*?let owed = self\\.erasure\\(\\)\\.owe_committed_revocations\\(\\)\\.await;.*?owed\\?;\\s*\\}\\s*self\\.project_receipt\\(result\\?, scope\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/fold_meta/missing_key.rs"
+      ],
+      "require": {
+        "an unexplained missing key is a fault": "if erased \\{ return Ok\\(Absence::Erased\\); \\}\\s*if group\\.is_some_and\\(\\|group\\| self\\.revocation\\(group\\)\\.is_some\\(\\)\\) \\{ return Ok\\(Absence::Revoked\\); \\}\\s*Err\\(unit_unreadable\\(\\)\\)"
+      }
+    }
+  ]
+}

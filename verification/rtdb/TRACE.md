@@ -7,6 +7,7 @@
 | P2 `RecordCustodyIndex` | `format/src/custody_index.rs` `with_page` and `with`, and `format/src/metadata.rs` `LeafMetadata::measure` and `MetadataBuilder::write_leaf` | `file_never_omits_group`, `file_is_any_iff_over_bound` |
 | P2 `CustodyIndexNeverASubset` | `format/src/custody_index.rs` `of_file` and `Summary::custody`, and `index/src/catalog` `TableCat::custody` and `index/src/catalog/pages/tables.rs` `TopTables::put_table` | `missing_index_is_any`, `table_covers_each_live_file`, `any_live_file_makes_table_any`, `table_records_known_live_files` |
 | P3 `NativeSqlCheckpointReads` | `node/src/catalog.rs` `PlacementToken::{placed, rolled, continues}` and `DatabaseCatalog::placement_for` | `RTDB.Serve.Placement` `continues_minted_iff`, `rolled_chain`, `fresh_head_refuses_an_earlier_placement` |
+| P4 custody destroy disposal and masking guard | `db/src/domain/collection.rs` `discharge_before_disposal`, `refuse_while_owed`, `forget_ended`; `erase_ledger.rs` `MaskedThrough`; `lineage_secrets.rs` `destroy_custody`; `index/src/fold_meta/missing_key.rs` | `RTDB.Erase.CustodyDestroy` and `shells/custody-destroy.json` |
 | P5 `TypedRange` ordering | `types/src/id.rs` `EntityId::{handle_parts, handle_bytes}` and `TypedRange::{contains, between}` | `RTDB.Query.TypedRange` `handle_bytes_order`, `contains_iff_half_open`, `typed_endpoints_membership`, `between_refuses_mixed_endpoints` |
 | P6 adapter erase receipts | `db/src/multi/adapter_erase.rs` `erase_rows`, `never_committed`, `db/src/multi/erase_port.rs` `ErasureView::committed_since`, and `db/src/domain/erase_progress.rs` `record_attempt` | `RTDB.Erase.AdapterRetry` `at_most_one_erase_per_key`, `committed_without_receipt_expires`, `fresh_key_reissue_masks_its_subjects` |
 | P10 same-head read admission | `node/src/multi_serving.rs` `MultiServing::admit_read` | `shells/view-cache.json` `read admission selects the cut and checks erasure on the same head` |
@@ -39,6 +40,12 @@ P3 models head identity by database, version, and segment.
 Its roll chain begins at the placing head and inductively preserves that origin only for a later head of the same database.
 The correspondence to the reopen guard in `DatabaseCatalog::placement_for` and its callers is by source review.
 The controls compare a fresh placement at the same segment with a different version and show what happens when either roll guard is removed.
+
+P4 proves that a nonfinal disposal waits on its own origin, a final disposal waits on every origin, and a destroy requires durable revocation evidence and the matching origin's mark.
+The source checks require disposal to check before deletion and the founder to check the whole family again before removing its birth record.
+They bind the deferral incident to the earliest relevant deadline and the upper bound of a fresh witness, or an absent witness.
+The receipt-order proof is bound to the serial route.
+The batched receipt hole remains open in P4 and the Lean model exhibits which invariant a receipt without durable debt violates.
 
 P5 uses `Core.Values` for unsigned lexicographic byte order and the sign-flip lemma.
 It models text and keyword comparisons over their UTF-8 bytes and UUIDs over sixteen bytes.

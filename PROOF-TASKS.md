@@ -27,7 +27,10 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: accept an equal segment at another version; accept a roll to another database; accept a roll to an earlier version.
 
 ## P4 OwedDestroysOutliveNoLineage and destroy ordering
-- status: todo
+- status: claimed: codex-rtdb 2026-12-04T15:19:25+01:00
+- question: The disposal fix landed, but `db/src/multi/pipeline.rs:168-169` still treats a plain custody revocation as batchable because `tx/src/transact.rs:225-226` recognizes only erase operations.
+  The batch route arms obligations at `:1065-1066` and replies at `:1107` without `owe_committed_revocations`, which the serial route awaits.
+  What ensures that a custody revocation acknowledged through this route has a durable owed-destroy record?
 - answered: bug, being fixed in source (gate). The remaining-due check runs before any deletion; a disposal with any unexecuted custody-due record deletes nothing and defers (as DisposalUnresolved), raising an incident within DEADLINE_MARGIN; `:183`'s skipped uncovered destroy makes `:648` defer, not proceed. Prove against the fixed ordering once it lands.
 - files: `collection/custody-due` record writer and executor, `erase_ledger::MaskedThrough`, the key-home destroy (`538d2899b2`, `adee66a136`, `2dab06fb12`)
 - obligation: a disposal that leaves a member of the family undisposed deletes nothing while an unexecuted custody-due record its database originated remains, and the family's last disposal, which removes the lineage's domain and key, deletes nothing while any unexecuted custody-due record of the family remains; a destroy executes only once its revocation is durable and the origin's masking mark covers it; hence no reader meets a destroyed key before a revocation explains it, and a missing key with no revocation or erase still Faults.
