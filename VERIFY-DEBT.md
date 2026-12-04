@@ -1599,3 +1599,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(cell): supply erasure evidence for adapter ranges` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib adapter_changes_deliver_an_erase_that_hides_every_put_of_its_key_without_the_key` and `cargo test --locked -p rtdb-session --lib adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore`.
 - `feat(adapter): deliver pool changes by feed-key interval` (pool-feed). Built: no. Run `cargo test --locked -p rtdb-log --lib head_feed`, `cargo test --locked -p rtdb-store --lib birth_feed_key`, `cargo test --locked -p rtdb-adapter-server --lib pool_watch`, `cargo test --locked -p rtdb-adapter-server --lib the_genesis_before_feed_keys`, `cargo test --locked -p rtdb-session --lib feed_grants` and `cargo test --locked -p rtdb-host --features hosted --lib pool_watch`.
+
+- `build(log): pin Logkeeper feed-key interval streams` (pool-feed). Built: no. Run `cargo test --locked -p rtdb-log --lib head_feed` and `cargo test --locked -p rtdb-host --features hosted --lib pool_watch` against the pinned keeper protocol.

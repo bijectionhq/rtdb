@@ -178,8 +178,8 @@ The node wires it in `cell::LogkeeperLogs`:
 - `--q-cell-ms`, `--quota-bytes`, `--max-record-bytes` and `--log` become the `LogLimits` every handle reports, and `--q-cell-ms` is also the writer silence `q` the keepers use;
 - the certificate renewal hook installs a renewed chain into the keepers' transport.
 
-The log is pinned at Logkeeper `82749f98` (log format 7, head v7, wire `0xF9`, WAL `LKSEGW08`, proof v5, history export 8).
-Its keepers refuse the floor messages and wire of earlier formats, the `Parked` floor tag among them, so a cell upgrades its keepers and nodes at once.
+The log is pinned at Logkeeper `8163d0de` (log format 16, head v16, segment IDs v18 and wire `0xED`).
+Keepers and nodes upgrade together because the feed key is mandatory in genesis and older encodings are refused.
 `ParentRoots` (`writer/src/parent_roots.rs`) serves a fork parent's root objects to Logkeeper's synchronous `RootFetch`: from a cache of checked `Cold` heads, and otherwise from the parent's current head by a read bounded in time.
 It is not installed yet; installing it is a `set_root_fetch` call once Logkeeper main carries one.
 
