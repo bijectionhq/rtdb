@@ -24,11 +24,11 @@ rtdb-query.workspace = true
 rtdb-types.workspace = true
 async-trait.workspace = true
 sha2.workspace = true
-tempfile.workspace = true
-tokio.workspace = true
 tokio-util.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

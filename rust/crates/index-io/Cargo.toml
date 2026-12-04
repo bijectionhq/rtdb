@@ -15,12 +15,14 @@ rtdb-storage.workspace = true
 rtdb-types.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
 tokio-util.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 parking_lot.workspace = true
 rtdb-index.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true

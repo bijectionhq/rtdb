@@ -29,11 +29,10 @@ rtdb-sql.workspace = true
 rtdb-storage.workspace = true
 rtdb-types.workspace = true
 sha2.workspace = true
-tempfile.workspace = true
-tokio.workspace = true
 tokio-util.workspace = true
 
 [dev-dependencies]
+tokio.workspace = true
 rtdb-testkit.workspace = true
 
 [lints]

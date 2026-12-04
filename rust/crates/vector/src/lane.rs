@@ -8,7 +8,7 @@ use rtdb_types::object_keys::ArtefactOwner;
 use rtdb_index::PartitionValue;
 use rtdb_index_catalog::Decision;
 use rtdb_index_artefact::DerivedPublisher;
-use rtdb_index_artefact::StagedDerived;
+use rtdb_index_artefact::{ArtefactStager, StagedDerived, StagingDirectory, stage_blocking};
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactKind};
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_query::DatabaseSnapshot;
@@ -19,21 +19,28 @@ use crate::{definition::{self, Definitions, VectorDefinition}, file, kmeans, row
 
 /// Builds one immutable generation per current trie for each approximate vector index (vector.allium: BuildGeneration).
 /// The artefact lane publishes it with the trie, and the collector deletes it with the trie or its retired definition.
-pub struct VectorArtefacts;
+pub struct VectorArtefacts(&'static dyn ArtefactStager);
+
+impl VectorArtefacts {
+    pub fn new(stager: &'static dyn ArtefactStager) -> Self { Self(stager) }
+}
 
 impl ArtefactKind for VectorArtefacts {
     fn name(&self) -> &str { definition::KIND }
 
-    fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder>> { Ok(Arc::new(Builder(database))) }
+    fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder>> { Ok(Arc::new(Builder { database, stager: self.0 })) }
 }
 
-struct Builder(ArtefactDatabase);
+struct Builder {
+    database: ArtefactDatabase,
+    stager: &'static dyn ArtefactStager,
+}
 
 impl Builder {
     /// The definitions in force in the partition's head, read through the read law, so that a definition naming an
     /// erased entity is not read.
     async fn read_definitions(&self, partition: &PartitionValue, cancellation: &CancellationToken) -> Result<[Definitions; 2]> {
-        let database = &self.0;
+        let database = &self.database;
         let read = DatabaseSnapshot::new(vec![partition.read(partition.snapshot())?], Arc::clone(&database.storage));
         let sql = definition::definitions_in(&database.name, read.clone(),
             Arc::clone(&database.memory), (database.clock)(), cancellation).await?;
@@ -54,14 +61,14 @@ impl ArtefactBuilder for Builder {
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let staged = self.stage(job, source, snapshot, cancellation).await?;
         let entry = snapshot.table_catalog().require_entry(&staged.table)?;
-        rtdb_index_io::publish_derived_file(self.0.store.as_ref(), publisher, snapshot.trie_catalog().as_ref(), entry, base, &job.tries(),
+        rtdb_index_io::publish_derived_file(self.database.store.as_ref(), publisher, snapshot.trie_catalog().as_ref(), entry, base, &job.tries(),
             StagedDerived { file: &staged.output, sha256: staged.sha256, length: staged.length, record: staged.record }).await
     }
 }
 
 /// A generation written to local disk, before it is stored.
 struct Staged {
-    _dir: tempfile::TempDir,
+    _dir: Box<dyn StagingDirectory>,
     output: std::path::PathBuf,
     sha256: Digest,
     length: u64,
@@ -78,7 +85,7 @@ impl Builder {
         drop(definitions);
         let ArtefactOwner::Trie(trie) = &job.owner else { return Err(fault("A vector generation covers one trie")) };
         let table = snapshot.table_catalog().entry(&definition.table).ok_or_else(|| fault("Unknown vector index relation"))?;
-        let dir = tempfile::Builder::new().prefix("rtdb-vector-").tempdir().map_err(fault)?;
+        let dir = self.stager.directory("rtdb-vector-").map_err(fault)?;
         let source = match source.local_input() {
             Some((_, open)) => open().map_err(fault)?,
             None => {
@@ -86,20 +93,21 @@ impl Builder {
                     .ok_or_else(|| fault("A vector generation's source trie is not in the catalog"))?;
                 let key = catalogued.data_key(&table.slug)?;
                 if let Some(expected) = catalogued.data_object() {
-                    self.0.store.prefetch_sealed(&key, &expected).await.map_err(fault)?;
+                    self.database.store.prefetch_sealed(&key, &expected).await.map_err(fault)?;
                 }
-                rtdb_index_io::download(self.0.store.as_ref(), &self.0.memory, &key, &dir.path().join("source.arrow"), cancellation).await?
+                rtdb_index_io::download(self.database.store.as_ref(), &self.database.memory, &key, &dir.path().join("source.arrow"), cancellation).await?
             }
         };
         let output = dir.path().join("generation.arrow");
         let target = output.clone();
         let table_ref = definition.table.clone();
-        let memory = Arc::clone(&self.0.memory);
+        let memory = Arc::clone(&self.database.memory);
         let cancel = cancellation.clone();
-        let (written, sha256) = tokio::task::spawn_blocking(move || {
-            let writer = std::fs::File::options().write(true).create_new(true).open(&target).map_err(fault)?;
+        let stager = self.stager;
+        let (written, sha256) = stage_blocking(stager, move || {
+            let writer = stager.create(&target).map_err(fault)?;
             let written = write_generation(source, &definition, &memory, &cancel, writer)?;
-            Ok::<_, Anomaly>((written, rtdb_index_artefact::staged_file_sha256(&target)?))
+            Ok::<_, Anomaly>((written, rtdb_index_artefact::staged_reader_sha256(&mut stager.open(&target).map_err(fault)?)?))
         }).await.map_err(fault)??;
         if cancellation.is_cancelled() { return Err(kmeans::cancelled()); }
         Ok(Staged {

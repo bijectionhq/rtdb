@@ -5671,8 +5671,10 @@ dependencies = [
  "rtdb-index-catalog",
  "rtdb-storage",
  "rtdb-types",
+ "tempfile",
  "tokio",
  "tokio-util",
+ "uuid",
 ]
 
 [[package]]
@@ -6020,6 +6022,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-index-artefact",
  "rtdb-index-catalog",
+ "rtdb-index-io",
  "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
@@ -6996,7 +6999,6 @@ dependencies = [
  "rtdb-testkit",
  "rtdb-types",
  "sha2 0.10.9",
- "tempfile",
  "tokio",
  "tokio-util",
 ]

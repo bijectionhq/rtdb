@@ -61,8 +61,8 @@ pub enum SearchFileFormat {
 /// history when any of them reads it.
 pub fn default_artefact_kinds(format: SearchFileFormat) -> Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>> {
     let mut kinds: Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>> = default_search(format).artefact_kinds.into_iter().chain([
-        Arc::new(rtdb_spatial::SpatialArtefacts) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
-        Arc::new(rtdb_vector::VectorArtefacts) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
+        Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_index_io::LocalArtefactStager)) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
+        Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_index_io::LocalArtefactStager)) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
         Arc::new(rtdb_ordered_index::OrderedIndexArtefacts) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
     ]).collect();
     if kinds.iter().any(|kind| kind.enables_event_history()) {
@@ -96,8 +96,8 @@ impl NodeServices {
         Self { transaction_authorization: authorization, clock: Arc::new(runtime_clock), runtime_clock, catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
             decision_clock: None, scan_fragmenter: None,
             artefact_kinds: search.artefact_kinds.into_iter().chain([
-                Arc::new(rtdb_spatial::SpatialArtefacts) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
-                Arc::new(rtdb_vector::VectorArtefacts) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
+                Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_index_io::LocalArtefactStager)) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
+                Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_index_io::LocalArtefactStager)) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
             ]).collect(),
             scan_accelerators: search.scan_accelerators.into_iter()
                 .chain([Arc::new(rtdb_vector::VectorAccelerator::default()) as Arc<dyn rtdb_query::ScanAccelerator>]).collect() }

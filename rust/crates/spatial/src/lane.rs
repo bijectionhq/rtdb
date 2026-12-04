@@ -7,7 +7,7 @@ use rtdb_types::object_keys::ArtefactOwner;
 use rtdb_index::PartitionValue;
 use rtdb_index_catalog::Decision;
 use rtdb_index_artefact::DerivedPublisher;
-use rtdb_index_artefact::StagedDerived;
+use rtdb_index_artefact::{ArtefactStager, StagedDerived, StagingDirectory, stage_blocking};
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactKind};
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_query::DatabaseSnapshot;
@@ -16,7 +16,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{definition, kernel, postings};
 
-pub struct SpatialArtefacts;
+pub struct SpatialArtefacts(&'static dyn ArtefactStager);
+
+impl SpatialArtefacts {
+    pub fn new(stager: &'static dyn ArtefactStager) -> Self { Self(stager) }
+}
 
 impl ArtefactKind for SpatialArtefacts {
     fn name(&self) -> &str {
@@ -24,11 +28,14 @@ impl ArtefactKind for SpatialArtefacts {
     }
 
     fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder>> {
-        Ok(Arc::new(Builder(database)))
+        Ok(Arc::new(Builder { database, stager: self.0 }))
     }
 }
 
-struct Builder(ArtefactDatabase);
+struct Builder {
+    database: ArtefactDatabase,
+    stager: &'static dyn ArtefactStager,
+}
 
 impl Builder {
     /// The definitions in force in the partition's head, read through the read law, so that a definition naming an
@@ -38,7 +45,7 @@ impl Builder {
         partition: &PartitionValue,
         cancellation: &CancellationToken,
     ) -> Result<Vec<definition::Definition>> {
-        let database = &self.0;
+        let database = &self.database;
         definition::definitions(
             &database.name,
             DatabaseSnapshot::new(vec![partition.read(partition.snapshot())?], Arc::clone(&database.storage)),
@@ -77,7 +84,7 @@ impl ArtefactBuilder for Builder {
         let staged = self.stage(job, source, snapshot, cancellation).await?;
         let entry = snapshot.table_catalog().require_entry(&staged.table)?;
         rtdb_index_io::publish_derived_file(
-            self.0.store.as_ref(),
+            self.database.store.as_ref(),
             publisher,
             snapshot.trie_catalog().as_ref(),
             entry,
@@ -96,7 +103,7 @@ impl ArtefactBuilder for Builder {
 
 /// A posting file written to local disk, before it is stored.
 struct Staged {
-    _dir: tempfile::TempDir,
+    _dir: Box<dyn StagingDirectory>,
     output: std::path::PathBuf,
     sha256: Digest,
     length: u64,
@@ -125,10 +132,7 @@ impl Builder {
             .table_catalog()
             .entry(&definition.table)
             .ok_or_else(|| fault("Unknown spatial relation"))?;
-        let dir = tempfile::Builder::new()
-            .prefix("rtdb-spatial-")
-            .tempdir()
-            .map_err(fault)?;
+        let dir = self.stager.directory("rtdb-spatial-").map_err(fault)?;
         let source = match source.local_input() {
             Some((_, open)) => open().map_err(fault)?,
             None => {
@@ -138,11 +142,11 @@ impl Builder {
                     .ok_or_else(|| fault("A spatial posting file's source trie is not in the catalog"))?;
                 let key = catalogued.data_key(&table.slug)?;
                 if let Some(expected) = catalogued.data_object() {
-                    self.0.store.prefetch_sealed(&key, &expected).await.map_err(fault)?;
+                    self.database.store.prefetch_sealed(&key, &expected).await.map_err(fault)?;
                 }
                 rtdb_index_io::download(
-                    self.0.store.as_ref(),
-                    &self.0.memory,
+                    self.database.store.as_ref(),
+                    &self.database.memory,
                     &key,
                     &dir.path().join("source.arrow"),
                     cancellation,
@@ -152,10 +156,11 @@ impl Builder {
         };
         let output = dir.path().join("postings.arrow");
         let bundle = output.clone();
-        let memory = Arc::clone(&self.0.memory);
+        let memory = Arc::clone(&self.database.memory);
         let cancel = cancellation.clone();
         let table_ref = definition.table.clone();
-        let (size, root, sha256) = tokio::task::spawn_blocking(move || {
+        let stager = self.stager;
+        let (size, root, sha256) = stage_blocking(stager, move || {
             let _geometry = memory.reserve(kernel::WORK_BYTES)?;
             let (mut reader, _metadata) = rtdb_index_io::open_input(source, &memory)?;
             let mut postings = postings::Postings::new(&memory)?;
@@ -177,17 +182,12 @@ impl Builder {
                     }
                 }
             }
-            let writer = std::fs::File::options()
-                .read(true)
-                .write(true)
-                .create_new(true)
-                .open(&bundle)
-                .map_err(fault)?;
+            let writer = stager.create(&bundle).map_err(fault)?;
             let (size, root) = postings.write(
                 |schema, limit, memory| ArrowFileWriter::new_bounded_reserved(writer, schema, limit, memory),
                 &cancel,
             )?;
-            Ok((size, root, rtdb_index_artefact::staged_file_sha256(&bundle)?))
+            Ok((size, root, rtdb_index_artefact::staged_reader_sha256(&mut stager.open(&bundle).map_err(fault)?)?))
         })
         .await
         .map_err(fault)??;
