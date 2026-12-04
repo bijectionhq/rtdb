@@ -603,7 +603,7 @@ async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_t
 // 5. Repeat once: a roll to S3 at v=4; S2 dropped only after its own covering checkpoint.
 // Must NOT happen: any K_S used past D_SEG or past 2^30 encryptions; a drop of S1 before c exists; a reused K_S.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "the writer rolls at D_SEG with a fresh K_S (S1 -> S2 at v=3) and serves the next write, but S1's K_S is never deleted: within 10s of that write no covering checkpoint retires `keys/e2e/seg/<S1>` (db cover_rolled / drop_covered_segments)"]
+#[ignore = "passes about half the runs: when the roll lands on a pending flush cut, the new writer's root over it has a `through` in the sealed S1, which Logkeeper's checkpoint refuses NotFound, so no root covers E(S1) within 10s; un-ignore with the Logkeeper re-pin that checkpoints a sealed predecessor's position"]
 async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_one_only_under_a_covering_checkpoint() {
     const D_SEG: Duration = Duration::from_secs(2);
     let cell = Cell::new();
@@ -628,7 +628,37 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     assert!(matches!(cell.segment_key(POOL, s3).await.unwrap(), SegmentKey::Present(_)));
     node.put(db, &[(3, "third segment")]).await.unwrap();
     assert!(retired(&cell, s2).await, "S2's K_S is deleted under its own covering checkpoint");
+    // The roll reopened the database on a fresh residence, which a client reconnects to.
+    let session = node.session(db).await.unwrap();
     assert_eq!(written(&session).await, docs(&[(1, "first segment"), (2, "second segment"), (3, "third segment")]));
+    node.kill().await;
+}
+
+// An idle awake database's roll drops the old segment.
+// Setup: one cell, one node, D_SEG shortened through the harness.
+// Actions and assertions:
+// 1. Create D, write (1,"erased"), erase row 1: `Hot { S1 }`.
+// 2. Let D_SEG pass: the writer rolls S1 -> S2. Nothing is written after the roll.
+// 3. Within D_SEG + flush + drop, S1's K_S is retired as an independent key-home reader sees it, and a read of S1
+//    through the log is `Punctured`: the log copy of the erased row is gone with no further write and no park.
+// Must NOT happen: S1's K_S kept until the database's next write or its park.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the roll to cover S1 on its own: the reseal's flush (multi Agent::reseal) cuts its pending root with a `through` in the sealed S1, which Logkeeper's checkpoint refuses NotFound (rtdb/unknown-database) until it accepts a sealed predecessor's position"]
+async fn an_idle_awake_databases_roll_drops_the_old_segment_and_its_erased_log_copy() {
+    let cell = Cell::new();
+    let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
+    let db = node.create("orders").await.unwrap();
+    node.put(db, &[(1, "erased")]).await.unwrap();
+    node.erase(db, &[1]).await.unwrap();
+    let (Head::Hot { segment: s1, genesis: g1, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
+
+    // Only the roll's own writes: none once the head names S2.
+    let s2 = rolled_past(&node, db, s1).await;
+    assert!(retired(&cell, s1).await, "the roll's flush covers and drops S1, with no write after it");
+    assert!(matches!(cell.segment_key(POOL, s2).await.unwrap(), SegmentKey::Present(_)), "S2 keeps its K_S");
+    assert_eq!(node.read_segment(&SegmentRef::new(g1), Lsn(1)).await, Err(LogError::Punctured));
+    let session = node.session(db).await.unwrap();
+    assert_eq!(written(&session).await, BTreeMap::new(), "the erased row reads absent");
     node.kill().await;
 }
 
