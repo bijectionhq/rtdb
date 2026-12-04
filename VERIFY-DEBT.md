@@ -184,6 +184,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(index): move stored catalog page reads` (codex-bcat): built: no. Run `cargo check --locked -p rtdb-index -p rtdb-db -p rtdb-replication -p rtdb-node -p rtdb-conformance -p rtdb-flight-sql -p rtdb-maintenance -p rtdb-query -p rtdb-search -p rtdb-tx --tests`, `cargo test --locked -p rtdb-index catalog::pages` and `cargo test --locked -p rtdb-db collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages`.
 
+- `refactor(index): give catalog root bookkeeping its own image` (codex-bcat): built: no. Run `cargo check --locked -p rtdb-index --tests`, `cargo test --locked -p rtdb-index catalog::pages::tests::fold_metadata`, `cargo test --locked -p rtdb-index a_fork_child_writes_only_the_pages_changed_since_the_fork_under_its_own_database_id` and `cargo test --locked -p rtdb-index the_history_floor_trails_each_published_root`.
+
 ## Regressions
 
 - flight-sql Store Append returns Internal "Source reader did not advance" (`replication/src/driver/intake.rs`, the `position <= leader.resolver()?.source_position()` checks at the interactive-attachment and physical arms).
