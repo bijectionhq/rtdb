@@ -2,7 +2,7 @@ use bigdecimal::BigDecimal;
 use rtdb_types::numeric::{floating_value, integer, integer_value, number};
 use num_bigint::BigInt;
 use rtdb_plan::BinaryOp;
-use rtdb_types::{Anomaly, DecimalValue, LogicalType, Result, Value};
+use rtdb_types::{Anomaly, DecimalValue, LogicalType, Result, ScalarType, Value};
 
 pub(crate) fn decimal(value: &DecimalValue) -> BigDecimal {
     BigDecimal::new(BigInt::from_signed_bytes_be(&value.unscaled), i64::from(value.scale))

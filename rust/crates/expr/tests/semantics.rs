@@ -1,5 +1,6 @@
 use rtdb_types::StructFields;
 use rtdb_expr::*;
+use rtdb_java_date::scalar::parse_timestamp;
 use rtdb_plan::{BinaryOp as B, Expr, Schema};
 use rtdb_types::{DecimalValue, LogicalType as T, ScalarType as S, TimeUnit, Timestamp, Value as V};
 
@@ -305,4 +306,10 @@ fn pre_epoch_casts_between_timestamp_types_floor_to_the_coarser_unit() {
 
 fn equality_scope() -> rtdb_expr::EvaluationScope {
     rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
+}
+
+#[test]
+fn scalar_timestamp_text_preserves_unbounded_endpoints() {
+    assert_eq!(parse_timestamp("-infinity", "America/Toronto").unwrap(), Timestamp::MIN);
+    assert_eq!(parse_timestamp("infinity", "America/Toronto").unwrap(), Timestamp::MAX);
 }
