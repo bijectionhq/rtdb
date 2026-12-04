@@ -4,9 +4,8 @@ use std::sync::Arc;
 
 use prost::Message;
 use rtdb_crypt::store_watch_drain::Proof as WatchDrainProof;
-use rtdb_node::{Database, DatabaseAccess, SessionIdentity, serving::{
-    StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
-}};
+use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
+use rtdb_index::store::holds::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use rtdb_types::{Timestamp, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use tonic::Status;

@@ -64,7 +64,7 @@ pub use erase_predicate::PREDICATE_READ_BYTES;
 pub use pipeline::{PlannedPublisher, WritePipeline};
 pub use reclaim::ReclaimedKeys;
 pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
-pub use store_hold::{StoreReadTurn, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
+pub use store_hold::StoreReadTurn;
 
 /// Wakes a waiter when its database applies a new log position, or when the log holds an entry the database has not applied, such as one another writer appended.
 /// It never holds the database, so the waiter reads afresh after each wake.

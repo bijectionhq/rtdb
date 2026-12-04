@@ -1,3 +1,4 @@
+use rtdb_index::store::holds::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use std::future::Future;
 use std::{collections::{BTreeMap, BTreeSet}, net::IpAddr, sync::{Arc, Weak}, time::Duration};
 
@@ -22,7 +23,7 @@ use uuid::Uuid;
 
 use crate::serving::{
     ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyScan, QueryHead, QuerySource, QueryView, ROW_VISIBILITY,
-    Adapter, AttachmentHealth, Custody, Feed, Health, Lifecycle, RowVisibility, Workload, Writer, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
+    Adapter, AttachmentHealth, Custody, Feed, Health, Lifecycle, RowVisibility, Workload, Writer, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
 };

@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(fold): own Store holds and retention decisions` (codex-writer-split): built: no. Run cargo check --locked -p rtdb-index -p rtdb-writer -p rtdb-node -p rtdb-flight-sql --tests and cargo test --locked -p rtdb-writer --lib tests::seated.
+
 - `refactor(fold): own erase ledgers and masking reads` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-index --lib erase_ledger, cargo test --locked -p rtdb-writer --lib a_descendant_reads_an_ancestors_new_erase, cargo test --locked -p rtdb-writer --lib an_idle_childs_obligations_list_no_revocation and cargo check --locked -p rtdb-erasure -p rtdb-maintenance --tests.
 - `refactor(index-inventory): the trie inventory supplies derived publications` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-inventory && cargo test --locked -p rtdb-index a_retired_search_run_is_collected_after_the_horizon_whatever_a_reader_holds && cargo test --locked -p rtdb-index-io derived::tests && cargo check --locked -p rtdb-index -p rtdb-erasure -p rtdb-maintenance -p rtdb-node -p rtdb-ordered-index -p rtdb-query -p rtdb-search -p rtdb-spatial -p rtdb-testkit -p rtdb-tx -p rtdb-vector -p rtdb-writer --tests`.
 

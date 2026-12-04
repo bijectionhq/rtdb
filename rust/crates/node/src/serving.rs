@@ -1,3 +1,4 @@
+use rtdb_index::store::holds::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
@@ -453,7 +454,7 @@ fn change_rows_close_the_previous_image_and_open_the_written_one() {
 }
 
 pub use rtdb_writer::AppliedWatch;
-pub use rtdb_writer::{StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
+pub use rtdb_writer::{StoreReadTurn};
 
 
 /// The byte-table adapter's exchange with a database: ranged reads, the feed of touches after a cursor, and submits and

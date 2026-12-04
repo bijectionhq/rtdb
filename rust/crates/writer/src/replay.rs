@@ -20,7 +20,7 @@ use rtdb_index::catalog::roots::{Catalogs, ForkPin};
 use rtdb_log::db_log::{Entry, Retained};
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_log::db_log::{DbLog, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
-use crate::multi::store_hold::StoreHolds;
+use rtdb_index::store::holds::StoreHolds;
 
 /// Maps log positions to application positions, which are equal: a fork child's log starts a fresh chain at the cap
 /// its basis names, the `through` of the parent root it inherits (IDEAL §0.2), so its own records follow that root.

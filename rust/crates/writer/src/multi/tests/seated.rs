@@ -1419,7 +1419,8 @@ async fn a_segment_below_the_newest_root_that_no_writer_dropped_stays_in_the_tai
 /// at a roll's flush, and the hold still reads its version from the root.
 #[tokio::test]
 async fn a_live_store_version_hold_lets_a_covered_segment_drop_and_reads_its_version_from_the_root() {
-    use crate::multi::{StoreVersionHoldReply, StoreVersionHoldRequest, store_hold::StoreReadPoint};
+    use crate::multi::store_hold::StoreReadPoint;
+    use rtdb_index::store::holds::{StoreVersionHoldReply, StoreVersionHoldRequest};
     use rtdb_format::db_log::StoreWatchReceiver;
     let cell = Cell::new();
     let log = Mem::new();
@@ -1447,7 +1448,8 @@ async fn a_live_store_version_hold_lets_a_covered_segment_drop_and_reads_its_ver
 /// dropped, across a park and a wake, its held watch turn still opens at its basis.
 #[tokio::test]
 async fn a_held_watch_opens_below_a_dropped_segment_across_a_park_and_a_wake() {
-    use crate::multi::{StoreVersionHoldReply, StoreVersionHoldRequest, store_hold::StoreReadPoint};
+    use crate::multi::store_hold::StoreReadPoint;
+    use rtdb_index::store::holds::{StoreVersionHoldReply, StoreVersionHoldRequest};
     use rtdb_format::db_log::StoreWatchReceiver;
     let cell = Cell::new();
     let log = Mem::new();
