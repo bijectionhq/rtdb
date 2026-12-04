@@ -145,23 +145,23 @@ impl NodeHeads {
         let version = head.version.0;
         let log = self.logs.of(pool).map_err(|error| refusal(&error))?.database(db.0);
         if let Some(epoch) = writer_epoch {
-            self.require_scope(&log, db, &head, epoch).await.map_err(|error| refusal(&error))?;
+            self.require_scope(&log, db, epoch).await.map_err(|error| refusal(&error))?;
         }
         let evidence = self.evidence(&log, db, head, since_last).await;
         if let Some(epoch) = writer_epoch {
-            let current = log.head().await.map_err(|error| refusal(&log_error(error)))?;
-            self.require_scope(&log, db, &current, epoch).await.map_err(|error| refusal(&error))?;
+            self.require_scope(&log, db, epoch).await.map_err(|error| refusal(&error))?;
         }
         evidence.map(|kind| (version, kind)).map_err(|error| refusal(&error))
     }
 
-    async fn require_scope(&self, log: &DatabaseLog, db: Db, head: &Versioned<Head>, writer_epoch: u64) -> Result<()> {
+    async fn require_scope(&self, log: &DatabaseLog, db: Db, writer_epoch: u64) -> Result<()> {
+        let (head, epoch) = log.head_with_epoch().await.map_err(log_error)?;
         let admission = self.registers.suspensions().admission(&self.cell, db).await?;
         let local_epoch = match (&head.value, self.local.get().and_then(Weak::upgrade)) {
             (Head::Hot { segment, .. }, Some(local)) => local.writer_epoch(db, *segment).await?,
             _ => None,
         };
-        admission.require_scope(&log.db, local_epoch.unwrap_or(head.version.0), writer_epoch)?;
+        admission.require_scope(&log.db, local_epoch.unwrap_or(epoch), writer_epoch)?;
         local_epoch.map(drop).ok_or_else(rtdb_log::no_writer)
     }
 
@@ -264,7 +264,7 @@ impl HeadsBackend for BoundHeads {
     async fn serving_scope(&self, database_id: Bytes) -> Reply<proto::ServingScope> {
         let (db, pool) = self.heads.resolve(&self.principal, &database_id).await.map_err(|error| refusal(&error))??;
         let log = self.heads.logs.of(&pool).map_err(|error| refusal(&error))?.database(db.0);
-        let head = match log.head().await {
+        let (head, epoch) = match log.head_with_epoch().await {
             Ok(head) => head,
             Err(Refusal::NotFound) => return Err(gone(GoneCause::Unspecified)),
             Err(error) => return Err(refusal(&log_error(error))),
@@ -272,7 +272,7 @@ impl HeadsBackend for BoundHeads {
         if matches!(head.value, Head::End { .. }) { return Err(gone(GoneCause::Unspecified)); }
         Ok(proto::ServingScope {
             database_id,
-            writer_epoch: head.version.0,
+            writer_epoch: epoch,
             pool: pool.to_string(),
             cell: self.heads.cell.to_string(),
         })

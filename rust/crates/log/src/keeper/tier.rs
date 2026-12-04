@@ -16,6 +16,8 @@ use logkeeper::{
 use logkeeper_contract::{CellId, IdentityVerifier, KeeperId, Member, PoolId, RootFetch, SegmentKeys, WITNESS_REUSE};
 use logkeeper_net::{CaIdentityVerifier, Transport};
 
+use crate::scoped_head::ScopedHeadRegisters;
+
 /// How much of the cell's keeper hints a node reads (Logkeeper SCALE-v1.1 S6) and how long a bound on now reuses
 /// witnessed time (SCALE-v1 S3). A zone's hint buckets split as it grows, so no bucket count is configured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,7 +106,7 @@ pub fn renew(transport: &dyn Transport, identity: &rtdb_identity::NodeIdentity) 
 /// One node's Logkeeper clients on the log tier of its cell, one per pool.
 pub struct LogTier {
     port: Arc<dyn KeeperPort>,
-    registers: Arc<dyn RegisterStore>,
+    registers: Arc<ScopedHeadRegisters>,
     /// The keepers a pool's client places on until its first refresh ([`LogTier::refresh_keepers`]).
     keepers: KeeperSet,
     cell: CellId,
@@ -142,7 +144,7 @@ impl LogTier {
         }
         config.validate().map_err(invalid)?;
         Ok(Self {
-            port, registers, keepers: KeeperSet::new(keepers), cell, config, verifier, segment_keys, roots,
+            port, registers: Arc::new(ScopedHeadRegisters::new(registers)), keepers: KeeperSet::new(keepers), cell, config, verifier, segment_keys, roots,
             pools: Mutex::default(), directory: OnceLock::new(),
         })
     }
@@ -171,6 +173,8 @@ impl LogTier {
         self.config.segment_lifetime
     }
 
+    pub fn scoped_heads(&self) -> Arc<ScopedHeadRegisters> { Arc::clone(&self.registers) }
+
     /// This process's client on `pool`'s heads and segments: the same client for the process's life. A client opened
     /// once the tier has a directory is refreshed through it at once, on the caller's runtime, so it never places on
     /// the members the tier was built with; until that refresh lands it places nowhere.
@@ -185,7 +189,7 @@ impl LogTier {
             None => self.keepers.clone(),
         };
         let client = Log::new(
-            Arc::clone(&self.port), Arc::clone(&self.registers), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
+            Arc::clone(&self.port), self.scoped_heads(), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
             pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),
         ).map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
         let client = Arc::new(client);

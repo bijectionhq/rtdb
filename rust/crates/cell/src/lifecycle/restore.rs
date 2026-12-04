@@ -6,7 +6,7 @@ use crate::decide::{self, Outcome, Place};
 use crate::seam::{ChildWindow, ForkAt, RestoreCheck, RestoreMark};
 use crate::wire::{RestoreReceipt, RestoredCut, ServingScope};
 
-use super::{CellLifecycle, unknown};
+use super::{CellLifecycle, checked};
 
 impl CellLifecycle {
     pub async fn restore(&self, name: &str, as_of_micros: i64, keep_as: Option<&str>) -> Result<(Outcome, Option<Db>, Option<RestoreMark>)> {
@@ -37,9 +37,11 @@ impl CellLifecycle {
         };
         let turn = self.turn(db);
         let _turn = turn.lock().await;
-        let Some(current) = self.head(db).await? else { return Err(unknown(name)) };
+        let log = self.db_log(db);
+        let (current, epoch) = log.head_with_epoch().await.map_err(rtdb_log::log_error)?;
+        checked(&log, &current.value)?;
         self.require_unsuspended(db).await?;
-        let predecessor = self.scope_at(db, current.version.0);
+        let predecessor = self.scope_at(db, epoch);
         let version = match decide::place(&current, self.options.me) {
             Place::Ended { .. } => return Ok((Outcome::Gone, kept, None)),
             Place::Writer(writer) => return Ok((Outcome::Redirect { writer }, kept, None)),
@@ -69,7 +71,7 @@ impl CellLifecycle {
             retry_digest, predecessor_epoch: predecessor.writer_epoch, successor_epoch,
             pool: predecessor.pool.to_string(), cell: predecessor.cell.to_string(), cut_time_micros: None,
         };
-        let restored = self.storage.cold_restore(db, self.db_log(db), as_of_micros, version, scope_change).await?;
+        let restored = self.storage.cold_restore(db, log, as_of_micros, version, scope_change).await?;
         let receipt = match restored {
             Some(restored) => receipt(db, restored)?,
             None => unchanged(self.scope_at(db, version.0)),

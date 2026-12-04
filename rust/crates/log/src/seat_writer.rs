@@ -222,7 +222,7 @@ impl SeatWriter {
             return Err(WriteError::Definite(Refusal::Fenced));
         }
         let writer = held.take().ok_or(WriteError::Definite(Refusal::Fenced))?;
-        match writer.reseal(checkpoint).await {
+        match crate::scoped_head::ROLLING_FROM.scope(from, writer.reseal(checkpoint)).await {
             Ok(fresh) => {
                 let segment = fresh.segment().clone();
                 let end = Lsn(segment.genesis.base.0.saturating_sub(1));

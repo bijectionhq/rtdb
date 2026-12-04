@@ -10,7 +10,7 @@ use logkeeper_contract::{
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
-use crate::LogLimits;
+use crate::{LogLimits, scoped_head::ScopedHeadRegisters};
 use rtdb_types::log_address;
 
 /// One pool's log, as one node holds it: the four roles of the pool's log handle, the verifier every head read through
@@ -25,6 +25,7 @@ pub struct PoolLog {
     /// `None` on a log the node was given no limits for.
     pub limits: Option<LogLimits>,
     pub scope: Scope,
+    pub scoped_heads: Option<Arc<ScopedHeadRegisters>>,
 }
 
 impl PoolLog {
@@ -41,7 +42,13 @@ impl PoolLog {
             verifier,
             limits,
             scope,
+            scoped_heads: None,
         }
+    }
+
+    pub fn with_scoped_heads(mut self, scoped_heads: Arc<ScopedHeadRegisters>) -> Self {
+        self.scoped_heads = Some(scoped_heads);
+        self
     }
 
     /// The log of the pool's database `db`: where a database's address is built.
@@ -54,6 +61,7 @@ impl PoolLog {
             verifier: Arc::clone(&self.verifier),
             limits: self.limits,
             db: log_address::db_ref(&self.scope, db),
+            scoped_heads: self.scoped_heads.clone(),
         }
     }
 }
@@ -70,6 +78,7 @@ pub struct DatabaseLog {
     /// `None` on a log the node was given no limits for.
     pub limits: Option<LogLimits>,
     pub db: DbRef,
+    pub scoped_heads: Option<Arc<ScopedHeadRegisters>>,
 }
 
 impl DatabaseLog {
@@ -91,6 +100,7 @@ impl DatabaseLog {
             verifier: Arc::clone(&self.verifier),
             limits: self.limits,
             scope: self.scope(),
+            scoped_heads: self.scoped_heads.clone(),
         }
     }
 
@@ -110,6 +120,15 @@ impl DatabaseLog {
     /// A linearizable read of the head register: `NotFound` if it was never created.
     pub async fn head(&self) -> ReadResult<Versioned<Head>> {
         self.reads.head(&self.db).await?.ok_or(Refusal::NotFound)
+    }
+
+    pub async fn head_with_epoch(&self) -> ReadResult<(Versioned<Head>, u64)> {
+        if let Some(registers) = &self.scoped_heads {
+            return registers.read(&self.db).await;
+        }
+        let head = self.head().await?;
+        let epoch = head.version.0;
+        Ok((head, epoch))
     }
 
     /// Creates a fork child or declared-loss successor as Cold at its parent checkpoint's cap.

@@ -186,15 +186,15 @@ impl CellLifecycle {
     }
 
     pub async fn serving_scope(&self, db: Db) -> Result<crate::wire::ServingScope> {
-        let head = self.db_log(db).head().await.map_err(log_error)?;
+        let (head, epoch) = self.db_log(db).head_with_epoch().await.map_err(log_error)?;
         if matches!(head.value, Head::End { .. }) { return Err(log_error(Refusal::NotFound)); }
-        Ok(self.scope_at(db, head.version.0))
+        Ok(self.scope_at(db, epoch))
     }
 
     pub async fn writing_scope(&self, db: Db) -> Result<Option<crate::wire::ServingScope>> {
-        let head = self.db_log(db).head().await.map_err(log_error)?;
+        let (head, epoch) = self.db_log(db).head_with_epoch().await.map_err(log_error)?;
         Ok(matches!(decide::place(&head, self.options.me), decide::Place::Here)
-            .then(|| self.scope_at(db, head.version.0)))
+            .then(|| self.scope_at(db, epoch)))
     }
 
     /// Seals `db`'s head from `expected` to `next`. A seal Logkeeper could not settle (`WriteError::Unknown`) is never

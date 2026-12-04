@@ -1,7 +1,7 @@
 # The cell's registers (IDEAL draft 4 §1 "Registers (CAS)", §2.2, §7 Names, §8, §9 Authorization; Logkeeper
 # docs/endgame/SPEC-r4-authority.md §5.1, §5.2): the only mutable state that decides anything, replacing the DynamoDB
 # P4 table and the reconciler. Keys and writers:
-#   head/<pool>/<hh>/<db>           Hot | Cold | End; `seal`'s CAS      that pool's nodes; create-only or if-match
+#   head/<pool>/<hh>/<db>           Hot | Cold | End and writer epoch  that pool's nodes; create-only or if-match
 #   name/<pool>/<name>              Bound | Dropped | Moved             that pool's nodes; create-only or if-match
 #   member/<pool>/<ring>/<node>     self-written hints (T9: inert)      that pool's nodes and workers; create or if-match
 #   alias/<pool>/{writer,node}/<id> a node's pointer to its member key  that pool's nodes; create or if-match

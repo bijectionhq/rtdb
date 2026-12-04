@@ -49,10 +49,10 @@ impl MultiDatabase {
             }
             None => self.seat_state.admission,
         };
-        let head = log.head().await.map_err(rtdb_log::log_error)?;
+        let (head, recorded_epoch) = log.head_with_epoch().await.map_err(rtdb_log::log_error)?;
         let owns_head = matches!(head.value, Head::Hot { segment, .. } if segment == seat.segment().id);
         // An in-place segment roll advances the register version while retaining the writer's epoch.
-        let current_epoch = if owns_head { seat.epoch.0 } else { head.version.0 };
+        let current_epoch = if owns_head { seat.epoch.0 } else { recorded_epoch };
         admission.require_scope(&log.db, current_epoch, writer_epoch)?;
         if !owns_head {
             return Err(rtdb_log::no_writer());

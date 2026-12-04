@@ -108,6 +108,7 @@ async fn a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it
     let db = first.create("orders").await.unwrap();
     first.put(db, &[(1, "acknowledged")]).await.unwrap();
     let Head::Hot { writer: killed, .. } = head(&first, db).await else { panic!("the write woke it") };
+    let predecessor = first.lifecycle().serving_scope(db).await.unwrap();
 
     first.kill().await;
     assert!(
@@ -116,6 +117,8 @@ async fn a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it
     );
     tokio::time::sleep(MEMBER_TTL + Q * 2).await;
 
+    let successor = second.lifecycle().serving_scope(db).await.unwrap();
+    assert!(successor.writer_epoch > predecessor.writer_epoch);
     let session = second.session(db).await.unwrap();
     let Head::Hot { writer, .. } = head(&second, db).await else { panic!("the failover sealed a Hot head") };
     assert_ne!(writer, killed, "the head names the second node");

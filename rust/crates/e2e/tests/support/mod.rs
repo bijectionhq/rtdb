@@ -501,7 +501,7 @@ impl Logs for TierLogs {
         let pool = PoolId::new(pool.as_str()).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/pool", "not a pool name"))?;
         let log = self.tier.log(&pool).map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/log-tier", error.to_string()))?;
         let scope = LogScope { cell: self.cell.clone(), pool };
-        Ok(PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::IdentityVerifier>, Some(LIMITS), scope))
+        Ok(PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::IdentityVerifier>, Some(LIMITS), scope).with_scoped_heads(self.tier.scoped_heads()))
     }
 
     fn parent_roots(&self) -> Option<Arc<rtdb_writer::parent_roots::ParentRoots>> {
@@ -583,7 +583,7 @@ impl RegisterStore for HeadRegisters {
                 Condition::Absent => Expect::Absent,
                 Condition::Matches(tag) => Expect::Tag(rtdb_store::directory::Tag(tag.0)),
             };
-            let record = HeadRecord::decode(&bytes).expect("a head register holds a head record");
+            let record = rtdb_log::scoped_head::decode_head_record(&bytes).expect("a head register holds a head record");
             match self.store.put(key, bytes.to_vec(), expect).await.map_err(register_error)? {
                 Put::Applied(tag) => {
                     self.cases.lock().unwrap().applied.push(record);

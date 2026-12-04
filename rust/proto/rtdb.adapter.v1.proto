@@ -1117,8 +1117,9 @@ message UnbindSourceReply {
   }
 }
 
-// The placement of one database at a directory head version.
-// The writer epoch increases whenever the head is replaced.
+// The placement of one database as recorded in its directory head.
+// For an awake database the epoch identifies the current writer's installation and survives in-place segment rolls.
+// A parked database reports the epoch of its parked head.
 message ServingScope {
   bytes database_id = 1;
   uint64 writer_epoch = 2;

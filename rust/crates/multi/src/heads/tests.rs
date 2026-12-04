@@ -12,7 +12,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_store::directory::registers::{name::NameRecord, named::NamedRecord, route::{RouteRecord, Tier}};
 use rtdb_store::directory::{FileStore, Pool};
 use rtdb_adapter_server::AdapterHeadsRoute;
-use rtdb_log::PoolLog;
+use rtdb_log::{PoolLog, SeatWriter, scoped_head::ScopedHeadRegisters};
 use uuid::Uuid;
 
 use super::*;
@@ -28,13 +28,15 @@ fn address(db: Db) -> DbRef { rtdb_types::log_address::db_ref(&Scope { cell: cel
 /// The one pool's log, as every pool's, its reads through [`BatchedReads`].
 struct OneLog {
     log: Arc<Log>,
+    scoped_heads: Arc<ScopedHeadRegisters>,
     reads: Arc<BatchedReads>,
     verifier: Arc<dyn IdentityVerifier>,
 }
 
 impl Logs for OneLog {
     fn of(&self, _: &Pool) -> Result<PoolLog> {
-        let pool = PoolLog::new(Arc::clone(&self.log), Arc::clone(&self.verifier), None, Scope { cell: cell_id(), pool: pool_id() });
+        let pool = PoolLog::new(Arc::clone(&self.log), Arc::clone(&self.verifier), None, Scope { cell: cell_id(), pool: pool_id() })
+            .with_scoped_heads(Arc::clone(&self.scoped_heads));
         Ok(PoolLog { reads: Arc::clone(&self.reads) as Arc<dyn logkeeper_contract::Reads>, ..pool })
     }
 }
@@ -130,13 +132,14 @@ impl Fixture {
         let memory = MemoryKeepers::new(3, 3, u64::try_from(Q.as_millis()).unwrap()).in_cell(cell_id()).unwrap();
         let keepers = CountingPort::new(memory.port([1; 32], NodeId(1), cell_id(), pool_id()));
         let head_registers = CountingRegisters::new(Arc::new(MemoryRegisters::new()));
+        let scoped_heads = Arc::new(ScopedHeadRegisters::new(head_registers.clone()));
         let log = Arc::new(Log::new(
-            keepers.clone(), head_registers.clone(), Arc::new(MemorySegmentKeys::new()), KeeperSet::new(memory.members()),
+            keepers.clone(), scoped_heads.clone(), Arc::new(MemorySegmentKeys::new()), KeeperSet::new(memory.members()),
             cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), Arc::new(NoRoots),
         ).unwrap());
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
         let reads = Arc::new(BatchedReads { inner: Arc::clone(&log), batches: Default::default(), unlink: Default::default() });
-        let logs = Arc::new(OneLog { log: Arc::clone(&log), reads: Arc::clone(&reads), verifier: memory.identities() });
+        let logs = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads, reads: Arc::clone(&reads), verifier: memory.identities() });
         let heads = NodeHeads::new(registers.clone(), logs, Cell::new("cell"));
         Self { keepers, head_registers, log, reads, registers, heads }
     }
@@ -299,6 +302,45 @@ async fn scoped_head_confirmation_checks_the_writer_epoch() {
     assert_eq!(refused[0].head, Some(refused_scope(db, epoch)));
     let matching = route.bind(principal, Some(epoch)).heads(vec![query(db, None)]).await.unwrap();
     assert!(matches!(matching[0].head, Some(Kind::Awake(_))));
+}
+
+#[tokio::test]
+async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_installation() {
+    let fixture = Fixture::new();
+    let db = fixture.create("orders", 1).await;
+    let database = address(db);
+    let query = query(db, None);
+    let cold = fixture.log.head(&database).await.unwrap().unwrap();
+    let (hot, writer) = fixture.log.seal(&database, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let writer = SeatWriter::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
+    writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"before roll"))]).await.unwrap();
+    let principal = reader(&["orders"]).await;
+    let route = HeadsRoute(Arc::clone(&fixture.heads));
+    let before = route.bind(Arc::clone(&principal), None).serving_scope(query.database_id.clone()).await.unwrap();
+
+    let from = writer.segment().id;
+    writer.roll(from, None).await.unwrap();
+    let rolled = fixture.log.head(&database).await.unwrap().unwrap();
+    assert!(rolled.version > hot.version);
+    assert_ne!(writer.segment().id, from);
+    fixture.take();
+
+    let after = route.bind(Arc::clone(&principal), None).serving_scope(query.database_id.clone()).await.unwrap();
+    assert_eq!(after, before);
+    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
+
+    let tip = WriterSeal { genesis: writer.segment().genesis, seal: None };
+    let held: Arc<dyn LocalTips> = Arc::new(HeldTip(db, tip, hot.version.0));
+    fixture.heads.attach(Arc::downgrade(&held));
+    let current = route.bind(Arc::clone(&principal), Some(before.writer_epoch)).heads(vec![query.clone()]).await.unwrap();
+    assert!(matches!(current[0].head, Some(Kind::Awake(_))));
+
+    let successor = fixture.log.seal(&database, rolled.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
+    let new_scope = route.bind(Arc::clone(&principal), None).serving_scope(query.database_id.clone()).await.unwrap();
+    assert_eq!(new_scope.writer_epoch, successor.version.0);
+    assert!(new_scope.writer_epoch > before.writer_epoch);
+    let stale = route.bind(principal, Some(before.writer_epoch)).heads(vec![query]).await.unwrap();
+    assert_eq!(stale[0].head, Some(refused_scope(db, new_scope.writer_epoch)));
 }
 
 fn refused_scope(db: Db, epoch: u64) -> Kind {

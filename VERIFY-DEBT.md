@@ -50,6 +50,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(query-scan): own retained transaction metadata projection` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query-scan --lib retained_metadata` and `cargo test --locked -p rtdb-query --test scan`.
 - `refactor(session): own placed database serving` (codex-nodeslim): Run `cargo test --locked -p rtdb-session --lib serving::multi`, `cargo test --locked -p rtdb-node --lib sql_delivery_continues`, and `cargo check --locked -p rtdb-node -p rtdb-flight-sql -p rtdb-host --all-features --tests`.
+- `fix(adapter): retain the serving epoch through a segment roll` (wave3-scope): built: no. Run `cargo test --locked -p rtdb-host serving_scope`, `cargo test --locked -p rtdb-log scoped_head`, `cargo test --locked -p rtdb-e2e --test scenarios failover` and `cargo test --locked -p rtdb-format format_103_predates_writer_epochs`.
 
 - `refactor(session): own mounted custody responses` (codex-nodeslim): Run `cargo test --locked -p rtdb-session --lib custody_release`, `cargo test --locked -p rtdb-flight-sql --test flight configured_custody_query_mounts_only_for_the_credentialed_owner`, and `cargo check --locked -p rtdb-node -p rtdb-host --all-features --tests`.
 - `refactor(query-operators): own basic batch cursors` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query --test operators` and `cargo test --locked -p rtdb-query --lib list_tests`.

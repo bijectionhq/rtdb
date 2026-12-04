@@ -249,7 +249,7 @@ impl Logs for LogkeeperLogs {
     fn of(&self, pool: &Pool) -> Result<PoolLog> {
         let pool = pool_id(pool)?;
         let log = self.tier.log(&pool).map_err(tier_error)?;
-        Ok(PoolLog::new(log, Arc::clone(&self.verifier), Some(self.limits), Scope { cell: self.cell_id.clone(), pool }))
+        Ok(PoolLog::new(log, Arc::clone(&self.verifier), Some(self.limits), Scope { cell: self.cell_id.clone(), pool }).with_scoped_heads(self.tier.scoped_heads()))
     }
 
     fn parent_roots(&self) -> Option<Arc<ParentRoots>> {
