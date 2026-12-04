@@ -15,10 +15,11 @@ use rtdb_index::{
 use rtdb_plan::QualifiedTable;
 use rtdb_query::{CellOpener, OpenRow, Opened, QueryContext};
 use rtdb_storage::cache::BufferPool;
-use rtdb_tx::transact::{CustodyGroupId, CustodyOccurrence, CustodyPayload};
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Value};
+use rtdb_tx::transact::{CustodyGroupId, CustodyOccurrence, CustodyPayload, Outcome, Receipt};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Value, rtdb_v1::Basis};
+use tokio_util::sync::CancellationToken;
 
-use super::ChangePage;
+use super::{ChangePage, Custody};
 
 pub(crate) use rtdb_tx::transact::prepare_custody as prepare;
 
@@ -27,7 +28,7 @@ const TARGET_READ_BYTES: u64 = 1 << 20;
 
 /// The table and id of the protected row `occurrence` placed in `group`. Fold metadata names the row only by its
 /// table's oid and keyed iid, so the table's name comes from the catalog's sealed schema and the id from the row.
-pub async fn custody_target_row(
+async fn custody_target_row(
     head: &HeadState, storage: &Arc<BufferPool>, group: CustodyGroupId, occurrence: &CustodyOccurrence,
 ) -> Result<(TableRef, EntityId)> {
     let unavailable = || Anomaly::new(AnomalyCategory::NotFound, "rtdb/custody-target", "The placed protected row is unavailable");
@@ -42,6 +43,54 @@ pub async fn custody_target_row(
         })
         .ok_or_else(unavailable)?;
     Ok((table, id))
+}
+
+pub struct CustodyInventory<'a> {
+    custody: &'a dyn Custody,
+    head: HeadState,
+    storage: &'a Arc<BufferPool>,
+}
+
+pub struct ConfirmedCustodyOccurrence<'a> {
+    head: &'a HeadState,
+    storage: &'a Arc<BufferPool>,
+    pub group: CustodyGroupId,
+    pub original: [u8; 32],
+    pub occurrence: &'a CustodyOccurrence,
+    pub receipt: Receipt,
+}
+
+impl dyn Custody + '_ {
+    pub async fn read_inventory<'a>(
+        &'a self, storage: &'a Arc<BufferPool>, cancellation: &CancellationToken,
+    ) -> Result<CustodyInventory<'a>> {
+        let head = self.current_custody(cancellation).await?;
+        Ok(CustodyInventory { custody: self, head, storage })
+    }
+}
+
+impl CustodyInventory<'_> {
+    pub async fn confirm(
+        &self, basis: Basis, group: CustodyGroupId, commitment: [u8; 32], cancellation: &CancellationToken,
+    ) -> Result<ConfirmedCustodyOccurrence<'_>> {
+        let (original, occurrence) = self.head.meta.custody_read_occurrence(basis, group, commitment)?;
+        let written = super::cut::exact(&self.head, self.storage, occurrence.written).await?;
+        let receipt = self.custody.original_custody_receipt(&occurrence.receipt_key, occurrence.written, cancellation).await?;
+        if receipt.key != occurrence.receipt_key || receipt.basis != written.basis
+            || receipt.system_time != written.system_time || matches!(receipt.outcome, Outcome::Refused { .. })
+        {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/unavailable", "The original custody provider is unavailable"));
+        }
+        Ok(ConfirmedCustodyOccurrence {
+            head: &self.head, storage: self.storage, group, original, occurrence, receipt,
+        })
+    }
+}
+
+impl ConfirmedCustodyOccurrence<'_> {
+    pub async fn target_row(&self) -> Result<(TableRef, EntityId)> {
+        custody_target_row(self.head, self.storage, self.group, self.occurrence).await
+    }
 }
 
 pub(crate) async fn open(vault: &CustodyVault, group: [u8; 16], stored: &CustodyPayload) -> Result<StructFields<Value>> {

@@ -8,7 +8,7 @@ use rtdb_auth::{OriginalCustodyOperation, VerifiedWorkloadGrant};
 use rtdb_crypt::tokens::CustodyReadProof;
 use rtdb_node::{
     Database, DatabaseAccess, SessionIdentity, SystemClock,
-    serving::Custody,
+    serving::ConfirmedCustodyOccurrence,
     serving::custody_release::{
         ClosureSurvivorAttestation, CustodyCarrierAuthority, CustodyContributors, CustodyProviderInstallation,
         CustodyProviderMount, CustodyReleasePhase, CustodyReleaseRegistration,
@@ -16,7 +16,7 @@ use rtdb_node::{
         MountedEpochRetirement, MountedFactRetirement, OriginalReceipt, PredecessorEnrollmentSeal, RetiredEpochSource, RetiredFactCloseRequest,
     },
 };
-use rtdb_tx::transact::{ClosureRoute, CustodyGroupId, CustodyOccurrence, EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalClosureRequest, Outcome};
+use rtdb_tx::transact::{ClosureRoute, EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalClosureRequest};
 use rtdb_types::{Timestamp, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -447,12 +447,11 @@ impl Service {
         let mut inventory = proto::CustodyReadInventory::default();
         if !contributors.is_empty() {
             let custody = database.serving_driver().and_then(|driver| driver.custody()).ok_or_else(unavailable)?;
-            let head = &custody.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
+            let read = custody.read_inventory(database.storage(), &call.cancellation).await.map_err(error::anomaly)?;
             inventory.contributors.reserve(contributors.len());
             for &(group, commitment) in &contributors {
-                let (original, occurrence) = head.meta.custody_read_occurrence(basis, group, commitment).map_err(error::anomaly)?;
-                let written_at = rtdb_node::serving::cut::exact(head, database.storage(), occurrence.written).await.map_err(error::anomaly)?.system_time;
-                inventory.contributors.push(confirmed_occurrence(call, custody, head, database, group, original, occurrence, written_at).await?);
+                let evidence = read.confirm(basis, group, commitment, &call.cancellation).await.map_err(error::anomaly)?;
+                inventory.contributors.push(encode_occurrence(evidence).await?);
             }
         }
         let proof = CustodyReadProof {
@@ -509,22 +508,13 @@ impl Service {
         &self, call: &Call, database: &Database, read: &ScopedRead,
     ) -> Result<Vec<OriginalContributor>, Status> {
         let custody = database.serving_driver().and_then(|driver| driver.custody()).ok_or_else(unavailable)?;
-        let head = &custody.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
+        let inventory = custody.read_inventory(database.storage(), &call.cancellation).await.map_err(error::anomaly)?;
         let mut resolved = Vec::with_capacity(read.contributors.len());
         for &(group, commitment) in &read.contributors {
-            let (original, occurrence) = head.meta.custody_read_occurrence(read.source, group, commitment)
-                .map_err(error::anomaly)?;
-            let written = rtdb_node::serving::cut::exact(head, database.storage(), occurrence.written).await.map_err(error::anomaly)?;
-            let receipt = custody.original_custody_receipt(&occurrence.receipt_key, occurrence.written, &call.cancellation)
-                .await.map_err(error::anomaly)?;
-            if receipt.key != occurrence.receipt_key || receipt.basis != written.basis
-                || receipt.system_time != written.system_time || matches!(receipt.outcome, Outcome::Refused { .. })
-            {
-                return Err(unavailable());
-            }
+            let evidence = inventory.confirm(read.source, group, commitment, &call.cancellation).await.map_err(error::anomaly)?;
             resolved.push(OriginalContributor {
-                group, original, occurrence: commitment, receipt_key: receipt.key,
-                written_basis: receipt.basis.to_bytes().to_vec(), system_time_micros: receipt.system_time.0,
+                group, original: evidence.original, occurrence: commitment, receipt_key: evidence.receipt.key,
+                written_basis: evidence.receipt.basis.to_bytes().to_vec(), system_time_micros: evidence.receipt.system_time.0,
             });
         }
         Ok(resolved)
@@ -538,13 +528,11 @@ impl Service {
             return Ok(inventory);
         }
         let custody = database.serving_driver().and_then(|driver| driver.custody()).ok_or_else(unavailable)?;
-        let head = &custody.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
+        let read_inventory = custody.read_inventory(database.storage(), &call.cancellation).await.map_err(error::anomaly)?;
         let mut encoded_length = 0;
         for &(group, commitment) in &read.contributors {
-            let (original, occurrence) = head.meta.custody_read_occurrence(read.source, group, commitment)
-                .map_err(error::anomaly)?;
-            let written_at = rtdb_node::serving::cut::exact(head, database.storage(), occurrence.written).await.map_err(error::anomaly)?.system_time;
-            let evidence = confirmed_occurrence(call, custody, head, database, group, original, occurrence, written_at).await?;
+            let evidence = read_inventory.confirm(read.source, group, commitment, &call.cancellation).await.map_err(error::anomaly)?;
+            let evidence = encode_occurrence(evidence).await?;
             // Include the repeated field tag and length prefix.
             let evidence_length = evidence.encoded_len();
             encoded_length += 1 + prost::length_delimiter_len(evidence_length) + evidence_length;
@@ -911,20 +899,11 @@ impl Service {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn confirmed_occurrence(
-    call: &Call, custody: &dyn Custody, head: &rtdb_index::head::HeadState, database: &Database, group: CustodyGroupId,
-    original: [u8; 32], occurrence: &CustodyOccurrence, written_at: Timestamp,
+async fn encode_occurrence(
+    evidence: ConfirmedCustodyOccurrence<'_>,
 ) -> Result<proto::CustodyReadContributor, Status> {
-    let receipt = custody.original_custody_receipt(&occurrence.receipt_key, occurrence.written, &call.cancellation)
-        .await.map_err(error::anomaly)?;
-    if receipt.key != occurrence.receipt_key || receipt.basis != occurrence.written || receipt.system_time != written_at
-        || matches!(receipt.outcome, Outcome::Refused { .. })
-    {
-        return Err(unavailable());
-    }
-    let (table, id) = rtdb_node::serving::custody_target_row(head, database.storage(), group, occurrence)
-        .await.map_err(|_| unavailable())?;
+    let (table, id) = evidence.target_row().await.map_err(|_| unavailable())?;
+    let ConfirmedCustodyOccurrence { group, original, occurrence, receipt, .. } = evidence;
     let valid = occurrence.target.valid;
     Ok(proto::CustodyReadContributor {
         group: group.to_vec(), original: original.to_vec(), occurrence: occurrence.commitment(group).to_vec(),
