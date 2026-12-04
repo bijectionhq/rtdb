@@ -299,58 +299,6 @@ async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its
     assert_eq!(head(&x.log, db).await, parked);
 }
 
-/// A sweep on an awake database runs a reclaim pass on its writer, and stays while the pass fails. One fired on a
-/// node that does not write the database settles, and the writer's own tick runs the pass until it passes.
-#[tokio::test]
-async fn a_revocation_an_awake_writer_owes_is_reclaimed_on_its_node_wherever_the_sweep_fires() {
-    let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let p = pool("p");
-    let shared = SharedLog::default();
-    let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
-    let y = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(2)))], "y", key(2));
-    let db = created(&x, "n").await;
-    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
-    storage.reclaims.owed.store(true, Ordering::SeqCst);
-    storage.reclaims.failing.store(true, Ordering::SeqCst);
-    let sweep = DueMarker::of_db(p.clone(), now_ms(), DueKind::Sweep, db);
-    registers.timers().arm(&sweep, "x").await.expect("arm");
-
-    let on_writer = runner_of(&registers, &storage, &p, &x, "x");
-    assert_eq!(on_writer.fire(&sweep, now_ms()).await.unwrap_err().code, "rtdb/key-home");
-    assert_eq!(markers(&registers, &p, db, DueKind::Sweep).await.len(), 1, "a failed pass on the writer leaves the marker");
-    assert_eq!(x.lifecycle.reclaims().await, 0, "the tick's pass fails too while the key home does");
-
-    storage.reclaims.failing.store(false, Ordering::SeqCst);
-    runner_of(&registers, &storage, &p, &y, "y").fire(&sweep, now_ms()).await.expect("sweep elsewhere");
-    assert!(markers(&registers, &p, db, DueKind::Sweep).await.is_empty(), "a node that does not write it settles the marker");
-    assert_eq!(storage.reclaims.passed.load(Ordering::SeqCst), 0);
-    assert_eq!(y.lifecycle.reclaims().await, 0, "only the writer's node runs the pass");
-
-    assert_eq!(x.lifecycle.reclaims().await, 1, "the writer's tick runs the pass while it stays awake");
-    assert!(!storage.reclaims.owed.load(Ordering::SeqCst));
-    assert_eq!(x.lifecycle.reclaims().await, 0, "nothing is owed once the pass passed");
-}
-
-#[tokio::test]
-async fn the_writer_tick_scans_a_store_closure_page_by_page_until_none_is_owed_and_only_on_the_writers_node() {
-    let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let p = pool("p");
-    let shared = SharedLog::default();
-    let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
-    let y = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(2)))], "y", key(2));
-    let db = created(&x, "n").await;
-    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
-    storage.closure_pages.store(2, Ordering::SeqCst);
-
-    assert_eq!(y.lifecycle.closure_scans().await, 0, "a node that does not write the database scans nothing");
-    assert_eq!(x.lifecycle.closure_scans().await, 1);
-    assert_eq!(x.lifecycle.closure_scans().await, 1);
-    assert_eq!(x.lifecycle.closure_scans().await, 0, "nothing is owed once the closure is scanned");
-    assert_eq!(storage.closure_pages.load(Ordering::SeqCst), 0);
-}
-
 /// A `dispose` marker read through an `End` on a certificate short of a quorum disposes nothing and stays; read
 /// through the `End` the drop sealed, it disposes the database.
 #[tokio::test]
@@ -1069,38 +1017,6 @@ async fn history_window_and_restore_points_run_on_the_writer() {
     let refused = x.lifecycle.set_history_window("n", rtdb_db::MAX_HISTORY_WINDOW + Duration::from_secs(1)).await.unwrap_err();
     assert_eq!(refused.code, "rtdb.multi/history-window");
     assert_eq!(*storage.window.lock(), day);
-}
-
-// -------------------------------------------------------------------------------------------------
-// The writer tick's witness beacon (storage round 9)
-
-/// An idle writer whose newest append's keeper witness is pending beacons once it has waited β, and not before; a
-/// tick that runs every β (`agent::watch::writer_tick`) so beacons within β of the witness coming due.
-#[tokio::test(start_paused = true)]
-async fn an_idle_writer_with_a_pending_witness_beacons_within_beta() {
-    let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let p = pool("p");
-    let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
-    let db = created(&x, "n").await;
-    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
-    let beta = Duration::from_millis(500);
-    assert_eq!(x.lifecycle.witness_beacons(beta).await, 0, "nothing is pending");
-    let since = tokio::time::Instant::now();
-    *storage.witness.pending_since.lock() = Some(since);
-    tokio::time::sleep(beta / 2).await;
-    assert_eq!(x.lifecycle.witness_beacons(beta).await, 0, "the witness has not waited beta yet");
-    // The writer tick, every beta: the beacon lands by the first tick at or past beta.
-    let mut ticks = 0;
-    while storage.witness.beacons.load(Ordering::SeqCst) == 0 {
-        tokio::time::sleep(beta / 2).await;
-        x.lifecycle.witness_beacons(beta).await;
-        ticks += 1;
-        assert!(ticks < 10, "no beacon");
-    }
-    assert!(since.elapsed() <= 2 * beta, "beaconed within beta of the witness coming due");
-    assert!(storage.witness.pending_since.lock().is_none(), "the beacon folded the witness");
-    assert_eq!(x.lifecycle.witness_beacons(beta).await, 0, "nothing more is pending");
 }
 
 // -------------------------------------------------------------------------------------------------

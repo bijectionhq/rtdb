@@ -63,7 +63,6 @@ struct FakeWriter {
     window: Arc<Mutex<Duration>>,
     /// Each database's birth window, shared with the storage double.
     born: Arc<Mutex<HashMap<Db, Duration>>>,
-    witness: Arc<Witness>,
     /// The segments whose writer storage withdrew on its own (an adapter handoff), shared with the storage double.
     withdrawn: Arc<Mutex<Vec<SegmentId>>>,
     /// Each database's newest flushed checkpoint, shared with the storage double.
@@ -72,9 +71,6 @@ struct FakeWriter {
     objects: Arc<rtdb_storage::MemoryStore>,
     /// The root objects storage writes, shared with the storage double.
     roots: Arc<FakeRoots>,
-    reclaims: Arc<Reclaims>,
-    /// The Store closure pages still to scan, shared with the storage double: a stand-in for the fold's scan routes.
-    closure_pages: Arc<std::sync::atomic::AtomicUsize>,
     /// What every database's fold holds of its source, shared with the storage double.
     source_fold: Arc<Mutex<SourceFold>>,
     /// The writer key of the node this writer runs on.
@@ -123,16 +119,6 @@ impl SourceFold {
 
 /// The source kind no node of the double registers: a binding of it is refused before anything is folded.
 pub const UNREGISTERED_SOURCE_KIND: &str = "unregistered";
-
-/// The reclaim passes every writer runs, shared with the storage double: `owed` stands in for a fold that revoked a
-/// custody group whose key is not destroyed, and a pass fails while `failing` is set, as one whose key home cannot
-/// destroy it does.
-#[derive(Default)]
-struct Reclaims {
-    owed: AtomicBool,
-    failing: AtomicBool,
-    passed: std::sync::atomic::AtomicUsize,
-}
 
 /// The root objects storage writes, as the log's root fetch reads them: each flush's root, and the root each `Cold` or
 /// `End` head names, written by the park, move or fork that installs it.
@@ -202,13 +188,6 @@ async fn born_child(
     let cold = rtdb_db::ColdImage::of(&root, basis.clone())?;
     rtdb_db::put_birth_root(objects, child.0, &cold).await?;
     Ok(ForkPoint { fork_root: cold.root, basis })
-}
-
-/// The keeper witness of a writer's newest append, waiting for an append to fold it (storage's `witnessed`).
-#[derive(Default)]
-struct Witness {
-    pending_since: Mutex<Option<tokio::time::Instant>>,
-    beacons: std::sync::atomic::AtomicUsize,
 }
 
 impl FakeWriter {
@@ -367,27 +346,12 @@ impl Writer for FakeWriter {
         })
     }
     fn owed(&self) -> Fut<'_, Vec<Owed>> { let owed = self.owed.lock().clone(); ok(owed) }
-    fn reclaim(&self) -> Fut<'_, ()> {
-        if self.reclaims.failing.load(Ordering::SeqCst) {
-            return Box::pin(async { Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/key-home", "The key home is unavailable")) });
-        }
-        self.reclaims.owed.store(false, Ordering::SeqCst);
-        self.reclaims.passed.fetch_add(1, Ordering::SeqCst);
-        ok(())
-    }
-    fn reclaim_due(&self) -> bool { self.reclaims.owed.load(Ordering::SeqCst) }
-    fn scan_store_closure(&self) -> Fut<'_, bool> {
-        ok(self.closure_pages.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |pages| pages.checked_sub(1)).is_ok())
-    }
+    fn reclaim(&self) -> Fut<'_, ()> { ok(()) }
+    fn reclaim_due(&self) -> bool { false }
+    fn scan_store_closure(&self) -> Fut<'_, bool> { ok(false) }
     fn unflushed_bytes(&self) -> u64 { 0 }
-    fn witness_beacon_due(&self, beta: Duration) -> bool {
-        self.witness.pending_since.lock().is_some_and(|since| since.elapsed() >= beta)
-    }
-    fn witness_beacon(&self) -> Fut<'_, ()> {
-        *self.witness.pending_since.lock() = None;
-        self.witness.beacons.fetch_add(1, Ordering::SeqCst);
-        ok(())
-    }
+    fn witness_beacon_due(&self, _beta: Duration) -> bool { false }
+    fn witness_beacon(&self) -> Fut<'_, ()> { ok(()) }
     fn close(&self) -> Fut<'_, ()> { ok(()) }
 }
 
@@ -399,8 +363,6 @@ pub struct FakeStorage {
     window: Arc<Mutex<Duration>>,
     /// Each database's birth window: the one its `Cold{Empty}` or `ForkRoot` names.
     born: Arc<Mutex<HashMap<Db, Duration>>>,
-    /// The pending keeper witness every writer shares.
-    witness: Arc<Witness>,
     /// The heads `may_serve` reads a loss successor's parent from: the first node's log.
     heads: Mutex<Option<PoolLog>>,
     refuse_close: AtomicBool,
@@ -423,9 +385,6 @@ pub struct FakeStorage {
     objects: Arc<rtdb_storage::MemoryStore>,
     /// The root objects storage writes, which every node's log fetches checkpoint roots from.
     roots: Arc<FakeRoots>,
-    reclaims: Arc<Reclaims>,
-    /// The Store closure pages still to scan, shared with the storage double: a stand-in for the fold's scan routes.
-    closure_pages: Arc<std::sync::atomic::AtomicUsize>,
     /// What every database's fold holds of its source, which its writers bind and unbind.
     pub source_fold: Arc<Mutex<SourceFold>>,
     /// Set while every writer's park fails.
@@ -439,9 +398,9 @@ impl FakeStorage {
         let segment = won.value.segment().expect("opened on a head that is not Hot");
         Arc::new(FakeWriter {
             log, capability: tokio::sync::Mutex::new(Some(capability)), db, seated: Mutex::new((segment, won.version)), owed: Arc::clone(&self.owed), end: Mutex::new((Lsn(0), EMPTY_CHAIN)),
-            window: Arc::clone(&self.window), born: Arc::clone(&self.born), witness: Arc::clone(&self.witness),
+            window: Arc::clone(&self.window), born: Arc::clone(&self.born),
             withdrawn: Arc::clone(&self.withdrawn), flushed: Arc::clone(&self.flushed), objects: Arc::clone(&self.objects),
-            roots: Arc::clone(&self.roots), reclaims: Arc::clone(&self.reclaims), closure_pages: Arc::clone(&self.closure_pages),
+            roots: Arc::clone(&self.roots),
             source_fold: Arc::clone(&self.source_fold), refuse_park: Arc::clone(&self.refuse_park),
             writer: match &won.value { Head::Hot { writer, .. } => *writer, _ => unreachable!("opened on a head that is not Hot") },
         })

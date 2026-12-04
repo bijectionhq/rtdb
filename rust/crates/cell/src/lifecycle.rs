@@ -566,54 +566,6 @@ impl CellLifecycle {
         Ok(self.registers.routes().route(&self.options.cell, name).await?.map_or_else(Tier::default, |route| route.value.tier))
     }
 
-    /// The writer tick's beacons: each database this node writes whose keeper witness has waited `beta` with no append
-    /// appends a `Beacon` that folds it. Errors are logged, never returned: a fenced segment's beacon fails, and the
-    /// tick's reseal check takes it from there. Answers how many beaconed.
-    pub async fn witness_beacons(&self, beta: Duration) -> usize {
-        let mut beaconed = 0;
-        for db in self.writing() {
-            let Some(writer) = self.writer(db) else { continue };
-            if !writer.witness_beacon_due(beta) { continue; }
-            match writer.witness_beacon().await {
-                Ok(()) => beaconed += 1,
-                Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A witness beacon failed; the next tick looks again"),
-            }
-        }
-        beaconed
-    }
-
-    /// The writer tick's revocations: each database this node writes that failed to destroy a revoked custody group's
-    /// key runs a reclaim pass. This is what retries it while the database stays awake, since the `sweep` timer may run
-    /// on a node that does not write it. Errors are logged, never returned. Answers how many passed.
-    pub async fn reclaims(&self) -> usize {
-        let mut passed = 0;
-        for db in self.writing() {
-            let Some(writer) = self.writer(db) else { continue };
-            if !writer.reclaim_due() { continue; }
-            match writer.reclaim().await {
-                Ok(()) => passed += 1,
-                Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A revoked custody group's key is still not destroyed; the next tick retries"),
-            }
-        }
-        passed
-    }
-
-    /// The writer tick's Store closure scans: each database this node writes advances its closure scan by one step that
-    /// progresses, past routes waiting on a later write, so that an idle writer finishes a closure. Errors are logged,
-    /// never returned. Answers how many advanced.
-    pub async fn closure_scans(&self) -> usize {
-        let mut advanced = 0;
-        for db in self.writing() {
-            let Some(writer) = self.writer(db) else { continue };
-            match writer.scan_store_closure().await {
-                Ok(true) => advanced += 1,
-                Ok(false) => {}
-                Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A Store closure scan could not advance; the next tick retries"),
-            }
-        }
-        advanced
-    }
-
     /// `name`'s readable floor and restorable range, read on its writer. A parked database wakes to answer: the range
     /// needs the folded head and its batch times, which only an open database reads.
     pub async fn restore_points(&self, name: &str) -> Result<(Outcome, Option<RestorePoints>)> {
