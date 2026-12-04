@@ -4,7 +4,7 @@ use rtdb_cell::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::ServingDriver;
 use rtdb_tx::CertifiedDecisionClock;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_session::QueryFiles;
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -42,7 +42,7 @@ pub struct ExactReplicaAttachment {
     pub installation: Uuid,
     pub instance: Uuid,
     pub driver: Arc<dyn ServingDriver>,
-    pub storage: Arc<BufferPool>,
+    pub files: QueryFiles,
     pub memory: Arc<MemoryBudget>,
     pub cpu: Option<Arc<rtdb_query::QueryCpu>>,
 }

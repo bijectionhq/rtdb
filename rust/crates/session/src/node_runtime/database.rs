@@ -58,6 +58,10 @@ impl Database {
         self.token_authority().map(Into::into)
     }
 
+    pub fn query_files(&self) -> crate::QueryFiles {
+        Arc::clone(self.storage()).into()
+    }
+
     pub fn wire_tokens_supported(&self) -> bool { self.serving.token_authority().is_some() }
 
     pub fn name(&self) -> &str { &self.name }

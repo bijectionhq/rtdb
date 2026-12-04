@@ -270,7 +270,7 @@ pub trait ServingDriver: Send + Sync {
     fn lifecycle(&self) -> Option<&dyn Lifecycle> { None }
 
     async fn query_sql(&self, source: QuerySource, now: Timestamp, cancellation: &CancellationToken)
-        -> Result<(QueryView, Option<Arc<rtdb_keys::storage::cache::BufferPool>>)> {
+        -> Result<(QueryView, Option<crate::QueryFiles>)> {
         Ok((self.query(source, false, now, cancellation).await?, None))
     }
 

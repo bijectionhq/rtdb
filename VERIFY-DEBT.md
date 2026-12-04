@@ -1435,3 +1435,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(expr): complete scalar conversion imports` (query-rest): built: no. Run `cargo test --locked -p rtdb-expr --test semantics` and `cargo test --locked -p rtdb-expr --test decimal_scales`.
 
 - `refactor(session): sign the Store watch drain at the session port` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib store_watch_drain_is_signed_by_the_admitted_receiver` and `cargo check --locked -p rtdb-flight-sql --all-features --tests`.
+
+- `refactor(session): bind exact Flight queries to query files` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-flight-sql --test flight exact_replica` and `cargo check --locked -p rtdb-session -p rtdb-flight-sql --all-features --tests`.

@@ -529,7 +529,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
         database: "replica-only".into(),
         installation,
         instance,
-        storage: driver.files().unwrap(),
+        files: driver.files().unwrap().into(),
         driver,
         memory: Arc::clone(&running.cell.memory),
         cpu: None,
@@ -798,7 +798,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         installation,
         instance: attached_instance,
         driver: fenced.clone(),
-        storage: Arc::clone(&storage),
+        files: Arc::clone(&storage).into(),
         memory: Arc::clone(&running.cell.memory),
         cpu: None,
     };

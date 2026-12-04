@@ -30,6 +30,8 @@ use rtdb_session::{CustodyScan, QueryView, ScopedLabels, ServingScope};
 use rtdb_session::{PreparedSql, ResultSignaturePolicy, SharedPlans, auth::SessionIdentity, cut::{QuerySource, Reads}};
 use rtdb_session::restart::{READ_RESTARTS, after_delivery, restarts_code, restarts_exhausted};
 use rtdb_query::{QueryContext, QueryCursor};
+use rtdb_session::QueryFiles;
+#[cfg(test)]
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_fold::meta::CustodyGroupId;
 use rtdb_types::{LogicalType, TableRef, Timestamp, Value, rtdb_v1::{At, Basis, ClaimEvidence, ClaimFootprint, LabelScope}};
@@ -185,7 +187,7 @@ struct OpenedQuery {
 
 struct SelectedQuery {
     view: QueryView,
-    storage: Option<Arc<BufferPool>>,
+    storage: Option<QueryFiles>,
     follower: Option<(u64, proto::FollowerProgress)>,
 }
 
@@ -474,7 +476,7 @@ impl Service {
         let cut = view.cut.system_time;
         let clock = if exact { cut } else { clock };
         let inflight = InflightBasis::of(&view.snapshot);
-        let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], storage.unwrap_or_else(|| Arc::clone(&replica.storage)), rtdb_query::open_source);
+        let snapshot = storage.as_ref().unwrap_or(&replica.files).snapshot(view.snapshot);
         let name = call.database.clone();
         let catalog = rtdb_query::CatalogSnapshot::new(
             name.clone(),
@@ -739,24 +741,24 @@ impl Service {
             let inflight = InflightBasis::of(&view.snapshot);
             let mounted = ranked_catalog.as_ref().and_then(|catalog| catalog.mounted_storage());
             let (context, clock) = if let Some(storage) = mounted {
-                let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(storage), rtdb_query::open_source);
+                let snapshot = QueryFiles::from(Arc::clone(storage)).snapshot(view.snapshot);
                 let context = self.scoped_wire_context(call, snapshot, cut)?
                     .with_wire_cut(cut, cut.into()).map_err(error::anomaly)?;
                 (context, cut)
             } else if visibility.is_some() {
                 let clock = scoped_hold.as_ref().map_or_else(|| continuation.map_or(now, |page| page.clock), |hold| hold.valid_at);
-                let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(database.storage()), rtdb_query::open_source);
+                let snapshot = database.query_files().snapshot(view.snapshot);
                 let context = self.scoped_wire_context(call, snapshot, clock)?
                     .with_wire_cut(cut, clock.into()).map_err(error::anomaly)?;
                 (context, clock)
             } else {
                 let clock = if exact { cut } else { clock };
                 let context = if self.follower_only() || workload.is_some() {
-                    let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(database.storage()), rtdb_query::open_source);
+                    let snapshot = database.query_files().snapshot(view.snapshot);
                     self.scoped_wire_context(call, snapshot, clock)?.with_wire_cut(cut, clock.into())
                 } else {
                     shared_plans = Some(self.0.node.shared_plans());
-                    self.wire_context(call, &database, false).await?.with_wire_snapshot_store(view.snapshot, storage, cut, clock.into())
+                    QueryFiles::replace_snapshot(self.wire_context(call, &database, false).await?, view.snapshot, storage, cut, clock.into())
                 }.map_err(error::anomaly)?;
                 (context, clock)
             };

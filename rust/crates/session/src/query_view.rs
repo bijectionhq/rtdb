@@ -1,9 +1,11 @@
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_fold::meta::{CustodyGroupId, Cut};
 use rtdb_fold::{HeadState, read::Read};
-use rtdb_types::{Result, TableRef, rtdb_v1::{Basis, Claim}};
+use rtdb_keys::storage::cache::BufferPool;
+use rtdb_query::{DatabaseSnapshot, QueryContext};
+use rtdb_types::{Instant, Result, TableRef, Timestamp, rtdb_v1::{Basis, Claim}};
 
 use crate::{CustodyContributors, CustodyScan, HeldQueryRead, ScopedLabels, cut};
 
@@ -39,5 +41,28 @@ impl HeldQueryRead for QueryHead {
 
     async fn resident(&self, tables: &[TableRef]) -> Result<Read> {
         cut::resident(&self.head, self.cut, tables).await
+    }
+}
+
+
+/// The files a captured query can read, including a replacement store mounted for one exact read.
+#[derive(Clone)]
+pub struct QueryFiles(Arc<BufferPool>);
+
+impl From<Arc<BufferPool>> for QueryFiles {
+    fn from(storage: Arc<BufferPool>) -> Self {
+        Self(storage)
+    }
+}
+
+impl QueryFiles {
+    pub fn snapshot(&self, read: Read) -> DatabaseSnapshot {
+        DatabaseSnapshot::from_read(read, Arc::clone(&self.0), rtdb_query::open_source)
+    }
+
+    pub fn replace_snapshot(
+        context: Arc<QueryContext>, read: Read, files: Option<Self>, system_time: Timestamp, current_time: Instant,
+    ) -> Result<Arc<QueryContext>> {
+        context.with_wire_snapshot_store(read, files.map(|files| files.0), system_time, current_time)
     }
 }

@@ -16,7 +16,7 @@ mod scoped_writer;
 pub use scoped_writer::{RowVisibility, TransactionWriter};
 
 mod query_view;
-pub use query_view::{QueryHead, QueryView};
+pub use query_view::{QueryFiles, QueryHead, QueryView};
 
 mod custody_scan;
 pub use custody_scan::{CustodyScan, check_custody_delivery, open_custody_payload};
