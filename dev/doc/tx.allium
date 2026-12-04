@@ -2206,8 +2206,9 @@ surface ConnectionLifecycle {
 -- Erase is its own adapter command, naming rows by entity key, typed entity id or byte range of key, and never by iid.
 -- A key names the entity whose binary or string id it spells, and a typed id names the entity written under exactly that id.
 -- A key or byte range over a table holding an integer, uuid or keyword id refuses Unsupported rtdb/unordered-id.
--- The erase reply reports how many entities the selector resolved to and the keys and ids that named none, which it does not erase.
--- What the selector resolved to is recorded create-only under its key before the erase commits, as the keyed iids it resolved to and those of its keys that named nothing, never an id, and an erase that resolved nothing commits nothing.
+-- A keys erase erases every id each key may name, held or not, since a descendant may hold it, and resolves against every version the issuer holds, deleted entities and every valid time included.
+-- The erase reply reports how many entities the issuer holds under the selector and the keys and ids under which it holds none.
+-- What the selector resolved to is recorded create-only under its key before the erase commits, as the keyed iids it resolved to and those of its keys that named nothing, never an id, and a predicate erase that resolved nothing commits nothing.
 -- A retry echoes the unmatched keys of its own request whose keyed iids the record holds, and refuses KeyConflict where they are not exactly the recorded set.
 -- An identical erase retry under the same principal-scoped retry key returns the original cut, erase deadline, resolved count and unmatched keys.
 -- The erase record keeps the request's permit digest for audit without judging it.

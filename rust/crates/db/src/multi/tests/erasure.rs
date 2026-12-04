@@ -1247,21 +1247,86 @@ async fn a_retry_of_an_adapter_erase_reports_the_counts_its_first_attempt_resolv
 }
 
 #[tokio::test]
-async fn an_adapter_erase_whose_keys_name_nothing_reports_none_resolved_transacts_nothing_and_answers_its_retry_alike() {
+async fn an_adapter_erase_whose_keys_this_database_never_held_reports_none_resolved_and_still_erases_them() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put_ids(1, &[EntityId::Integer(1)])).await.unwrap();
     writer.transact(&erasable(2)).await.unwrap();
     let keys = vec![crate::EraseKey::Id(EntityId::Integer(7)), crate::EraseKey::Id(EntityId::Integer(8))];
-    let position = writer.head().cut().basis.position();
 
     let erased = writer.erase_rows(keys_erase(9, keys.clone())).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched.clone()), (0, keys.clone()));
-    assert_eq!(writer.head().cut().basis.position(), position, "no erase was transacted");
-    assert!(crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap().is_empty());
+    assert_eq!(crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap().len(), 1,
+        "a descendant may hold the ids, so the erase is transacted");
     assert_eq!(writer.erase_rows(keys_erase(9, keys)).await.unwrap(), erased, "a retry answers alike");
     assert_eq!(visible_docs(&writer).await, 1);
+}
+
+#[tokio::test]
+async fn an_adapter_erase_by_key_erases_both_the_string_and_the_binary_id_its_bytes_spell() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put_ids(1, &[EntityId::String("subject".into()), EntityId::String("other".into())])).await.unwrap();
+    writer.transact(&erasable(2)).await.unwrap();
+    cell.at(1_000);
+    put_adapter_key(&mut writer, 3, b"subject").await;
+    assert_eq!((visible_docs(&writer).await, visible_adapter_rows(&writer).await), (2, 1));
+
+    let erased = writer.erase_rows(keys_erase(9, vec![crate::EraseKey::Bytes(b"subject".to_vec())])).await.unwrap();
+    assert_eq!((erased.resolved, erased.unmatched.len()), (2, 0), "{erased:?}");
+    assert_eq!((visible_docs(&writer).await, visible_adapter_rows(&writer).await), (1, 0), "only the other row reads");
+}
+
+#[tokio::test]
+async fn an_adapter_erase_by_key_erases_an_entity_deleted_and_compacted_into_history() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&erasable(1)).await.unwrap();
+    writer.transact(&put_ids(2, &[EntityId::String("gone".into()), EntityId::String("kept".into())])).await.unwrap();
+    writer.flush().await.unwrap();
+    let before_the_delete = writer.head().cut();
+    writer.transact(&request(3, Op::Delete { table: table(), ids: vec![EntityId::String("gone".into())], valid: None })).await.unwrap();
+    writer.flush().await.unwrap();
+    compact_all(&cell, DATABASE, &mut writer).await;
+    assert_eq!(visible_docs_at(&writer, before_the_delete).await, 2, "the deleted row reads as of before its delete");
+
+    let erased = writer.erase_rows(keys_erase(9, vec![crate::EraseKey::Bytes(b"gone".to_vec())])).await.unwrap();
+    assert_eq!((erased.resolved, erased.unmatched.len()), (1, 0), "{erased:?}");
+    writer.retained_root(None).await.unwrap();
+    assert_eq!(visible_docs_at(&cell.reader(DATABASE).await, before_the_delete).await, 1, "no version of the erased entity reads");
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+}
+
+#[tokio::test]
+async fn an_adapter_erase_by_a_key_its_issuer_never_held_erases_a_childs_row_under_it() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&erasable(1)).await.unwrap();
+    parent.transact(&put_ids(2, &[EntityId::String("kept".into())])).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    child.transact(&put_ids(3, &[EntityId::String("child-only".into())])).await.unwrap();
+    child.retained_root(None).await.unwrap();
+    assert_eq!(visible_docs(&child).await, 2);
+    cell.at(3_000);
+
+    let key = crate::EraseKey::Bytes(b"child-only".to_vec());
+    let erased = parent.erase_rows(keys_erase(9, vec![key.clone()])).await.unwrap();
+    assert_eq!((erased.resolved, erased.unmatched), (0, vec![key]), "the issuer holds none of it");
+    parent.retained_root(None).await.unwrap();
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1, "the child's row reads absent");
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
 }
 
 #[tokio::test]

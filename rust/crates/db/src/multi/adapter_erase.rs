@@ -14,7 +14,10 @@
 //! What the selector resolved to is recorded create-only beside it before the erase transacts, by keyed iid alone,
 //! since an id is often the very value erased: the iids it names and those of the keys that named nothing. A retry
 //! erases and answers from that record, so it reports what the first attempt resolved, echoing its own unmatched keys
-//! where they derive the recorded iids; one that resolved nothing transacts no erase at all.
+//! where they derive the recorded iids.
+//! A keys erase resolves against every version this database ever held and erases every id each key may name, held or
+//! not, since a descendant may hold it; what it reports resolved and unmatched is what this database holds. A predicate
+//! that resolved nothing transacts no erase at all.
 
 use std::collections::BTreeSet;
 
@@ -60,9 +63,9 @@ pub struct EraseRows {
     pub reach: EraseReach,
 }
 
-/// A recorded erase: its own cut, at its admission time, and its legal deadline, with the number of entities its
-/// selector resolved to and the keys that named none.
-/// One that resolved nothing transacted no erase: its cut is the one it resolved at, and its deadline that cut's time.
+/// A recorded erase: its own cut, at its admission time, and its legal deadline, with the number of entities this
+/// database holds under its selector and the keys under which it holds none.
+/// A predicate that resolved nothing transacted no erase: its cut is the one it resolved at, and its deadline that cut's time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ErasedRows {
     pub basis: Basis,
@@ -118,7 +121,7 @@ impl MultiDatabase {
             None => {
                 let cut = head.cut();
                 let (ids, unmatched) = match selector {
-                    EraseSelector::Keys(keys) => self.ids_of(&table, keys).await?,
+                    EraseSelector::Keys(keys) => self.ids_of(&table, &keys).await?,
                     EraseSelector::Predicate(ranges) => (self.keys_in(&table, ranges).await?, Vec::new()),
                 };
                 let selection = Selection {
@@ -131,13 +134,14 @@ impl MultiDatabase {
                 (recorded.clone(), (recorded == selection).then_some(ids))
             }
         };
-        let unmatched: Vec<EraseKey> = requested.into_iter().filter(|key| selection.unmatched.contains(&key_iid(&iids, key))).collect();
+        let unmatched: Vec<EraseKey> = requested.iter().cloned().filter(|key| selection.unmatched.contains(&key_iid(&iids, key))).collect();
         let echoed: BTreeSet<Iid> = unmatched.iter().map(|key| key_iid(&iids, key)).collect();
         if echoed != selection.unmatched {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/idempotency-key", "The key belongs to an erase of other rows"));
         }
         let resolved = selection.resolved.len() as u64;
-        if resolved == 0 {
+        let by_keys = !requested.is_empty();
+        if resolved == 0 && !by_keys {
             return Ok(ErasedRows {
                 basis: selection.basis, system_time: selection.system_time, erase_by: selection.system_time, resolved, unmatched,
             });
@@ -146,6 +150,7 @@ impl MultiDatabase {
             Some(receipt) => receipt,
             None => {
                 let ids = match ids {
+                    _ if by_keys => requested.iter().flat_map(named_ids).collect::<BTreeSet<_>>().into_iter().collect(),
                     Some(ids) => ids,
                     None => self.ids_at(&table, &selection.resolved).await?,
                 };
@@ -261,38 +266,28 @@ impl MultiDatabase {
         }
     }
 
-    /// The entity each of `keys` names in `table`, under the id it was put with, and the keys that name none.
+    /// What `keys` name in `table`: the ids of the entities this database holds under them, put at any system or valid
+    /// time, deleted ones and those only a historical file holds included, and the keys under which it holds none.
     /// An adapter key names the entity whose binary or string id it spells, read through its exact range, which refuses
     /// [`rtdb_query::UNORDERED_ID`] where the table holds an id no byte key can name; a typed id names its own entity.
-    async fn ids_of(&self, table: &TableRef, keys: Vec<EraseKey>) -> Result<(Vec<EntityId>, Vec<EraseKey>)> {
+    async fn ids_of(&self, table: &TableRef, keys: &[EraseKey]) -> Result<(Vec<EntityId>, Vec<EraseKey>)> {
         let head = self.head();
         let iids = head.snapshot.lineage_keys().table(table);
-        let exact = |key: &[u8]| (key.to_vec(), [key, &[0]].concat());
-        let reads: BTreeSet<ReadKey> = keys.iter().map(|key| match key {
-            EraseKey::Bytes(key) => {
-                let (lo, hi) = exact(key);
-                ReadKey::Range { table: table.clone(), lo, hi }
-            }
-            EraseKey::Id(id) => ReadKey::Point { table: table.clone(), iid: iids.of(id) },
+        let ranges: Vec<(Vec<u8>, Vec<u8>)> = keys.iter().filter_map(|key| match key {
+            EraseKey::Bytes(bytes) => Some((bytes.clone(), [bytes.as_slice(), &[0]].concat())),
+            EraseKey::Id(_) => None,
+        }).collect();
+        let points: BTreeSet<Iid> = keys.iter().filter_map(|key| match key {
+            EraseKey::Id(id) => Some(iids.of(id)),
+            EraseKey::Bytes(_) => None,
         }).collect();
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
-        let read = rtdb_query::prefetch(&head, &self.buffers, &reads, head.cut(), &mut admission).await?;
-        let (mut ids, mut unmatched) = (BTreeSet::new(), Vec::new());
-        for key in keys {
-            let events = match &key {
-                EraseKey::Bytes(bytes) => {
-                    let (lo, hi) = exact(bytes);
-                    read.range(table, &lo, &hi)?.first().map(|(_, events)| events.as_slice()).unwrap_or_default()
-                }
-                EraseKey::Id(id) => read.point(table, iids.of(id))?,
-            };
-            match events.iter().any(|event| matches!(event.operation, StoredOperation::Put(_))) {
-                true => { ids.insert(entity_id(events)?); }
-                false => unmatched.push(key),
-            }
-        }
-        Ok((ids.into_iter().collect(), unmatched))
+        let held = rtdb_query::entities_ever(&head, &self.buffers, table, &ranges, &points, &mut admission).await?;
+        let unmatched = keys.iter()
+            .filter(|key| !named_ids(key).iter().any(|id| held.contains_key(&iids.of(id))))
+            .cloned().collect();
+        Ok((held.into_values().collect(), unmatched))
     }
 
     /// The ids of the entities `iids` name in `table`, read from the rows they were put with: a retry recovers what its
@@ -335,6 +330,17 @@ fn entity_id(events: &[rtdb_format::data::StoredEvent]) -> Result<EntityId> {
         StoredOperation::Put(cells) => cells.get("_id").map(rtdb_types::Value::owned_entity_id),
         _ => None,
     }).ok_or_else(|| Anomaly::fault("rtdb/erase-selector", "A range read an entity with no put naming its id"))?
+}
+
+/// Every id `key` may name: the binary id and the string id its bytes spell, or the typed id itself. A keys erase
+/// erases each, whether or not the issuer holds it, since a descendant may.
+fn named_ids(key: &EraseKey) -> Vec<EntityId> {
+    match key {
+        EraseKey::Bytes(bytes) => std::iter::once(EntityId::Binary(bytes.clone()))
+            .chain(std::str::from_utf8(bytes).ok().map(|text| EntityId::String(text.to_owned())))
+            .collect(),
+        EraseKey::Id(id) => vec![id.clone()],
+    }
 }
 
 /// The keyed iid `key` is recorded by where it names nothing: a key's as the binary id it spells.

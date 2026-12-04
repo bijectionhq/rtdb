@@ -52,8 +52,10 @@ Erase is its own command and never a submit mutation.
 It names its rows by entity key, by typed entity id, or by byte ranges of key, never by iid.
 A key names the entity whose binary or string id it spells; an integer, uuid or keyword id is named by a typed id, an exact match.
 A key or a byte range over a table holding an integer, uuid or keyword id refuses `Unsupported{feature: "rtdb/unordered-id"}`, since such an id has no byte order, rather than matching nothing.
-The reply carries `resolved`, the number of entities the selector resolved to, and `unmatched`, the keys and ids that named no entity, which are not erased.
-An erase that resolves no entity commits nothing: its cut is the one it resolved at and its `erase_by` that cut's time.
+A keys erase erases every id each key may name, the binary and the string id a key spells, whether or not the issuing database holds it, since a database forked from it may.
+It resolves against every version the issuing database holds, deleted entities and every valid time included.
+The reply carries `resolved`, the number of entities the issuing database holds under the selector, and `unmatched`, the keys and ids under which it holds none; those are erased all the same.
+A predicate erase that resolves no entity commits nothing: its cut is the one it resolved at and its `erase_by` that cut's time.
 An identical retry under the same principal-scoped retry key returns the original cut, `erase_by`, `resolved` and `unmatched`.
 RTDB records what an erase resolved to by keyed iid alone, never an id, since an id is often the value erased: a retry's `unmatched` echoes the retry's own keys whose iids the record holds.
 The permit digest is stored in the erase record for audit and is not judged.

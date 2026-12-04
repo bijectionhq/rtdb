@@ -445,18 +445,21 @@ message EraseRequest {
 }
 
 message EraseRecorded {
-  // The erase's own commit position and its admission time. An erase whose
-  // selector resolved no entity commits nothing: its cut is the one it
+  // The erase's own commit position and its admission time. A predicate
+  // erase that resolved no entity commits nothing: its cut is the one it
   // resolved at.
   Cut cut = 1;
   // The legal deadline by which every covered version is unreadable; for an
   // erase that resolved no entity, its cut's time.
   sint64 erase_by_micros = 2;
-  // How many entities of the request's table the selector resolved to and the
-  // erase names. An identical retry reports the first attempt's count.
+  // How many entities of the request's table the issuing database holds
+  // under the selector, at any time. An identical retry reports the first
+  // attempt's count.
   uint64 resolved = 3;
-  // The selector's keys and ids that named no entity, in request order. None
-  // is erased, and an identical retry reports the first attempt's list.
+  // The selector's keys and ids under which the issuing database holds no
+  // entity, in request order. A keys erase erases them all the same, since a
+  // descendant may hold them. An identical retry reports the first attempt's
+  // list.
   repeated UnmatchedKey unmatched = 4;
 }
 

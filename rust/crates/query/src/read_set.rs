@@ -9,7 +9,7 @@ use rtdb_index::{
 use rtdb_storage::cache::BufferPool;
 use rtdb_temporal::time_map::{self, TimeLookup, batch_iid, batches_table, receipt_id, receipts_table};
 use rtdb_types::{
-    Anomaly, AnomalyKind, Iid, MemoryBudget, MemoryReservation, OverloadCause, Result, StructFields, TableRef, Timestamp, Value,
+    Anomaly, AnomalyKind, EntityId, Iid, MemoryBudget, MemoryReservation, OverloadCause, Result, StructFields, TableRef, Timestamp, Value,
     rtdb_v1::LabelScope,
 };
 use tokio_util::sync::CancellationToken;
@@ -203,6 +203,57 @@ pub async fn prefetch(
     Ok(set)
 }
 
+/// Every entity of `table` that some version at or below `head`'s cut put under an `_id` in one of `ranges`, or under
+/// one of `iids`, at any system or valid time: deleted entities and those only a historical file holds included, those
+/// the lineage's erasures already hide excepted. A bounded range over a table holding an id with no byte order refuses
+/// [`UNORDERED_ID`]. Every event matched is charged to `admission`.
+pub async fn entities_ever(
+    head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef, ranges: &[(Vec<u8>, Vec<u8>)], iids: &BTreeSet<Iid>,
+    admission: &mut Admission,
+) -> Result<BTreeMap<Iid, EntityId>> {
+    let named = BTreeSet::from([table.clone()]);
+    let missing = head.unresident(&named);
+    let resident;
+    let head = if missing.is_empty() { head } else {
+        resident = head.make_resident(&missing).await?;
+        &resident
+    };
+    let reader = Reader::history(head, storage, Arc::clone(admission.reservation_mut().budget()))?;
+    let mut charge = Charge { admission, bytes: 0 };
+    let mut found = BTreeMap::<Iid, EntityId>::new();
+    let identity_column = ["_id".to_owned()];
+    if !ranges.is_empty() {
+        let whole = ranges.iter().any(|(lo, hi)| lo.is_empty() && hi.is_empty());
+        reader.visit_with_columns(table, (Iid::MIN, Iid::MAX), Some(&identity_column), &mut |event| {
+            let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
+            let Some(id) = cells.get("_id") else { return Ok(()) };
+            if found.contains_key(&event.iid) { return Ok(()); }
+            let within = match key_bytes(id) {
+                Some(key) => ranges.iter().any(|(lo, hi)| key >= lo.as_slice() && (hi.is_empty() || key < hi.as_slice())),
+                None if whole => true,
+                None => return Err(unordered_id(table)),
+            };
+            if within {
+                charge.event(&event)?;
+                found.insert(event.iid, id.owned_entity_id()?);
+            }
+            Ok(())
+        }).await?;
+    }
+    for iid in iids {
+        reader.visit_with_columns(table, (*iid, *iid), Some(&identity_column), &mut |event| {
+            let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
+            let Some(id) = cells.get("_id") else { return Ok(()) };
+            if !found.contains_key(&event.iid) {
+                charge.event(&event)?;
+                found.insert(event.iid, id.owned_entity_id()?);
+            }
+            Ok(())
+        }).await?;
+    }
+    Ok(found)
+}
+
 /// The projected basis of `cut` under `scope`: how many batches at or below it wrote a label the scope reads.
 pub async fn projected_basis(
     head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, scope: &LabelScope,
@@ -269,6 +320,13 @@ impl<'a> Reader<'a> {
         let at_head = head.snapshot.tx_basis().is_none_or(|basis| position >= basis.tx_id.0);
         let snapshot = if at_head { head.snapshot.clone() } else { head.snapshot.clone().with_system_time_cap(Some(cut.system_time))? };
         Ok(Self { snapshot, storage, memory, cancellation: CancellationToken::new(), cut, position, at_head })
+    }
+
+    /// A reader of every version at or below `head`'s cut, historical files included.
+    fn history(head: &HeadState, storage: &'a Arc<BufferPool>, memory: Arc<MemoryBudget>) -> Result<Self> {
+        let mut reader = Self::new(head, storage, head.cut(), memory)?;
+        reader.at_head = false;
+        Ok(reader)
     }
 
     fn admits(&self, event: &StoredEvent) -> bool {
