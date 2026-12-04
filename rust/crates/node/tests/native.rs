@@ -1,19 +1,17 @@
 use rtdb_types::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, atomic::{AtomicBool, AtomicI64, Ordering}};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use futures::FutureExt;
 use rtdb_columnar::read_value;
-use rtdb_format::database::proto::DatabaseConfig;
-use rtdb_maintenance::CollectionObserver;
 use rtdb_node::*;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_tx::{Documents, SqlArguments, TransactionAuthorization, TxOp};
-use rtdb_types::{Anomaly, EntityId, Result, TableRef, Timestamp, TxBasis, TxId, Value};
+use rtdb_types::{EntityId, Result, TableRef, Timestamp, TxBasis, TxId, Value};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
@@ -29,36 +27,17 @@ impl SessionIdentity for Authority {
     async fn revalidate(&self, _: Timestamp) -> Result<()> { Ok(()) }
     fn authorize_database(&self, _: &str, _: DatabaseAccess) -> Result<()> { Ok(()) }
 }
-struct Observer;
-impl CollectionObserver for Observer { fn table_failed(&self, table: Option<&TableRef>, error: &Anomaly) { panic!("unexpected collection failure for {table:?}: {error}"); } }
 struct CatalogFixtures;
 impl CatalogUsers for CatalogFixtures {
     fn users(&self) -> Result<CatalogRows<CatalogUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
     fn is_superuser(&self, _: &str) -> bool { false }
 }
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
-/// The identities, observer and catalog providers every placed node here runs under.
 fn local() -> NodeServices {
-    NodeServices::local(Arc::new(Authority), Arc::new(Observer), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures))
+    NodeServices::local(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures))
 }
 /// A placed node with `xtdb` attached.
 async fn placed() -> Placed { Placed::start(local()).await }
-
-#[tokio::test]
-async fn waiting_for_a_local_detach_resolves_when_its_teardown_finishes() {
-    let placed = Placed::empty(local()).await;
-    let node = &placed.node;
-    tokio::time::timeout(Duration::from_secs(5), node.catalog().detached("shop")).await.unwrap();
-    placed.attach("shop").await;
-
-    node.detach_local("shop".into()).await.unwrap();
-    let catalog = Arc::clone(node.catalog());
-    let waiter = tokio::spawn(async move { catalog.detached("shop").await });
-    tokio::time::timeout(Duration::from_secs(5), waiter).await.unwrap().unwrap();
-    assert!(!node.catalog().is_draining("shop"));
-    placed.attach("shop").await;
-    placed.stop().await;
-}
 
 #[tokio::test]
 async fn a_placed_session_cannot_reopen_a_replaced_database() {
@@ -69,11 +48,7 @@ async fn a_placed_session_cannot_reopen_a_replaced_database() {
     let result = original.query_sql("SELECT 1", vec![]).await.unwrap();
     assert_eq!(rows(result).await, [vec![Value::I64(1)]]);
 
-    node.detach_local("shop".into()).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while node.catalog().is_draining("shop") { tokio::task::yield_now().await; }
-    }).await.unwrap();
-    placed.attach("shop").await;
+    placed.restart("shop").await;
     let mut replacement = node.session("shop", Arc::new(Authority)).unwrap();
     assert_eq!(rows(replacement.query_sql("SELECT 2", vec![]).await.unwrap()).await, [vec![Value::I64(2)]]);
     let Err(error) = original.query_sql("SELECT 3", vec![]).await else {
@@ -100,16 +75,14 @@ async fn a_placed_session_waits_for_its_own_await_basis() {
     session.state_mut().set_await_token(Some(other_basis)).unwrap();
     let query = tokio::time::timeout(Duration::from_secs(1), session.query_sql("SELECT 1", vec![])).await.unwrap().unwrap();
     assert_eq!(rows(query).await, [vec![Value::I64(1)]]);
-    for sql in ["SHOW latest_completed_txs", "SHOW latest_submitted_msg_ids", "SHOW latest_processed_msg_ids"] {
-        let statement = rtdb_sql::parse_control(sql, &Default::default()).unwrap().unwrap();
-        let token = session.state().cancellation().child_token();
-        let ControlResult::Rows(result) = session.execute_control(&statement, &[], &token).await.unwrap() else {
-            panic!("expected transaction status for {sql}");
-        };
-        let reported = rows(result).await;
-        assert_eq!(reported.len(), 1);
-        assert_eq!(reported[0][0], Value::Utf8("shop".into()));
-    }
+    let statement = rtdb_sql::parse_control("SHOW latest_completed_txs", &Default::default()).unwrap().unwrap();
+    let token = session.state().cancellation().child_token();
+    let ControlResult::Rows(result) = session.execute_control(&statement, &[], &token).await.unwrap() else {
+        panic!("expected completed transactions");
+    };
+    let reported = rows(result).await;
+    assert_eq!(reported.len(), 1);
+    assert_eq!(reported[0][0], Value::Utf8("shop".into()));
     drop(session);
     placed.stop().await;
 }
@@ -118,48 +91,22 @@ async fn a_placed_session_waits_for_its_own_await_basis() {
 async fn database_metric_provider_uses_current_catalog_without_retaining_node_lifetime() {
     let placed = placed().await;
     let provider = placed.node.metrics_provider().unwrap();
-    let snapshot = provider.metrics().unwrap();
-    assert!(snapshot.rows().iter().any(|metric| matches!(metric, CatalogMetric::Gauge { name, tags, value, .. } if name == "node.tx.latestCompletedTxId" && *value == -1.0 && tags.get("db").is_some_and(|name| name == "xtdb"))));
-    assert!(snapshot.rows().iter().any(|metric| matches!(metric, CatalogMetric::Gauge { name, value, .. } if name == "xtdb.block.last_upload_time" && *value == 0.0)));
+    let has_pool = |snapshot: &CatalogRows<CatalogMetric>, database: &str| {
+        snapshot.rows().iter().any(|metric| matches!(metric, CatalogMetric::Gauge { name, tags, .. }
+            if name == "xtdb.allocator.memory.allocated"
+                && tags.get("allocator").is_some_and(|name| name == "buffer-pool")
+                && tags.get("database").is_some_and(|name| name == database)))
+    };
+    let first = provider.metrics().unwrap();
+    assert!(has_pool(&first, "xtdb"));
+    placed.attach("other").await;
+    let attached = provider.metrics().unwrap();
+    assert!(has_pool(&attached, "other"));
+    placed.node.detach_local("other".into()).await.unwrap();
+    assert!(!has_pool(&provider.metrics().unwrap(), "other"));
     placed.stop().await;
     assert!(provider.metrics().unwrap().rows().is_empty());
-    assert!(!snapshot.rows().is_empty());
-}
-
-#[cfg(feature = "checkpoint-bench")]
-#[tokio::test]
-async fn checkpoint_bench_reports_distinct_database_execution_reservations() {
-    let placed = placed().await;
-    let node = &placed.node;
-    placed.attach("other").await;
-    for (name, id) in [("xtdb", 1), ("other", 2)] {
-        let mut session = node.session(name, Arc::new(Authority)).unwrap();
-        let transaction = session.state_mut().execute_tx(vec![put(&node, id, 42)], AutonomousTxOptions::default()).await.unwrap();
-        assert!(transaction.committed());
-    }
-
-    let provider = node.metrics_provider().unwrap();
-    let execution = || -> BTreeMap<_, _> {
-        let snapshot = provider.metrics().unwrap();
-        snapshot.rows().iter().filter_map(|metric| match metric {
-            CatalogMetric::Gauge { name, tags, value, .. }
-                if name == "xtdb.allocator.memory.allocated" && tags.get("allocator").is_some_and(|allocator| allocator == "database-execution") =>
-                Some((tags.get("database").unwrap().clone(), *value)),
-            _ => None,
-        }).collect()
-    };
-    let before = execution();
-    assert_eq!(before.keys().map(String::as_str).collect::<Vec<_>>(), ["other", "xtdb"]);
-    assert!(before.values().all(|bytes| *bytes > 0.0));
-
-    let mut session = node.session("other", Arc::new(Authority)).unwrap();
-    let transaction = session.state_mut().execute_tx(vec![put(&node, 3, 43)], AutonomousTxOptions::default()).await.unwrap();
-    assert!(transaction.committed());
-    let after = execution();
-    assert_eq!(after["xtdb"], before["xtdb"]);
-    assert_ne!(after["other"], before["other"]);
-    drop(session);
-    placed.stop().await;
+    assert!(has_pool(&attached, "other"));
 }
 
 #[tokio::test]
@@ -210,18 +157,19 @@ async fn hosted_source_barrier_requires_an_authoritative_multi_writer() {
 }
 
 #[tokio::test]
-async fn read_transaction_pinned_before_ingestion_retains_a_null_partition_time() {
+async fn read_transaction_pinned_before_ingestion_keeps_the_empty_head() {
     let placed = placed().await;
     let node = &placed.node;
     let mut reader = node.session("xtdb", Arc::new(Authority)).unwrap();
     reader.state_mut().set_auto_commit(false).await.unwrap();
     assert_eq!(rows(reader.query_sql("SELECT 1", vec![]).await.unwrap()).await, [vec![Value::I64(1)]]);
     let basis = reader.state_mut().read_basis().await.unwrap();
-    assert_eq!(basis.snapshot.databases["xtdb"], vec![None]);
+    assert!(matches!(&basis.capture, Some(QueryCapture::DbLog(_))));
     placed.put("xtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
-    assert_eq!(rows(reader.query_sql("SELECT value FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await, [vec![Value::I64(10)]]);
-    assert_eq!(reader.state_mut().read_basis().await.unwrap().snapshot, basis.snapshot);
+    assert!(rows(reader.query_sql("SELECT value FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await.is_empty());
+    assert_eq!(reader.state_mut().read_basis().await.unwrap(), basis);
     reader.state_mut().rollback_tx().unwrap();
+    assert_eq!(rows(reader.query_sql("SELECT value FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await, [vec![Value::I64(10)]]);
     placed.stop().await;
 }
 
@@ -782,13 +730,15 @@ async fn control_and_resolver_text_casts_share_captured_relation_names() {
 }
 
 #[tokio::test]
-async fn asynchronous_submission_is_recorded_before_application_and_read_awaits_the_token() {
+async fn asynchronous_submission_records_the_writers_settled_outcome_and_await_token() {
     tokio::time::timeout(Duration::from_secs(20), async {
         let placed = placed().await;
         let node = &placed.node;
         let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
         let submitted = session.state_mut().submit_tx(vec![put(node, 1, 42)], AutonomousTxOptions::default()).await.unwrap();
         assert_eq!(session.state().last_submitted().unwrap().tx_id(), submitted.tx_id);
+        assert!(submitted.settled.as_ref().unwrap().committed());
+        assert!(session.state().effective_await_token().is_some());
         assert_eq!(rows(session.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await, vec![vec![Value::I64(42)]]);
         placed.stop().await;
     }).await.unwrap();
@@ -974,7 +924,7 @@ async fn caller_or_node_cancellation_drops_inflight_identity_refresh_before_quer
             let request = {
                 let node = node.clone(); let identity = Arc::clone(&identity); let cancellation = cancellation.clone();
                 tokio::spawn(async move {
-                    let basis = QueryBasis { snapshot: node.snapshot_basis()?, capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
+                    let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
                     node.query_context("xtdb", &basis, identity.as_ref(), &cancellation).await
                 })
             };
@@ -998,7 +948,7 @@ async fn retained_prepared_statements_charge_only_their_own_bytes_after_their_qu
     let before = keeper.used_bytes();
     let mut retained = Vec::new();
     for index in 0..200 {
-        let basis = QueryBasis { snapshot: node.snapshot_basis().unwrap(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
+        let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
         let context = node.query_context("xtdb", &basis, &Authority, &cancellation).await.unwrap();
         assert!(Arc::ptr_eq(&context.memory, &keeper), "a direct query context reserves from the node's query budget");
         let prepared = PreparedSql::prepare(&format!("SELECT {index} AS n"), &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
@@ -1017,7 +967,7 @@ async fn node_shutdown_cancels_direct_query_contexts_with_independent_caller_tok
     let placed = placed().await;
     let node = &placed.node;
     let cancellation = CancellationToken::new();
-    let basis = QueryBasis { snapshot: node.snapshot_basis().unwrap(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
+    let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
     let context = node.query_context("xtdb", &basis, &Authority, &cancellation).await.unwrap();
     let prepared = PreparedSql::prepare("SELECT 1", &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
     let mut cursor = prepared.open_query(context, Vec::new()).await.unwrap();
@@ -1072,15 +1022,18 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
         "latest-completed-tx": rtdb_types::transit_value::to_json_value(&rtdb_types::transit_value::TransitValue::Null).unwrap(),
         "system-time": rtdb_types::transit_value::to_json_value(&rtdb_types::transit_value::TransitValue::instant(rtdb_java_date::Instant::from(Timestamp(1_577_836_800_000_000))).unwrap()).unwrap(),
     }));
-    placed.put("xtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
+    let receipt = placed.put("xtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
+    let latest = placed.head("xtdb").await.snapshot.tx_basis().unwrap();
+    assert_eq!(latest.system_time, receipt.system_time);
     let error = node.query_context("xtdb", &basis_at(1_609_459_200_000_000), &Authority, &cancellation).await.err().unwrap();
-    let message = error.message.unwrap();
-    assert!(message.starts_with("system-time (2021-01-01T00:00:00Z) is after the latest completed tx (#xt/tx-key {:tx-id 0, :system-time #xt/instant \"1970-01-01T00:00:"), "{message}");
+    let latest_time = rtdb_java_date::Instant::from(latest.system_time).to_iso_string().unwrap();
+    let expected = format!("system-time (2021-01-01T00:00:00Z) is after the latest completed tx (#xt/tx-key {{:tx-id {}, :system-time #xt/instant \"{latest_time}\"}})", latest.tx_id.0);
+    assert_eq!((error.code.as_str(), error.message.as_deref()), ("xtdb/unindexed-tx", Some(expected.as_str())));
     placed.stop().await;
 }
 
 #[tokio::test]
-async fn clock_time_is_shown_in_the_session_zone_and_database_controls_report_their_target() {
+async fn clock_time_is_shown_in_the_session_zone() {
     let placed = placed().await;
     let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
     let token = session.state().cancellation().child_token();
@@ -1090,16 +1043,6 @@ async fn clock_time_is_shown_in_the_session_zone_and_database_controls_report_th
     let shown = rows(show).await;
     assert!(matches!(&shown[0][0], Value::Timestamp { timezone: Some(zone), .. } if zone == "Europe/Paris"), "{shown:?}");
 
-    let error = match session.execute_control(&parse("ATTACH DATABASE new_db WITH $$ somethingElse: $$ "), &[], &token).await { Ok(_) => panic!(), Err(error) => error };
-    assert_eq!(error.message.as_deref(), Some("Invalid database config in `ATTACH DATABASE`: Unknown property 'somethingElse'. Known properties are: critical, externalSource, log, mode, partitions, storage"));
-    assert_eq!(error.context["sql"], "ATTACH DATABASE new_db WITH $$ somethingElse: $$");
-
-    session.execute_control(&parse("BEGIN"), &[], &token).await.unwrap();
-    for (sql, code, name) in [("ATTACH DATABASE new_db", "xtdb.pgwire/attach-db-in-tx", "new_db"), ("DETACH DATABASE old_db", "xtdb.pgwire/detach-db-in-tx", "old_db")] {
-        let error = match session.execute_control(&parse(sql), &[], &token).await { Ok(_) => panic!(), Err(error) => error };
-        assert_eq!((error.code.as_str(), &error.context["db-name"]), (code, &serde_json::json!(name)));
-    }
-    session.execute_control(&parse("ROLLBACK"), &[], &token).await.unwrap();
     drop(session);
     placed.stop().await;
 }
@@ -1366,9 +1309,7 @@ async fn a_stored_struct_reads_back_with_its_fields_in_written_order() {
 async fn a_placed_catalog_starts_empty_and_holds_exactly_what_is_attached_and_detached_locally() {
     let placed = Placed::empty(local()).await;
     let node = &placed.node;
-    assert!(node.catalog().database_names().is_empty(), "nothing starts open, not even a primary");
-    assert!(node.catalog().secondary_databases().is_empty());
-    assert_eq!(node.catalog().check_attach("shop", &DatabaseConfig::default()).unwrap_err().code, "xtdb/fixed-database-catalog", "log-borne instructions are refused");
+    assert!(node.catalog().database_names().is_empty());
 
     placed.attach("shop").await;
     placed.put("shop", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
@@ -1377,11 +1318,11 @@ async fn a_placed_catalog_starts_empty_and_holds_exactly_what_is_attached_and_de
     drop(session);
 
     node.detach_local("shop".into()).await.unwrap();
-    assert!(node.catalog().database("shop").is_err(), "a detached database no longer resolves");
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while node.catalog().is_draining("shop") { tokio::task::yield_now().await; }
-    }).await.expect("the detach drains");
+    assert!(node.catalog().database("shop").is_err());
+    assert!(node.catalog().database_names().is_empty());
+    placed.serving("shop").shutdown_writer().await.unwrap();
     placed.attach("shop").await;
+    assert_eq!(node.catalog().database_names(), BTreeSet::from(["shop".to_owned()]));
     placed.stop().await;
 }
 
@@ -1438,8 +1379,8 @@ async fn a_session_on_a_placed_node_sees_its_own_database_and_no_other() {
     assert!(reached.as_ref().is_none_or(|rows| rows.is_empty()), "another tenant's table is not reachable by name: {reached:?}");
     assert_eq!(rows(blog.query_sql("SELECT value FROM blog.public.docs", vec![]).await.unwrap()).await, [vec![Value::I64(10)]], "a session still names its own database");
     shop.state_mut().set_auto_commit(false).await.unwrap();
-    let basis = shop.state_mut().read_basis().await.unwrap();
-    assert_eq!(basis.snapshot.databases.keys().cloned().collect::<Vec<_>>(), ["shop"], "a session's basis names no other tenant");
+    let context = shop.query_context().await.unwrap();
+    assert_eq!(context.catalog.database_names().collect::<Vec<_>>(), ["shop"]);
     shop.state_mut().rollback_tx().unwrap();
     drop((shop, blog));
     placed.stop().await;

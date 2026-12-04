@@ -299,6 +299,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(log,db): a fence answered after the roll's check refuses the roll in place` (eg-s6/roll3): not built; run `cargo check --locked -p rtdb-log -p rtdb-db --tests`, then `cargo test --locked -p rtdb-log seat_writer::tests::a_fence_answered_after_the_check_refuses_the_roll_in_place_and_keeps_the_capability`; proofs: P24 clause (8) (open).
 - `feat(multi): a node's open cap and per-open memory default from its memory budget` (eg-s6/idle): built: no. Run `cargo check --locked -p rtdb-multi -p rtdb-e2e --tests`, `cargo test --locked -p rtdb-multi agent::admission`.
 
+- `test(node): the native suite reads placed attachments` (codex-nativetests): built: no. Run `cargo check --locked -p rtdb-node --features testing --tests` and `cargo test --locked -p rtdb-node --features testing --test native`. The native SQL snapshot-token cases still need the placed query context to install the issuer and admission in `node/src/sql_snapshots.rs`.
+
 ## Regressions
 
 - Resolved by deletion (`refactor(db,conformance,tools)!: delete the classic replication crate`, eg-s6/b2): flight-sql Store Append returning Internal "Source reader did not advance" lived in `replication/src/driver/intake.rs`, which no longer exists, and no node runs the classic intake.
