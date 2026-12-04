@@ -34,13 +34,24 @@ pub struct ColdParked {
 }
 
 impl MultiDatabase {
+    /// What a park makes of `error`. A round that finds records above the log's commit names no head, which any read
+    /// answers `rtdb/log-unavailable`; to a park, before its fence, that is the tail moving, and it refuses as such.
+    async fn tail_moving_or(&self, error: Anomaly) -> Anomaly {
+        match self.stream.fresh_head().await {
+            Ok(crate::db_log::FreshHead::Uncommitted) if error.code == "rtdb/log-unavailable" => tail_moving(),
+            _ => error,
+        }
+    }
+
     /// Stops admitting writes, flushes, and cuts a root exact at the head from what is flushed, while this writer still
     /// holds its segment; then fences the segment only to learn the end it recovered. The writer is withdrawn: its
     /// segment accepts no more appends. [`MultiDatabase::seal_parked`] then installs the root.
     /// An end past the root, which an append that timed out yet reached a keeper causes, refuses
     /// `rtdb/park-tail-moving`: the fenced writer cannot fold it, so the database fails over instead.
     pub async fn park_cold(&mut self) -> Result<ColdParked> {
-        self.refresh().await?;
+        if let Err(error) = self.refresh().await {
+            return Err(self.tail_moving_or(error).await);
+        }
         let tenure = self.authority()?;
         let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
         let opened = self.seat.held().ok_or_else(no_writer)?.opened;
@@ -73,7 +84,10 @@ impl MultiDatabase {
             Ok(ColdParked { due, root, chain: recovered })
         }.await;
         self.parking = false;
-        parked
+        match parked {
+            Err(error) => Err(self.tail_moving_or(error).await),
+            parked => parked,
+        }
     }
 
     /// The old writer's half of a planned move: fences this writer's own segment and withdraws, returning the end the

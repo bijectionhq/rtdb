@@ -56,14 +56,26 @@ pub(crate) enum FreshHead {
     Held { head: Lsn, last_masking: Lsn, epoch: Epoch },
     /// The head names another segment, or is parked or ended: a successor fenced the seat's segment.
     Fenced,
+    /// The round answered on the seat's own segment with records above its commit: the tail is still moving, so the
+    /// round names no head. A plain reader answers it as `Unavailable` ([`Self::committed`]).
+    Uncommitted,
 }
 
 impl FreshHead {
-    /// The head, while this residence writes the head's segment at `epoch`.
-    pub(crate) fn held_at(self, epoch: Epoch) -> Option<Lsn> {
+    /// This answer, or `Unavailable` while the tail is moving: what a reader that needs a head makes of it.
+    pub(crate) fn committed(self) -> DbLogResult<Self> {
         match self {
-            Self::Held { head, epoch: held, .. } if held == epoch => Some(head),
-            Self::Held { .. } | Self::Fenced => None,
+            Self::Uncommitted => Err(DbLogError::Unavailable),
+            held_or_fenced => Ok(held_or_fenced),
+        }
+    }
+
+    /// The head, while this residence writes the head's segment at `epoch`; `Unavailable` while the tail is moving.
+    pub(crate) fn held_at(self, epoch: Epoch) -> DbLogResult<Option<Lsn>> {
+        match self {
+            Self::Held { head, epoch: held, .. } if held == epoch => Ok(Some(head)),
+            Self::Held { .. } | Self::Fenced => Ok(None),
+            Self::Uncommitted => Err(DbLogError::Unavailable),
         }
     }
 }
@@ -166,6 +178,7 @@ impl DbLog {
         match self.fresh_head().await? {
             FreshHead::Held { head, .. } => Ok(head),
             FreshHead::Fenced => Err(log_error(rtdb_logkeeper::log::LogError::Fenced)),
+            FreshHead::Uncommitted => Err(DbLogError::Unavailable),
         }
     }
 
@@ -177,15 +190,17 @@ impl DbLog {
         match seat.log.fresh(DbId(self.database)).await {
             Ok(Fresh::Hot { segment, query, .. }) if segment.id == seat.segment.id => {
                 if !query.committed() {
-                    return Err(DbLogError::Unavailable);
+                    return Ok(FreshHead::Uncommitted);
                 }
                 Ok(FreshHead::Held { head: query.target, last_masking: query.last_masking.min(query.target), epoch: seat.epoch })
             }
             Ok(Fresh::Hot { .. } | Fresh::Settled(_)) | Err(LogError::Fenced) => Ok(FreshHead::Fenced),
-            // No round answers while the head still names a fenced segment no successor has replaced yet. The seat's
-            // own fence is final, so it settles that this seat no longer writes, though it answers no head.
+            // No round answers while the head still names a fenced segment no successor has replaced yet, nor while the
+            // seat's own segment holds records above its commit. The seat's own fence is final, so it settles that this
+            // seat no longer writes, though it answers no head; records above the commit are the tail moving.
             Err(LogError::Unavailable) => match seat.log.query(&seat.segment).await {
                 Ok(query) if query.fenced => Ok(FreshHead::Fenced),
+                Ok(query) if !query.committed() => Ok(FreshHead::Uncommitted),
                 Ok(_) | Err(_) => Err(DbLogError::Unavailable),
             },
             Err(error) => Err(log_error(error)),

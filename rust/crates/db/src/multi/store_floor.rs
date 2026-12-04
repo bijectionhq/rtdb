@@ -85,7 +85,7 @@ impl MultiDatabase {
 
     pub(super) async fn require_store_writer_prefix(&mut self, tenure: Tenure, head: Lsn) -> Result<()> {
         // A successor can fence the writer without adding any log record.
-        let Some(confirmed) = self.stream.fresh_head().await.map_err(db_log_error)?.held_at(tenure.epoch) else {
+        let Some(confirmed) = self.stream.fresh_head().await.and_then(|head| head.held_at(tenure.epoch)).map_err(db_log_error)? else {
             self.tenure = None;
             self.withdraw_writer();
             return Err(no_writer());

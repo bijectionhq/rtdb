@@ -140,6 +140,20 @@ async fn a_record_a_keeper_accepted_past_the_parked_root_refuses_the_park_as_tai
 }
 
 #[tokio::test]
+async fn a_read_while_a_keeper_holds_a_record_past_the_commit_is_unavailable_not_tail_moving() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "flushed")).await.unwrap();
+    writer.flush().await.unwrap();
+    adopt_window(&log, &handle, &writer, 3_600_000_000).await;
+
+    assert_eq!(writer.tx_status(&[1; 16]).await.unwrap_err().code, "rtdb/log-unavailable");
+    assert!(matches!(handle.head(db()).await.unwrap().head, Head::Hot { .. }));
+}
+
+#[tokio::test]
 async fn a_seal_whose_fence_recovers_a_record_past_the_parked_root_refuses_as_tail_moving() {
     let cell = Cell::new();
     let log = MemoryLog::default();
