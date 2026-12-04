@@ -951,7 +951,7 @@ impl MultiDatabase {
             return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
         }
         let turn = turn.ok_or_else(store_hold::stale_read_turn)?;
-        self.require_local_store_turn(basis, turn).await?;
+        self.store_retention().require_local_store_turn(basis, turn).await?;
         let state = self.state();
         state.require_retained_store_delivery(&self.db_log, &self.buffers, turn.retained_from(), basis, ranges).await?;
         turn.require_unexpired(self.keeper_time().await?.upper.0)

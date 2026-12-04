@@ -319,24 +319,34 @@ fn require_plain_store(meta: &FoldMeta) -> Result<()> {
     Ok(())
 }
 
+pub struct StoreRetention<'a> {
+    pub(super) database: &'a mut MultiDatabase,
+}
+
 impl MultiDatabase {
+    pub fn store_retention(&mut self) -> StoreRetention<'_> {
+        StoreRetention { database: self }
+    }
+}
+
+impl StoreRetention<'_> {
     /// Refuses `rtdb/cursor-expired` for a Store read of this database at `basis` below the admitted Store floor.
     pub fn require_store_basis_retained(&self, basis: Basis) -> Result<()> {
-        let state = self.state();
+        let state = self.database.state();
         let floor = state.store_purge_floor.max(state.transactions.head().meta.store().history_floor());
-        if basis.database_id() == self.database_id() && basis.position() < floor {
+        if basis.database_id() == self.database.database_id() && basis.position() < floor {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The requested basis precedes the admitted Store floor"));
         }
         Ok(())
     }
 
     pub async fn enter_local_store_read(&mut self, at: At) -> Result<StoreReadTurn> {
-        self.refresh().await?;
+        self.database.refresh().await?;
         self.admit_store_turn(StoreReadPoint::Read(at), None).await
     }
 
     pub async fn enter_local_store_watch(&mut self, after: Basis) -> Result<StoreReadTurn> {
-        self.refresh().await?;
+        self.database.refresh().await?;
         self.admit_store_turn(StoreReadPoint::Watch(after), None).await
     }
 
@@ -360,31 +370,31 @@ impl MultiDatabase {
             _ => return Err(watch_gap()),
         };
         let same_database_id = requested.is_none_or(|basis| basis.database_id() == hold.basis.database_id());
-        if hold.basis.database_id() != self.database_id()
+        if hold.basis.database_id() != self.database.database_id()
             || !admission::admits_request(mode, hold.basis.position(), requested.map(Basis::position), same_database_id)
         {
             return Err(watch_gap());
         }
         let change_history = matches!(point, StoreReadPoint::Watch(_));
-        self.refresh().await?;
+        self.database.refresh().await?;
         let writer_epoch = self.settled_store_writer()?;
-        if self.state().transactions.pending_erasure().is_some() {
+        if self.database.state().transactions.pending_erasure().is_some() {
             return Err(erasure_pending());
         }
-        let time = self.keeper_time().await?;
-        let retained = self.state().store_holds().find(hold, reader, time.upper.0).map_err(|_| watch_gap())?;
-        if change_history && (!retained.change_history || hold.basis.position() < self.state().retained_changes_after()?) {
+        let time = self.database.keeper_time().await?;
+        let retained = self.database.state().store_holds().find(hold, reader, time.upper.0).map_err(|_| watch_gap())?;
+        if change_history && (!retained.change_history || hold.basis.position() < self.database.state().retained_changes_after()?) {
             return Err(watch_gap());
         }
         let mut turn = self.admit_store_turn(point, Some(retained)).await?;
         let lower = time.lower.0;
         let admission = OrderedStoreWatchTurn { receipt: hold.id, receiver };
         let use_record = OrderedStoreHold { id, change_history, watch_turn: Some(admission), ..retained };
-        self.state().store_holds().check_new(use_record, lower)?;
-        self.append_control(writer_epoch, Record::StoreHold {
+        self.database.state().store_holds().check_new(use_record, lower)?;
+        self.database.append_control(writer_epoch, Record::StoreHold {
             change: StoreHoldChange::Retain(use_record), lower_bound_micros: lower,
         }).await?;
-        turn.require_unexpired(self.keeper_time().await?.upper.0)?;
+        turn.require_unexpired(self.database.keeper_time().await?.upper.0)?;
         turn.watch = Some((StoreVersionHoldKey { basis: hold.basis, id }, admission));
         Ok(turn)
     }
@@ -392,32 +402,32 @@ impl MultiDatabase {
     pub(super) async fn finish_held_store_watch(
         &mut self, key: StoreVersionHoldKey, reader: [u8; 32], receiver: StoreWatchReceiver,
     ) -> Result<()> {
-        self.refresh().await?;
-        let Some(hold) = self.state().store_holds().in_flight(key) else { return Ok(()); };
+        self.database.refresh().await?;
+        let Some(hold) = self.database.state().store_holds().in_flight(key) else { return Ok(()); };
         if hold.reader != reader || hold.watch_turn.is_none_or(|turn| turn.receiver != receiver) {
             return Err(stale_read_turn());
         }
         let writer_epoch = self.settled_store_writer()?;
-        if self.state().transactions.pending_erasure().is_some() {
+        if self.database.state().transactions.pending_erasure().is_some() {
             return Err(erasure_pending());
         }
-        let lower = self.keeper_time().await?.lower.0;
-        self.append_control(writer_epoch, Record::StoreHold {
+        let lower = self.database.keeper_time().await?.lower.0;
+        self.database.append_control(writer_epoch, Record::StoreHold {
             change: StoreHoldChange::Release(hold), lower_bound_micros: lower,
         }).await
     }
 
     async fn admit_store_turn(&mut self, point: StoreReadPoint, retained: Option<OrderedStoreHold>) -> Result<StoreReadTurn> {
-        let writer = self.authority()?;
-        let state = self.state();
-        let head = self.durable_transactions().head();
+        let writer = self.database.authority()?;
+        let state = self.database.state();
+        let head = self.database.durable_transactions().head();
         require_plain_store(&head.meta)?;
         let floor = state.store_purge_floor.max(head.meta.store().history_floor());
         let expired = || Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
             "The requested basis precedes the admitted Store floor");
         let basis = match point {
             StoreReadPoint::Read(at) | StoreReadPoint::ReadWindow(at) => {
-                if matches!(at, At::Exactly(basis) if basis.database_id() == self.database_id() && basis.position() < floor) {
+                if matches!(at, At::Exactly(basis) if basis.database_id() == self.database.database_id() && basis.position() < floor) {
                     return Err(expired());
                 }
                 let basis = self.store_read_basis(at, floor).await?;
@@ -450,7 +460,7 @@ impl MultiDatabase {
         }
         let deadline = match retained {
             Some(hold) => {
-                let upper = self.keeper_time().await?.upper.0;
+                let upper = self.database.keeper_time().await?.upper.0;
                 // Time spent admitting and materializing the reply consumes this allowance. The local samples only
                 // carry it to the transport: the keepers' `upper` decided it.
                 let instant = tokio::time::Instant::now();
@@ -476,12 +486,12 @@ impl MultiDatabase {
             watch: None,
             drain: None,
         };
-        self.store_reads.add(&turn);
+        self.database.store_reads.add(&turn);
         Ok(turn)
     }
 
     async fn store_read_basis(&self, at: At, floor: u64) -> Result<Basis> {
-        let current = self.durable_transactions().cut();
+        let current = self.database.durable_transactions().cut();
         match at {
             At::Latest => Ok(current.basis),
             At::Linearizable => Err(Anomaly::unsupported(
@@ -561,7 +571,7 @@ impl MultiDatabase {
         if pos == 0 {
             return Ok(Timestamp::MIN);
         }
-        let (time, _) = self
+        let (time, _) = self.database
             .durable_lookup(BTreeSet::from([ReadKey::BatchTime { pos }]), |_, reads| {
                 Ok(Lookup::Found(reads.batch_time(pos)?))
             })
@@ -570,20 +580,20 @@ impl MultiDatabase {
     }
 
     pub(super) async fn require_local_store_turn(&mut self, basis: Basis, turn: &StoreReadTurn) -> Result<()> {
-        let writer = self.authority()?;
+        let writer = self.database.authority()?;
         let owner = Arc::downgrade(&turn.owner);
-        let meta = &self.durable_transactions().head().meta;
+        let meta = &self.database.durable_transactions().head().meta;
         require_plain_store(meta)?;
-        let ordered = turn.watch.is_none_or(|(key, admission)| self.state().store_holds().in_flight(key)
+        let ordered = turn.watch.is_none_or(|(key, admission)| self.database.state().store_holds().in_flight(key)
             .is_some_and(|hold| hold.watch_turn == Some(admission)));
-        let registered = self.store_reads.0.iter().any(|read| read.retained_from == turn.retained_from && read.owner.ptr_eq(&owner));
+        let registered = self.database.store_reads.0.iter().any(|read| read.retained_from == turn.retained_from && read.owner.ptr_eq(&owner));
         if !admission::admits_delivery(basis == turn.basis, writer.epoch.0, turn.epoch,
             meta.store().writer_fence_position(),
             turn.writer_fence_position, ordered, registered)
         {
             return Err(stale_read_turn());
         }
-        let head = self.state().head;
+        let head = self.database.state().head;
         self.require_store_writer_prefix(writer, head).await
     }
 
@@ -591,23 +601,23 @@ impl MultiDatabase {
         &mut self, reader: [u8; 32], request: StoreVersionHoldRequest,
     ) -> Result<StoreVersionHoldReply> {
         let basis = request.basis();
-        if basis.database_id() != self.database_id() {
+        if basis.database_id() != self.database.database_id() {
             return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
         }
-        self.refresh().await?;
+        self.database.refresh().await?;
         let writer_epoch = self.settled_store_writer()?;
-        let state = self.state();
+        let state = self.database.state();
         if state.transactions.pending_erasure().is_some() {
             return Err(erasure_pending());
         }
         let head = state.head;
 
         self.require_store_writer_prefix(writer_epoch, head).await?;
-        let time = self.keeper_time().await?;
+        let time = self.database.keeper_time().await?;
         let (lower, upper) = (time.lower.0, time.upper.0);
 
         if matches!(request, StoreVersionHoldRequest::Retain { .. } | StoreVersionHoldRequest::Reopen(_)) {
-            let state = self.state();
+            let state = self.database.state();
             let head = state.transactions.head();
             require_plain_store(&head.meta)?;
             if basis.position() < state.store_purge_floor.max(head.meta.store().history_floor()) {
@@ -616,16 +626,16 @@ impl MultiDatabase {
             }
             self.store_read_basis(At::Exactly(basis), 0).await?;
         }
-        let (reply, changes) = self.state().store_holds().plan(request, reader, lower, upper)?;
+        let (reply, changes) = self.database.state().store_holds().plan(request, reader, lower, upper)?;
         if matches!(reply, StoreVersionHoldReply::Held(hold) if hold.change_history)
-            && basis.position() < self.state().retained_changes_after()?
+            && basis.position() < self.database.state().retained_changes_after()?
         {
             return Err(watch_gap());
         }
         for change in changes {
-            self.append_control(writer_epoch, Record::StoreHold { change, lower_bound_micros: lower }).await?;
+            self.database.append_control(writer_epoch, Record::StoreHold { change, lower_bound_micros: lower }).await?;
         }
-        let upper = self.keeper_time().await?.upper.0;
+        let upper = self.database.keeper_time().await?.upper.0;
         if matches!(reply, StoreVersionHoldReply::Held(hold) if upper >= hold.expires_at.0) {
             return Err(unavailable());
         }

@@ -731,17 +731,17 @@ async fn run(
             }
             Command::PublishStorePurgeFloor { since, keep_from, retention_micros, reads, writer, request_memory: _request_memory, reply } => {
                 let result = Box::pin(async {
-                    database.lock().await.publish_store_purge_floor(since, keep_from, retention_micros, &reads, writer).await
+                    database.lock().await.store_retention().publish_store_purge_floor(since, keep_from, retention_micros, &reads, writer).await
                 }).await;
                 let _ = reply.send(result);
             }
             Command::StoreVersionHold { reader, request, reply } => {
-                let result = Box::pin(async { database.lock().await.store_version_hold(reader, request).await }).await;
+                let result = Box::pin(async { database.lock().await.store_retention().store_version_hold(reader, request).await }).await;
                 let _ = reply.send(result);
             }
             Command::EnterHeldStoreRead { point, reader, hold, receiver, id, drain, reply } => {
                 let result = Box::pin(async {
-                    database.lock().await.enter_held_store_turn(point, reader, hold, id, receiver).await
+                    database.lock().await.store_retention().enter_held_store_turn(point, reader, hold, id, receiver).await
                 }).await.map(|mut turn| {
                     turn.settle_watch_on_drop(drain);
                     turn
@@ -750,7 +750,7 @@ async fn run(
             }
             Command::FinishStoreWatch { key, reader, receiver } => {
                 let result = Box::pin(async {
-                    database.lock().await.finish_held_store_watch(key, reader, receiver).await
+                    database.lock().await.store_retention().finish_held_store_watch(key, reader, receiver).await
                 }).await;
                 if let Err(error) = result {
                     tracing::warn!(code = %error.code, "An ordered Store read turn still needs settlement");

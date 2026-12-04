@@ -1251,7 +1251,7 @@ impl StoreSurface for MultiServing {
                 let head = self.head_for(at).await?;
                 require_unlabelled_store(&head.meta)?;
                 let selected = cut::resolve(&head, &self.storage, at).await?;
-                self.database.lock().await.require_store_basis_retained(selected.basis)?;
+                self.database.lock().await.store_retention().require_store_basis_retained(selected.basis)?;
                 crate::serving::store_page(&head, &self.storage, selected, &read).await
             }).await.ok_or_else(interrupted)?
         }).await
@@ -1268,7 +1268,7 @@ impl StoreSurface for MultiServing {
     async fn enter_local_store_read(&self, at: At, cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.enter_local_store_read(at).await.map(Some)
+                self.database.lock().await.store_retention().enter_local_store_read(at).await.map(Some)
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1276,7 +1276,7 @@ impl StoreSurface for MultiServing {
     async fn enter_local_store_watch(&self, after: Basis, cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.enter_local_store_watch(after).await.map(Some)
+                self.database.lock().await.store_retention().enter_local_store_watch(after).await.map(Some)
             }).await.ok_or_else(interrupted)?
         }).await
     }

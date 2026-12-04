@@ -230,10 +230,10 @@ async fn store_read_turn_selects_exact_and_as_of_bases_at_the_bounded_head() {
     let control = Basis::new(first.basis.database_id(), writer.state().head.0);
     let second = writer.transact(&put(2, 2, "second")).await.unwrap();
 
-    assert_eq!(writer.enter_local_store_read(At::Exactly(first.basis)).await.unwrap().basis(), first.basis);
-    assert_eq!(writer.enter_local_store_read(At::AsOf(first.system_time)).await.unwrap().basis(), first.basis);
-    assert_eq!(writer.enter_local_store_read(At::AtLeast(first.basis)).await.unwrap().basis(), second.basis);
-    assert!(writer.enter_local_store_read(At::Exactly(control)).await.is_err());
+    assert_eq!(writer.store_retention().enter_local_store_read(At::Exactly(first.basis)).await.unwrap().basis(), first.basis);
+    assert_eq!(writer.store_retention().enter_local_store_read(At::AsOf(first.system_time)).await.unwrap().basis(), first.basis);
+    assert_eq!(writer.store_retention().enter_local_store_read(At::AtLeast(first.basis)).await.unwrap().basis(), second.basis);
+    assert!(writer.store_retention().enter_local_store_read(At::Exactly(control)).await.is_err());
 }
 
 #[tokio::test]
@@ -1422,7 +1422,7 @@ async fn a_fork_at_the_earliest_restorable_time_serves_store_reads_there() {
         "a time below the range is refused");
 
     let mut child = capped_fork(&cell, &mut parent, cut).await;
-    assert!(child.enter_local_store_read(At::AsOf(cut)).await.is_ok(), "the child serves store reads at its restore point");
+    assert!(child.store_retention().enter_local_store_read(At::AsOf(cut)).await.is_ok(), "the child serves store reads at its restore point");
     assert_eq!(visible_docs(&child).await, 1);
 }
 
@@ -2001,7 +2001,7 @@ async fn a_follower_opened_from_a_root_folds_the_store_holds_before_it_and_plans
     writer.flush().await.unwrap().expect("live rows are due");
     cell.at(1_000_000);
     let held = writer.transact(&put(1, 1, "held")).await.unwrap().basis;
-    let reply = writer.store_version_hold([7; 32], StoreVersionHoldRequest::Retain {
+    let reply = writer.store_retention().store_version_hold([7; 32], StoreVersionHoldRequest::Retain {
         basis: held, expires_at: Timestamp(1_000_000 + 600_000_000), change_history: false,
     }).await.unwrap();
     assert!(matches!(reply, StoreVersionHoldReply::Held(_)));

@@ -1372,7 +1372,7 @@ async fn a_live_store_version_hold_lets_a_covered_segment_drop_and_reads_its_ver
     let (handle, cold) = born(&cell, &log).await;
     let mut first = wake(&cell, &handle, cold).await;
     let held = first.transact(&put(1, 1, "held")).await.unwrap().basis;
-    let reply = first.store_version_hold([7; 32], StoreVersionHoldRequest::Retain {
+    let reply = first.store_retention().store_version_hold([7; 32], StoreVersionHoldRequest::Retain {
         basis: held, expires_at: Timestamp(1_000_000 + 600_000_000), change_history: false,
     }).await.unwrap();
     let StoreVersionHoldReply::Held(hold) = reply else { panic!("the hold is taken: {reply:?}") };
@@ -1383,7 +1383,7 @@ async fn a_live_store_version_hold_lets_a_covered_segment_drop_and_reads_its_ver
     assert!(!log.holds_key(s1.id), "the live hold kept no covered segment");
 
     let receiver = StoreWatchReceiver { session: [3; 16], drain_key: [4; 32] };
-    let turn = second.enter_held_store_turn(StoreReadPoint::Read(At::Exactly(held)), [7; 32],
+    let turn = second.store_retention().enter_held_store_turn(StoreReadPoint::Read(At::Exactly(held)), [7; 32],
         hold.key, [5; 16], receiver).await.unwrap();
     assert_eq!(turn.basis(), held, "the hold reads its version from the root");
 }
@@ -1400,7 +1400,7 @@ async fn a_held_watch_opens_below_a_dropped_segment_across_a_park_and_a_wake() {
     let (handle, cold) = born(&cell, &log).await;
     let mut first = wake(&cell, &handle, cold).await;
     let watched = first.transact(&put(1, 1, "watched")).await.unwrap().basis;
-    let reply = first.store_version_hold([7; 32], StoreVersionHoldRequest::Retain {
+    let reply = first.store_retention().store_version_hold([7; 32], StoreVersionHoldRequest::Retain {
         basis: watched, expires_at: Timestamp(1_000_000 + 600_000_000), change_history: true,
     }).await.unwrap();
     let StoreVersionHoldReply::Held(hold) = reply else { panic!("the watch hold is taken: {reply:?}") };
@@ -1418,7 +1418,7 @@ async fn a_held_watch_opens_below_a_dropped_segment_across_a_park_and_a_wake() {
     woken.flush().await.unwrap();
     assert!(!log.holds_key(s2.id), "the parked segment drops too");
     let receiver = StoreWatchReceiver { session: [3; 16], drain_key: [4; 32] };
-    let turn = woken.enter_held_store_turn(StoreReadPoint::Watch(watched), [7; 32], hold.key, [5; 16], receiver).await;
+    let turn = woken.store_retention().enter_held_store_turn(StoreReadPoint::Watch(watched), [7; 32], hold.key, [5; 16], receiver).await;
     assert_eq!(turn.ok().map(|turn| turn.basis()), Some(watched), "the watch opens at its basis below every dropped segment");
 }
 

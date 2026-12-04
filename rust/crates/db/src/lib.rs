@@ -36,5 +36,6 @@ pub use multi::ingest::{
 pub use rtdb_index::fold_meta::{CredentialRef, PgPosition, SourceBinding, SourceCursor, SourcePosition};
 pub use multi::restore::Restored;
 pub use rtdb_format::db_log::KeptFork;
+pub use multi::store_hold::StoreRetention;
 pub use multi::StoreReadTurn;
 pub use multi::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
