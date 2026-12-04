@@ -23,7 +23,7 @@ use bytes::Bytes;
 use rtdb_java_date::CivilDate;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch, from_field};
 use rtdb_format::{data::{EncodedEvent, EventBatch, PageEvent, compacted_event_schema, copy_compaction_batch}, ipc::{ArrowFile, ArrowFileWriter, inspect_file_reserved}, keys::TrieKey,
-    log::proto, metadata::MetadataFile};
+    metadata::MetadataFile};
 use rtdb_index::PartitionValue;
 use rtdb_storage::{ExpectedObject, HeldView, IoRegion, LocalFile, ObjectKey, ObjectStore, ReadReservation, RetainedBytes};
 use rtdb_types::{AnomalyKind, EventOp, Iid, LogicalType, Result, RunEndWidth, ScalarType, StatsSeed, StorageEpoch, StorageVersion, TableRef, Timestamp};

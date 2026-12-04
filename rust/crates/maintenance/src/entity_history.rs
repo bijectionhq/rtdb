@@ -1,8 +1,8 @@
-use std::{fs::File, io::BufWriter, path::Path, sync::Arc};
+use std::{fs::File, io::BufWriter, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::{data::EventBatch, entity_history::{self, HistoryWriter}, keys::{ArtefactOwner, TrieKey},
+use rtdb_format::{data::EventBatch, entity_history::{self, HistoryWriter}, keys::ArtefactOwner,
     log::proto::ArtefactRecord};
 use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
 use rtdb_storage::{ObjectKey, ObjectStore};
