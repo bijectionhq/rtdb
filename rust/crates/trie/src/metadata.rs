@@ -247,7 +247,7 @@ pub struct PruningOptions {
 /// Calls `content_matches` in input order for IID-compatible pages whose temporal and recency bounds intersect.
 /// A false result means no put in the page can match.
 /// With temporal pruning bypassed or any IID-compatible page missing temporal bounds or recency, returns all IID-compatible pages in input order and skips the predicate.
-pub fn select_pages<'a>(pages: &'a [PageSummary], options: PruningOptions, content_matches: impl FnMut(&PageSummary) -> bool) -> Vec<&'a PageSummary> {
+pub fn select_pages(pages: &[PageSummary], options: PruningOptions, content_matches: impl FnMut(&PageSummary) -> bool) -> Vec<&PageSummary> {
     select_pages_from_iter(pages.iter(), options, content_matches)
 }
 

@@ -40,6 +40,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(trie): elide the page selection borrow lifetime` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-trie --tests` and `cargo test --locked -p rtdb-trie --lib selection_checks_content_in_input_order_and_compares_only_initial_matches`.
 - `tidy(maintenance): drop unused storage coordinates from SegmentCompactor` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-maintenance -p rtdb-db --tests`, `cargo test --locked -p rtdb-maintenance --lib compact_retains_erase_in_current_without_an_admitted_floor` and `cargo test --locked -p rtdb-maintenance --test failures actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_requested_relative_key`.
 - `test(maintenance): make the artefact publisher stub stateless` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-maintenance --test artefacts` and `cargo test --locked -p rtdb-maintenance --test artefacts`.
 - `tidy(maintenance): remove imports left behind by publication cleanup` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-maintenance --tests` and `cargo test --locked -p rtdb-maintenance --test artefacts building_all_records_every_available_artefact_once`.
