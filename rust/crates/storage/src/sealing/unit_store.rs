@@ -557,7 +557,7 @@ impl UnitStore {
         }
     }
 
-    /// The tiered read [`ObjectStore::get_expecting_sealed`] describes.
+    /// The tiered read [`ObjectRead::Sealed`] describes.
     async fn open_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Leased> {
         let matches = |sealed: &Bytes| sha256(sealed) == expected.sha256;
         if let Some(tiers) = self.tiers(key) {

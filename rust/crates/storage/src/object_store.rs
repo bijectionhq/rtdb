@@ -356,15 +356,6 @@ pub trait ObjectStore: Send + Sync {
     async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<ObjectObservation<Bytes>> {
         unobserved(self, key, read).await
     }
-    /// Shims while callers move to [`ObjectStore::read_object`]; removed once none remain.
-    async fn get(&self, key: &ObjectKey) -> Result<Bytes> { self.read_object(key, ObjectRead::Whole).await }
-    async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> { self.read_object(key, ObjectRead::Expecting(sha256)).await }
-    async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Bytes> { self.read_object(key, ObjectRead::Sealed(expected)).await }
-    async fn get_fresh(&self, key: &ObjectKey) -> Result<Bytes> { self.read_object(key, ObjectRead::Fresh).await }
-    async fn get_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<Bytes> { self.read_object(key, ObjectRead::FreshExact(length)).await }
-    async fn observe_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<ObjectObservation<Bytes>> { self.observe_object(key, ObservedRead::Exact(length)).await }
-    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> { self.read_object(key, ObjectRead::Range(range)).await }
-    async fn observe_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<ObjectObservation<Bytes>> { self.observe_object(key, ObservedRead::Range(range)).await }
     /// Fills this node's cache with `key` from a zone peer where the cache holds none of it, before a read that
     /// will read the whole object in ranges. Only a copy whose stored bytes match `expected` is kept; a store with no
     /// such tiers does nothing.

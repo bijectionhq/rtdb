@@ -11,7 +11,7 @@ use crate::{Error, ObjectKey, ObjectStore, Result};
 /// A store's reads into memory the buffer pool has already charged: whether their bytes may be shared and read in
 /// ranges, what a read must admit before it starts, and the reads that keep that charge with the bytes they return.
 /// A store hands it out from [`ObjectStore::reserved_reads`]; one that overrides nothing reads through its own
-/// `get_range`.
+/// [`ObjectRead::Range`].
 #[async_trait]
 pub trait ReservedReads: ObjectStore {
     /// Whether returned bytes may be reused across reads without returning to this owner.
