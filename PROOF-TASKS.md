@@ -115,7 +115,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: reuse the keyring cached at creation; lease only new ordinals, not a retried object; skip the lease once the publication is past its second object.
 
 ## P14 Shell-gate rules already failing on main
-- status: claimed: codex-rtdb 2026-12-04T13:30:09+0100
+- status: written d48ae83b5e
 - files: `verification/rtdb/shells/multi-replay.json`, `verification/rtdb/shells/view-cache.json`; the code each rule binds is listed below at the line it sits on at `527864e579`.
 - obligation: re-point each rule to the code that now carries its claim, or record why the claim no longer holds; `python3 verification/rtdb/shell_gate.py` then passes. The code moved under them by rename or added guard, not by dropping the claimed step:
   - multi-replay "open bounds each retained frame by the selected end before decoding it": the rule expects `async fn open(stream:`; `rust/crates/db/src/replay.rs:419` is `async fn open(db_log: &DbLog, catalogs: &Catalogs, end: Lsn)` since `084e1097f0` renamed the stream to the log. The bound, the expected-position check and `decode_charged` are still there at `replay.rs:444-449`.
