@@ -1,4 +1,5 @@
 import Std
+import RTDB.Serve.Terminal
 
 namespace RTDB.Serve.SealEvidence
 
@@ -436,6 +437,56 @@ theorem terminal_recovery_with_a_bad_batch_signature_stays_deciding
       (some (.exact seal)) none = .deciding := by
   have unfit := a_custody_seal_with_a_bad_signature_is_refused verifiedUnderGenesis seal cut.through bad
   simp [recoverTerminal, positive, terminalEvidenceAdmitted, unfit]
+
+def writerBatch : TerminalEvidence → Option Evidence
+  | .exact seal => some seal
+  | .fenceBacked _ => none
+
+theorem a_fence_checkpoint_cannot_supply_a_writer_batch (parked : ParkedFence) :
+    writerBatch (.fenceBacked parked) = none := rfl
+
+theorem an_offline_terminal_fence_binds_the_receipt_to_its_certified_cut
+    {trusted : Nat → FenceReply → Prop} {quorum cutDatabase : Nat}
+    {decision : FenceCut} {parked : ParkedFence}
+    (receiptDatabase : cutDatabase = decision.database)
+    (accepted : terminalFenceAdmitted trusted quorum decision parked) :
+    parked.checkpoint.database = cutDatabase ∧ parked.checkpoint.headerDatabase = cutDatabase ∧
+      parked.epoch = decision.epoch ∧ parked.checkpoint.through = decision.through ∧
+      parked.checkpoint.chain = decision.chain ∧ fenceQuorum trusted quorum parked.checkpoint := by
+  obtain ⟨bound, _, _, certificate⟩ := accepted
+  obtain ⟨_, epoch, database, header, through, chain, _⟩ := bound
+  have scope := database.trans receiptDatabase.symm
+  exact ⟨scope, header.trans scope, epoch, through, chain, certificate⟩
+
+def parkedFenceAdmitted (trusted : Nat → FenceReply → Prop) (quorum version cutDatabase : Nat)
+    (observed : FenceCut) (basis : Option FenceCheckpoint) (namesRoot : FenceCheckpoint → Prop)
+    (parked : ParkedFence) : Prop :=
+  cutDatabase = observed.database ∧ observed.epoch = version ∧ fenceBound observed parked ∧
+    basis = some parked.checkpoint ∧ namesRoot parked.checkpoint ∧ fenceQuorum trusted quorum parked.checkpoint
+
+theorem an_offline_parked_fence_matches_its_observed_scope_cut_chain_and_basis
+    {trusted : Nat → FenceReply → Prop} {quorum version cutDatabase : Nat}
+    {observed : FenceCut} {basis : Option FenceCheckpoint} {namesRoot : FenceCheckpoint → Prop}
+    {parked : ParkedFence} (accepted : parkedFenceAdmitted trusted quorum version cutDatabase
+      observed basis namesRoot parked) :
+    parked.checkpoint.database = cutDatabase ∧ parked.checkpoint.headerDatabase = cutDatabase ∧
+      parked.epoch = version ∧ parked.checkpoint.through = observed.through ∧
+      parked.checkpoint.chain = observed.chain ∧ basis = some parked.checkpoint ∧
+      namesRoot parked.checkpoint ∧ writerBatch (.fenceBacked parked) = none := by
+  obtain ⟨cutDb, versionEq, bound, checkpoint, root, _⟩ := accepted
+  obtain ⟨_, epoch, database, header, through, chain, _⟩ := bound
+  have scope := database.trans cutDb.symm
+  exact ⟨scope, header.trans scope, epoch.trans versionEq, through, chain, checkpoint, root, rfl⟩
+
+def replayKept (record : RTDB.Serve.Terminal.Record) (kept : Option TerminalEvidence) :
+    Option (RTDB.Serve.Terminal.Decision × TerminalEvidence) :=
+  (RTDB.Serve.Terminal.replay record).bind fun decision => kept.map fun evidence => (decision, evidence)
+
+theorem a_terminal_register_replays_the_same_kept_evidence_after_drop
+    (decision : RTDB.Serve.Terminal.Decision) (first : TerminalEvidence)
+    (parked : Option ParkedFence) (otherSeal : Option Evidence) :
+    replayKept (.dropped decision) (keepTerminalEvidence (some first) parked otherSeal) =
+      replayKept (.sealed decision) (some first) := rfl
 
 def hourMicros : Nat := 3600000000
 

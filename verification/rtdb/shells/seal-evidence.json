@@ -192,6 +192,39 @@
         "a parked fence answer verifies against trusted keeper identities offline": "let\\s+checkpoint\\s+=\\s+parked_fence\\(head\\)\\?;\\s+checkpoint\\.verify_evidence\\(verifier\\)\\.map_err\\(\\|_\\|\\s+SealRefused::BadSignature\\)\\?;",
         "parked batch coverage requires Exact evidence": "let\\s+Some\\(proto::parked_head::Evidence::Exact\\(exact\\)\\)\\s+=\\s+\\&parked\\.evidence\\s+else\\s+\\{\\s+return\\s+Err\\(SealRefused::Malformed\\)\\s+\\};"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
+      ],
+      "require": {
+        "a terminal fence check uses the receipt database and the decision's epoch cut and chain": "fn terminal_fence\\([\\s\\S]*?let cut = receipt\\.r#final\\.as_ref\\(\\)\\.filter\\(\\|cut\\| cut\\.database_id == receipt\\.database_id && cut\\.position > 0\\)\\s*\\.ok_or\\(SealRefused::Malformed\\)\\?;\\s*let writer_epoch = receipt\\.writer_epoch\\.ok_or\\(SealRefused::Malformed\\)\\?;\\s*let checkpoint = fence_checkpoint\\(evidence, &receipt\\.database_id, writer_epoch, cut\\.position, &receipt\\.fenced_chain\\)\\?;\\s*\\(checkpoint\\.through < checkpoint\\.genesis\\(\\)\\.base\\)\\.then_some\\(checkpoint\\)",
+        "a parked fence check uses the observed scope cut chain and basis": "fn parked_fence\\([\\s\\S]*?cut\\.position == parked\\.through && cut\\.database_id == head\\.database_id[\\s\\S]*?scope\\.database_id == head\\.database_id && scope\\.writer_epoch == head\\.version[\\s\\S]*?fence_checkpoint\\(evidence, &head\\.database_id, scope\\.writer_epoch, cut\\.position, &parked\\.chain\\)\\?;\\s*let basis = RootBasis::decode\\(&parked\\.basis\\)\\.ok_or\\(SealRefused::Malformed\\)\\?;\\s*if basis\\.checkpoint\\(\\) != Some\\(&checkpoint\\) \\|\\| !checkpoint\\.names\\(&parked\\.root\\) \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/terminal/order.rs"
+      ],
+      "require": {
+        "the terminal receipt returns the checked evidence from its create-only register": "fn terminal_evidence\\([\\s\\S]*?let kept = registers\\.terminals\\(\\)\\.terminal_seal\\(cell, Db\\(log\\.database\\(\\)\\)\\)\\.await\\?;\\s*if kept\\.as_ref\\(\\)\\.is_some_and\\(\\|kept\\| match kept \\{[\\s\\S]*?\\}\\) \\{\\s*return Ok\\(kept\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/store/src/directory/registers/terminal.rs"
+      ],
+      "require": {
+        "the terminal register replays either Sealed or Dropped": "fn replay\\(&self\\) -> Option<&TerminalDecision> \\{\\s*match self \\{\\s*TerminalRecord::Sealed\\(sealed\\) \\| TerminalRecord::Dropped\\(sealed\\) => Some\\(sealed\\),\\s*TerminalRecord::Deciding\\(_\\) \\| TerminalRecord::Refused \\{ \\.\\. \\} => None,"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/rtdb.adapter.v1.proto"
+      ],
+      "require": {
+        "erase records and fork receipts carry the writer seal type": "^message ReadCutEvidence \\{[\\s\\S]*?^  SealEvidence sealed = 3;\\s*^\\}[\\s\\S]*?^message EraseRecorded \\{[^}]*?^  ReadCutEvidence evidence = 5;[\\s\\S]*?^message Forked \\{[^}]*?^  SealEvidence sealed = 3;"
+      }
     }
   ]
 }

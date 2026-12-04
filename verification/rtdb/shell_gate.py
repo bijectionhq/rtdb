@@ -536,7 +536,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_an_inline_custody_seal_must_verify_and_hold_the_cut(self):
-        guard = ("let verified = crate::seal_evidence::verify(&genesis, &seal).map_err(|_| invalid())?;\n"
+        guard = ("let verified = crate::protocol::seal_evidence::verify(&genesis, &seal).map_err(|_| invalid())?;\n"
                  "    if !verified.holds(Lsn(at)) {")
         self.check_rejected_replacements(
             "seal-evidence", "a custody seal when present is exact and holds the cut", guard,
@@ -546,27 +546,25 @@ class ShellTests(unittest.TestCase):
     def test_terminal_recovery_checks_exact_kept_evidence(self):
         guard = "if at != Lsn(0) && !keep_seal(registers, cell, log, decision, parked).await? {"
         checks = (
-            ("terminal settlement requires exact evidence except for an empty log", guard,
+            ("terminal settlement requires verified evidence except for an empty log", guard,
              guard.replace("!keep_seal(registers, cell, log, decision, parked).await?", "false")),
-            ("terminal settlement requires exact evidence except for an empty log", guard,
+            ("terminal settlement requires verified evidence except for an empty log", guard,
              guard.replace("at != Lsn(0) && ", "")),
             ("the original decider checks the cut and uses the shared settlement",
              "settle_sealed(registers, cell, log, &deciding, &decision, parked).await?;",
              "settle(registers, cell, db, &deciding, deciding.value.sealed()).await?;"),
-            ("terminal recovery keeps exact evidence before settling another decision",
+            ("terminal recovery keeps verified evidence before settling another decision",
              "Some(Answer::Sealed { end }) if end == at => {", "Some(Answer::Sealed { .. }) => {"),
-            ("positive empty fence continuations return a definite refusal",
-             "CheckpointEvidence::Sealed { genesis, .. } if at < genesis.base",
-             "CheckpointEvidence::Sealed { .. }"),
-            ("only a missing exact seal retries through lifecycle routing",
-             "| rtdb_types::TERMINAL_UNSEALED)", "| rtdb_types::TERMINAL_UNSEALED_FENCE_ONLY)"),
-            ("the wire preserves the fence-only refusal",
-             "TERMINAL_UNSEALED_FENCE_ONLY => Some(Reason::TerminalUnsealedFenceOnly(Empty {})),",
-             "TERMINAL_UNSEALED_FENCE_ONLY => Some(Reason::Unavailable(Empty {})),"),
-            ("the kept seal is verified and covers the terminal decision's cut",
+            ("the terminal fence certificate matches the settled head and its epoch",
+             "parked.verify(log.db.db, writer_epoch, at, chain, log.verifier.as_ref()).as_ref() == Some(checkpoint)", "true"),
+            ("the terminal fence certificate matches the settled head and its epoch",
+             "head.version.0.checked_sub(1) == Some(writer_epoch)", "true"),
+            ("missing terminal evidence retries through lifecycle routing",
+             "| rtdb_types::TERMINAL_UNSEALED)", ")"),
+            ("the kept writer seal verifies and its batch holds the cut",
              " && seal.verifies_batch(&writer.genesis.header())", ""),
             ("terminal recovery uses a competing seal only after checking the stored winner",
-             "Put::Conflict => Ok(terminals.terminal_seal(cell, db).await?.is_some_and(kept_exact)),",
+             "Put::Conflict => Ok(terminals.terminal_seal(cell, db).await?.as_ref().is_some_and(check)),",
              "Put::Conflict => Ok(true),"),
             ("the terminal lifecycle looks up evidence at the observed head's cut",
              "self.parked_seal_at(db, &current.value, current.value.recorded()).await?",
@@ -595,6 +593,33 @@ class ShellTests(unittest.TestCase):
                       "checkpoint.chain == chain"):
             self.check_rejected_replacements("seal-evidence", law, guard, ("true",))
 
+    def test_fenced_receipts_bind_the_certified_cut_and_keep_batch_evidence_separate(self):
+        for law, original, replacement in (
+            ("a terminal fence check uses the receipt database and the decision's epoch cut and chain",
+             "cut.database_id == receipt.database_id && cut.position > 0", "true"),
+            ("a terminal fence check uses the receipt database and the decision's epoch cut and chain",
+             "cut.position, &receipt.fenced_chain", "cut.position, &[]"),
+            ("a parked fence check uses the observed scope cut chain and basis",
+             "scope.writer_epoch == head.version", "true"),
+            ("a parked fence check uses the observed scope cut chain and basis",
+             "basis.checkpoint() != Some(&checkpoint) || !checkpoint.names(&parked.root)", "false"),
+            ("parked batch coverage requires Exact evidence",
+             "let Some(proto::parked_head::Evidence::Exact(exact)) = &parked.evidence",
+             "let Some(proto::parked_head::Evidence::FenceBacked(exact)) = &parked.evidence"),
+            ("the terminal receipt returns the checked evidence from its create-only register",
+             "let kept = registers.terminals().terminal_seal(cell, Db(log.database())).await?;",
+             "let kept = find_current_seal(log, at).await?;"),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
+
+        self.check_rejected_replacements(
+            "seal-evidence", "erase records and fork receipts carry the writer seal type",
+            "message Forked {\n  bytes database_id = 1;\n  Cut at = 2;\n"
+            "  // The Exact seal of at, with its segment genesis inline on every answer.\n"
+            "  SealEvidence sealed = 3;",
+            ("message Forked {\n  FenceBacked sealed = 3;",),
+        )
+
     def test_receipt_seals_keep_the_first_reply_and_sweep_only_closed_hours(self):
         kept = ("if let Some(bytes) = receipt_seals::seal(store, domain, database, receipt.system_time, key).await? {\n"
                 "            return kept(bytes).map(Some);\n        }")
@@ -608,8 +633,10 @@ class ShellTests(unittest.TestCase):
              ".filter(|sealed| sealed.kind() == proto::SealKind::Covering)", ""),
             ("a fresh erase faults rather than replying without evidence",
              "if fresh && seal == EraseSeal::Unavailable {", "if false {"),
-            ("a park keeps a committed checkpoint seal before dropping the segment",
-             "self.keep_parked_seal(db, seal).await?;", ""),
+            ("a park keeps Exact or FenceBacked evidence before dropping the segment",
+             "self.keep_parked_exact(db, head.version.0, seal).await?;", ""),
+            ("a park keeps Exact or FenceBacked evidence before dropping the segment",
+             "keep_parked_fence(&self.registers, &self.options.cell, &log, &head).await?;", ""),
             ("a parked seal must match the committed checkpoint and hold the cut",
              "seal.holds(at) && seal.last == checkpoint.through && seal.chain == checkpoint.chain",
              "seal.holds(at) && seal.last == checkpoint.through"),
