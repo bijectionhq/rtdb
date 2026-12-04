@@ -62,16 +62,10 @@ fn resume_confirmation_stays_within_recovered_wal_after_a_keepalive() {
     assert_eq!(state.confirmable(), Lsn(200));
 }
 #[test]
-fn resume_requires_a_checkpoint_or_replay_evidence_for_confirmation() {
+fn resume_requires_durable_progress_for_confirmation() {
     let mut state = ConfirmationState::new(Lsn(100), None);
     state.submitted(Lsn(200)); state.received_through(Lsn(250));
     assert_eq!(state.confirmable(), Lsn(0));
-    state.recovered_by_replay(Lsn(100));
-    assert_eq!(state.confirmable(), Lsn(100));
-    state.recovered_by_replay(Lsn(250));
-    assert_eq!(state.confirmable(), Lsn(100));
-    state.recovered_by_replay(Lsn(200));
-    assert_eq!(state.confirmable(), Lsn(200));
     state.adopted(Some(Lsn(200)));
     assert_eq!(state.confirmable(), Lsn(200));
 }

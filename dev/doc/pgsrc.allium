@@ -19,10 +19,8 @@ given {
 ---- External Entities
 
 external entity XtdbTarget {
-    -- A completed import token from an adopted checkpoint.
+    -- An import token the writer recovered or acknowledged after committing it to Logkeeper.
     durable_lsn: Integer?
-    -- A completed import token covered by the retained durable log and its storage.
-    replay_lsn: Integer?
 }
 
 external entity PgSlot {
@@ -53,16 +51,6 @@ contract UpstreamWalSemantics {
         -- A confirmation below confirmed_lsn has no effect.
         -- - So the confirmed position is monotonic whether or not we track it.
 
-    @invariant ReceivedTrailsUndeliveredCommits
-        -- The received position never reaches the commit LSN of a transaction whose
-        -- commit the upstream has not delivered.
-        -- - So nothing at or below it awaits delivery, whether it last advanced on
-        --   a keepalive or part-way through a transaction still in flight.
-        -- - The received branch of confirmable_lsn rests on this and on nothing
-        --   else about the upstream's position.
-        -- - Postgres additionally pins restart_lsn at the start of an in-progress
-        --   transaction, so one is always re-sent in full.
-
     @invariant CopiesOnlyAdvancingSlots
         -- A slot is copied to a standby only while its position advances.
         -- - So upstream failover depends on our flush cadence.
@@ -87,9 +75,6 @@ contract TargetDurability {
         -- durable_lsn never retreats.
         -- - A retreat would make an already-confirmed position unrecoverable.
 
-    @invariant ReplayExtentRecoversUnaided
-        -- The target can reopen the same storage and replay its durable log through replay_lsn.
-        -- The log retains the required prefix through process restart.
 }
 
 contract ConfirmablePosition {
@@ -134,11 +119,7 @@ entity PgSource {
 
     last_reopened_at: Timestamp?
 
-    -- Everything the target holds is on the far side of an existing recovery point.
-    all_held_durable: xtdb.durable_lsn != null and held_lsn <= xtdb.durable_lsn
-
-    protected_lsn: max(xtdb.durable_lsn ?? 0, xtdb.replay_lsn ?? 0)
-    confirmable_lsn: if all_held_durable: received_lsn else: protected_lsn
+    confirmable_lsn: min(xtdb.durable_lsn ?? 0, held_lsn)
 
     has_unconfirmed: confirmable_lsn > slot.confirmed_lsn
 
@@ -146,8 +127,8 @@ entity PgSource {
         slot.confirmed_lsn <= received_lsn
     }
 
-    invariant ConfirmedWithinDurableWhenBehind {
-        not all_held_durable implies slot.confirmed_lsn <= protected_lsn
+    invariant ConfirmedWithinDurableExtent {
+        slot.confirmed_lsn <= confirmable_lsn
     }
 
     invariant HeldWithinReceived {
@@ -214,7 +195,7 @@ rule SourceReceivesKeepalive {
 }
 
 rule SourceConfirmsPosition {
-    -- A flush, recoverable applied progress or an upstream position report can advance confirmation.
+    -- A writer acknowledgement can advance the durable extent and allow confirmation.
     when: source: PgSource.has_unconfirmed
     requires: source.confirmable_lsn > source.slot.confirmed_lsn
 
@@ -308,15 +289,8 @@ surface UpstreamReplication {
         fulfils ConfirmablePosition
 
     @guarantee ConfirmationFollowsRecoverableExtent
-        -- Flushes and applied replay evidence can advance confirmation.
-        -- The feedback writer takes a permit derived by the confirmation state from the recoverable extent and its previously confirmed position.
-        -- Hosted feedback waits for the exact adopted checkpoint root and boundary to be installed by the directory or ordered log recovery authority.
-
-    @guarantee QuietPublicationDoesNotPinUnrelatedWal
-        -- When an adopted checkpoint covers held progress, a quiet source confirms received WAL across gaps in its publication.
-
-    @guarantee SlotAdvancesBeforeFirstBlock
-        -- An applied token covered by a retained durable log can advance the slot before the first block.
+        -- The feedback writer takes a permit derived by the confirmation state from the durable extent and its previously confirmed position.
+        -- The ingest port returns only after Logkeeper has acknowledged the writer's commit.
 
     @guarantee NoGapOnFailure
         -- No failure path advances the confirmed position past a transaction the
@@ -382,8 +356,6 @@ surface TargetIngestion {
 }
 
 ---- Open Questions
-
-open question "Is ReceivedTrailsUndeliveredCommits true on the server side — can a keepalive carry a position ahead of a commit still being decoded for our publication? The client half holds: pgjdbc sets the receive position from each record's own header, which for a transaction in flight is below its commit. If the server half fails, the received branch of confirmable_lsn is unsafe; if Postgres instead recycles unrelated WAL unasked, the branch is unnecessary and confirmable_lsn collapses to the durable extent."
 
 open question "Which upstream errors, if any, should end the source rather than reopen it? Every loss reopens until real deployments show which errors recur (#5878)."
 

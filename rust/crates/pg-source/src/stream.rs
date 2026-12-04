@@ -90,7 +90,7 @@ mod tests {
     }
 
     #[test]
-    fn write_feedback_reports_only_the_recoverable_submitted_extent() {
+    fn write_feedback_reports_only_the_durable_submitted_extent() {
         use crate::ConfirmationState;
 
         fn assert_feedback(state: &ConfirmationState, expected: u64) {
@@ -108,9 +108,8 @@ mod tests {
         let mut state = ConfirmationState::new(Lsn(80), Some(Lsn(70)));
         state.received_through(Lsn(1000));
         state.submitted(Lsn(90));
-        state.recovered_by_replay(Lsn(95));
         assert_feedback(&state, 70);
-        state.recovered_by_replay(Lsn(85));
+        state.adopted(Some(Lsn(85)));
         assert_feedback(&state, 85);
         state.adopted(Some(Lsn(95)));
         assert_feedback(&state, 90);
