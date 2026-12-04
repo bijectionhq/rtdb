@@ -1,4 +1,5 @@
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExecutionTimer { Query, TxAwait, TxSubmit, TxExecute, PgwireTransaction, TxOp, CompactorJob, DurableCommitLag, StagedCommitLag, BlockUpload, TrieDelete, BlockFileDelete, TableBlockFileDelete, OffloadedPayloadDelete, SourceAppend, ResolveSource, ReplicaAppend, ReadBackApply }
@@ -27,6 +28,7 @@ impl ReplicaRecordKind {
 
 /// Callbacks complete synchronously and must not panic or retain operation payloads.
 pub trait ExecutionObserver: Send + Sync {
+    fn timer_instant(&self) -> Instant;
     fn record_duration(&self, timer: ExecutionTimer, elapsed: Duration);
     fn record_error(&self, error: ExecutionError);
     fn connection_event(&self, _event: ConnectionEvent) {}
@@ -47,4 +49,60 @@ pub trait ExecutionObserver: Send + Sync {
     /// A follower adopted a block of `database`, `elapsed` after its boundary, having held `records` records meanwhile:
     /// the reference's `xtdb.replica.block.buffer.timer` and `xtdb.replica.block.buffered.records`.
     fn record_replica_block_buffer(&self, _database: &str, _elapsed: Duration, _records: usize) {}
+}
+
+pub struct ExecutionSample {
+    timing: Option<(Arc<dyn ExecutionObserver>, ExecutionTimer, Instant)>,
+}
+
+impl ExecutionSample {
+    pub fn new(observer: Option<Arc<dyn ExecutionObserver>>, timer: ExecutionTimer) -> Self {
+        Self {
+            timing: observer.map(|observer| {
+                let started = observer.timer_instant();
+                (observer, timer, started)
+            }),
+        }
+    }
+}
+
+impl Drop for ExecutionSample {
+    fn drop(&mut self) {
+        if let Some((observer, timer, started)) = &self.timing {
+            observer.record_duration(*timer, observer.timer_instant().saturating_duration_since(*started));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    struct Observer {
+        now: Mutex<Instant>,
+        samples: Mutex<Vec<(ExecutionTimer, Duration)>>,
+    }
+
+    impl ExecutionObserver for Observer {
+        fn timer_instant(&self) -> Instant { *self.now.lock().unwrap() }
+
+        fn record_duration(&self, timer: ExecutionTimer, elapsed: Duration) {
+            self.samples.lock().unwrap().push((timer, elapsed));
+        }
+
+        fn record_error(&self, _: ExecutionError) {}
+    }
+
+    #[test]
+    fn dropping_a_sample_records_time_from_the_observer() {
+        let start = Instant::now();
+        let observer = Arc::new(Observer { now: Mutex::new(start), samples: Mutex::new(Vec::new()) });
+        let sample = ExecutionSample::new(Some(observer.clone()), ExecutionTimer::Query);
+        let elapsed = Duration::from_millis(17);
+        *observer.now.lock().unwrap() = start + elapsed;
+        assert!(observer.samples.lock().unwrap().is_empty());
+        drop(sample);
+        assert_eq!(*observer.samples.lock().unwrap(), [(ExecutionTimer::Query, elapsed)]);
+    }
 }

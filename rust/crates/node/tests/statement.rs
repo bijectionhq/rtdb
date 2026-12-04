@@ -774,6 +774,8 @@ async fn prepared_warnings_retain_occurrences_without_growing_during_rebinding()
 #[derive(Default)]
 struct WarningCount(std::sync::atomic::AtomicUsize);
 impl rtdb_observe::ExecutionObserver for WarningCount {
+    fn timer_instant(&self) -> std::time::Instant { std::time::Instant::now() }
+
     fn record_duration(&self, _: rtdb_observe::ExecutionTimer, _: std::time::Duration) {}
     fn record_error(&self, _: rtdb_observe::ExecutionError) {}
     fn record_query_warning(&self) { self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst); }

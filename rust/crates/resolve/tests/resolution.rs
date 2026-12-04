@@ -407,6 +407,8 @@ async fn transaction_trace_counts_sql_operations_and_reports_zero_for_a_source_a
 #[derive(Default)]
 struct Metrics(std::sync::atomic::AtomicUsize);
 impl rtdb_observe::ExecutionObserver for Metrics {
+    fn timer_instant(&self) -> std::time::Instant { std::time::Instant::now() }
+
     fn record_duration(&self, _: rtdb_observe::ExecutionTimer, _: std::time::Duration) {}
     fn record_error(&self, error: rtdb_observe::ExecutionError) { assert_eq!(error, rtdb_observe::ExecutionError::Transaction); self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
 }

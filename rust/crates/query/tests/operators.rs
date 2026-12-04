@@ -299,6 +299,8 @@ async fn cancelled_query_closes_started_operator_spans_and_unpulled_query_has_no
     assert!(!context.cancellation.is_cancelled());
 }
 impl rtdb_observe::ExecutionObserver for Metrics {
+    fn timer_instant(&self) -> std::time::Instant { std::time::Instant::now() }
+
     fn record_duration(&self, timer: rtdb_observe::ExecutionTimer, _: std::time::Duration) { self.durations.lock().unwrap().push(timer); }
     fn record_error(&self, error: rtdb_observe::ExecutionError) { self.errors.lock().unwrap().push(error); }
 }

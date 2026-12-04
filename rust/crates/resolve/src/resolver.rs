@@ -180,7 +180,7 @@ impl Resolving<'_> {
         writer: Option<WriterPublication<'_>>,
     ) -> std::result::Result<(ResolvedTx, Timestamp), SourceFailure> {
         let context = self.context;
-        let _sample = rtdb_plan::ExecutionSample::new(context.execution_observer.clone(), rtdb_observe::ExecutionTimer::TxOp);
+        let _sample = rtdb_observe::ExecutionSample::new(context.execution_observer.clone(), rtdb_observe::ExecutionTimer::TxOp);
         let span = context.transaction_span(None, "xtdb.transaction", &[("operations.count", rtdb_observe::TraceValue::Unsigned(request.operations.len() as u64))]);
         context.check_cancelled()?;
         if request.requires_durable_predecessor() && self.predecessor.staged {

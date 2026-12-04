@@ -11,7 +11,6 @@ purity	rust/crates/expr/src/transit_object/legacy_date_text.rs	clock	1
 purity	rust/crates/expr/src/volatile.rs	random	1
 purity	rust/crates/java-date/src/date_platform.rs	env	2
 purity	rust/crates/java-date/src/date_platform.rs	fs	4
-purity	rust/crates/plan/src/observer.rs	clock	1
 purity	rust/crates/query/src/column_table.rs	runtime	4
 purity	rust/crates/query/src/columnar.rs	runtime	3
 purity	rust/crates/query/src/context.rs	runtime	2

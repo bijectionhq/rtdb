@@ -295,7 +295,7 @@ impl ProtocolSession {
     fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_session::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_session::AccessSettings::ReadOnly(Default::default()) } else { rtdb_session::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; Ok(()) }
     fn end_transaction(&mut self) { self.retired.append(&mut self.portals); self.implicit = false; self.transaction_generation = self.transaction_generation.wrapping_add(1); }
     async fn commit(&mut self, permit: Option<ReplaySubmissionPermit>) -> Result<()> {
-        let _sample = rtdb_plan::ExecutionSample::new(self.node.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction);
+        let _sample = rtdb_observe::ExecutionSample::new(self.node.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction);
         let state = self.session.state_mut();
         #[cfg(feature = "checkpoint-bench")]
         let started = write_path_trace::start(state.database());
@@ -903,7 +903,7 @@ impl ProtocolSession {
             }
             (PreparedKind::Control(control), _) => {
                 let statement = control.statement();
-                let _sample = matches!(statement, ControlStatement::Commit(_)).then(|| rtdb_plan::ExecutionSample::new(self.node.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction));
+                let _sample = matches!(statement, ControlStatement::Commit(_)).then(|| rtdb_observe::ExecutionSample::new(self.node.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction));
                 let options = self.control_options();
                 let args = bind_control_arguments(portal.arguments.as_ref(), self.node.memory())?;
                 let result = Box::pin(self.session.execute_control_arrow_with(statement, args.as_ref(), &portal.cancellation, options)).await;

@@ -19,6 +19,8 @@ struct State { clock: i64, extra_nanos: u32, submissions: Vec<(String, Vec<TxOp>
 #[derive(Default)]
 struct Metrics { durations: Mutex<Vec<rtdb_observe::ExecutionTimer>>, errors: Mutex<Vec<rtdb_observe::ExecutionError>> }
 impl rtdb_observe::ExecutionObserver for Metrics {
+    fn timer_instant(&self) -> std::time::Instant { std::time::Instant::now() }
+
     fn record_duration(&self, timer: rtdb_observe::ExecutionTimer, _: Duration) { self.durations.lock().push(timer); }
     fn record_error(&self, error: rtdb_observe::ExecutionError) { self.errors.lock().push(error); }
 }

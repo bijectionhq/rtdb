@@ -660,7 +660,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     }
     async fn submit_to(&mut self, database: String, operations: Vec<W::Operation>, mut options: SubmitOptions, mode: CommitMode, submission: Submission, open: Option<W>) -> Result<CommitResult> {
         let observer = self.service.execution_observer();
-        let _sample = rtdb_plan::ExecutionSample::new(observer.clone(), match mode { CommitMode::Async => rtdb_observe::ExecutionTimer::TxSubmit, CommitMode::Sync => rtdb_observe::ExecutionTimer::TxExecute });
+        let _sample = rtdb_observe::ExecutionSample::new(observer.clone(), match mode { CommitMode::Async => rtdb_observe::ExecutionTimer::TxSubmit, CommitMode::Sync => rtdb_observe::ExecutionTimer::TxExecute });
         self.revalidate().await?;
         self.ensure_open()?;
         self.require_open_world()?;
@@ -709,7 +709,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
                 let (result, applied) = match submitted.settled.clone() {
                     Some(result) => (result, None),
                     None => {
-                        let _await = rtdb_plan::ExecutionSample::new(observer.clone(), rtdb_observe::ExecutionTimer::TxAwait);
+                        let _await = rtdb_observe::ExecutionSample::new(observer.clone(), rtdb_observe::ExecutionTimer::TxAwait);
                         self.service.await_submission(&database, &submitted, &self.cancellation).await?
                     }
                 };

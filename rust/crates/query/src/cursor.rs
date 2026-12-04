@@ -6,7 +6,8 @@ use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema, SchemaR
 #[cfg(test)]
 use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch, ResultArrayFunding, copy_array_refs, copy_nullable_cells, estimate_builder_bytes_refs, estimate_copy_cell_bytes, retain_result_array, to_field};
-use rtdb_plan::{Catalog, ExecutionSample, Expr, Relation, RelationNode, Schema};
+use rtdb_observe::ExecutionSample;
+use rtdb_plan::{Catalog, Expr, Relation, RelationNode, Schema};
 use rtdb_observe::{ExecutionError, ExecutionTimer};
 use rtdb_query_cursor::{BoxCursor, OwnedRow, row_bytes};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Value};
