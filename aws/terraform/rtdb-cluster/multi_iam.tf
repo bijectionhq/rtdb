@@ -270,18 +270,27 @@ resource "aws_iam_role_policy" "multi" {
   policy   = jsonencode({ Version = "2012-10-17", Statement = local.multi_role_policy[each.value.role] })
 }
 
-resource "aws_iam_role_policy" "multi_node_retry_expiry" {
+resource "aws_iam_role_policy" "multi_node_retry" {
   for_each = local.multi_node_units
-  name     = "rtdb-node-retry-expiry"
+  name     = "rtdb-node-retry"
   role     = aws_iam_role.multi[each.key].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Action    = "s3:DeleteObject"
-      Resource  = ["${local.multi_registers_arn}/retry/${each.value.pool}/v3/*"]
-      Condition = { Null = { "s3:if-match" = "false" } }
-    }]
+    Statement = [
+      {
+        Sid      = "ReadReservedForkReceipts"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = [for pool in local.multi_pools : "${local.multi_registers_arn}/retry/${pool}/v3/*"]
+      },
+      {
+        Sid       = "ExpirePoolRetryReceipt"
+        Effect    = "Allow"
+        Action    = "s3:DeleteObject"
+        Resource  = ["${local.multi_registers_arn}/retry/${each.value.pool}/v3/*"]
+        Condition = { Null = { "s3:if-match" = "false" } }
+      },
+    ]
   })
 }
 

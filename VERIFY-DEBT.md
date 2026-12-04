@@ -1662,3 +1662,6 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - dev(verification): retarget the terminal replay shell checks — built: no; shell gate passed. No runtime change or additional Rust tests.
 
 - `refactor(cell): lower trusted custody commands at the writer port` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib response_terminal_recovers_after_fence_lost_reply_and_registry_removal` and `cargo test --locked -p rtdb-tx --lib workload`.
+
+
+- `fix(cell): read split receipts from their reservation pool` (routing-control): built: no. Run `cargo test --locked -p rtdb-host --features hosted --lib a_split_checks_each_reserved_birth`.

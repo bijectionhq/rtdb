@@ -585,7 +585,8 @@ past the tier's cap) to `Unsupported{feature: <code>}`, and the rest to `Unavail
 database's id, so ingress's writer backoff (`IngressOptions::{writer_retries, backoff}`) went with it.
 
 Pool nodes create or compare-and-set routes and birth records under the cell's versioned register grants.
-Retry reads, writes and conditional deletes are scoped to the node's pool.
+Retry lists, writes and conditional deletes are scoped to the node's pool.
+A terminal split reads a child's receipt by its exact reservation pool and retry key.
 The operator role retains route and loss administration.
 Ingress has membership snapshot discovery and exact snapshot reads.
 
