@@ -6,7 +6,6 @@ mod probe;
 mod range_matches;
 mod read;
 
-pub use definition::path_geometry_encoding;
 use rtdb_expr::spatial as kernel;
 #[cfg(test)]
 use rtdb_expr::spatial::bijection_geometry;

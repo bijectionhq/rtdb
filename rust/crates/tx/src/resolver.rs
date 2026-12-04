@@ -1995,7 +1995,13 @@ impl<'a> OpenTransaction<'a> {
                             return Err(different());
                         }
                         if let OwnedPathKind::Spatial(expected) = kind {
-                            let stored = rtdb_spatial::path_geometry_encoding(cell("geometry_encoding"))?;
+                            let declared = match cell("geometry_encoding").map(ArrowCell::physical).transpose()? {
+                                Some(value) if value.field.data_type() != &DataType::Null && !value.array.is_null(value.row) =>
+                                    Some(value.utf8().ok_or_else(|| Anomaly::fault("rtdb.spatial/path-catalog",
+                                        "The spatial path catalog contains an invalid declaration"))?),
+                                _ => None,
+                            };
+                            let stored = rtdb_types::SpatialGeometryEncoding::parse_declared(declared)?;
                             if stored != expected { return Err(different()); }
                         }
                         if let OwnedPathKind::Search(expected) = kind

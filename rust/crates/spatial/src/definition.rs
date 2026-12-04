@@ -137,13 +137,13 @@ pub(crate) async fn held_definition(
     })
 }
 
-pub fn path_geometry_encoding(cell: Option<ArrowCell<'_>>) -> Result<SpatialGeometryEncoding> {
-    let Some(cell) = cell else { return Ok(SpatialGeometryEncoding::TaggedWkb); };
-    let value = cell.physical()?;
-    if value.field.data_type() == &DataType::Null || value.array.is_null(value.row) {
-        return Ok(SpatialGeometryEncoding::TaggedWkb);
-    }
-    SpatialGeometryEncoding::parse(value.utf8().ok_or_else(malformed)?)
+fn path_geometry_encoding(cell: Option<ArrowCell<'_>>) -> Result<SpatialGeometryEncoding> {
+    let declared = match cell.map(ArrowCell::physical).transpose()? {
+        Some(value) if value.field.data_type() != &DataType::Null && !value.array.is_null(value.row) =>
+            Some(value.utf8().ok_or_else(malformed)?),
+        _ => None,
+    };
+    SpatialGeometryEncoding::parse_declared(declared)
 }
 
 fn malformed() -> Anomaly {
