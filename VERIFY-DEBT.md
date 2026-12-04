@@ -274,6 +274,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `test(e2e): read disposal tombstones through the fixture store` (codex-registers): built: no. Run `cargo check --locked -p rtdb-e2e --tests` and `cargo test --locked -p rtdb-e2e --test scenarios after_search_a_fork_an_erase_and_a_refused_loss`.
 - `test(node,pgwire): serve or delete the session-write tests still ignored on Multi` (eg-s6/sqlwrite2): not built; run `cargo check --locked -p rtdb-node -p rtdb-pgwire --tests`, then `cargo test --locked -p rtdb-node --features testing --test native typed_table_declarations a_write_to_a_database_attached_only_to_read a_uri_reads_back`, `--test fragments a_fragment_is_served_only_from_its_origin`, `--test search`, `cargo test --locked -p rtdb-pgwire --test protocol`.
 
+- `fix(log,db): a roll in place that loses the head CAS to a fencer is final` (eg-s6/roll3): not built; run `cargo check --locked -p rtdb-log -p rtdb-db --tests`, then `cargo test --locked -p rtdb-log seat_writer::tests::a_roll_that_loses_the_head_to_a_fencer_after_its_check_is_final_and_loses_nothing`; proofs: P24 (todo).
+
 ## Regressions
 
 - flight-sql Store Append returns Internal "Source reader did not advance" (`replication/src/driver/intake.rs`, the `position <= leader.resolver()?.source_position()` checks at the interactive-attachment and physical arms).

@@ -176,6 +176,9 @@ impl SeatWriter {
     /// wake seals onward.
     /// A caller rolls only an [`unfenced`](Self::unfenced) seat in place; the append path's `Expired` is that evidence
     /// itself, since a batch any member answered `Fenced` is refused `Fenced`.
+    /// A fence can still land between that check and this roll, and then both seals CAS the head from the same version
+    /// over the same fence certificate of `from`. A roll that loses (`HeadMoved`) is never tried again: it marks the
+    /// segment fenced, and the writer tears down.
     pub async fn roll(&self, from: SegmentId, checkpoint: Option<Checkpoint>) -> WriteResult<Lsn> {
         let mut held = self.held.write().await;
         let stand = self.stand();
@@ -196,6 +199,10 @@ impl SeatWriter {
                 Ok(end)
             }
             Err(failed) => {
+                // Losing the head CAS is final: another seal holds the head, so this segment never rolls in place again.
+                if matches!(failed.error, WriteError::Definite(Refusal::HeadMoved { .. })) {
+                    stand.fence_seen.store(true, Ordering::Release);
+                }
                 *held = failed.writer;
                 Err(failed.error)
             }
@@ -235,7 +242,7 @@ fn lock(stand: &Mutex<Arc<Stand>>) -> MutexGuard<'_, Arc<Stand>> {
 mod tests {
     use std::sync::Arc;
 
-    use logkeeper_contract::{BoxFuture, CellId, DbId, Head, Heads, Maintenance, NoRoots, NodeId, PoolId, ResealFailed, Sealed};
+    use logkeeper_contract::{BoxFuture, CellId, DbId, Head, Heads, Maintenance, Next, NoRoots, NodeId, PoolId, ResealFailed, Sealed};
     use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
 
     use super::*;
@@ -268,6 +275,34 @@ mod tests {
         fn reseal(self: Box<Self>, _checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
             Box::pin(async move {
                 Err(ResealFailed { error: WriteError::Definite(Refusal::Unreachable), writer: Some(self as Box<dyn Writer>) })
+            })
+        }
+    }
+
+    /// A capability whose reseal finds a fencer's seal landed first: another node fences its segment and wins the head
+    /// CAS between the seat's `unfenced` check and its reseal.
+    struct FencerSealsFirst {
+        inner: Box<dyn Writer>,
+        fencer: MemoryLog,
+    }
+
+    impl Writer for FencerSealsFirst {
+        fn segment(&self) -> &SegmentRef { self.inner.segment() }
+        fn append<'a>(&'a self, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, WriteResult<Appended>> { self.inner.append(at, records) }
+        fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
+            self.inner.checkpoint(through, root, last_masking)
+        }
+        fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
+        fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
+        fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
+            Box::pin(async move {
+                let db = self.inner.segment().db().clone();
+                let head = Reads::head(&self.fencer, &db).await.unwrap().expect("a head");
+                match self.fencer.seal(&db, head.version, Next::Hot { checkpoint: None }).await.expect("the fencer's seal wins") {
+                    Sealed::Hot { .. } => {}
+                    Sealed::Settled(head) => panic!("a failover installs a segment, not {head:?}"),
+                }
+                self.inner.reseal(checkpoint).await
             })
         }
     }
@@ -403,5 +438,31 @@ mod tests {
         assert!(!writer.unfenced(&log).await, "the keepers answer the segment fenced");
         assert_eq!(writer.append(old.genesis.base, record()).await.map(|appended| appended.end), Err(WriteError::Definite(Refusal::Fenced)));
         assert!(!writer.unfenced(&log).await, "an append answered `Fenced` marks the segment too");
+    }
+
+    #[tokio::test]
+    async fn a_roll_that_loses_the_head_to_a_fencer_after_its_check_is_final_and_loses_nothing() {
+        let (world, log, writer) = hot_writer().await;
+        let old = writer.segment().clone();
+        let fencer = MemoryLog::handle(&world, [2; 32], NodeId(2), CellId::new("cell").unwrap(), PoolId::new("pool").unwrap(),
+            Arc::new(NoRoots));
+        world.lock().unwrap().silence([1; 32]);
+        let writer = SeatWriter::new(Box::new(FencerSealsFirst { inner: writer, fencer }), Vec::new());
+        let first = writer.append(old.genesis.base, record()).await.expect("an append before the check").end;
+
+        assert!(writer.unfenced(&log).await, "the check passes");
+        let after_check = Lsn(first.0 + 1);
+        assert_eq!(writer.append(after_check, record()).await.map(|appended| appended.end), Ok(after_check),
+            "an append after the check");
+        assert!(matches!(writer.roll(old.id, None).await, Err(WriteError::Definite(Refusal::HeadMoved { .. }))),
+            "the fencer's CAS won");
+
+        assert!(!writer.unfenced(&log).await, "a lost CAS marks the seat fenced, so it never rolls in place again");
+        assert_eq!(writer.stand().segment.id, old.id, "nothing was installed for the seat");
+        let Some(Head::Hot { segment, genesis, .. }) = Reads::head(&log, old.db()).await.unwrap().map(|head| head.value)
+        else { panic!("the fencer's head is awake") };
+        assert_ne!(segment, old.id, "the fencer's head stands");
+        assert_eq!(genesis.predecessor_end(), after_check, "the fencer's fence recovered every append, so none is lost");
+        assert_eq!(Reads::query(&log, &old).await.unwrap().commit, after_check, "and none was sent again");
     }
 }

@@ -371,8 +371,10 @@ impl MultiDatabase {
     /// carries in the old segment, while the database, its seat and its epoch stay and the appends in flight on the old
     /// segment return first.
     /// A fenced reseal never rolls in place: it answers [`Roll::Fenced`], and the writer seals onward by teardown.
-    /// A refusal decided before any fence leaves the writer on its old segment and fails; after any other, the seat holds
-    /// no capability and appends nothing more ([`Roll::Lost`]).
+    /// A fence that lands after the check makes the roll lose the head CAS to the fencer's seal, over the same fence
+    /// certificate: that answers [`Roll::Fenced`] or [`Roll::Lost`], and is never retried in place.
+    /// Any other refusal decided before any fence leaves the writer on its old segment and fails; after any other, the
+    /// seat holds no capability and appends nothing more ([`Roll::Lost`]).
     pub async fn roll(&mut self) -> Result<Roll> {
         if !self.needs_reseal() {
             return Ok(Roll::NotDue);
@@ -386,6 +388,8 @@ impl MultiDatabase {
         match seat.writer.roll(from, checkpoint).await {
             Ok(end) => Ok(Roll::InPlace(end)),
             Err(_) if !seat.writer.holds().await => Ok(Roll::Lost),
+            // A fencer's seal won the head: final, the writer tears down rather than roll against the new head.
+            Err(WriteError::Definite(Refusal::HeadMoved { .. })) => Ok(Roll::Fenced),
             Err(error) => Err(write_anomaly(error)),
         }
     }
