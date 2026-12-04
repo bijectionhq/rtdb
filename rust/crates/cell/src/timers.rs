@@ -360,12 +360,13 @@ impl Runner {
             // A sweep reaches the writer and runs a reclaim pass there, so the marker settles only once it passed. The
             // woken writer's tick advances a Store closure scan it owes.
             DueKind::Sweep => match self.head(subject()?).await? {
-                Some(Head::Hot { .. } | Head::Cold { .. }) => match self.requests.wake(subject()?, false).await? {
-                    Outcome::Writing { db } => self.requests.reclaim(db).await?,
-                    // Another node writes it: that node's writer tick retries a destroy its writer owes by its park
-                    // or quiet visit at the latest, and a writer that dies first leaves it to its successor's start.
-                    _ => {}
-                },
+                Some(Head::Hot { .. } | Head::Cold { .. }) => {
+                    // A remote writer's tick retries an owed destroy by its park or quiet visit at the latest.
+                    // If the writer dies first, its successor retries the destroy on open.
+                    if let Outcome::Writing { db } = self.requests.wake(subject()?, false).await? {
+                        self.requests.reclaim(db).await?;
+                    }
+                }
                 // Ended: its disposal timer owns what is left, and the backstop makes sure a drop's has one.
                 head => self.backstop_disposal(subject()?, head.as_ref()).await?,
             },
