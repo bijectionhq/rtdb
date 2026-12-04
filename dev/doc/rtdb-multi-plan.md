@@ -339,7 +339,7 @@ A recovery request supplies that digest and capture ID, and repeats the completi
 - Found reviewing the branch: a reconnection's capability named the user the client claimed rather than the principal its writer authenticated, and the control port served a deployment's rows, and published compactions, for anyone who could reach it.
 - Found reviewing the branch: the control protocol authenticated nothing; in a cell with a secret every control request is now signed with it.
 
-Use [the native standalone launcher](../../rust/crates/server/README.adoc#installed-local-startup) to install and serve a Default Local authority.
+Use [the native standalone launcher](../../rust/crates/multi/README.adoc#installed-local-startup) to install and serve a Default Local authority.
 Multi runs only as the `rtdb-multi` cell processes (`node`, `worker`, `ingress`, `reconcile`), which open their databases from the `domainStorage` section of their node configuration; see [the native runtime reference](rtdb-native-runtime.adoc).
 The installed standalone launcher requires the native authority created in an empty private staging directory.
 

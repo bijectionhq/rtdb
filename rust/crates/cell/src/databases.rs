@@ -1,7 +1,7 @@
 //! Where a node's databases come from: the storage domain of its pool (SPEC
 //! §2 P2, P5). Everything here is glue from the control plane's ports to the
 //! storage entry points (`rtdb_writer::DomainStorage`, which the process opens
-//! with `rtdb_server::multi::domain_storage`), which own objects, keys, install
+//! with `rtdb_host::domain::domain_storage`), which own objects, keys, install
 //! and disposal. A writer's seat comes from its own CAS on the head register
 //! (`SeatLifecycle::open_writer(Won)`), never from a keeper grant.
 

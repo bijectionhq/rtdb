@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cg
 
 BIG = ['rtdb-writer', 'rtdb-node', 'rtdb-cell', 'rtdb-multi', 'rtdb-tx', 'rtdb-query', 'rtdb-storage', 'rtdb-index',
-       'rtdb-ordered-index', 'rtdb-server', 'rtdb-flight-sql']
+       'rtdb-ordered-index', 'rtdb-host', 'rtdb-flight-sql']
 DEPTH2 = {'rtdb-writer': ('multi', 'domain')}
 
 # Each scenario: {target crate: [module prefixes 'crate::a::b' or 'crate::<bin:name>']}, plus crate edges assumed cut.

@@ -11,14 +11,13 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 
 [features]
 default = []
-all-backends = ["rtdb-server/all-backends", "rtdb-multi/azure", "rtdb-multi/gcs"]
+all-backends = ["rtdb-host/all-backends", "rtdb-host/azure", "rtdb-host/gcs"]
 
 [dependencies]
 rtdb-base.workspace = true
 rtdb-session.workspace = true
 rtdb-java-date.workspace = true
-rtdb-server.workspace = true
-rtdb-multi.workspace = true
+rtdb-host = { workspace = true, features = ["hosted"] }
 rtdb-node.workspace = true
 rtdb-auth.workspace = true
 rtdb-query.workspace = true

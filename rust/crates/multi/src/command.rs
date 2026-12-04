@@ -13,7 +13,7 @@ use rtdb_cell::zone_peers;
 use rtdb_directory::{ConditionalStore, Registers};
 use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, Trust};
 use rtdb_log::{LogId, LogLimits};
-use rtdb_server::config::NodeConfiguration;
+use crate::config::NodeConfiguration;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::watch;
 use tokio_rustls::rustls;
@@ -103,8 +103,8 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     };
     let settings = configuration.domain_storage.as_ref()
         .ok_or_else(|| usage("A node needs its pool's domain storage, whose key home keeps its log's segment keys".into()))?;
-    let credentials: Arc<dyn rtdb_crypt::source_credentials::SourceCredentials> = Arc::new(rtdb_server::domain_source_credentials(settings).await?);
-    let logs = LogkeeperLogs::connect(&identity, store, limits, scale(arguments)?, keeper_zones(arguments)?, rtdb_server::domain_segment_keys(settings).await?).await?;
+    let credentials: Arc<dyn rtdb_crypt::source_credentials::SourceCredentials> = Arc::new(crate::domain_source_credentials(settings).await?);
+    let logs = LogkeeperLogs::connect(&identity, store, limits, scale(arguments)?, keeper_zones(arguments)?, crate::domain_segment_keys(settings).await?).await?;
     tokio::spawn(Arc::clone(&logs).run_keepers(KEEPER_HINTS_EVERY, CancellationToken::new()));
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
@@ -158,7 +158,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     let peer = arguments.address("peer")?;
     let client_tls = client_tls(arguments.required("tls-certificate")?, arguments.required("tls-private-key")?)?;
     let client = SocketAddr::new(peer.ip(), arguments.number("client-port", rtdb_edge::ingress::NODE_CLIENT_PORT)?);
-    let sources = rtdb_server::source_factories(&credentials, &memory, runtime_clock);
+    let sources = crate::source_factories(&credentials, &memory, runtime_clock);
     let running = process::start_node(NodeSettings {
         runtime_clock,
         identity, registers: registers.clone(), logs, standing, configuration,
@@ -236,7 +236,7 @@ fn static_standing(identity: NodeIdentity, clock: Arc<dyn Clock>) -> watch::Rece
 fn client_tls(certificate: &str, private_key: &str) -> Result<Arc<rustls::ServerConfig>> {
     let certificate = std::fs::read(certificate).map_err(io)?;
     let private_key = std::fs::read(private_key).map_err(io)?;
-    Ok(Arc::new(rtdb_server::tls::from_pem_identity(&certificate, &private_key)?))
+    Ok(Arc::new(crate::tls::from_pem_identity(&certificate, &private_key)?))
 }
 
 pub async fn registers(spec: &str) -> Result<Registers> {
@@ -255,13 +255,13 @@ pub async fn register_store(spec: &str) -> Result<Arc<dyn ConditionalStore>> {
     Err(usage(format!("{spec} is not a registers location: use file:PATH or s3://BUCKET/PREFIX")))
 }
 
-#[cfg(feature = "s3")]
+#[cfg(feature = "registers-s3")]
 async fn s3_register_store(bucket: &str, root: &str) -> Result<Arc<dyn ConditionalStore>> {
     let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
     Ok(Arc::new(rtdb_directory::S3Store::from_sdk_config(&config, bucket, root)))
 }
 
-#[cfg(not(feature = "s3"))]
+#[cfg(not(feature = "registers-s3"))]
 async fn s3_register_store(_: &str, _: &str) -> Result<Arc<dyn ConditionalStore>> {
     Err(Anomaly::unsupported("rtdb.multi/s3", "This binary was built without the s3 feature"))
 }

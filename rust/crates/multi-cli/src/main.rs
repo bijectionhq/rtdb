@@ -12,17 +12,17 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_multi::agent::AgentOptions;
-use rtdb_multi::command::{
+use rtdb_host::agent::AgentOptions;
+use rtdb_host::command::{
     Arguments, HELP, StartedNode, configuration, execution_memory, identity, io, local_process_arguments, peer_cache_port,
     registers, seconds, start_node, usage,
 };
 use rtdb_edge::ingress::IngressOptions;
 use rtdb_cell::peer::{Answer, Dialer, Request, parse_db_id};
-use rtdb_multi::process::{self, IngressSettings};
-use rtdb_multi::worker::{WorkerSettings, run_worker};
+use rtdb_host::process::{self, IngressSettings};
+use rtdb_host::worker::{WorkerSettings, run_worker};
 use rtdb_cell::zone_peers;
-use rtdb_server::config::{DiskCacheSettings, NodeConfiguration};
+use rtdb_host::config::{DiskCacheSettings, NodeConfiguration};
 use rtdb_storage::disk_cache::DiskCache;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
@@ -82,7 +82,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 Some("free") => rtdb_directory::registers::route::Tier::Free,
                 Some(other) => return Err(usage(format!("--lifecycle-tier {other} is not free or standard"))),
             };
-            let lifecycle = rtdb_multi::lifecycle_api::LifecycleOptions {
+            let lifecycle = rtdb_host::lifecycle_api::LifecycleOptions {
                 pool: arguments.optional("lifecycle-pool").map(rtdb_directory::Pool::new),
                 tier,
                 ..Default::default()
@@ -95,7 +95,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                     "control": listener.local_addr().map_err(io)?,
                 }))?;
             }
-            rtdb_multi::control::run_control(identity, registers, listener, lifecycle, clock, cancellation).await
+            rtdb_host::control::run_control(identity, registers, listener, lifecycle, clock, cancellation).await
         }
         "admin" => {
             let request = serde_json::from_str(arguments.required("request")?)
@@ -243,7 +243,7 @@ async fn ingress(arguments: &Arguments, clock: &'static dyn rtdb_types::HostCloc
 /// `admin`, `move` and `drain`: one request to the process at `--<to>`, answered once.
 async fn operator(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock, to: &str, request: Request) -> Result<()> {
     let (identity, _standing, _renewal) = identity(arguments, clock).await?;
-    let dialer = Dialer::new(identity, rtdb_multi::control::ACT_TIMEOUT, Arc::new(clock))?;
+    let dialer = Dialer::new(identity, rtdb_host::control::ACT_TIMEOUT, Arc::new(clock))?;
     match dialer.request(arguments.required(to)?, &request).await?.0 {
         Answer::Done => Ok(()),
         Answer::Admin(reply) => print(&reply),
@@ -268,7 +268,7 @@ async fn source_credential(arguments: &Arguments, clock: &'static dyn rtdb_types
         .ok_or_else(|| usage("A source credential is kept in the key home of the configuration's domain storage".into()))?;
     let name = rtdb_types::source::CredentialRef::new(arguments.required("name")?)?;
     let secret = rtdb_crypt::source_credentials::SourceSecret::new(std::fs::read(arguments.required("credential-file")?).map_err(io)?);
-    rtdb_server::domain_source_credentials(settings).await?.put(&name, &secret).await
+    rtdb_host::domain_source_credentials(settings).await?.put(&name, &secret).await
 }
 
 

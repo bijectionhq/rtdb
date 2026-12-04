@@ -1,8 +1,8 @@
 use std::{future::Future, sync::{Arc, atomic::{AtomicBool, Ordering}}};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_multi::{command::{self, Arguments}, embedded::EmbeddedNode};
-use rtdb_server::ServerHandle;
+use rtdb_host::{command::{self, Arguments}, embedded::EmbeddedNode};
+use rtdb_host::ServerHandle;
 use rtdb_types::{Anomaly, Result};
 use tokio::runtime::Runtime;
 
@@ -28,7 +28,7 @@ impl EmbeddedRegion {
     pub fn open(arguments: &str, name: &str, memory_bytes: usize, properties: &str) -> Result<Arc<Self>> {
         blocking_caller()?;
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
-        let object_sort = rtdb_server::config::object_sort_properties(properties, &MemoryBudget::new(memory_bytes))?;
+        let object_sort = rtdb_host::config::object_sort_properties(properties, &MemoryBudget::new(memory_bytes))?;
         let arguments = node_arguments(arguments, memory_bytes)?;
         let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_node::WORKER_STACK_BYTES).enable_all().build().map_err(|error| Anomaly::fault("rtdb.ffi/runtime", error.to_string()))?;
         let name = name.to_owned();

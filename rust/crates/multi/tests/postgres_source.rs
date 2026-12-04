@@ -9,7 +9,7 @@ use rtdb_index_meta::{SourceBinding};
 use rtdb_crypt::source_credentials::{SourceCredentials, SourceSecret};
 use rtdb_format::postgres::proto::PostgresSourceConfig;
 use rtdb_node::PostgresCredential;
-use rtdb_server::source_factories;
+use rtdb_host::source_factories;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 /// The key home's source credentials, as a map from name to entry.

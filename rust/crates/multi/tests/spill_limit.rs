@@ -1,4 +1,4 @@
-use rtdb_server::config::{NodeConfiguration, QUERY_SPILL_LIMIT_SETTING};
+use rtdb_host::config::{NodeConfiguration, QUERY_SPILL_LIMIT_SETTING};
 
 fn spill_limit(yaml: &str, environment: &impl Fn(&str) -> Option<String>, ingest: bool) -> rtdb_types::Result<u64> {
     Ok(NodeConfiguration::from_yaml_with_environment(yaml, environment, ingest, std::time::UNIX_EPOCH)?.node_options(1 << 20)?.query.spill_limit_bytes)

@@ -1,4 +1,4 @@
-use rtdb_server::config::NodeConfiguration;
+use rtdb_host::config::NodeConfiguration;
 
 #[test]
 fn series_endpoint_environment_reaches_shared_node_query_options() {

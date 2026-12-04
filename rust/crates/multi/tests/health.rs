@@ -3,7 +3,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_node::{Node, NodeOptions, NodeServices};
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_server::{health::{HealthConfig, HealthDriver}, prometheus};
+use rtdb_host::{health::{HealthConfig, HealthDriver}, prometheus};
 use rtdb_tx::TransactionAuthorization;
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;

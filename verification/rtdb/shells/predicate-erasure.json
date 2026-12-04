@@ -196,7 +196,7 @@
     },
     {
       "paths": [
-        "rust/crates/server/src/config/domain_storage.rs"
+        "rust/crates/multi/src/config/domain_storage.rs"
       ],
       "require": {
         "cell configuration validates against the rewrite bound": "rtdb_index::erase_inflight::EraseInflight::new\\(erase_inflight,\\s+rtdb_index::erase_inflight::ERASE_REWRITE_BOUND\\)"

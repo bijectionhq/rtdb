@@ -142,6 +142,12 @@ flowchart TB
 - Search, vector and spatial implement query's extension trait and are registered by `rtdb-node`.
 - Protocols reach the kernel only through the session, and the session resolves names through the cell.
 
+### Process assembly
+
+`rtdb-host` owns the shared startup and shutdown of a placed node, including its listeners and the cell services it joins.
+The server handle exposes bound resources, and the server driver owns their run and teardown choices.
+The `rtdb-multi` launcher and `rtdb-ffi` both call this library.
+
 ### Query crates
 
 - `rtdb-query-aggregate` owns aggregate result typing, scalar reducers, Arrow reduction layouts and percentile ranks.

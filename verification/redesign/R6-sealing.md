@@ -4,7 +4,7 @@ The [erasure boundary](../kernel/6-erasure.md) and the [unified design](../kerne
 Default sealed frames and objects carry generation references, and manifest edges make those keys reachable from admitted roots.
 Default obtains key destruction from `KeyService` for a ledger-granted generation.
 Multi seals units under publication keyrings and keeps lineage and keeper epoch keys in the domain's key home.
-The Multi gate needs end-to-end evidence for puncture, cache expiry and restoration under the configured provider. [Key-home decision](../kernel/6-erasure.md) · [Keyring implementation](../../rust/crates/storage/src/sealing/keyrings.rs) · [Domain wiring](../../rust/crates/server/src/multi.rs)
+The Multi gate needs end-to-end evidence for puncture, cache expiry and restoration under the configured provider. [Key-home decision](../kernel/6-erasure.md) · [Keyring implementation](../../rust/crates/storage/src/sealing/keyrings.rs) · [Domain wiring](../../rust/crates/multi/src/domain.rs)
 The design below records the earlier per-unit custody approach.
 
 ## Contract

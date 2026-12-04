@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use rtdb_columnar::MemoryBudget;
-use rtdb_server::{PlacedOptions, ServerDriver, config::NodeConfiguration};
+use rtdb_host::{PlacedOptions, ServerDriver, config::NodeConfiguration};
 
 #[tokio::test]
 async fn embedded_startup_keeps_the_supplied_execution_budget() {

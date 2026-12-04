@@ -1,5 +1,5 @@
 use std::time::Duration;
-use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle, config::NodeConfiguration};
+use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle, config::NodeConfiguration};
 use rtdb_types::Result;
 use tokio::net::TcpStream;
 

@@ -17,7 +17,7 @@ Run these commands from the repository root:
 ----
 cd rust
 cargo build --locked -p rtdb-multi --features s3,aws
-cargo build --locked -p rtdb-server -p rtdb-ffi -p rtdb-filesystem-observer
+cargo build --locked -p rtdb-ffi -p rtdb-filesystem-observer
 cargo build --locked -p rtdb-identity-issuer
 cargo build --locked -p rtdb-conformance
 ----

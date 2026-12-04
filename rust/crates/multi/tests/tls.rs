@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use rtdb_auth::Secret;
 use rtdb_columnar::MemoryBudget;
-use rtdb_server::{config::KeyStoreSettings, tls};
+use rtdb_host::{config::KeyStoreSettings, tls};
 
 fn fixture(file: &str) -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../src/test/resources/xtdb/pgwire").join(file) }
 

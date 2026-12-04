@@ -5,7 +5,7 @@ use rtdb_metrics::{
     OtlpExportTraceResponse, OtlpValue, decode_trace_request, encode_trace_response,
 };
 use rtdb_observe::{TraceValue, Tracer};
-use rtdb_server::{config::TracingSettings, tracing::TraceExporter};
+use rtdb_host::{config::TracingSettings, tracing::TraceExporter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 async fn capture(response_body: Vec<u8>) -> (std::net::SocketAddr, tokio::task::JoinHandle<OtlpExportTraceRequest>) {

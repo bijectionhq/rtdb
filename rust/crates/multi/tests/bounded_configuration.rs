@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_server::config::{ConfigurationEnvironment, EnvironmentValue, NodeConfiguration, ParsedConfiguration};
+use rtdb_host::config::{ConfigurationEnvironment, EnvironmentValue, NodeConfiguration, ParsedConfiguration};
 use rtdb_types::Result;
 
 struct Environment(BTreeMap<String, String>);
@@ -92,7 +92,7 @@ fn duplicate_keys_and_recursive_aliases_do_not_escape_the_parser_region() {
 #[test]
 fn bounded_document_exposes_unknown_options_before_semantic_decode_and_retains_its_charge() {
     let memory = MemoryBudget::new(2 * 1024 * 1024);
-    let document = rtdb_server::config::ParsedYamlDocument::from_yaml("customHook: !Jvm {factory: example.Factory}\n", &empty(), &memory).unwrap();
+    let document = rtdb_host::config::ParsedYamlDocument::from_yaml("customHook: !Jvm {factory: example.Factory}\n", &empty(), &memory).unwrap();
     assert!(document.value().as_mapping().unwrap().contains_key(rtdb_format::config::Yaml::String("customHook".into())));
     assert_eq!(document.allocation_bound(), memory.used_bytes());
     assert!(document.into_node_configuration(&empty(), false, std::time::UNIX_EPOCH).is_err());

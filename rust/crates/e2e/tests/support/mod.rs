@@ -6,7 +6,7 @@
 //! - the storage domain's objects, in one in-memory object store standing in for S3;
 //! - the domain's key media (the key service, the key home and a local KMS key) as key files in a temporary directory.
 //!
-//! A [`Node`] is one `rtdb-multi node` process as `rtdb_multi::process::start_node` assembles it, minus the peer
+//! A [`Node`] is one `rtdb-multi node` process as `rtdb_host::process::start_node` assembles it, minus the peer
 //! listener and ingress: the serving engine with its pgwire listener, the agent over the cell's log tier, and its own
 //! storage domain opened over the cell's shared media. Tests reach databases through the agent's lifecycle (the
 //! control process's acts), write through the serving driver `rtdb.v1.Transact` calls (SQL DML is refused on a multi
@@ -35,16 +35,16 @@ use logkeeper_contract::SegmentKey as ContractSegmentKey;
 use logkeeper_contract::{BoxFuture, CellId, Checkpoint, Head, HeadVersion, KeeperId, Lsn, NodeId as KeeperNodeId, PoolId, Record, SegmentId, SegmentRef, TimeWitness};
 use logkeeper_contract::{KeyDigest, ReadResult, Scope as LogScope, WriteResult};
 use rtdb_log::{LogId, LogLimits, PoolLog};
-use rtdb_multi::agent::admission::AdmissionOptions;
-use rtdb_multi::agent::{Agent, AgentOptions, AgentParts};
+use rtdb_host::agent::admission::AdmissionOptions;
+use rtdb_host::agent::{Agent, AgentOptions, AgentParts};
 use rtdb_cell::Logs;
 use rtdb_cell::decide::Outcome;
 use rtdb_cell::lifecycle::CellLifecycle;
 use rtdb_cell::format_gate::PoolFormatGate;
 use rtdb_cell::peer::{LineageDbId, Verdict, catalog_name};
 use rtdb_cell::databases::{MemberWorkers, WriterDatabases};
-use rtdb_server::config::NodeConfiguration;
-use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle};
+use rtdb_host::config::NodeConfiguration;
+use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_storage::sealing::keyrings::UnitKeyrings;
 use rtdb_index_meta::{RankedIndexDefinition, RankedIndexKind};
@@ -412,7 +412,7 @@ impl Cell {
     }
 
     /// The node's own opening of the pool's storage domain over the cell's shared media, as
-    /// `rtdb_server::multi::domain_storage` opens it over S3, the key buckets and KMS.
+    /// `rtdb_host::domain::domain_storage` opens it over S3, the key buckets and KMS.
     async fn domain_storage(&self, memory: &Arc<MemoryBudget>) -> Result<(DomainStorage, Arc<UnitKeyrings>)> {
         let domain = rtdb_crypt::StorageDomain::new(DOMAIN)?;
         let store: Arc<dyn rtdb_storage::ObjectStore> = self.objects.clone();

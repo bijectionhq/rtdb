@@ -79,7 +79,7 @@ rtdb-pg-source = { path = "crates/pg-source" }
 rtdb-auth = { path = "crates/auth" }
 rtdb-pg-codec = { path = "crates/pg-codec" }
 rtdb-pgwire = { path = "crates/pgwire" }
-rtdb-server = { path = "crates/server", default-features = false }
+rtdb-host = { path = "crates/multi" }
 rtdb-metrics = { path = "crates/metrics" }
 rtdb-store-api = { path = "crates/store-api" }
 rtdb-native-api = { path = "crates/native-api" }
@@ -98,7 +98,6 @@ logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = 
 logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "38b02c98e0dd3ad2e76e9b9ca174d6fb00e9323e" }
 logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "38b02c98e0dd3ad2e76e9b9ca174d6fb00e9323e" }
 keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "38b02c98e0dd3ad2e76e9b9ca174d6fb00e9323e" }
-rtdb-multi = { path = "crates/multi" }
 rtdb-cell = { path = "crates/cell" }
 rtdb-edge = { path = "crates/edge" }
 rtdb-text = { path = "crates/text" }

@@ -12,8 +12,8 @@ import cg
 TEST_FEATURES = {'dst', 'testing', 'test-util', 'test-key', 'test-support'}
 CONFIGS = [
     ('workspace default', ['--workspace']),
-    ('rtdb-server default', ['-p', 'rtdb-server']),
-    ('rtdb-server --features multi', ['-p', 'rtdb-server', '--features', 'multi']),
+    ('rtdb-host default', ['-p', 'rtdb-host']),
+    ('rtdb-host --features hosted', ['-p', 'rtdb-host', '--features', 'hosted']),
     ('rtdb-multi (the multi binary)', ['-p', 'rtdb-multi']),
     ('rtdb-node default', ['-p', 'rtdb-node']),
     ('rtdb-flight-sql default', ['-p', 'rtdb-flight-sql']),
@@ -21,7 +21,7 @@ CONFIGS = [
 # (label, base config, config with the feature): what the feature adds.
 DELTAS = [
     ('features over the default workspace build', 'workspace default', 'workspace all features'),
-    ('rtdb-server multi', 'rtdb-server default', 'rtdb-server --features multi'),
+    ('rtdb-host hosted', 'rtdb-host default', 'rtdb-host --features hosted'),
 ]
 
 

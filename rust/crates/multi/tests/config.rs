@@ -1,7 +1,7 @@
 use std::time::Duration;
 use rtdb_auth::{AuthConfig, Method};
 use chrono::TimeDelta;
-use rtdb_server::config::{KeyVaultSettings, NodeConfiguration, RemoteConfig, host_timezone_from, parse_duration, parse_signed_duration};
+use rtdb_host::config::{KeyVaultSettings, NodeConfiguration, RemoteConfig, host_timezone_from, parse_duration, parse_signed_duration};
 
 fn decode(yaml: &str) -> rtdb_types::Result<NodeConfiguration> { NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, false, std::time::UNIX_EPOCH) }
 
@@ -113,7 +113,7 @@ fn default_image_config_starts_without_a_password_and_takes_xtdb_password_like_u
 fn embedded_node_defaults_are_the_server_defaults() {
     let config = decode("{}").unwrap();
     assert_eq!(config.indexer.flush_duration, Duration::from_secs(15 * 60));
-    assert_eq!(config.compactor.threads, rtdb_server::config::default_compaction_threads(|_| None));
+    assert_eq!(config.compactor.threads, rtdb_host::config::default_compaction_threads(|_| None));
 }
 
 #[test]
@@ -299,7 +299,7 @@ const DOMAIN_STORAGE: &str = "domainStorage:
 #[test]
 fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
     let settings = decode(DOMAIN_STORAGE).unwrap().domain_storage.unwrap();
-    let rtdb_server::config::DomainObjects::S3 { bucket, prefix } = &settings.objects else {
+    let rtdb_host::config::DomainObjects::S3 { bucket, prefix } = &settings.objects else {
         panic!("the hosted fixture uses object storage");
     };
     assert_eq!(bucket, "objects");
@@ -307,7 +307,7 @@ fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
     assert_eq!(settings.domain.as_str(), "pool-a");
     assert_eq!(settings.collection_interval, Duration::from_secs(5 * 60));
     assert_eq!(settings.job_interval, Duration::from_secs(10));
-    let rtdb_server::config::KeyServiceSettings::Buckets { primary_bucket, replica_bucket, kms_key, replica_kms_key } = &settings.key_service
+    let rtdb_host::config::KeyServiceSettings::Buckets { primary_bucket, replica_bucket, kms_key, replica_kms_key } = &settings.key_service
     else { panic!("expected bucket key media") };
     assert_eq!(primary_bucket, "keys-primary");
     assert_eq!(replica_bucket, "keys-replica");
@@ -319,7 +319,7 @@ fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
     let defaults = DOMAIN_STORAGE.replace("  prefix: cells/one\n", "").replace("  collectionInterval: PT5M\n", "")
         .replace("  jobInterval: PT10S\n", "");
     let settings = decode(&defaults).unwrap().domain_storage.unwrap();
-    assert!(matches!(settings.objects, rtdb_server::config::DomainObjects::S3 { prefix: None, .. }));
+    assert!(matches!(settings.objects, rtdb_host::config::DomainObjects::S3 { prefix: None, .. }));
     assert_eq!(settings.collection_interval, Duration::from_secs(10 * 60));
     assert!(decode(&DOMAIN_STORAGE.replace("  jobInterval: PT10S\n", "  jobInterval: PT10S\n  retiredGenerationGrace: P2D\n")).is_err(),
         "key generations are gone, and so is their grace");
@@ -331,7 +331,7 @@ fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
 #[cfg(feature = "multi")]
 #[test]
 fn a_hosted_domain_selects_one_cloud_object_medium() {
-    use rtdb_server::config::{CloudObjects, DomainObjects, NodeConfiguration};
+    use rtdb_host::config::{CloudObjects, DomainObjects, NodeConfiguration};
 
     let s3_fields = "  bucket: objects\n  prefix: cells/one\n";
     let azure = "  azure: {storageAccount: account, container: objects, prefix: cells/one, userManagedIdentityClientId: client}\n";
@@ -370,15 +370,15 @@ fn a_domain_storage_section_names_t_inflight_and_refuses_one_outside_its_bounds(
 #[test]
 fn a_files_key_service_names_one_local_directory_and_nothing_else() {
     let files = "domainStorage:\n  domain: pool-a\n  keyService:\n    files: /var/lib/rtdb/keys\n";
-    let local = rtdb_server::config::NodeConfiguration::from_local_multi_yaml(
+    let local = rtdb_host::config::NodeConfiguration::from_local_multi_yaml(
         &format!("{files}peerCache: {{enabled: false}}\n"), std::time::UNIX_EPOCH,
     ).unwrap();
     assert!(!local.peer_cache.enabled);
-    assert!(rtdb_server::config::NodeConfiguration::from_hosted_yaml(files, std::time::UNIX_EPOCH).is_err());
-    assert!(rtdb_server::config::NodeConfiguration::from_local_multi_yaml(DOMAIN_STORAGE, std::time::UNIX_EPOCH).is_err());
+    assert!(rtdb_host::config::NodeConfiguration::from_hosted_yaml(files, std::time::UNIX_EPOCH).is_err());
+    assert!(rtdb_host::config::NodeConfiguration::from_local_multi_yaml(DOMAIN_STORAGE, std::time::UNIX_EPOCH).is_err());
     let settings = decode(files).unwrap().domain_storage.unwrap();
-    assert_eq!(settings.objects, rtdb_server::config::DomainObjects::Files("/var/lib/rtdb/keys".into()));
-    assert_eq!(settings.key_service, rtdb_server::config::KeyServiceSettings::Files("/var/lib/rtdb/keys".into()));
+    assert_eq!(settings.objects, rtdb_host::config::DomainObjects::Files("/var/lib/rtdb/keys".into()));
+    assert_eq!(settings.key_service, rtdb_host::config::KeyServiceSettings::Files("/var/lib/rtdb/keys".into()));
     assert!(decode(&format!("{files}    primaryBucket: keys-primary\n")).is_err(), "files beside a bucket");
     assert!(decode(&files.replace("files: /var/lib/rtdb/keys", "files: ''")).is_err(), "an empty path");
 }
@@ -687,12 +687,12 @@ fn key_vaults_are_captured_from_the_startup_environment() {
 
 #[test]
 fn apple_sync_is_validated_from_the_startup_environment() {
-    let typo = |name: &str| (name == rtdb_server::config::APPLE_SYNC_SETTING).then(|| "fsnyc".to_owned());
-    assert_eq!(rtdb_server::config::apple_sync(&typo).unwrap_err().code, "rtdb.storage/apple-sync");
+    let typo = |name: &str| (name == rtdb_host::config::APPLE_SYNC_SETTING).then(|| "fsnyc".to_owned());
+    assert_eq!(rtdb_host::config::apple_sync(&typo).unwrap_err().code, "rtdb.storage/apple-sync");
     assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &typo, false, std::time::UNIX_EPOCH).unwrap_err().code, "rtdb.storage/apple-sync");
-    assert_eq!(rtdb_server::config::apple_sync(&|_| None).unwrap(), rtdb_storage::AppleSync::Full);
-    let weaker = |name: &str| (name == rtdb_server::config::APPLE_SYNC_SETTING).then(|| "fsync".to_owned());
-    assert_eq!(rtdb_server::config::apple_sync(&weaker).unwrap(), rtdb_storage::AppleSync::Fsync);
+    assert_eq!(rtdb_host::config::apple_sync(&|_| None).unwrap(), rtdb_storage::AppleSync::Full);
+    let weaker = |name: &str| (name == rtdb_host::config::APPLE_SYNC_SETTING).then(|| "fsync".to_owned());
+    assert_eq!(rtdb_host::config::apple_sync(&weaker).unwrap(), rtdb_storage::AppleSync::Fsync);
 
     let full_config = NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &|_| None, false, std::time::UNIX_EPOCH).unwrap();
     let fsync_config = NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &weaker, false, std::time::UNIX_EPOCH).unwrap();

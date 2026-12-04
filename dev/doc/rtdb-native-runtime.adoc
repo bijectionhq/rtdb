@@ -13,7 +13,7 @@ The memory cache takes its configured share of the budget and execution uses the
 On Apple platforms durable writes flush the drive's write cache with `F_FULLFSYNC`, as the JDK does there; `RTDB_APPLE_SYNC=fsync` trades that for plain `fsync`, which is faster but can lose the last acknowledged writes on power loss.
 The `rtdb-multi` binary validates the setting at startup and rejects values other than `full` and `fsync`; where the filesystem does not support `F_FULLFSYNC`, the node reports its fallback to `fsync` once.
 Library-internal HTTP, TLS and cloud SDK allocations still require whole-process measurement.
-See link:../../rust/crates/server/README.adoc[server configuration and lifecycle] for listener defaults and shutdown behavior.
+See link:../../rust/crates/multi/README.adoc[server configuration and lifecycle] for listener defaults and shutdown behavior.
 
 Pgwire simple and extended queries, prepared statements, COPY, cancellation and session controls use the native session implementation.
 Flight SQL uses the same query and transaction services through authenticated sessions, prepared handles and streaming ingest.

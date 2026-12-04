@@ -12,8 +12,8 @@ use rtdb_directory::{Pool, Registers};
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_native_api::deployment::DeploymentLifecycle;
 use rtdb_native_api::admin::v1 as admin;
-use rtdb_server::ServerHandle;
-use rtdb_server::config::NodeConfiguration;
+use crate::ServerHandle;
+use crate::config::NodeConfiguration;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::agent::InUse;

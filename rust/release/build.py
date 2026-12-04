@@ -308,7 +308,7 @@ def build(args):
                             "--build-arg", "RTDB_LOGKEEPER_REVISION=" + metadata["logkeeper_revision"]]
                 if build_jobs is not None:
                     command += ["--build-arg", "CARGO_BUILD_JOBS=" + build_jobs]
-                fields = json.loads((source_directory / "rust/crates/server/src/config/hosted-fields.json").read_text())
+                fields = json.loads((source_directory / "rust/crates/multi/src/config/hosted-fields.json").read_text())
                 command += ["--target", "multi",
                             "--label", "io.rtdb.hosted-config-fields=" + json.dumps(fields, separators=(",", ":"))]
             else:

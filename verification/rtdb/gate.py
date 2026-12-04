@@ -20,7 +20,7 @@ RUST = ROOT / "rust"
 GUARD = "BIJECTION_LOCAL_EXECUTION=owner-authorized"
 MIN_FREE = 30 * 1024**3
 KERNEL_CRATES = {"rtdb-fold", "rtdb-reclaim", "rtdb-temporal"}
-REQUIRED_FEATURES = {"rtdb-node": "multi", "rtdb-server": "multi"}
+REQUIRED_FEATURES = {"rtdb-node": "multi", "rtdb-host": "hosted"}
 TARGETS = dict(zip(
     ("W0", "W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8", "W9", "W11"),
     ("t1", "t1", "t2", "t3", "t4", "t3", "t4", "t3", "t4", "t4", "t4"),
@@ -33,7 +33,7 @@ TARGETS.update({
 READINESS_FEATURES = {
     "rtdb-node": {"multi"},
     "rtdb-multi": set(),
-    "rtdb-server": {"multi"},
+    "rtdb-host": {"hosted"},
     "rtdb-directory": {"network", "dynamodb"},
 }
 PHASE_1B_CLOSED = "closed p1b = true"
@@ -584,7 +584,7 @@ class GateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "crate-scoped"):
             validate_cargo([*command, "--features=", "--workspace"])
         with self.assertRaisesRegex(ValueError, "require --features multi"):
-            validate_cargo(["cargo", "check", "--locked", "-p", "rtdb-server", "--features="])
+            validate_cargo(["cargo", "check", "--locked", "-p", "rtdb-host", "--features="])
 
 
 def main():

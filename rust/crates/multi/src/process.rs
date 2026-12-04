@@ -13,7 +13,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_tx::external_source::SourceFactories;
 use rtdb_directory::Registers;
 use rtdb_identity::{NodeIdentity, Standing, admit_pool};
-use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle, config::{CloudObjects, NodeConfiguration, PeerCacheSettings}};
+use crate::{PlacedOptions, ServerDriver, ServerHandle, config::{CloudObjects, NodeConfiguration, PeerCacheSettings}};
 use rtdb_storage::{IoRegion, ObjectKey, ObjectStore, disk_cache::DiskCache};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
@@ -36,7 +36,7 @@ pub async fn domain_storage(
     configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>,
     cache: Option<&Arc<DiskCache>>, clock: &'static dyn rtdb_types::HostClock,
 ) -> Result<rtdb_writer::DomainStorage> {
-    rtdb_server::multi::domain_storage(configuration, scope, memory, cache, clock, open_cloud_objects).await
+    crate::domain::domain_storage(configuration, scope, memory, cache, clock, open_cloud_objects).await
 }
 
 async fn open_cloud_objects(objects: &CloudObjects, root: &ObjectKey, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
@@ -121,7 +121,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     if let Some(server) = settings.configuration.server.as_mut() { server.host = "127.0.0.1".into(); server.ssl = None; }
     if let Some(flight) = settings.configuration.flight_sql.as_mut() { flight.host = "127.0.0.1".into(); }
     if settings.configuration.disk_cache.is_none() {
-        settings.configuration.disk_cache = Some(rtdb_server::config::DiskCacheSettings { path: settings.cache_dir.clone(), maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
+        settings.configuration.disk_cache = Some(crate::config::DiskCacheSettings { path: settings.cache_dir.clone(), maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
     }
     if !settings.local_compaction { settings.configuration.compactor.threads = 0; }
     // Validates the adjusted configuration; the budget itself was sized before the databases were built.
@@ -275,14 +275,14 @@ pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &
     let peers = zone_peers::RosterPeers::new(peer.registers, pool, peer.zone, peer.clock);
     peers.refresh().await;
     let client = peer.identity.client_config(admitted())?;
-    rtdb_server::peer_cache::attach_peer_cache(peer.settings, &peer.cache, zone_peers::peer_node(peer.lifetime), peers, client, peer.memory)?;
+    crate::peer_cache::attach_peer_cache(peer.settings, &peer.cache, zone_peers::peer_node(peer.lifetime), peers, client, peer.memory)?;
     let server = peer.identity.server_config(admitted())?;
     let listener = TcpListener::bind(peer.bind).await.map_err(peer_cache_io)?;
     let advertised = advertised(listener.local_addr().map_err(peer_cache_io)?, peer.advertise_host)?;
     if advertised.parse::<SocketAddr>().is_err() {
         tracing::warn!(%advertised, "The peer cache is advertised by name; zone peers reach only IP:PORT addresses");
     }
-    tasks.spawn(rtdb_server::peer_cache::serve_peer_cache(listener, server, peer.cache, cancellation));
+    tasks.spawn(crate::peer_cache::serve_peer_cache(listener, server, peer.cache, cancellation));
     Ok(Some(advertised))
 }
 

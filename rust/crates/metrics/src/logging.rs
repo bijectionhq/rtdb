@@ -42,10 +42,10 @@ pub const UPSTREAM_ALIASES: [(&str, &str); 23] = [
     ("rtdb_plan", "xtdb.logical-plan"),
     ("rtdb_auth", "xtdb.authn"),
     ("rtdb_server::cli", "xtdb.main"),
-    ("rtdb_server::health", "xtdb.healthz"),
-    ("rtdb_server::prometheus", "xtdb.metrics"),
-    ("rtdb_server::metric_export", "xtdb.metrics"),
-    ("rtdb_server::tracing", "xtdb.tracer"),
+    ("rtdb_host::health", "xtdb.healthz"),
+    ("rtdb_host::prometheus", "xtdb.metrics"),
+    ("rtdb_host::metric_export", "xtdb.metrics"),
+    ("rtdb_host::tracing", "xtdb.tracer"),
     ("rtdb_s3", "xtdb.aws"),
     ("rtdb_azure", "xtdb.azure"),
     ("rtdb_gcs", "xtdb.gcp"),
@@ -357,7 +357,7 @@ mod tests {
         assert!(configured.enabled("rtdb_writer::multi", Level::DEBUG), "the log processors are the reference's indexer");
 
         let more = config(&[("XTDB_LOGGING_LEVEL_HEALTHZ", "debug"), ("XTDB_LOGGING_LEVEL_EXPRESSION", "error"), ("XTDB_LOGGING_LEVEL_AWS", "debug")]).unwrap();
-        assert!(more.enabled("rtdb_server::health", Level::DEBUG));
+        assert!(more.enabled("rtdb_host::health", Level::DEBUG));
         assert!(!more.enabled("rtdb_server::cli", Level::DEBUG));
         assert!(!more.enabled("rtdb_expr::kernels", Level::WARN));
         assert!(more.enabled("rtdb_s3::terminal", Level::DEBUG));
@@ -377,7 +377,7 @@ mod tests {
             ("XTDB_LOGGING_LEVEL_KAFKA_CONNECTSRC", "debug"),
         ]).unwrap();
         assert!(!configured.enabled("rtdb_server::cli", Level::WARN));
-        assert!(configured.enabled("rtdb_server::metric_export", Level::DEBUG));
+        assert!(configured.enabled("rtdb_host::metric_export", Level::DEBUG));
         assert!(configured.enabled("rtdb_azure::store", Level::DEBUG));
         assert!(!configured.enabled("rtdb_kafka::client", Level::ERROR));
         assert!(configured.enabled("rtdb_kafka_connect::registry", Level::DEBUG));

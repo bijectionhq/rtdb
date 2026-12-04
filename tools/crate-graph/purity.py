@@ -41,16 +41,16 @@ PURE = ['rtdb-index-catalog', 'rtdb-index-writer', 'rtdb-base', 'rtdb-types', 'r
 # reads the purity check already counts). The backend leaves (s3, gcs, azure, kafka, pg-source) may read the node's
 # clock for retries and backoff, and are not here.
 KERNEL = ['rtdb-logkeeper', 'rtdb-directory', 'rtdb-storage', 'rtdb-crypt', 'rtdb-index', 'rtdb-index-snapshot', 'rtdb-index-live', 'rtdb-index-artefact', 'rtdb-index-meta', 'rtdb-index-mask', 'rtdb-index-io',
-          'rtdb-ordered-index', 'rtdb-maintenance', 'rtdb-tx', 'rtdb-writer', 'rtdb-log', 'rtdb-reclaim', 'rtdb-erasure', 'rtdb-multi', 'rtdb-cell', 'rtdb-edge']
+          'rtdb-ordered-index', 'rtdb-maintenance', 'rtdb-tx', 'rtdb-writer', 'rtdb-log', 'rtdb-reclaim', 'rtdb-erasure', 'rtdb-host', 'rtdb-cell', 'rtdb-edge']
 INJECTED = {
-    'rtdb-node', 'rtdb-cell', 'rtdb-multi', 'rtdb-flight-sql', 'rtdb-pgwire', 'rtdb-server',
+    'rtdb-node', 'rtdb-cell', 'rtdb-multi', 'rtdb-flight-sql', 'rtdb-pgwire', 'rtdb-host',
     'rtdb-edge', 'rtdb-tx', 'rtdb-writer', 'rtdb-erasure',
 }
 CLOCK_CHECKED = set(KERNEL) | INJECTED | {'rtdb-adapter'}
-INJECTED_DIRS = {name.removeprefix('rtdb-') for name in INJECTED}
+INJECTED_DIRS = {name.removeprefix('rtdb-') for name in INJECTED} - {'host'} | {'multi-cli'}
 CLOCK_COMPOSITION = {
     'rust/crates/node/src/runtime_clock.rs': 'process_clock',
-    'rust/crates/multi/src/main.rs': 'run',
+    'rust/crates/multi-cli/src/main.rs': 'run',
 }
 TEST_ITEM = re.compile(r'#\s*\[\s*(?:tokio\s*::\s*)?test(?:\([^\]]*\))?\s*\]')
 CLOCK_ALIAS = re.compile(r'\b(Instant|SystemTime|Utc|Local|OffsetDateTime|SystemClock|ProcessClock)\s+as\s+(\w+)')

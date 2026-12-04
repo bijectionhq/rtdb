@@ -1,6 +1,6 @@
 use rtdb_auth::{AuthConfig, Method};
 use rtdb_format::database::proto::database_config;
-use rtdb_server::config::NodeConfiguration;
+use rtdb_host::config::NodeConfiguration;
 
 #[test]
 fn clojure_config_aliases_backends_millisecond_durations_and_env_are_decoded() {

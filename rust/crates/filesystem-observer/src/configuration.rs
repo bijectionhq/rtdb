@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, path::{Component, Path}};
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::database::proto::database_config::{Log, Storage};
-use rtdb_server::config::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration};
+use rtdb_host::config::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 

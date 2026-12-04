@@ -288,7 +288,7 @@ Sources include the [authentication crate](../../rust/crates/auth/README.adoc), 
 
 ## 16. Resource accounting and operational progress
 
-Sources include the [query resource notes](../../rust/crates/query/README.adoc), [server lifecycle](../../rust/crates/server/README.adoc), [Kafka resource profiles](rust-kafka-native-account.adoc), and [multi admission and progress rules](../../allium/rtdb-multi.allium).
+Sources include the [query resource notes](../../rust/crates/query/README.adoc), [server lifecycle](../../rust/crates/multi/README.adoc), [Kafka resource profiles](rust-kafka-native-account.adoc), and [multi admission and progress rules](../../allium/rtdb-multi.allium).
 
 - **RES01 · Reservation ownership.** Each charge against a declared shared budget belongs to its retained resource until released or transferred exactly once.
 - **RES02 · Budget enforcement.** Within the scope of each configured resource budget, admitted work respects the accounting limit and receives the defined outcome on exhaustion.

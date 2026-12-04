@@ -30,10 +30,9 @@ rtdb-logkeeper = { path = "../logkeeper" }
 logkeeper.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
-rtdb-multi.workspace = true
+rtdb-host = { workspace = true, features = ["hosted"] }
 rtdb-node.workspace = true
 rtdb-testkit.workspace = true
-rtdb-server = { workspace = true, features = ["multi"] }
 rtdb-storage.workspace = true
 rtdb-tx.workspace = true
 rtdb-types.workspace = true
