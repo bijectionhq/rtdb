@@ -1171,3 +1171,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(join): move Cartesian batch cursors beside columnar pages` (codex-split-query2): Run `cargo test --locked -p rtdb-query-columnar --lib cross`, `cargo check --locked -p rtdb-query --tests`, and `cargo test --locked -p rtdb-query --test operators`.
 
 - `tidy(scan): preserve persisted file descriptor admission` (codex-split-query2): Run `cargo test --locked -p rtdb-query --lib persisted_page_descriptors_admit_growth_before_opening_the_data_file`.
+
+- `dev(crate-graph): check batch sort for query effects` (codex-split-query2): Run `cargo test --locked -p rtdb-query-sort --lib`.
