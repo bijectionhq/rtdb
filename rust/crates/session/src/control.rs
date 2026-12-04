@@ -21,6 +21,21 @@ pub struct ControlExecutionOptions {
     pub implicit_transaction: bool,
 }
 
+/// A budgeted Arrow parameter row ready for SQL transaction and session controls.
+pub struct ControlArguments(BoundParameters);
+
+impl ControlArguments {
+    pub fn from_arrow(
+        batch: &OwnedBatch, types: impl Iterator<Item = LogicalType>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        BoundParameters::from_arrow(batch.clone(), 0, types.collect(), memory).map(Self)
+    }
+
+    fn evaluator(&self) -> Parameters<'_> {
+        self.0.evaluator()
+    }
+}
+
 /// Owned control results retain their evaluation scope through transfer or protocol output.
 /// When extracting a payload, retain `allocation` until that payload has another allocation owner.
 pub enum ControlResult {
@@ -133,8 +148,8 @@ impl<B: NativeSessionBackend> NativeSession<B> {
         cancellation.run_until_cancelled(self.control(statement, Parameters::Values(arguments), false, cancellation, options)).await.ok_or_else(cancelled)?
     }
 
-    pub async fn execute_control_arrow_with(&mut self, statement: &ControlStatement, arguments: Option<&BoundParameters>, cancellation: &CancellationToken, options: ControlExecutionOptions) -> Result<ControlResult> {
-        let parameters = arguments.map_or(Parameters::Values(&[]), BoundParameters::evaluator);
+    pub async fn execute_control_arrow_with(&mut self, statement: &ControlStatement, arguments: Option<&ControlArguments>, cancellation: &CancellationToken, options: ControlExecutionOptions) -> Result<ControlResult> {
+        let parameters = arguments.map_or(Parameters::Values(&[]), ControlArguments::evaluator);
         cancellation.run_until_cancelled(self.control(statement, parameters, true, cancellation, options)).await.ok_or_else(cancelled)?
     }
 
@@ -146,8 +161,8 @@ impl<B: NativeSessionBackend> NativeSession<B> {
         self.admit_prepare(Parameters::Values(arguments), cancellation).await
     }
 
-    pub async fn admit_frontend_prepare_arrow(&mut self, arguments: Option<&BoundParameters>, cancellation: &CancellationToken) -> Result<Arc<EvaluationScope>> {
-        self.admit_prepare(arguments.map_or(Parameters::Values(&[]), BoundParameters::evaluator), cancellation).await
+    pub async fn admit_frontend_prepare_arrow(&mut self, arguments: Option<&ControlArguments>, cancellation: &CancellationToken) -> Result<Arc<EvaluationScope>> {
+        self.admit_prepare(arguments.map_or(Parameters::Values(&[]), ControlArguments::evaluator), cancellation).await
     }
 
     async fn admit_prepare(&mut self, arguments: Parameters<'_>, cancellation: &CancellationToken) -> Result<Arc<EvaluationScope>> {
@@ -752,7 +767,7 @@ mod tests {
     use rtdb_plan::{Expr, Schema};
     use rtdb_query_functions::parameters::BoundParameters;
     use rtdb_types::LogicalType;
-    use super::{control_requires_catalog, control_string, execute_arguments, session_parameter_text};
+    use super::{ControlArguments, control_requires_catalog, control_string, execute_arguments, session_parameter_text};
 
     #[tokio::test]
     async fn execute_forwards_the_fixed_float_parameter_buffer() {
@@ -764,7 +779,7 @@ mod tests {
         let field = Field::new("?_0", list.data_type().clone(), false);
         let ty = rtdb_columnar::from_field(&field).unwrap();
         let batch = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![Arc::new(list)]).unwrap();
-        let parameters = BoundParameters::from_arrow(OwnedBatch::new(batch, &memory).unwrap(), 0, vec![ty.clone()], &memory).unwrap();
+        let parameters = ControlArguments::from_arrow(&OwnedBatch::new(batch, &memory).unwrap(), std::iter::once(ty.clone()), &memory).unwrap();
         let allocation = EvaluationScope::new(&memory).unwrap();
         let eval = EvalContext { parameters: parameters.evaluator(), allocation: Some(&allocation), ..Default::default() };
         let parameter = Expr::Parameter { index: 0, data_type: LogicalType::Nothing };

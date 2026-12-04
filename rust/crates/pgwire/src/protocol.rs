@@ -9,7 +9,7 @@ use rtdb_session::restart::{Restarts, after_delivery, restarts};
 use rtdb_pg_codec::{ArrowWrite, Format, SessionEnvironment};
 use rtdb_plan::{ControlStatement, DiscardTarget};
 use rtdb_query::{QueryContext, QueryCursor};
-use rtdb_query_functions::parameters::BoundParameters;
+use rtdb_session::ControlArguments;
 use rtdb_session::BoundSqlArguments;
 use rtdb_sql::{AdmittedControl, BatchExecution, ContextualStatementDiagnostic, ExecutableSyntax, ExtendedStatement, SqlPrepareChild, SqlPrepareSyntax, StatementKind};
 use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, PgType, Result, Value};
@@ -19,10 +19,10 @@ use tokio::io::AsyncWrite;
 use tokio_util::sync::CancellationToken;
 use crate::{GATEWAY_KEY_CONFIRM_KIND, GATEWAY_KEY_KIND, GATEWAY_NAMED_PARSE_KIND, GATEWAY_REPLAY_PERMIT_KIND, GATEWAY_SESSION_STATE_TAG, GATEWAY_SETTINGS_KIND, GATEWAY_SQL_PREPARE_KIND, GatewayReplayMode, GatewayReplayPermit, ServerConfig, connection::{Startup, apply_startup, display_parameter}, error::{cancelled, protocol}, server::CancellationSlot, wire::{Column, Frame, Input, Writer}};
 
-fn bind_control_arguments(arguments: Option<&BoundSqlArguments>, memory: &Arc<MemoryBudget>) -> Result<Option<BoundParameters>> {
+fn bind_control_arguments(arguments: Option<&BoundSqlArguments>, memory: &Arc<MemoryBudget>) -> Result<Option<ControlArguments>> {
     arguments.map(|args| {
         let batch = args.page();
-        BoundParameters::from_arrow(batch.clone(), 0, args.execution_types().collect(), memory)
+        ControlArguments::from_arrow(batch, args.execution_types(), memory)
     }).transpose()
 }
 

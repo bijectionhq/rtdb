@@ -7,7 +7,7 @@ use rtdb_session::NativeSessionService;
 use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, ResultSignaturePolicy, control_schema};
 use rtdb_plan::ControlStatement;
 use rtdb_query::{QueryCursor};
-use rtdb_query_functions::parameters::BoundParameters;
+use rtdb_session::ControlArguments;
 use rtdb_sql::{AdmittedControl, parse_admitted_control_in};
 use rtdb_tx::{Documents, SqlArguments, TxOp};
 use rtdb_types::{Anomaly, LogicalType, Result, TableRef, Value};
@@ -226,7 +226,7 @@ impl StatementHandle {
                     let memory = statement.session.region.memory();
                     let options = ControlExecutionOptions { frontend: ControlFrontend::Adbc, implicit_transaction: false };
                     let result = if let Some(args) = args && let Some(page) = args.first_arrow_page() {
-                        let parameters = BoundParameters::from_arrow(page.clone(), 0, args.execution_types().collect(), memory)?;
+                        let parameters = ControlArguments::from_arrow(page, args.execution_types(), memory)?;
                         session.execute_control_arrow_with(control.statement(), Some(&parameters), &token, options).await?
                     } else {
                         let (values, _reservation) = argument_row(args, memory)?;

@@ -8,7 +8,7 @@ use rtdb_session::NativeSessionService;
 use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, ResultSignaturePolicy, control_schema};
 use rtdb_plan::{Binder, ControlStatement};
 use rtdb_query::{QueryContext, QueryCursor};
-use rtdb_query_functions::parameters::BoundParameters;
+use rtdb_session::ControlArguments;
 use rtdb_tx::SqlArguments;
 use rtdb_types::{Anomaly, LogicalType, ScalarType, TimeUnit, Value};
 use rtdb_types::Instant;
@@ -342,7 +342,7 @@ fn clock_cursor(context: Arc<QueryContext>) -> Result<QueryCursor, Status> {
 async fn execute_control_update(native: &mut NativeSession<NativeSessionService<Node>>, control: &ControlStatement, arguments: Option<&SqlArguments>, token: &CancellationToken, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<(), Status> {
     let options = ControlExecutionOptions { frontend: ControlFrontend::FlightSql, implicit_transaction: false };
     let result = if let Some(arguments) = arguments && let Some(page) = arguments.first_arrow_page() {
-        let params = BoundParameters::from_arrow(page.clone(), 0, arguments.execution_types().collect(), memory).map_err(status)?;
+        let params = ControlArguments::from_arrow(page, arguments.execution_types(), memory).map_err(status)?;
         Box::pin(native.execute_control_arrow_with(control, Some(&params), token, options)).await
     } else {
         let params = arguments.and_then(|arguments| arguments.rows().next()).transpose().map_err(status)?;

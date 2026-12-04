@@ -18,7 +18,6 @@ rtdb-columnar.workspace = true
 rtdb-format.workspace = true
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
-rtdb-query-functions.workspace = true
 rtdb-sql.workspace = true
 rtdb-pg-codec.workspace = true
 arrow-array.workspace = true

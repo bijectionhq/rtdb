@@ -1425,3 +1425,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(flight-sql): use session and value time operations` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib history_event_time` and `cargo test --locked -p rtdb-flight-sql --lib ticket`.
 - `refactor(ordered-index): inject branch decode scheduling` (query-rest): built: no. Run `cargo test --locked -p rtdb-ordered-index ordered_replay_overlapped_branch_decode_validates_the_reference` and `cargo check --locked -p rtdb-multi`.
+
+- `refactor(session): bind frontend SQL control arguments` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib execute_forwards_the_fixed_float_parameter_buffer` and `cargo check --locked -p rtdb-flight-sql -p rtdb-pgwire -p rtdb-ffi --tests`.

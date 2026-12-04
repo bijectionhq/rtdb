@@ -260,7 +260,6 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | normal | `rtdb-flight-sql` | `rtdb-fold` | `cut-wiring` | The Control plane database-handle rule puts index and catalog access behind the cell-issued handle. |
 | normal | `rtdb-flight-sql` | `rtdb-keys` | `cut-wiring` | The Control plane database-handle rule puts custody and delivery behind the cell-issued handle. |
 | normal | `rtdb-flight-sql` | `rtdb-query` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
-| normal | `rtdb-flight-sql` | `rtdb-query-functions` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-flight-sql` | `rtdb-sql` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-flight-sql` | `rtdb-tx` | `cut-wiring` | The Control plane database-handle rule puts transaction submission and results behind the cell-issued handle. |
 | normal | `rtdb-kafka-connect` | `rtdb-fold` | `cut-wiring` | Expose source position and binding through the ingest contract. |
@@ -271,7 +270,6 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | normal | `rtdb-pg-source` | `rtdb-fold` | `cut-wiring` | Expose source position and binding through the ingest contract. |
 | normal | `rtdb-pgwire` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | normal | `rtdb-pgwire` | `rtdb-query` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
-| normal | `rtdb-pgwire` | `rtdb-query-functions` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-pgwire` | `rtdb-sql` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-query` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | normal | `rtdb-query-operators` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
