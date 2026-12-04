@@ -143,7 +143,7 @@ The cell admits custody inspections and confirms derivative retirement against t
 The edge serves ingress and peer relay using the cell's routing contract.
 
 **Forbidden knowledge.** Keep session and transaction state, client protocol translation and query execution out of control-plane policy.
-The edge obtains routes through the cell's port.
+The edge obtains ingress candidates, local name resolution and peer membership decisions through cell ports.
 
 **Allowed dependencies.** `rtdb-cell` may use Foundation, non-leaf Storage and log, Index and Write path to carry out lifecycle work.
 `rtdb-edge` may use Foundation, `rtdb-cell` for routing and `rtdb-identity` for peer authentication.
@@ -250,7 +250,6 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | dev | `rtdb-reclaim` | `rtdb-metrics` | `cut-wiring` | The test creates a concrete recorder directly. Supply it from a shared test fixture. |
 | dev | `rtdb-reclaim` | `rtdb-store-fs` | `cut-wiring` | The test opens the filesystem provider directly. Supply a store from a shared test fixture. |
 | normal | `rtdb-conformance` | `rtdb-testkit` | `cut-wiring` | Move fixture reuse behind a dev-dependency. |
-| normal | `rtdb-edge` | `rtdb-store` | `cut-wiring` | Resolve routes and membership through the cell port. |
 | normal | `rtdb-flight-sql` | `rtdb-query` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-flight-sql` | `rtdb-tx` | `cut-wiring` | The Control plane database-handle rule puts transaction submission and results behind the cell-issued handle. |
 | normal | `rtdb-kafka-connect` | `rtdb-kafka` | `cut-wiring` | Inject Kafka transport into the source adapter at the root. |

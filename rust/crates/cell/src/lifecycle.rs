@@ -18,6 +18,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
+use rtdb_store::directory::registers::member::MemberRole;
 use rtdb_store::directory::registers::name::NameRecord;
 use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool, Put, Registers, Tagged};
 use rtdb_store::directory::registers::due::{DueKind, DueMarker};
@@ -28,7 +29,7 @@ use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, 
 use rtdb_writer::{ReadTo, SegmentReading};
 use rtdb_types::writer_seal::WriterSeal;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
-use rtdb_types::log_address;
+use rtdb_types::{lineage::LineageDbId, log_address};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::decide::{
@@ -121,6 +122,24 @@ impl CellLifecycle {
     pub fn me(&self) -> KeyDigest { self.options.me }
     pub fn registers(&self) -> &Registers { &self.registers }
     pub fn log(&self) -> &PoolLog { &self.own }
+
+    pub async fn serving_database(&self, name: &str) -> Result<Option<LineageDbId>> {
+        let observed = self.registers.names().name(self.pool(), name).await?;
+        Ok(observed.and_then(|name| name.value.serving()).map(|db| LineageDbId(db.0)))
+    }
+
+    pub async fn admits_pool_node(&self, peer: &rtdb_identity::Certified) -> bool {
+        if peer.scope.pool() != self.pool().as_str() {
+            return false;
+        }
+        let digest = super::edge::writer_digest(peer.key);
+        let now = self.clock.unix_millis();
+        self.registers.members().members(self.pool()).await.is_ok_and(|members| {
+            members.iter().any(|(_, record)| {
+                record.role == MemberRole::Node && record.key_digest == digest && record.expires_at > now
+            })
+        })
+    }
 
     /// `db`'s log in this node's pool.
     fn db_log(&self, db: Db) -> DatabaseLog { self.own.database(db.0) }

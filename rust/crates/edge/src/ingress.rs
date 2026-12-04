@@ -21,7 +21,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_store::directory::{Cell, Registers};
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -86,12 +85,12 @@ pub struct Ingress {
 }
 
 impl Ingress {
-    pub fn new(registers: Registers, cell: Cell, options: IngressOptions, clock: &'static dyn rtdb_types::HostClock) -> Result<Arc<Self>> {
+    pub fn new(edge: Edge, options: IngressOptions) -> Result<Arc<Self>> {
         if !(1..=Semaphore::MAX_PERMITS).contains(&options.maximum_connections) || options.maximum_connections_per_database == 0 || options.k == 0 {
             return Err(Anomaly::incorrect("rtdb.multi/ingress-limits", "Ingress connection limits and k must be positive"));
         }
         Ok(Arc::new(Self {
-            edge: Edge::new(registers, cell, options.route_ttl, None, clock),
+            edge,
             connections: Arc::new(Semaphore::new(options.maximum_connections)), per_database: Mutex::default(),
             options,
         }))
@@ -126,10 +125,10 @@ impl Ingress {
 
     /// Offers `hello` to at most `k` ranked candidates, best first; the first that answers leads the cached ring.
     async fn offer(&self, resolved: &Resolved, hello: &[u8]) -> Option<(TcpStream, Vec<u8>)> {
-        for candidate in resolved.candidates.iter().take(self.options.k) {
-            let Some(addr) = client_address(&candidate.record.addr, self.options.node_client_port) else { continue };
+        for (node, addr) in resolved.client_candidates().take(self.options.k) {
+            let Some(addr) = client_address(addr, self.options.node_client_port) else { continue };
             if let Some(answered) = self.offer_to(&addr, hello).await {
-                self.edge.lead(&resolved.pool, resolved.db, candidate.key.node.as_str());
+                self.edge.lead(resolved, node);
                 return Some(answered);
             }
         }

@@ -15,8 +15,6 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_store::directory::{Pool, Registers};
-use rtdb_store::directory::registers::name::NameRecord;
 use rtdb_types::{Anomaly, AnomalyCategory, CAPABILITY_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, Result, VERIFIED_INSTALLATION_PARAMETER};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -64,8 +62,7 @@ impl Protocol {
 /// The databases this node writes, as the front serves clients from them.
 #[async_trait::async_trait]
 pub trait Holdings: Send + Sync {
-    /// The pool whose `name/` records the front resolves.
-    fn pool(&self) -> &Pool;
+    async fn database(&self, name: &str) -> Result<Option<LineageDbId>>;
     /// Keeps `db_id` in use until the guard drops, if this node writes it.
     fn hold(&self, db_id: LineageDbId) -> Option<Box<dyn Send>>;
     /// Activates `db_id` here if its head lets this node.
@@ -74,7 +71,6 @@ pub trait Holdings: Send + Sync {
 
 pub struct Front {
     pub holdings: Arc<dyn Holdings>,
-    pub registers: Registers,
     /// The certificate this node presents for its cell's database names: one SAN per name, or `*.<cell domain>`.
     pub tls: Arc<ServerConfig>,
     pub listeners: Listeners,
@@ -136,10 +132,8 @@ impl Front {
 
     /// The database `name` binds in this node's pool. A name another pool serves is refused here.
     async fn database(&self, name: &str) -> Result<LineageDbId> {
-        match self.registers.names().name(self.holdings.pool(), name).await?.map(|observed| observed.value) {
-            Some(NameRecord::Bound { db, .. }) => Ok(LineageDbId(db.0)),
-            _ => Err(refused("This pool serves no database by that name")),
-        }
+        self.holdings.database(name).await?
+            .ok_or_else(|| refused("This pool serves no database by that name"))
     }
 
     /// Holds `db_id` in use while this node writes it, activating it here first if the head lets this node.

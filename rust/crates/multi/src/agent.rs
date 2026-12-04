@@ -919,7 +919,9 @@ impl crate::heads::LocalTips for Agent {
 
 #[async_trait::async_trait]
 impl Holdings for Agent {
-    fn pool(&self) -> &Pool { Agent::pool(self) }
+    async fn database(&self, name: &str) -> Result<Option<LineageDbId>> {
+        self.cell().serving_database(name).await
+    }
 
     fn hold(&self, db_id: LineageDbId) -> Option<Box<dyn Send>> {
         self.use_holding(db_id).map(|(in_use, _)| Box::new(in_use) as Box<dyn Send>)
@@ -930,7 +932,6 @@ impl Holdings for Agent {
 
 #[async_trait::async_trait]
 impl NodeActs for Agent {
-    fn pool(&self) -> &Pool { Agent::pool(self) }
     fn cell(&self) -> &Arc<CellLifecycle> { Agent::cell(self) }
     async fn hand_off(&self, db_id: LineageDbId, to: Option<String>) -> Result<()> { Agent::hand_off(self, db_id, to).await }
     async fn take_over(&self, db_id: LineageDbId) -> Result<Verdict> { Agent::take_over(self, db_id).await }

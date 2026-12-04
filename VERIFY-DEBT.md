@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(edge): resolve routing through the cell` (wire-ingest): built: no. Run `cargo test --locked -p rtdb-host --features hosted --test edge_ingress` and `cargo test --locked -p rtdb-edge --lib ingress`.
+
 - `refactor(ingest): share source binding and cursor values` (wire-ingest): built: no. Run `cargo test --locked -p rtdb-types --lib source::tests`, `cargo test --locked -p rtdb-tx --lib source_start_carries_the_folded_binding_and_cursor`, `cargo test --locked -p rtdb-kafka-connect --test connect_source`, and `cargo test --locked -p rtdb-pg-source --lib integration`.
 
 - `fix(adapter): rewind to an exact surviving cut` (scope-fixups): built: no. Run `cargo test --locked -p rtdb-host --features hosted --lib restore`, `cargo test --locked -p rtdb-adapter-server --lib restore_tests`, `cargo test --locked -p rtdb-cell --lib a_time_based_restore_act_is_refused`, `cargo test --locked -p rtdb-testkit --lib a_cold_restore`, `cargo test --locked -p rtdb-format --lib format_110_predates_exact_restore_requests`, `cargo test --locked -p rtdb-writer --lib a_parked_database_restores`, `cargo test --locked -p rtdb-writer --lib an_exact_restore_cut` and `cargo test --locked -p rtdb-e2e --test scenarios a_restore_in_place`.

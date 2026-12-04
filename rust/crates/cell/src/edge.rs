@@ -32,6 +32,12 @@ pub struct Resolved {
     pub candidates: Vec<Candidate>,
 }
 
+impl Resolved {
+    pub fn client_candidates(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.candidates.iter().map(|candidate| (candidate.key.node.as_str(), candidate.record.addr.as_str()))
+    }
+}
+
 /// Where a request goes next, after a node answered it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Next {
@@ -110,9 +116,9 @@ impl Edge {
     pub fn forget(&self, name: &str) { self.routes.lock().remove(name); }
 
     /// Puts `node` first in the cached ring of `db`, after a node redirected a request to it.
-    pub fn lead(&self, pool: &Pool, db: Db, node: &str) {
+    pub fn lead(&self, resolved: &Resolved, node: &str) {
         let mut rings = self.rings.lock();
-        if let Some(ring) = rings.get_mut(&(pool.clone(), db))
+        if let Some(ring) = rings.get_mut(&(resolved.pool.clone(), resolved.db))
             && let Some(at) = ring.value.iter().position(|candidate| candidate.key.node.as_str() == node)
         {
             let candidate = ring.value.remove(at);
