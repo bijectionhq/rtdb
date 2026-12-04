@@ -21,13 +21,13 @@ structure Resume where
 inductive Record where
   | vacant
   | suspending (request : Request) (retired : Nat)
-  | suspended (receipt : Receipt) (verified retired : Nat)
+  | suspended (receipt : Receipt) (verified : Nat) (nonErasure : Option Nat) (retired : Nat)
   | resuming (resume : Resume) (retired : Nat)
   | resumed (resume : Resume) (successor retired : Nat)
 
 def Record.retiredThrough : Record → Nat
   | .vacant => 0
-  | .suspending _ retired | .suspended _ _ retired
+  | .suspending _ retired | .suspended _ _ _ retired
   | .resuming _ retired | .resumed _ _ retired => retired
 
 def Record.blocksCommits : Record → Bool
@@ -41,12 +41,17 @@ inductive Step : Record → Record → Prop where
       (live : retired < request.epoch) :
       Step (.resumed previous successor retired) (.suspending request retired)
   | decide (receipt : Receipt) (retired : Nat) :
-      Step (.suspending receipt.request retired) (.suspended receipt receipt.fence retired)
-  | verify (receipt : Receipt) (verified through retired : Nat) (advance : verified ≤ through) :
-      Step (.suspended receipt verified retired) (.suspended receipt through retired)
+      Step (.suspending receipt.request retired) (.suspended receipt receipt.fence none retired)
+  | verify (receipt : Receipt) (from verified through retired : Nat)
+      (overlap : from ≤ verified) (advance : verified ≤ through) :
+      Step (.suspended receipt verified none retired) (.suspended receipt through none retired)
+  | recordNonErasure (receipt : Receipt) (verified retired position : Nat) (old : Option Nat)
+      (aboveFence : receipt.fence < position) :
+      Step (.suspended receipt verified old retired)
+        (.suspended receipt verified (some (min position (old.getD position))) retired)
   | clear (resume : Resume) (retired parkVersion : Nat)
       (allRetired : retired ≤ parkVersion) (oldRetired : resume.suspension.request.epoch ≤ parkVersion) :
-      Step (.suspended resume.suspension resume.through retired) (.resuming resume parkVersion)
+      Step (.suspended resume.suspension resume.through none retired) (.resuming resume parkVersion)
   | install (resume : Resume) (retired successor : Nat) (fresh : retired < successor) :
       Step (.resuming resume retired) (.resumed resume successor retired)
 
@@ -56,11 +61,22 @@ theorem a_transition_never_unretires_an_epoch {before after : Record} (step : St
 
 theorem clearing_retires_the_park_and_requires_its_verified_cut (receipt : Receipt)
     (verified retired parkVersion : Nat) (resume : Resume)
-    (step : Step (.suspended receipt verified retired) (.resuming resume parkVersion)) :
+    (step : Step (.suspended receipt verified none retired) (.resuming resume parkVersion)) :
     verified = resume.through ∧ receipt = resume.suspension ∧
       retired ≤ parkVersion ∧ receipt.request.epoch ≤ parkVersion := by
   cases step
   exact ⟨rfl, rfl, by assumption, by assumption⟩
+
+theorem a_recorded_non_erasure_blocks_clearing (receipt : Receipt) (resume : Resume)
+    (verified position retired parkVersion : Nat) :
+    ¬ Step (.suspended receipt verified (some position) retired) (.resuming resume parkVersion) := by
+  intro clear
+  cases clear
+
+theorem reporting_a_non_erasure_preserves_the_earliest_position (first later : Nat) :
+    min later ((some first : Option Nat).getD later) ≤ first ∧
+      min later ((some first : Option Nat).getD later) ≤ later :=
+  ⟨Nat.min_le_right .., Nat.min_le_left ..⟩
 
 theorem the_successor_epoch_is_fresh (resume : Resume) (retired successor : Nat)
     (step : Step (.resuming resume retired) (.resumed resume successor retired)) :
@@ -80,9 +96,9 @@ def resumeDecision (record : Record) (request : Request) (key : Nat) : Option Re
   | _ => none
 
 theorem verification_preserves_the_suspend_reply (receipt : Receipt) (request : Request)
-    (before through retired : Nat) :
-    suspensionReply (.suspended receipt before retired) request =
-      suspensionReply (.suspended receipt through retired) request := rfl
+    (before through retired : Nat) (beforeBreach afterBreach : Option Nat) :
+    suspensionReply (.suspended receipt before beforeBreach retired) request =
+      suspensionReply (.suspended receipt through afterBreach retired) request := rfl
 
 theorem installing_the_successor_preserves_the_resume_decision (resume : Resume)
     (request : Request) (key successor retired : Nat) :
@@ -167,6 +183,39 @@ theorem both_park_reads_extend_the_verified_prefix (entries : Nat → Entry)
     ∀ pos, fence < pos → pos ≤ parked → ¬(entries pos).commitsBeyondErasure :=
   verification_extends_only_a_clean_prefix entries fence first parked
     (verification_extends_only_a_clean_prefix entries fence verified first prior beforePark) afterPark
+
+theorem rereading_from_an_earlier_segment_does_not_leave_a_gap (entries : Nat → Entry)
+    (fence from verified through : Nat) (overlap : from ≤ verified)
+    (prior : ∀ pos, fence < pos → pos ≤ verified → ¬(entries pos).commitsBeyondErasure)
+    (read : ∀ pos, from < pos → pos ≤ through → ¬(entries pos).commitsBeyondErasure) :
+    ∀ pos, fence < pos → pos ≤ through → ¬(entries pos).commitsBeyondErasure :=
+  verification_extends_only_a_clean_prefix entries fence verified through prior
+    (fun pos after throughPos => read pos (Nat.lt_of_le_of_lt overlap after) throughPos)
+
+inductive Reading where
+  | erasure (ending : Nat) | nonErasure (ending position : Nat) | unread
+
+def releaseRolled (released : Nat) (recorded : Bool) : Reading → Nat
+  | .erasure ending | .nonErasure ending _ => if recorded then max released ending else released
+  | .unread => released
+
+theorem an_unread_or_unrecorded_segment_keeps_the_release_cut
+    (released : Nat) (recorded : Bool) (reading : Reading) :
+    releaseRolled released recorded .unread = released ∧
+      releaseRolled released false reading = released := by
+  cases reading <;> simp [releaseRolled]
+
+theorem a_recorded_breach_can_release_its_segment (released ending position : Nat) :
+    ending ≤ releaseRolled released true (.nonErasure ending position) :=
+  Nat.le_max_right ..
+
+def coveredDrop (covered released ending : Nat) : Prop :=
+  ending ≤ min covered released
+
+theorem a_covered_drop_cannot_cross_the_release_cut (covered released ending : Nat)
+    (allowed : coveredDrop covered released ending) :
+    ending ≤ released :=
+  Nat.le_trans allowed (Nat.min_le_right ..)
 
 theorem a_read_before_the_flag_cannot_seal_after_the_park
     (headAt : Nat → Nat) (read admission flag park seal : Nat)
