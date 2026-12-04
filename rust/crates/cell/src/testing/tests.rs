@@ -2001,8 +2001,46 @@ mod suspension {
     }
 
     /// `n` on two nodes of one pool, written by `x` under `epoch` and suspended there.
-    async fn suspended() -> Suspended {
-        let registers = registers();
+    async fn suspended() -> Suspended { suspended_over(registers()).await }
+
+    /// The registers over a store that loses one write to a suspension register when armed, as a CAS another writer won
+    /// or a crash between a park's seal and its write would.
+    struct LosesASuspensionWrite {
+        inner: FileStore,
+        /// Suspension writes still to apply before the one lost; negative while disarmed.
+        before_lost: std::sync::atomic::AtomicI64,
+    }
+
+    impl LosesASuspensionWrite {
+        fn new() -> Arc<Self> { Arc::new(Self { inner: FileStore::in_memory(), before_lost: std::sync::atomic::AtomicI64::new(-1) }) }
+
+        fn lose_after(&self, applied: i64) { self.before_lost.store(applied, Ordering::SeqCst); }
+    }
+
+    #[async_trait::async_trait]
+    impl ConditionalStore for LosesASuspensionWrite {
+        async fn get(&self, key: &str) -> rtdb_types::Result<Option<(Vec<u8>, rtdb_directory::Tag)>> { self.inner.get(key).await }
+
+        async fn put(&self, key: &str, bytes: Vec<u8>, expect: rtdb_directory::Expect) -> rtdb_types::Result<rtdb_directory::Put> {
+            if key.starts_with("suspension/") {
+                let left = self.before_lost.load(Ordering::SeqCst);
+                if left == 0 {
+                    self.before_lost.store(-1, Ordering::SeqCst);
+                    return Ok(rtdb_directory::Put::Conflict);
+                }
+                if left > 0 { self.before_lost.store(left - 1, Ordering::SeqCst); }
+            }
+            self.inner.put(key, bytes, expect).await
+        }
+
+        async fn delete(&self, key: &str) -> rtdb_types::Result<()> { self.inner.delete(key).await }
+
+        async fn list(&self, prefix: &str, after: Option<&str>, limit: usize) -> rtdb_types::Result<Vec<String>> {
+            self.inner.list(prefix, after, limit).await
+        }
+    }
+
+    async fn suspended_over(registers: Registers) -> Suspended {
         let storage = Arc::new(FakeStorage::default());
         let p = pool("p");
         let shared = SharedLog::default();
@@ -2191,6 +2229,31 @@ mod suspension {
         let (_, resumed) = x.lifecycle.resume("n", epoch, vec![8; 16]).await.expect("resume");
         let Some(SuspensionAnswer::Resumed { resume, .. }) = resumed else { panic!("{resumed:?}") };
         assert!(resume.resumed.position > resume.suspension.fence.position, "the head moved past the fence by the erasure appended");
+    }
+
+    #[tokio::test]
+    async fn a_park_whose_tail_reading_was_not_recorded_keeps_its_segment_for_the_next_writer_to_read_record_and_drop() {
+        let store = LosesASuspensionWrite::new();
+        let Suspended { storage, registers, shared, x, db, epoch, .. } =
+            suspended_over(Registers::new(Arc::clone(&store) as Arc<dyn ConditionalStore>)).await;
+        assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+        append_one(&x, db).await;
+        let parked_on = head(&x.log, db).await.value.segment().expect("awake");
+        store.lose_after(1);
+        assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done, "the park stands: only its tail's record was lost");
+        let through = parked_cut(&x, db).await.position;
+        assert!(shared.holds_key(parked_on.id), "the parked segment stays: nothing drops unread");
+        let SuspensionRecord::Suspended { verified_through, .. } = verified(&registers, &x, db).await else { panic!("suspended") };
+        assert!(verified_through < through, "the register does not hold the tail");
+
+        assert_eq!(x.lifecycle.wake(db, false).await.expect("the next wake"), Outcome::Writing { db });
+        assert!(!x.lifecycle.reseal(db).await.expect("the first tick"), "the tick rolls nothing; it reads the held tail");
+        assert!(matches!(verified(&registers, &x, db).await, SuspensionRecord::Suspended { verified_through, .. } if verified_through == through),
+            "the next writer read the parked segment from its start and recorded it");
+        assert_eq!(read_through(&storage, db), through, "and released it to its covered drop");
+
+        let (_, resumed) = x.lifecycle.resume("n", epoch, vec![8; 16]).await.expect("resume");
+        assert!(matches!(resumed, Some(SuspensionAnswer::Resumed { .. })), "{resumed:?}");
     }
 
     #[tokio::test]

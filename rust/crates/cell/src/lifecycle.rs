@@ -358,24 +358,25 @@ impl CellLifecycle {
         let settled = settled.filter(|settled| settled.position == through);
         let at_park = segment.as_ref().and_then(|segment| sealed_at_park(segment, &head.value));
         let sealed = settled.as_ref().and_then(|settled| settled.sealed.clone()).or_else(|| at_park.clone());
-        // Recorded before the drop, so the register never trails a dropped range; a reading whose record lost the CAS is
-        // still the park's, and a resume applies it.
+        // Recorded before the drop, so the register never trails a dropped range. A tail whose record failed, or a crash
+        // before it, leaves the segment undropped: the next writer holds it as its tail, from its start, and reads it.
+        let recorded = match &after {
+            Some(reading) => self.record_reading(db, reading).await,
+            None => true,
+        };
         let verified_from = match after {
-            Some(reading @ SegmentReading::Erasure { from, end }) if end == through => {
-                self.record_reading(db, &reading).await;
-                Some(from)
-            }
-            Some(reading) => {
-                self.record_reading(db, &reading).await;
-                None
-            }
-            None => None,
+            Some(SegmentReading::Erasure { from, end }) if end == through => Some(from),
+            Some(_) | None => None,
         };
         if let Some(segment) = &segment {
             if let Some(seal) = &at_park {
                 self.keep_parked_seal(db, seal).await?;
             }
-            self.drop_parked_segment(segment, &head).await?;
+            if recorded {
+                self.drop_parked_segment(segment, &head).await?;
+            } else {
+                tracing::warn!(target: "rtdb_multi::cell", %db, "A suspended park's tail reading was not recorded; its segment stays for the next writer to read");
+            }
         }
         let sealed = match sealed {
             Some(sealed) => Some(sealed),

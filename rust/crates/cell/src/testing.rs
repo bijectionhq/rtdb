@@ -80,8 +80,10 @@ struct FakeWriter {
     refuse_park: Arc<AtomicBool>,
     /// What the writer admits, as the wake read the suspension register.
     admission: WriterAdmission,
-    /// The ends of the segments this writer rolled past in place, oldest first.
+    /// The ends of the segments this writer rolled past in place, oldest first, or holds as its tail.
     rolled: Mutex<Vec<u64>>,
+    /// The head through which this writer read its segments: below its log's floor, as storage's `drop_limit` reads it.
+    read_from: Mutex<u64>,
     /// The suspension double the storage double shares: the planted record, the failing reading, and what was read.
     suspended: Arc<SuspendedReads>,
 }
@@ -384,7 +386,7 @@ impl Writer for FakeWriter {
         use rtdb_db::SegmentReading;
         Box::pin(async move {
             if !matches!(self.admission, WriterAdmission::Suspended { fence: Some(_), .. }) { return Ok(None) }
-            let from = self.suspended.read_through.lock().get(&self.db).copied().unwrap_or(0);
+            let from = *self.read_from.lock();
             let end = match to {
                 rtdb_db::ReadTo::Rolled => match self.rolled.lock().last().copied().filter(|end| *end > from) {
                     Some(end) => end,
@@ -408,6 +410,8 @@ impl Writer for FakeWriter {
         })
     }
     fn release_segments(&self, through: u64) -> Fut<'_, ()> {
+        let mut from = self.read_from.lock();
+        *from = (*from).max(through);
         let mut read = self.suspended.read_through.lock();
         let entry = read.entry(self.db).or_default();
         *entry = (*entry).max(through);
@@ -472,8 +476,25 @@ pub struct FakeStorage {
 
 const LOSS: &str = "loss:";
 
+/// A parked segment its parker did not drop, which a woken writer holds as its tail, as storage's `parked_undropped`
+/// finds it: the end below its first record, and its end.
+#[derive(Clone, Copy, Debug)]
+struct HeldTail {
+    floor: u64,
+    end: u64,
+}
+
+async fn held_tail(log: &DatabaseLog, won: &Head) -> Option<HeldTail> {
+    let woken = won.segment()?;
+    let Predecessor::Checkpoint(checkpoint) = &woken.genesis.predecessor else { return None };
+    let (CheckpointEvidence::Sealed { genesis, .. } | CheckpointEvidence::Committed { genesis, .. }) = &checkpoint.evidence;
+    let segment = log.reads.genesis(genesis.id(), &genesis.members).await.ok()?;
+    if matches!(log.reads.read(&segment, segment.genesis.base, 1).await, Err(Refusal::Punctured)) { return None; }
+    Some(HeldTail { floor: segment.genesis.base.0.saturating_sub(1), end: checkpoint.through.0 })
+}
+
 impl FakeStorage {
-    fn writer(&self, db: Db, log: DatabaseLog, won: &Versioned<Head>, capability: Box<dyn LogWriter>) -> Arc<dyn Writer> {
+    fn writer(&self, db: Db, log: DatabaseLog, won: &Versioned<Head>, capability: Box<dyn LogWriter>, tail: Option<HeldTail>) -> Arc<dyn Writer> {
         let segment = won.value.segment().expect("opened on a head that is not Hot");
         Arc::new(FakeWriter {
             log, capability: tokio::sync::Mutex::new(Some(capability)), db, seated: Mutex::new((segment, won.version)), owed: Arc::clone(&self.owed), end: Mutex::new((Lsn(0), EMPTY_CHAIN)),
@@ -482,7 +503,9 @@ impl FakeStorage {
             roots: Arc::clone(&self.roots),
             source_fold: Arc::clone(&self.source_fold), refuse_park: Arc::clone(&self.refuse_park),
             admission: self.admissions.lock().get(&db).copied().unwrap_or(WriterAdmission::Serving { retired_through: 0 }),
-            rolled: Mutex::default(), suspended: Arc::clone(&self.suspended),
+            rolled: Mutex::new(tail.map(|tail| tail.end).into_iter().collect()),
+            read_from: Mutex::new(tail.map_or_else(|| won.value.segment().map_or(0, |segment| segment.genesis.base.0.saturating_sub(1)), |tail| tail.floor)),
+            suspended: Arc::clone(&self.suspended),
             writer: match &won.value { Head::Hot { writer, .. } => *writer, _ => unreachable!("opened on a head that is not Hot") },
         })
     }
@@ -533,7 +556,10 @@ impl Storage for FakeStorage {
         &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, _previous: Head, admission: WriterAdmission,
     ) -> Fut<'_, Arc<dyn Writer>> {
         self.admissions.lock().insert(db, admission);
-        ok(self.writer(db, log, &won, writer))
+        Box::pin(async move {
+            let tail = held_tail(&log, &won.value).await;
+            Ok(self.writer(db, log, &won, writer, tail))
+        })
     }
 
     /// The capability reseals itself, handing over no checkpoint; a fresh writer opens on the head it installed.
@@ -543,7 +569,7 @@ impl Storage for FakeStorage {
             let Withdrawn { log, writer } = withdrawn;
             let writer = writer.reseal(None).await.map_err(|failed| write_error(failed.error))?;
             let won = log.head().await.map_err(log_error)?;
-            Ok((won.version, self.writer(db, log, &won, writer)))
+            Ok((won.version, self.writer(db, log, &won, writer, None)))
         })
     }
 

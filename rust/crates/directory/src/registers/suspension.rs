@@ -194,11 +194,14 @@ impl SuspensionRecord {
     }
 
     /// `Suspended → Suspended` with every record through `through` read and found to commit nothing but erases, by a
-    /// reading from `from`, the head the last one verified; `None` from any other state, a reading from elsewhere, or past
-    /// a record found not to be erasure.
+    /// reading from `from`, at or below the head the last one verified, so the two leave no gap: a writer that holds a
+    /// parked segment as its tail reads it from that segment's start. `None` from any other state, a reading from above
+    /// the verified head, or past a record found not to be erasure.
     pub fn verified(&self, from: u64, through: u64) -> Option<SuspensionRecord> {
         match self {
-            Self::Suspended { suspension, verified_through, non_erase_at: None, retired_through } if *verified_through == from && through >= from => {
+            Self::Suspended { suspension, verified_through, non_erase_at: None, retired_through }
+                if from <= *verified_through && through >= *verified_through =>
+            {
                 Some(Self::Suspended { suspension: suspension.clone(), verified_through: through, non_erase_at: None, retired_through: *retired_through })
             }
             _ => None,
@@ -297,6 +300,9 @@ mod tests {
         assert!(matches!(SuspensionRecord::admission(Some(&suspended)), WriterAdmission::Suspended { fence: Some(_), .. }));
         let verified = suspended.verified(7, 9).unwrap();
         assert_eq!(suspended.verified(8, 9), None, "a park that opened above the verified head leaves a gap");
+        assert!(matches!(suspended.verified(5, 9), Some(SuspensionRecord::Suspended { verified_through: 9, .. })),
+            "a reading of a parked segment from its start overlaps the verified head and leaves no gap");
+        assert_eq!(suspended.verified(5, 6), None, "a reading that ends below the verified head moves nothing");
         assert_eq!(verified.resuming(resume(suspension(4, 9, 7), 7), 6), None, "the resume parks at the verified head");
         let resuming = verified.resuming(resume(suspension(4, 9, 7), 9), 6).unwrap();
         assert_eq!(SuspensionRecord::admission(Some(&resuming)), WriterAdmission::Serving { retired_through: 6 });
