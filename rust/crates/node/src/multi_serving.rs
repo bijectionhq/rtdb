@@ -28,9 +28,9 @@ use crate::serving::{
     CustodyScan, QueryHead, QueryView, ROW_VISIBILITY,
     Adapter, AttachmentHealth, Custody, Health, Lifecycle, RowVisibility, Workload, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface,
     TimedStoreAppend, TimedStoreReceipt,
-    claim_scope, require_unlabelled_store,
+    claim_scope,
 };
-use rtdb_session::cut::{self, QuerySource};
+use rtdb_session::{cut::{self, QuerySource}, require_unlabelled_store};
 
 use crate::{Database, DatabaseCatalog};
 
@@ -188,7 +188,7 @@ impl MultiFollower {
                 let at = self.confirmed(at).await?;
                 let head = self.follower_head().await?;
                 let selected = cut::resolve(&head, &self.serving.storage, at).await?;
-                let page = crate::serving::store_page(&head, &self.serving.storage, selected, &read).await?;
+                let page = rtdb_session::store_page(&head, &self.serving.storage, selected, &read).await?;
                 self.serving.database.lock().await
                     .check_follower_store_basis(&self.owner, page.cut.basis, std::slice::from_ref(&read.range)).await?;
                 let delivery = FollowerStoreDelivery { basis: page.cut.basis, owner: Arc::downgrade(&self.owner) };
@@ -382,7 +382,7 @@ impl MultiServing {
                 let head = self.current_head().await?;
                 require_unlabelled_store(&head.meta)?;
                 let floor = Basis::new(self.database_id, head.meta.store().history_floor());
-                let page = crate::serving::changed_store_keys(&head, &self.storage, &self.memory, changes, floor).await?;
+                let page = rtdb_session::changed_store_keys(&head, &self.storage, &self.memory, changes, floor).await?;
                 Ok(page)
             }).await.ok_or_else(interrupted)?
         }).await
@@ -398,8 +398,8 @@ impl MultiServing {
                     require_unlabelled_store(&head.meta)?;
                     let floor = Basis::new(self.database_id, head.meta.store().history_floor());
                     let through = head.cut().basis;
-                    crate::serving::require_store_closure_ready(&head, &self.storage, &watch.ranges, watch.after).await?;
-                    let touches = crate::serving::store_touches(&head, &self.storage, &self.memory, watch.after, through).await?;
+                    rtdb_session::require_store_closure_ready(&head, &self.storage, &watch.ranges, watch.after).await?;
+                    let touches = rtdb_session::store_touches(&head, &self.storage, &self.memory, watch.after, through).await?;
                     let result = watch.inspect_page(&touches, floor)?;
                     if StoreWatch::answers(&result) || self.runtime_now() >= watch.deadline {
                         return Ok(result);
@@ -1273,7 +1273,7 @@ impl StoreSurface for MultiServing {
                 require_unlabelled_store(&head.meta)?;
                 let selected = cut::resolve(&head, &self.storage, at).await?;
                 self.database.lock().await.store_retention().require_store_basis_retained(selected.basis)?;
-                crate::serving::store_page(&head, &self.storage, selected, &read).await
+                rtdb_session::store_page(&head, &self.storage, selected, &read).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1320,7 +1320,7 @@ impl StoreSurface for MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
-                crate::serving::store_size_snapshot(&head, &self.storage).await
+                rtdb_session::store_size_snapshot(&head, &self.storage).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
