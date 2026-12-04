@@ -111,7 +111,7 @@ pub struct Snapshot {
 struct ReadHolds {
     catalog: Option<CatalogRead>,
     custody: Option<(CatalogRead, tokio::time::Instant)>,
-    certified: Option<Arc<rtdb_types::authority_trace::CertifiedRead>>,
+    certified: Option<Arc<rtdb_metrics::authority_trace::CertifiedRead>>,
 }
 
 /// Routing coordinates carried by the captured catalog and its applied event
@@ -260,11 +260,11 @@ impl Snapshot {
     pub fn catalog_read_permit<T: std::any::Any + Send + Sync>(&self) -> Option<Arc<T>> {
         Arc::clone(&self.holds.catalog.as_ref()?.permit).downcast().ok()
     }
-    pub fn with_certified_read(mut self, read: Arc<rtdb_types::authority_trace::CertifiedRead>) -> Self {
+    pub fn with_certified_read(mut self, read: Arc<rtdb_metrics::authority_trace::CertifiedRead>) -> Self {
         self.holds.certified = Some(read);
         self
     }
-    pub fn certified_read(&self) -> Option<&Arc<rtdb_types::authority_trace::CertifiedRead>> {
+    pub fn certified_read(&self) -> Option<&Arc<rtdb_metrics::authority_trace::CertifiedRead>> {
         self.holds.certified.as_ref()
     }
     /// Retains catalog, read-custody and certified-read permits without pinning in-memory live batches.

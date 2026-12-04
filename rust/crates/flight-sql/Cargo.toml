@@ -11,6 +11,7 @@ dst = ["multi", "rtdb-node/testing", "rtdb-node/dst", "dep:hyper-util", "dep:log
 testing = []
 
 [dependencies]
+rtdb-metrics.workspace = true
 rtdb-observe.workspace = true
 anyhow = "1"
 store.workspace = true
@@ -74,7 +75,6 @@ rtdb-index = { workspace = true, features = ["test-support"] }
 rtdb-node = { workspace = true, features = ["testing"] }
 rtdb-types = { workspace = true, features = ["test-key"] }
 rtdb-maintenance.workspace = true
-rtdb-metrics.workspace = true
 rtdb-replication.workspace = true
 
 [lints]

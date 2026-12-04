@@ -1048,12 +1048,12 @@ impl MultiDatabase {
             }
             Err(error) => return Err(self.mutation_failed(error)),
         };
-        if rtdb_types::dst_trace::enabled()
+        if rtdb_metrics::dst_trace::enabled()
             && let Some((original_position, outcome)) = terminal_outcome(&entry.record)
         {
-            rtdb_types::dst_trace::record("log_terminal", || serde_json::json!({
+            rtdb_metrics::dst_trace::record("log_terminal", || serde_json::json!({
                 "stream_id": format!("{:032x}", self.log_number()), "epoch": writer_epoch.epoch.0,
-                "position": at.0, "payload_sha256": rtdb_types::dst_trace::hex(&tail),
+                "position": at.0, "payload_sha256": rtdb_metrics::dst_trace::hex(&tail),
                 "original_position": original_position, "outcome": outcome,
             }));
         }

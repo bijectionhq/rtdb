@@ -36,9 +36,9 @@ fn run_command() -> ExitCode {
     #[cfg(feature = "dhat-heap")]
     let _heap_profiler = heap_profiler();
     if matches!(std::env::var("RTDB_DST_TRACE").as_deref(), Ok("1")) {
-        rtdb_types::dst_trace::enable();
+        rtdb_metrics::dst_trace::enable();
     }
-    let point_trace = match rtdb_types::point_trace::Output::from_environment() {
+    let point_trace = match rtdb_metrics::point_trace::Output::from_environment() {
         Ok(output) => output,
         Err(error) => { eprintln!("Could not open point timings: {error}"); return ExitCode::FAILURE; }
     };
@@ -48,7 +48,7 @@ fn run_command() -> ExitCode {
     };
     let result = runtime.block_on(run());
     runtime.shutdown_timeout(Duration::ZERO);
-    let point_trace = point_trace.map(rtdb_types::point_trace::Output::finish).transpose();
+    let point_trace = point_trace.map(rtdb_metrics::point_trace::Output::finish).transpose();
     if let Err(error) = point_trace {
         eprintln!("Could not export point timings: {error}");
         if result.is_ok() { return ExitCode::FAILURE; }

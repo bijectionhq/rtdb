@@ -6,9 +6,10 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-checkpoint-bench = ["rtdb-types/checkpoint-bench"]
+checkpoint-bench = ["rtdb-metrics/checkpoint-bench"]
 
 [dependencies]
+rtdb-metrics.workspace = true
 rtdb-observe.workspace = true
 async-trait.workspace = true
 rtdb-types.workspace = true
@@ -42,7 +43,6 @@ memmap2.workspace = true
 rtdb-types = { workspace = true, features = ["test-key"] }
 async-trait.workspace = true
 rtdb-maintenance.workspace = true
-rtdb-metrics.workspace = true
 rtdb-node = { workspace = true, features = ["testing"] }
 
 [lints]

@@ -24,7 +24,8 @@ use rtdb_maintenance::CapRewrite;
 use rtdb_query::{ReadSet, prefetch};
 use rtdb_storage::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
+use rtdb_metrics::dst_trace;
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
 use tokio::{
     sync::{Mutex, OnceCell, mpsc, oneshot},
     task::JoinHandle,

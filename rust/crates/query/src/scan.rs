@@ -370,13 +370,13 @@ impl DataFileReader {
     ) -> Result<(EventBatch, Arc<MemoryReservation>, Option<Arc<CachedPage>>)> {
         let opened = self.opened.as_ref().expect("the data file is open");
         let reader = &opened.layout.decoder;
-        use rtdb_types::point_trace::{self, QueryStage};
+        use rtdb_metrics::point_trace::{self, QueryStage};
         let read_started = point_trace::enabled().then(point_trace::now_ns);
         let wire = self.read_page(page, priority, memory).await?;
         point_trace::finish_query(QueryStage::ReadPage, read_started);
         tracing::debug!(target: "rtdb::query::point", extent = %self.key, page, columns = ?put_columns, "Read point event page");
         let decode_started = read_started.map(|_| point_trace::now_ns());
-        let started = rtdb_types::authority_trace::enabled().then(std::time::Instant::now);
+        let started = rtdb_metrics::authority_trace::enabled().then(std::time::Instant::now);
         let bound = opened.layout.page_decode_bound(page, &wire, true)?;
         let decoded = match self.decode_admitted_page(page, wire, bound, memory)? {
             Ok((batch, charged)) => {
@@ -398,7 +398,7 @@ impl DataFileReader {
         if let Some(started) = started {
             let elapsed_ns = started.elapsed().as_nanos() as u64;
             let end_ns = crate::trace::observed_wall_nanos();
-            rtdb_types::authority_trace::record("point-page-decode", || serde_json::json!({
+            rtdb_metrics::authority_trace::record("point-page-decode", || serde_json::json!({
                 "end_ns": end_ns, "elapsed_ns": elapsed_ns,
             }));
         }
@@ -2557,12 +2557,12 @@ fn ranked_key(column: &crate::columnar::Column, row: usize, score: f64) -> Resul
 impl ScanVerifier<'_> {
     async fn point_batch(&self, scan: &Scan, bounds: TemporalBounds, read: &DatabaseSnapshot,
         iids: &BTreeSet<Iid>) -> Result<Option<Option<crate::columnar::ColumnBatch>>> {
-        use rtdb_types::point_trace::{self, QueryStage};
+        use rtdb_metrics::point_trace::{self, QueryStage};
         let context = &self.execution.context;
         let sampled = iids.len() == 1 && point_trace::selects_application(context.tracing.application_name.as_ref().map(|(name, _)| name.as_ref()));
         let started = sampled.then(point_trace::now_ns);
         let point = self.resolve_point_batch(scan, bounds, read, iids, sampled);
-        let result = if rtdb_types::authority_trace::enabled() {
+        let result = if rtdb_metrics::authority_trace::enabled() {
             crate::trace::observe_point_scheduling(point).await
         } else {
             point.await
@@ -2573,7 +2573,7 @@ impl ScanVerifier<'_> {
 
     async fn resolve_point_batch(&self, scan: &Scan, bounds: TemporalBounds, read: &DatabaseSnapshot,
         iids: &BTreeSet<Iid>, sampled: bool) -> Result<Option<Option<crate::columnar::ColumnBatch>>> {
-        use rtdb_types::point_trace::{self, QueryStage};
+        use rtdb_metrics::point_trace::{self, QueryStage};
         let execution = self.execution;
         let request = crate::ScanRequest { database: &scan.table.name.database, scan, candidate_iids: None, snapshot: self.partition, storage: self.storage,
             bounds, memory: &execution.context.memory, current_time: execution.context.current_time,

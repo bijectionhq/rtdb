@@ -2,8 +2,9 @@ use rtdb_reclaim::{
     Cuts, DisposalImage, Epoch, Grant, DatabaseId, LocalId, Name, Position, Settled,
     SourcePosition, Src, erase::TerminalReadback,
 };
+use rtdb_metrics::dst_trace;
 use rtdb_types::{
-    Result, dst_trace,
+    Result,
     kernel::{Cut, Intake, KeyName, ObjectName, Pos},
 };
 use serde_json::{Value, json};

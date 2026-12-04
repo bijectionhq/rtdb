@@ -33,7 +33,8 @@ use rtdb_tx::transact::{
     StoreAddressClose, StoreAppend, StoreClose, StoreDenial, StoreDenialCheck, StoreFactClose, Transact, Window,
 };
 use rtdb_auth::StoreScope;
-use rtdb_types::{Anomaly, AnomalyCategory, Timestamp, dst_trace, rtdb_v1::{At, Basis}};
+use rtdb_metrics::dst_trace;
+use rtdb_types::{Anomaly, AnomalyCategory, Timestamp, rtdb_v1::{At, Basis}};
 use tonic::Status;
 
 use super::{MAX_WAIT, check_key, error};

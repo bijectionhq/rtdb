@@ -38,7 +38,7 @@ pub struct ProtectedReadIndex {
     pub offset: rtdb_storage::log::LogOffset,
     pub wait: std::time::Duration,
     pub retention: Option<Arc<dyn Send + Sync>>,
-    pub certified_read: Option<Arc<rtdb_types::authority_trace::CertifiedRead>>,
+    pub certified_read: Option<Arc<rtdb_metrics::authority_trace::CertifiedRead>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

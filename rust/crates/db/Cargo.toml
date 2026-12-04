@@ -7,10 +7,11 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-dst = ["rtdb-types/dst"]
+dst = ["rtdb-metrics/dst"]
 test-util = ["dep:logkeeper-testkit", "rtdb-types/test-key"]
 
 [dependencies]
+rtdb-metrics.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 ciborium.workspace = true

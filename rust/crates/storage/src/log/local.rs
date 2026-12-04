@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_types::Timestamp;
 #[cfg(feature = "checkpoint-bench")]
-use rtdb_types::{point_trace::now_ns, write_path_trace};
+use rtdb_metrics::{point_trace::now_ns, write_path_trace};
 use std::collections::VecDeque;
 use std::fs;
 use std::io::{ErrorKind, IoSlice, Read, Seek, SeekFrom};

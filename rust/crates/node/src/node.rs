@@ -25,7 +25,7 @@ pub use owned_changes::{TypedExpiryCandidate, TypedExpiryCandidatePage};
 
 use rtdb_types::StructFields;
 #[cfg(feature = "checkpoint-bench")]
-use rtdb_types::write_path_trace;
+use rtdb_metrics::write_path_trace;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Weak};
 use std::time::Duration;

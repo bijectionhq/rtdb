@@ -27,7 +27,7 @@ impl ConnectionDriver {
         Self { process, stream: Box::new(rtdb_query::DeliveryIo::new(stream)), address, encrypted, node, auth, config, registry, cancellation, draining }
     }
     pub async fn run(self) -> Result<()> {
-        use rtdb_types::point_trace;
+        use rtdb_metrics::point_trace;
 
         let memory = Arc::clone(self.node.memory());
         let _region = memory.reserve(32 * 1024)?;

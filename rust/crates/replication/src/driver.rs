@@ -15,7 +15,7 @@ use rtdb_storage::{Error as StorageError, IoRegion, ObjectKey, ObjectStore, log:
 use rtdb_tx::{ResolveContext, ResolvedTx, SourceTransaction, TransactionResult, TransactionWriter, TxResolver, WriterPublication};
 use rtdb_types::{Anomaly, AnomalyCategory, EventOp, PlacedReservation, PlacedTerminal, ReplicaPosition, Result, SourcePosition, TableRef, Term, TermSequence, Timestamp, TransactionKey, TxId};
 #[cfg(feature = "checkpoint-bench")]
-use rtdb_types::write_path_trace;
+use rtdb_metrics::write_path_trace;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};

@@ -59,11 +59,11 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     pub async fn raw(&mut self, bytes: &[u8]) -> Result<()> { self.output.write_all(bytes).await.map_err(network)?; self.flush().await }
     pub async fn flush(&mut self) -> Result<()> {
         if let Some(timing) = &mut self.timing {
-            timing.started_ns.get_or_insert_with(rtdb_types::point_trace::now_ns);
+            timing.started_ns.get_or_insert_with(rtdb_metrics::point_trace::now_ns);
         }
         let result = self.output.flush().await.map_err(network);
         if let Some(timing) = &mut self.timing {
-            timing.ended_ns = Some(rtdb_types::point_trace::now_ns());
+            timing.ended_ns = Some(rtdb_metrics::point_trace::now_ns());
         }
         result
     }
