@@ -23,7 +23,7 @@ pub use multi::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, durable_
 pub use multi::{ColdParked, FENCE_CERTIFICATE, FreshCut, FreshProbe, WeakFreshProbe, Won, checked_head, due::{Due, DueKind}};
 #[cfg(any(test, feature = "test-util"))]
 pub use multi::LogCell;
-pub use multi::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSelector, ErasedRows};
+pub use multi::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSelector, ErasedRows, PREDICATE_ERASE_WITH_DESCENDANTS};
 pub use multi::adapter_submit::{AdapterHandoff, AdapterWriter};
 pub use multi::backup::ExportManifest;
 pub use multi::restore::Restored;

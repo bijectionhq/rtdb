@@ -2214,7 +2214,8 @@ surface ConnectionLifecycle {
 -- The erase record keeps the request's permit digest for audit without judging it.
 -- An erase of a table not declared erasable refuses NotErasable.
 -- A family-wide erase from below the lineage root refuses Forbidden; the lineage root, or the declared successor of a lost root, issues it as an erase whose descendants are the whole family.
--- A byte-range erase resolves to the entities its ranges hold at the latest cut, each under the id it was written with, and a retry answers from what its first attempt recorded without resolving again.
+-- A byte-range erase resolves to every entity its ranges hold in any version at or below the latest cut, at every valid time, deleted ones included, each under the id it was written with, and a retry answers from what its first attempt recorded without resolving again.
+-- A byte-range erase from a database whose lineage manifest names a fork child refuses Unsupported rtdb/predicate-erase-with-descendants before it records anything, since the issuer cannot read a descendant's own rows; keys reach every descendant.
 -- Each erase records the digest of its table and selector create-only under its key before it commits.
 -- A retry or concurrent request under that key naming another table or selector refuses KeyConflict.
 -- The lifecycle commands create, drop, fork and restore are each idempotent under a retry key, and the control plane serves them.

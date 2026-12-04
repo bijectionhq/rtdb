@@ -408,11 +408,14 @@ message EraseKeys {
 }
 
 message ErasePredicate {
-  // Nonempty half-open ranges in the request's table. They resolve to the
-  // keys present at the latest cut when the erase is admitted. Empty or
+  // Nonempty half-open ranges in the request's table. They resolve to every
+  // entity they hold in any version at or below the latest cut when the erase
+  // is admitted, deleted entities and every valid time included. Empty or
   // reversed ranges are refused InvalidPredicate. A table holding an integer,
   // uuid or keyword id has no key order, and is refused
-  // Unsupported{feature: "rtdb/unordered-id"}.
+  // Unsupported{feature: "rtdb/unordered-id"}. A database with a fork child is
+  // refused Unsupported{feature: "rtdb/predicate-erase-with-descendants"}:
+  // erase a descendant's rows by keys.
   repeated ByteRange ranges = 1;
 }
 

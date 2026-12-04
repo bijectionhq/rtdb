@@ -1386,3 +1386,85 @@ async fn an_adapter_erases_recorded_selection_no_longer_opens_once_its_database_
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
     assert!(opened().get(&record).await.is_err(), "the disposal punctured the record with the erase ledger");
 }
+
+fn predicate_erase(key: u8, lo: &[u8], hi: &[u8]) -> crate::EraseRows {
+    crate::EraseRows {
+        selector: crate::EraseSelector::Predicate(vec![(lo.to_vec(), Some(hi.to_vec()))]),
+        ..adapter_erase(key, crate::EraseReach::IssuerAndDescendants)
+    }
+}
+
+/// How many `docs` rows `writer`'s head reads now at valid time `valid_at`.
+async fn visible_docs_valid_at(writer: &MultiDatabase, valid_at: Timestamp) -> u64 {
+    use rtdb_index::catalog::{Limits, UnpublishedBudget};
+    use rtdb_query::{CountRange, ReadKey};
+    let head = writer.head();
+    let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: Some(valid_at) } };
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
+    let reads = rtdb_query::prefetch(&head, &writer.buffers, &std::collections::BTreeSet::from([key.clone()]), head.cut(), &mut admission)
+        .await.unwrap();
+    reads.count(&key).expect("the count was prefetched")
+}
+
+#[tokio::test]
+async fn a_predicate_erase_erases_a_row_deleted_and_compacted_into_history() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&erasable(1)).await.unwrap();
+    writer.transact(&put_ids(2, &[EntityId::String("sgone".into()), EntityId::String("zkept".into())])).await.unwrap();
+    writer.flush().await.unwrap();
+    let before_the_delete = writer.head().cut();
+    writer.transact(&request(3, Op::Delete { table: table(), ids: vec![EntityId::String("sgone".into())], valid: None })).await.unwrap();
+    writer.flush().await.unwrap();
+    compact_all(&cell, DATABASE, &mut writer).await;
+
+    let erased = writer.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    assert_eq!(erased.resolved, 1, "{erased:?}");
+    writer.retained_root(None).await.unwrap();
+    assert_eq!(visible_docs_at(&cell.reader(DATABASE).await, before_the_delete).await, 1, "no version of the deleted row reads");
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+}
+
+#[tokio::test]
+async fn a_predicate_erase_erases_a_row_valid_only_in_the_past() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&erasable(1)).await.unwrap();
+    let past = rtdb_types::Interval::new(Timestamp(10), Timestamp(20)).unwrap();
+    let rows = vec![Row {
+        id: EntityId::String("spast".into()),
+        valid: Some(rtdb_types::rtdb_v1::ValidTime::Literal(past)),
+        custody_group: None,
+        protected_columns: Vec::new(),
+        custody_payload: None,
+        cells: StructFields::from([("text".into(), TxCell::Value(Value::Utf8("past".into())))]),
+    }];
+    writer.transact(&request(2, Op::Put { table: table(), rows, if_absent: false })).await.unwrap();
+    assert_eq!(visible_docs_valid_at(&writer, Timestamp(15)).await, 1);
+
+    let erased = writer.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    assert_eq!(erased.resolved, 1, "{erased:?}");
+    assert_eq!(visible_docs_valid_at(&writer, Timestamp(15)).await, 0, "the row reads absent at the valid time it held");
+}
+
+#[tokio::test]
+async fn a_predicate_erase_from_a_database_with_a_fork_child_refuses_before_recording_anything() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&erasable(1)).await.unwrap();
+    parent.transact(&put_ids(2, &[EntityId::String("sa".into())])).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+
+    let refused = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap_err();
+    assert_eq!(refused.code, crate::PREDICATE_ERASE_WITH_DESCENDANTS, "{refused:?}");
+    let keys = parent.erase_rows(keys_erase(9, vec![crate::EraseKey::Bytes(b"sa".to_vec())])).await
+        .expect("the key records no selector for the refused predicate");
+    assert_eq!(keys.resolved, 1);
+}

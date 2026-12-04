@@ -63,7 +63,8 @@ The table must have been declared erasable; otherwise the erase refuses `NotEras
 `ISSUER_AND_DESCENDANTS` erases in the issuing database and, through erasure notices, in every database forked from it.
 `FAMILY` erases across the lineage from its root or the declared successor of a lost root.
 Other issuers receive `Forbidden` for a family erase.
-A byte-range predicate resolves to the keys visible in its ranges at the latest cut.
+A byte-range predicate resolves to every entity its ranges hold in any version at or below the latest cut, deleted entities and every valid time included.
+A database with a fork child refuses a predicate erase `Unsupported{feature: "rtdb/predicate-erase-with-descendants"}` before recording anything, since it cannot read the rows a descendant alone holds; its caller erases those rows by keys, which reach every descendant.
 If the range scan exceeds the 64 MiB read budget, it returns `Overloaded{UnpublishedBytes}`.
 The engine rejects reuse of a retry key with a different table or selector.
 

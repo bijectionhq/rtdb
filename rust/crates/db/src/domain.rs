@@ -34,7 +34,7 @@ pub use lineage::ForkEdges;
 pub use lineage::ForkEdge;
 pub use lineage_secrets::{KeyHomeLineageSecrets, lineage_of};
 pub(crate) use lineage_secrets::{record_birth, write_birth};
-pub(crate) use lineage::{Birth, close_edge, edge_key, edges as fork_edges, open_edge, record_child, root_edge};
+pub(crate) use lineage::{Birth, close_edge, edge_key, edges as fork_edges, lineage as lineage_manifest, open_edge, record_child, root_edge};
 pub(crate) use unrooted::{record as record_unrooted, settle as settle_unrooted};
 pub(crate) use collection::{RegisteredPin, RegisteredRoot, has_registered_root, named_roots, registered_tenure, record_retirement, register_roots, registered_root, Retirement, unregister_roots};
 #[cfg(test)]
