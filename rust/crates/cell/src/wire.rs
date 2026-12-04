@@ -111,7 +111,7 @@ pub enum Act {
 
 /// A suspend's or a resume's answer, as [`Acted::suspension`] carries it to the control process.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "suspension", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SuspensionAnswer {
     /// This suspension stands.
     Suspended { suspension: Suspension },
@@ -361,6 +361,23 @@ mod tests {
             assert_eq!(serde_json::from_str::<Answered>(&wire).unwrap().outcome().unwrap(), outcome);
         }
         assert!(Answered::Redirect { writer: "zz".into() }.outcome().is_err());
+    }
+
+    #[test]
+    fn a_suspended_answer_round_trips_with_its_receipt() {
+        let answer = SuspensionAnswer::Suspended {
+            suspension: Suspension {
+                scope: ServingScope { db: Db(uuid::Uuid::from_u128(1)), writer_epoch: 2 },
+                retry_key: vec![3; 16],
+                fence: TerminalCut { position: 0, time_micros: None },
+                frame_digest: None,
+                sealed: None,
+            },
+        };
+        let wire = serde_json::to_value(&answer).unwrap();
+        assert_eq!(wire["outcome"], "suspended");
+        assert!(wire["suspension"].is_object());
+        assert_eq!(serde_json::from_value::<SuspensionAnswer>(wire).unwrap(), answer);
     }
 
     #[test]

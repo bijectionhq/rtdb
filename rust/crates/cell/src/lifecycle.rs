@@ -337,7 +337,7 @@ impl CellLifecycle {
             }
             writer.release_segments(reading.end()).await?;
         }
-        let parked = async {
+        let parked: Result<_> = async {
             let due = writer.park_cold().await?;
             // Timers before the decision: once Cold, nothing runs for the database but its timers.
             arm_owed(&self.registers, &self.options.pool, db, &due, self.options.node.as_str()).await?;
