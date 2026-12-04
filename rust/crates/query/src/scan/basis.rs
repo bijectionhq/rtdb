@@ -1,20 +1,9 @@
 use rtdb_fold::snapshot::Snapshot;
 use rtdb_plan::{Scan, Schema, TemporalFilter};
-use rtdb_fold::temporal::basis::{Basis, Selector, window};
+use rtdb_fold::temporal::basis::{Selector, window};
 use rtdb_types::{Interval, Result, TemporalBounds, Timestamp, Value};
 
 use crate::context::Execution;
-
-pub(crate) fn point_resolver(
-    bounds: TemporalBounds,
-    clamp_valid_time: bool,
-    basis: Option<Basis>,
-) -> Result<Option<super::AsOfResolver>> {
-    match basis {
-        Some(basis) => super::AsOfResolver::new_with_basis(bounds, clamp_valid_time, basis),
-        None => Ok(super::AsOfResolver::new(bounds, clamp_valid_time)),
-    }
-}
 
 pub(super) async fn bounds(
     scan: &Scan,

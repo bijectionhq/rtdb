@@ -1329,6 +1329,7 @@ def main():
         "rust/crates/query/src/cursor.rs",
         "rust/crates/query/src/fragment.rs",
         "rust/crates/query/src/scan.rs",
+        "rust/crates/query-scan/src/partition.rs",
         "rust/crates/query/tests/scan.rs",
         "rust/crates/node/src/node.rs",
         "rust/crates/keys/src/storage/io_region.rs",

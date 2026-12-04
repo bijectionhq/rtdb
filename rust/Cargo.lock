@@ -6250,6 +6250,7 @@ version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
+ "arrow-data",
  "arrow-schema",
  "async-trait",
  "event-listener",
@@ -6258,6 +6259,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-fold",
  "rtdb-format",
+ "rtdb-index",
  "rtdb-keys",
  "rtdb-observe",
  "rtdb-plan",

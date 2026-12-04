@@ -493,7 +493,7 @@ impl ServingTerms {
     }
 }
 
-impl rtdb_query::LiveSearchTerms for ServingTerms {
+impl rtdb_query_scan::LiveSearchTerms for ServingTerms {
     fn matches(&self, batch: &rtdb_fold::live::IndexBatch, row: usize, query: &rtdb_text::Query) -> Option<bool> {
         if query.analyzer() != self.analyzer { return None; }
         let (page, row) = self.covered(batch, row)?;
@@ -1158,7 +1158,7 @@ impl SearchRuntime {
 
     /// The serving postings of a column under the analyzer of the query they answer.
     pub(crate) fn serving_terms(&self, request: &rtdb_query::ScanRequest<'_>, column: &str, analyzer: rtdb_text::Analyzer)
-        -> Option<Arc<dyn rtdb_query::LiveSearchTerms>> {
+        -> Option<Arc<dyn rtdb_query_scan::LiveSearchTerms>> {
         if request.memory.is_prepaid() { return None; }
         let serving = request.snapshot.serving_search::<ServingPostings>()?;
         let mut reservation = request.memory.reserve(256).ok()?;
@@ -1179,7 +1179,7 @@ impl SearchRuntime {
                 first += u32::try_from(batch.len()).ok()?;
             }
         }
-        (!batches.is_empty()).then(|| Arc::new(ServingTerms { analyzer, batches, _reservation: reservation }) as Arc<dyn rtdb_query::LiveSearchTerms>)
+        (!batches.is_empty()).then(|| Arc::new(ServingTerms { analyzer, batches, _reservation: reservation }) as Arc<dyn rtdb_query_scan::LiveSearchTerms>)
     }
 
     pub(crate) fn visit_live_matches_at(&self, request: LiveMatchQuery<'_>, cancellation: &CancellationToken,
@@ -1522,7 +1522,7 @@ mod live_coverage_tests {
 
     #[test]
     fn fts_arrow_live_postings_and_uncovered_suffix_match_and_rank_across_appended_chunks() {
-        use rtdb_query::LiveSearchTerms;
+        use rtdb_query_scan::LiveSearchTerms;
         let memory = MemoryBudget::new(8 << 20);
         let runtime = SearchRuntime::new(4 << 20, &rtdb_index::io::LocalArtefactStager);
         let token = CancellationToken::new();

@@ -1379,3 +1379,8 @@ impl ExpressionContext for QueryContext {
     fn owner_cancellation(&self) -> &CancellationToken { &self.owner_cancellation }
     fn observes_operators(&self) -> bool { crate::trace::operator_evidence_enabled(self) }
 }
+
+impl rtdb_query_columnar::BatchWork for Execution {
+    fn memory(&self) -> &Arc<MemoryBudget> { &self.context.memory }
+    fn check_cancelled(&self) -> Result<()> { self.context.check_cancelled() }
+}

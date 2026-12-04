@@ -184,7 +184,7 @@ impl ScanAccelerator for SearchAccelerator {
         Ok((!answers.is_empty()).then_some(answers))
     }
 
-    fn live_search_terms(&self, request: &ScanRequest<'_>, column: &str, analyzer: rtdb_text::Analyzer) -> Option<Arc<dyn rtdb_query::LiveSearchTerms>> {
+    fn live_search_terms(&self, request: &ScanRequest<'_>, column: &str, analyzer: rtdb_text::Analyzer) -> Option<Arc<dyn rtdb_query_scan::LiveSearchTerms>> {
         self.runtime.serving_terms(request, column, analyzer)
     }
 }
@@ -202,7 +202,7 @@ struct Narrowing<'a> {
 
 #[derive(Default)]
 struct NarrowingWork {
-    scores: Option<rtdb_query::CandidateScores>,
+    scores: Option<rtdb_query_scan::CandidateScores>,
     tried_ranking: bool,
     filter_scope: Option<usize>,
     retry_redundant: bool,
@@ -890,7 +890,7 @@ impl SearchAccelerator {
         }
         let iids = verified.iter().map(|&(_, iid)| iid).collect();
         if top_k.score.is_some() && request.bounds.valid_time.is_point() && request.bounds.system_time.is_point() {
-            work.scores = rtdb_query::CandidateScores::from_verified(verified.into_iter().map(|(key, iid)| (iid, key.score)).collect(), request.memory)?;
+            work.scores = rtdb_query_scan::CandidateScores::from_verified(verified.into_iter().map(|(key, iid)| (iid, key.score)).collect(), request.memory)?;
         }
         Ok(Some(iids))
     }

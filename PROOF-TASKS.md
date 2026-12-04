@@ -756,3 +756,12 @@ No prover runs until the final pass: a written task names its checker command in
 - Move `basis_step.rs`, `ceiling_step.rs`, `event_step.rs`, `order_step.rs` and `repr/steps.rs` from `rust/crates/temporal/src/` to `rust/crates/fold/src/temporal/` as their bindings move.
 - In `verification/verus/temporal/proof.rs`, `verification/verus/temporal/area.json`, `verification/verus/temporal_admission/proof.rs` and `verification/verus/temporal_admission/area.json`, replace `rust/crates/temporal/src/` with `rust/crates/fold/src/temporal/` in references to those files.
 - Remove the explicit path attributes in the temporal modules and the empty temporal workspace exclusion after the rebind.
+
+## Query partition scan source correspondence
+- status: owed after the physical partition scan move.
+- In `verification/verus/temporal_admission/proof.rs`, find `    include_str!("../../../rust/crates/query/src/scan.rs"),` and replace it with these two lines.
+  ```rust
+      include_str!("../../../rust/crates/query/src/scan.rs"),
+      include_str!("../../../rust/crates/query-scan/src/partition.rs"),
+  ```
+- The executor retains capture and extension routing, while the partition module now calls the same temporal fold.

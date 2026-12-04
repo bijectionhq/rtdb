@@ -47,7 +47,7 @@ mod query_cpu;
 mod join_spill;
 mod mark;
 
-pub use accelerate::{CandidateScores, CandidateVerifier, LiveSearchTerms, ResolvedSearchRow, ScanAccelerator, ScanRequest, ScanSelection, SearchRowLocation, SnapshotRow};
+pub use accelerate::{CandidateVerifier, ResolvedSearchRow, ScanAccelerator, ScanRequest, ScanSelection, SearchRowLocation};
 pub use accelerate::{LocatedHistoryEvent, resolve_located_point};
 mod entity_history;
 pub use entity_history::{HistoryObject, table_point_rows, uncovered_history_iids};

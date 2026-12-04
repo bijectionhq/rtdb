@@ -39,7 +39,7 @@ impl SearchAccelerator {
 
     async fn workload_narrow(
         &self, request: &ScanRequest<'_>, policy: Policy<'_>,
-    ) -> Result<(Option<BTreeSet<Iid>>, Option<rtdb_query::CandidateScores>, Json)> {
+    ) -> Result<(Option<BTreeSet<Iid>>, Option<rtdb_query_scan::CandidateScores>, Json)> {
         let options = match policy {
             Policy::Current => Narrowing::default(),
             Policy::Baseline => Narrowing { baseline: true, ..Default::default() },

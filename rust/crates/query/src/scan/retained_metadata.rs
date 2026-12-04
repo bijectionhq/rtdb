@@ -11,33 +11,35 @@ use rtdb_fold::temporal::ResolvedRow;
 use rtdb_types::{EntityId, Iid, LogicalType, Result, TableRef, TimeUnit, Value};
 
 use rtdb_query_columnar::{Column, FundedArrowCell, SelectedColumn, stable_encoded_result_layout, stable_read_layout};
-use super::{PartitionScan, ScanCursor, invalid};
+use super::{ScanCursor, invalid};
+use crate::context::Execution;
+use rtdb_query_scan::{PartitionRead, projects_retained_metadata};
 
 fn sidecar() -> TableRef { TableRef::new("xt", "idempotency_receipts") }
-
-pub(super) fn is_projected(scan: &Scan) -> bool {
-    scan.table.name.table == TableRef::new("xt", "txs")
-        && scan.columns.iter().any(|field| field.name == "user_metadata")
-}
 
 pub(super) fn has_sidecar(snapshot: &Snapshot) -> bool {
     snapshot.column_names(&sidecar()).contains("user_metadata")
 }
 
-impl PartitionScan {
+pub(super) struct MetadataRead<'a> {
+    pub read: &'a PartitionRead<Execution>,
+    pub metadata_time: &'a mut Option<Option<Value>>,
+}
+
+impl MetadataRead<'_> {
     pub(super) async fn retained_transaction_metadata(
         &mut self, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
     ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-        if !is_projected(&self.read.scan) || !has_sidecar(&self.read.snapshot) { return Ok(None); }
+        if !projects_retained_metadata(&self.read.scan) || !has_sidecar(&self.read.snapshot) { return Ok(None); }
         let Some(head) = self.read.snapshot.tx_basis() else { return Ok(None); };
         let memory = Arc::clone(&self.read.execution.context.memory);
         let mut inventory = reserve_rows(&memory, rows.len(), 256)?;
         let snapshot = self.read.snapshot.clone().with_system_time_cap(Some(head.system_time))?;
-        let time = if let Some(time) = &self.metadata_time {
+        let time = if let Some(time) = self.metadata_time.as_ref() {
             time.clone()
         } else {
             let time = self.transaction_metadata_time(&snapshot, head).await?;
-            self.metadata_time = Some(time.clone());
+            *self.metadata_time = Some(time.clone());
             time
         };
         let Some(time) = time else { return Ok(None); };

@@ -37,7 +37,7 @@ async fn evaluate_retained_fragment(context: Arc<QueryContext>, fragment: &ScanF
     {
         return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.query/fragment-basis", format!("This node cannot serve the fragment's basis {:?}", fragment.basis)));
     }
-    let mut batches = crate::scan::PartitionScan::fragment(snapshot.clone(), Arc::clone(&database.storage), fragment, execution)?;
+    let mut batches = crate::scan::open_fragment(snapshot.clone(), Arc::clone(&database.storage), fragment, execution)?;
     let mut encoded = FragmentBytes::new(&memory)?;
     while let Some(batch) = batches.next_batch().await? { encode_batch(&batch, &memory, &mut encoded)?; }
     Ok(encoded)
@@ -59,7 +59,7 @@ async fn records_transaction(
         table, columns: vec![column], valid_time: TemporalFilter::All, system_time: TemporalFilter::Default, clamp_valid_time: false,
         iids: Some(iids), predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new(),
     };
-    let mut cursor = crate::scan::PartitionScan::of_partition(snapshot.clone(), Arc::clone(storage), scan, execution.clone()).await?;
+    let mut cursor = crate::scan::open_partition(snapshot.clone(), Arc::clone(storage), scan, execution.clone()).await?;
     while let Some(page) = Box::pin(cursor.next_batch()).await? {
         for row in 0..page.len {
             if let Value::Timestamp { value, unit: TimeUnit::Microsecond, .. } = page.columns[0].value(row)?

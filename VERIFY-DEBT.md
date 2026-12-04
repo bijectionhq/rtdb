@@ -53,6 +53,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(host): health responses belong to the HTTP host` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-host -p rtdb-node --all-features --tests` and `cargo test --locked -p rtdb-host -p rtdb-node --test health`.
 
 - `refactor(session): session owns held follower read evidence` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --all-features --tests` and `cargo test --locked -p rtdb-flight-sql --test flight follower`.
+- `refactor(query-scan): own partition page execution` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query --lib scan::tests`, `cargo test --locked -p rtdb-query --test scan` and `cargo test --locked -p rtdb-query-scan --lib partition`.
 
 - `refactor(resolve): materialize placed SQL writes at their read cut` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-resolve -p rtdb-node -p rtdb-flight-sql --tests` and `cargo test --locked -p rtdb-node --test native transaction`.
 

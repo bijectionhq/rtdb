@@ -35,3 +35,14 @@ pub use candidates::{CandidateIids, IidScope, OrderedIidBuffer};
 pub use matches::{ConstantEvaluator, FileMatches, MatchAnswers, PreparedSearchQuery};
 pub use ordered::{OrderedBatches, OrderedCandidates, OrderedScan};
 pub use ranking::{QueryRanking, QueryWinners, RankOutcome, RankSource, RankWork, RankedRow, run_rank_partition};
+
+mod partition;
+pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, PartitionWork,
+    ProjectionEvidence, RankProjection, ScanMatch, live_match, projects_archive_history, projects_retained_metadata};
+
+mod scores;
+pub use scores::{CandidateScores, LiveSearchTerms, SnapshotRow};
+
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+}

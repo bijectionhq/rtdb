@@ -36,8 +36,7 @@
         "rust/crates/query/src/scan/basis.rs"
       ],
       "require": {
-        "admitted selectors share the temporal kernel window": "\\bwindow\\(system_limit,\\s*clock,\\s*system,\\s*Selector::All\\)",
-        "admitted point resolution shares the temporal point-cell fold": "\\bAsOfResolver::new_with_basis\\(bounds,\\s*clamp_valid_time,\\s*basis\\)"
+        "admitted selectors share the temporal kernel window": "\\bwindow\\(system_limit,\\s*clock,\\s*system,\\s*Selector::All\\)"
       },
       "forbid": {
         "separate cut successor arithmetic in the scan": "\\b(?:t_cut|system_limit)\\s*\\+"
@@ -45,10 +44,11 @@
     },
     {
       "paths": [
-        "rust/crates/query/src/scan.rs"
+        "rust/crates/query-scan/src/partition.rs"
       ],
       "require": {
-        "range scan uses the shared admitted fold": "\\bHistoryResolver::new_with_basis\\(bounds,"
+        "range scan uses the shared admitted fold": "\\bHistoryResolver::new_with_basis\\(bounds,",
+        "admitted point resolution shares the temporal point-cell fold": "\\bAsOfResolver::new_with_basis\\(bounds,\\s*clamp_valid_time,\\s*basis\\)"
       }
     }
   ]
