@@ -4347,6 +4347,30 @@ async fn an_erase_attempt_that_committed_before_recording_its_frame_is_never_era
 }
 
 #[tokio::test]
+async fn an_erase_refused_key_expired_is_issued_again_under_a_new_key_and_its_rows_read_absent() {
+    use crate::EraseReach::IssuerAndDescendants;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    put_adapter_key(&mut writer, 1, b"subject").await;
+    writer.transact(&erasable(2)).await.unwrap();
+    writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap();
+    let uncertain = adapter_erase(10, IssuerAndDescendants);
+    record_erase_frame(&writer, &uncertain.key, [5; 32]).await;
+
+    let refused = writer.erase_rows(uncertain).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_types::KEY_EXPIRED, "an attempt whose outcome RTDB cannot tell is not run again");
+    let again = writer.erase_rows(adapter_erase(11, IssuerAndDescendants)).await.expect("the same erase under a new key commits");
+    assert!(again.erase_by >= again.system_time);
+    assert_eq!(visible_adapter_rows(&writer).await, 0);
+    let ledger = crate::domain::erase_ledger::listed(writer.store.as_ref(), &writer.options.domain, writer.options.database)
+        .await.unwrap();
+    assert!(ledger.len() <= 2, "one entry per committed erase, and the refused attempt adds none: {ledger:?}");
+    writer.refresh_ledgers().await.unwrap();
+    assert_eq!(visible_adapter_rows(&writer).await, 0, "a second entry over rows already erased masks nothing more");
+}
+
+#[tokio::test]
 async fn an_erase_attempt_that_stopped_before_committing_erases_on_its_retry() {
     use crate::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();

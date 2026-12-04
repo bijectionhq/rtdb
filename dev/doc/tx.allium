@@ -2219,6 +2219,7 @@ surface ConnectionLifecycle {
 -- Each attempt records, create-only and before it commits, the head it commits above.
 -- A retry that finds no receipt erases only where it can tell that no attempt under its key committed: none answered, and the log holds every record since the first attempt with none under its key.
 -- Otherwise it refuses KeyExpired and erases nothing, so an erase never commits twice under one key.
+-- KeyExpired never leaves an erase undone: the caller issues the same erase under a new retry key, and erasing rows an earlier attempt already erased adds a ledger entry and changes nothing a read sees.
 -- The erase record keeps the request's permit digest for audit without judging it.
 -- An erase of a table not declared erasable refuses NotErasable.
 -- A dropped table keeps the erasability it was declared with, and an erase reaches its history, which still reads as of a cut before the drop; declaring the table anew declares its erasability anew.

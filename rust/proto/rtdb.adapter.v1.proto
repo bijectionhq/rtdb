@@ -493,7 +493,9 @@ message EraseRequest {
   // under the same key returns the original recorded cut, erase_by, resolved
   // count, unmatched keys and evidence. A retry that finds no receipt erases
   // only where RTDB can tell that no earlier attempt under the key committed;
-  // otherwise it is refused KeyExpired and erases nothing.
+  // otherwise it is refused KeyExpired and erases nothing, and the caller
+  // issues the same erase again under a new retry key. Erasing rows an earlier
+  // attempt already erased adds a ledger entry and changes nothing a read sees.
   bytes retry_key = 2;
   // 32 bytes. Stored in the erase record for audit; RTDB does not judge it.
   bytes permit_digest = 3;
@@ -839,8 +841,10 @@ message Refusal {
     Empty leads_too_far = 9;
     AssertFailed assert_failed = 10;
     Empty key_conflict = 11;
-    // The retry key's original answer is no longer retained. Nothing was
-    // applied: the request is not run again under that key.
+    // The retry key's original answer is no longer retained, or RTDB cannot
+    // tell whether an earlier attempt under it committed. Nothing was applied:
+    // the request is not run again under that key. An erase is idempotent in
+    // effect, so its caller issues the same erase again under a new retry key.
     Empty key_expired = 12;
     // For a write this leaves the outcome unknown.
     Empty unavailable = 14;
