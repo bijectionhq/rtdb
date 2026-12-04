@@ -3,7 +3,8 @@ EXTENDS Naturals, Sequences
 
 CONSTANTS MaxPosition, MaxEpoch, MaxTime, Quiet, Window, Drain,
           TakeoverMode, TakeoverScenario, ReclaimProfile,
-          TakeoverControl, ReclaimMutation, CompactionMutation, EraseMutation
+          TakeoverControl, ReclaimMutation, CompactionMutation, EraseMutation,
+          HistoryMutation, HistoryCopyOnRead
 
 VARIABLES history, authority, nodes, acknowledged, sealed, clock, lease,
           reclaim, compaction, publication, publishedCut, erasure
@@ -222,5 +223,42 @@ Collected == Reclaiming!EventuallySettled
 Compacted == Compacting!EventuallyCompacted
 Erased == Erasing!EventuallyComplete
 Completes == <>(erasure.receipt /\ reclaim.ledger.floor = 1 /\ acknowledged # {})
+
+\* The history cases exercise exact payloads, pinned snapshots and recovery across a crash.
+HistoryCheck == INSTANCE RTDBHistoryChecks WITH checked <- history,
+    Requests <- 1..MaxPosition, MaxTerm <- MaxEpoch,
+    Mutation <- HistoryMutation, CopyOnRead <- HistoryCopyOnRead
+
+HistoryIdle == <<authority, nodes, acknowledged, sealed, clock, lease,
+                 reclaim, compaction, publication, publishedCut, erasure>>
+HistoryInit ==
+    /\ HistoryCheck!Init
+    /\ authority = 0
+    /\ nodes = 0
+    /\ acknowledged = 0
+    /\ sealed = 0
+    /\ clock = 0
+    /\ lease = 0
+    /\ reclaim = 0
+    /\ compaction = 0
+    /\ publication = 0
+    /\ publishedCut = 0
+    /\ erasure = 0
+HistoryNext == HistoryCheck!Next /\ UNCHANGED HistoryIdle
+HistorySpec == HistoryInit /\ [][HistoryNext]_Vars
+HistoryFairSpec ==
+    /\ HistorySpec
+    /\ WF_history(HistoryCheck!Apply)
+    /\ \A id \in 1..MaxPosition : WF_history(HistoryCheck!Ack(id))
+
+Bounds == HistoryCheck!Bounds
+AckHasDurableBatch == HistoryCheck!AckHasDurableBatch
+UniqueRequest == HistoryCheck!UniqueRequest
+WholeBatches == HistoryCheck!WholeBatches
+Fenced == HistoryCheck!Fenced
+RootDurable == HistoryCheck!RootDurable
+PinReachable == HistoryCheck!PinReachable
+PinStable == HistoryCheck!PinStable
+EventuallyAcknowledged == HistoryCheck!EventuallyAcknowledged
 
 =============================================================================

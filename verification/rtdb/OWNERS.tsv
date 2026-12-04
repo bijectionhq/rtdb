@@ -1088,6 +1088,7 @@ verification/tla/RTDB.cfg	r-w1-log-link
 verification/tla/RTDB.tla	r-w1-log-link
 verification/tla/RTDBCompaction*	r-w5-compaction
 verification/tla/RTDBErase*	r-w7-erase
+verification/tla/RTDBHistory*	r-w1-log-link
 verification/tla/RTDBReclaim*	r-w3-reclaim
 verification/tla/RTDBTakeover*	r-w6-tenure
 verification/tla/ReadBack.cfg	r-w2-fold

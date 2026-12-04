@@ -760,6 +760,9 @@ verification/tla/RTDBEraseGrantBeforeClip.cfg	-	tla	keep	r-w7-erase	RTDBErase.tl
 verification/tla/RTDBEraseNC32.cfg	-	tla	keep	r-w7-erase	RTDBErase.tla / RTDB.Erase	design	active
 verification/tla/RTDBEraseNC33.cfg	-	tla	keep	r-w7-erase	RTDBErase.tla / RTDB.Erase	design	active
 verification/tla/RTDBEraseNC41.cfg	-	tla	keep	r-w7-erase	RTDBErase.tla / RTDB.Erase	design	active
+verification/tla/RTDBHistoryChecks.cfg	-	tla	keep	r-w1-log-link	RTDB.tla history invariant configuration	design	active
+verification/tla/RTDBHistoryChecks.tla	-	tla	keep	r-w1-log-link	RTDB.tla history checks	design	active
+verification/tla/RTDBHistoryProgress.cfg	-	tla	keep	r-w1-log-link	RTDB.tla acknowledgement progress configuration	design	active
 verification/tla/RTDBReclaim-append-before-install.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-append-without-installed.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-authority-admits-stale.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
