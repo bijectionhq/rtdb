@@ -5001,7 +5001,9 @@ dependencies = [
 name = "rtdb-adapter-server"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
  "arrow-flight",
+ "arrow-schema",
  "async-stream",
  "async-trait",
  "bytes",
