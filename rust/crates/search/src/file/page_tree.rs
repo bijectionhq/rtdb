@@ -1,4 +1,6 @@
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::future::{Future, poll_fn};
 use std::io::Write;
 use std::sync::{Arc, Weak};
 
@@ -46,22 +48,39 @@ impl IoStats {
     }
 }
 
-tokio::task_local! {
-    static SEARCH_IO: std::cell::RefCell<IoStats>;
+thread_local! {
+    static SEARCH_IO: RefCell<Option<IoStats>> = const { RefCell::new(None) };
 }
 
-pub(crate) async fn observe_io<T>(read: impl std::future::Future<Output = T>) -> (T, IoStats) {
+pub(crate) async fn observe_io<T>(read: impl Future<Output = T>) -> (T, IoStats) {
     if !cfg!(feature = "experiments") { return (read.await, IoStats::default()); }
-    SEARCH_IO.scope(Default::default(), async {
-        let result = read.await;
-        (result, SEARCH_IO.with(|stats| std::mem::take(&mut *stats.borrow_mut())))
+
+    struct ObservedPoll<'a> {
+        stats: &'a mut IoStats,
+        previous: Option<IoStats>,
+    }
+
+    impl Drop for ObservedPoll<'_> {
+        fn drop(&mut self) {
+            *self.stats = SEARCH_IO.replace(self.previous.take()).expect("the poll owns its installed counters");
+        }
+    }
+
+    let mut read = std::pin::pin!(read);
+    let mut stats = IoStats::default();
+    let result = poll_fn(|context| {
+        let previous = SEARCH_IO.replace(Some(std::mem::take(&mut stats)));
+        let _poll = ObservedPoll { stats: &mut stats, previous };
+        read.as_mut().poll(context)
     }).await
+    ;
+    (result, stats)
 }
 
 fn observe_request(kind: PageKind, bytes: u64) {
     if cfg!(feature = "experiments") {
-        let _ = SEARCH_IO.try_with(|stats| {
-            let mut stats = stats.borrow_mut();
+        SEARCH_IO.with_borrow_mut(|stats| {
+            let Some(stats) = stats else { return; };
             stats.requests += 1;
             stats.bytes = stats.bytes.saturating_add(bytes);
             let read = &mut stats.reads[kind as usize];
@@ -73,7 +92,9 @@ fn observe_request(kind: PageKind, bytes: u64) {
 
 fn observe_hit() {
     if cfg!(feature = "experiments") {
-        let _ = SEARCH_IO.try_with(|stats| stats.borrow_mut().cache_hits += 1);
+        SEARCH_IO.with_borrow_mut(|stats| {
+            if let Some(stats) = stats { stats.cache_hits += 1; }
+        });
     }
 }
 
@@ -556,6 +577,30 @@ mod tests {
     use super::*;
     use super::super::{TREE_FORMAT_VERSION, tree_file::ordinal};
     use rtdb_storage::{MemoryStore, ObjectStore};
+
+    #[cfg(feature = "experiments")]
+    #[test]
+    fn interleaved_reads_keep_their_own_io_counters() {
+        let ((_, left), (_, right)) = futures::executor::block_on(async {
+            let left = observe_io(async {
+                observe_request(PageKind::Root, 12);
+                let mut first = true;
+                poll_fn(|context| {
+                    if std::mem::take(&mut first) {
+                        context.waker().wake_by_ref();
+                        std::task::Poll::Pending
+                    } else {
+                        std::task::Poll::Ready(())
+                    }
+                }).await;
+                observe_hit();
+            });
+            let right = observe_io(async { observe_request(PageKind::Terms, 30); });
+            futures::join!(left, right)
+        });
+        assert_eq!((left.requests, left.bytes, left.cache_hits), (1, 12, 1));
+        assert_eq!((right.requests, right.bytes, right.cache_hits), (1, 30, 0));
+    }
 
     #[tokio::test]
     async fn directory_fences_share_leased_bytes_and_ordinals_release_each_page() -> Result<()> {
