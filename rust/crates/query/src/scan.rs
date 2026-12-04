@@ -6996,19 +6996,16 @@ mod tests {
         let literal = Relation::new(Schema::new(vec![source.clone()]).unwrap(), RelationNode::Values {
             rows: (1..=3).map(|value| vec![Expr::Literal(Value::I64(value))]).collect(),
         }).unwrap();
-        let target = scan.table.name.clone();
         for input in [Relation::scan(scan).unwrap(), literal] {
             let projected = Arc::new(Arc::new(input).project(vec![
                 named(1, "source", source.expression()), named(2, "remainder", remainder.clone()),
             ]).unwrap());
-            let text = |value: &str| Expr::Literal(Value::Utf8(value.to_owned()));
-            let iid = Expr::Call {
-                name: "_iid".into(),
-                args: vec![text(&target.database), text(&target.table.schema), text(&target.table.table), projected.schema().fields()[0].expression()],
-                return_type: LogicalType::Scalar(ScalarType::FixedSizeBinary(16)),
+            let key = Expr::Call {
+                name: "mod".into(), args: vec![projected.schema().fields()[0].expression(), Expr::Literal(Value::I64(3))],
+                return_type: LogicalType::Scalar(ScalarType::I64),
             };
             let document = Expr::RowCopy(projected.schema().fields().to_vec());
-            let relation = Arc::new(projected.project(vec![named(3, "_iid", iid), named(4, "doc", document)]).unwrap());
+            let relation = Arc::new(projected.project(vec![named(3, "key", key), named(4, "doc", document)]).unwrap());
             let runtime = crate::runtime_schema::EmittedRelation::derive(relation, &execution.context.catalog, &[], &memory).unwrap();
             let mut baseline = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
             let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a columnar document projection");
