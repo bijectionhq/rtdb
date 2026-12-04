@@ -27,7 +27,7 @@ MAP = {
     'rtdb-compat': ('base', 1, 'Java and Clojure compatibility: legacy dates, text and zones'),
     'rtdb-tls': ('base', 1, 'key stores'),
     'rtdb-observe': ('base', 1, 'observation vocabulary: metric rows, execution timers, trace spans and the traits that receive them'),
-    'rtdb-metrics': ('base', 2, 'metrics and logging'),
+    'rtdb-metrics': ('base', 2, 'the metric registry and logging'),
     'rtdb-logkeeper': ('log', 0, 'adapter over Logkeeper: head register, segments, seal'),
     'rtdb-log': ('log', 1, "one database's log: entries, seat, head install, witnessed time"),
     'rtdb-kafka': ('log', 1, 'Kafka log backend and its client stack: properties, providers, TLS, OAuth, HTTP'),
