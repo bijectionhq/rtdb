@@ -468,7 +468,8 @@ impl SearchBuilder {
             }
         }).await.map_err(fault)??;
         if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
-        let run = describe_run(index, blocks, 0, source_rows, has_erases, locator, digest, allocation, None);
+        let description = RunDescription { blocks, rebuild: 0, source_rows, has_erases, locator, digest, allocation, source_receipt: None };
+        let run = describe_run(index, description);
         Ok((PreparedLogicalRun { run, summaries, file: RunFile { _dir: directory, path: output } }, forward))
     }
 
@@ -935,7 +936,8 @@ impl SearchBuilder {
             Ok::<_, rtdb_types::Anomaly>((tree.encode(), output.into_digest(), summaries))
         }).await.map_err(fault)??;
         if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
-        let run = describe_run(index, blocks, rebuild, source_rows, has_erases, locator, digest, allocation, source_receipt);
+        let description = RunDescription { blocks, rebuild, source_rows, has_erases, locator, digest, allocation, source_receipt };
+        let run = describe_run(index, description);
         Ok(PreparedLogicalRun { run, summaries, file: RunFile { _dir: directory, path: output } })
     }
 
@@ -976,9 +978,19 @@ struct TrieInput {
     size: i64,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn describe_run(index: &LogicalIndex, blocks: Vec<i64>, rebuild: i64, source_rows: i64, has_erases: bool, locator: EncodedTreeLocator,
-    digest: [u8; 32], allocation: [u8; 16], source_receipt: Option<SourceReceipt>) -> SearchRun {
+struct RunDescription {
+    blocks: Vec<i64>,
+    rebuild: i64,
+    source_rows: i64,
+    has_erases: bool,
+    locator: EncodedTreeLocator,
+    digest: [u8; 32],
+    allocation: [u8; 16],
+    source_receipt: Option<SourceReceipt>,
+}
+
+fn describe_run(index: &LogicalIndex, description: RunDescription) -> SearchRun {
+    let RunDescription { blocks, rebuild, source_rows, has_erases, locator, digest, allocation, source_receipt } = description;
     SearchRun { definition_ordinal: Some(index.id.ordinal), encoding: Some(index.id.encoding.clone()), definition_version: Some(index.version), blocks,
         digest: Some(digest.to_vec()), locator: Some(locator.text.into_bytes()), file_size: Some(locator.length as i64),
         publication: None, rebuild: (rebuild > 0).then_some(rebuild), source_rows: Some(source_rows),
