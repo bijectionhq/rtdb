@@ -3,6 +3,7 @@
 pub mod cell;
 mod collection_fixture;
 pub use collection_fixture::{WriterCollectionStorage, collection_fixture};
+pub mod filesystem;
 pub mod identity;
 pub mod keyrings;
 pub mod keys;

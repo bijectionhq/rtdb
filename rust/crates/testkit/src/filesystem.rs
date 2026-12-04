@@ -1,0 +1,14 @@
+use std::path::Path;
+
+use rtdb_store_fs::LocalStore;
+use rtdb_types::{Result, StorageEpoch};
+
+use crate::TestHostClock;
+
+pub fn open(path: impl AsRef<Path>) -> Result<LocalStore> {
+    LocalStore::open(path, &TestHostClock)
+}
+
+pub fn open_catalog(path: impl AsRef<Path>, replica_epoch: StorageEpoch) -> Result<LocalStore> {
+    Ok(open(path)?.with_catalog_ledger(replica_epoch, rtdb_types::object_keys::is_compacted_primary_file))
+}

@@ -101,7 +101,6 @@ async fn building_all_records_every_available_artefact_once() {
 
 #[tokio::test]
 async fn a_stored_artefact_build_registers_no_catalog() {
-    use rtdb_store_fs::LocalStore;
     use rtdb_types::{CatalogCut, ReplicaPosition};
     use tokio::sync::Notify;
 
@@ -130,7 +129,7 @@ async fn a_stored_artefact_build_registers_no_catalog() {
     state.publish_catalog_cut(selected, rtdb_types::CatalogCheckpoint { boundary: selected.through, root: [1; 32] }).unwrap();
 
     let directory = tempfile::tempdir().unwrap();
-    let open = || Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_types::object_keys::is_compacted_primary_file));
+    let open = || Arc::new(rtdb_testkit::filesystem::open_catalog(directory.path(), StorageEpoch(0)).unwrap());
     let collector = open();
     let builder = Arc::new(HeldBuild::default());
     let (driver, handle) = ArtefactDriver::new(state, builder.clone(), Arc::new(Applying),

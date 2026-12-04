@@ -247,8 +247,6 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 
 | Kind | From | To | Fixing lane | Reason |
 | --- | --- | --- | --- | --- |
-| dev | `rtdb-maintenance` | `rtdb-metrics` | `cut-wiring` | The test creates a concrete recorder directly. Supply it from a shared test fixture. |
-| dev | `rtdb-maintenance` | `rtdb-store-fs` | `cut-wiring` | The test opens the filesystem provider directly. Supply a store from a shared test fixture. |
 | dev | `rtdb-reclaim` | `rtdb-metrics` | `cut-wiring` | The test creates a concrete recorder directly. Supply it from a shared test fixture. |
 | dev | `rtdb-reclaim` | `rtdb-store-fs` | `cut-wiring` | The test opens the filesystem provider directly. Supply a store from a shared test fixture. |
 | dev | `rtdb-resolve` | `rtdb-metrics` | `cut-wiring` | The test creates a concrete recorder directly. Supply it from a shared test fixture. |

@@ -13,6 +13,7 @@ kafka-tls = ["dep:openssl"]
 openssl = { version = "=0.10.81", features = ["vendored"], optional = true }
 rtdb-keys.workspace = true
 rtdb-store.workspace = true
+rtdb-store-fs.workspace = true
 rtdb-fold.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true
