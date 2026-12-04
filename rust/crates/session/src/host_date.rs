@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap,io::Read,path::{Path,PathBuf},sync::Arc};
+use std::{collections::BTreeMap,io::Read,path::{Path,PathBuf}};
 use rtdb_java_date::{DateClock, DateEnvironmentInput, DatePlatform, LegacyTimeZone};
 use rtdb_types::{Anomaly, HostClock, Result};
 
@@ -19,7 +19,7 @@ impl DatePlatform for HostDatePlatform {
     }
 }
 
-struct HostDateClock(&'static dyn HostClock);
+pub struct HostDateClock(pub &'static dyn HostClock);
 
 impl DateClock for HostDateClock {
     fn now_millis(&self) -> i64 {
@@ -32,10 +32,6 @@ impl DateClock for HostDateClock {
     }
 }
 
-pub(crate) fn install(clock: &'static dyn HostClock) {
-    rtdb_expr::install_date_platform(Arc::new(HostDatePlatform), Arc::new(HostDateClock(clock)), process_language());
-}
-
 fn error(code: &str, message: &str) -> Anomaly {
     Anomaly::incorrect(format!("xtdb.kafka-connect-source/{code}"), message)
 }
@@ -44,7 +40,7 @@ fn error(code: &str, message: &str) -> Anomaly {
 /// On Linux it comes from the startup environment's `LC_MESSAGES` category, so `LC_ALL`, then `LC_MESSAGES`, then `LANG`;
 /// a `C` or `POSIX` locale, or one the host cannot load, gives `en`. On macOS it is the first preferred language.
 /// - Errors: a host locale name over 4096 bytes or not UTF-8; on other hosts, always.
-fn process_language() -> Result<String> { display_locale().map(|locale|posix_parts(&locale).0) }
+pub fn process_language() -> Result<String> { display_locale().map(|locale|posix_parts(&locale).0) }
 
 #[cfg(target_os = "linux")]
 fn host_locale() -> Result<String> { category_locale(libc::LC_CTYPE) }

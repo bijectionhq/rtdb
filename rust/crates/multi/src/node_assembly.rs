@@ -1,7 +1,4 @@
 mod arrow_flow;
-mod date_platform;
-
-pub use date_platform::{HostDatePlatform, default_timezone_id};
 
 use std::sync::Arc;
 
@@ -74,7 +71,7 @@ pub async fn open_with_memory(
     rtdb_metrics::storage_trace::install();
     let assembly = RuntimeAssembly {
         initialize: |clock: &'static dyn HostClock| {
-            date_platform::install(clock);
+            rtdb_session::install_host_expression_environment(clock);
             rtdb_session::install_expression_effects();
             arrow_flow::install(clock);
         },

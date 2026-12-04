@@ -10,6 +10,7 @@ publish.workspace = true
 checkpoint-bench = ["rtdb-format/checkpoint-bench"]
 
 [dependencies]
+libc = "0.2"
 rtdb-resolve.workspace = true
 rtdb-query-columnar.workspace = true
 futures.workspace = true
@@ -22,7 +23,7 @@ argon2 = "=0.5.3"
 subtle = "2.6.1"
 chrono.workspace = true
 rtdb-fold.workspace = true
-rtdb-java-date.workspace = true
+rtdb-java-date = { workspace = true, features = ["legacy-date"] }
 rtdb-query-functions.workspace = true
 rtdb-xtql.workspace = true
 arrow-array.workspace = true
@@ -58,6 +59,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 rtdb-store.workspace = true
 rtdb-identity.workspace = true
 rtdb-maintenance.workspace = true

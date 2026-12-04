@@ -37,7 +37,7 @@ pub fn source_factories(credentials: &Arc<dyn rtdb_keys::storage::crypt::source_
     #[cfg(feature = "kafka-connect")]
     {
         let factory = rtdb_kafka_connect::KafkaConnectSourceFactory::new(
-            Arc::clone(credentials), Arc::clone(memory), Arc::new(ConnectDateClock(clock)), &crate::node_assembly::HostDatePlatform,
+            Arc::clone(credentials), Arc::clone(memory), Arc::new(ConnectDateClock(clock)), &rtdb_session::host_date::HostDatePlatform,
         );
         sources.insert("xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig".into(), Arc::new(factory));
     }

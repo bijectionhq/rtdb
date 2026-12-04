@@ -30,3 +30,12 @@ impl ExpressionEffects for Runtime {
 pub fn install_expression_effects() {
     rtdb_types::runtime::install_expression_effects(&Runtime);
 }
+
+
+/// Installs the host locale and clock used by Java-compatible SQL expressions.
+pub fn install_host_expression_environment(clock: &'static dyn rtdb_types::HostClock) {
+    use crate::host_date::{HostDateClock, HostDatePlatform, process_language};
+    use std::sync::Arc;
+
+    rtdb_expr::install_date_platform(Arc::new(HostDatePlatform), Arc::new(HostDateClock(clock)), process_language());
+}
