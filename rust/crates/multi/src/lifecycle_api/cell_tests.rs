@@ -254,12 +254,12 @@ async fn a_node_of_another_pool_may_not_bind_a_databases_source() {
     assert!(storage.source_fold.lock().bound.is_empty());
 }
 
-/// The control process's acts over two nodes of pool `p` sharing one log, `x` (key 1) and `y` (key 2): each act enters
-/// at the node `entry` names, and a `Redirect` is followed to the node whose writer key it names, as the edge follows
-/// one. While `lose_answers` is above zero, an act runs and its answer is lost, as a control process that crashed
+/// The control process's acts over two nodes of pool `p` sharing one log world, `x` (key 1) and `y` (key 2): each act
+/// enters at the node `entry` names, and a `Redirect` is followed to the node whose writer key it names, as the edge
+/// follows one. While `lose_answers` is above zero, an act runs and its answer is lost, as a control process that crashed
 /// before recording it sees.
 struct Routed {
-    nodes: [(WriterKey, Node); 2],
+    nodes: [Node; 2],
     entry: AtomicUsize,
     lose_answers: AtomicUsize,
 }
@@ -272,19 +272,19 @@ impl Routed {
 
     fn lose_next_answer(&self) { self.lose_answers.store(1, Ordering::SeqCst) }
 
-    fn node(&self, node: usize) -> &Node { &self.nodes[node].1 }
+    fn node(&self, node: usize) -> &Node { &self.nodes[node] }
 }
 
 impl Acts for Routed {
     fn act<'a>(&'a self, _pool: &'a Pool, _db: Option<Db>, act: &'a Act) -> Fut<'a, Acted> {
         Box::pin(async move {
             let mut at = self.entry.load(Ordering::SeqCst);
-            let mut acted = wire::run(&self.nodes[at].1.lifecycle, act.clone()).await?;
+            let mut acted = wire::run(&self.nodes[at].lifecycle, act.clone()).await?;
             while let Answered::Redirect { writer } = &acted.outcome {
-                let next = self.nodes.iter().position(|(key, _)| writer_digest(*key) == *writer).expect("the redirect names a node of the pool");
+                let next = [X, Y].into_iter().find(|node| writer_digest(key(*node as u8 + 1)) == *writer).expect("the redirect names a node of the pool");
                 assert_ne!(next, at, "a node never redirects to itself");
                 at = next;
-                acted = wire::run(&self.nodes[at].1.lifecycle, act.clone()).await?;
+                acted = wire::run(&self.nodes[at].lifecycle, act.clone()).await?;
             }
             #[allow(deprecated)] // Rust 1.94.1 exposes this operation as `fetch_update`.
             let lost = self.lose_answers.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok();
@@ -295,15 +295,15 @@ impl Acts for Routed {
         })
     }
 
-    fn writer<'a>(&'a self, _pool: &'a Pool, _writer: WriterKey) -> Fut<'a, Option<NodeRef>> { Box::pin(async { Ok(None) }) }
+    fn writer<'a>(&'a self, _pool: &'a Pool, _writer: KeyDigest) -> Fut<'a, Option<NodeRef>> { Box::pin(async { Ok(None) }) }
 }
 
 fn two_nodes(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Routed>, Arc<FakeStorage>) {
     let storage = Arc::new(FakeStorage::default());
-    let shared = MemoryLog::default();
-    let x = node(registers, &storage, vec![(pool("p"), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
-    let y = node(registers, &storage, vec![(pool("p"), Arc::new(shared.as_writer(key(2))) as Arc<dyn Log>)], "y", key(2));
-    let routed = Arc::new(Routed { nodes: [(key(1), x), (key(2), y)], entry: AtomicUsize::new(X), lose_answers: AtomicUsize::new(0) });
+    let shared = log_world();
+    let x = node(registers, &storage, vec![(pool("p"), pool_log(&shared, key(1)))], "x", key(1));
+    let y = node(registers, &storage, vec![(pool("p"), pool_log(&shared, key(2)))], "y", key(2));
+    let routed = Arc::new(Routed { nodes: [x, y], entry: AtomicUsize::new(X), lose_answers: AtomicUsize::new(0) });
     (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&routed) as Arc<dyn Acts>, options()), routed, storage)
 }
 
