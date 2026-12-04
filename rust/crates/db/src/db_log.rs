@@ -272,17 +272,23 @@ impl DbLog {
 
     /// Drops each fenced tail segment whose every record `coverage` covers, oldest first, under the tenure at `epoch`.
     /// Stops at the first the log still needs: the head's predecessor chain reaching it reaches every newer one too.
-    pub(crate) async fn drop_covered(&self, epoch: Epoch, coverage: &rtdb_logkeeper::log::Checkpoint) -> DbLogResult<()> {
+    pub(crate) async fn drop_covered(&mut self, epoch: Epoch, coverage: &rtdb_logkeeper::log::Checkpoint) -> DbLogResult<()> {
         let seat = self.seated_on()?;
         let bases = seat.tail.iter().skip(1).chain(std::iter::once(&seat.segment)).map(|segment| segment.genesis.base);
+        let mut dropped = 0;
         for (segment, next) in seat.tail.iter().zip(bases) {
             if next.0.saturating_sub(1) > coverage.through.0 {
                 break;
             }
             match seat.log.drop_segment(segment, coverage).await {
                 Err(rtdb_logkeeper::log::LogError::Needed { .. }) => break,
-                dropped => dropped.map_err(log_error)?,
+                result => result.map_err(log_error)?,
             }
+            dropped += 1;
+        }
+        // A dropped segment holds nothing to read or drop again: the root covers it.
+        if let Some(seat) = self.seat.as_mut() {
+            seat.tail.drain(..dropped);
         }
         Ok(())
     }

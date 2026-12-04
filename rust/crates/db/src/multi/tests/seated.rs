@@ -517,6 +517,29 @@ async fn a_writer_whose_member_is_lost_reseals_onto_fresh_members_with_every_wri
 }
 
 #[tokio::test]
+async fn a_flush_over_a_resealed_segment_drops_it_under_its_root_fetched_from_the_store_and_forgets_it() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.transact(&put(1, 1, "before the reseal")).await.unwrap();
+    let degraded = segment(&handle).await;
+    log.lose_member(degraded.id);
+    first.fence_for_move().await.unwrap();
+    let won = Won::reseal(Arc::new(handle.clone()), cell.store.as_ref(), db()).await.unwrap();
+    let mut second = residence(&cell).await;
+    second.open_writer(won).await.unwrap();
+    assert_eq!(second.stream.seat().unwrap().tail, vec![degraded.clone()]);
+
+    second.transact(&put(2, 2, "after the reseal")).await.unwrap();
+    second.flush().await.unwrap().expect("live rows are due");
+    assert!(!log.holds_key(degraded.id), "the flush root's checkpoint, its root read from the store, let K_S go");
+    assert_eq!(handle.read(&degraded, Lsn(1), 1).await, Err(rtdb_logkeeper::log::LogError::Punctured));
+    assert!(second.stream.seat().unwrap().tail.is_empty(), "a dropped segment leaves the writer's tail");
+    assert_eq!(super::visible_docs(&second).await, 2);
+}
+
+#[tokio::test]
 async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlement_closes_the_edge() {
     let cell = Cell::new();
     let log = MemoryLog::default();

@@ -210,6 +210,10 @@ impl LogkeeperLogs {
 }
 
 impl Logs for LogkeeperLogs {
+    /// The handle on `pool`'s heads and segments, under the node certificate's `{cell, pool}` scope. Only the node's own
+    /// pool is written through it (`CellLifecycle`'s `own`); another pool's handle is for reading its heads, as a pool
+    /// move's successor reads the old pool's `End`: the keepers refuse its segment calls (`NotInScope`) and IAM its head
+    /// writes.
     fn of(&self, pool: &Pool) -> Result<Arc<dyn Log>> {
         let log = self.tier.log(&pool_id(pool)?).map_err(tier_error)?;
         log.set_root_fetch(self.parent_roots.clone());

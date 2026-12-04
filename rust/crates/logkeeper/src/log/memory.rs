@@ -3,8 +3,8 @@
 //! only, which a fence adopts into the recovered end, for a writer's silence, for a lost member, and for a segment that
 //! only a minority of its members can still reach.
 //!
-//! It stands in for Logkeeper's `IdealLogApi` client, which is declared at `5645e66c` and not yet built, and goes away
-//! once that client and its in-process keepers land.
+//! Logkeeper's own client over its in-process keepers ([`super::logkeeper`]) is what the e2e cell runs; this log is the
+//! lighter double unit tests use.
 //! It chains each segment over the records as RTDB hands them and keeps their ciphertext under `K_S`: the chain formula
 //! is Logkeeper's, while what RTDB relies on here is that a dropped segment's key is gone and its records with it.
 

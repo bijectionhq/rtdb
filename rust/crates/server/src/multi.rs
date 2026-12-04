@@ -27,8 +27,8 @@ mod storage {
     /// The storage domain named by `configuration`'s `domainStorage` section, for a node of `scope`'s pool.
     /// Its databases charge their memory to a scope of the node's `memory`. With `cache`, the node's or worker's disk
     /// cache, its immutable objects are read from that cache, then from the zone peer the cache consults, then from S3.
-    /// Each database derives its iids from its fork family's lineage secret, from the domain's key home, and seals its
-    /// log records under the epoch keys of the node's pool.
+    /// Each database derives its iids from its fork family's lineage secret, from the domain's key home; its log records
+    /// are sealed by Logkeeper's client under each segment's own key `K_S`.
     pub async fn domain_storage(
         configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>,
         cache: Option<&Arc<DiskCache>>,
