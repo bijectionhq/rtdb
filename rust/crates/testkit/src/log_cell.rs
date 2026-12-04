@@ -21,7 +21,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 use rtdb_index::placed_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot};
-use rtdb_writer::{DomainStorage, MultiDatabase, Won, adopt_child, roots};
+use rtdb_writer::{DomainStorage, MultiDatabase, Won, adopt_child};
 
 /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.
 const OBSERVER: u8 = 0;
