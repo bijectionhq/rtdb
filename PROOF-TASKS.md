@@ -52,6 +52,9 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## P7 Area rebinds owed by the crate-graph waves
 - status: todo (ongoing)
+- question: `index/src/fold_meta.rs` still holds the flat `FoldMeta` fields, and the writer and erasure code still resides in `rtdb-db`.
+  The static scan finds the existing log mounts and their mutation sites.
+  Which landed sub-fold interfaces and predecessor lifecycle areas should the new bindings preserve when the rest of the split lands?
 - files: every `verification/rtdb/*/area.json` whose mounts the wave-1 and wave-2 moves touched beyond a path re-point: the `fold` area against the FoldMeta sub-folds; the lifecycle areas against `CellLifecycle`'s pure decisions; areas mounting `rtdb-db` modules now in the writer, erasure and log crates.
 - obligation: each area's obligations hold over the moved code, split along the new boundaries where the code split.
 - maps-to: `dev/doc/crate-graph-target.md`
