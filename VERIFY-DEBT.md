@@ -43,6 +43,13 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(pgwire): execute prepared reads through the session` (wire-protocols): built: no. Run `cargo test --locked -p rtdb-pgwire --test protocol bound_portal_executes_the_same_expression_as_a_simple_query` and `cargo test --locked -p rtdb-pgwire --test protocol copy`.
+- `refactor(pgwire): admit SQL syntax through the session` (wire-protocols): built: no. Run `cargo test --locked -p rtdb-session --lib batch_prepares_one_wrapper_at_a_time` and `cargo test --locked -p rtdb-pgwire --test protocol extended_prepare`.
+- `refactor(flight-sql): prepare and execute reads through the session` (wire-protocols): built: no. Run `cargo test --locked -p rtdb-session --lib query_arguments`, `cargo test --locked -p rtdb-flight-sql --lib a_label_scoped_view_reads_only_the_rows_its_scope_reads`, and `cargo test --locked -p rtdb-flight-sql --test flight exact_replica`.
+- `refactor(flight-sql): submit writes and read settlements through the session` (wire-protocols): built: no. Run `cargo test --locked -p rtdb-session --lib workload_settlement_uses_the_granted_original_namespace`, `cargo test --locked -p rtdb-native-api --lib unmatched_appointment_status_returns_unknown_transaction`, and `cargo test --locked -p rtdb-flight-sql --test flight rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts`.
+- `refactor(protocols): expose SQL controls and schemas through the session` (wire-protocols): built: no. Run `cargo test --locked -p rtdb-session --lib copy_target`, `cargo test --locked -p rtdb-pgwire --test protocol describe_on_extended_execute_reads_the_current_prepared_statement`, and `cargo test --locked -p rtdb-flight-sql --test flight metadata`.
+- `dev(verification): file wire protocol checks in the per-commit ledger` (wire-protocols): built: no. Ledger only.
+
 - `refactor(cell): issue writer handles to the session` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-cell --lib database_handle`, `cargo test --locked -p rtdb-cell --lib owned_writer_gate`, `cargo test --locked -p rtdb-session --lib serving::multi` and `cargo check --locked -p rtdb-multi -p rtdb-conformance -p rtdb-node -p rtdb-flight-sql -p rtdb-pgwire --all-features --tests`.
 
 - `refactor(cell): route placed adapter operations through the handle` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-session --lib adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_drop` and `cargo test --locked -p rtdb-flight-sql --test flight adapter`.
@@ -1500,13 +1507,11 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(writer): remove the unused search test dependency` (wire-observe). Built: no. Run `cargo check --locked -p rtdb-writer --tests`.
 
 - `refactor(store-fs): use the shared fixture clock` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-store-fs --test storage` and `cargo test --locked -p rtdb-store-fs --features checkpoint-bench --lib publication_batch`.
-- `refactor(pgwire): execute prepared reads through the session` (wire-protocols): built: no. Run `cargo test --locked -p rtdb-pgwire --test protocol bound_portal_executes_the_same_expression_as_a_simple_query` and `cargo test --locked -p rtdb-pgwire --test protocol copy`.
 - `refactor(cell): project Store append decisions before encoding` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-store-api --lib own_erasure_wire_refusal_carries_the_retained_request_key` and `cargo test --locked -p rtdb-flight-sql --lib timed_append`.
 
 - `refactor(maintenance): share filesystem test fixtures` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-maintenance --lib local_compaction_input_lends_admitted_arrow_page_bytes` and `cargo test --locked -p rtdb-maintenance --test artefacts a_stored_artefact_build_registers_no_catalog`.
 - `refactor(types): own Store append write and denial values` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-types --lib store_denial_keeps_its_ordered_bound_selector` and `cargo check --locked -p rtdb-tx -p rtdb-store-api -p rtdb-session --tests`.
 
-- `refactor(pgwire): admit SQL syntax through the session` (wire-protocols): built: no. Run `cargo test --locked -p rtdb-session --lib batch_prepares_one_wrapper_at_a_time` and `cargo test --locked -p rtdb-pgwire --test protocol extended_prepare`.
 
 - `refactor(resolve): share storage and tracing fixtures` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-resolve --lib transaction_resolution_registers_no_catalog_with_storage` and `cargo test --locked -p rtdb-resolve --test resolution transaction_trace_counts_sql_operations_and_reports_zero_for_a_source_abort`.
 
@@ -1521,12 +1526,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(reclaim): report diagnostics through the observation port` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-observe --lib diagnostic_fields_are_only_built_for_the_enabled_recorder`, `cargo test --locked -p rtdb-reclaim --lib ledger_trace` and `cargo test --locked -p rtdb-metrics --lib observation_is_a_single_prefixed_json_line`.
 
 - `refactor(writer): publish append diagnostics through observation ports` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-writer --lib the_store_gate_waits_only_at_the_selected_append_stage`, `cargo test --locked -p rtdb-metrics --lib store_gate_holds_only_the_selected_stage_and_can_be_released` and `cargo check --locked -p rtdb-writer --tests`.
-- `refactor(flight-sql): prepare and execute reads through the session` (wire-protocols): built: no. Run `cargo test --locked -p rtdb-session --lib query_arguments`, `cargo test --locked -p rtdb-flight-sql --lib a_label_scoped_view_reads_only_the_rows_its_scope_reads`, and `cargo test --locked -p rtdb-flight-sql --test flight exact_read`.
 
 - `dev: follow session delivery in shell bindings` (wire-observe). Built: no. Run `python3 verification/rtdb/shell_gate.py --selftest` in the verification pass.
 
 - `refactor(query): use observation ports for timing and CPU` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-query --lib tracing_cursor_test_accumulates_only_supplied_pull_durations`, `cargo test --locked -p rtdb-query --lib point_scheduling_forwards_the_child_wake`, `cargo test --locked -p rtdb-query --lib protected_query_cpu_refuses_more_work_until_the_next_window`, `cargo test --locked -p rtdb-metrics --lib query_point_trace_keeps_the_stage_and_bounds` and `cargo check --locked -p rtdb-host -p rtdb-query -p rtdb-pgwire --tests`.
-- `refactor(flight-sql): submit writes and read settlements through the session` (wire-protocols): built: no. Run `cargo test --locked -p rtdb-session --lib workload_settlement_uses_the_granted_original_namespace`, `cargo test --locked -p rtdb-native-api --lib unmatched_appointment_status_returns_unknown_transaction`, and `cargo test --locked -p rtdb-flight-sql --test flight managed_workload`.
 
 - `refactor(conformance): put placed fixtures behind dev dependencies` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-conformance --test fixtures`, `cargo check --locked -p rtdb-conformance --example rtdb-conformance-fixtures` and `python3 -m unittest discover -s rust/conformance -p test_emit_sql_logic_case.py`.
 
@@ -1536,4 +1539,3 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `build(host): enable erasure with Multi assembly` (wire-observe). Built: no. Run `cargo check --locked -p rtdb-host --no-default-features` and `cargo check --locked -p rtdb-host --features hosted --tests`.
 - `dev: follow session delivery in shell bindings` (wire-observe). Built: no. Run `python3 verification/rtdb/shell_gate.py --self-test` in the verification pass.
 - `fix(adapter): commit restores as exact successor frames` (restore-frame). Built: no. Run `cargo test --locked -p rtdb-host --features hosted --lib restore`, `cargo test --locked -p rtdb-writer --lib restore`, `cargo test --locked -p rtdb-adapter-server --lib restore_tests`, `cargo test --locked -p rtdb-session --lib an_exact_adapter_read_proves_a_cold_restore_marker`, `cargo test --locked -p rtdb-format --lib restore`, `cargo test --locked -p rtdb-log --lib scoped_head`, and `cargo test --locked -p rtdb-e2e --test scenarios a_restore_in_place`.
-- `refactor(protocols): expose SQL controls and schemas through the session` (wire-protocols): built: no. Run `cargo test --locked -p rtdb-session --lib copy_target`, `cargo test --locked -p rtdb-pgwire --test protocol describe_on_extended_execute_reads_the_current_prepared_statement`, and `cargo test --locked -p rtdb-flight-sql --test flight metadata`.
