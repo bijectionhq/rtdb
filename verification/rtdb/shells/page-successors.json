@@ -55,8 +55,8 @@
         "rust/crates/storage/src/sealing/unit_store.rs"
       ],
       "require": {
-        "an overlay without a mapping reads the original bytes": "while\\s+end\\s+<\\s+range\\.end\\s+\\&\\&\\s+!view\\.pages\\(\\)\\.contains_key\\(\\&next\\)\\s+\\{\\s+end\\s+=\\s+range\\.end\\.min\\(page_range\\(\\&header,\\s+base,\\s+next\\)\\?\\.end\\);\\s+next\\s+\\+=\\s+1;\\s+\\}\\s+bytes\\.extend_from_slice\\(\\&self\\.get_range\\(base,\\s+at\\.\\.end\\)\\.await\\?\\);",
-        "the selected patch preserves the original page bounds": "if\\s+replaced\\.end\\s+\\-\\s+replaced\\.start\\s+!=\\s+pages\\.end\\s+\\-\\s+pages\\.start\\s+\\{[\\s\\S]*?let\\s+from\\s+=\\s+replaced\\.start\\s+\\+\\s+\\(at\\s+\\-\\s+pages\\.start\\);\\s+bytes\\.extend_from_slice\\(\\&self\\.get_range\\(patch_key,\\s+from\\.\\.from\\s+\\+\\s+\\(end\\s+\\-\\s+at\\)\\)\\.await\\?\\);"
+        "an overlay without a mapping reads the original bytes": "while\\s+end\\s+<\\s+range\\.end\\s+\\&\\&\\s+!view\\.pages\\(\\)\\.contains_key\\(\\&next\\)\\s+\\{\\s+end\\s+=\\s+range\\.end\\.min\\(page_range\\(\\&header,\\s+base,\\s+next\\)\\?\\.end\\);\\s+next\\s+\\+=\\s+1;\\s+\\}\\s+bytes\\.extend_from_slice\\(\\&self\\.read_object\\(base,\\s+ObjectRead::Range\\(at\\.\\.end\\)\\)\\.await\\?\\);",
+        "the selected patch preserves the original page bounds": "if\\s+replaced\\.end\\s+\\-\\s+replaced\\.start\\s+!=\\s+pages\\.end\\s+\\-\\s+pages\\.start\\s+\\{[\\s\\S]*?let\\s+from\\s+=\\s+replaced\\.start\\s+\\+\\s+\\(at\\s+\\-\\s+pages\\.start\\);\\s+bytes\\.extend_from_slice\\(\\&self\\.read_object\\(patch_key,\\s+ObjectRead::Range\\(from\\.\\.from\\s+\\+\\s+\\(end\\s+\\-\\s+at\\)\\)\\)\\.await\\?\\);"
       }
     },
     {
