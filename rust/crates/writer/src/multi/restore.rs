@@ -21,7 +21,7 @@ use logkeeper_contract::{Head, HeadVersion, Lsn, Next, Sealed, SegmentRef, Versi
 use rtdb_log::DatabaseLog;
 use rtdb_store::directory::registers::terminal::TerminalCut;
 
-use super::fork::{ForkHistory, Forks};
+use super::{WriterEpoch, fork::{ForkHistory, Forks}};
 use rtdb_log::db_log::{Entry, Epoch, next};
 use rtdb_log::scoped_head::{RecordedCut, restoring};
 use super::cut_evidence::archive_range;

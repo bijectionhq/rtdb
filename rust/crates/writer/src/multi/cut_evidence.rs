@@ -137,7 +137,8 @@ impl WriteView<'_> {
         let bytes = seal_pack::encode(&segment.genesis, &seals, digests)?;
         let publication = self.database.flush_read().publications_under(epoch).publication();
         archive.keep(publication.store.as_ref(), range, bytes).await?;
-        publication.keys.publish().await
+        publication.keys.publish().await?;
+        Ok(())
     }
 }
 
