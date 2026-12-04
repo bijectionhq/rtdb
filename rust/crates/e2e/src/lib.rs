@@ -138,6 +138,7 @@ const ALLOCATION_LIMIT: usize = 512 << 20;
 pub struct Cell {
     keepers: MemoryKeepers,
     registers: Registers,
+    register_store: Arc<dyn ConditionalStore>,
     authority: Arc<FakeAuthority>,
     /// The storage domain's objects: the S3 bucket every node of the pool opens.
     objects: Arc<MemoryStore>,
@@ -175,9 +176,11 @@ impl Cell {
         let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms)
             .in_cell(CellId::new(CELL).expect("a valid cell name"))
             .expect("fresh keepers take a cell");
+        let register_store: Arc<dyn ConditionalStore> = Arc::new(FileStore::in_memory());
         Self {
             keepers,
-            registers: Registers::new(Arc::new(FileStore::in_memory())),
+            registers: Registers::new(Arc::clone(&register_store)),
+            register_store,
             authority: FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(3600)).expect("a fake cell CA"),
             objects: Arc::new(MemoryStore::default()),
             key_files: tempdir::Dir::new(),
@@ -319,7 +322,7 @@ impl Cell {
     pub fn created_keys(&self) -> Vec<(SegmentId, [u8; 32])> { self.created_keys.lock().unwrap().clone() }
 
     fn head_registers(&self) -> Arc<HeadRegisters> {
-        Arc::new(HeadRegisters { store: Arc::clone(self.registers.store()), cases: Arc::clone(&self.head_cases) })
+        Arc::new(HeadRegisters { store: Arc::clone(&self.register_store), cases: Arc::clone(&self.head_cases) })
     }
 
     /// Every segment with an object under `keys/e2e/seg/` in the key home's primary bucket, tombstones included. The

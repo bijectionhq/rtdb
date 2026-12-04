@@ -270,6 +270,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `build(crate-graph): drop the offline qualification error from the format inventory` (codex-rtdbconfig): built: no. No Cargo check or test filters apply to this inventory-only edit.
 - `refactor(directory): split out retry registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-multi --tests` and `cargo test --locked -p rtdb-directory --lib registers::retry::tests`.
 - `feat(node): count interactive transactions refused 40001 under the whole-database claim` (eg-s6/sqlwrite2): not built; run `cargo check --locked -p rtdb-tx -p rtdb-node --tests`, then `cargo test --locked -p rtdb-node --features testing --lib sql_write`, `cargo test --locked -p rtdb-tx writer_batch`.
+- `refactor(directory): wire the raw store beside the typed registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-cell -p rtdb-multi -p rtdb-e2e --features rtdb-multi/s3 --tests`, `cargo test --locked -p rtdb-cell --lib logkeepers_head_registers`, `cargo test --locked -p rtdb-cell --lib the_keepers_transport_presents`, `cargo test --locked -p rtdb-directory --lib a_segment_timer_reopens_with_legacy_member_keys` and `cargo test --locked -p rtdb-e2e --test scenarios a_created_database_reads_back_its_acknowledged_write`.
 
 ## Regressions
 

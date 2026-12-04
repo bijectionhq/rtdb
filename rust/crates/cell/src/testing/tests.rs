@@ -7,6 +7,7 @@
 use super::*;
 
 use logkeeper_contract::{EndCause, Ending, Refusal, WriteError};
+use rtdb_directory::ConditionalStore;
 use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision};
 use rtdb_log::{LogId, LogLimits};
 
@@ -1196,12 +1197,13 @@ async fn a_downgrade_narrows_the_window_and_an_upgrade_allows_35_days() {
 /// A route written before the tier existed reads as `standard`, and a repair or move keeps the tier it has.
 #[tokio::test]
 async fn an_old_route_reads_as_standard_and_route_writes_keep_the_tier() {
-    let registers = registers();
+    let store: Arc<dyn ConditionalStore> = Arc::new(FileStore::in_memory());
+    let registers = Registers::new(Arc::clone(&store));
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
     let old = rtdb_directory::registers::route::RouteRegisters::route_key(&Cell::new("c"), "old").expect("key");
-    registers.store().put(&old, br#"{"format":1,"value":{"pool":"p"}}"#.to_vec(), Expect::Absent).await.expect("old route");
+    store.put(&old, br#"{"format":1,"value":{"pool":"p"}}"#.to_vec(), Expect::Absent).await.expect("old route");
     assert_eq!(x.lifecycle.tier("old").await.expect("tier"), Tier::Standard);
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
     assert_eq!(control.route_record("old").await.expect("route").value.tier, Tier::Standard);
@@ -1608,7 +1610,7 @@ async fn may_serve_refuses_a_loss_successor_its_parents_head_does_not_name() {
 #[tokio::test]
 async fn logkeepers_head_registers_are_compare_and_set_on_the_nodes_store() {
     use logkeeper::{Condition, RegisterError, RegisterStore};
-    let heads = crate::HeadRegisters(Arc::clone(registers().store()));
+    let heads = crate::HeadRegisters(Arc::new(FileStore::in_memory()));
     let key = "head/pool/0a/00000000000000000000000000000007";
     assert_eq!(heads.get(key).await, Ok(None));
     let first = heads.put(key, Bytes::from_static(b"cold"), Condition::Absent).await.unwrap();
@@ -1651,8 +1653,7 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> logkeeper_proto::Keeper
 
 #[tokio::test]
 async fn a_node_reads_the_keepers_from_their_own_hints_and_skips_other_objects() {
-    let registers = registers();
-    let store = registers.store();
+    let store = FileStore::in_memory();
     let far = u64::try_from(rtdb_directory::now_ms()).unwrap() + 60_000;
     let hints = [hint(1, "a", far), hint(2, "b", far), hint(3, "c", far), hint(4, "c", 1)];
     for hint in &hints {
@@ -1661,7 +1662,7 @@ async fn a_node_reads_the_keepers_from_their_own_hints_and_skips_other_objects()
     }
     store.put("keeper/cell/epoch/0000000001/x", b"not a hint".to_vec(), rtdb_directory::Expect::Absent).await.unwrap();
     store.put("keeper/other/a/00/x", hint(9, "a", far).bytes(), rtdb_directory::Expect::Absent).await.unwrap();
-    let mut read = crate::keeper_hints(store.as_ref(), "cell").await.unwrap();
+    let mut read = crate::keeper_hints(&store, "cell").await.unwrap();
     read.sort_by_key(|hint| hint.keeper.0);
     assert_eq!(read, hints.to_vec(), "every hint of the cell, expired or not, and no other object or other cell's hint");
     let eligible = read.iter().filter(|hint| hint.eligible(far - 30_000)).count();
@@ -1674,13 +1675,13 @@ async fn keeper_logs() -> (Arc<crate::LogkeeperLogs>, KeyDigest) {
     let authority = rtdb_identity::fake::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
     let identity = certified(&authority).await;
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
-    let registers = registers();
+    let store = Arc::new(FileStore::in_memory());
     let me = identity.key().digest();
     let cell = CellId::new("cell").unwrap();
     let port: Arc<dyn KeeperPort> = keepers.port(me, LogNode(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
     let discovery = discovery();
     let transport = rtdb_logkeeper::connect(&identity, Arc::clone(&discovery)).unwrap();
-    let logs = crate::LogkeeperLogs::over(&identity, transport, discovery, port, &registers, keepers.members(), LIMITS, keepers.identities(),
+    let logs = crate::LogkeeperLogs::over(&identity, transport, discovery, port, store, keepers.members(), LIMITS, keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
     (logs, me)
 }
@@ -1746,7 +1747,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let port: Arc<dyn KeeperPort> = keepers.port([7; 32], LogNode(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
     let discovery = discovery();
     let transport = rtdb_logkeeper::connect(&identity, Arc::clone(&discovery)).unwrap();
-    let refused = crate::LogkeeperLogs::over(&identity, transport, discovery, port, &registers(), keepers.members(), LIMITS, keepers.identities(),
+    let refused = crate::LogkeeperLogs::over(&identity, transport, discovery, port, Arc::new(FileStore::in_memory()), keepers.members(), LIMITS, keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).err().unwrap();
     assert_eq!(refused.code, crate::WRITER_KEY_MISMATCH);
 }
@@ -1755,7 +1756,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
 async fn the_keepers_transport_presents_the_node_certificates_key() {
     let authority = rtdb_identity::fake::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
     let identity = certified(&authority).await;
-    let logs = crate::LogkeeperLogs::connect(&identity, &registers(), LIMITS, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).await.unwrap();
+    let logs = crate::LogkeeperLogs::connect(&identity, Arc::new(FileStore::in_memory()), LIMITS, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).await.unwrap();
     assert_eq!(logs.of(&pool("pool")).unwrap().limits, Some(LIMITS));
     assert_eq!(logs.refresh_keepers().await.unwrap(), 0, "a cell whose keepers advertise nothing yet has none to place on");
     logs.renew(&identity).unwrap();

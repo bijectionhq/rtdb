@@ -59,7 +59,7 @@ use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, RegisterStore, 
 use logkeeper_contract::{BoxFuture, CellId, IdentityVerifier, Member, PoolId, Reads, RootFetch, Scope, SegmentKeys};
 use logkeeper_net::Transport;
 use logkeeper_proto::{KeeperHint, hint_prefix};
-use rtdb_directory::{ConditionalStore, Expect, OUTCOME_UNKNOWN, Pool, Put, Registers};
+use rtdb_directory::{ConditionalStore, Expect, OUTCOME_UNKNOWN, Pool, Put};
 use rtdb_identity::NodeIdentity;
 use rtdb_log::{LogLimits, PoolLog};
 use rtdb_logkeeper::{HintDiscovery, LogTier};
@@ -120,14 +120,14 @@ impl LogkeeperLogs {
     /// keepers' own `q`. It reads the hints once before it returns, and [`LogkeeperLogs::run_keepers`] keeps them fresh.
     /// `segment_keys` is where the log client keeps each segment's data key (IDEAL §0.1).
     pub async fn connect(
-        identity: &NodeIdentity, registers: &Registers, limits: LogLimits, segment_keys: Arc<dyn SegmentKeys>,
+        identity: &NodeIdentity, store: Arc<dyn ConditionalStore>, limits: LogLimits, segment_keys: Arc<dyn SegmentKeys>,
     ) -> Result<Arc<Self>> {
         let discovery = Arc::new(HintDiscovery::default());
         let transport = rtdb_logkeeper::connect(identity, Arc::clone(&discovery)).map_err(tier_error)?;
         let port = Arc::new(TransportPort::new(Arc::clone(&transport)));
         // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
         // chain to.
-        let logs = Self::over(identity, transport, discovery, port, registers, Vec::new(), limits, rtdb_logkeeper::ca_verifier(identity.trust()), segment_keys)?;
+        let logs = Self::over(identity, transport, discovery, port, store, Vec::new(), limits, rtdb_logkeeper::ca_verifier(identity.trust()), segment_keys)?;
         if let Err(error) = logs.refresh_keepers().await {
             tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");
         }
@@ -167,7 +167,7 @@ impl LogkeeperLogs {
         transport: Arc<dyn Transport>,
         discovery: Arc<HintDiscovery>,
         port: Arc<dyn KeeperPort>,
-        registers: &Registers,
+        store: Arc<dyn ConditionalStore>,
         members: Vec<Member>,
         limits: LogLimits,
         verifier: Arc<dyn IdentityVerifier>,
@@ -198,7 +198,7 @@ impl LogkeeperLogs {
         });
         let tier = LogTier::new(
             port,
-            Arc::new(HeadRegisters(Arc::clone(registers.store()))),
+            Arc::new(HeadRegisters(Arc::clone(&store))),
             members,
             cell.clone(),
             limits.quiet_ms,
@@ -218,7 +218,7 @@ impl LogkeeperLogs {
             parent_roots,
             transport,
             discovery,
-            hints: Arc::clone(registers.store()),
+            hints: store,
             cell: cell_name,
         }))
     }

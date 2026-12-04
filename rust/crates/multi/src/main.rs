@@ -13,6 +13,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use rtdb_directory::{ConditionalStore, Registers};
 use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, SystemClock, Trust};
 use rtdb_log::{LogId, LogLimits};
 use rtdb_multi::agent::{AgentOptions, admission::AdmissionOptions};
@@ -163,7 +164,8 @@ async fn node(arguments: &Arguments) -> Result<()> {
     let configuration = configuration(arguments, "peer")?;
     let cancellation = process_cancellation(arguments)?;
     let (identity, standing, renewal) = identity(arguments).await?;
-    let registers = registers(arguments.required("registers")?).await?;
+    let store = register_store(arguments.required("registers")?).await?;
+    let registers = Registers::new(Arc::clone(&store));
     let limits = LogLimits {
         quiet_ms: arguments.required_number("q-cell-ms")?,
         quota_bytes: arguments.required_number("quota-bytes")?,
@@ -173,7 +175,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
     let settings = configuration.domain_storage.as_ref()
         .ok_or_else(|| usage("A node needs its pool's domain storage, whose key home keeps its log's segment keys".into()))?;
     let credentials: Arc<dyn rtdb_db::SourceCredentials> = Arc::new(rtdb_server::domain_source_credentials(settings).await?);
-    let logs = LogkeeperLogs::connect(&identity, &registers, limits, rtdb_server::domain_segment_keys(settings).await?).await?;
+    let logs = LogkeeperLogs::connect(&identity, store, limits, rtdb_server::domain_segment_keys(settings).await?).await?;
     tokio::spawn(Arc::clone(&logs).run_keepers(KEEPER_HINTS_EVERY, CancellationToken::new()));
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
@@ -433,26 +435,30 @@ fn client_tls(certificate: &str, private_key: &str) -> Result<Arc<rustls::Server
     Ok(Arc::new(rtdb_server::tls::from_pem_identity(&certificate, &private_key)?))
 }
 
+async fn registers(spec: &str) -> Result<Registers> {
+    Ok(Registers::new(register_store(spec).await?))
+}
+
 /// `--registers`: `file:PATH` (a directory, for development) or `s3://BUCKET[/PREFIX]` (conditional puts).
-async fn registers(spec: &str) -> Result<rtdb_directory::Registers> {
+async fn register_store(spec: &str) -> Result<Arc<dyn ConditionalStore>> {
     if let Some(path) = spec.strip_prefix("file:") {
-        return Ok(rtdb_directory::Registers::new(Arc::new(rtdb_directory::FileStore::open(Path::new(path))?)));
+        return Ok(Arc::new(rtdb_directory::FileStore::open(Path::new(path))?));
     }
     if let Some(location) = spec.strip_prefix("s3://") {
         let (bucket, root) = location.split_once('/').unwrap_or((location, ""));
-        return s3_registers(bucket, root).await;
+        return s3_register_store(bucket, root).await;
     }
     Err(usage(format!("{spec} is not a registers location: use file:PATH or s3://BUCKET/PREFIX")))
 }
 
 #[cfg(feature = "s3")]
-async fn s3_registers(bucket: &str, root: &str) -> Result<rtdb_directory::Registers> {
+async fn s3_register_store(bucket: &str, root: &str) -> Result<Arc<dyn ConditionalStore>> {
     let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-    Ok(rtdb_directory::Registers::new(Arc::new(rtdb_directory::S3Store::from_sdk_config(&config, bucket, root))))
+    Ok(Arc::new(rtdb_directory::S3Store::from_sdk_config(&config, bucket, root)))
 }
 
 #[cfg(not(feature = "s3"))]
-async fn s3_registers(_: &str, _: &str) -> Result<rtdb_directory::Registers> {
+async fn s3_register_store(_: &str, _: &str) -> Result<Arc<dyn ConditionalStore>> {
     Err(Anomaly::unsupported("rtdb.multi/s3", "This binary was built without the s3 feature"))
 }
 

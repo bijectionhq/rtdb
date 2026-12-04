@@ -133,8 +133,6 @@ pub struct Registers {
 impl Registers {
     pub fn new(store: Arc<dyn ConditionalStore>) -> Self { Self { store } }
 
-    pub fn store(&self) -> &Arc<dyn ConditionalStore> { &self.store }
-
     pub fn retries(&self) -> retry::RetryRegisters<'_> {
         retry::RetryRegisters { store: self.store.as_ref() }
     }

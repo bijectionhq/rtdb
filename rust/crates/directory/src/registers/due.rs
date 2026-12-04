@@ -287,8 +287,11 @@ impl DueRegisters<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use super::super::tests::{db, registers};
+    use crate::{FileStore, Registers};
 
     #[test]
     fn a_source_marker_round_trips_as_a_database_timer() {
@@ -339,7 +342,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_segment_timer_reopens_with_legacy_member_keys() {
-        let registers = registers();
+        let store: Arc<dyn ConditionalStore> = Arc::new(FileStore::in_memory());
+        let registers = Registers::new(Arc::clone(&store));
         let fence = DueMarker::of_segment(Pool::new("p"), 5, DueKind::Fence, 7);
         let body = serde_json::json!({
             "format": 1,
@@ -351,8 +355,7 @@ mod tests {
             },
         });
         let bytes = serde_json::to_vec(&body).unwrap();
-        registers
-            .store()
+        store
             .put(&fence.key(), bytes, Expect::Absent)
             .await
             .unwrap()
