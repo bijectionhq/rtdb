@@ -130,11 +130,11 @@ The default-mode engine rotates and destroys key generations using its ledger-de
 Multi seals objects under publication keyrings and makes retired pages unreadable by puncturing their derivation seeds.
 The erase footprint routes an affected IID through the data page index and records the exact reached leaves.
 Flush, compaction and rewrite declare the Arrow layout when sealing data objects and refuse an unparseable layout before provider publication. link:https://github.com/bijectionhq/rtdb/commit/69b49f1ccede9ccd53bf6991977a4fc97538a6a4[Arrow page layout admission]
-For a data object the puncture uses the reached leaves when they cover at most 30 percent of a known page count.
-A larger footprint or unavailable page index calls for a whole-object puncture.
-The replaced file's object table additionally supplies every object exclusive to the erasing subtree, including metadata the locators did not reach. link:https://github.com/bijectionhq/rtdb/commit/dfc48dc5d25bb47b2aa330ea6076708a6ba9665e[Replacement puncture inventory]
-A whole replacement records its successor on page zero, which readers resolve before opening a later page. link:https://github.com/bijectionhq/rtdb/commit/0e9d74ea2ddb7cefeacff8411335bd7c54c75bf0[Whole-object successor]
-The successor still names a complete rewritten object. The reader needs page-level composition to combine rewritten pages with untouched originals.
+The locators select the files to replace, and each replacement rewrites the full file's kept rows.
+The replaced file's object table supplies every subtree-exclusive object for whole-object puncture, including metadata the locators did not reach.
+The data object's successor is recorded on page zero and readers resolve it before opening a later page.
+The release case needs to retain the other rows through that successor after erasing one row and puncturing the original file.
+Sparse puncture is deferred until the reader can compose replacement pages with untouched originals. link:https://github.com/bijectionhq/rtdb/commit/26238d3e889021a1c4c0f5a7deead4828c7a7b5e[Whole-file rewrite and puncture ruling]
 The targeted audit must pass before terminal erasure coverage is recorded. link:https://github.com/bijectionhq/rtdb/commit/6ce81a28107cc6d49e15ff4a0b711d2887a90c85[Leftover page settlement control]
 The page audit checks readable data pages for erased versions even beside punctured pages. link:https://github.com/bijectionhq/rtdb/commit/fc49c1d0debaf96e6fa2b437bf643e0c8cc16b80[Per-page footprint, puncture and audit]
 The release check also needs to account for live data-page keys when the audit cannot open a footer or dictionary.
