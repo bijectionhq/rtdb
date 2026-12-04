@@ -1410,3 +1410,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(java-date): own Java regular expressions` (query-rest): built: no. Run `cargo test --locked -p rtdb-java-date --features java-regex java_regex`, `cargo test --locked -p rtdb-kafka-connect --lib connect_environment_allowlists`, and `cargo test --locked -p rtdb-expr --test java_pattern --test like_regex --test regex_host`.
 
 - `refactor(flight-sql): emit Store append observations through a port` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-metrics --lib store_append_trace` and `cargo check --locked -p rtdb-flight-sql --all-features --tests`.
+- `dev(crate-graph): enforce bottom-up dependency layers` (arch-doc2): built: no. Run `python3 -I -B tools/crate-graph/ideal.py --self-test` in the final pass. No Cargo verification is owed for the documentation and lint change.

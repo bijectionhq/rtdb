@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ideal
@@ -49,6 +50,31 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits('rtdb-kafka-connect', 'rtdb-kafka', 'normal'))
         self.assertFalse(ideal.permits('rtdb-reclaim', 'rtdb-store-fs', 'dev'))
 
+    def test_ingestion_uses_lower_ports_and_shared_postgresql_values(self):
+        for src in ('rtdb-kafka-connect', 'rtdb-pg-source'):
+            self.assertTrue(ideal.permits(src, 'rtdb-tx', 'normal'))
+            self.assertTrue(ideal.permits(src, 'rtdb-keys', 'normal'))
+            self.assertTrue(ideal.permits(src, 'rtdb-tls', 'normal'))
+            self.assertFalse(ideal.permits(src, 'rtdb-writer', 'normal'))
+            self.assertFalse(ideal.permits(src, 'rtdb-expr', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-pg-source', 'rtdb-pg-codec', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-pgwire', 'rtdb-pg-codec', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-kafka', 'rtdb-log', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-session', 'rtdb-pg-source', 'dev'))
+
+    def test_upward_edges_require_an_exception_even_when_named_in_uses(self):
+        packages = {name: package() for name in ideal.MAP}
+        packages['rtdb-tx'] = package([('expr', None), ('expr', 'build'), ('expr', 'dev')])
+        allowed = {('normal', 'rtdb-tx', 'rtdb-expr'): ('cut-query', 'Move evaluation.')}
+        with patch.dict(ideal.USES, tx={'expr'}):
+            found = ideal.inversions(packages)
+        self.assertEqual(ideal.check(packages, found, allowed), [
+            'forbidden build rtdb-tx -> rtdb-expr',
+            'forbidden dev rtdb-tx -> rtdb-expr',
+        ])
+        self.assertTrue(ideal.permits('rtdb-expr', 'rtdb-session', 'dev'))
+        self.assertFalse(ideal.permits('rtdb-expr', 'rtdb-session', 'normal'))
+
     def test_ratchet_rejects_unknown_crates_new_edges_and_stale_entries(self):
         packages = {name: package() for name in ideal.MAP}
         packages['rtdb-new'] = package()
@@ -67,10 +93,15 @@ class Architecture(unittest.TestCase):
         allowed = {('normal', 'rtdb-query', 'rtdb-sql'): ('cut-query', 'Move binding.')}
         doc = [f'## {number}. {band}\n**Crates.** ' + ', '.join(f'`rtdb-{name}`' for name in crates.split()) + '.'
                for number, (band, crates) in enumerate(ideal.BANDS.items(), 1)]
+        doc.append('## Upward test dependencies')
+        doc.extend(f'| `{src}` | `{dst}` | Install the test implementation. |'
+                   for src, dst in sorted(ideal.UPWARD_TEST_USES))
         doc.extend(['## Known violations', '| normal | `rtdb-query` | `rtdb-sql` | `cut-query` | Move binding. |'])
         self.assertEqual(ideal.check_doc('\n'.join(doc), allowed), [])
+        doc[0], doc[1] = doc[1], doc[0]
         doc[-1] = doc[-1].replace('Move binding.', 'Move execution.')
         self.assertEqual(ideal.check_doc('\n'.join(doc), allowed), [
+            'layer order differs between crate-graph-target.md and ideal.py',
             'normal rtdb-query -> rtdb-sql differs between crate-graph-target.md and inversions.allow',
         ])
 

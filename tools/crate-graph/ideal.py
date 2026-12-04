@@ -17,24 +17,34 @@ TARGET = REPO / 'dev/doc/crate-graph-target.md'
 
 BANDS = {
     'Foundation': 'columnar format java-date observe text types',
-    'Storage and log': 'azure gcs identity kafka kafka-connect keys log pg-source s3 store store-fs tls',
+    'Storage and log': 'azure gcs identity keys log s3 store store-fs tls',
     'Index': 'fold',
     'Write path': 'erasure maintenance reclaim tx writer',
     'Query engine': 'expr ordered-index plan query query-aggregate query-columnar query-functions '
                     'query-operators query-scan resolve search spatial sql vector xtql',
+    'Ingestion': 'kafka kafka-connect pg-codec pg-source',
     'Control plane': 'cell edge',
     'Data plane': 'session',
-    'Protocols': 'adapter-server flight-sql native-api pg-codec pgwire store-api',
+    'Protocols': 'adapter-server flight-sql native-api pgwire store-api',
     'Roots': 'conformance e2e ffi filesystem-observer host identity-issuer metrics multi node simulation testkit',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
+BAND_RANK = {band: number for number, band in enumerate(BANDS)}
 
-BACKENDS = set('azure gcs kafka kafka-connect pg-source s3 store-fs'.split())
+INGEST_ADAPTERS = {'kafka-connect', 'pg-source'}
+BACKENDS = {'azure', 'gcs', 'kafka', 's3', 'store-fs'} | INGEST_ADAPTERS
 TEST_SUPPORT = {'simulation', 'testkit'}
 TEST_ROOTS = {'conformance', 'e2e', 'node'}
+UPWARD_TEST_USES = {
+    ('rtdb-erasure', 'rtdb-search'),
+    ('rtdb-expr', 'rtdb-session'),
+    ('rtdb-query', 'rtdb-session'),
+    ('rtdb-query-operators', 'rtdb-session'),
+    ('rtdb-sql', 'rtdb-session'),
+}
 PLUGINS = {'ordered-index', 'search', 'spatial', 'vector'}
 QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql', 'resolve'} - PLUGINS
-PROTOCOL_CONTRACTS = {'native-api', 'pg-codec', 'store-api'}
+PROTOCOL_CONTRACTS = {'native-api', 'store-api'}
 
 LOWER_LAYERS = {
     'Foundation': {'Foundation'},
@@ -42,13 +52,14 @@ LOWER_LAYERS = {
     'Index': {'Foundation', 'Storage and log'},
     'Write path': {'Foundation', 'Storage and log', 'Index'},
     'Query engine': {'Foundation', 'Index'},
+    'Ingestion': {'Foundation'},
     'Control plane': {'Foundation', 'Storage and log', 'Index', 'Write path'},
     'Data plane': {'Foundation'},
     'Protocols': {'Foundation'},
     'Roots': set(BANDS) - {'Roots'},
 }
 
-# Named production exceptions and same-layer dependencies narrower than an entire layer.
+# Named production dependencies narrower than an entire layer.
 USES = {
     'log': 'identity',
     'keys': 'store',
@@ -56,9 +67,9 @@ USES = {
     'gcs': 'keys store',
     's3': 'keys store',
     'store-fs': 'keys store',
-    'kafka': 'log tls',
-    'kafka-connect': 'keys tls tx',
-    'pg-source': 'keys pg-codec tx',
+    'kafka': 'tls',
+    'kafka-connect': 'tx',
+    'pg-source': 'pg-codec tx',
     'writer': 'maintenance tx',
     'erasure': 'maintenance reclaim tx writer',
     'sql': 'expr plan xtql',
@@ -72,6 +83,7 @@ USES = {
     'resolve': 'sql tx',
     'edge': 'cell identity',
     'session': 'cell',
+    'pgwire': 'pg-codec',
     'store-api': 'native-api plan',
     'native-api': 'plan',
     'conformance': 'host',
@@ -83,11 +95,17 @@ USES = {crate: set(deps.split()) for crate, deps in USES.items()}
 PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS
 
 
-def permits(src, dst, kind):
-    source, target = MAP[src], MAP[dst]
-    src, dst = src.removeprefix('rtdb-'), dst.removeprefix('rtdb-')
+def points_upward(src, dst):
+    return BAND_RANK[MAP[src]] < BAND_RANK[MAP[dst]]
+
+
+def permits(src_crate, dst_crate, kind):
+    source, target = MAP[src_crate], MAP[dst_crate]
+    src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
     if dst in TEST_SUPPORT:
         return kind == 'dev'
+    if points_upward(src_crate, dst_crate):
+        return kind == 'dev' and (src_crate, dst_crate) in UPWARD_TEST_USES
     if dst in BACKENDS:
         return source == 'Roots' and src != 'metrics'
     if target == 'Roots':
@@ -101,6 +119,8 @@ def permits(src, dst, kind):
         return target == 'Foundation'
     if src == 'edge':
         return target == 'Foundation'
+    if src in INGEST_ADAPTERS:
+        return target in {'Foundation', 'Storage and log'}
     if source == 'Query engine':
         if src in PLUGINS | {'query', 'resolve'}:
             return dst in QUERY_CORE | {'keys', 'store'} or target in LOWER_LAYERS[source]
@@ -226,29 +246,40 @@ def check(packages, found, allowed):
 
 
 def check_doc(target, allowed):
-    band = None
+    section = None
+    layers = []
     listed = {}
+    test_uses = set()
     violations = {}
     problems = []
-    known = False
     for line in target.splitlines():
-        heading = re.fullmatch(r'## \d+\. (.+)', line)
-        if heading:
-            band = heading[1]
         if line.startswith('## '):
-            known = line == '## Known violations'
+            section = line[3:]
+            heading = re.fullmatch(r'(\d+)\. (.+)', section)
+            if heading:
+                number, section = heading.groups()
+                layers.append((int(number), section))
         if line.startswith('**Crates.**'):
             for name in re.findall(r'`(rtdb-[\w-]+)`', line):
                 if name in listed:
                     problems.append(f'{name} is listed twice in {TARGET.name}')
-                listed[name] = band
+                listed[name] = section
+        if section == 'Upward test dependencies':
+            test_row = re.fullmatch(r'\| `(rtdb-[\w-]+)` \| `(rtdb-[\w-]+)` \| (\S.*) \|', line)
+            if test_row:
+                src, dst, _ = test_row.groups()
+                test_uses.add((src, dst))
         row = re.fullmatch(r'\| (normal|build|dev|path) \| `([^`]+)` \| `([^`]+)` \| `([^`]+)` \| (.+) \|', line)
-        if row and known:
+        if row and section == 'Known violations':
             kind, src, dst, lane, reason = row.groups()
             key = (kind, src, dst)
             if key in violations:
                 problems.append(f'{describe(key)} is listed twice in {TARGET.name}')
             violations[key] = (lane, reason)
+    if layers != list(enumerate(BANDS, 1)):
+        problems.append(f'layer order differs between {TARGET.name} and ideal.py')
+    for src, dst in sorted(UPWARD_TEST_USES ^ test_uses):
+        problems.append(f'upward dev {src} -> {dst} differs between {TARGET.name} and ideal.py')
     for name in sorted(MAP.keys() | listed.keys()):
         if MAP.get(name) != listed.get(name):
             problems.append(f'{name} has a different layer in {TARGET.name} and ideal.py')
@@ -270,13 +301,12 @@ def check_main(meta):
 
 def report(out):
     crates, edges = graphlib.load(out)
-    rank = {band: number for number, band in enumerate(BANDS)}
     rows = []
     for edge in edges.values():
         src, dst, kind = (edge[k] for k in ('src', 'dst', 'kind'))
         if src not in MAP or dst not in MAP or permits(src, dst, kind):
             continue
-        category = 'band' if kind == 'normal' and rank[MAP[src]] < rank[MAP[dst]] else 'boundary'
+        category = 'band' if kind == 'normal' and points_upward(src, dst) else 'boundary'
         rows.append(dict(src=src, dst=dst, kind=category, dependency_kind=kind, src_band=MAP[src], dst_band=MAP[dst],
                          prod=edge['prod'], feature=edge['feature'], test=edge['test'], optional=edge['optional']))
     with open(Path(out) / 'ideal.json', 'w') as stream:
