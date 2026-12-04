@@ -27,7 +27,6 @@ pub mod kafka;
 pub mod ready;
 #[allow(unexpected_cfgs)]
 pub mod select;
-pub mod token;
 
 #[cfg(test)]
 mod differential;
