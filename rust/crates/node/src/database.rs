@@ -135,6 +135,39 @@ impl rtdb_session::AdapterAttachment for Database {
     }
 }
 
+#[async_trait::async_trait]
+impl rtdb_session::PlacedWriteHost for Database {
+    type Batch = rtdb_resolve::WriterBatch;
+
+    fn serving_driver(&self) -> &dyn ServingDriver { Database::serving_driver(self) }
+    fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
+
+    fn fingerprint(&self, operations: &[rtdb_tx::TxOp], options: &rtdb_tx::SubmitOptions) -> Result<[u8; 32]> {
+        rtdb_resolve::submission_fingerprint(operations, options, self.name(), &self.memory)
+    }
+
+    fn open_batch(&self, read: rtdb_fold::read::Read, now: rtdb_types::Timestamp, options: rtdb_tx::SubmitOptions) -> Result<Self::Batch> {
+        rtdb_resolve::WriterBatch::open(read, now, options, Arc::clone(&self.resolve))
+    }
+
+    async fn apply_batch(batch: &mut Self::Batch, operation: rtdb_tx::ScheduledOperation<rtdb_sql::PreparedDml>) -> Result<()> {
+        batch.apply(operation).await
+    }
+
+    fn batch_read(batch: &Self::Batch) -> Result<rtdb_session::PlacedBatchRead> {
+        Ok(rtdb_session::PlacedBatchRead {
+            read: batch.read()?,
+            inflight: rtdb_fold::meta::erase_inflight::InflightBasis::of(batch.base()),
+            current_time: batch.system_time()?,
+            claim_reads: Arc::clone(batch.claim_reads()),
+        })
+    }
+
+    async fn materialize_batch(&self, batch: Self::Batch) -> Result<(Vec<rtdb_tx::transact::Op>, rtdb_types::rtdb_v1::ClaimEvidence)> {
+        batch.materialize(&self.storage, &self.memory).await
+    }
+}
+
 pub(crate) struct DatabaseFactory {
     pub options: NodeOptions,
     pub memory: Arc<MemoryBudget>,

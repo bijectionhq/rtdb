@@ -54,6 +54,9 @@ mod feed;
 pub use feed::{ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, CustodyContributors, Feed, WorkloadFeed, WorkloadReadCut, CHANGE_IMAGE_READ_BYTES, append_change_rows, change_page, point_histories};
 
 pub mod auth;
+mod placed_write;
+pub use placed_write::{PlacedBatchRead, PlacedWrite, PlacedWriteHost, open_placed_write, submit_placed_write};
+
 mod open_write;
 pub use open_write::{OpenWrite, OpenWriteBackend};
 
