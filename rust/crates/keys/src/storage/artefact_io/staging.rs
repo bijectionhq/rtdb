@@ -3,7 +3,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use async_trait::async_trait;
-use crate::artefact_contracts::{ArtefactStager, StagingDirectory, StagingFile};
+use super::{ArtefactStager, StagingDirectory, StagingFile};
 
 pub struct LocalArtefactStager;
 
@@ -71,7 +71,7 @@ mod tests {
         let dir = stager.directory("index-staging-").unwrap();
         let path = dir.path().join("result");
         let output = path.clone();
-        let size = crate::artefact_contracts::stage_blocking(&stager, move || {
+        let size = crate::storage::artefact_io::stage_blocking(&stager, move || {
             let mut file = LocalArtefactStager.create(&output)?;
             file.write_all(b"postings")?;
             file.length()

@@ -27,7 +27,7 @@ pub enum ArtefactSource<'a> { Local { data: &'a std::path::Path, size: u64 }, St
 impl<'a> ArtefactSource<'a> {
     pub fn local_input(self) -> Option<(u64, impl FnOnce() -> std::io::Result<std::fs::File> + 'a)> {
         match self {
-            Self::Local { data, size } => Some((size, move || std::fs::File::open(data))),
+            Self::Local { data, size } => Some((size, move || rtdb_keys::storage::artefact_io::open_file(data))),
             Self::Stored => None,
         }
     }

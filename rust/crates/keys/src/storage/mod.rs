@@ -9,6 +9,7 @@ pub mod plaintext_cache;
 pub mod unit_store;
 
 pub mod allocation;
+pub mod artefact_io;
 pub mod spill;
 pub mod catalog_authority;
 mod io_lane;

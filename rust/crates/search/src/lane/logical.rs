@@ -10,11 +10,12 @@ use rtdb_index::PartitionValue;
 use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::inventory::TrieCatalog;
 use rtdb_fold::table_catalog::Decision;
-use rtdb_index::artefact_contracts::{StagedDerived, StagingDirectory, stage_blocking};
+use rtdb_index::artefact_contracts::StagedDerived;
+use rtdb_keys::storage::artefact_io::{StagingDirectory, stage_blocking};
 use rtdb_index::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
 use rtdb_index::artefact_contracts::{ArtefactPublisher, SnapshotSource};
 use rtdb_index::artefact_contracts::ArtefactDefinition;
-use rtdb_index::io::download;
+use rtdb_keys::storage::artefact_io::download;
 use rtdb_keys::storage::{HeldView, IoRegion};
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{kernel::{ObjectName, Pos}, AnomalyCategory, EventHeader, EventOp, Iid, Interval, Result, TableRef, Timestamp};
@@ -1569,7 +1570,7 @@ mod tests {
     fn builder(store: Arc<dyn ObjectStore>) -> SearchBuilder {
         let budget = rtdb_types::MemoryBudget::new(64 << 20);
         SearchBuilder::new("xtdb".into(), store.clone(), Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)), budget,
-            Arc::new(|| Timestamp(0).into()), crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_index::io::LocalArtefactStager))
+            Arc::new(|| Timestamp(0).into()), crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager))
     }
 
     async fn write_run(builder: &SearchBuilder, index: &LogicalIndex, slug: &TableSlug, source: i64) -> Result<PreparedLogicalRun> {
@@ -1640,7 +1641,7 @@ mod tests {
             _owned: rtdb_columnar::OwnedBatch::new(batch, &memory)?, with_identity: false,
             seal: None, mode: BuildMode::Postings };
         let owner = [9; 32];
-        let forward = RefCell::new(Some(ForwardOutput::new(&rtdb_index::io::LocalArtefactStager, owner, &memory)?));
+        let forward = RefCell::new(Some(ForwardOutput::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager, owner, &memory)?));
         let mut posting = PostingPage { page, number: 3, columns: columns.len(), forward: &forward,
             revisions: Vec::new(), _scratch: Some(memory.reserve(4096)?) };
         let indexed = posting.row(0, &columns)?;

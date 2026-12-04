@@ -28,7 +28,7 @@ fn rows(seed: u64) -> Vec<SearchRow> {
 /// The first query over every file, then the next, with `kept` bytes of files kept in memory (and 32 times that mapped).
 async fn time_queries(store: Arc<dyn ObjectStore>, keys: &[ObjectKey], columns: &[String], kept: usize) -> (Duration, Duration, usize) {
     let pool = Arc::new(BufferPool::new(store, kept, &rtdb_testkit::TestHostClock));
-    let runtime = SearchRuntime::new(kept, &rtdb_index::io::LocalArtefactStager);
+    let runtime = SearchRuntime::new(kept, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let query = Query::parse("w7");
     let mut found = 0;
     let mut pass = || async {

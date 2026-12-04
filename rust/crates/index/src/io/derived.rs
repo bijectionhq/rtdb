@@ -115,7 +115,7 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use std::path::Path;
 
-    use crate::artefact_contracts::staged_file_sha256;
+    use rtdb_keys::storage::artefact_io::staged_file_sha256;
     use rtdb_store::ObjectRead;
     use parking_lot::Mutex;
     use rtdb_format::PublishRecord;
@@ -160,7 +160,8 @@ mod tests {
         let store = MemoryStore::default();
         let publisher = Recording::default();
         let record = ArtefactRecord { kind: Some("spatial".into()), definition_ordinal: Some(16_390), encoding: Some("geo".into()), definition_version: Some(1), ..Default::default() };
-        let staged = StagedDerived::inspect(&file, record.clone(), |error| panic!("Could not read the staged file length: {error}")).unwrap();
+        let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(),
+            length: file.metadata().unwrap().len(), record: record.clone() };
         assert_eq!(staged.length, 8);
 
         assert_eq!(publish_derived_file(&store, &publisher, &TriePublication(&catalog), &entry, Pos(3), &[key.clone()], staged).await.unwrap(), Decision::Applied);

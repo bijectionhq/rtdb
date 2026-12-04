@@ -446,7 +446,8 @@ The read fold applies those masks, while the erasure band writes and reads the l
 
 `rtdb-index::io` implements the fold's copy-on-write page storage port over the store.
 Its pooled and fresh page adapters are passive objects.
-Artefact builders also use its passive file input adapters to open Arrow input, download objects and account for their reads.
+Artefact builders use the index to decode Arrow input and account for its pages.
+`rtdb-keys::storage::artefact_io` owns the passive local staging and download adapters and their funded reads.
 
 `rtdb-fold::inventory` owns the passive resident trie inventory, including recovery naming, search manifests and page overlays.
 The derived-file I/O adapter projects the borrowed inventory through the publication port.

@@ -11,7 +11,8 @@ use rtdb_types::object_keys::{ArtefactId, ArtefactOwner};
 use rtdb_index::{PartitionValue, read::Read};
 use rtdb_fold::table_catalog::Decision;
 use rtdb_index::artefact_contracts::DerivedPublisher;
-use rtdb_index::artefact_contracts::{ArtefactStager, StagedDerived, StagingDirectory, stage_blocking, staged_reader_sha256};
+use rtdb_index::artefact_contracts::StagedDerived;
+use rtdb_keys::storage::artefact_io::{ArtefactStager, StagingDirectory, stage_blocking, staged_reader_sha256};
 use rtdb_index::artefact_contracts::ArtefactBuilder;
 use rtdb_index::artefact_contracts::{ArtefactDefinition, ArtefactJob};
 use rtdb_query::DatabaseSnapshot;
@@ -22,7 +23,8 @@ use rtdb_types::{Anomaly, EventOp, Result, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{SearchRow, file::{BuildMode, FileSpec, IndexedRow, SearchPage, artefact_identity, write_group_as}, definitions::SearchDefinition};
-use rtdb_index::io::{download, read_page};
+use rtdb_index::io::read_page;
+use rtdb_keys::storage::artefact_io::download;
 
 mod logical;
 mod forward;

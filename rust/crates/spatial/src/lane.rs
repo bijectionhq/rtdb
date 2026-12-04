@@ -7,7 +7,8 @@ use rtdb_types::object_keys::ArtefactOwner;
 use rtdb_index::PartitionValue;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_index::artefact_contracts::DerivedPublisher;
-use rtdb_index::artefact_contracts::{ArtefactStager, StagedDerived, StagingDirectory, stage_blocking};
+use rtdb_index::artefact_contracts::StagedDerived;
+use rtdb_keys::storage::artefact_io::{ArtefactStager, StagingDirectory, stage_blocking};
 use rtdb_index::artefact_contracts::{ArtefactBuilder, ArtefactKind};
 use rtdb_index::artefact::ArtefactDatabase;
 use rtdb_index::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
@@ -145,7 +146,7 @@ impl Builder {
                 if let Some(expected) = catalogued.data_object() {
                     self.database.store.prefetch_sealed(&key, &expected).await.map_err(fault)?;
                 }
-                rtdb_index::io::download(
+                rtdb_keys::storage::artefact_io::download(
                     self.database.store.as_ref(),
                     &self.database.memory,
                     &key,
@@ -188,7 +189,7 @@ impl Builder {
                 |schema, limit, memory| ArrowFileWriter::new_bounded_reserved(writer, schema, limit, memory),
                 &cancel,
             )?;
-            Ok((size, root, rtdb_index::artefact_contracts::staged_reader_sha256(&mut stager.open(&bundle).map_err(fault)?)?))
+            Ok((size, root, rtdb_keys::storage::artefact_io::staged_reader_sha256(&mut stager.open(&bundle).map_err(fault)?)?))
         })
         .await
         .map_err(fault)??;

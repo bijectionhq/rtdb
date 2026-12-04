@@ -8,7 +8,8 @@ use rtdb_types::object_keys::ArtefactOwner;
 use rtdb_index::PartitionValue;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_index::artefact_contracts::DerivedPublisher;
-use rtdb_index::artefact_contracts::{ArtefactStager, StagedDerived, StagingDirectory, stage_blocking};
+use rtdb_index::artefact_contracts::StagedDerived;
+use rtdb_keys::storage::artefact_io::{ArtefactStager, StagingDirectory, stage_blocking};
 use rtdb_index::artefact_contracts::{ArtefactBuilder, ArtefactKind};
 use rtdb_index::artefact::ArtefactDatabase;
 use rtdb_index::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
@@ -96,7 +97,7 @@ impl Builder {
                 if let Some(expected) = catalogued.data_object() {
                     self.database.store.prefetch_sealed(&key, &expected).await.map_err(fault)?;
                 }
-                rtdb_index::io::download(self.database.store.as_ref(), &self.database.memory, &key, &dir.path().join("source.arrow"), cancellation).await?
+                rtdb_keys::storage::artefact_io::download(self.database.store.as_ref(), &self.database.memory, &key, &dir.path().join("source.arrow"), cancellation).await?
             }
         };
         let output = dir.path().join("generation.arrow");
@@ -108,7 +109,7 @@ impl Builder {
         let (written, sha256) = stage_blocking(stager, move || {
             let writer = stager.create(&target).map_err(fault)?;
             let written = write_generation(source, &definition, &memory, &cancel, writer)?;
-            Ok::<_, Anomaly>((written, rtdb_index::artefact_contracts::staged_reader_sha256(&mut stager.open(&target).map_err(fault)?)?))
+            Ok::<_, Anomaly>((written, rtdb_keys::storage::artefact_io::staged_reader_sha256(&mut stager.open(&target).map_err(fault)?)?))
         }).await.map_err(fault)??;
         if cancellation.is_cancelled() { return Err(kmeans::cancelled()); }
         Ok(Staged {
