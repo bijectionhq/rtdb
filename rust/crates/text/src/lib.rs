@@ -264,6 +264,8 @@ impl TokenCount {
 
     pub fn len(self) -> usize { self.len }
 
+    pub fn is_empty(self) -> bool { self.len == 0 }
+
     // Scalar evaluation charges the capacity of the Arrow token vector it used to build.
     pub fn arrow_bytes(self) -> usize {
         let offsets = if self.len < 1025 { 1025 } else { (self.len / 1025 + 1).next_power_of_two() * 1025 };

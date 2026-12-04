@@ -6,16 +6,17 @@ impl<K, V, L> Map<K, V, L> {
             let entry = self.entry(current); let left = entry.links.left; let right = entry.links.right;
             let next = if entry.hash > hash { left } else if entry.hash < hash { right }
             else if Self::key_equal(key, &entry.key, ops, admission)? { return Ok(Some(current)); }
-            else if left.is_none() { right } else if right.is_none() { left }
-            else {
+            else if left.is_none() { right }
+            else if let Some(right_child) = right {
                 if comparable.is_none() { comparable = ops.comparable_class(key, admission)?; }
                 let direction = match comparable { Some(class) => ops.compare(class, key, &entry.key, admission)?, None => 0 };
                 if direction != 0 { if direction < 0 { left } else { right } }
                 else {
-                    if let Some(found) = self.tree_find(right.unwrap(), hash, key, comparable, ops, admission)? { return Ok(Some(found)); }
+                    if let Some(found) = self.tree_find(right_child, hash, key, comparable, ops, admission)? { return Ok(Some(found)); }
                     left
                 }
-            };
+            }
+            else { left };
             match next { Some(next) => current = next, None => return Ok(None) }
         }
     }
@@ -41,8 +42,8 @@ impl<K, V, L> Map<K, V, L> {
                 else {
                     if !searched {
                         searched = true;
-                        if let Some(left) = entry.links.left { if let Some(found) = self.tree_find(left, hash, key, comparable, ops, admission)? { return Ok(TreePut::Existing(found)); } }
-                        if let Some(right) = entry.links.right { if let Some(found) = self.tree_find(right, hash, key, comparable, ops, admission)? { return Ok(TreePut::Existing(found)); } }
+                        if let Some(left) = entry.links.left && let Some(found) = self.tree_find(left, hash, key, comparable, ops, admission)? { return Ok(TreePut::Existing(found)); }
+                        if let Some(right) = entry.links.right && let Some(found) = self.tree_find(right, hash, key, comparable, ops, admission)? { return Ok(TreePut::Existing(found)); }
                     }
                     Self::tie_break(key, &entry.key, ops, admission)?
                 }

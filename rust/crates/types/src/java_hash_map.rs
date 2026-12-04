@@ -226,6 +226,7 @@ impl<K, V, L> Map<K, V, L> {
     fn iter_unchecked(&self) -> Iter<'_, K, V> { Iter { slots: &self.slots, buckets: self.buckets.values(), next: None, remaining: self.len } }
     /// Returns the constructed entry count; after mutation failure this is diagnostic prefix state only.
     pub fn len(&self) -> usize { self.len }
+    pub fn is_empty(&self) -> bool { self.len == 0 }
     /// Borrows every reservation still owned by the collection, including retained capacity after `clear`.
     /// Failed transients still expose their storage reservations for accounting.
     /// Payload and provenance reservations owned by entries remain separate.

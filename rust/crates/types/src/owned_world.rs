@@ -422,7 +422,7 @@ impl OwnedWorld {
             Some(Value::Binary(bytes)) if !bytes.is_empty() && bytes.len() % OwnedWorldAncestor::WIDTH == 0
                 && bytes.len() <= Self::MAX_FORK_CERTIFICATE_BYTES =>
             {
-                bytes.chunks_exact(OwnedWorldAncestor::WIDTH).map(OwnedWorldAncestor::decode).collect::<Result<Vec<_>>>()?
+                bytes.as_chunks::<{ OwnedWorldAncestor::WIDTH }>().0.iter().map(|chunk| OwnedWorldAncestor::decode(chunk)).collect::<Result<Vec<_>>>()?
             }
             _ => return Err(Self::unavailable()),
         };
@@ -449,7 +449,7 @@ impl OwnedWorld {
             Some(Value::Binary(bytes)) if !bytes.is_empty() && bytes.len() % OwnedWorldForkLink::WIDTH == 0
                 && bytes.len() <= Self::MAX_FORK_CERTIFICATE_BYTES =>
             {
-                bytes.chunks_exact(OwnedWorldForkLink::WIDTH).map(OwnedWorldForkLink::decode).collect::<Result<Vec<_>>>()?
+                bytes.as_chunks::<{ OwnedWorldForkLink::WIDTH }>().0.iter().map(|chunk| OwnedWorldForkLink::decode(chunk)).collect::<Result<Vec<_>>>()?
             }
             _ => return Err(Self::unavailable()),
         };

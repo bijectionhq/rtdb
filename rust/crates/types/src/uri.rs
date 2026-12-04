@@ -29,8 +29,8 @@ impl<'a> UriParts<'a> {
         let (body, fragment) = text.split_once('#').map_or((text, None), |(body, fragment)| (body, Some(fragment)));
         let mut parts = Self { text, scheme: None, user_info: None, host: None, port: None, body: UriBody::Hierarchical { authority: None, path: "", query: None }, fragment };
         let mut rest = body;
-        if let Some(index) = body.find([':', '/', '?']) {
-            if body.as_bytes()[index] == b':' {
+        if let Some(index) = body.find([':', '/', '?'])
+            && body.as_bytes()[index] == b':' {
                 let scheme = &body[..index];
                 if !scheme.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
                     || !scheme.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"+-.".contains(&byte)) {
@@ -46,7 +46,6 @@ impl<'a> UriParts<'a> {
                     return Ok(parts);
                 }
             }
-        }
         let mut raw_authority = None;
         if let Some(authority_and_path) = rest.strip_prefix("//") {
             let end = authority_and_path.find(['/', '?']).unwrap_or(authority_and_path.len());
@@ -222,9 +221,8 @@ type Authority<'a> = (Option<&'a str>, Option<&'a str>, Option<i32>);
 fn authority_parts(text: &str) -> Result<Authority<'_>> {
     let registry = scan(text, Component::Registry)? == text.len();
     let server = scan(text, Component::Server)? == text.len();
-    if server {
-        if let Some((user, host, port)) = server_parts(text) { return Ok((user, Some(host), port)); }
-    }
+    if server
+        && let Some((user, host, port)) = server_parts(text) { return Ok((user, Some(host), port)); }
     if registry { Ok((None, None, None)) } else { Err(invalid("Malformed authority")) }
 }
 

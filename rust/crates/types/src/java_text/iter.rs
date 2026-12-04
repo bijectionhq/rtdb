@@ -48,12 +48,11 @@ impl Iterator for JavaCodePoints<'_> {
     type Item = u32;
     fn next(&mut self) -> Option<u32> {
         let high = self.units.next()?;
-        if (0xd800..=0xdbff).contains(&high) {
-            if let Some(low) = self.units.peek().copied().filter(|low| (0xdc00..=0xdfff).contains(low)) {
+        if (0xd800..=0xdbff).contains(&high)
+            && let Some(low) = self.units.peek().copied().filter(|low| (0xdc00..=0xdfff).contains(low)) {
                 self.units.next();
                 return Some(0x10000 + ((u32::from(high) - 0xd800) << 10) + u32::from(low) - 0xdc00);
             }
-        }
         Some(u32::from(high))
     }
     fn size_hint(&self) -> (usize, Option<usize>) { let units = self.units.len(); (units.div_ceil(2), Some(units)) }

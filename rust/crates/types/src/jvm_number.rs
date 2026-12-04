@@ -164,9 +164,8 @@ impl Number {
         let (ln,ld) = left.rational()?;let (rn,rd) = right.rational()?;
         let (numerator,denominator) = reduce(ln * rd,ld * rn)?;
         if denominator == BigInt::from(1) {
-            if !matches!(left,Self::BigInt(_) | Self::Ratio { .. } | Self::Long(i64::MIN)) && !matches!(right,Self::BigInt(_) | Self::Ratio { .. } | Self::Long(i64::MIN)) {
-                if let Some(value) = numerator.to_i64() { return Ok(Self::Long(value)); }
-            }
+            if !matches!(left,Self::BigInt(_) | Self::Ratio { .. } | Self::Long(i64::MIN)) && !matches!(right,Self::BigInt(_) | Self::Ratio { .. } | Self::Long(i64::MIN))
+                && let Some(value) = numerator.to_i64() { return Ok(Self::Long(value)); }
             Ok(Self::BigInt(numerator))
         } else { Ok(Self::Ratio { numerator,denominator }) }
     }

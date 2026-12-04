@@ -66,7 +66,7 @@ impl Instant {
         let second = self.seconds().rem_euclid(86_400);
         let mut text = format!("{year}-{month:02}-{day:02}T{:02}:{:02}:{:02}", second / 3600, second / 60 % 60, second % 60);
         if self.nanos() != 0 {
-            let digits = if self.nanos() % 1_000_000 == 0 { 3 } else if self.nanos() % 1000 == 0 { 6 } else { 9 };
+            let digits = if self.nanos().is_multiple_of(1_000_000) { 3 } else if self.nanos().is_multiple_of(1000) { 6 } else { 9 };
             text.push('.');
             text.push_str(&format!("{:09}", self.nanos())[..digits]);
         }

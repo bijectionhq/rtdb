@@ -3,6 +3,7 @@ use super::{AllocationScope,Anomaly,KeySemantics,Result,grow,size_error};
 // Clojure 1.12.0 PersistentHashMap transient assoc/createNode and NodeSeq traversal.
 // https://github.com/clojure/clojure/blob/clojure-1.12.0/src/jvm/clojure/lang/PersistentHashMap.java
 pub(super) struct Hash { null: Option<usize>,root: Option<usize>,nodes: Vec<Node> }
+#[expect(clippy::large_enum_variant, reason = "`nodes` charges its allocation scope per `Node`; a boxed array would allocate outside it")]
 enum Node {
     Bitmap { bitmap: u32,slots: Vec<Slot>,pair_capacity: usize },
     Array([Option<usize>;32]),
@@ -18,12 +19,12 @@ struct Builder<'entries,'keys,'scope,T,K> {
 
 pub(super) fn build<T>(entries: &[T],keys: &mut impl KeySemantics<T>,allocation: Option<&AllocationScope>) -> Result<Built> {
     let mut builder = Builder { entries,keys,allocation,hash: Hash { null: None,root: None,nodes: Vec::new() } };
-    for incoming in 0..entries.len() {
-        if builder.keys.is_null(&entries[incoming]) {
+    for (incoming, entry) in entries.iter().enumerate() {
+        if builder.keys.is_null(entry) {
             if let Some(earlier) = builder.hash.null { return Ok(Built::Duplicate { earlier,incoming }); }
             builder.hash.null = Some(incoming);
         } else {
-            let hash = builder.keys.hash(&entries[incoming])?;
+            let hash = builder.keys.hash(entry)?;
             let root = match builder.hash.root { Some(root) => root,None => builder.empty()? };
             let (root,duplicate) = builder.assoc(root,0,hash,incoming)?;
             builder.hash.root = Some(root);
@@ -54,8 +55,7 @@ impl<T,K: KeySemantics<T>> Builder<'_,'_,'_,T,K> {
             }
             Node::Collision { hash: existing,entries } => {
                 if *existing == hash {
-                    for index in 0..entries.len() {
-                        let earlier = entries[index];
+                    for &earlier in entries {
                         if self.keys.equivalent(&self.entries[key],&self.entries[earlier])? { return Ok((node,Some(earlier))); }
                     }
                     let Node::Collision { entries,.. } = &mut self.hash.nodes[node] else { unreachable!() };

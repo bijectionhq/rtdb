@@ -55,9 +55,8 @@ impl LegacyTimeZone {
     /// Both inputs are raw Date milliseconds; no clock is read internally.
     /// A standard transition after initialization selects the observed standard offset, otherwise the final configured offset is returned.
     pub fn raw_offset_at_millis(self,initialized_at: i64,observed_at: i64) -> Result<i32> {
-        if let Kind::Region { rules,.. } = self.kind {
-            if rules.last_standard_transition.is_some_and(|second|second > initialized_at / 1000) { return self.offsets_at_millis(observed_at).map(|(raw,_)|raw); }
-        }
+        if let Kind::Region { rules,.. } = self.kind
+            && rules.last_standard_transition.is_some_and(|second|second > initialized_at / 1000) { return self.offsets_at_millis(observed_at).map(|(raw,_)|raw); }
         Ok(self.final_raw_offset_millis())
     }
 

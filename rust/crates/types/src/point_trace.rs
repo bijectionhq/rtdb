@@ -66,12 +66,11 @@ impl Capture {
     }
 
     fn record(&self, event: Event) {
-        if let Ok(mut events) = self.events.try_lock() {
-            if events.len() < self.capacity {
+        if let Ok(mut events) = self.events.try_lock()
+            && events.len() < self.capacity {
                 events.push(event);
                 return;
             }
-        }
         self.dropped.fetch_add(1, Ordering::Relaxed);
     }
 

@@ -172,9 +172,8 @@ fn parse(text: &str) -> Result<ParsedTimestamp<'_>> { scan_timestamp(text).map_e
 
 impl ParsedTimestamp<'_> {
     fn instant(&self, default_zone: &str) -> Result<Instant> {
-        if self.has_clock || self.zone.is_none() {
-            if let Some(offset) = self.offset { return Instant::new(self.local.epoch_second() - i64::from(offset.seconds()), self.local.nano()); }
-        }
+        if (self.has_clock || self.zone.is_none())
+            && let Some(offset) = self.offset { return Instant::new(self.local.epoch_second() - i64::from(offset.seconds()), self.local.nano()); }
         ZoneId::parse(self.zone.unwrap_or(default_zone)).map_err(|_| invalid())?.resolve_local(self.local, None)
     }
 }

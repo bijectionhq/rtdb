@@ -558,9 +558,9 @@ impl<'a> RootRowCarrier<'a> {
                 _ => None,
             }
         }
-        if text.len() > 2 * Self::MAX_IMAGE || text.len() % 2 != 0 { return None; }
-        let address: Vec<_> = text.as_bytes().chunks_exact(2)
-            .map(|digits| Some(16 * nibble(digits[0])? + nibble(digits[1])?))
+        if text.len() > 2 * Self::MAX_IMAGE || !text.len().is_multiple_of(2) { return None; }
+        let address: Vec<_> = text.as_bytes().as_chunks::<2>().0.iter()
+            .map(|[high, low]| Some(16 * nibble(*high)? + nibble(*low)?))
             .collect::<Option<_>>()?;
         RootRowCarrier::parse(&address)?;
         Some(address)

@@ -34,6 +34,6 @@ pub(crate) fn admit_fragment(
     requested_valid: (i64, i64), requested_system: (i64, i64), clamp_valid: bool,
 ) -> Option<(i64, i64)> {
     let overlap = intersect(valid, requested_valid)?;
-    if intersect(system, requested_system).is_none() { return None; }
+    intersect(system, requested_system)?;
     Some(if clamp_valid { overlap } else { valid })
 }

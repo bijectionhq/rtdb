@@ -197,7 +197,7 @@ impl LogicalType {
     }
 
     /// Legs keep the order they were first seen in; lists of one kind, and all structs, merge into the slot of the first.
-    fn join_iter<'a>(types: &mut dyn Iterator<Item = &'a Self>) -> Self {
+    fn join_iter(types: &mut dyn Iterator<Item = &Self>) -> Self {
         enum Slot { Leg(LogicalType), List(ListKind, LogicalType), Struct }
         let mut slots: Vec<Slot> = Vec::new();
         let mut structs: Vec<StructFields<Self>> = Vec::new();
