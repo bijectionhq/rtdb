@@ -277,6 +277,13 @@ theorem terminal_recovery_without_a_kept_seal_stays_deciding
   classical
   simp [recoverTerminal, keptExact]
 
+theorem terminal_recovery_at_another_end_stays_deciding
+    (verifiedUnderGenesis : Evidence → Prop) (cut other : Nat) (kept : Option Evidence)
+    (differentEnd : other ≠ cut) :
+    recoverTerminal verifiedUnderGenesis cut (some other) kept = .deciding := by
+  classical
+  simp [recoverTerminal, differentEnd]
+
 theorem terminal_recovery_with_a_bad_signature_stays_deciding
     (verifiedUnderGenesis : Evidence → Prop) (seal : Evidence) (cut : Nat)
     (bad : ¬ verifiedUnderGenesis seal) :

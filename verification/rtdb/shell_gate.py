@@ -543,6 +543,8 @@ class ShellTests(unittest.TestCase):
         checks = (
             ("terminal recovery keeps exact evidence before settling another decision", guard,
              guard.replace("!keep_seal(registers, cell, log, &other, parked).await?", "false")),
+            ("terminal recovery keeps exact evidence before settling another decision",
+             "Some(Answer::Sealed { end }) if end == at => {", "Some(Answer::Sealed { .. }) => {"),
             ("the kept seal is verified and covers the terminal decision's cut",
              " && seal.verifies_batch(&writer.genesis.header())", ""),
             ("terminal recovery uses a competing seal only after checking the stored winner",
@@ -550,7 +552,7 @@ class ShellTests(unittest.TestCase):
              "Put::Conflict => Ok(true),"),
             ("the terminal lifecycle looks up evidence at the observed head's cut",
              "self.parked_seal_at(db, &current.value, current.value.recorded()).await?",
-             "self.parked_seal_at(db, &current.value, Lsn(decision.expected.position)).await?"),
+             "self.parked_seal_at(db, &current.value, logkeeper_contract::Lsn(decision.expected.position)).await?"),
         )
         for law, original, replacement in checks:
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
