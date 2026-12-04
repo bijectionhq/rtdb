@@ -38,5 +38,5 @@ Production parent-root wiring, the shared Lean pin and the composed replay remai
 
 Result: PASS
 
-RTDB `3a81593809` renamed the package to `rtdb-logkeeper` and moved its source and evidence to `rust/crates/logkeeper`.
+RTDB `3a81593809` renamed the package to `rtdb-logkeeper` and moved its source and evidence into the former Logkeeper crate.
 The focused gate exercised the same keeper-backed parent-root regression under the renamed package at the `5645e66c` pin.

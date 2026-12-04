@@ -11,7 +11,7 @@
   - Tests passed: 1
 - `BIJECTION_LOCAL_EXECUTION=owner-authorized /Users/sachaichbiah/code/lk-kernel-wave/heavy.sh cargo test --locked --profile w9-native -p rtdb-logkeeper --features=system-trace,dst --lib -- scheduled_ masking_bits_and_the_observed_watermark_are_preserved --test-threads=1` (rust): exit 0
   - Tests passed: 4
-- `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 rust/crates/logkeeper/evidence/check-fmt-v3.py` (.): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 evidence/check-fmt-v3.py` (historical Logkeeper crate): exit 0
 
 Result: PASS
 

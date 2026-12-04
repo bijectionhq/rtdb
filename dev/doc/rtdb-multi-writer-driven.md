@@ -124,7 +124,7 @@ A stream keeps its original genesis through keeper repair and writer turnover. [
 - The cell keeps only its directory, routing, residency, writer moves and reaper on top.
 - The only difference between the two hosts is a `WriterAssignment`: rendezvous over live nodes, or the directory's writer.
 - `ordered` groups, `InstallGroup`, routes, `--installed-*` and the cell's duplicated engine duties are deleted.
-- RTDB's in-tree classic log server, `rust/crates/logkeeper` (`rtdb-logkeeper`), is deleted. Deploy the external Logkeeper keeper and repairer images for log service.
+- The former in-tree classic log server was removed. Deploy the external Logkeeper keeper and repairer images for log service.
 - **No owned surface.** The `rtdb.owned.*` wire, its worlds, world clocks, Proposal settlement and assertion families have no consumer and are deleted, not ported. RTDB adds no new `rtdb.v1` operation for them.
 
 Local development of Multi uses three loopback writer-driven keepers. Everything else develops on the default mode's local log.

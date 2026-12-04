@@ -112,7 +112,7 @@ rust/crates/maintenance/src/gc.rs	r-w3-storage
 rust/crates/maintenance/src/key_tables.rs	r-w7-erase
 rust/crates/maintenance/src/retention.rs	r-w3-storage
 rust/crates/log/src/keeper/**	lk-w9
-rust/crates/logkeeper/evidence/**	lk-w9
+dev/doc/logkeeper-evidence/**	lk-w9
 rust/crates/metrics/**	r-w2-replication
 rust/crates/observe/**	r-w2-replication
 rust/crates/multi/**	eg-multi-agent

@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(docs): relocate in-tree Logkeeper evidence`. Built: no. Documentation paths only.
+
 - `tidy(verification): relocate the S3 key custody model`. Built: no. Pure path move.
 
 - `fix(lineage): keep fork birth batches through descendant disposal`. Built: no. Run `cargo test --locked -p rtdb-writer --lib a_fork_birth_batch_outlives_the_history_floor_and_a_dropped_child_until_its_last_branch_leaves`, `cargo test --locked -p rtdb-types --lib a_seal_pack_refuses_the_format_without_birth_batches`, and `cargo test --locked -p rtdb-format --lib format_134_precedes_archived_fork_birth_batches`.

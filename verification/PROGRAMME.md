@@ -564,7 +564,7 @@ The fast path checks the captured root's own history floor and classifies later 
 It classifies a timed settlement using the effects it settles, and a missing effect classification faults the append.
 RTDB pins the Logkeeper implementation of the §5a masking watermark and authenticated fork caps.
 The adapter passes each record's masking bit to Logkeeper, reads the keeper watermark from the quorum view and includes a capped fork's bound in its genesis.
-The later keeper pin authenticates the masking class in the record leaf, and inclusion verification checks the bytes and class together. [Masking proof pin](https://github.com/bijectionhq/rtdb/commit/7ed7bde01635cf0d9e69877875eb51ba28ea8fa6) · [Clean inclusion and scheduled tests](../rust/crates/logkeeper/evidence/masking-inclusion.md)
+The later keeper pin authenticates the masking class in the record leaf, and inclusion verification checks the bytes and class together. [Masking proof pin](https://github.com/bijectionhq/rtdb/commit/7ed7bde01635cf0d9e69877875eb51ba28ea8fa6) · [Clean inclusion and scheduled tests](../dev/doc/logkeeper-evidence/masking-inclusion.md)
 The pin re-enables the successor-writer mirror tests and still needs a clean native run with the capped-fork cases. [RTDB pin](https://github.com/bijectionhq/rtdb/commit/af67238d745691559fa1a2d3b2edd27d735d8210) · [Masking implementation](https://github.com/bijectionhq/logkeeper/commit/beebf19acba363c6c9552100e1754897796a0b6d) · [Fork cap implementation](https://github.com/bijectionhq/logkeeper/commit/e685143afad3b9a589731ca1e8f5a3e15a67f618)
 The head-register probe refuses a terminal `End`, and a fresh writer query refuses once its segment is fenced.
 The exact mirror fallback queries its seated segment and projects its position and masking watermark.
@@ -584,7 +584,7 @@ The chain may end at a Cold, End or predecessor root recorded by the history.
 The earlier RTDB pin `82749f98` supplied the checked root and keeper identity interfaces.
 Its proof version 5 checks the position against the signed commit index, an authenticated end or a quorum fence certificate. [Root-basis rollout](https://github.com/bijectionhq/rtdb/commit/66a5e8af4a2b56e38bd07a405e96222a841ab569)
 The checked-root pin passed 52 journal adapter tests in each of the base and simulated fault configurations.
-The tests include typed refusal for an invalid root basis and a reachable-quorum loss request. [Landed checked-root tests](../rust/crates/logkeeper/evidence/root-basis-adapter.md)
+The tests include typed refusal for an invalid root basis and a reachable-quorum loss request. [Landed checked-root tests](../dev/doc/logkeeper-evidence/root-basis-adapter.md)
 The maintained Logkeeper refinement derives exact committed pages and acknowledged-prefix coverage from its IDEAL model.
 It also derives a verified checkpoint covering committed positions of a dropped segment. [Log port refinement](rtdb/RTDB/Log/Logkeeper.lean) · [Landed root and log-port audit](rtdb/evidence/W1-1.9-logkeeper.md)
 The composed held-read gate needs the admitted cut and original frame verified against the same r4 head through the committed-position proof. [RTDB transport](../rust/Cargo.toml) · [Committed inclusion proof](https://github.com/bijectionhq/logkeeper/commit/acd92f6de641165d464288c404e9a9fee0dd3b21)

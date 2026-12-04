@@ -5,9 +5,9 @@
 - Range: `HEAD..HEAD`
 - Worktree changes: none
 - free_disk_gib: 57.7
-- `BIJECTION_LOCAL_EXECUTION=owner-authorized bash -n rust/crates/logkeeper/gate.sh` (.): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized bash -n gate.sh` (historical Logkeeper crate): exit 0
 - `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 /tmp/w9-final-runner.oPaKfa/check-guards.py` (.): exit 0
-- `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 rust/crates/logkeeper/evidence/check-fmt-v3.py` (.): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 evidence/check-fmt-v3.py` (historical Logkeeper crate): exit 0
 
 Result: PASS
 

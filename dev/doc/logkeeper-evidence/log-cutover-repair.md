@@ -7,7 +7,7 @@
 - free_disk_gib: 34.7
 - cargo: cargo 1.94.1 (29ea6fb6a 2026-03-24)
 - rustc: rustc 1.94.1 (e408947bf 2026-03-25)
-- `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 rust/crates/logkeeper/evidence/check-fmt-v3.py` (.): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 evidence/check-fmt-v3.py` (historical Logkeeper crate): exit 0
 - `BIJECTION_LOCAL_EXECUTION=owner-authorized /tmp/w9-heavy-guard.3kTULK cargo test --locked --profile w9-native -p rtdb-logkeeper --features= -- --test-threads=1` (rust): exit 0
   - Tests passed: 42
 - `BIJECTION_LOCAL_EXECUTION=owner-authorized /tmp/w9-heavy-guard.3kTULK cargo test --locked --profile w9-native -p rtdb-logkeeper --features=system-trace -- --test-threads=1` (rust): exit 0

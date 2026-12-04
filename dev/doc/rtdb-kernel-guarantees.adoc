@@ -257,7 +257,7 @@ This evidence survives trims, writer and keeper changes, recovery and quorum los
 The proof identifies the encoded transaction while the body is retained and its key is live.
 The retained proof after erasure authenticates the sealed frame digest.
 The signed inclusion binds the frame bytes and the masking class to its exact position and authenticated prefix.
-The revision-3 inclusion controls reject a changed frame and an unchanged frame paired with the wrong masking class. link:../../rust/crates/logkeeper/evidence/masking-inclusion.md[Signed inclusion evidence]
+The revision-3 inclusion controls reject a changed frame and an unchanged frame paired with the wrong masking class. link:logkeeper-evidence/masking-inclusion.md[Signed inclusion evidence]
 The upstream segment-key implementation commits to the masking class in the sealed bytes and rejects a conflicting class at keeper admission and inclusion verification.
 It also checks the writer's certificate cell and pool against the segment before accepting the writer key. link:https://github.com/bijectionhq/logkeeper/commit/66c21eff42d6b3995326274a1f32246949463f2b[Sealed masking controls] · link:https://github.com/bijectionhq/logkeeper/commit/ba6b00b64f61c1f201f77a7283d26c66b82c17e8[Writer scope controls]
 The pinned version 13 verifier checks the segment writer's seal, the committed position, the sealed record and a chain rooted in a strongly consistent head observation.
@@ -267,7 +267,7 @@ A fork's `RootBasis::Fork` names the inherited root's checkpoint, and its cap is
 The child's fold and log use those same positions, and the fork chain starts at the cap.
 A root without an eligible checkpoint refuses fork admission. link:https://github.com/bijectionhq/rtdb/commit/1bcb7de265a391b495d544d8f687b50c491df64c[Format 50 root and fork cutover]
 At the updated keeper pin, both locked adapter configurations pass 17 tests each.
-The keeper-backed checks cover a capped fork, minority-tail recovery, the signed witness and the head on a definite `Moved` refusal. link:../../rust/crates/logkeeper/evidence/ideal-logkeeper.md#updated-ideal-runtime-pin[Updated adapter gate]
+The keeper-backed checks cover a capped fork, minority-tail recovery, the signed witness and the head on a definite `Moved` refusal. link:logkeeper-evidence/ideal-logkeeper.md#updated-ideal-runtime-pin[Updated adapter gate]
 The parent-root fetcher indexes immutable roots by database and digest, and its fallback can fetch a matching current Cold head.
 The earlier pool-cache fixture verifies missing-root refusal and adoption and wake under one process cache. link:../../verification/rtdb/evidence/EG-W1-2b-agent-root-mount.md[Pool cache baseline]
 The release case needs to open the pinned root after the parent advances and a new process starts with an empty cache. link:../../rust/crates/writer/src/parent_roots.rs[Parent-root fetcher]
