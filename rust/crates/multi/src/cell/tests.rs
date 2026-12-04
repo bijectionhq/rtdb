@@ -1595,6 +1595,34 @@ async fn a_writer_that_sees_fenced_reseals_and_keeps_serving() {
     assert!(!x.lifecycle.reseal(db).await.expect("once"), "the fresh segment needs no reseal");
 }
 
+/// IDEAL §0.1's drop rule, on the segment a park leaves behind: it is dropped only under a checkpoint whose `through`
+/// reaches its end `E(S)`. An older checkpoint is refused `Needed` and leaves the segment and its key; the park's own
+/// checkpoint covers it, and the drop deletes `K_S`.
+#[tokio::test]
+async fn a_parked_segment_is_dropped_only_under_a_checkpoint_that_covers_its_end() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let db = created(&x, "n").await;
+    let older = parked_checkpoint(&x, db).await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    let segment = head(&x.log, db).await.head.segment().expect("awake");
+    x.log.append(&segment, segment.genesis.base, vec![Record::plain(Bytes::from_static(b"r"))]).await.expect("append");
+    assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done);
+    let covering = head(&x.log, db).await.head.checkpoint().cloned().expect("the park's checkpoint");
+    assert!(older.through < segment.genesis.base && covering.through == segment.genesis.base);
+
+    assert_eq!(x.log.drop_segment(&segment, &older).await, Err(LogError::Needed { through: segment.genesis.base }),
+        "a checkpoint short of E(S) drops nothing");
+    assert!(shared.holds_key(segment.id), "the refused drop left the segment's key");
+    assert_eq!(x.log.read(&segment, segment.genesis.base, 10).await.expect("still readable").records.len(), 1);
+    x.log.drop_segment(&segment, &covering).await.expect("a covered drop");
+    assert!(!shared.holds_key(segment.id), "the covered drop deleted K_S");
+    assert_eq!(x.log.read(&segment, segment.genesis.base, 10).await.map(|page| page.records.len()), Err(LogError::Punctured));
+}
+
 /// The old writer fences its own segment (`fence_for_move`) and withdraws; the target's `Takeover` seals
 /// `Hot{itself}` at once, since keepers let anyone fence a fenced segment, and continues the fenced segment. Before
 /// the old writer's fence, the same takeover is refused: the writer is alive.
