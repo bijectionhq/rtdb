@@ -125,6 +125,7 @@ impl FoldMeta {
             source,
             source_cursor,
             source_replay_below,
+            source_reinstated,
             changed_catalog: _,
             limits,
             read_masks: _,
@@ -178,6 +179,7 @@ impl FoldMeta {
             source,
             source_cursor,
             source_replay_below,
+            source_reinstated,
             changed_catalog: Some(head.basis),
             limits,
             read_masks: super::super::read::MaskMemo::default(),
@@ -303,14 +305,14 @@ mod tests {
     #[test]
     fn a_restore_stops_the_source_until_it_is_bound_again() -> Result<()> {
         let binding = SourceBinding { owner: [1; 16], kind: "xtdb.postgres.proto.PostgresSourceConfig".into(), settings: Vec::new(),
-            credential: super::super::CredentialRef::new("lineage/source/1")?, rewound: false, bound_at: 0 };
-        let cursor = super::super::SourceCursor::Lsn { lsn: 40, snapshot_completed: true };
+            credential: super::super::CredentialRef::new("lineage/source/1")?, rewound: false, bound_at: 0, snapshot_until: None };
+        let cursor = super::super::SourceCursor::Pg(super::super::PgPosition::Stream { lsn: 40 });
         let bound = at(9, 900).apply(super::super::FoldMetaEffect::BindSource { binding: binding.clone(), cursor: Some(cursor.clone()) })?;
         let restored = bound.restored(restore(300))?;
         assert!(restored.running_source().is_none(), "the cursor is the head's, above the cap");
         assert_eq!(restored.source_cursor(), Some(&cursor));
         let rebound = restored.apply(super::super::FoldMetaEffect::BindSource {
-            binding, cursor: Some(super::super::SourceCursor::Lsn { lsn: 12, snapshot_completed: true }) })?;
+            binding, cursor: Some(super::super::SourceCursor::Pg(super::super::PgPosition::Stream { lsn: 12 })) })?;
         assert!(rebound.running_source().is_some());
         Ok(())
     }

@@ -17,11 +17,24 @@ This note fixes how a source runs as a Multi database's writer input.
 
 ### The cursor is fold state
 
-`FoldMetaEffect::AdvanceSource { bound_at, end }` records the upstream position a record has consumed through.
+`FoldMetaEffect::AdvanceSource { bound_at, end, reinstated }` records the upstream position a record has consumed through.
 The cursor is typed per source:
 
-- CDC: one LSN, with `snapshot_completed` while the initial snapshot runs.
+- CDC: `Snapshot { lsn, batch_seq }` while the initial snapshot runs, then `Stream { lsn }`.
+  Positions order by `(lsn, phase, batch_seq)`, a snapshot sorting before the stream at its LSN, so a snapshot batch's receipt key and the trim both come from `(lsn, batch_seq)`.
 - Kafka: a map from partition to the next offset to consume.
+
+Every position has a phase, snapshot or stream.
+A snapshot reads upstream's state as it stood; a stream reads what upstream wrote after.
+A CDC position names its phase.
+A Kafka binding that reads from the earliest offset, a reset or a compacted topic consumed from its start, records upstream's high-water offsets at bind time as `snapshot_until`, and a position below them is in the snapshot phase.
+
+### Snapshot resume
+
+The CDC driver reads its snapshot by primary key, in order, under the one snapshot it exported, and numbers its batches in reading order, so a batch's `batch_seq` names the same rows on every read under that snapshot.
+An exported snapshot lives only as long as the session that exported it.
+A driver that loses its session mid-snapshot therefore does not resume at `batch_seq + 1` against a fresh snapshot: it binds again from upstream's start, which takes a new `bound_at`, so no receipt of the old binding answers for a batch of the new one.
+A driver that keeps its session resumes at `batch_seq + 1`.
 
 It carries upstream positions only, never row data, so it holds nothing an erase must reach.
 
@@ -103,6 +116,28 @@ Skipping the range would lose the rows in it that were never erased, so ingest f
 
 So a replay resurrects no erased row, and loses no row between erases that was never erased.
 
+### Snapshot rows
+
+A cursor orders the stream, but a snapshot reads upstream's current state, whatever position it is read at.
+A row an erase removed is still in that state unless upstream erased it too, so a snapshot past an erase's cursor would resurrect it.
+Ingest therefore filters a snapshot-phase put against every erase of the lineage chain that removed its entity, by key or by predicate, whatever the erase's cursor, and whether or not a source was bound when it ran.
+
+An erase stops filtering an entity's snapshot rows once ingest takes a stream-phase put of that entity after the erase: upstream wrote the entity again, so the snapshot holds the new write.
+That is the one piece of state the rule needs.
+When a stream-phase put is ingested for an entity some erase removed, its `AdvanceSource` names the entity and those erases, and the fold keeps them as `source_reinstated`, a map from `(table, iid)` to the erases a stream put superseded.
+A snapshot-phase put is dropped when some erase removed its entity and that erase is not in the entity's reinstated set.
+The set is exact for the erases the writer has read when it ingests the stream put.
+A stream put that meets the cached lineage erasures before they include a new erase records no reinstatement against that erase, so a later snapshot drops the entity: the filter fails closed.
+A predicate erase also matches an entity that did not exist when it ran, so a snapshot drops a new upstream entity its predicate matches until a stream put reinstates it; that too fails closed.
+
+Stream-phase rows are filtered only below each erase's recorded cursor, as above.
+
+### An RTDB erase does not erase upstream
+
+An erase removes the rows from RTDB and keeps them from coming back through ingest.
+It deletes nothing upstream: the source database or topic still holds the row, and a consumer reading it directly still sees it.
+A customer who must erase a subject erases it at the source as well.
+
 ## Exactly-once argument
 
 Every committed record carries the cursor it consumed through, and the writer trims each batch to the rows above the folded cursor, so no upstream row commits twice and the fold's cursor equals the upstream position of the last committed batch.
@@ -135,6 +170,10 @@ Upstream is acknowledged only below a keeper-acknowledged cursor, so upstream ne
 - A replay below a key erase's cursor drops the erased row and keeps every other row in the range.
 - A replay below a predicate erase's cursor drops the rows the predicate matches and keeps every other row in the range.
 - A rebind at an explicit cursor below an erase's recorded cursor drops the erased rows all the same.
+- A fresh snapshot after an erase reads the erased row as absent.
+- A stream insert of an erased id after the erase reads as present.
+- A fresh snapshot after such a stream insert reads the row as present.
+- A Kafka binding reset to earliest after an erase reads the erased row as absent until past its bind-time high-water mark.
 - The binding in the fold holds a key-home reference and no secret, and a fork child's open never dereferences it.
 - The `source/<db>` poll reads only offsets or high-water marks.
 - A `source/<db>` poll of a parked database re-arms while upstream is caught up, wakes it once upstream is past the cursor, and arms nothing for a database that runs no source.

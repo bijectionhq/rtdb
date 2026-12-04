@@ -239,9 +239,11 @@ impl<'a> Candidate<'a> {
                     self.require_unrestricted()?;
                     self.push_meta(FoldMetaEffect::BindSource { binding: binding.clone(), cursor: cursor.clone() })?;
                 }
-                Op::AdvanceSource { bound_at, end } => {
+                Op::AdvanceSource { bound_at, end, reinstated } => {
                     self.require_unrestricted()?;
-                    self.push_meta(FoldMetaEffect::AdvanceSource { bound_at: *bound_at, end: end.clone() })?;
+                    self.push_meta(FoldMetaEffect::AdvanceSource {
+                        bound_at: *bound_at, end: end.clone(), reinstated: reinstated.clone(),
+                    })?;
                 }
             }
         }

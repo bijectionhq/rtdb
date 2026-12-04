@@ -154,7 +154,7 @@ positional_crates=(tx index replication types columnar crypt format plan sql que
 self_describing_skips=(
   'rust/crates/format/src/diagnostics.rs:(code|data|message)'
   'rust/crates/format/src/trie_retirement.rs:(after_reset|files|matches_publication|terminal_publication|version)'
-  'rust/crates/index/src/fold_meta.rs:(ancestors|attached|count_epochs|custody|definitions|edge|erase_by|erasures_closed_through|evicted_restore|fork_caps|fork_depth|fork_pins|format_floor|history_window_micros|index_since|kept_names|last_store_reading|latest_custody_revocation|pins|restores|scoped_holds|source|source_cursor|source_replay_below|store_history_floor|store_holds|store_writer_fences|succeeds_loss|used_custody_placements|witnessed_lo)'
+  'rust/crates/index/src/fold_meta.rs:(ancestors|attached|count_epochs|custody|definitions|edge|erase_by|erasures_closed_through|evicted_restore|fork_caps|fork_depth|fork_pins|format_floor|history_window_micros|index_since|kept_names|last_store_reading|latest_custody_revocation|pins|restores|scoped_holds|source|source_cursor|source_reinstated|source_replay_below|store_history_floor|store_holds|store_writer_fences|succeeds_loss|used_custody_placements|witnessed_lo)'
   'rust/crates/index/src/fold_meta/custody.rs:(created_at|original|releases|reservations|revoked_at)'
   'rust/crates/index/src/store/writer.rs:claim'
   'rust/crates/plan/src/relation.rs:(ascending_id|corpus|nullness|offset|ordered_top_k|score)'

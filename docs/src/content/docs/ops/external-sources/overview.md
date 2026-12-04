@@ -27,3 +27,12 @@ See each source's setup guide for the specifics.
 
 External sources can also run on a dedicated ingest-only node — a node with no query surface, useful for scaling ingestion independently of the nodes serving queries.
 See [Ingest-only nodes](/ops/config#ingest-only-nodes-v22).
+
+## Erasing data from a source-backed database
+
+An erase removes the rows from the database, and ingest keeps them from coming back: a replay of upstream, or a fresh snapshot of it, does not restore an erased row.
+If upstream later writes the same row again, through its change stream, the database takes the new write.
+
+An erase does not delete anything upstream.
+The source database or topic still holds the row, and anything reading it directly still sees it.
+To erase a data subject, erase it at the source as well.

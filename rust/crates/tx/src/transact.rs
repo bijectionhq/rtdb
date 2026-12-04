@@ -5,7 +5,7 @@ pub use rtdb_index::fold_meta::{
     BranchTable, CountRange, CustodyGroupId, CustodyOccurrence, CustodyPayload, CustodyRelease, CustodyReservation,
     CustodyResponseAdmission, CustodyPlacementId, CustodyTarget, DerivedCustodyReservation, GroupedCount, HoldRequest,
     IndexDefinition, PlacedOccurrence, PublicationRow, ReservationRequest, Visibility, RankedIndexDeclaration,
-    RankedIndexDefinition, RankedIndexKind, ScopedHoldCommand, SourceBinding, SourceCursor,
+    RankedIndexDefinition, RankedIndexKind, PgPosition, Reinstated, ScopedHoldCommand, SourceBinding, SourceCursor,
 };
 pub use rtdb_index::store::{KeyRange, StoreBound, StoreWrite};
 use rtdb_index::store::{
@@ -448,7 +448,7 @@ pub enum Op {
     /// The cursor an ingested batch takes the source to, read under the binding made at `bound_at`
     /// ([`Transact::source_ingest`]).
     #[serde(deserialize_with = "reject_native_operation")]
-    AdvanceSource { bound_at: u64, end: SourceCursor },
+    AdvanceSource { bound_at: u64, end: SourceCursor, reinstated: Vec<Reinstated> },
 }
 
 fn reject_native_operation<'de, D: serde::Deserializer<'de>, T>(_: D) -> std::result::Result<T, D::Error> {

@@ -7,7 +7,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_index::fold_meta::{SourceBinding, SourceCursor, SourcePosition, source_rebound};
+use rtdb_index::fold_meta::{EraseRef, Reinstated, SourceBinding, SourceCursor, SourcePhase, SourcePosition, source_rebound};
 use rtdb_tx::transact::{Op, Outcome, Receipt, Row, Transact, ValidTime};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, ErasePredicate, Iid, Result, TableRef};
 use tokio_util::sync::CancellationToken;
@@ -86,24 +86,28 @@ pub fn unknown_source_kind(kind: &str) -> Anomaly {
     Anomaly::incorrect("rtdb/source-kind", format!("No source kind {kind} is registered on this node"))
 }
 
-/// One erase of the lineage chain that recorded where the source stood when it ran.
-struct ReplayErase {
-    cursor: SourceCursor,
+/// One erase of the lineage chain, as the ingest filter reads it.
+struct LineageErase {
+    at: EraseRef,
+    /// Where the source stood when the erase ran, `None` when it ran with no source bound.
+    cursor: Option<SourceCursor>,
     removed: BTreeMap<TableRef, BTreeSet<Iid>>,
     /// An erase by predicate's table and predicate, while its key is not yet destroyed.
     predicate: Option<(TableRef, ErasePredicate)>,
 }
 
-impl ReplayErase {
-    /// Whether the put of `id` into `table`, read at `position`, is a row this erase removed. A position the erase's
-    /// cursor cannot order, being of another source kind, counts as read before it, so the filter errs toward keeping
-    /// an erased row erased.
-    fn removes(&self, position: SourcePosition, table: &TableRef, id: &EntityId, iid: Iid) -> bool {
-        if self.cursor.admits(position).unwrap_or(false) {
-            return false;
-        }
+impl LineageErase {
+    /// Whether the erase removed the entity `id` of `table`, by key or by predicate. A predicate matches an entity
+    /// that did not exist when the erase ran as well, so the filter errs toward keeping a row out.
+    fn removed(&self, table: &TableRef, id: &EntityId, iid: Iid) -> bool {
         self.removed.get(table).is_some_and(|iids| iids.contains(&iid))
             || self.predicate.as_ref().is_some_and(|(erased, predicate)| erased == table && predicate.matches(id))
+    }
+
+    /// Whether a stream-phase put read at `position` was read before the erase ran. A position the erase's cursor
+    /// cannot order, being of another source kind, counts as read before it.
+    fn precedes(&self, position: SourcePosition) -> bool {
+        self.cursor.as_ref().is_some_and(|cursor| !cursor.admits(position).unwrap_or(false))
     }
 }
 
@@ -155,37 +159,61 @@ impl MultiDatabase {
         for row in rows {
             if current.as_ref().map_or(Ok(true), |cursor| cursor.admits(row.position))? {
                 let replayed = meta.source_replay_below().map_or(Ok(false), |below| below.admits(row.position).map(|above| !above))?;
-                admitted.push((row, replayed));
+                admitted.push((meta.source_phase(row.position), row, replayed));
             }
         }
-        let erases = match admitted.iter().any(|(_, replayed)| *replayed) {
-            true => self.replay_erases().await?,
-            false => Vec::new(),
-        };
         let head = self.head();
+        let erased = self.ledger_reads.current();
+        let filtered = admitted.iter().any(|(phase, row, replayed)| match &row.write {
+            SourceWrite::Put { table, row } => *phase == SourcePhase::Snapshot || *replayed
+                || erased.table(table).and_then(|iids| iids.t_e(head.snapshot.iids(table).of(&row.id))).is_some(),
+            SourceWrite::Delete { .. } => false,
+        });
+        let erases = if filtered { self.lineage_erases().await? } else { Vec::new() };
+        let mut reinstated: BTreeMap<(TableRef, Iid), BTreeSet<EraseRef>> = BTreeMap::new();
         let mut writes = Vec::with_capacity(admitted.len());
-        for (IngestRow { position, write }, replayed) in admitted {
+        for (phase, IngestRow { position, write }, replayed) in admitted {
             writes.push(match write {
                 SourceWrite::Put { table, row } => {
                     let iid = head.snapshot.iids(&table).of(&row.id);
-                    if replayed && erases.iter().any(|erase| erase.removes(position, &table, &row.id, iid)) {
+                    let removed_by: Vec<&LineageErase> = erases.iter().filter(|erase| erase.removed(&table, &row.id, iid)).collect();
+                    let key = (table.clone(), iid);
+                    let skip = match phase {
+                        SourcePhase::Snapshot => removed_by.iter().any(|erase| {
+                            !meta.source_reinstated(&table, iid).is_some_and(|held| held.contains(&erase.at))
+                                && !reinstated.get(&key).is_some_and(|held| held.contains(&erase.at))
+                        }),
+                        SourcePhase::Stream => replayed && removed_by.iter().any(|erase| erase.precedes(position)),
+                    };
+                    if skip {
                         continue;
+                    }
+                    if phase == SourcePhase::Stream {
+                        let held = meta.source_reinstated(&table, iid);
+                        let fresh: BTreeSet<EraseRef> = removed_by.iter().map(|erase| erase.at)
+                            .filter(|at| !held.is_some_and(|held| held.contains(at))).collect();
+                        if !fresh.is_empty() {
+                            reinstated.entry(key).or_default().extend(fresh);
+                        }
                     }
                     Op::Put { table, rows: vec![row], if_absent: false }
                 }
                 SourceWrite::Delete { table, id, valid } => Op::Delete { table, ids: vec![id], valid },
             });
         }
-        let receipt = self.transact(&Transact::source_ingest(bound_at, writes, end)).await?;
+        let reinstated = reinstated.into_iter()
+            .map(|((table, iid), erases)| Reinstated { table, iid, erases: erases.into_iter().collect() })
+            .collect();
+        let receipt = self.transact(&Transact::source_ingest(bound_at, writes, end, reinstated)).await?;
         if let Outcome::Refused { error } = &receipt.outcome {
             return Err(error.clone());
         }
         Ok(Ingested::Committed { receipt, cursor: advanced })
     }
 
-    /// Every erase of the lineage chain's ledgers that recorded a source cursor: what a replay below some of those
-    /// cursors filters by, whichever binding reads it and whatever cursor that binding named.
-    async fn replay_erases(&self) -> Result<Vec<ReplayErase>> {
+    /// Every erase of the lineage chain's ledgers, read from the ledgers themselves rather than the cached erasures, so
+    /// that an erase acknowledged before this ingest filters it.
+    async fn lineage_erases(&self) -> Result<Vec<LineageErase>> {
         let ancestors = self.head().meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
         let resolver = self.predicate_resolver();
@@ -194,7 +222,6 @@ impl MultiDatabase {
         for issuer in chain {
             for position in erase_ledger::listed(store, domain, issuer).await? {
                 let (entry, subjects) = erase_ledger::subjects(store, domain, issuer, position).await?;
-                let Some(cursor) = entry.source_cursor.clone() else { continue };
                 let predicate = match (entry.predicate, &resolver) {
                     (Some(request), Some(resolver)) => match erase_ledger::sealed_predicate(store, domain, issuer, request).await? {
                         Some(sealed) => match resolver.open(issuer, request, &sealed).await? {
@@ -205,7 +232,8 @@ impl MultiDatabase {
                     },
                     _ => None,
                 };
-                erases.push(ReplayErase { cursor, removed: subjects.tables, predicate });
+                let at = EraseRef { issuer: issuer.into_bytes(), position };
+                erases.push(LineageErase { at, cursor: entry.source_cursor.clone(), removed: subjects.tables, predicate });
             }
         }
         Ok(erases)

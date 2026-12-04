@@ -14,10 +14,14 @@ pub(super) fn ingest_key(bound_at: u64, end: &SourceCursor) -> Vec<u8> {
     hash.update(b"rtdb/v1/source-ingest\0");
     hash.update(bound_at.to_be_bytes());
     match end {
-        SourceCursor::Lsn { lsn, snapshot_completed } => {
+        SourceCursor::Pg(PgPosition::Snapshot { lsn, batch_seq }) => {
             hash.update([0]);
             hash.update(lsn.to_be_bytes());
-            hash.update([u8::from(*snapshot_completed)]);
+            hash.update(batch_seq.to_be_bytes());
+        }
+        SourceCursor::Pg(PgPosition::Stream { lsn }) => {
+            hash.update([2]);
+            hash.update(lsn.to_be_bytes());
         }
         SourceCursor::Partitions(next) => {
             hash.update([1]);
@@ -55,10 +59,10 @@ impl Transact {
 
     /// One ingested batch: its row writes and the cursor they take the source to, read under the binding made at
     /// `bound_at`. The rows and the cursor commit in the one record, or neither does.
-    pub fn source_ingest(bound_at: u64, writes: Vec<Op>, end: SourceCursor) -> Self {
+    pub fn source_ingest(bound_at: u64, writes: Vec<Op>, end: SourceCursor, reinstated: Vec<Reinstated>) -> Self {
         let key = ingest_key(bound_at, &end);
         let mut ops = writes;
-        ops.push(Op::AdvanceSource { bound_at, end });
+        ops.push(Op::AdvanceSource { bound_at, end, reinstated });
         Self {
             key, require: Vec::new(), window: Window::default(), guards: Vec::new(), ops, otherwise: Vec::new(),
             requires: Vec::new(), custody_request_digest: None, request_memory: None,
@@ -73,7 +77,7 @@ impl Transact {
     pub(super) fn check_source_command(&self) -> Result<()> {
         let well_formed = match self.ops.as_slice() {
             [Op::BindSource { .. }] => true,
-            [writes @ .., Op::AdvanceSource { bound_at, end }] =>
+            [writes @ .., Op::AdvanceSource { bound_at, end, .. }] =>
                 self.key == ingest_key(*bound_at, end)
                     && writes.iter().all(|op| matches!(op, Op::Put { .. } | Op::Delete { .. })),
             _ => false,
@@ -96,16 +100,16 @@ mod tests {
     #[test]
     fn an_ingest_is_keyed_by_its_binding_and_its_end() {
         let end = partitions(&[(0, 5)]);
-        assert_eq!(Transact::source_ingest(3, Vec::new(), end.clone()).key, Transact::source_ingest(3, Vec::new(), end.clone()).key);
-        assert_ne!(Transact::source_ingest(3, Vec::new(), end.clone()).key, Transact::source_ingest(4, Vec::new(), end).key,
+        assert_eq!(Transact::source_ingest(3, Vec::new(), end.clone(), Vec::new()).key, Transact::source_ingest(3, Vec::new(), end.clone(), Vec::new()).key);
+        assert_ne!(Transact::source_ingest(3, Vec::new(), end.clone(), Vec::new()).key, Transact::source_ingest(4, Vec::new(), end, Vec::new()).key,
             "a batch read again under a later binding is a new transaction");
-        assert_ne!(Transact::source_ingest(3, Vec::new(), partitions(&[(0, 5)])).key,
-            Transact::source_ingest(3, Vec::new(), partitions(&[(0, 6)])).key);
+        assert_ne!(Transact::source_ingest(3, Vec::new(), partitions(&[(0, 5)]), Vec::new()).key,
+            Transact::source_ingest(3, Vec::new(), partitions(&[(0, 6)]), Vec::new()).key);
     }
 
     #[test]
     fn a_source_command_carries_only_its_own_operations() {
-        let ingest = Transact::source_ingest(3, Vec::new(), partitions(&[(0, 5)]));
+        let ingest = Transact::source_ingest(3, Vec::new(), partitions(&[(0, 5)]), Vec::new());
         assert!(ingest.check_source_command().is_ok());
         let mut featured = ingest.clone();
         featured.require.push("a-feature".into());
@@ -117,7 +121,7 @@ mod tests {
 
     #[test]
     fn a_source_command_does_not_decode_from_a_request() {
-        let ingest = Transact::source_ingest(3, Vec::new(), partitions(&[(0, 5)]));
+        let ingest = Transact::source_ingest(3, Vec::new(), partitions(&[(0, 5)]), Vec::new());
         let encoded = encoding::encode(&ingest.ops[0]).unwrap();
         assert!(encoding::decode::<Op>(&encoded).is_err());
     }

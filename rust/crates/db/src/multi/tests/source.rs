@@ -1,6 +1,6 @@
 //! An external source ingested by the database's writer: each batch's rows and cursor commit in one record.
 
-use rtdb_index::fold_meta::{CredentialRef, SourceBinding, SourceCursor, SourcePosition};
+use rtdb_index::fold_meta::{CredentialRef, PgPosition, SourceBinding, SourceCursor, SourcePosition};
 use rtdb_tx::transact::Outcome;
 
 use super::*;
@@ -9,7 +9,7 @@ use crate::multi::ingest::{IngestBatch, IngestRow, Ingested, SourceWrite};
 fn binding(owner: [u8; 16]) -> SourceBinding {
     SourceBinding {
         owner, kind: "xtdb.kafka.proto.KafkaSourceConfig".into(), settings: vec![1],
-        credential: CredentialRef::new("lineage/source/1").unwrap(), rewound: false, bound_at: 0,
+        credential: CredentialRef::new("lineage/source/1").unwrap(), rewound: false, bound_at: 0, snapshot_until: None,
     }
 }
 
@@ -19,8 +19,16 @@ fn at(partition: i32, next: i64) -> SourceCursor { SourceCursor::Partitions([(pa
 fn doc(offset: i64, id: i64, column: &str, text: &str) -> IngestRow { doc_of(offset, EntityId::Integer(id), column, text) }
 
 fn doc_of(offset: i64, id: EntityId, column: &str, text: &str) -> IngestRow {
+    doc_at(SourcePosition::Offset { partition: 0, offset }, id, column, text)
+}
+
+fn snapshot(lsn: u64, batch_seq: u64) -> SourcePosition { SourcePosition::Pg(PgPosition::Snapshot { lsn, batch_seq }) }
+
+fn stream(lsn: u64) -> SourcePosition { SourcePosition::Pg(PgPosition::Stream { lsn }) }
+
+fn doc_at(position: SourcePosition, id: EntityId, column: &str, text: &str) -> IngestRow {
     IngestRow {
-        position: SourcePosition::Offset { partition: 0, offset },
+        position,
         write: SourceWrite::Put {
             table: table(),
             row: Row {
@@ -130,6 +138,14 @@ async fn a_database_running_a_source_owes_a_source_poll_while_parked() {
 async fn replaying_child(rows: Vec<IngestRow>, end: SourceCursor, erase: impl AsyncFnOnce(&mut MultiDatabase), cursor: Option<SourceCursor>)
     -> (Cell, MultiDatabase, u64)
 {
+    replaying_child_until(rows, end, erase, cursor, None).await
+}
+
+/// [`replaying_child`], with the child's binding in snapshot phase below `snapshot_until`.
+async fn replaying_child_until(
+    rows: Vec<IngestRow>, end: SourceCursor, erase: impl AsyncFnOnce(&mut MultiDatabase), cursor: Option<SourceCursor>,
+    snapshot_until: Option<SourceCursor>,
+) -> (Cell, MultiDatabase, u64) {
     let (cell, mut parent, bound_at) = bound().await;
     parent.ingest(IngestBatch { bound_at, rows, end }).await.unwrap();
     erase(&mut parent).await;
@@ -137,7 +153,8 @@ async fn replaying_child(rows: Vec<IngestRow>, end: SourceCursor, erase: impl As
     parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
-    let receipt = child.bind_source(b"child", binding(child.database_id()), cursor).await.unwrap();
+    let binding = SourceBinding { snapshot_until, ..binding(child.database_id()) };
+    let receipt = child.bind_source(b"child", binding, cursor).await.unwrap();
     assert_eq!(receipt.outcome, Outcome::Then);
     let bound_at = child.source_start().expect("the child runs its own binding").1.bound_at;
     (cell, child, bound_at)
@@ -188,4 +205,68 @@ async fn a_replay_below_a_predicate_erase_drops_the_rows_it_matched_and_keeps_th
     ];
     child.ingest(IngestBatch { bound_at, rows: replay, end: at(0, 4) }).await.unwrap();
     assert_eq!(visible_docs(&child).await, 2, "x and the row that arrived after the erase read; sa and sb stay erased");
+}
+
+fn pg_rows(position: SourcePosition, ids: &[i64], column: &str) -> Vec<IngestRow> {
+    ids.iter().map(|id| doc_at(position, EntityId::Integer(*id), column, "v")).collect()
+}
+
+fn pg_at(position: PgPosition) -> SourceCursor { SourceCursor::Pg(position) }
+
+/// `DATABASE` streamed rows 1 and 2 and erased row 1, then forked into `CHILD`, bound afresh from upstream's start.
+async fn erased_then_rebound() -> (Cell, MultiDatabase, u64) {
+    let rows = vec![doc_at(stream(10), EntityId::Integer(1), "text", "a"), doc_at(stream(11), EntityId::Integer(2), "text", "b")];
+    let erase_one = async |parent: &mut MultiDatabase| { parent.transact(&erase(9, 1)).await.unwrap(); };
+    replaying_child(rows, pg_at(PgPosition::Stream { lsn: 12 }), erase_one, None).await
+}
+
+#[tokio::test]
+async fn a_fresh_snapshot_after_an_erase_reads_the_erased_row_as_absent() {
+    let (_cell, mut child, bound_at) = erased_then_rebound().await;
+    let rows = pg_rows(snapshot(20, 0), &[1, 2], "snapshot");
+    child.ingest(IngestBatch { bound_at, rows, end: pg_at(PgPosition::Snapshot { lsn: 20, batch_seq: 1 }) }).await.unwrap();
+    assert_eq!(present_at(&child, child.head().cut(), "snapshot").await, 1,
+        "the snapshot past the erase's cursor still drops the row the erase removed");
+}
+
+#[tokio::test]
+async fn a_new_upstream_insert_of_an_erased_id_in_the_stream_reads_as_present() {
+    let (_cell, mut child, bound_at) = erased_then_rebound().await;
+    let rows = pg_rows(stream(30), &[1], "reinserted");
+    child.ingest(IngestBatch { bound_at, rows, end: pg_at(PgPosition::Stream { lsn: 31 }) }).await.unwrap();
+    assert_eq!(present_at(&child, child.head().cut(), "reinserted").await, 1);
+}
+
+#[tokio::test]
+async fn a_fresh_snapshot_after_a_stream_reinsert_of_an_erased_id_reads_it_as_present() {
+    const GRANDCHILD: Uuid = Uuid::from_u128(0x923456789abcdef0123456789abcdef0);
+    let (cell, mut child, bound_at) = erased_then_rebound().await;
+    let rows = pg_rows(stream(30), &[1], "reinserted");
+    child.ingest(IngestBatch { bound_at, rows, end: pg_at(PgPosition::Stream { lsn: 31 }) }).await.unwrap();
+
+    let (at, root) = child.retained_root(None).await.unwrap();
+    child.fork(rtdb_lineage::LineageDbId(GRANDCHILD), at).await.unwrap();
+    cell.child_for(GRANDCHILD, CHILD, at, root).await;
+    let mut grandchild = cell.writer(GRANDCHILD, 1).await;
+    grandchild.bind_source(b"grandchild", binding(grandchild.database_id()), None).await.unwrap();
+    let bound_at = grandchild.source_start().expect("the grandchild runs its own binding").1.bound_at;
+    let rows = pg_rows(snapshot(40, 0), &[1, 2], "snapshot");
+    grandchild.ingest(IngestBatch { bound_at, rows, end: pg_at(PgPosition::Snapshot { lsn: 40, batch_seq: 1 }) }).await.unwrap();
+    assert_eq!(present_at(&grandchild, grandchild.head().cut(), "snapshot").await, 2,
+        "the stream re-insert lifted the erase, so the fresh snapshot keeps row 1");
+}
+
+#[tokio::test]
+async fn a_partitioned_log_reset_to_earliest_after_an_erase_reads_the_erased_row_as_absent_until_past_the_binds_high_water_mark() {
+    let rows = vec![doc(0, 1, "text", "a"), doc(1, 2, "text", "b")];
+    let erase_one = async |parent: &mut MultiDatabase| { parent.transact(&erase(9, 1)).await.unwrap(); };
+    let (_cell, mut child, bound_at) = replaying_child_until(rows, at(0, 2), erase_one, None, Some(at(0, 3))).await;
+
+    let below = vec![doc(0, 1, "replayed", "a"), doc(1, 2, "replayed", "b"), doc(2, 1, "replayed", "a again")];
+    child.ingest(IngestBatch { bound_at, rows: below, end: at(0, 3) }).await.unwrap();
+    assert_eq!(present_at(&child, child.head().cut(), "replayed").await, 1,
+        "below the high-water mark the log replays a snapshot, so row 1 stays erased even above the erase's cursor");
+
+    child.ingest(IngestBatch { bound_at, rows: vec![doc(3, 1, "past", "new")], end: at(0, 4) }).await.unwrap();
+    assert_eq!(present_at(&child, child.head().cut(), "past").await, 1, "past the high-water mark row 1 is a new upstream write");
 }

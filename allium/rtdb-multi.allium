@@ -1193,13 +1193,28 @@ rule ReplayOverAnEraseResurrectsNothing {
     -- Each erase ledger entry records its issuer's source cursor, and the fold keeps the furthest cursor any binding of the source read, which a rebind never lowers and a fork child inherits.
     -- A row below that furthest cursor is a replay: ingest drops a replayed put that an erase of the lineage chain removed, by keyed iid or by its predicate, when the row lies below that erase's recorded cursor, and keeps every other.
     -- A rebind at an explicit cursor sets where reading starts, never whether the filter applies.
-    -- See: db/src/multi/ingest.rs (replay_erases), db/src/domain/erase_ledger.rs (Entry::source_cursor)
+    -- See: db/src/multi/ingest.rs (lineage_erases), db/src/domain/erase_ledger.rs (Entry::source_cursor)
     when: SourceBatchRead(database, batch)
 
     requires: BatchReplaysBelowFurthestCursor(database, batch)
 
     ensures:
         DropReplayedRowsAnEraseRemoved(database, batch)
+}
+
+rule SnapshotOverAnEraseResurrectsNothing {
+    -- A snapshot reads upstream's current state, which still holds a row RTDB erased unless upstream erased it too, so a cursor cannot tell a snapshot row the erase removed from one written since.
+    -- Every position carries its phase: a CDC position names it, and a partitioned log read from its start is a snapshot below the high-water offsets its binding recorded at bind time.
+    -- Ingest drops a snapshot-phase put whose entity an erase of the lineage chain removed, by key or by predicate, whatever that erase's cursor, unless a stream-phase put of the entity was ingested after that erase.
+    -- The fold keeps, per entity, the erases a stream-phase put superseded; a stream put that the writer's cached erasures did not yet show erased records nothing, so the filter fails closed.
+    -- An RTDB erase does not erase upstream: the source still holds the row, and the customer erases it there too.
+    -- See: db/src/multi/ingest.rs (ingest), index/src/fold_meta/source.rs (source_phase, source_reinstated)
+    when: SourceBatchRead(database, batch)
+
+    requires: BatchHoldsSnapshotRows(database, batch)
+
+    ensures:
+        DropSnapshotRowsAnUnsupersededEraseRemoved(database, batch)
 }
 
 rule SourcePollWakesAParkedDatabase {

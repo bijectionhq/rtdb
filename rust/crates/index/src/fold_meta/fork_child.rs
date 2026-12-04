@@ -55,6 +55,7 @@ impl FoldMeta {
             source, // (1): its owner stays the parent, so the child runs none of it
             source_cursor, // (1)
             source_replay_below, // (1)
+            source_reinstated, // (1)
             changed_catalog: _, // (2)
             limits: _, // (2)
             read_masks: _, // (2)
@@ -103,6 +104,7 @@ impl FoldMeta {
             source: source.clone(),
             source_cursor: source_cursor.clone(),
             source_replay_below: source_replay_below.clone(),
+            source_reinstated: source_reinstated.clone(),
             ..fresh
         };
         meta.advance(Cut { basis: Basis::new(child, at), system_time: head.system_time })
@@ -165,7 +167,7 @@ mod tests {
     #[test]
     fn a_fork_child_holds_its_parents_source_cursor_and_runs_no_source() -> Result<()> {
         let binding = crate::fold_meta::SourceBinding { owner: PARENT, kind: "xtdb.kafka.proto.KafkaSourceConfig".into(), settings: Vec::new(),
-            credential: crate::fold_meta::CredentialRef::new("lineage/source/1")?, rewound: false, bound_at: 0 };
+            credential: crate::fold_meta::CredentialRef::new("lineage/source/1")?, rewound: false, bound_at: 0, snapshot_until: None };
         let cursor = crate::fold_meta::SourceCursor::Partitions([(0, 7)].into_iter().collect());
         let parent = parent()?.apply(FoldMetaEffect::BindSource { binding, cursor: Some(cursor.clone()) })?;
         assert!(parent.running_source().is_some());
@@ -173,7 +175,7 @@ mod tests {
         assert_eq!(child.source_cursor(), Some(&cursor));
         assert_eq!(child.source_binding(), parent.source_binding());
         assert!(child.running_source().is_none(), "the parent owns the binding");
-        assert_eq!(child.apply(FoldMetaEffect::AdvanceSource { bound_at: 0, end: cursor }).unwrap_err().code, "rtdb/source-not-owner");
+        assert_eq!(child.apply(FoldMetaEffect::AdvanceSource { bound_at: 0, end: cursor, reinstated: Vec::new() }).unwrap_err().code, "rtdb/source-not-owner");
         Ok(())
     }
 

@@ -574,7 +574,7 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
                     return Err(invalid_record());
                 }
             }
-            FoldMetaEffect::AdvanceSource { bound_at, end } => {
+            FoldMetaEffect::AdvanceSource { bound_at, end, .. } => {
                 if namespace != Some(super::source::receipt_namespace()) || receipt.outcome != Outcome::Then
                     || workload.is_some() || receipt.key != super::source::ingest_key(*bound_at, end)
                 {

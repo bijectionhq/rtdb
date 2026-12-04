@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 /// Persistent ordered map: cloning is O(1) and an insert through a shared clone copies only the path to the changed
 /// leaf. Internal to this module; no signature exposes it.
@@ -46,7 +46,9 @@ pub use custody_placement::{
 };
 pub use custody_release::{CustodyCarrierAuthority, CustodyRelease, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
-pub use source::{CredentialRef, SourceBinding, SourceCursor, SourcePosition, rebound as source_rebound};
+pub use source::{
+    CredentialRef, EraseRef, PgPosition, Reinstated, SourceBinding, SourceCursor, SourcePhase, SourcePosition, rebound as source_rebound,
+};
 pub use scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
 use scoped_hold::HeldScope;
 use store_fence::StoreFence;
@@ -378,7 +380,7 @@ pub enum FoldMetaEffect {
     /// Binds the database's external source, starting at `cursor`, or from upstream's start when `None`.
     BindSource { binding: SourceBinding, cursor: Option<SourceCursor> },
     /// An ingest record consumed upstream through `end`.
-    AdvanceSource { bound_at: u64, end: SourceCursor },
+    AdvanceSource { bound_at: u64, end: SourceCursor, reinstated: Vec<Reinstated> },
     /// An entry's header folded a keeper witness whose lower bound on now is `lo`; the pins it passes expire.
     Witnessed { lo: Timestamp },
 }
@@ -561,6 +563,9 @@ pub struct FoldMeta {
     /// erase filter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_replay_below: Option<SourceCursor>,
+    /// Each entity a stream-phase put was ingested for after the erases that had removed it, with those erases.
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    source_reinstated: Map<(TableRef, Iid), BTreeSet<EraseRef>>,
     changed_catalog: Option<Basis>,
     #[serde(skip)]
     limits: FoldMetaLimits,
@@ -623,20 +628,22 @@ struct FoldMetaWire {
     source_cursor: Option<SourceCursor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_replay_below: Option<SourceCursor>,
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    source_reinstated: Map<(TableRef, Iid), BTreeSet<EraseRef>>,
     changed_catalog: Option<Basis>,
 }
 
 impl From<FoldMeta> for FoldMetaWire {
     fn from(meta: FoldMeta) -> Self {
-        let FoldMeta { head, lineage, edge, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody, latest_custody_revocation, used_custody_placements, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, changed_catalog, .. } = meta;
-        Self { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, changed_catalog }
+        let FoldMeta { head, lineage, edge, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody, latest_custody_revocation, used_custody_placements, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, .. } = meta;
+        Self { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog }
     }
 }
 
 impl From<FoldMetaWire> for FoldMeta {
     fn from(wire: FoldMetaWire) -> Self {
-        let FoldMetaWire { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, changed_catalog } = wire;
-        Self { head, lineage, edge, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody, latest_custody_revocation, used_custody_placements, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, changed_catalog, definitions: Default::default(), attached: Default::default(), pins: Default::default(), kept_names: Default::default(), limits: Default::default(), read_masks: Default::default() }
+        let FoldMetaWire { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog } = wire;
+        Self { head, lineage, edge, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody, latest_custody_revocation, used_custody_placements, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, definitions: Default::default(), attached: Default::default(), pins: Default::default(), kept_names: Default::default(), limits: Default::default(), read_masks: Default::default() }
     }
 }
 
@@ -647,7 +654,7 @@ impl FoldMeta {
             lineage: LineageId(database_id), edge: None, store: StoreFence::default(),
             definitions: Map::new(), custody: Map::new(),
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, history_window_micros: 0, fork_depth: 0, succeeds_loss: None, ancestors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), evicted_restore: None, kept_names: Map::new(), erase_by: Map::new(), erasures_closed_through: None, witnessed_lo: None, source: None, source_cursor: None, source_replay_below: None, changed_catalog: None,
+            attached: Map::new(), format_floor: 0, history_window_micros: 0, fork_depth: 0, succeeds_loss: None, ancestors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), evicted_restore: None, kept_names: Map::new(), erase_by: Map::new(), erasures_closed_through: None, witnessed_lo: None, source: None, source_cursor: None, source_replay_below: None, source_reinstated: Map::new(), changed_catalog: None,
             limits: FoldMetaLimits::default(), read_masks: crate::read::MaskMemo::default(),
         }
     }
@@ -844,7 +851,7 @@ impl FoldMeta {
                 self.expire_pins();
             }
             FoldMetaEffect::BindSource { binding, cursor } => self.bind_source(binding, cursor)?,
-            FoldMetaEffect::AdvanceSource { bound_at, end } => self.advance_source(bound_at, end)?,
+            FoldMetaEffect::AdvanceSource { bound_at, end, reinstated } => self.advance_source(bound_at, end, reinstated)?,
         }
         Ok(())
     }
