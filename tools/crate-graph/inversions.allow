@@ -2,7 +2,6 @@
 # `ideal.py --check` fails on an inversion missing here and on a line here that is no longer an inversion,
 # so a move that removes an inversion deletes its line in the same commit, and the list only shrinks.
 # The fix that removes each is in dev/doc/crate-graph.md §4.
-rtdb-auth rtdb-node  # sub: serve -> serve
 rtdb-azure rtdb-format  # band: store -> fold
 rtdb-crypt rtdb-reclaim  # band: keys -> erasure
 rtdb-gcs rtdb-format  # band: store -> fold

@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_node::Clock;
+use crate::Clock;
 use rtdb_types::{Anomaly, Result};
 use url::Url;
 
@@ -252,7 +252,7 @@ fn invalid(message: &str) -> Anomaly {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use rtdb_node::SessionIdentity;
+    use crate::SessionIdentity;
     use rtdb_tx::transact::workload::Point;
     use rtdb_types::Timestamp;
     use serde_json::{Value, json};
@@ -523,7 +523,8 @@ mod tests {
 
     #[tokio::test]
     async fn managed_original_control_requires_its_exact_issuer_authority_and_operation() {
-        use rtdb_node::{DatabaseAccess, serving::custody_release::CustodyCarrierAuthority};
+        use crate::DatabaseAccess;
+        use rtdb_index::fold_meta::CustodyCarrierAuthority;
         use crate::OriginalCustodyOperation;
 
         let memory = MemoryBudget::new(8 << 20);
@@ -678,7 +679,7 @@ mod tests {
                 assert!(principal.revalidate(Timestamp(1_000_000)).await.is_err());
                 assert!(
                     principal
-                        .authorize_database("db", rtdb_node::DatabaseAccess::Write)
+                        .authorize_database("db", crate::DatabaseAccess::Write)
                         .is_err()
                 );
                 assert!(

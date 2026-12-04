@@ -34,6 +34,7 @@ sha2.workspace = true
 ring = "0.17"
 hex = "0.4"
 stacker.workspace = true
+rtdb-auth.workspace = true
 rtdb-types.workspace = true
 rtdb-crypt.workspace = true
 rtdb-columnar.workspace = true
