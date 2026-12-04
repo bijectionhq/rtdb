@@ -12,12 +12,12 @@ use rtdb_format::transit::{self, TransitValue as T};
 use rtdb_index::{StagedWrite, TransactionBuffer, read::Read};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_storage::cache::BufferPool;
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, Interval, LogicalType, PLACED_ATTEMPT_OUTCOME_TABLE, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, Interval, LogicalType, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
 use rtdb_format::PlacedAttempt;
 use tokio_util::sync::CancellationToken;
 
 use rtdb_tx::bounded_retry::is_bounded_receipts_table;
-use rtdb_tx::replay_submission::{ReplaySubmission, duplicate_replay, is_replay_table, replay_table};
+use rtdb_tx::replay_submission::is_replay_table;
 use rtdb_tx::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest, RECEIPT_WINDOW_MICROS, tx_id};
 use rtdb_tx::transact::check_search_index_name;
 use rtdb_tx::resolved_tx::{ResolvedInput, ResolvedTx};
@@ -29,7 +29,6 @@ use rtdb_tx::writer::{TransactionWriter, WriteQueryCursor, WriteTransaction, Wri
 use rtdb_tx::TxResolver;
 use rtdb_tx::{
     ArrowDocumentWrite, ArrowDocuments, FootprintGrantOptions, SubmitOptions, TransactionResult, TxOp, overflow,
-    UserMetadata,
     source::{Operation, SourceGuard, SourceTransaction, decode_arguments, is_reserved_write_schema, table_name},
 };
 
@@ -50,6 +49,7 @@ use transaction_writes::TransactionWrites;
 mod writer_batch;
 pub use writer_batch::WriterBatch;
 pub use retention::installed_receipt_time;
+use retention::TransactionReceipts;
 mod footprint;
 
 pub const IDEMPOTENCY_GUARD_RESULT: &str = "rtdb/idempotency-guard";
@@ -157,13 +157,15 @@ impl Resolving<'_> {
         let mut tx = OpenTransaction::new(base, key, &options, context)?;
         let error = rtdb_tx::RetainedAnomaly::new(reason, &context.memory)?;
         let result = TransactionResult::Aborted { tx_key: key, error: Some(error) };
-        let clock = tx.observe_retention_clock(log_time, self.latest_receipt_time()).await?;
+        let decision = tx.decision;
+        let clock = tx.receipts().observe_retention_clock(log_time, self.latest_receipt_time(), decision).await?;
         let receipt_time = clock.time;
-        if !fenced { tx.retire_expired_receipts(clock).await?; }
-        tx.write_result(&result, None, Some(position), Some(log_time), receipt_time)?;
+        if !fenced { tx.receipts().retire_expired_receipts(clock).await?; }
+        let evidence = tx.clock_evidence();
+        tx.receipts().write_result(&result, None, Some(position), Some(log_time), receipt_time, evidence)?;
         if let Some(attempt) = attempt {
-            if !fenced { tx.retire_placed_outcomes(clock).await?; }
-            tx.write_attempt_outcome(attempt, &result, log_time)?;
+            if !fenced { tx.receipts().retire_placed_outcomes(clock).await?; }
+            tx.receipts().write_attempt_outcome(attempt, &result, log_time)?;
         }
         let input = attempt.map_or(ResolvedInput::Position(position), ResolvedInput::Placed);
         let resolved = ResolvedTx::new(tx.writes.buffer.stage()?, result, input, None, &context.memory, context.write_event_origins)?;
@@ -273,7 +275,7 @@ impl Resolving<'_> {
         };
         let (clock, receipt) = match probe {
             Some((_, clock, receipt)) => (clock, receipt),
-            None => (tx.observe_retention_clock(log_time, self.latest_receipt_time()).await?,
+            None => (tx.receipts().observe_retention_clock(log_time, self.latest_receipt_time(), decision).await?,
                      Ok(retry::ReceiptWrite::None)),
         };
         let receipt_time = clock.time;
@@ -296,7 +298,7 @@ impl Resolving<'_> {
         } else if staging_deadline.is_some() && (attempt.is_none() || attempt.map(PlacedAttempt::scope) != context.owned_witness_scope
             || request.guard.is_some() || request.idempotency_key().is_some()) {
             Err(Anomaly::incorrect("rtdb.owned/staging-deadline", "A staging deadline requires a fresh placed source attempt"))
-        } else if let Some(replay) = replay && let Err(error) = tx.check_replay_marker(replay, receipt_time).await {
+        } else if let Some(replay) = replay && let Err(error) = tx.receipts().check_replay_marker(replay, receipt_time).await {
             Err(error)
         } else {
             let mut outcome = if has_source_controls {
@@ -322,7 +324,7 @@ impl Resolving<'_> {
                                 let guard_time = rtdb_tx::guard_attribution::guard_time_at(index, guard.after_bootstrap, guard.submitted_at.0);
                                 let error = error.with_context(IDEMPOTENCY_GUARD_RESULT, guard_time.map_or(false.into(), Into::into));
                                 if let (Some(sample), Some(id)) = (guard_time, request.idempotency_key())
-                                    && let Some(original) = tx.historical_guard_original(id, Timestamp(sample)).await?
+                                    && let Some(original) = tx.receipts().historical_guard_original(id, Timestamp(sample)).await?
                                 {
                                     rtdb_tx::guard_attribution::with_historical_original(error, original)
                                 } else {
@@ -338,8 +340,8 @@ impl Resolving<'_> {
                 }
             }
             outcome.and_then(|()| match (replay, classic_receipt) {
-                (Some(replay), _) => tx.write_replay_marker(replay),
-                (None, Some((id, digest))) => tx.put_receipt(&id, &digest, receipt_time),
+                (Some(replay), _) => tx.receipts().write_replay_marker(replay),
+                (None, Some((id, digest))) => tx.receipts().put_receipt(&id, &digest, receipt_time),
                 (None, None) => Ok(()),
             })
         };
@@ -400,8 +402,8 @@ impl Resolving<'_> {
         {
             tx.record_ss8_occ_debit(work_key, work_age, limit).await?;
         }
-        if let Some(receipt) = bounded_receipt { tx.write_bounded_receipt(receipt, receipt_time)?; }
-        if !has_source_controls { tx.retire_expired_receipts(clock).await?; }
+        if let Some(receipt) = bounded_receipt { tx.receipts().write_bounded_receipt(receipt, receipt_time)?; }
+        if !has_source_controls { tx.receipts().retire_expired_receipts(clock).await?; }
         let input = attempt.map_or(ResolvedInput::Position(position), ResolvedInput::Placed);
         if result.committed() { tx.attempt.clock_slot = slot; }
         let mut resolved = tx.finish_source(result, input, log_time, clock).await?;
@@ -454,9 +456,11 @@ impl Resolving<'_> {
                 (TransactionResult::Aborted { tx_key: key, error: Some(rtdb_tx::RetainedAnomaly::new(error, &context.memory)?) }, user_metadata)
             }
         };
-        let clock = tx.observe_retention_clock(now, self.latest_receipt_time()).await?;
-        tx.retire_expired_receipts(clock).await?;
-        tx.write_result(&result, metadata.as_ref(), None, None, clock.time)?;
+        let decision = tx.decision;
+        let clock = tx.receipts().observe_retention_clock(now, self.latest_receipt_time(), decision).await?;
+        tx.receipts().retire_expired_receipts(clock).await?;
+        let evidence = tx.clock_evidence();
+        tx.receipts().write_result(&result, metadata.as_ref(), None, None, clock.time, evidence)?;
         context.check_cancelled()?;
         let input = ResolvedInput::Position(position);
         let resolved = ResolvedTx::new(tx.writes.buffer.stage()?, result, input, token, &context.memory, context.write_event_origins)?;
@@ -551,6 +555,15 @@ impl<'a> OpenTransaction<'a> {
         Self { writes: TransactionWrites::new(buffer, context), reads: TransactionReads::new(base, options, context), attempt: Default::default(), decision: None, terms_time, plans: None }
     }
 
+    fn receipts(&mut self) -> TransactionReceipts<'_, 'a> {
+        let decision_time = self.decision_time();
+        TransactionReceipts::new(&mut self.writes, &self.reads, decision_time)
+    }
+
+    fn clock_evidence(&self) -> Option<rtdb_tx::OrderedClockEvidence> {
+        self.decision.map(|observation| rtdb_tx::OrderedClockEvidence { observation, slot: self.attempt.clock_slot })
+    }
+
     fn decision_time(&self) -> Timestamp {
         self.attempt.clock_slot.map_or_else(|| self.receiver_time(), |slot| slot.reading)
     }
@@ -564,10 +577,11 @@ impl<'a> OpenTransaction<'a> {
         clock: retention::RetentionClock,
     ) -> Result<ResolvedTx> {
         let options = self.reads.options;
-        self.write_result(&result, options.user_metadata.as_ref(), Some(input.position()), Some(log_time), clock.time)?;
+        let evidence = self.clock_evidence();
+        self.receipts().write_result(&result, options.user_metadata.as_ref(), Some(input.position()), Some(log_time), clock.time, evidence)?;
         if let ResolvedInput::Placed(attempt) = input {
-            self.retire_placed_outcomes(clock).await?;
-            self.write_attempt_outcome(attempt, &result, clock.time)?;
+            self.receipts().retire_placed_outcomes(clock).await?;
+            self.receipts().write_attempt_outcome(attempt, &result, clock.time)?;
         }
         ResolvedTx::new(self.writes.buffer.stage()?, result, input, None, &self.reads.context.memory, self.reads.context.write_event_origins)
     }
@@ -618,30 +632,6 @@ impl<'a> OpenTransaction<'a> {
             }
         };
         Ok((mutation, query, context, syntax))
-    }
-
-    fn put_receipt(&mut self, id: &str, digest: &str, log_time: Timestamp) -> Result<()> {
-        let key = self.writes.tx_key();
-        let document = StructFields::from([
-            ("_id".into(), receipt_id(id, receipt_bucket(log_time))), ("digest".into(), Value::Utf8(digest.into())),
-            ("tx_id".into(), Value::I64(key.tx_id.0)), ("tx_system_time".into(), time_value(key.system_time)),
-        ]);
-        let expires = Timestamp(log_time.0.saturating_add(RECEIPT_WINDOW_MICROS));
-        self.writes.buffer.put(receipts_table(), document, interval(log_time, expires)?)
-    }
-
-    fn write_attempt_outcome(
-        &mut self, attempt: PlacedAttempt, result: &TransactionResult, log_time: Timestamp,
-    ) -> Result<()> {
-        let key = self.writes.tx_key();
-        let document = StructFields::from([
-            ("_id".into(), Value::Utf8(attempt.outcome_key())),
-            ("committed".into(), Value::Bool(result.committed())),
-            ("tx_id".into(), Value::I64(key.tx_id.0)),
-            ("tx_system_time".into(), time_value(key.system_time)),
-        ]);
-        let expires = Timestamp(log_time.0.saturating_add(RECEIPT_WINDOW_MICROS));
-        self.writes.buffer.put(TableRef::new("xt", PLACED_ATTEMPT_OUTCOME_TABLE), document, interval(log_time, expires)?)
     }
 
     /// `query` is `mutation`'s input already prepared, where its planning prepared one.
@@ -785,7 +775,7 @@ impl<'a> OpenTransaction<'a> {
                     stage_mutation_tombstones(&mut self.writes.buffer, &table.table, batch, kind, system_time, &self.reads.context.memory)?;
                     let iids = mutation_column(batch, "_iid")?;
                     for row in 0..batch.num_rows() {
-                        self.retire_unit_metadata(&table.table, iids.iid(row)?, None).await?;
+                        self.receipts().retire_unit_metadata(&table.table, iids.iid(row)?, None).await?;
                     }
                 }
                 MutationKind::Delete => stage_mutation_tombstones(
@@ -850,7 +840,7 @@ impl<'a> OpenTransaction<'a> {
                 for id in ids.ids() {
                     self.writes.buffer.erase(table.clone(), id)?;
                     let iid = self.writes.buffer.iids(table).of(id);
-                    self.retire_unit_metadata(table, iid, None).await?;
+                    self.receipts().retire_unit_metadata(table, iid, None).await?;
                 }
                 Ok(())
             }
@@ -1059,95 +1049,6 @@ impl<'a> OpenTransaction<'a> {
         }
         let headers = (0..array.len()).map(header).collect::<Result<Vec<_>>>()?;
         self.writes.buffer.append_put_documents(table, content, headers, documents.source_bytes())
-    }
-    async fn check_replay_marker(&self, replay: &ReplaySubmission, observed: Timestamp) -> Result<()> {
-        if observed >= replay.not_after() {
-            return Err(Anomaly::incorrect("rtdb.node/replay-window-elapsed", "Replay submission reached its exclusive cutoff in the ordered log"));
-        }
-        if !self.writes.snapshot()?.contains_table(&replay_table()) { return Ok(()); }
-        let mut cursor = self.reads.open_query(&self.writes, self.decision_time(),
-            "SELECT original_tx_id, _system_from FROM xt.rtdb_replay_keys FOR VALID_TIME FROM ? TO NULL WHERE _id = ? ORDER BY _system_from DESC LIMIT 1",
-            vec![time_value(replay.submitted_at()), Value::Utf8(replay.key().to_owned())],
-        ).await?;
-        while let Some(batch) = cursor.next_batch().await? {
-            let batch = batch.batch();
-            if batch.num_rows() == 0 { continue; }
-            let id = rtdb_columnar::read_value(batch.schema().field(0), batch.column(0).as_ref(), 0)?;
-            let system = rtdb_columnar::read_value(batch.schema().field(1), batch.column(1).as_ref(), 0)?;
-            let (Value::I64(id), Value::Timestamp { value, unit: TimeUnit::Microsecond, .. }) = (id, system) else {
-                return Err(Anomaly::fault("rtdb.tx/private-replay-marker", "Replay marker has no original transaction key"));
-            };
-            return Err(duplicate_replay(TransactionKey { tx_id: TxId(id), system_time: Timestamp(value) }));
-        }
-        Ok(())
-    }
-
-    fn write_replay_marker(&mut self, replay: &ReplaySubmission) -> Result<()> {
-        let document = StructFields::from([
-            ("_id".into(), Value::Utf8(replay.key().to_owned())),
-            ("original_tx_id".into(), Value::I64(self.writes.tx_key().tx_id.0)),
-        ]);
-        self.writes.buffer.put(replay_table(), document, interval(replay.submitted_at(), replay.expires_at())?)
-    }
-
-    fn write_result(
-        &mut self, result: &TransactionResult, metadata: Option<&UserMetadata>,
-        source: Option<SourcePosition>, appended: Option<Timestamp>, observed: Timestamp,
-    ) -> Result<()> {
-        let key = result.tx_key();
-        let error = result.encoded_error()?;
-        let bound = error.as_ref().map_or(0, |error| error.as_slice().len()).checked_add(metadata.map(|value| value.value().retained_bytes()).transpose()?.unwrap_or(0)).and_then(|bytes| bytes.checked_add(16_384)).ok_or_else(overflow)?;
-        let _reservation = self.reads.context.memory.reserve(bound)?;
-        let table = TableRef::new("xt", "txs");
-        let error_column = "error".to_owned();
-        let metadata_column = "user_metadata".to_owned();
-        let metadata_type = metadata.map_or_else(
-            || LogicalType::Struct(StructFields::new()).maybe(),
-            |metadata| metadata.value().logical_type().maybe(),
-        );
-        if let Some(metadata) = metadata {
-            use rtdb_tx::values::MetadataErasureUnit;
-
-            let unit = metadata.erasure_unit()?;
-            let linked = match &unit {
-                Some(MetadataErasureUnit::Table { table, id }) => Some((table.clone(), self.writes.buffer.iids(table).of(id))),
-                None => None,
-            };
-            let mut retained = StructFields::new();
-            let keep = match linked {
-                Some((table, iid)) if result.committed() => {
-                    let linked = self.writes.buffer.puts_metadata_unit(&table, iid, None)?;
-                    if linked {
-                        let erased_with = retention::metadata_erasure_key_parts(&table, iid, None);
-                        retained.insert(retention::METADATA_ERASURE_UNIT.into(), Value::Utf8(erased_with));
-                    }
-                    linked
-                }
-                _ => unit.is_none(),
-            };
-            if keep {
-                let expiry = Timestamp(observed.0.saturating_add(RECEIPT_WINDOW_MICROS));
-                retained.insert("_id".into(), Value::I64(key.tx_id.0));
-                retained.insert(metadata_column.clone(), metadata.value().clone());
-                self.writes.buffer.put(receipts_table(), retained, interval(observed, expiry)?)?;
-            }
-        }
-        let mut document = StructFields::from([
-            ("_id".into(), Value::I64(key.tx_id.0)), ("system_time".into(), time_value(key.system_time)),
-            ("source_position".into(), source.map_or(Value::Null, |position| Value::I64(position.0))),
-            ("source_log_time".into(), appended.map(time_value).unwrap_or(Value::Null)),
-            ("receipt_time".into(), time_value(observed)),
-            ("committed".into(), Value::Bool(result.committed())),
-            (metadata_column.clone(), Value::Null),
-            (error_column.clone(), error.map(|error| Value::Transit(error.as_slice().to_vec())).unwrap_or(Value::Null)),
-        ]);
-        if let Some(sample) = self.decision {
-            document.insert("decision_clock".into(), Value::Binary(rtdb_tx::OrderedClockEvidence {
-                observation: sample, slot: self.attempt.clock_slot,
-            }.encode().to_vec()));
-        }
-        self.writes.buffer.put(table.clone(), document, interval(key.system_time, Timestamp::MAX)?)?;
-        self.writes.buffer.declare_document_types(&table, [(&error_column, &LogicalType::Scalar(ScalarType::Transit).maybe()), (&metadata_column, &metadata_type)])
     }
 }
 
@@ -2764,14 +2665,15 @@ mod tests {
         for table in &tables { assert_eq!(tx.writes.buffer.contains_table(table), tx.writes.snapshot()?.contains_table(table), "{table:?}"); }
         assert!(tx.writes.buffer.contains_table(&items) && !tx.writes.buffer.contains_table(&receipts));
 
-        let clock = tx.observe_retention_clock(Timestamp(10), None).await?;
-        tx.retire_expired_receipts(clock).await?;
-        tx.retire_placed_outcomes(clock).await?;
+        let decision = tx.decision;
+        let clock = tx.receipts().observe_retention_clock(Timestamp(10), None, decision).await?;
+        tx.receipts().retire_expired_receipts(clock).await?;
+        tx.receipts().retire_placed_outcomes(clock).await?;
         assert!(tables[1..].iter().all(|table| !tx.writes.buffer.has_pending_table(table)));
 
         tx.writes.buffer.put(receipts.clone(), StructFields::from([("_id".into(), Value::Utf8("0/key".into()))]), Interval::new(Timestamp(0), Timestamp(5))?)?;
         for table in &tables { assert_eq!(tx.writes.buffer.contains_table(table), tx.writes.snapshot()?.contains_table(table), "{table:?}"); }
-        tx.retire_expired_receipts(clock).await?;
+        tx.receipts().retire_expired_receipts(clock).await?;
         Ok(())
     }
 

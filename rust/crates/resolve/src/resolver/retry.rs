@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_columnar::read_value;
 use rtdb_index::{Snapshot, read::Read};
 use rtdb_query::{QueryContext, QueryCursor};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, StructFields, TimeUnit, Timestamp, TransactionKey, TxId, Value};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, TimeUnit, Timestamp, TransactionKey, TxId, Value};
 use rtdb_format::PlacedAttemptScope;
 use sha2::{Digest, Sha256};
 
@@ -11,7 +11,8 @@ use rtdb_tx::bounded_retry::{BoundedRetry, bounded_receipts_table, duplicate, re
 use rtdb_tx::idempotency_window::{BoundedWindow, RetryBody, bounded_window, classify_retry_body};
 use rtdb_tx::source::{SourceGuard, SourceTransaction};
 
-use super::{OpenTransaction, ResolveContext, interval, open_read_query, receipt_bucket, receipt_id, receipts_table, time_value, tx_key_context};
+use super::{ResolveContext, open_read_query, receipt_bucket, receipt_id, receipts_table, time_value, tx_key_context};
+use super::retention::BoundedReceipt;
 
 pub(super) fn receipt_body(
     stored: Value,
@@ -55,12 +56,6 @@ impl RetryScope {
         }
         format!("receipt/v1/{:x}", digest.finalize())
     }
-}
-
-pub(super) struct BoundedReceipt {
-    id: String,
-    digest: String,
-    cutoff: Timestamp,
 }
 
 pub(super) struct ReceiptLookup {
@@ -188,18 +183,5 @@ impl ReceiptLookup {
             }
         }
         Ok(Ok(BoundedReceipt { id, digest, cutoff }))
-    }
-}
-
-impl OpenTransaction<'_> {
-    pub(super) fn write_bounded_receipt(&mut self, receipt: BoundedReceipt, observed: Timestamp) -> Result<()> {
-        let key = self.writes.tx_key();
-        let row = StructFields::from([
-            ("_id".into(), Value::Utf8(receipt.id)),
-            ("digest".into(), Value::Utf8(receipt.digest)),
-            ("tx_id".into(), Value::I64(key.tx_id.0)),
-            ("tx_system_time".into(), time_value(key.system_time)),
-        ]);
-        self.writes.buffer.put(bounded_receipts_table(), row, interval(observed, receipt.cutoff)?)
     }
 }
