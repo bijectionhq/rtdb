@@ -228,7 +228,7 @@ struct EgressState {
     cutoff: Option<DeliveryDeadline>,
     closed: bool,
     grants: Vec<PlaintextDelivery>,
-    store_replies: Vec<(crate::v1::store::StoreReplyGuard, Option<Arc<crate::state::StoreReadLease>>)>,
+    store_replies: Vec<(crate::v1::store::StoreReplyGuard, Option<Arc<rtdb_session::StoreReadLease>>)>,
 }
 
 impl FlightEgress {
@@ -261,7 +261,7 @@ impl FlightEgress {
     pub(crate) fn retain_store_reply(
         &self,
         guard: crate::v1::store::StoreReplyGuard,
-        reader: Option<Arc<crate::state::StoreReadLease>>,
+        reader: Option<Arc<rtdb_session::StoreReadLease>>,
     ) -> io::Result<()> {
         let mut state = self.state.lock().expect("Flight egress state");
         let cutoff_live = state.cutoff.is_none_or(|cutoff| cutoff.is_live());

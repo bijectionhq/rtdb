@@ -73,3 +73,6 @@ pub use state::{IDEMPOTENCY_KEY_PARAMETER, PLACED_TOKEN_PREFIX, QueryBasis, Sess
 
 mod lease;
 pub use lease::{Leased, Lookup, Registry, lease_duration};
+
+mod client;
+pub use client::{Caller, CallerOwner, ClientSession, ClientSessionBackend, ClientSessionError, ResourceOwner, SessionPlacement, StoreReadLease};

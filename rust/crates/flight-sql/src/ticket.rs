@@ -16,7 +16,8 @@ use tonic::Status;
 
 use rtdb_flight_wire::error::{invalid, status};
 use rtdb_flight_wire as wire;
-use crate::{protocol::XTDB_BASE64, state::Owner};
+use rtdb_session::CallerOwner;
+use crate::protocol::XTDB_BASE64;
 
 const MAC_BYTES: usize = 32;
 const NONCE_BYTES: usize = 16;
@@ -80,7 +81,7 @@ impl TicketBasis {
 }
 
 /// Binds an inspection ticket to the session that described it, under the service's ticket key.
-pub(crate) struct Binding<'a> { pub mac: Hmac<Sha256>, pub session: &'a str, pub owner: Owner }
+pub(crate) struct Binding<'a> { pub mac: Hmac<Sha256>, pub session: &'a str, pub owner: CallerOwner }
 
 const SIGN: u8 = 0;
 const MASK: u8 = 1;
@@ -92,8 +93,8 @@ impl Binding<'_> {
         mac.update(&(self.session.len() as u64).to_be_bytes());
         mac.update(self.session.as_bytes());
         match self.owner {
-            Owner::Anonymous => mac.update(&[0]),
-            Owner::Authenticated(id) => { mac.update(&[1]); mac.update(id.as_bytes()); }
+            CallerOwner::Anonymous => mac.update(&[0]),
+            CallerOwner::Authenticated(id) => { mac.update(&[1]); mac.update(id.as_bytes()); }
         }
         mac
     }
@@ -422,7 +423,7 @@ mod tests {
     use super::*;
     use uuid::Uuid;
 
-    fn binding<'a>(session: &'a str, owner: Owner, key: &[u8]) -> Binding<'a> {
+    fn binding<'a>(session: &'a str, owner: CallerOwner, key: &[u8]) -> Binding<'a> {
         Binding { mac: Hmac::<Sha256>::new_from_slice(key).unwrap(), session, owner }
     }
 
@@ -437,7 +438,7 @@ mod tests {
     #[test]
     fn run_ticket_round_trips_its_basis_cut_and_parameters() {
         let memory = MemoryBudget::new(1 << 20);
-        let owner = Owner::Authenticated(Uuid::from_bytes([7; 16]));
+        let owner = CallerOwner::Authenticated(Uuid::from_bytes([7; 16]));
         let signer = binding("session", owner, b"key");
         let instant = Instant::new(1, 234_567_001).unwrap();
         let cut = Cut::Visible(BTreeMap::from([("empty".to_owned(), None), ("xtdb".to_owned(), Some(instant))]));
@@ -467,7 +468,7 @@ mod tests {
 
     #[test]
     fn run_ticket_writes_large_parameter_ipc_with_separately_admitted_fields() {
-        let signer = binding("session", Owner::Anonymous, b"key");
+        let signer = binding("session", CallerOwner::Anonymous, b"key");
         let params = Bytes::from((0..(64 << 10) + 1).map(|offset| (offset % 251) as u8).collect::<Vec<_>>());
         let ticket = run(Cut::Snapshot("token".into()), Some(params.clone()));
         let fields = ticket.fields_bound().unwrap();
@@ -485,7 +486,7 @@ mod tests {
 
     #[test]
     fn run_ticket_borrows_parameter_text_and_accepts_escaped_or_repeated_fields() {
-        let signer = binding("session", Owner::Anonymous, b"key");
+        let signer = binding("session", CallerOwner::Anonymous, b"key");
         let memory = MemoryBudget::new(1 << 20);
         let params = Bytes::from_static(b"\x01\x02");
         let encoded = run(Cut::Snapshot("token".into()), Some(params.clone())).encode(&signer, &memory).unwrap();
@@ -513,10 +514,10 @@ mod tests {
     #[test]
     fn run_ticket_is_redeemable_by_another_session_owner_or_service() {
         let memory = MemoryBudget::new(1 << 20);
-        let owner = Owner::Authenticated(Uuid::from_bytes([7; 16]));
+        let owner = CallerOwner::Authenticated(Uuid::from_bytes([7; 16]));
         let signer = binding("session", owner, b"key");
         let encoded = run(Cut::Visible(BTreeMap::new()), None).encode(&signer, &memory).unwrap();
-        for other in [binding("other", owner, b"key"), binding("session", Owner::Anonymous, b"key"), binding("session", owner, b"restarted")] {
+        for other in [binding("other", owner, b"key"), binding("session", CallerOwner::Anonymous, b"key"), binding("session", owner, b"restarted")] {
             let Ok(Ticket::Run(decoded)) = Ticket::decode(&encoded, &other) else { panic!("run ticket for another session") };
             assert_eq!((decoded.database.as_str(), decoded.sql.as_str()), ("xtdb", "SELECT ?"));
         }
@@ -537,7 +538,7 @@ mod tests {
     #[test]
     fn run_ticket_is_the_references_query_ticket_json() {
         let memory = MemoryBudget::new(1 << 20);
-        let signer = binding("session", Owner::Anonymous, b"key");
+        let signer = binding("session", CallerOwner::Anonymous, b"key");
         let ticket = Ticket::Run(QueryRun {
             database: "xtdb".into(), sql: "SELECT 1".into(), search_path: vec!["public".into()],
             basis: TicketBasis { current_time: Instant::new(1_577_836_800, 0).unwrap(), timezone: "Europe/London".into(), snapshot_time: None,
@@ -564,7 +565,7 @@ mod tests {
 
     #[test]
     fn old_json_tickets_still_decode_and_parameter_base64_accepts_optional_padding() {
-        let signer = binding("session", Owner::Anonymous, b"key");
+        let signer = binding("session", CallerOwner::Anonymous, b"key");
         let previous_rtdb = Bytes::from_static(br#"{"type":"run","dbName":"xtdb","sql":"SELECT ?","params":"AQI","basis":{"currentTime":"2020-01-01T00:00:00Z","defaultTz":"Z","snapshotToken":"","snapshotTime":null},"awaitFloor":true}"#);
         let Ok(Ticket::Run(decoded)) = Ticket::decode(&previous_rtdb, &signer) else { panic!("previous RTDB run ticket") };
         assert_eq!(decoded.params.as_deref(), Some(&[1, 2][..]));
@@ -572,7 +573,7 @@ mod tests {
 
     #[test]
     fn the_released_xtdb_run_ticket_has_no_type_discriminator() {
-        let signer = binding("session", Owner::Anonymous, b"key");
+        let signer = binding("session", CallerOwner::Anonymous, b"key");
         let released = Bytes::from_static(br#"{"dbName":"xtdb","sql":"SELECT 1","params":null,"basis":{"currentTime":"2020-01-01T00:00:00Z","defaultTz":"Z","snapshotToken":"ChAKBHh0ZGISCAoGCIDCr/AF","snapshotTime":null}}"#);
         let Ok(Ticket::Run(decoded)) = Ticket::decode(&released, &signer) else { panic!("released XTDB run ticket") };
         assert_eq!((decoded.database.as_str(), decoded.sql.as_str()), ("xtdb", "SELECT 1"));
@@ -582,7 +583,7 @@ mod tests {
 
     #[test]
     fn an_unknown_ticket_timezone_is_an_invalid_ticket() {
-        let signer = binding("session", Owner::Anonymous, b"key");
+        let signer = binding("session", CallerOwner::Anonymous, b"key");
         let ticket = Bytes::from_static(br#"{"type":"run","dbName":"xtdb","sql":"SELECT 1","params":null,"basis":{"currentTime":"2020-01-01T00:00:00Z","defaultTz":"Invalid/Zone","snapshotToken":"","snapshotTime":null}}"#);
         let error = Ticket::decode(&ticket, &signer).err().unwrap();
         assert_eq!((error.code(), error.message()), (tonic::Code::InvalidArgument, "invalid ticket"));
@@ -591,11 +592,11 @@ mod tests {
     #[test]
     fn inspection_ticket_is_unknown_to_another_session_owner_or_service_and_rejects_tampering() {
         let memory = MemoryBudget::new(1 << 20);
-        let owner = Owner::Authenticated(Uuid::from_bytes([7; 16]));
+        let owner = CallerOwner::Authenticated(Uuid::from_bytes([7; 16]));
         let signer = binding("session", owner, b"key");
         let encoded = Ticket::Inspect(Inspection { database: "xtdb".into(), transaction: None, sql: "SHOW search_path".into(), search_path: Vec::new() })
             .encode(&signer, &memory).unwrap();
-        for other in [binding("other", owner, b"key"), binding("session", Owner::Anonymous, b"key"), binding("session", owner, b"restarted")] {
+        for other in [binding("other", owner, b"key"), binding("session", CallerOwner::Anonymous, b"key"), binding("session", owner, b"restarted")] {
             assert_eq!(Ticket::decode(&encoded, &other).err().unwrap().code(), tonic::Code::NotFound);
         }
         let tampered = std::str::from_utf8(&encoded).unwrap().replace("SHOW search_path", "SHOW timezone");
@@ -606,8 +607,8 @@ mod tests {
     #[test]
     fn empty_and_inspection_tickets_round_trip() {
         let memory = MemoryBudget::new(4096);
-        let signer = binding("session", Owner::Anonymous, b"key");
-        assert!(matches!(Ticket::decode(&Ticket::empty(&memory).unwrap(), &binding("other", Owner::Anonymous, b"x")), Ok(Ticket::Empty)));
+        let signer = binding("session", CallerOwner::Anonymous, b"key");
+        assert!(matches!(Ticket::decode(&Ticket::empty(&memory).unwrap(), &binding("other", CallerOwner::Anonymous, b"x")), Ok(Ticket::Empty)));
         let inspection = Ticket::Inspect(Inspection { database: "xtdb".into(), transaction: Some(Bytes::from_static(b"tx")), sql: "SHOW search_path".into(), search_path: vec!["public".into()] });
         let encoded = inspection.encode(&signer, &memory).unwrap();
         let Ok(Ticket::Inspect(decoded)) = Ticket::decode(&encoded, &signer) else { panic!("inspection ticket") };

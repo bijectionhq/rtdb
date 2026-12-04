@@ -16,6 +16,7 @@
 -- Rust SQL control values, parsing, and shared execution are in rust/crates/{plan,sql,node}/src/control.rs.
 -- The native pgwire protocol state is in rust/crates/pgwire/src/protocol.rs.
 -- Native Flight SQL handles and captured-basis execution are in rust/crates/flight-sql/src/{state,execute,actions}.rs.
+-- Flight catalog, placement and connection membership live in rust/crates/session/src/client.rs.
 -- Flight leases are managed by rust/crates/session/src/lease.rs.
 -- Native embedded ADBC and Clojure adapters are in rust/crates/ffi and bindings/jvm.
 -- The copying C Data bind gives embedded ADBC independent native buffers and releases the supplied Arrow data before returning.

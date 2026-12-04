@@ -3,7 +3,7 @@ use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
 use tonic::{Status, metadata::{MetadataMap, MetadataValue}};
 
 use super::{error, proto};
-use crate::state::Caller;
+use rtdb_session::Caller;
 
 const PROBE: &str = "x-rtdb-store-access-probe-bin";
 const DENIAL: &str = "x-rtdb-store-access-denial-bin";
@@ -19,7 +19,7 @@ pub(crate) fn probe(headers: &MetadataMap, handshake: bool) -> Result<Option<[u8
     Ok(Some(super::database_id(&bytes)?))
 }
 
-pub(crate) fn store_denial(caller: &Caller, database: &Database, expected: [u8; 16]) -> Status {
+pub(crate) fn store_denial(caller: &Caller<rtdb_auth::Principal>, database: &Database, expected: [u8; 16]) -> Status {
     let Some(principal) = caller.principal.user_id().filter(|_| caller.verified_credential) else {
         return Status::unauthenticated("A Store access probe requires a verified principal");
     };

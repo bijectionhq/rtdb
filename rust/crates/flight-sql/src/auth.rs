@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use hmac::{Hmac, Mac};
-use rtdb_auth::{Authenticator, Method};
+use rtdb_auth::{Authenticator, Method, Principal};
 use rtdb_node::SessionIdentity;
 use rtdb_types::{Anomaly, AnomalyCategory};
 use sha2::Sha256;
@@ -9,7 +9,8 @@ use subtle::ConstantTimeEq;
 use tonic::{Request, Status};
 use uuid::Uuid;
 use zeroize::Zeroizing;
-use crate::{protocol::XTDB_BASE64, state::{Caller, Owner}};
+use rtdb_session::{Caller, CallerOwner};
+use crate::protocol::XTDB_BASE64;
 
 pub(crate) const COOKIE: &str = "arrow_flight_session_id";
 fn decode_pair(encoded: &str, scheme: &str) -> Result<(Zeroizing<String>, Zeroizing<String>), Status> {
@@ -81,7 +82,7 @@ impl Authentication {
             self.store_drain_mac(session, database).verify_slice(&proof).is_ok()
         })
     }
-    pub async fn authenticate(&self, credentials: &Credentials<'_>, peer: Option<&str>) -> Result<Arc<Caller>, Status> {
+    pub async fn authenticate(&self, credentials: &Credentials<'_>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {
         let (principal, verified_credential) = match credentials {
             Credentials::None => { if self.authenticator.method_for(None, peer) != Some(Method::Trust) { return Err(unauthenticated("authentication required")); } (self.authenticator.unauthenticated().map_err(auth_error)?, false) }
             Credentials::Bearer(_) => return Err(unauthenticated("unknown session")),
@@ -97,23 +98,23 @@ impl Authentication {
                 if self.authenticator.method_for(principal.user(), peer) != Some(Method::ClientCredentials) { return Err(unauthenticated(format!("Client credentials authentication failed for client: {}", id.as_str()))); } (principal, true)
             }
         };
-        let owner = if matches!(credentials, Credentials::None) { Owner::Anonymous } else { Owner::Authenticated(Uuid::new_v4()) };
+        let owner = if matches!(credentials, Credentials::None) { CallerOwner::Anonymous } else { CallerOwner::Authenticated(Uuid::new_v4()) };
         Ok(Arc::new(Caller { owner, principal, mac: credentials.raw().map(|raw| self.mac(raw)), verified_credential }))
     }
 
-    pub fn authenticate_resumed(&self, user: Option<&str>, peer: Option<&str>) -> Result<Arc<Caller>, Status> {
+    pub fn authenticate_resumed(&self, user: Option<&str>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {
         let (principal, owner) = match user {
             None => {
                 if self.authenticator.method_for(None, peer) != Some(Method::Trust) {
                     return Err(unauthenticated("authentication required"));
                 }
-                (self.authenticator.unauthenticated().map_err(auth_error)?, Owner::Anonymous)
+                (self.authenticator.unauthenticated().map_err(auth_error)?, CallerOwner::Anonymous)
             }
             Some(user) => {
                 if !matches!(self.authenticator.method_for(Some(user), peer), Some(Method::Trust | Method::Password)) {
                     return Err(unauthenticated(format!("no resumable authentication record found for user: {user}")));
                 }
-                (self.authenticator.authenticate_trusted(user).map_err(auth_error)?, Owner::Authenticated(Uuid::new_v4()))
+                (self.authenticator.authenticate_trusted(user).map_err(auth_error)?, CallerOwner::Authenticated(Uuid::new_v4()))
             }
         };
         Ok(Arc::new(Caller { owner, principal, mac: None, verified_credential: false }))

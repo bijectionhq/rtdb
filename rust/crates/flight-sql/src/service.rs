@@ -1,4 +1,4 @@
-use rtdb_session::{Leased, Lookup, Registry, lease_duration};
+use rtdb_session::{ClientSession, Leased, Lookup, Registry, SessionPlacement, StoreReadLease, lease_duration};
 use std::{pin::Pin, sync::Arc};
 use arrow_flight::{self as flight, flight_service_server::FlightService, sql::{Any, Command, ProstMessageExt, TicketStatementQuery}};
 use bytes::Bytes;
@@ -14,7 +14,7 @@ use uuid::Uuid;
 use rtdb_storage::sealing::{DeliveryDeadline, PlaintextDelivery};
 use rtdb_flight_wire::error::{arrow, cancelled, status, unsupported};
 use rtdb_flight_wire as wire;
-use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Credentials}, server::{Binding, ServerStatus}, state::{ConnectionResource, Prepared, PreparedScope, Session, SessionPlacement, StoreReadLease, Transaction}};
+use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Credentials}, server::{Binding, ServerStatus}, state::{ConnectionResource, FlightNode, Prepared, PreparedScope, TimedStoreSession, Transaction}};
 use rtdb_store_api::{STORE_RELEASE_HEADER, StoreRelease};
 
 pub(crate) mod store_drain;
@@ -38,7 +38,7 @@ pub(crate) struct Inner {
     pub config: FlightConfig,
     binding: Binding,
     pub cancellation: CancellationToken,
-    pub sessions: Registry<String, Session>,
+    pub sessions: Registry<String, ClientSession<FlightNode, StoreRelease, TimedStoreSession>>,
     pub transactions: Registry<Bytes, Transaction>,
     pub prepared: Registry<Bytes, Prepared>,
     pub exact_read_slots: Arc<Semaphore>,
@@ -113,7 +113,7 @@ impl CallKind {
 }
 pub(crate) struct Call {
     service: Service,
-    pub session: Arc<Session>,
+    pub session: Arc<ClientSession<FlightNode, StoreRelease, TimedStoreSession>>,
     pub minted: bool,
     pub database: String,
     pub cancellation: CancellationToken,
@@ -144,7 +144,7 @@ impl Admission {
     fn new(service: Service, permit: OwnedSemaphorePermit) -> Self { service.0.status.send_modify(|status| status.active_calls += 1); Self { service, permit: Some(permit) } }
 }
 impl Drop for Admission { fn drop(&mut self) { self.permit.take(); self.service.0.status.send_modify(|status| status.active_calls -= 1); self.service.publish(); } }
-struct AcquiredSession { service: Service, session: Arc<Session> }
+struct AcquiredSession { service: Service, session: Arc<ClientSession<FlightNode, StoreRelease, TimedStoreSession>> }
 impl Drop for AcquiredSession { fn drop(&mut self) { self.service.0.sessions.release(&self.session.id); self.service.publish(); } }
 impl Drop for Call {
     fn drop(&mut self) { self.cancellation.cancel(); self._lease.take(); }
@@ -346,11 +346,11 @@ impl Service {
         pub(crate) fn ticket_binding<'a>(&self, call: &'a Call) -> crate::ticket::Binding<'a> {
         crate::ticket::Binding { mac: self.0.auth.ticket_mac(), session: &call.session.id, owner: call.session.caller.owner }
     }
-    fn fence_session(&self, session: &Session) {
+    fn fence_session(&self, session: &ClientSession<FlightNode, StoreRelease, TimedStoreSession>) {
         session.close();
         self.0.exact_reads.close_where(|read| read.session == session.id);
     }
-    fn retire_session(&self, session: &Session) {
+    fn retire_session(&self, session: &ClientSession<FlightNode, StoreRelease, TimedStoreSession>) {
         self.fence_session(session);
         self.0.sessions.retire(&session.id);
     }
@@ -624,24 +624,25 @@ impl Service {
                 Some(SessionPlacement::ExactReplica { name, installation, instance })
             } else if let Some(attachment) = follower_attachment {
                 caller.principal.authorize_database(attachment.name(), DatabaseAccess::Read).map_err(status)?;
-                Some(SessionPlacement::catalog(&attachment, false))
+                Some(SessionPlacement::catalog(attachment.name().into(), &attachment, false))
             } else if let Some(grant) = caller.principal.workload_grant()
                 .filter(|grant| grant.is_placement_fence())
             {
-                Some(SessionPlacement::catalog(&catalog.database(grant.database()).map_err(status)?, false))
+                let database = catalog.database(grant.database()).map_err(status)?;
+                Some(SessionPlacement::catalog(database.name().into(), &database, false))
             } else {
                 let name = placed_name()?;
                 if caller.principal.label_scope().is_none() {
                     caller.principal.authorize_database(name, DatabaseAccess::Read).map_err(status)?;
                 }
                 let attachment = match verified_attachment { Some(attachment) => attachment, None => catalog.database(name).map_err(status)? };
-                Some(SessionPlacement::catalog(&attachment, exact_writer))
+                Some(SessionPlacement::catalog(attachment.name().into(), &attachment, exact_writer))
             };
             #[cfg(feature = "multi")]
             let (placement, timed_store_session) = match timed_store {
                 Some(database_id) => {
                     let (database, session) = self.admit_timed_store_handshake(&caller, placed_name()?, database_id).await?;
-                    (Some(SessionPlacement::catalog(&database, false)), Some(session))
+                    (Some(SessionPlacement::catalog(database.name().into(), &database, false)), Some(session))
                 }
                 None => (placement, None),
             };
@@ -664,7 +665,7 @@ impl Service {
                     values.next().is_some_and(|value| value == "1") && values.next().is_none()
                 };
             let capacity = 1024 + placement.as_ref().map_or(0, |placement| placement.name().len());
-            let session = Arc::new(Session::new(Uuid::new_v4().to_string(), Arc::clone(&caller),
+            let session = Arc::new(ClientSession::<FlightNode, _, _>::new(Uuid::new_v4().to_string(), Arc::clone(&caller),
                 placement, fresh_replica, store_release, timed_store_session, store_drain_enrolled,
                 exact_resume_principal,
                 self.memory().reserve(capacity).map_err(status)?));
@@ -804,7 +805,7 @@ impl FlightService for Service {
         let owned_store = retained_basis_append && self.admits_owned_store_handshake(&call).await;
         let address_closes = owned_store && crate::v1::store::ADDRESS_CLOSE_PROVIDER_READY;
         #[cfg(feature = "multi")]
-        let timed_append = call.session.timed_store_database_id();
+        let timed_append = call.session.timed_store.as_ref().map(|session| session.database_id);
         #[cfg(feature = "multi")]
         let version_hold = call.minted && self.supports_store_version_holds(&call).await;
         let exact_resume_principal = if call.minted && call.session.exact_read_only() {
