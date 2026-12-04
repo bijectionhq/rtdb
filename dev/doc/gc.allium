@@ -350,11 +350,12 @@ rule ReleaseLostRoots {
     -- A lost database is never disposed, since its successor is born on its durable checkpoint and reads its files in place, as do the forks it took before its loss; its roots are released instead.
     -- The release takes two witnesses, both read from the log and the domain store, never from a node's belief: the lost database's checked `End` with cause `Lost` naming its successor (`LostEnd`), and a registered root of that successor's own (`SuccessorRooted`).
     -- Without the second it is refused with the retryable `rtdb.multi/loss-successor-unrooted`, and the successor's first root cut arms the pass that retries it.
-    -- Before it releases anything it settles what the lost database owes exactly as a disposal does: every OwedCustodyDestroy of its family it can execute, then `rtdb.multi/disposal-awaits-destroy` while one is still owed, and a recorded resolution of every predicate erase whose scope names it, else `rtdb.multi/disposal-awaits-resolution`.
+    -- Before it releases anything it settles what the lost database owes exactly as a disposal does: every OwedCustodyDestroy of its family it can execute, then `rtdb.multi/disposal-awaits-destroy` while one it waits on is still owed, and a recorded resolution of every predicate erase whose scope names it, else `rtdb.multi/disposal-awaits-resolution`.
+    -- It waits on the destroys by disposal's origin rule: while a member of the family stays live, and its successor always does, only on those the lost database originated, since a destroy the successor owes keeps its evidence in the successor; the lineage's final disposal still waits on every destroy of the family.
     -- Each deferral within `DEADLINE_MARGIN` of the deadline it waits on raises the incident a disposal would.
     -- The release writes one final `RetirementRecord` at the disposal position: everything the lost database's current roots reach, what its log names beyond them, and its root objects.
     -- It then records `collection/loss-released/<database>`, from which point its newest root object is no longer one of its current roots, and deregisters its roots, keeping each pin whose child is neither disposed nor registered.
-    -- The final record cannot settle before that marker, since the lost database's newest root is current until then, so a release that stops part-way repeats whole and finds its record written.
+    -- The final record cannot settle before that marker, since the lost database's newest root is current until then, so a release that stops before it repeats whole and finds its record written, and one that stops after it deregisters the roots again before it collects.
     -- The record then settles as any other: it waits while a root of the lost database is current, a pin, an open edge or a fork child's birth root among them, and deletes only what no current root of the lineage reaches.
     -- Nothing under the lost database's prefixes is swept, so whatever its successor or another fork of it still reaches stays until their own roots stop reaching it.
     -- Its segment keys follow the ordinary drop and orphan rules, and its lineage manifest, BirthRecord and erase ledger stay for its descendants.
@@ -362,7 +363,7 @@ rule ReleaseLostRoots {
     when: ReleaseLostRoots(database)
 
     requires: lost_to(database) = successor and registered_roots(successor) != {}
-    requires: owed_custody_destroys(family(database)) = {} and unresolved_predicate_erases(database) = {}
+    requires: owed_custody_destroys(family(database), origin: database) = {} and unresolved_predicate_erases(database) = {}
 
     ensures:
         RetirementRecord.created(database: database, at: disposal_position, root: zero_digest,
