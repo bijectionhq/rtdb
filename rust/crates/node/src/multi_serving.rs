@@ -2620,6 +2620,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_read_at_a_cut_before_its_parent_revoked_and_destroyed_a_group_reads_the_groups_rows_as_absent() {
+        use rtdb_storage::sealing::keyrings::L_KEY;
+        let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(true).await;
+        let cancellation = CancellationToken::new();
+        let before = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap().cut;
+        let mut parent = parent.database().lock().await;
+        let inventory_sha256 = parent.head().meta.custody_inventory([5; 16]).unwrap().sha256;
+        parent.transact(&single(5, Op::RevokeCustodyGroup { group: [5; 16], inventory_sha256 })).await.unwrap();
+        assert!(parent.token_authority().custody_vault().destroyed([5; 16]).await.unwrap(), "the revocation destroyed the key at once");
+        drop(parent);
+        cell.advance_lease(L_KEY / 2);
+        let notes = || Reads::Tables(vec![TableRef::new("public", "notes")]);
+        for at in [At::Exactly(before.basis), At::AsOf(before.system_time)] {
+            let view = child.query(QuerySource::new(at, notes()), false, Timestamp(10), &cancellation).await.unwrap();
+            assert_eq!(opened_titles(view, &cell).await.unwrap(), vec![Value::Utf8("kept".into()), Value::Utf8("own".into())],
+                "a read held at {at:?}, from before the revocation, masks the group's rows rather than erroring");
+        }
+    }
+
+    #[tokio::test]
     async fn a_childs_row_whose_key_its_parent_destroyed_without_revoking_its_group_still_refuses_unit_unreadable() {
         use rtdb_storage::sealing::keyrings::L_KEY;
         let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(true).await;

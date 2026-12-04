@@ -2925,6 +2925,12 @@ async fn a_revocation_still_owed_when_its_writer_parks_is_handed_over_and_the_ne
 /// A database whose revocation of its own group `[5; 16]` was acknowledged while the key home could not read the key,
 /// so no writer destroyed it, with the vault that reads the key.
 async fn a_revocation_left_owed() -> (Cell, rtdb_crypt::CustodyVault) {
+    let (cell, vault, _failing) = a_revocation_left_owed_with_outage().await;
+    (cell, vault)
+}
+
+/// [`a_revocation_left_owed`], with the flag that makes the key home fail custody key reads again.
+async fn a_revocation_left_owed_with_outage() -> (Cell, rtdb_crypt::CustodyVault, Arc<std::sync::atomic::AtomicBool>) {
     let (cell, failing) = custody_outage().await;
     let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
     let group = [5; 16];
@@ -2938,7 +2944,23 @@ async fn a_revocation_left_owed() -> (Cell, rtdb_crypt::CustodyVault) {
     drop(writer);
     failing.store(false, Ordering::SeqCst);
     vault.check_readable(group).await.expect("no writer destroyed the key");
-    (cell, vault)
+    (cell, vault, failing)
+}
+
+#[tokio::test]
+async fn a_disposal_with_an_owed_destroy_executes_it_before_the_lineage_key_goes_and_a_crash_between_them_leaves_it_due() {
+    let (cell, vault, failing) = a_revocation_left_owed_with_outage().await;
+    failing.store(true, Ordering::SeqCst);
+    assert!(cell.storage.dispose(DATABASE).await.is_err(), "a disposal that cannot execute the owed destroy stops before the family ends");
+    failing.store(false, Ordering::SeqCst);
+    assert_eq!(owed_destroys(&cell).await.len(), 1, "the destroy is still due");
+    vault.check_readable([5; 16]).await.expect("neither the key nor its lineage key went");
+
+    for _ in 0..8 {
+        if cell.storage.collect_disposed(DATABASE).await.unwrap() == crate::DisposalProgress::Gone { break; }
+    }
+    assert!(owed_destroys(&cell).await.is_empty());
+    assert!(vault.check_readable([5; 16]).await.is_err());
 }
 
 #[tokio::test]

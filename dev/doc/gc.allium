@@ -406,6 +406,13 @@ rule RetireEmptiedKeyring {
         ring.retired = true
 }
 
+invariant OwedDestroysOutliveNoLineage {
+    -- No disposal removes a fork family's lineage key or its birth records while an OwedCustodyDestroy of the family is unexecuted.
+    -- The founder's last disposal pass executes every one first, and a pass that cannot execute one fails and stays due, so a crash between the destroy and the lineage key's removal leaves the record to the next pass.
+    for owed in OwedCustodyDestroy.all:
+        not lineage_destroyed(owed.lineage)
+}
+
 invariant RetainedRootsAreComplete {
     -- Every object reachable from a root registered before a deletion begins survives it.
     -- Registration precedes publication, so a reader that installs a published root finds every page and file it names.
@@ -413,6 +420,10 @@ invariant RetainedRootsAreComplete {
         for o in reachable_pages(root) + live_descriptor_objects(root):
             o.exists
 }
+
+deferred lineage_destroyed
+    -- Whether the fork family's lineage key is destroyed: its create-only `lineage/<l>/destroyed` marker exists in the key home (BirthRecord).
+    -- See: db/src/domain/lineage_secrets.rs (KeyHomeLineageSecrets::destroy)
 
 deferred reachable_pages
     -- The pages a root reaches: its top page, then its schema, stats and sketch pages and every table, leaf and fold-metadata page it names, each read once and authenticated against the digest its parent recorded.
