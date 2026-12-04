@@ -259,7 +259,11 @@ pub enum Replacement {
 impl Replacement {
     /// The replacement `record`, the output of a [`SuccessorJob`], describes.
     pub fn of(record: &PublishRecord) -> Result<Self> {
-        match record.wire().outputs.as_slice() {
+        Self::of_outputs(&record.wire().outputs)
+    }
+
+    fn of_outputs(outputs: &[publication::File]) -> Result<Self> {
+        match outputs {
             [] => Ok(Self::Emptied),
             [file] => Ok(Self::File(Box::new(file.clone()))),
             outputs => Err(rtdb_types::Anomaly::fault("rtdb.maintenance/successor-split",
@@ -478,12 +482,7 @@ mod successor_tests {
 
     #[test]
     fn a_successor_record_with_two_outputs_is_refused() {
-        let publication = rtdb_types::kernel::Publication {
-            table_oid: 1, base: Pos(1), inputs: Vec::new(), tail: None, outputs: Vec::new(),
-            drop_markers_below: None, absorbs_erase: None, horizon: None,
-        };
         let file = publication::File::default();
-        let record = PublishRecord::new(&publication, vec![file.clone(), file]).unwrap();
-        assert_eq!(Replacement::of(&record).err().map(|error| error.code), Some("rtdb.maintenance/successor-split".into()));
+        assert_eq!(Replacement::of_outputs(&[file.clone(), file]).err().map(|error| error.code), Some("rtdb.maintenance/successor-split".into()));
     }
 }
