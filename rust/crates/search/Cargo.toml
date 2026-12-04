@@ -17,7 +17,6 @@ rtdb-cache.workspace = true
 rtdb-index-inventory.workspace = true
 rtdb-index-live.workspace = true
 rtdb-index-artefact.workspace = true
-rtdb-index-catalog.workspace = true
 rtdb-query-accelerate.workspace = true
 rtdb-types.workspace = true
 rtdb-temporal.workspace = true

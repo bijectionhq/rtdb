@@ -25,6 +25,7 @@ pub mod install;
 pub mod root_metadata;
 pub mod sketch;
 pub mod store_writer;
+pub mod table_catalog;
 #[path = "../../index-writer/src/writer_fence.rs"]
 mod writer_fence;
 pub mod search;

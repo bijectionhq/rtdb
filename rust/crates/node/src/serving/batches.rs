@@ -231,7 +231,7 @@ mod tests {
         use rtdb_index_live::{LiveIndex, StagedWrite, TableWrite};
         use rtdb_index_live::IndexBatch;
         use rtdb_index_meta::FoldMeta;
-        use rtdb_index_catalog::TableCatalog;
+        use rtdb_fold::table_catalog::TableCatalog;
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::store::ObjectKey;
         use rtdb_storage::ObjectStore;

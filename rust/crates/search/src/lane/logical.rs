@@ -9,7 +9,7 @@ use rtdb_types::object_keys::{ArtefactId, TableSlug, TrieKey};
 use rtdb_index::PartitionValue;
 use rtdb_index_snapshot::Snapshot;
 use rtdb_index_inventory::TrieCatalog;
-use rtdb_index_catalog::Decision;
+use rtdb_fold::table_catalog::Decision;
 use rtdb_index_artefact::{StagedDerived, StagingDirectory, stage_blocking};
 use rtdb_index::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
 use rtdb_index_artefact::{ArtefactPublisher, SnapshotSource};
@@ -1093,7 +1093,7 @@ mod tests {
     use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
     use rtdb_index_artefact::DerivedPublisher;
     use rtdb_index_meta::FoldMeta;
-    use rtdb_index_catalog::{TableCatalog, TableMeta};
+    use rtdb_fold::table_catalog::{TableCatalog, TableMeta};
     use rtdb_index::table_history::{HistoryVisitor, TableHistorySource};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_store_fs::LocalStore;

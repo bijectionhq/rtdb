@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 use rtdb_crypt::{database_keys::DatabaseKeys, token_keys::StoredTokenKeys, tokens::TokenAuthority};
 use rtdb_format::db_log::Record;
 use rtdb_index::head::HeadState;
-use rtdb_index_catalog::{Limits, UnpublishedBudget};
+use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_index_store::KeyRange;
 use rtdb_index_meta::{FoldMetaEffect, Cut};
 use logkeeper_contract::Lsn;

@@ -1371,7 +1371,7 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
     use rtdb_index_live::TransactionBuffer;
     use rtdb_index_inventory::TrieCatalog;
     use rtdb_index_live::LiveIndex;
-    use rtdb_index_catalog::TableCatalog;
+    use rtdb_fold::table_catalog::TableCatalog;
     use rtdb_types::{Interval, StructFields, TransactionKey, TxId, Value};
 
     let memory = MemoryBudget::new(4 << 20);

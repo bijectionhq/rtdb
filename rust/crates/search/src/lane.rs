@@ -9,7 +9,7 @@ use rtdb_fold::search::{PreparedSearchDelta, SearchDelta, ServingSearch};
 use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::ArrowFile, log::proto::ArtefactRecord};
 use rtdb_types::object_keys::{ArtefactId, ArtefactOwner};
 use rtdb_index::{PartitionValue, read::Read};
-use rtdb_index_catalog::Decision;
+use rtdb_fold::table_catalog::Decision;
 use rtdb_index_artefact::DerivedPublisher;
 use rtdb_index_artefact::{ArtefactStager, StagedDerived, StagingDirectory, stage_blocking, staged_reader_sha256};
 use rtdb_index_artefact::ArtefactBuilder;

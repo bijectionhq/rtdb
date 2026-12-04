@@ -10,8 +10,8 @@ use rtdb_types::object_keys::{PhysicalObjectName, TrieKey, published_object_key}
 use rtdb_index::{PartitionState, PartitionValue};
 use rtdb_index_pages::{BoundedCatalog, CatalogEvent, PageCache};
 use rtdb_index_inventory::TrieCatalog;
-use rtdb_index_catalog::Decision;
-use rtdb_index_catalog::TableCatalog;
+use rtdb_fold::table_catalog::Decision;
+use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionFailure, CompactionJob, CompactionObserver, CompactionPublisher, MergeConfig, SegmentCompactor};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::StoredObject;

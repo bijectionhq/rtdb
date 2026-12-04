@@ -152,7 +152,7 @@ fi
 # a field skipped while serializing shifts every field after it, and the value no longer decodes. In the crates whose
 # types those encodings reach, a field may be skipped only where its type is encoded self-describingly alone, as named
 # below by file and field.
-positional_crates=(tx index index-pages index-inventory index-store index-ledger index-snapshot index-live index-artefact index-meta index-writer index-catalog index-io types columnar crypt format plan sql query temporal spatial expr storage metrics trie fold maintenance)
+positional_crates=(tx index index-pages index-inventory index-store index-ledger index-snapshot index-live index-artefact index-meta index-writer index-io types columnar crypt format plan sql query temporal spatial expr storage metrics trie fold maintenance)
 self_describing_skips=(
   'rust/crates/index-ledger/src/erase_ledger.rs:source_cursor'
   'rust/crates/format/src/diagnostics.rs:(code|data|message)'

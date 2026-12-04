@@ -11,7 +11,7 @@ use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{ObjectName, Pos}};
 use rtdb_index_artefact::{DerivedCatalog, DerivedInput, StagedDerived};
 
-use rtdb_index_catalog::Decision;
+use rtdb_fold::table_catalog::Decision;
 use rtdb_index_artefact::DerivedPublisher;
 use rtdb_index_inventory::{TrieCatalog, TrieObjects};
 

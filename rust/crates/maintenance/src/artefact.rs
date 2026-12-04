@@ -5,7 +5,7 @@ use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered}
 use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_types::object_keys::{ArtefactId, TrieKey};
 use rtdb_index::PartitionValue;
-use rtdb_index_catalog::Decision;
+use rtdb_fold::table_catalog::Decision;
 use rtdb_index_artefact::{ArtefactBuilder, ArtefactPublisher, SnapshotSource};
 use rtdb_index::{artefact::available_artefact_jobs, artefact::retired_artefacts, artefact::stray_artefacts};
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};

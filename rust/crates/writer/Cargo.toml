@@ -18,7 +18,6 @@ rtdb-store.workspace = true
 rtdb-index-live.workspace = true
 rtdb-index-io.workspace = true
 rtdb-index-artefact.workspace = true
-rtdb-index-catalog.workspace = true
 rtdb-index-meta.workspace = true
 rtdb-index-store.workspace = true
 arrow-array.workspace = true

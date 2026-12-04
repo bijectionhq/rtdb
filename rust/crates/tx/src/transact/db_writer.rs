@@ -16,7 +16,7 @@ pub use rtdb_index::head::HeadState;
 pub(crate) use rtdb_index_meta::Cut;
 use rtdb_index_live::TransactionBuffer;
 use rtdb_index_live::StagedWrite;
-use rtdb_index_catalog::TableCatalog;
+use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_fold::erase_mask::LineageErasures;
 use rtdb_index_meta::{store_rows::StoreReads, store_rows::store_key_iid, store_rows::store_keys_table, store_rows::store_table};
 use rtdb_index_store::StoreView;

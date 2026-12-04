@@ -44,7 +44,7 @@ pub struct DomainOptions {
     /// Each database's `MultiOptions::drift_micros`: an ordering hint for the Store ordering clock only.
     /// Visibility, expiry, deletion and admission take keeper-witnessed time (`Log::witness`), never this bound.
     pub drift_micros: i64,
-    pub limits: rtdb_index_catalog::Limits,
+    pub limits: rtdb_fold::table_catalog::Limits,
     pub fold_meta_limits: rtdb_index_meta::FoldMetaLimits,
     pub flush_max_age: Duration,
     pub cache_bytes: u64,

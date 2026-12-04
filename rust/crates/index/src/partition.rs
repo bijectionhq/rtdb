@@ -13,7 +13,7 @@ use rtdb_index_inventory::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_fold::search::ServingSearch;
 use rtdb_index_live::{FrozenLive, LiveIndex, StagedWrite};
 use rtdb_index_meta::FoldMeta;
-use rtdb_index_catalog::TableCatalog;
+use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_fold::erase_mask::LineageErasures;
 
 mod read_selection;
@@ -544,7 +544,7 @@ mod tests {
         let row = |name: &str, version: i64| StructFields::from([
             ("_id".into(), Value::Utf8(name.into())), ("version".into(), Value::I64(version)),
         ]);
-        let key = |name: &str, version: i64| rtdb_index_catalog::DefinitionKey { scope: "xt".into(), id: name.into(), version };
+        let key = |name: &str, version: i64| rtdb_fold::table_catalog::DefinitionKey { scope: "xt".into(), id: name.into(), version };
         let mut staged: Vec<Arc<rtdb_index_live::StagedWrite>> = Vec::new();
         for (id, change) in [(0, Some("body")), (1, Some("title")), (2, None), (3, Some("body"))] {
             let base = state.resolving_snapshot(&staged).unwrap();
@@ -605,7 +605,7 @@ mod tests {
 #[cfg(test)]
 #[test]
 fn column_types_are_joined_again_under_another_table_catalog() {
-    use rtdb_index_catalog::TableCatalog;
+    use rtdb_fold::table_catalog::TableCatalog;
     use rtdb_index_inventory::TrieCatalog;
     use rtdb_types::StructFields;
 

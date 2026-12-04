@@ -5,7 +5,7 @@ use rtdb_index_snapshot::Snapshot;
 use crate::{StoredEvent, StoredOperation};
 use rtdb_index_snapshot::{ReadBasis, hides_stored_event};
 use rtdb_index_meta::{store_rows::StoreReads, store_rows::store_keys_table, store_rows::store_table};
-use rtdb_index_catalog::Admission;
+use rtdb_fold::table_catalog::Admission;
 use rtdb_index_meta::Cut;
 use rtdb_cache::cache::BufferPool;
 use rtdb_temporal::time_map::{self, TimeLookup, batch_iid, batches_table, receipt_id, receipts_table};

@@ -18,7 +18,7 @@ use rtdb_index::HeadState;
 use rtdb_index::PartitionValue;
 use rtdb_index_artefact::ArtefactKind;
 use rtdb_index_inventory::TrieCatalog;
-use rtdb_index_catalog::Decision;
+use rtdb_fold::table_catalog::Decision;
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_maintenance::jobs::{JobReply, JobRequest};
 use rtdb_node::{

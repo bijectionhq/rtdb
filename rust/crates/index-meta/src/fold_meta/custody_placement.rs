@@ -411,7 +411,7 @@ mod tests {
     use crate::Cut;
     use rtdb_format::{protected_row::CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, protected_row::CUSTODY_PAYLOAD_COLUMN};
     use rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN;
-    use rtdb_index_catalog::TableCatalog;
+    use rtdb_fold::table_catalog::TableCatalog;
 
     #[test]
     fn a_placed_row_is_found_by_the_keyed_iid_its_occurrence_folded() -> Result<()> {

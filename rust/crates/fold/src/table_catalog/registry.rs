@@ -520,7 +520,7 @@ mod tests {
     }
 }
 
-impl rtdb_fold::TableOids for TableCatalog {
+impl crate::TableOids for TableCatalog {
     fn oid(&self, table: &TableRef) -> Option<u32> { self.entry(table).map(|entry| entry.oid) }
 
     fn table_of(&self, oid: u32) -> Option<&TableRef> { self.table_of(oid) }

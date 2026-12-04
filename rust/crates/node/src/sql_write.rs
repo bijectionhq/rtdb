@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
-use rtdb_index_catalog::Admission;
+use rtdb_fold::table_catalog::Admission;
 use rtdb_tx::transact::{Guard, Op, Outcome, Receipt, Transact, Window, session_ops, unnamed_entities};
 use rtdb_index_meta::CustodyGroupId;
 use rtdb_resolve::{ScheduledOperation, SqlResolve, WriterBatch};

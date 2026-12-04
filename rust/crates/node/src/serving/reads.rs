@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_index::head::HeadState;
-use rtdb_index_catalog::{Admission, Limits, UnpublishedBudget};
+use rtdb_fold::table_catalog::{Admission, Limits, UnpublishedBudget};
 use rtdb_index_meta::Cut;
 use rtdb_index_reader::{ReadKey, ReadSet, prefetch, projected_basis};
 use rtdb_cache::cache::BufferPool;

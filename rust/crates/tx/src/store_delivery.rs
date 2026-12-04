@@ -6,7 +6,7 @@ use rtdb_cache::cache::BufferPool;
 use rtdb_format::db_log::Record;
 use rtdb_index::head::HeadState;
 use rtdb_index_reader::{ReadKey, prefetch};
-use rtdb_index_catalog::{Limits, UnpublishedBudget};
+use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_index_meta::store_rows::store_table;
 use rtdb_index_store::{KeyRange, StoreView, closure_fence::{ClosureMarkerReads, check_unapplied_closures, closure_marker_ranges, needs_closure_check}};
 use rtdb_log::{DbLogError, db_log::{DbLog, db_log_error, log_head_regressed, log_record_regressed, next}};

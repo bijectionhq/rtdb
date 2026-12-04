@@ -697,7 +697,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     let rollup = cell.storage.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().remove(0);
     let built = worker.build(&rollup, &cancellation).await.unwrap().expect("the L0 roll-up is offered");
     let rollup_keyrings = output_keyrings(&built);
-    assert_eq!(writer.flush_writer().accept_job(&rollup, JobReply::Built(built)).await.unwrap(), Some(rtdb_index_catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&rollup, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied));
 
     let erased = writer.writes().transact(&request(3, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap().basis.position();
     writer.writes().transact(&put(4, 4, "after")).await.unwrap();
@@ -719,7 +719,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     let keyrings = output_keyrings(&built);
     assert_eq!(keyrings.len(), 1, "the rewrite seals its outputs under its own publication's keyring");
     assert!(keyrings.is_disjoint(&rollup_keyrings), "no output of the rewrite is sealed under the tainted file's keyring");
-    assert_eq!(writer.flush_writer().accept_job(&rewrite, JobReply::Built(built)).await.unwrap(), Some(rtdb_index_catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&rewrite, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied));
     assert_eq!(tainted(&writer).await, 0);
     assert!(writer.writes().tx_status(&[2; 16]).await.is_ok(), "the rows the erase spared still read");
 }
@@ -989,7 +989,7 @@ async fn visible_adapter_rows(writer: &MultiDatabase) -> u64 {
 
 /// How many `docs` rows `writer`'s head reads as of `cut` with `column` present.
 async fn present_at(writer: &MultiDatabase, cut: rtdb_index_meta::Cut, column: &str) -> u64 {
-    use rtdb_index_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
     use rtdb_index_reader::{CountRange, ReadKey};
     let head = writer.head();
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec![column.into()], valid_at: None } };
@@ -1051,7 +1051,7 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
     let requests = cell.storage.compaction_requests(DATABASE, root).await.unwrap();
     let request = requests.first().expect("the files the restore caps are offered for rewrite");
     let built = worker.build(request, &cancellation).await.unwrap().expect("a job planned on the new root builds");
-    assert_eq!(writer.flush_writer().accept_job(request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index_catalog::Decision::Applied),
+    assert_eq!(writer.flush_writer().accept_job(request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied),
         "a job planned at the restore's record read the files under its cap");
     let table = |request: &rtdb_maintenance::jobs::JobRequest| match &request.job {
         rtdb_maintenance::jobs::JobKind::Compaction { table, .. } => table.clone(),
@@ -1063,7 +1063,7 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
         let root = writer.flush_read().job_root().unwrap();
         let Some(request) = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter().next() else { break };
         let built = worker.build(&request, &cancellation).await.unwrap().expect("a job planned at the newest root builds");
-        assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index_catalog::Decision::Applied));
+        assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied));
         applied.insert(table(&request));
     }
     assert!(cell.storage.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().is_empty(),
@@ -1144,7 +1144,7 @@ async fn a_never_written_fork_childs_compaction_publishes_and_runs_out() {
     }
     assert!(cell.storage.compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap().is_empty(),
         "the child's compaction runs out: {decisions:?}");
-    assert!(decisions.iter().all(|(_, _, decision)| *decision == Some(rtdb_index_catalog::Decision::Applied)), "{decisions:?}");
+    assert!(decisions.iter().all(|(_, _, decision)| *decision == Some(rtdb_fold::table_catalog::Decision::Applied)), "{decisions:?}");
     assert!(!child.forks().settle_fork_caps().await.unwrap(), "no file the cap names remains");
     assert_eq!(visible_docs(&child).await, 1);
 }
@@ -1185,7 +1185,7 @@ async fn a_fork_childs_cap_rewrite_of_an_inherited_file_is_offered_once_and_then
         for request in requests {
             let JobKind::Compaction { table, output } = &request.job else { continue };
             let Some(built) = worker.build(&request, &cancellation).await.unwrap() else { continue };
-            assert_eq!(child.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index_catalog::Decision::Applied));
+            assert_eq!(child.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied));
             offered.push((table.table.clone(), output.clone()));
         }
     }
@@ -1359,7 +1359,7 @@ async fn a_collector_judging_pins_on_its_own_logs_witness_retires_an_expired_pin
 
 #[tokio::test]
 async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
-    use rtdb_index_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
     use rtdb_index_reader::{CountRange, ReadKey};
     let cell = Cell::new();
     let (_, expires) = parked_with_a_pin(&cell).await;
@@ -1886,7 +1886,7 @@ async fn a_derived_publication_waits_for_the_cut_in_progress_and_lands_after_its
     assert_eq!(writer.flush_writer().publish_derived(record.clone(), request.ledger.clone()).await.unwrap_err().code, "rtdb/cut-in-progress");
     let uploaded = upload.upload().await.unwrap();
     writer.flush_writer().finish_cut(writer_epoch, uploaded).await.unwrap().expect("the cut is published");
-    assert_eq!(writer.flush_writer().publish_derived(record, request.ledger.clone()).await.unwrap(), rtdb_index_catalog::Decision::Applied);
+    assert_eq!(writer.flush_writer().publish_derived(record, request.ledger.clone()).await.unwrap(), rtdb_fold::table_catalog::Decision::Applied);
 
     let follower = cell.reader(DATABASE).await;
     assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap());
@@ -2004,7 +2004,7 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
     gate.add_permits(2);
     let decision = tokio::time::timeout(Duration::from_secs(10), submitted).await
         .expect("the compaction lands once the cut is published").unwrap().unwrap();
-    assert_eq!(decision, rtdb_index_catalog::Decision::Applied);
+    assert_eq!(decision, rtdb_fold::table_catalog::Decision::Applied);
     assert_eq!(held.load(Ordering::SeqCst), 0, "the gap after the RootPublish empties the slot");
     assert!(published(&*database.lock().await).await, "the compaction's outputs are in the catalog");
     let root_published = database.lock().await.state().root_publishes.clone().unwrap().1.root_publish.through.0;
@@ -2080,7 +2080,7 @@ async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_pla
     let planned = |record: &rtdb_format::PublishRecord| rtdb_types::kernel::Publication { outputs: Vec::new(), ..record.publication().clone() };
     assert_eq!(planned(&built), planned(&again), "two builds of one request differ only in their fresh output names");
     assert_eq!(built.publication().horizon, root.compaction_horizon(), "the publication records the horizon it was planned under");
-    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index_catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied));
     assert_eq!(cell.reader(DATABASE).await.state().compaction_horizon(), writer.state().compaction_horizon(),
         "a follower folds the same horizon its writer checked the publication against");
 }
@@ -2111,9 +2111,9 @@ async fn a_worker_builds_a_compaction_at_the_writers_root_and_a_lost_build_is_co
     let (published, abandoned) = (objects(&built), objects(&lost));
     assert!(published.iter().all(|key| !abandoned.contains(key)), "each build writes under fresh names");
 
-    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index_catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied));
     let stale = writer.flush_writer().accept_job(&request, JobReply::Built(lost.clone())).await.unwrap();
-    assert!(stale.as_ref().is_some_and(|decision| *decision != rtdb_index_catalog::Decision::Applied),
+    assert!(stale.as_ref().is_some_and(|decision| *decision != rtdb_fold::table_catalog::Decision::Applied),
         "the same job's second result is an outcome, not a second publication: {stale:?}");
     assert_eq!(writer.flush_writer().accept_job(&request, JobReply::NotOffered).await.unwrap(), None);
 
@@ -2154,7 +2154,7 @@ async fn a_file_a_descendants_root_reaches_survives_its_parents_retirement() {
         .expect("the inherited L0 file is offered for compaction");
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
         .expect("the root offers the job");
-    assert_eq!(parent.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index_catalog::Decision::Applied));
+    assert_eq!(parent.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied));
     for key in 2..=3 {
         publish_root(&mut parent, key).await;
     }
@@ -3756,9 +3756,9 @@ async fn a_worker_builds_a_derived_artefact_at_the_writers_root_and_the_writer_r
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &cancellation).await.unwrap()
         .expect("the root offers the artefact");
     assert!(built.is_derived(), "an artefact job publishes a derived file");
-    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built.clone())).await.unwrap(), Some(rtdb_index_catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built.clone())).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied));
     let again = writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap();
-    assert!(again.as_ref().is_some_and(|decision| *decision != rtdb_index_catalog::Decision::Applied), "{again:?}");
+    assert!(again.as_ref().is_some_and(|decision| *decision != rtdb_fold::table_catalog::Decision::Applied), "{again:?}");
 }
 
 #[tokio::test]
@@ -4452,7 +4452,7 @@ async fn put_adapter_key(writer: &mut MultiDatabase, retry: u8, key: &'static [u
 #[tokio::test]
 async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages() {
     use rtdb_index_meta::store_rows::StoreReads as _;
-    use rtdb_index_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
     use rtdb_index_reader::ReadKey;
     use rtdb_types::EntityId;
     use std::collections::BTreeSet;
@@ -4507,7 +4507,7 @@ async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages
 #[tokio::test]
 async fn multiple_byte_ranges_keep_their_own_keys_and_histories_at_one_cut() {
     use rtdb_index_meta::store_rows::StoreReads as _;
-    use rtdb_index_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
     use rtdb_index_reader::ReadKey;
     use std::collections::BTreeSet;
 
@@ -4865,7 +4865,7 @@ async fn put_store_keys(writer: &mut MultiDatabase, keys: &[&[u8]]) {
 /// The store keys `db`'s head lists across the whole key space.
 async fn store_keys_listed(db: &MultiDatabase) -> Vec<Vec<u8>> {
     use rtdb_index_meta::{store_rows::StoreReads as _, store_rows::store_table};
-    use rtdb_index_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
     let head = db.head();
     let key = rtdb_index_reader::ReadKey::Range { table: store_table(), lo: Vec::new(), hi: Vec::new() };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();

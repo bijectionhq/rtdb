@@ -2,7 +2,7 @@ use rtdb_log::no_writer;
 use rtdb_format::db_log::{Record, StorePurgeClock};
 use rtdb_index_store::{KeyRange, StoreView};
 use rtdb_index_meta::store_rows::store_table;
-use rtdb_index_catalog::Admission;
+use rtdb_fold::table_catalog::Admission;
 use rtdb_fold::store_writer::StoreWriterClaim;
 use rtdb_index_reader::{ReadKey, prefetch};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};

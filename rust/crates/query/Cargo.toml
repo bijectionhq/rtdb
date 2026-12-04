@@ -17,7 +17,6 @@ rtdb-index-meta.workspace = true
 rtdb-query-aggregate.workspace = true
 rtdb-query-columnar.workspace = true
 rtdb-query-functions.workspace = true
-rtdb-index-catalog.workspace = true
 rtdb-query-operators.workspace = true
 rtdb-query-sort.workspace = true
 rtdb-query-set-keys.workspace = true

@@ -10,7 +10,7 @@ use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, LineageKeys, LogicalTyp
 use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
 use rtdb_index_live::{LiveIndex, LiveTable, StagedWrite, TransactionBase};
 use rtdb_types::catalog::TableEntry;
-use rtdb_index_catalog::TableCatalog;
+use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_types::absent_type;
 
 #[derive(Debug)]

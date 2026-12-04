@@ -8,7 +8,7 @@ use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
 use rtdb_index_snapshot::Snapshot;
 use rtdb_index_pages::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries};
 use rtdb_index_live::LiveIndex;
-use rtdb_index_catalog::TableCatalog;
+use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_index_meta::{Cut, FoldMeta, FoldMetaLimits, RestoreRecord};
 
 mod sketches;
@@ -238,7 +238,7 @@ impl HeadState {
         let tail = self.live().tail_tables(table, tx(lo)?, tx(hi)?);
         if tail.is_empty() { return Ok(catalog); }
         let seed = self.snapshot.lineage_keys().stats_seed();
-        let mut delta = rtdb_index_catalog::TableMeta::default();
+        let mut delta = rtdb_fold::table_catalog::TableMeta::default();
         let mut erased = false;
         for live in &tail {
             let (metadata, _reservation) = live.block_metadata(seed)?;
@@ -544,7 +544,7 @@ mod tests {
 
     #[tokio::test]
     async fn ordered_catalog_apply_returns_the_replay_noop() {
-        use rtdb_index_catalog::Decision;
+        use rtdb_fold::table_catalog::Decision;
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, both) = flushed_head(&store);
@@ -717,7 +717,7 @@ mod tests {
         let drop = CatalogEvent::DropSketches(vec![rtdb_types::catalog::DroppedSketches { oid, through: 5 }]);
         let dropped = descendant.step(Pos(1_000), &drop).unwrap();
         let meta = dropped.catalog.table_catalog().metadata(&docs()).cloned().unwrap();
-        assert_eq!(meta.sketches_dropped, Some(rtdb_index_catalog::SketchDrop { at: Pos(1_000), through: Timestamp(5) }));
+        assert_eq!(meta.sketches_dropped, Some(rtdb_fold::table_catalog::SketchDrop { at: Pos(1_000), through: Timestamp(5) }));
         assert_eq!(dropped.snapshot.column_sketches(&docs()).map(BTreeMap::len), Some(0),
             "planning reads the table's sketches again once its log drops them for the erase");
     }

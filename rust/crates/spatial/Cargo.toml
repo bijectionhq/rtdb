@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 rtdb-index-reader.workspace = true
 rtdb-index-artefact.workspace = true
-rtdb-index-catalog.workspace = true
+rtdb-fold.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-schema.workspace = true

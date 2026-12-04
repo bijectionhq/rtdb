@@ -17,7 +17,7 @@ use rtdb_storage::layout::CURRENT_STORAGE_VERSION;
 use rtdb_index::{PartitionValue, head::HeadState};
 use rtdb_index_pages::{BoundedCatalog, root_name};
 use rtdb_index_live::LiveIndex;
-use rtdb_index_catalog::Decision;
+use rtdb_fold::table_catalog::Decision;
 use rtdb_fold::erase_mask::LedgerMark;
 use rtdb_maintenance::{CompactionExecutor, MergeConfig, ScopedErase, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction}};
 use rtdb_index_artefact::{ArtefactBuilder, SnapshotSource};

@@ -85,7 +85,6 @@ Readers own their log cursor, and only a successful read at the durable tip may 
 
 `rtdb-index-pages` owns the passive paged catalog, root images and publication transitions.
 
-`rtdb-index-catalog` owns the table registry, definition history and statistics.
 
 `rtdb-index-store` owns the passive ordered Store view, write resolution and retained write index.
 

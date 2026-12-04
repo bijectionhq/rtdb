@@ -17,7 +17,6 @@ sha2.workspace = true
 
 [dev-dependencies]
 rtdb-testkit.workspace = true
-rtdb-index-catalog.workspace = true
 bincode.workspace = true
 ciborium.workspace = true
 

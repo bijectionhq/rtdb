@@ -11,7 +11,6 @@ rtdb-fold.workspace = true
 tokio-util.workspace = true
 rtdb-columnar.workspace = true
 async-trait.workspace = true
-rtdb-index-catalog.workspace = true
 rtdb-format.workspace = true
 rtdb-types.workspace = true
 sha2.workspace = true

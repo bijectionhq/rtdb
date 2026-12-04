@@ -26,7 +26,7 @@ use rtdb_index_live::TransactionBuffer;
 use rtdb_index_snapshot::Snapshot;
 use rtdb_index_live::StagedWrite;
 use rtdb_index_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE, Cut, history_window};
-use rtdb_index_catalog::TableCatalog;
+use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_fold::erase_mask::{LineageErasures, MissingPage, RevokedVersion};
 
 /// The writes a writer has decided above its durable root and not yet flushed, with the fold metadata they leave.
@@ -303,7 +303,7 @@ mod tests {
         use sha2::{Digest, Sha256};
         use rtdb_index_live::LiveIndex;
         use rtdb_index_meta::{Addresses, CustodyTarget, FoldMetaEffect, PlacedOccurrence};
-        use rtdb_index_catalog::TableCatalog;
+        use rtdb_fold::table_catalog::TableCatalog;
         let catalog = TableCatalog::default().with_entries_for([docs()])?;
         let keys = rtdb_testkit::keys::lineage_keys();
         let timed = |position, time| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };

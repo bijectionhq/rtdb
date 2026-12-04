@@ -31,7 +31,7 @@ use std::collections::BTreeSet;
 
 use rtdb_format::data::StoredOperation;
 use rtdb_index_meta::store_rows::StoreReads as _;
-use rtdb_index_catalog::{Limits, UnpublishedBudget};
+use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_index_meta::EraseBy;
 use rtdb_index_reader::ReadKey;
 use rtdb_tx::adapter::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows};

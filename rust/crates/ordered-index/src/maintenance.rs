@@ -15,7 +15,7 @@ use rtdb_types::object_keys::{ORDERED_INDEX_ARTEFACT_KIND, TrieKey};
 use rtdb_index_inventory::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_index::PartitionValue;
 use rtdb_index_snapshot::Snapshot;
-use rtdb_index_catalog::Decision;
+use rtdb_fold::table_catalog::Decision;
 use rtdb_index_artefact::DerivedPublisher;
 use rtdb_index_artefact::StagedDerived;
 use rtdb_index_io::read_page;

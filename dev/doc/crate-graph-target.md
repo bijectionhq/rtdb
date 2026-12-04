@@ -387,7 +387,7 @@ Mutable binder state is scoped to the preparation call.
 `rtdb-index-snapshot` owns the passive holds attached to a captured read and the monitor for snapshot-local memos.
 Delivery can retain the holds independently of the captured rows.
 
-`rtdb-index-catalog` supplies the passive admission budget and owned reservations that bound unpublished writer bytes.
+`rtdb-fold::table_catalog` supplies the passive admission budget and owned reservations that bound unpublished writer bytes.
 
 `rtdb-index-live` owns the passive live index, staged writes, frozen blocks, row batches and revision proofs.
 The caller-owned transient relation packs those batches while holding stable row addresses for its published prefixes.
@@ -395,7 +395,7 @@ The caller-owned transient relation packs those batches while holding stable row
 `rtdb-index-io` also writes derived files and submits their publication or retirement.
 The passive derived-catalog port supplies the input objects and the files a rebuild replaces.
 
-The catalog decision belongs to `rtdb-index-catalog`.
+The catalog decision belongs to `rtdb-fold::table_catalog`.
 Builders submit derived publications through the passive port in `rtdb-index-artefact` to the writer that owns the catalog.
 
 `rtdb-index-artefact` owns the passive artefact definitions, jobs, input descriptions and staged-file measurements.
@@ -415,7 +415,7 @@ The Store row port and table identities live with fold metadata so the prefetche
 Its history encodes as the position-keyed map in the fold-metadata wire image.
 The writer admission predicate keeps its mounted source path until its Verus bindings move together.
 
-`rtdb-index-catalog` owns the passive table registry, definition history and statistics.
+`rtdb-fold::table_catalog` owns the passive table registry, definition history and statistics.
 The paged catalog supplies inherited erase coordinates when the registry decides which sketches to drop.
 
 `rtdb-index-footprint` owns the passive locators for erased versions in each file and for catalog sketch pages.

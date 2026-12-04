@@ -16,7 +16,7 @@ use super::{
 };
 use crate::NoSuccessors;
 use rtdb_fold::root_metadata::RootMetadata;
-use rtdb_index_catalog::{TableCatalog, TableMeta};
+use rtdb_fold::table_catalog::{TableCatalog, TableMeta};
 
 /// The serialized `FoldMeta`: inline in the top page while it is small, otherwise split over pages the top page names.
 #[derive(Clone, Debug, Default)]

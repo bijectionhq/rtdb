@@ -51,7 +51,7 @@ pub trait ArtefactBuilder<S: ArtefactView>: Send + Sync {
     /// Builds `job` over tries published with object names, stores the file under a fresh object, and records it on its
     /// tries through `publisher` as a derived publication planned against the catalog at `base`.
     async fn build_derived(&self, _job: &ArtefactJob, _source: ArtefactSource<'_>, _snapshot: &Arc<S>, _base: rtdb_types::kernel::Pos,
-        _publisher: &dyn DerivedPublisher, _cancellation: &CancellationToken) -> Result<rtdb_index_catalog::Decision> {
+        _publisher: &dyn DerivedPublisher, _cancellation: &CancellationToken) -> Result<rtdb_fold::table_catalog::Decision> {
         Err(Anomaly::unsupported("rtdb.maintenance/derived-build", "This artefact kind builds no derived file over a published trie"))
     }
     /// Jobs for artefacts already recorded whose files need building again, taken ahead of the snapshot's ordinary jobs.

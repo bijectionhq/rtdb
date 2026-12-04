@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_types::object_keys::TrieKey;
 use rtdb_index_pages::{BoundedCatalog, CatalogEvent, PageCache, Taint};
-use rtdb_index_catalog::TableCatalog;
+use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_fold::erase_mask::{ErasedSource, NoErasures};
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
 use rtdb_testkit::memory_store::MemoryStore;

@@ -434,7 +434,7 @@ mod tests {
     async fn recovery_flush_publishes_batch_times_even_without_user_rows() {
         use rtdb_index_pages::{CatalogEvent, PageCache};
         use rtdb_index_live::{LiveIndex, StagedWrite};
-        use rtdb_index_catalog::TableCatalog;
+        use rtdb_fold::table_catalog::TableCatalog;
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::{Timestamp, TransactionKey, kernel::DatabaseId};
 

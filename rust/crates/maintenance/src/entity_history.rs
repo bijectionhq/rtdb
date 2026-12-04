@@ -6,7 +6,7 @@ use rtdb_format::{data::EventBatch, entity_history::{self, HistoryWriter}, log::
 use rtdb_types::object_keys::ArtefactOwner;
 use rtdb_index_inventory::CatalogTrie;
 use rtdb_index::PartitionValue;
-use rtdb_index_catalog::Decision;
+use rtdb_fold::table_catalog::Decision;
 use rtdb_index_artefact::DerivedPublisher;
 use rtdb_index_artefact::StagedDerived;
 use rtdb_types::store::ObjectKey;

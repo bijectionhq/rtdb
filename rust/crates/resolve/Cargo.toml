@@ -37,7 +37,6 @@ rtdb-store.workspace = true
 rtdb-storage.workspace = true
 rtdb-index-inventory.workspace = true
 rtdb-store-fs.workspace = true
-rtdb-index-catalog.workspace = true
 rtdb-testkit.workspace = true
 rtdb-java-date.workspace = true
 rtdb-metrics.workspace = true

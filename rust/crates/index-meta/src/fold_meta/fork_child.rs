@@ -141,7 +141,7 @@ mod tests {
     fn parent() -> Result<FoldMeta> {
         let table = TableRef::new("public", "docs");
         let secrets = TableRef::new("public", "secrets");
-        let catalog = rtdb_index_catalog::TableCatalog::default().with_entries_for([secrets.clone()])?;
+        let catalog = rtdb_fold::table_catalog::TableCatalog::default().with_entries_for([secrets.clone()])?;
         let key = rtdb_testkit::keys::lineage_keys();
         FoldMeta::new(PARENT).advance(timed(1, 100))?
             .apply(FoldMetaEffect::Define { table: table.clone(), definition: BranchTable { generation: 1, ..BranchTable::default() } })?
@@ -268,7 +268,7 @@ mod tests {
     /// A parent whose group `[5; 16]` gets its original placement at position 2, after the cut at position 1.
     fn placed_after_the_cut() -> Result<FoldMeta> {
         let secrets = TableRef::new("public", "secrets");
-        let catalog = rtdb_index_catalog::TableCatalog::default().with_entries_for([secrets.clone()])?;
+        let catalog = rtdb_fold::table_catalog::TableCatalog::default().with_entries_for([secrets.clone()])?;
         let key = rtdb_testkit::keys::lineage_keys();
         FoldMeta::new(PARENT).advance(timed(1, 100))?
             .apply(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })?

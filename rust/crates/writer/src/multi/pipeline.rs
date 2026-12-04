@@ -19,7 +19,7 @@ use rtdb_tx::transact::{
 };
 use rtdb_index::head::HeadState;
 use rtdb_index_store::KeyRange;
-use rtdb_index_catalog::{Admission, Decision as CatalogDecision, UnpublishedBudget};
+use rtdb_fold::table_catalog::{Admission, Decision as CatalogDecision, UnpublishedBudget};
 use rtdb_index_meta::{FoldMetaEffect, PinnedRoot, SourceBinding, SourceCursor};
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_maintenance::CapRewrite;

@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_index::{StoredOperation, read::Read};
 use rtdb_index_reader::{CountRange, ReadKey, prefetch};
 use rtdb_index_meta::store_rows::StoreReads;
-use rtdb_index_catalog::{Limits, UnpublishedBudget};
+use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_index_meta::Cut;
 use rtdb_cache::cache::BufferPool;
 use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Value};

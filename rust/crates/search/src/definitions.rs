@@ -115,7 +115,7 @@ async fn read_definitions(
                     .ok_or_else(|| malformed("history"))?.value(position),
             };
             let analyzer = optional_analyzer(cell(6), row)?;
-            let key = rtdb_index_catalog::DefinitionKey {
+            let key = rtdb_fold::table_catalog::DefinitionKey {
                 scope: "xt".to_owned(), id: text(7)?.to_owned(), version,
             };
             let ordinal = rtdb_query::definition_ordinal(context, &key)?.ok_or_else(|| malformed("ordinal"))?;

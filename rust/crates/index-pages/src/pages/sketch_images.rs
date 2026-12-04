@@ -13,7 +13,7 @@ use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{ObjectName, Obje
 use serde::{Deserialize, Serialize};
 
 use super::{BoundedCatalog, PageRef, PageStore, RootImage, TopPage, WireRef, corrupt, decode, encode, page_key};
-use rtdb_index_catalog::TableCatalog;
+use rtdb_fold::table_catalog::TableCatalog;
 
 /// One table's sketch page as this replica holds it.
 /// A root names a sketch page by the digest of its bytes as stored, sealed, which only the writer that stores it

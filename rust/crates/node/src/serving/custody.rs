@@ -7,7 +7,7 @@ use rtdb_format::data::StoredOperation;
 use rtdb_index_snapshot::Snapshot;
 use rtdb_index::head::HeadState;
 use rtdb_index_meta::store_rows::StoreReads;
-use rtdb_index_catalog::Admission;
+use rtdb_fold::table_catalog::Admission;
 use rtdb_index_meta::FoldMeta;
 use rtdb_format::{protected_row::CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, protected_row::CUSTODY_PAYLOAD_COLUMN};
 use rtdb_plan::QualifiedTable;

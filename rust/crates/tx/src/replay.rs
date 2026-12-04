@@ -560,7 +560,7 @@ impl Committed {
                     .is_none_or(|meta| meta.sketches_dropped.is_some_and(|drop| drop.at >= at)))
             }
             _ => matches!(catalog.step(Pos(self.coordinates.position(lsn)?), event),
-                Err(rtdb_index_pages::CatalogRefusal(rtdb_index_catalog::Decision::AlreadyApplied))),
+                Err(rtdb_index_pages::CatalogRefusal(rtdb_fold::table_catalog::Decision::AlreadyApplied))),
         })
     }
 
