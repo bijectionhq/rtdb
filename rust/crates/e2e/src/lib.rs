@@ -24,12 +24,13 @@ use rtdb_directory::{ConditionalStore, Db, DueKind, Expect, FileStore, Millis, P
 use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, Subject, SystemClock, fake::FakeAuthority};
 use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag};
 use logkeeper_testkit::MemoryKeepers;
-use rtdb_logkeeper::log::logkeeper::LogTier;
+use rtdb_logkeeper::LogTier;
 use logkeeper_contract::HeadRecord;
 use logkeeper_contract::{Key32, SegmentKeyError, SegmentKeys};
 use logkeeper_contract::SegmentKey as ContractSegmentKey;
 use logkeeper_contract::{BoxFuture, CellId, Checkpoint, Head, HeadVersion, KeeperId, Lsn, NodeId as KeeperNodeId, PoolId, Record, SegmentId, SegmentRef, TimeWitness};
-use rtdb_logkeeper::log::{DbId, Log, LogLimits, LogResult, WriterKey};
+use logkeeper_contract::{KeyDigest, ReadResult, Scope as LogScope, WriteResult};
+use rtdb_log::{LogId, LogLimits, PoolLog};
 use rtdb_multi::agent::admission::AdmissionOptions;
 use rtdb_multi::agent::{Agent, AgentOptions, AgentParts};
 use rtdb_cell::Logs;
@@ -127,7 +128,7 @@ pub const Q: Duration = Duration::from_millis(1000);
 pub const MEMBER_TTL: Duration = Duration::from_secs(2);
 
 const LIMITS: LogLimits = LogLimits {
-    quiet_ms: 1000, quota_bytes: 1 << 30, max_record_bytes: 1 << 20, db_log: rtdb_logkeeper::LogId(9),
+    quiet_ms: 1000, quota_bytes: 1 << 30, max_record_bytes: 1 << 20, db_log: LogId(9),
 };
 
 const ALLOCATION_LIMIT: usize = 512 << 20;
@@ -226,11 +227,15 @@ impl Cell {
             home: keyhome::SegmentKeys::new(home, kms),
             created: Arc::clone(&self.created_keys),
         });
-        let tier = LogTier::new(port, self.head_registers(), self.keepers.members(), cell, LIMITS, config,
-            self.keepers.identities(), segment_keys)
-            .map_err(|error| Anomaly::fault("rtdb.e2e/log-tier", error.to_string()))?;
+        // The roots the log's checkpoints name are fetched from the root cache the node's databases share; the tier
+        // takes it at construction (API-v1: no `set_root_fetch`).
         let parent_roots = Arc::new(rtdb_db::ParentRoots::cached());
-        let logs = Arc::new(TierLogs { tier, parent_roots: Arc::clone(&parent_roots) });
+        let tier = LogTier::new(port, self.head_registers(), self.keepers.members(), cell.clone(), LIMITS.quiet_ms, config,
+            self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>)
+            .map_err(|error| Anomaly::fault("rtdb.e2e/log-tier", error.to_string()))?;
+        let logs = Arc::new(TierLogs {
+            tier, cell, verifier: self.keepers.identities(), parent_roots: Arc::clone(&parent_roots),
+        });
 
         let yaml = format!(
             "server: {{port: 0}}\nflightSql: null\nhealthz: null\ncompactor: {{threads: 0}}\n\
@@ -470,15 +475,17 @@ impl RawKeeper {
 /// `rtdb_cell::LogkeeperLogs` does.
 struct TierLogs {
     tier: LogTier,
+    cell: CellId,
+    verifier: Arc<logkeeper_testkit::TestIdentities>,
     parent_roots: Arc<rtdb_db::ParentRoots>,
 }
 
 impl Logs for TierLogs {
-    fn of(&self, pool: &Pool) -> Result<Arc<dyn Log>> {
+    fn of(&self, pool: &Pool) -> Result<PoolLog> {
         let pool = PoolId::new(pool.as_str()).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/pool", "not a pool name"))?;
         let log = self.tier.log(&pool).map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/log-tier", error.to_string()))?;
-        log.set_root_fetch(self.parent_roots.clone());
-        Ok(log as Arc<dyn Log>)
+        let scope = LogScope { cell: self.cell.clone(), pool };
+        Ok(PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::IdentityVerifier>, Some(LIMITS), scope))
     }
 
     fn parent_roots(&self) -> Option<Arc<rtdb_db::ParentRoots>> {
@@ -600,13 +607,13 @@ impl Node {
     pub fn pool(&self) -> Pool { Pool::new(self.pool.as_str()) }
 
     /// The key a `Hot` head names this node by.
-    pub fn writer_key(&self) -> WriterKey { WriterKey(self.me) }
+    pub fn writer_key(&self) -> KeyDigest { self.me }
 
     /// `db`'s head and its version, read through this node's Logkeeper log of its own pool.
     pub async fn head_version(&self, db: Db) -> Result<(Head, HeadVersion)> {
-        let versioned = self.lifecycle().log().head(DbId(db.0)).await
+        let versioned = self.lifecycle().log().database(db.0).head().await
             .map_err(|error| Anomaly::fault("rtdb.e2e/head", format!("{error:?}")))?;
-        Ok((versioned.head, versioned.version))
+        Ok((versioned.value, versioned.version))
     }
 
     /// A planned handoff of `db`, which this node writes, to `to` in the same pool: this node fences its segment and
@@ -638,13 +645,13 @@ impl Node {
     /// Drops `segment` under `coverage` through this node's log (IDEAL §0.1): K_S first, then the keepers' bytes.
     /// Refused, with nothing dropped, unless the segment is fenced, its database no longer needs it, and `coverage`
     /// verifies with `through >= E(segment)`.
-    pub async fn drop_segment(&self, segment: &SegmentRef, coverage: &Checkpoint) -> LogResult<()> {
-        self.lifecycle().log().drop_segment(segment, coverage).await
+    pub async fn drop_segment(&self, segment: &SegmentRef, coverage: &Checkpoint) -> WriteResult<()> {
+        self.lifecycle().log().maintenance.drop_segment(segment, coverage).await
     }
 
     /// Reads `segment` from `from` through this node's log, as a reader of its records does.
-    pub async fn read_segment(&self, segment: &SegmentRef, from: Lsn) -> LogResult<()> {
-        self.lifecycle().log().read(segment, from, 1).await.map(|_| ())
+    pub async fn read_segment(&self, segment: &SegmentRef, from: Lsn) -> ReadResult<()> {
+        self.lifecycle().log().reads.read(segment, from, 1).await.map(|_| ())
     }
 
     /// Forces a root of `db` whose checkpoint covers the head, and returns that checkpoint's `through`. The served
@@ -852,10 +859,10 @@ fn unexpected(act: &str, outcome: &Outcome) -> Anomaly {
 }
 
 /// The members of `db`'s current segment, by keeper id.
-pub async fn segment_members(log: &Arc<dyn Log>, db: Db) -> Result<Vec<KeeperId>> {
-    let head = log.head(rtdb_logkeeper::log::DbId(db.0)).await
+pub async fn segment_members(log: &PoolLog, db: Db) -> Result<Vec<KeeperId>> {
+    let head = log.database(db.0).head().await
         .map_err(|error| Anomaly::fault("rtdb.e2e/head", format!("{error:?}")))?;
-    let segment = head.head.segment().ok_or_else(|| Anomaly::fault("rtdb.e2e/head", "The database is not awake"))?;
+    let segment = head.value.segment().ok_or_else(|| Anomaly::fault("rtdb.e2e/head", "The database is not awake"))?;
     Ok(segment.members().iter().map(|member| member.keeper).collect())
 }
 

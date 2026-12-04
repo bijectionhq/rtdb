@@ -5286,6 +5286,7 @@ dependencies = [
  "rtdb-e2e",
  "rtdb-identity",
  "rtdb-index",
+ "rtdb-log",
  "rtdb-logkeeper",
  "rtdb-maintenance",
  "rtdb-multi",
