@@ -25,12 +25,12 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::serving::{
-    CustodyScan, QueryHead, QueryView,
+    QueryHead, QueryView,
     Adapter, AttachmentHealth, Custody, Health, Lifecycle, RowVisibility, Workload, ServingDriver, TimedStore, StoreReadTurn, StoreSurface,
     TimedStoreAppend, TimedStoreReceipt,
     claim_scope,
 };
-use rtdb_session::{ServingScope, cut::{self, QuerySource}, require_unlabelled_store};
+use rtdb_session::{CustodyScan, ServingScope, cut::{self, QuerySource}, require_unlabelled_store};
 
 use crate::{Database, DatabaseCatalog};
 
@@ -656,7 +656,7 @@ impl MultiServing {
             if request.uses_custody() && self.features().contains(&ROW_CUSTODY) {
                 let head = self.current_head().await?;
                 let vault = self.tokens.custody_vault().with_origins(head.meta.custody().origins());
-                crate::serving::custody::prepare(&mut request, &vault).await?;
+                rtdb_tx::transact::prepare_custody(&mut request, &vault).await?;
             }
             self.writes.transact(request).await
         }).await
@@ -925,7 +925,7 @@ impl ServingDriver for MultiServing {
             let started = self.runtime_now();
             if !groups.is_empty() {
                 let head = self.current_head().await?;
-                crate::serving::custody::check_delivery(&head.meta, &self.tokens.custody_vault(), groups).await?;
+                rtdb_session::check_custody_delivery(&head.meta, &self.tokens.custody_vault(), groups).await?;
             }
             if work.is_none() && writer.is_none() { return Ok(None); }
             let deadline = started + rtdb_keys::storage::sealing::PLAINTEXT_DELIVERY_WINDOW;

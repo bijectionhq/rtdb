@@ -28,7 +28,8 @@ pub mod custody_release;
 #[cfg(test)]
 mod reads;
 pub mod ranked_ivf;
-pub use custody::{ConfirmedCustodyOccurrence, CustodyInventory, CustodyScan};
+pub use custody::{ConfirmedCustodyOccurrence, CustodyInventory};
+use rtdb_session::CustodyScan;
 use rtdb_session::{ScopedLabels, ServingScope};
 
 /// The head a session capture reads against and the cut it selected there: each of its statements makes its own tables

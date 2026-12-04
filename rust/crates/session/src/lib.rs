@@ -2,6 +2,9 @@
 
 pub mod cut;
 
+mod custody_scan;
+pub use custody_scan::{CustodyScan, check_custody_delivery, open_custody_payload};
+
 mod placed_session;
 pub use placed_session::{PlacedSession, REOPEN_WAIT};
 

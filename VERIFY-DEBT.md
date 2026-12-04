@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(fold): own the trie inventory` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-fold --lib inventory; cargo check --locked -p rtdb-index -p rtdb-index-reader --tests.
 
 - `refactor(fold): own live row state and staging` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-fold --lib live; cargo check --locked -p rtdb-index -p rtdb-writer --tests.
+- `refactor(session): session opens custody-sealed read cells` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --all-features --tests` and `cargo test --locked -p rtdb-session --lib custody_scan`.
 
 - `fix(node): bind test identities to the session auth port` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-node --all-features --tests` and `cargo test --locked -p rtdb-node --test native reopen`.
 

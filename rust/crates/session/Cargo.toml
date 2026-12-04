@@ -53,6 +53,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-reclaim = { path = "../reclaim" }
 rtdb-store.workspace = true
 rtdb-testkit.workspace = true
 
