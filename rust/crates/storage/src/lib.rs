@@ -39,7 +39,13 @@ pub use io_region::{HeldView, IoRegion};
 pub use read_lease::ReadLease;
 pub use reserved_reads::ReservedReads;
 pub use publication_batch::{LocalPublicationBatch, PreparedLocalObject};
-pub use object_store::{ExpectedObject, FrameRange, LocalFile, LocalFileReader, LocalStore, MemoryStore, ObjectKey, ObjectObservation, ObjectRead, ObjectStore, ObjectVersionHold, ObservedRead, Precondition, ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredObject, StoredUnit, ObjectReadAllocation};
+pub use object_store::{ExpectedObject, FrameRange, LocalFile, LocalFileReader, LocalStore, ObjectKey, ObjectObservation, ObjectRead, ObjectStore, ObjectVersionHold, ObservedRead, Precondition, ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredObject, StoredUnit, ObjectReadAllocation};
 
 pub const CELL_STORAGE_NAMESPACE_MARKER: &str = "~cell-namespace";
 pub use sealing::unit_store::UnitName;
+
+#[cfg(test)]
+extern crate self as rtdb_storage;
+#[cfg(test)]
+#[path = "../../testkit/src/memory_store.rs"]
+mod memory_store;

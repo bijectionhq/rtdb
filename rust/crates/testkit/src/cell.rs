@@ -81,7 +81,7 @@ struct FakeWriter {
     /// Each database's newest flushed checkpoint, shared with the storage double.
     flushed: Arc<Mutex<HashMap<Db, Flushed>>>,
     /// The storage double's object store.
-    objects: Arc<rtdb_storage::MemoryStore>,
+    objects: Arc<crate::memory_store::MemoryStore>,
     /// The root objects storage writes, shared with the storage double.
     roots: Arc<FakeRoots>,
     /// What every database's fold holds of its source, shared with the storage double.
@@ -213,7 +213,7 @@ fn root_at(through: Lsn) -> Bytes { Bytes::from(format!("root@{}", through.0)) }
 /// A fork child's root: its resolved window, recorded as its birth window.
 /// Its basis is `Fork` over `parent`, the checkpoint the inherited root carries, capped at its `through`.
 async fn born_child(
-    objects: &rtdb_storage::MemoryStore, born: &Mutex<HashMap<Db, Duration>>, parent: Db, child: Db, parent_window: Duration,
+    objects: &crate::memory_store::MemoryStore, born: &Mutex<HashMap<Db, Duration>>, parent: Db, child: Db, parent_window: Duration,
     window: ChildWindow, from: Checkpoint,
 ) -> Result<ForkPoint> {
     let resolved = birth_window(window.of(parent_window))?;
@@ -473,7 +473,7 @@ pub struct FakeStorage {
     flushed: Arc<Mutex<HashMap<Db, Flushed>>>,
     /// Where birth roots, birth records and lineage manifests live, written through storage's own functions: what a
     /// never-flushed database's loss reads and writes.
-    objects: Arc<rtdb_storage::MemoryStore>,
+    objects: Arc<crate::memory_store::MemoryStore>,
     /// The root objects storage writes, which every node's log fetches checkpoint roots from.
     roots: Arc<FakeRoots>,
     /// What every database's fold holds of its source, which its writers bind and unbind.

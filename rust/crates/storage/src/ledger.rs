@@ -59,7 +59,7 @@ impl StoreLedgerRevision {
         &self.0
     }
 
-    pub(crate) fn parse(base: &str, path: &str) -> Option<u64> {
+    pub fn parse(base: &str, path: &str) -> Option<u64> {
         let name = path.strip_prefix(base)?.strip_prefix('/')?;
         if name.len() != 16 {
             return None;
@@ -526,7 +526,7 @@ mod tests {
 
     #[tokio::test]
     async fn store_ledger_never_reopens_a_revision_slot() {
-        let store = Arc::new(crate::MemoryStore::default());
+        let store = Arc::new(crate::memory_store::MemoryStore::default());
         let ledger = Ledger::in_store(store, ObjectKey::new("ledger").unwrap());
         let stale = ledger.read().await.unwrap();
         for revision in 1..=3 {

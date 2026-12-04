@@ -188,7 +188,8 @@ mod tests {
 
     use rtdb_index::{catalog::pages::read::PageCache, head::HeadState};
     use rtdb_index_meta::FoldMeta;
-    use rtdb_storage::{MemoryStore, ObjectStore};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{ObjectStore};
     use rtdb_types::object_keys::legacy_database_id;
 
 

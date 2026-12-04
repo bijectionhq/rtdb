@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rtdb_search::{SearchRow, SearchRuntime, build_search_file};
-use rtdb_storage::{LocalStore, MemoryStore, ObjectKey, ObjectStore, cache::BufferPool};
+use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_storage::{LocalStore, ObjectKey, ObjectStore, cache::BufferPool};
 use rtdb_text::Query;
 
 const DOCUMENTS: usize = 2_000;

@@ -8,11 +8,13 @@ use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
 
 use crate::QueryContext;
 
+#[cfg(test)]
 #[test]
 fn period_projection_writes_arrow_with_a_literal_unbounded_endpoint() {
     use rtdb_columnar::MemoryBudget;
     use rtdb_plan::{ColumnId, Field};
-    use rtdb_storage::{MemoryStore, cache::BufferPool};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{cache::BufferPool};
     use rtdb_types::Timestamp;
     use tokio_util::sync::CancellationToken;
 
@@ -48,7 +50,8 @@ mod tests {
 
     use rtdb_columnar::MemoryBudget;
     use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, TemporalCast, TemporalKind, function_type_with_args};
-    use rtdb_storage::{MemoryStore, cache::BufferPool};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{cache::BufferPool};
     use rtdb_java_date::CivilDate;
     use rtdb_types::{LogicalType, Result, TimeUnit, Timestamp, Value};
     use tokio_util::sync::CancellationToken;

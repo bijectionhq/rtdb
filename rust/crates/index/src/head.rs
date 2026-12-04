@@ -360,7 +360,7 @@ mod tests {
     use rtdb_columnar::MemoryBudget;
     use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, log::proto::publication};
     use rtdb_types::object_keys::TrieKey;
-    use rtdb_storage::MemoryStore;
+    use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_types::{
         EntityId, Interval, LogicalType, ScalarType, StructFields, Value,
         kernel::{Pos, ObjectName, ObjectRef, Publication},

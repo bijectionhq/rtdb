@@ -309,7 +309,7 @@ fn test_name(sequence: u64) -> ObjectName {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_storage::MemoryStore;
+    use rtdb_testkit::memory_store::MemoryStore;
 
     use super::*;
 

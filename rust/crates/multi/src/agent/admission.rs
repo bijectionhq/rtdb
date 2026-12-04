@@ -503,7 +503,7 @@ mod tests {
     #[tokio::test]
     async fn forks_of_one_family_pace_as_their_founder() {
         use bytes::Bytes;
-        let store = rtdb_storage::MemoryStore::default();
+        let store = rtdb_testkit::memory_store::MemoryStore::default();
         let (founder, child, grandchild, stranger) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3), Uuid::from_u128(4));
         for (db, parent) in [(founder, founder), (child, founder), (grandchild, child), (stranger, stranger)] {
             store.put(&rtdb_storage::ObjectKey::new(format!("family/{}", db.simple())).unwrap(), Bytes::copy_from_slice(parent.as_bytes())).await.unwrap();

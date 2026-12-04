@@ -2,7 +2,7 @@ use rtdb_storage::ObjectRead;
 use std::{collections::BTreeSet, sync::atomic::Ordering};
 
 use rtdb_storage::sealing::keyrings::UnitKeyrings;
-use rtdb_storage::MemoryStore;
+use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_tx::transact::{Cell as TxCell, Erasure, Op, Receipt, Row, Transact, Window};
 use rtdb_types::{EntityId, StructFields, TableRef, Value, rtdb_v1::At};
 use sha2::{Digest, Sha256};

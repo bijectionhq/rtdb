@@ -988,7 +988,8 @@ impl crate::retirement::Retirement for EncryptingStore {
 mod tests {
     use super::*;
     use crate::ReservedReads;
-    use crate::{ExpectedObject, MemoryStore};
+    use crate::memory_store::MemoryStore;
+    use crate::{ExpectedObject};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[derive(Default)]

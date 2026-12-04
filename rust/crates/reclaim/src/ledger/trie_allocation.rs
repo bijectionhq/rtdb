@@ -49,7 +49,8 @@ mod tests {
     use std::{collections::BTreeMap, ops::RangeInclusive, sync::Arc};
 
     use bytes::Bytes;
-    use rtdb_storage::{MemoryStore, ledger::Ledger, sealing::cipher::Cipher};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{ledger::Ledger, sealing::cipher::Cipher};
     use crate::{EdgeSet, DatabaseId, SourcePosition, SourceWatermarks, Src, ledger::ReclamationLedger};
 
     use super::*;

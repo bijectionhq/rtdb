@@ -7,7 +7,8 @@ use rtdb_index_meta::FoldMeta;
 /// real database applies beyond what the snapshot carries.
 /// Only tests read this way, to scan a snapshot they built by hand through the one read entry.
 pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
-    use rtdb_storage::{MemoryStore, ObjectStore};
+    use crate::memory_store::MemoryStore;
+    use rtdb_storage::{ObjectStore};
     let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     let catalog = BoundedCatalog::empty(
         rtdb_types::kernel::DatabaseId([0; 32]), snapshot.table_catalog().clone(), &store, snapshot.lineage_keys().object_names().clone(),

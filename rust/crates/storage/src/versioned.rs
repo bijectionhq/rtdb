@@ -103,7 +103,7 @@ pub fn unframed<'a>(bytes: &'a [u8], format: u8, code: &'static str, what: &str)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::MemoryStore;
+    use crate::memory_store::MemoryStore;
     use uuid::Uuid;
 
     fn register() -> Versioned { Versioned::new(Register::Lineage, "0000000000000000000000000000000a") }

@@ -431,7 +431,7 @@ mod tests {
         use rtdb_index::catalog::{CatalogEvent, pages::read::PageCache};
         use rtdb_index_live::{LiveIndex, StagedWrite};
         use rtdb_index_catalog::TableCatalog;
-        use rtdb_storage::MemoryStore;
+        use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::{Timestamp, TransactionKey, kernel::DatabaseId};
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -539,7 +539,7 @@ mod tests {
     async fn recovery_flush_orders_batch_times_before_user_files() {
         use rtdb_index::{HeadState, TransactionBuffer, catalog::pages::read::PageCache};
         use rtdb_index_meta::FoldMeta;
-        use rtdb_storage::MemoryStore;
+        use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::{TableRef, Timestamp, TransactionKey, kernel::DatabaseId};
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());

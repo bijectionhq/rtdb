@@ -81,7 +81,7 @@ pub async fn entries(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<Unro
 mod tests {
     use std::sync::Arc;
 
-    use crate::MemoryStore;
+    use crate::memory_store::MemoryStore;
     use rtdb_types::AnomalyCategory;
 
     use super::*;

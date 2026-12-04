@@ -855,7 +855,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_entry_records_each_subjects_erase_ordinal_and_one_whose_page_records_none_is_refused() {
-        let store = rtdb_storage::MemoryStore::default();
+        let store = rtdb_testkit::memory_store::MemoryStore::default();
         let (docs, issuer) = (TableRef::new("public", "docs"), Uuid::from_u128(1));
         let erased = [(docs.clone(), Iid([1; 16]), 3), (docs.clone(), Iid([2; 16]), 0), (docs.clone(), Iid([1; 16]), 5)];
         write(&store, "test", issuer, 7, Timestamp(10), Timestamp(20), &erased, &[], &[issuer], None, None, EraseInflight::default())

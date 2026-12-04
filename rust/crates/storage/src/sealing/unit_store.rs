@@ -811,11 +811,9 @@ mod tests {
     use rtdb_types::kernel::LineageId;
 
     use super::*;
-    use crate::{
-        MemoryStore,
-        ledger::{CasOutcome, Ledger},
-        sealing::keyrings::ManualClock,
-    };
+    use crate::memory_store::MemoryStore;
+    use crate::{ledger::{CasOutcome, Ledger},
+        sealing::keyrings::ManualClock,};
 
     const LINEAGE: LineageId = LineageId([6; 16]);
 

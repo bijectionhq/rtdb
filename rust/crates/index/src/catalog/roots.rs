@@ -324,7 +324,7 @@ pub async fn write_root(
 mod tests {
     use crate::catalog::pages::read::PageCache;
     use rtdb_index_meta::{BranchTable, CustodyGroupAt, FoldMetaEffect, FoldMetaLimits, Cut};
-    use rtdb_storage::MemoryStore;
+    use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_types::{MemoryBudget, TableRef, Timestamp, rtdb_v1::Basis};
 
     use super::*;

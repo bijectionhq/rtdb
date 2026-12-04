@@ -5,7 +5,8 @@ usage: sealed.py [--meta META] [--allow PATH] (--print | --write | --check)
 A sealed family (`~objects/`, `catalog/`, `data/<d>/erase-ledger/`, `data/<d>/patches/`) reaches a provider from above
 storage only through a store's `put_unit`, which a unit store seals; the unit store refuses a sealed family's `put`,
 `write` and `put_file`. What stores a unit's bytes as given is `rtdb_storage::raw_unit`, which a leaf's `put_unit` calls.
-Production code in any crate but rtdb-storage may not name it; test code and the test-only features are skipped.
+Production code in any crate but rtdb-storage may not name it.
+The testkit memory store is also a leaf, reached only by tests.
 `sealed.allow` holds today's counts, one `file<TAB>count` per line; `--check` fails when a file names it more often than
 it lists, and `--write` records the counts, which only fall.
 """
@@ -26,11 +27,13 @@ def counts(crates, repo):
     for n, c in sorted(crates.items()):
         if n in LEAVES: continue
         for p, f in sorted(c.files.items()):
+            relative = os.path.relpath(p, repo)
+            if n == 'rtdb-testkit' and relative == 'rust/crates/testkit/src/memory_store.rs': continue
             if f.region in (cg.TEST, cg.BUILD) or set(f.features) & TEST_FEATURES: continue
             for m in RAW.finditer(f.code):
                 region, feats = f.region_at(m.start())
                 if region in (cg.TEST, cg.BUILD) or set(feats) & TEST_FEATURES: continue
-                e = out[os.path.relpath(p, repo)]; e[0] += 1; e[1].append(f.line_of(m.start()))
+                e = out[relative]; e[0] += 1; e[1].append(f.line_of(m.start()))
     return dict(out)
 
 

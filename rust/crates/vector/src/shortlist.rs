@@ -521,7 +521,7 @@ mod tests {
     #[test]
     fn cluster_fanout_leaves_room_for_range_and_decode_bytes() -> Result<()> {
         let snapshot = rtdb_index::PartitionValue::loaded(Default::default(), Default::default(), None, Default::default(), rtdb_testkit::keys::lineage_keys()).snapshot();
-        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 0));
+        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 0));
         let memory = MemoryBudget::new(65_536);
         let cancellation = CancellationToken::new();
         let point = Interval::at(Timestamp(10))?;
@@ -688,7 +688,7 @@ mod tests {
         assert_eq!(scores.by_iid[&iid(64)], 64.0);
 
         let snapshot = rtdb_index::PartitionValue::loaded(Default::default(), Default::default(), None, Default::default(), rtdb_testkit::keys::lineage_keys()).snapshot();
-        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 0));
+        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 0));
         let cancellation = CancellationToken::new();
         let point = Interval::at(Timestamp(10))?;
         let cut = Cut { snapshot: &snapshot, storage: &storage, memory: &memory, cancellation: &cancellation,

@@ -1,3 +1,6 @@
+#[cfg(test)]
+use crate::memory_store::MemoryStore;
+
 use crate::ledger::{Ledger, StoreLedgerRevision};
 use rtdb_types::kernel::Settled;
 use crate::sealing::unit_store::UnitName;
@@ -6,13 +9,12 @@ use async_trait::async_trait;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_types::HostClock;
 use bytes::Bytes;
-use parking_lot::RwLock;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 /// The key home's top-level directory. No data-store key names it, so no store, read tier, replica, peer or disk
 /// cache can be handed key material.
@@ -71,7 +73,7 @@ pub struct SealedPages {
     pub pages: u32,
 }
 
-pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
+pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     let mut digest = [0; 32];
     digest.copy_from_slice(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref());
     digest
@@ -85,7 +87,7 @@ pub struct ExpectedObject {
     pub length: Option<u64>,
 }
 
-pub(crate) fn digest_mismatch(key: &ObjectKey) -> Error {
+pub fn digest_mismatch(key: &ObjectKey) -> Error {
     Error::CorruptUnit { key: key.to_string(), reason: "the object does not match the digest its reader expects".into() }
 }
 
@@ -459,124 +461,17 @@ pub async fn unobserved<S: ObjectStore + ?Sized>(store: &S, key: &ObjectKey, rea
     Ok(ObjectObservation { value, version: None })
 }
 
-pub(crate) fn wrong_size(key: &ObjectKey, length: usize) -> Error {
+pub fn wrong_size(key: &ObjectKey, length: usize) -> Error {
     Error::ImmutableLength { key: key.to_string(), length }
 }
 
-#[derive(Default)]
-pub struct MemoryStore {
-    objects: RwLock<BTreeMap<ObjectKey, Bytes>>,
-    reclamation: OnceLock<Ledger>,
-}
-
-fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Range<usize>> {
+pub fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Range<usize>> {
     if range.start > range.end || range.end > length || range.end > usize::MAX as u64 {
         return Err(Error::InvalidRange {
             key: key.to_string(), start: range.start, end: range.end, length,
         });
     }
     Ok(range.start as usize..range.end as usize)
-}
-
-#[async_trait]
-impl ObjectStore for MemoryStore {
-    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { Some(self) }
-    async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
-        let objects = self.objects.read();
-        let bytes = objects.get(key).ok_or_else(|| Error::MissingObject(key.to_string()))?;
-        Ok(StoredObject { key: key.clone(), size: bytes.len() as u64 })
-    }
-
-    /// Memory has no cache to bypass, and the catalog digest is checked by the sealing layer above, which holds the
-    /// read tiers: every whole read returns the stored bytes.
-    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
-        let bytes = self.objects.read().get(key).cloned().ok_or_else(|| Error::MissingObject(key.to_string()))?;
-        match read {
-            ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => Ok(bytes),
-            ObjectRead::Expecting(sha256) => {
-                if self::sha256(&bytes) != *sha256 { return Err(digest_mismatch(key)); }
-                Ok(bytes)
-            }
-            ObjectRead::FreshExact(length) => {
-                if bytes.len() != length { return Err(wrong_size(key, length)); }
-                Ok(bytes)
-            }
-            ObjectRead::Range(range) => Ok(bytes.slice(checked_range(key, range, bytes.len() as u64)?)),
-        }
-    }
-
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
-        -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        let mut objects = self.objects.write();
-        match (objects.get(key), precondition) {
-            (Some(existing), Precondition::AbsentOrIdentical) if existing == &bytes => Ok(None),
-            (Some(_), _) => Err(Error::ConflictingObject(key.to_string())),
-            (None, _) => { objects.insert(key.clone(), bytes); Ok(None) }
-        }
-    }
-
-    async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
-        let first = ObjectKey::new(format!("{base}/0000000000000000"))?;
-        let last = ObjectKey::new(format!("{base}/ffffffffffffffff"))?;
-        Ok(self
-            .objects
-            .read()
-            .range(first..=last)
-            .rev()
-            .find_map(|(key, _)| StoreLedgerRevision::parse(base.as_str(), key.as_str())))
-    }
-
-    async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
-        let bytes = tokio::fs::read(source).await.map_err(|error| Error::io(source, error))?;
-        self.put(key, Bytes::from(bytes)).await
-    }
-    async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
-
-    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
-        Ok(self.objects.read().iter()
-            .filter(|(key, _)| directory.is_none_or(|directory| key.is_under(directory)))
-            .map(|(key, value)| StoredObject { key: key.clone(), size: value.len() as u64 }).collect())
-    }
-
-    async fn delete(&self, key: &ObjectKey) -> Result<()> {
-        self.objects.write().remove(key);
-        Ok(())
-    }
-}
-
-#[async_trait::async_trait]
-impl crate::search_staging::SearchStaging for MemoryStore {
-    async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_types::search_staging::SearchStagingOwner>> { Ok(None) }
-}
-
-impl ReservedReads for MemoryStore {
-    // The map hands readers owned bytes before the atomic removal.
-    fn permits_shared_read_cache(&self) -> bool { true }
-}
-
-#[async_trait]
-impl crate::retirement::Retirement for MemoryStore {
-    fn ledger(&self) -> rtdb_types::Result<Ledger> {
-        Ok(self.reclamation.get_or_init(Ledger::memory).clone())
-    }
-
-    async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> Result<bool> {
-        self.delete(key).await?;
-        Ok(true)
-    }
-    async fn delete_versions(&self, key: &ObjectKey, observer: crate::retirement::DeletionObserver) -> Result<Settled> {
-        let outcome = if self.objects.write().remove(key).is_some() {
-            Settled::Deleted
-        } else {
-            Settled::ConclusivelyAbsent
-        };
-        observer(outcome);
-        Ok(outcome)
-    }
 }
 
 /// An object's bytes held open on this node's disk: a window of an open file, which keeps its contents through a concurrent delete.

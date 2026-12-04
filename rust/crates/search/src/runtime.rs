@@ -1397,7 +1397,8 @@ mod tests {
 
     #[tokio::test]
     async fn query_built_files_coalesce_and_keep_residency_through_eviction() {
-        use rtdb_storage::{MemoryStore, ObjectKey, ObjectStore};
+        use rtdb_testkit::memory_store::MemoryStore;
+        use rtdb_storage::{ObjectKey, ObjectStore};
         let store = Arc::new(MemoryStore::default());
         let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24));
         let (memory, cancellation) = (rtdb_columnar::MemoryBudget::new(1 << 30), CancellationToken::new());
@@ -1466,7 +1467,8 @@ mod tests {
 
     #[tokio::test]
     async fn kept_files_give_way_to_a_buffer_pool_they_have_filled() {
-        use rtdb_storage::{MemoryStore, ObjectKey, ObjectStore};
+        use rtdb_testkit::memory_store::MemoryStore;
+        use rtdb_storage::{ObjectKey, ObjectStore};
         let store = Arc::new(MemoryStore::default());
         let columns = vec!["body".to_string()];
         let rows: Vec<_> = (0..3000).map(|index| crate::SearchRow { position: None, identity: None, iid: [(index / 12) as u8; 16], system_from: -(index as i64), valid_from: 0, valid_to: i64::MAX, op: rtdb_types::EventOp::Put,
@@ -1481,7 +1483,8 @@ mod tests {
 
     #[tokio::test]
     async fn an_opened_search_file_is_read_once_and_reopened_only_after_it_is_forgotten() {
-        use rtdb_storage::{MemoryStore, ObjectKey, ObjectStore};
+        use rtdb_testkit::memory_store::MemoryStore;
+        use rtdb_storage::{ObjectKey, ObjectStore};
         let store = Arc::new(MemoryStore::default());
         let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24));
         let columns = vec!["body".to_string()];

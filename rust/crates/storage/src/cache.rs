@@ -717,7 +717,7 @@ impl Drop for BufferPool {
 #[cfg(test)]
 mod fairness_tests {
     use super::*;
-    use crate::MemoryStore;
+    use crate::memory_store::MemoryStore;
     use bytes::Bytes;
 
     #[tokio::test]
@@ -814,7 +814,7 @@ mod fairness_tests {
 #[cfg(test)]
 mod view_tests {
     use super::*;
-    use crate::MemoryStore;
+    use crate::memory_store::MemoryStore;
     use bytes::Bytes;
 
     struct Decoded { _reservation: Arc<MemoryReservation>, readers: Arc<()> }

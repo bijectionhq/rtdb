@@ -104,7 +104,8 @@ mod capture_tests {
     use rtdb_index_live::IndexBatch;
     use rtdb_index_meta::FoldMeta;
     use rtdb_query::StatementResidency;
-    use rtdb_storage::{MemoryStore, ObjectStore};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{ObjectStore};
     use rtdb_trie::TrieConfig;
     use rtdb_types::{
         EntityId, Interval, StructFields, TableRef, Timestamp, TransactionKey, TxId, Value,

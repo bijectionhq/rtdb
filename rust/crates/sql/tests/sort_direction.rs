@@ -2,7 +2,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_plan::{Relation, RelationNode, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot};
 use rtdb_sql::{PrepareOptions, prepare};
-use rtdb_storage::{MemoryStore, cache::BufferPool};
+use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_storage::{cache::BufferPool};
 
 fn catalog() -> CatalogSnapshot {
     CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20))))]), false).unwrap()

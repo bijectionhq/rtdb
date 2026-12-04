@@ -1089,7 +1089,8 @@ mod tests {
     use rtdb_index_meta::FoldMeta;
     use rtdb_index_catalog::{TableCatalog, TableMeta};
     use rtdb_index::table_history::{HistoryVisitor, TableHistorySource};
-    use rtdb_storage::{LocalStore, MemoryStore, ObjectStore, cache::BufferPool};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{LocalStore, ObjectStore, cache::BufferPool};
     use rtdb_types::{CatalogCut, LogicalType, ReplicaPosition, ScalarType, StorageEpoch, StorageVersion, StructFields, Value, kernel::DatabaseId};
 
     const REPLAY_THROUGH: ReplicaPosition = ReplicaPosition(17);

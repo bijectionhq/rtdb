@@ -21,6 +21,7 @@ tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-testkit.workspace = true
 parking_lot.workspace = true
 rtdb-index.workspace = true
 

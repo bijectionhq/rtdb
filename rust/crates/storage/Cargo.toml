@@ -42,6 +42,7 @@ tracing.workspace = true
 libc = "0.2"
 
 [dev-dependencies]
+rtdb-testkit.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

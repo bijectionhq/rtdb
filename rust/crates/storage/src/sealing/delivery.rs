@@ -606,7 +606,8 @@ mod tests {
     async fn materialized_deployment_plaintext_requires_its_original_key() {
         use std::sync::atomic::AtomicBool;
         use bytes::Bytes;
-        use crate::{MemoryStore, ObjectStore, sealing::EncryptingStore};
+        use crate::memory_store::MemoryStore;
+        use crate::{ObjectStore, sealing::EncryptingStore};
 
         struct DeploymentKey(AtomicBool);
 

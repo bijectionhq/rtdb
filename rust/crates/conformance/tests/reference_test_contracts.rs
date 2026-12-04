@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use rtdb_columnar::MemoryBudget;
-use rtdb_storage::{Error, MemoryStore, ObjectKey, ObjectStore, cache::BufferPool, disk_cache::DiskCache};
+use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_storage::{Error, ObjectKey, ObjectStore, cache::BufferPool, disk_cache::DiskCache};
 use serde_json::{Value, json};
 
 fn record(case: &str, observation: Value) {

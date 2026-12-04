@@ -580,7 +580,8 @@ pub(crate) fn corrupt(detail: &str) -> Anomaly { Anomaly::fault("rtdb.vector/cor
 mod tests {
     use super::*;
     use futures::{StreamExt, channel::oneshot};
-    use rtdb_storage::{MemoryStore, ObjectKey, ObjectStore, cache::{BufferPool, CacheLease}};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{ObjectKey, ObjectStore, cache::{BufferPool, CacheLease}};
     use rtdb_types::{EventHeader, EventOp, Interval, Timestamp};
 
     struct StoredBytes(Buffer);

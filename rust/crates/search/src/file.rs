@@ -1364,7 +1364,8 @@ mod tests {
         }
     }
 
-    use rtdb_storage::{MemoryStore, ObjectStore, StoredObject};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{ObjectStore, StoredObject};
 
     #[derive(Default)]
     struct Remote {

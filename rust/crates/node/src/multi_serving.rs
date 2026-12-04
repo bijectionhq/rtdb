@@ -2526,7 +2526,7 @@ mod tests {
     async fn a_stream_crossing_an_erases_in_flight_deadline_is_refused_and_then_re_bases() {
         let witnessed = Arc::new(AtomicI64::new(0));
         let cell = TestCell::over(
-            Arc::new(rtdb_storage::MemoryStore::default()), Arc::new(|| Timestamp(10)), Arc::new(MovingWitnesses(Arc::clone(&witnessed))),
+            Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), Arc::new(|| Timestamp(10)), Arc::new(MovingWitnesses(Arc::clone(&witnessed))),
         );
         let id = Uuid::from_u128(1);
         cell.create(id).await;
@@ -2555,7 +2555,7 @@ mod tests {
     async fn a_read_of_a_transactions_own_writes_is_held_to_the_in_flight_bound_of_the_snapshot_it_opened_at() {
         let witnessed = Arc::new(AtomicI64::new(0));
         let cell = TestCell::over(
-            Arc::new(rtdb_storage::MemoryStore::default()), Arc::new(|| Timestamp(10)), Arc::new(MovingWitnesses(Arc::clone(&witnessed))),
+            Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), Arc::new(|| Timestamp(10)), Arc::new(MovingWitnesses(Arc::clone(&witnessed))),
         );
         let id = Uuid::from_u128(1);
         cell.create(id).await;
@@ -2582,7 +2582,7 @@ mod tests {
         use rtdb_index::erase_inflight::{ERASE_REWRITE_BOUND, EraseInflight};
         let witnessed = Arc::new(AtomicI64::new(0));
         let cell = TestCell::over(
-            Arc::new(rtdb_storage::MemoryStore::default()), Arc::new(|| Timestamp(10)), Arc::new(MovingWitnesses(Arc::clone(&witnessed))),
+            Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), Arc::new(|| Timestamp(10)), Arc::new(MovingWitnesses(Arc::clone(&witnessed))),
         );
         let id = Uuid::from_u128(1);
         cell.create(id).await;
@@ -2993,7 +2993,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_returns_the_exact_answer() {
-        let raw: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+        let raw: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         let cell = TestCell::over(Arc::clone(&raw), Arc::new(|| Timestamp(10)),
             Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }));
         let id = Uuid::from_u128(1);

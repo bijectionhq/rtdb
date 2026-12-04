@@ -949,7 +949,7 @@ mod tests {
         let memory = MemoryBudget::new(8 << 20);
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
         let compactor = SegmentCompactor::new(
-            Arc::new(rtdb_storage::MemoryStore::default()),
+            Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
             Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
             Arc::clone(&memory),
             MergeConfig::default(),
@@ -1005,7 +1005,7 @@ mod tests {
         let memory = MemoryBudget::new(8 << 20);
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
         let compactor = SegmentCompactor::new(
-            Arc::new(rtdb_storage::MemoryStore::default()),
+            Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
             Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
             Arc::clone(&memory),
             MergeConfig::default(),
@@ -1047,7 +1047,7 @@ mod tests {
         let memory = MemoryBudget::new(8 << 20);
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
         let compactor = SegmentCompactor::new(
-            Arc::new(rtdb_storage::MemoryStore::default()),
+            Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
             Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
             Arc::clone(&memory),
             MergeConfig::default(),
@@ -1387,7 +1387,7 @@ mod tests {
         let size = bytes.len() as u64;
         let tail_bytes = (size - INPUT_WINDOW_BYTES) as usize;
         let key = ObjectKey::new("data.arrow")?;
-        let remote = Arc::new(rtdb_storage::MemoryStore::default());
+        let remote = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         remote.put(&key, bytes).await?;
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
         let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path().join("cache"), 16 << 20, MemoryBudget::new(16 << 20), &rtdb_metrics::ProcessClock)?;
@@ -1447,7 +1447,7 @@ mod tests {
         let page = build_event_batch(&[event], Some(fields), None)?;
         let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?);
         let key = ObjectKey::new("data.arrow")?;
-        let remote = Arc::new(rtdb_storage::MemoryStore::default());
+        let remote = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         remote.put(&key, bytes.clone()).await.unwrap();
         let directory = tempfile::tempdir().unwrap();
         let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path().join("cache"), 64 << 20, MemoryBudget::new(64 << 20), &rtdb_metrics::ProcessClock).unwrap();

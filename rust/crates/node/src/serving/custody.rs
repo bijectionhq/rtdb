@@ -400,7 +400,7 @@ mod tests {
             let (keys, retirement) = LocalKeyService::default().with_retirement();
             let vault = CustodyVault::new(Uuid::from_bytes(DATABASE_ID), keys);
             vault.create(GROUP).await.unwrap();
-            let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+            let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
             let head = HeadState::empty(
                 rtdb_types::object_keys::legacy_database_id(Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), &store,
                 rtdb_index::catalog::pages::read::PageCache::new(MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys(),
@@ -425,7 +425,7 @@ mod tests {
         async fn rows(head: &HeadState, scan: Option<&CustodyScan>) -> Result<Vec<Vec<Value>>> {
             let memory = MemoryBudget::new(1 << 24);
             let snapshot = cut::read(head, head.cut(), &Reads::Tables(vec![documents()])).await?;
-            let storage = Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20));
+            let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20));
             let catalog = CatalogSnapshot::new(
                 "xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![snapshot], storage))]), false,
             )?;

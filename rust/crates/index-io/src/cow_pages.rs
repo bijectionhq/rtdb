@@ -90,7 +90,7 @@ impl PageStore for FreshPages<'_> {
 mod tests {
     use super::*;
     use rtdb_format::cow_tree::{self, Edit, NoSummary, Row};
-    use rtdb_storage::MemoryStore;
+    use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_types::MemoryBudget;
 
     #[tokio::test]

@@ -239,7 +239,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_root_object_in_the_store_is_fetched_by_its_digest_and_none_before_the_store_is_given() {
-        let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+        let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         let image = ColdImage::empty(rtdb_index_meta::DEFAULT_HISTORY_WINDOW).unwrap();
         let db = Uuid::from_u128(7);
         crate::multi::roots::put_birth_root(store.as_ref(), db, &image).await.unwrap();

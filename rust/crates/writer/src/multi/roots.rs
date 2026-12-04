@@ -862,7 +862,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_newest_root_is_the_last_one_listed() {
-        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         let db = Uuid::from_u128(1);
         for through in [9, 10, 100] {
             let root = RootRef { root_publish: root_publish(through - 1), through: Lsn(through), last_masking: Lsn(0), depth: 0 };

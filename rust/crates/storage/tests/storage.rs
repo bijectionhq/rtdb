@@ -1,6 +1,7 @@
 use rtdb_storage::ObjectRead;
 use bytes::Bytes;
-use rtdb_storage::{Error, LocalStore, MemoryStore, ObjectKey, ObjectStore, cache::{BufferPool, CacheBudget}};
+use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_storage::{Error, LocalStore, ObjectKey, ObjectStore, cache::{BufferPool, CacheBudget}};
 use std::sync::Arc;
 
 #[tokio::test]
@@ -386,7 +387,7 @@ async fn a_local_objects_file_reads_its_bytes_even_after_a_delete() {
     local.into_reader().read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, b"search file");
     assert!(matches!(store.local_file(&key).await, Err(rtdb_storage::Error::MissingObject(_))));
-    assert!(rtdb_storage::MemoryStore::default().local_file(&key).await.unwrap().is_none(), "a memory store has no local file");
+    assert!(rtdb_testkit::memory_store::MemoryStore::default().local_file(&key).await.unwrap().is_none(), "a memory store has no local file");
     store.close_and_wait().await;
 }
 

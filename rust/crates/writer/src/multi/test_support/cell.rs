@@ -3,7 +3,8 @@ use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 use logkeeper_contract::Lsn;
 use rtdb_crypt::{LocalKeyService, StorageDomain};
 use rtdb_index_catalog::Limits;
-use rtdb_storage::{MemoryStore, sealing::keyrings::{ManualClock, UnitKeyrings}};
+use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_storage::{sealing::keyrings::{ManualClock, UnitKeyrings}};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use uuid::Uuid;
 

@@ -126,7 +126,7 @@ async fn a_family_refresh_skips_a_child_removed_after_it_read_the_tree() {
 
 #[tokio::test]
 async fn a_stale_tombstone_observation_leaves_the_replacement_intact() {
-    let store = rtdb_storage::MemoryStore::default();
+    let store = rtdb_testkit::memory_store::MemoryStore::default();
     DisposalTombstone::write(&store, CHILD, Some(DATABASE)).await.unwrap();
     let mut observed = DisposalTombstone::read(&store, CHILD).await.unwrap();
     let old = store.list(None).await.unwrap().pop().unwrap();
@@ -139,7 +139,7 @@ async fn a_stale_tombstone_observation_leaves_the_replacement_intact() {
 
 #[tokio::test]
 async fn an_unversioned_disposal_tombstone_is_refused() {
-    let store = rtdb_storage::MemoryStore::default();
+    let store = rtdb_testkit::memory_store::MemoryStore::default();
     let key = ObjectKey::new(format!("disposed/{}", CHILD.simple())).unwrap();
     store.put(&key, Bytes::new()).await.unwrap();
     assert_eq!(DisposalTombstone::read(&store, CHILD).await.unwrap_err().code, "rtdb/disposal-tombstone-format");

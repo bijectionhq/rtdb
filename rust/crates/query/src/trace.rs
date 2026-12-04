@@ -188,7 +188,8 @@ mod tests {
     use rtdb_columnar::MemoryBudget;
     use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, RegexFormBuilder, RegexReplacement, Relation, RelationNode, Schema};
     use rtdb_observe::{SpanContext, Tracer};
-    use rtdb_storage::{MemoryStore, cache::BufferPool};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{cache::BufferPool};
     use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
     use tokio_util::sync::CancellationToken;
     use crate::{BoundParameters, CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};

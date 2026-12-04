@@ -5,7 +5,8 @@ use std::sync::Arc;
 use rtdb_columnar::{MemoryBudget, read_value};
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, ColumnId, Expr, Field, JoinKind, NamedExpr, Relation, RelationNode, Schema, SetOperator, SortExpr};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_storage::{MemoryStore, cache::BufferPool};
+use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_storage::{cache::BufferPool};
 use rtdb_types::{LogicalType, Result, ScalarType, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 

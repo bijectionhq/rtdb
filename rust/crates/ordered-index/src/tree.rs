@@ -1775,7 +1775,7 @@ impl Cursor {
 #[cfg(test)]
 mod count_tests {
     use super::*;
-    use rtdb_storage::MemoryStore;
+    use rtdb_testkit::memory_store::MemoryStore;
 
     #[tokio::test]
     async fn ordered_replay_page_digest_matches_existing_addresses_and_rejects_replacement_bytes() -> Result<()> {

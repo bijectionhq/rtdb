@@ -507,7 +507,8 @@ mod tests {
     use super::*;
     use rtdb_index::{StoredEvent, StoredOperation};
     use rtdb_index_live::IndexBatch;
-    use rtdb_storage::{MemoryStore, cache::BufferPool};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{cache::BufferPool};
     use crate::pack::PackPages;
     use rtdb_types::{StructFields, Value};
 

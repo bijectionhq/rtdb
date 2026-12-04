@@ -112,15 +112,14 @@ mod tests {
 
     use super::*;
     use crate::ReservedReads;
-    use crate::{
-        Error, MemoryStore, ObjectRead, StoredObject,
+    use crate::memory_store::MemoryStore;
+    use crate::{Error, ObjectRead, StoredObject,
         disk_cache::Geometry,
         ExpectedObject,
         object_store::sha256,
         peer_cache::MAX_PEER_RANGE_BYTES,
         peer_cache::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection},
-        sealing::{keyrings::{ManualClock, UnitKeyrings}, unit::UnitHeader, unit_store::UnitStore},
-    };
+        sealing::{keyrings::{ManualClock, UnitKeyrings}, unit::UnitHeader, unit_store::UnitStore},};
 
     const LINEAGE: rtdb_types::kernel::LineageId = rtdb_types::kernel::LineageId([6; 16]);
 

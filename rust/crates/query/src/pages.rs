@@ -34,7 +34,8 @@ mod tests {
     use rtdb_query_cursor::{OwnedRow, RowCursor};
     use std::{collections::BTreeMap, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
     use rtdb_columnar::MemoryBudget;
-    use rtdb_storage::{MemoryStore, cache::BufferPool};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{cache::BufferPool};
     use rtdb_types::{Anomaly, Timestamp, Value};
     use tokio_util::sync::CancellationToken;
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};

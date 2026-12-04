@@ -10,7 +10,8 @@ use rtdb_index::{PartitionState, PartitionValue, TrieCatalog, catalog::{BoundedC
 use rtdb_index_catalog::Decision;
 use rtdb_index_catalog::TableCatalog;
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionFailure, CompactionJob, CompactionObserver, CompactionPublisher, MergeConfig, SegmentCompactor};
-use rtdb_storage::{Error as StorageError, MemoryStore, ObjectKey, ObjectStore, StoredObject};
+use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_storage::{Error as StorageError, ObjectKey, ObjectStore, StoredObject};
 use rtdb_storage::ReservedReads;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, Interval, LogicalType, Result, ScalarType, TableRef, Timestamp, Value,

@@ -145,7 +145,8 @@ mod tests {
     use rtdb_index::{HeadState, PartitionState, TransactionBuffer, catalog::{BoundedCatalog, pages::read::PageCache}};
     use rtdb_index_meta::{Cut, FoldMeta};
     use rtdb_index_mask::{LineageErasures, ErasedSubjects};
-    use rtdb_storage::{MemoryStore, ObjectStore, cache::BufferPool};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{ObjectStore, cache::BufferPool};
     use rtdb_types::{EntityId, Interval, StructFields, Timestamp, TransactionKey, TxId, Value, kernel::DatabaseId, rtdb_v1::Basis};
 
     use super::*;

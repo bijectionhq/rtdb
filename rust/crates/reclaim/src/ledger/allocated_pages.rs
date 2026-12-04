@@ -98,11 +98,10 @@ mod tests {
     use std::{collections::BTreeMap, ops::RangeInclusive, sync::Arc};
 
     use super::*;
-    use rtdb_storage::{
-        MemoryStore, ObjectKey, ObjectStore,
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{ObjectKey, ObjectStore,
         ledger::Ledger,
-        sealing::cipher::Cipher,
-    };
+        sealing::cipher::Cipher,};
     use rtdb_format::cow_tree::{self, Edit, NoSummary, Row, page_key};
     use super::super::ReclamationLedger;
     use crate::{EdgeSet, DatabaseId, SourcePosition, SourceWatermarks, Src};

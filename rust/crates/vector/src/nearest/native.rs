@@ -383,7 +383,7 @@ mod reply_tests {
 
     fn context() -> Result<Arc<QueryContext>> {
         let database = DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(
-                Arc::new(rtdb_storage::MemoryStore::default()),
+                Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
                 1 << 20,
             )));
         let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false)?;

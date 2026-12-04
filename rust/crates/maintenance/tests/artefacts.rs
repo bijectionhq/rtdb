@@ -51,7 +51,7 @@ fn settled_live_tries_lacking_an_artefact_become_jobs_current_side_and_higher_le
 
 /// A partition over `value` with a catalog root installed, as the lane plans derived publications against one.
 fn headed(value: PartitionValue) -> Arc<PartitionState> {
-    let store: Arc<dyn ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+    let store: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
     let catalog = BoundedCatalog::empty(DatabaseId([0; 32]), value.table_catalog().as_ref().clone(), &store, rtdb_testkit::keys::object_name_key(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)));
     let trie_catalog = Arc::clone(value.trie_catalog());
     let state = Arc::new(PartitionState::new(value));
@@ -81,7 +81,7 @@ impl DerivedPublisher for Applying {
 async fn building_all_records_every_available_artefact_once() {
     let state = headed(PartitionValue::loaded(catalog(), TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap(), None, TrieConfig::default(), rtdb_testkit::keys::lineage_keys()));
     let builder = Arc::new(Builder { state: state.clone(), built: Mutex::new(Vec::new()) });
-    let (driver, handle) = ArtefactDriver::new(state.clone() as Arc<dyn SnapshotSource>, builder.clone(), Arc::new(Applying), (StorageVersion(7), StorageEpoch(0)), "search", Arc::new(rtdb_storage::MemoryStore::default()), 2, 4, false).unwrap();
+    let (driver, handle) = ArtefactDriver::new(state.clone() as Arc<dyn SnapshotSource>, builder.clone(), Arc::new(Applying), (StorageVersion(7), StorageEpoch(0)), "search", Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 2, 4, false).unwrap();
     let cancellation = CancellationToken::new();
     let running = tokio::spawn(driver.run(cancellation.clone()));
     handle.build_all().await.unwrap();
@@ -240,7 +240,7 @@ impl ArtefactBuilder for Deciding {
 async fn build_all_deciding(decision: Decision) -> Result<()> {
     let state = headed(PartitionValue::loaded(catalog(), TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap(), None, TrieConfig::default(), rtdb_testkit::keys::lineage_keys()));
     let (driver, handle) = ArtefactDriver::new(state, Arc::new(Deciding(decision)), Arc::new(Applying),
-        (StorageVersion(7), StorageEpoch(0)), "search", Arc::new(rtdb_storage::MemoryStore::default()), 2, 4, false).unwrap();
+        (StorageVersion(7), StorageEpoch(0)), "search", Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 2, 4, false).unwrap();
     let cancellation = CancellationToken::new();
     let running = tokio::spawn(driver.run(cancellation.clone()));
     let result = handle.build_all().await;
@@ -276,7 +276,7 @@ async fn an_idle_pass_retires_the_derived_files_of_a_definition_that_left_force_
     let flushed = rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(8), system_time: Timestamp(100) };
     let state = headed(PartitionValue::loaded(catalog, tables, Some(flushed), TrieConfig::default(), rtdb_testkit::keys::lineage_keys()));
     let slug = state.value().snapshot().table_entry(&table()).unwrap().slug.clone();
-    let store: Arc<dyn ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+    let store: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
     let stray = ObjectKey::new(slug.artefact_key(&live, "search", &aid("gone"), 1).unwrap()).unwrap();
     store.put(&stray, bytes::Bytes::from_static(b"stray")).await.unwrap();
 

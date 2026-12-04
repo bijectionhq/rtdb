@@ -193,7 +193,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_tag_names_the_keyring_its_object_is_sealed_under() {
-        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         let (database, ring) = (Uuid::from_bytes([1; 16]), KeyringId { lineage: LineageId([2; 16]), keyring: [3; 16] });
         let object = ObjectKey::new("~objects/ab/0000000000000001").unwrap();
         WriterUploadTag::new(Arc::clone(&store), database, Some(7)).tag(&object, ring).await.unwrap();
@@ -208,7 +208,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_erase_upload_is_pending_until_its_pass_names_it() {
-        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         let (issuer, ring) = (Uuid::from_bytes([1; 16]), KeyringId { lineage: LineageId([2; 16]), keyring: [3; 16] });
         let object = ObjectKey::new("~objects/ab/0000000000000002").unwrap();
         let uploads = EraseUploads::new(Arc::clone(&store), issuer);

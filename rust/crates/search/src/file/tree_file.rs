@@ -863,7 +863,8 @@ mod tests {
     use super::super::FileSpec;
     use rtdb_format::log::proto::SearchRun;
     use rtdb_types::object_keys::TableSlug;
-    use rtdb_storage::{MemoryStore, ObjectStore};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{ObjectStore};
     use rtdb_text::{Query, Scorer};
     fn tokens(text: &str) -> Vec<String> { rtdb_text::Analyzer::Simple.tokens(text) }
     use rtdb_types::{EntityId, EventOp, Interval, TemporalBounds, Timestamp};

@@ -203,7 +203,8 @@ fn revoked_masks(erased: &LineageErasures, meta: &FoldMeta, catalog: &TableCatal
 mod tests {
     use std::collections::BTreeMap;
 
-    use rtdb_storage::{MemoryStore, ObjectStore};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{ObjectStore};
     use rtdb_types::{Iid, kernel::DatabaseId, rtdb_v1::Basis};
 
     use super::*;

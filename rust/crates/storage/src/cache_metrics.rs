@@ -117,7 +117,7 @@ mod tests {
         let registry = Registry::new("node", Arc::clone(&memory)).unwrap();
         let budget = CacheBudget::new(1 << 20);
         let registration = register_memory_cache(&registry, &budget).unwrap();
-        let store = Arc::new(crate::MemoryStore::default());
+        let store = Arc::new(crate::memory_store::MemoryStore::default());
         let key = crate::ObjectKey::new("object").unwrap();
         crate::ObjectStore::put(store.as_ref(), &key, bytes::Bytes::from_static(b"bytes")).await.unwrap();
         let pool = crate::cache::BufferPool::with_budget(store, Arc::clone(&budget));

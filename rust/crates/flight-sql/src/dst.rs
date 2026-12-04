@@ -29,7 +29,8 @@ use rtdb_node::{
 use rtdb_testkit::placed::TestCell;
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_storage::{Error as StorageError, ExpectedObject, MemoryStore, ObjectKey, ObjectRead, ObjectStore, StoredObject};
+use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_storage::{Error as StorageError, ExpectedObject, ObjectKey, ObjectRead, ObjectStore, StoredObject};
 use rtdb_storage::ReservedReads;
 use rtdb_types::{Anomaly, MemoryBudget, Timestamp};
 use serde::Serialize;

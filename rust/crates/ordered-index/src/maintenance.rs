@@ -986,7 +986,7 @@ mod tests {
         use rtdb_types::{LogicalType, ScalarType, StructFields, Value};
 
         let memory = MemoryBudget::new(32 << 20);
-        let storage = BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20);
+        let storage = BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20);
         let event = StoredEvent {
             iid: Iid([7; 16]), system_from: Timestamp(124), commit_position: 0, entity_key: None,
             valid_time: Interval::ALL, origin: None, position: None, recency: None,
@@ -1017,7 +1017,7 @@ mod tests {
     #[tokio::test]
     async fn erase_discovery_retains_the_decoded_pages_for_small_replays() -> Result<()> {
         let memory = MemoryBudget::new(32 << 20);
-        let storage = BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20);
+        let storage = BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20);
         let event = StoredEvent { iid: Iid([4; 16]), operation: StoredOperation::Erase,
             system_from: Timestamp(123), commit_position: 0, entity_key: None, valid_time: Interval::ALL,
             origin: None, position: None, recency: None };
@@ -1038,7 +1038,7 @@ mod tests {
     }
 
     struct ReplayStore {
-        inner: rtdb_storage::MemoryStore,
+        inner: rtdb_testkit::memory_store::MemoryStore,
         source: ObjectKey,
         ranges: std::sync::atomic::AtomicBool,
         reads: parking_lot::Mutex<Vec<Option<Range<u64>>>>,
@@ -1150,7 +1150,7 @@ mod tests {
         let expected_ranges = vec![Some(trailer..size), Some(footer..trailer), Some(input.page_range(0)?), Some(input.page_range(1)?)];
 
         let store = Arc::new(ReplayStore {
-            inner: rtdb_storage::MemoryStore::default(), source: source.object.clone(),
+            inner: rtdb_testkit::memory_store::MemoryStore::default(), source: source.object.clone(),
             ranges: AtomicBool::new(true), reads: parking_lot::Mutex::new(Vec::new()), changed_at: None,
         });
         store.put(&source.object, bytes.into()).await?;
@@ -1193,7 +1193,7 @@ mod tests {
 
     #[tokio::test]
     async fn unversioned_replay_uses_the_complete_file_reader() -> Result<()> {
-        let store = rtdb_storage::MemoryStore::default();
+        let store = rtdb_testkit::memory_store::MemoryStore::default();
         let source = SourceFile {
             block: 4, object: ObjectKey::new("test/order-index/unversioned")?, size: 1, rows: None, after: None, fork_cap: None,
         };
@@ -1218,7 +1218,7 @@ mod tests {
         let input = rtdb_format::ipc::ArrowFile::from_buffer(Buffer::from(bytes.clone()), None)?;
         let source = SourceFile { block: 4, object: ObjectKey::new("test/order-index/version")?, size: bytes.len(), rows: Some(2), after: None, fork_cap: None };
         let store = Arc::new(ReplayStore {
-            inner: rtdb_storage::MemoryStore::default(), source: source.object.clone(),
+            inner: rtdb_testkit::memory_store::MemoryStore::default(), source: source.object.clone(),
             ranges: std::sync::atomic::AtomicBool::new(true), reads: parking_lot::Mutex::new(Vec::new()),
             changed_at: Some(input.page_range(1)?.start),
         });

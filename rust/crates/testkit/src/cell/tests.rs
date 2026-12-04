@@ -810,7 +810,7 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
 
 /// The newest revision of `db`'s lineage manifest in the storage double's objects, as storage frames it: one format
 /// byte, then JSON.
-async fn lineage_manifest(objects: &rtdb_storage::MemoryStore, db: Db) -> serde_json::Value {
+async fn lineage_manifest(objects: &crate::memory_store::MemoryStore, db: Db) -> serde_json::Value {
     use rtdb_storage::ObjectStore;
     let prefix = rtdb_storage::ObjectKey::new(format!("lineage/{}", db.0.simple())).unwrap();
     let newest = objects.list(Some(&prefix)).await.unwrap().into_iter().map(|object| object.key).max_by(|a, b| a.as_str().cmp(b.as_str()))

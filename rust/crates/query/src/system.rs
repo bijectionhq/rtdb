@@ -593,7 +593,8 @@ fn metric_record(output: &mut CatalogPages<'_>, table: &str, metric: &CatalogMet
 mod tests {
     use super::*;
     use crate::context::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_storage::{MemoryStore, cache::BufferPool};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{cache::BufferPool};
     use tokio_util::sync::CancellationToken;
 
     fn test_context(batch_rows: usize, memory: usize) -> Arc<QueryContext> {

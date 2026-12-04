@@ -3057,7 +3057,8 @@ mod tests {
     use rtdb_index::{PartitionState, TransactionBuffer};
     use rtdb_index_live::LiveIndex;
     use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable};
-    use rtdb_storage::{MemoryStore, ObjectRead, ObjectStore, Result as StorageResult, StoredObject};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::{ObjectRead, ObjectStore, Result as StorageResult, StoredObject};
     use rtdb_trie::TrieConfig;
     use rtdb_types::{EntityId, LogicalType, ScalarType, TableRef, TimeUnit, TransactionKey, TxId, kernel::Pos};
     use tokio_util::sync::CancellationToken;

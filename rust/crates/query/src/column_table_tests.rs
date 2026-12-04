@@ -1,7 +1,8 @@
 use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, crate::context::{Execution, OuterRows}, crate::operators::build_column_pages, rtdb_query_columnar::BoxBatchCursor, rtdb_query_functions::parameters::BoundParameters, crate::runtime_schema::{EmittedRelation, RuntimeSchema}};
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema};
-use rtdb_storage::{MemoryStore, cache::BufferPool};
+use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_storage::{cache::BufferPool};
 use rtdb_types::{LogicalType, Result, ScalarType, Timestamp, Value};
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::Arc};

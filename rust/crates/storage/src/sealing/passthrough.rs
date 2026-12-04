@@ -96,7 +96,8 @@ fn segment(name: &str) -> Result<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{MemoryStore, sealing::unit_store::KeyFamily};
+    use crate::memory_store::MemoryStore;
+    use crate::{sealing::unit_store::KeyFamily};
 
     #[test]
     fn each_passthrough_names_its_plaintext_family() {

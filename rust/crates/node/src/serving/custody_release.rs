@@ -591,7 +591,7 @@ mod tests {
 
     #[tokio::test]
     async fn response_terminal_recovers_after_fence_lost_reply_and_registry_removal() {
-        let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+        let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         let memory = MemoryBudget::new(1 << 27);
         let driver = Driver {
             state: Mutex::new(TransactState::new(head(&store), Arc::clone(&memory))),

@@ -21,7 +21,7 @@ use rtdb_node::{
     SearchFileFormat, default_artefact_kinds,
 };
 use rtdb_testkit::placed::TestCell;
-use rtdb_storage::MemoryStore;
+use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_tx::transact::{Cell, Op, Receipt, Row, Transact, ValidTime, Window};
 use rtdb_types::{EntityId, Result, StructFields, TableRef, Timestamp, Value};
 use tokio::task::JoinHandle;

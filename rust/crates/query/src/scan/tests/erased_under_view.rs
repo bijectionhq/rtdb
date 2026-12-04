@@ -6,7 +6,8 @@ use std::{
 use rtdb_index::{PartitionState, TransactionBuffer};
 use rtdb_plan::{Relation, RelationNode, SetOperator, TemporalFilter};
 use rtdb_sql::PrepareOptions;
-use rtdb_storage::{cache::BufferPool, object_store::MemoryStore};
+use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_storage::{cache::BufferPool};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     EntityId, Iid, Interval, Result, StructFields, TableRef, Timestamp,

@@ -1548,7 +1548,7 @@ mod tests {
         use rtdb_index::{PartitionState, TransactionBuffer};
         use rtdb_index_meta::Visibility;
         use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
-        use rtdb_storage::object_store::MemoryStore;
+        use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::{Interval, StructFields, TransactionKey, TxId};
         use tokio_util::sync::CancellationToken;
 

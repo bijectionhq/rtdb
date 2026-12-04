@@ -8,11 +8,10 @@ use rtdb_format::{data::{StoredOperation, build_event_batch}, ipc::write_file, m
 use rtdb_types::object_keys::TrieKey;
 use rtdb_index::{CatalogTrie, TransactionBuffer};
 use rtdb_plan::{Expr, TemporalFilter};
-use rtdb_storage::{
-    ObjectKey,
+use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_storage::{ObjectKey,
     cache::BufferPool,
-    object_store::{MemoryStore, ObjectStore},
-};
+    object_store::{ObjectStore},};
 use rtdb_types::{
     Interval, Result, StructFields, TimeUnit, Timestamp, TransactionKey, TxId, Value,
 };

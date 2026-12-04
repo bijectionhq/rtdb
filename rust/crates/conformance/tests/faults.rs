@@ -3,7 +3,8 @@ use async_trait::async_trait;
 use rtdb_storage::ReservedReads;
 use bytes::Bytes;
 use rtdb_conformance::faults::{Action, EventKind, FaultSchedule, FaultStore, GateDecision, KeyMatch, Operation, Phase, Rule};
-use rtdb_storage::{Error, MemoryStore, ObjectKey, ObjectStore, Result, object_store::{ReadReservation, StoredObject}};
+use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_storage::{Error, ObjectKey, ObjectStore, Result, object_store::{ReadReservation, StoredObject}};
 use std::{future::{Future, pending, poll_fn}, path::Path, sync::{Arc, atomic::{AtomicBool, Ordering}}, task::Poll};
 
 fn rule(operation: Operation, phase: Phase, action: Action) -> Rule {

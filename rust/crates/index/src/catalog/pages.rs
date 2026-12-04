@@ -863,7 +863,7 @@ mod tests {
     use parking_lot::Mutex;
     use rtdb_format::{CustodyGroup, CustodyIndex};
     use rtdb_columnar::page_layout::ObjectForm;
-    use rtdb_storage::MemoryStore;
+    use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_types::{MemoryBudget, kernel::Publication};
 
     use super::*;

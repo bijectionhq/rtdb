@@ -404,7 +404,7 @@ mod tests {
     #[test]
     fn arrow_search_scoring_borrows_arrow_text_and_produces_a_nullable_arrow_score() {
         let memory = rtdb_columnar::MemoryBudget::new(1 << 24);
-        let storage = Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20));
         let catalog = crate::CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([
             ("xtdb".into(), crate::DatabaseSnapshot::without_partitions(storage)),
         ]), false).unwrap();
