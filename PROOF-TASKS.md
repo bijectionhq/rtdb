@@ -94,7 +94,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: resolve the cut on one head and check erasure on another; skip the erasure check.
 
 ## P11 A later erase masks; it no longer refuses
-- status: claimed: codex-rtdb 2026-12-04T16:22:38+01:00
+- status: todo (event admission proof 1a4ff7f52d; row and retained feed laws open)
 - question: The retained change-feed obligation names `RTDB/Read/Changes.lean`, but its source `rust/crates/fold/src/changes.rs:196–216` returns `ErasedUnderView` for `cut = 2`, `seen = 3`, `at = 2`, and a visible, unwithheld group erased at `3`.
   `rust/crates/fold/src/changes/feed.rs:492–502` asserts that refusal and `rust/crates/adapter/src/feed/selected.rs:80–88` routes full feeds through the same projector.
   Should retained change feeds mask at this admission too, with the source updated, or should this clause remain a separate feed contract outside P11?
