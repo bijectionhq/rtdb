@@ -20,7 +20,7 @@ variable "multi" {
     - `issuer`: the issuance function's package when `identity` is null: a zip whose root holds `bootstrap`, the
       `rtdb-identity-issuer` binary built for Linux arm64.
     - `logkeeper`: the Logkeeper module's keeper list: each keeper's `id` (UUID), `zone` and `address`
-      (`host:port`), in at least three distinct zones. Nodes do not read it: they choose keepers from the hints the
+      (`host:port`), in at least three distinct zones. Nodes read only its zones (`--zones`): they choose keepers from the hints the
       keepers publish under `hint/<cell>/`. `q_ms` is the writer silence `q`, a node's `--q-cell-ms`; it
       must equal every keeper's `[segments].quiet_ms` (output `multi_logkeeper.q_ms`). `segment_expiry_secs` must
       equal every keeper's `[segments].segment_expiry_secs` and be at least 60 · q, or the keepers refuse to start.

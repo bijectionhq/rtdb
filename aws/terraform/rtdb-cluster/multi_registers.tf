@@ -14,7 +14,7 @@
 #   named/<cell>/<db>               db → {name, lost_successor}         the `control` role only; create-only or if-match
 #   retry/<cell>/<hh>/<p>/<key>     lifecycle retry-key record          the `control` role only; create, if-match, delete
 #   due/<cell>/retry/<hh>/...       retry-key expiry timers             the `control` role only; create-only, then delete
-#   hint/<cell>/<zone>/<bucket>/...       self-written keeper hints           the keeper role (multi_keeper.tf)
+#   hint/<cell>/<zone>/b<prefix>/...      self-written keeper hints           the keeper role (multi_keeper.tf)
 # Every grant is on `<kind>/<pool>/*` (or `<kind>/<cell>/*`). An S3 ARN's `*` spans `/`, so `head/<pool>/*` matches
 # the sharded `head/<pool>/<hh>/<db>` (r4 Q8); the pool stays the first segment for IAM.
 # Readers (r4 §5.2): nodes read every pool's `head/` (pool moves and forks read another pool's head; the cell is the
