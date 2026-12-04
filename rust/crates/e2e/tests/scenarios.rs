@@ -713,7 +713,9 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
     assert_eq!((writer, version), (first.writer_key(), HeadVersion(2)));
 
     let started = std::time::Instant::now();
+    let mut phases = Vec::new();
     assert!(matches!(first.handoff(db, &second).await.unwrap(), Verdict::Accept { epoch: 3 }), "the successor seals at v=3");
+    phases.push(("handoff", started.elapsed()));
     let fenced = g1.members.iter().filter(|member| cell.keepers().state(member.keeper, s1).is_some_and(|state| state.fenced)).count();
     assert!(fenced >= 2, "a quorum fenced S1 ({fenced} of 3)");
 
@@ -724,17 +726,23 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
     assert!(fence.replies.len() >= 2, "S2's predecessor carries S1's fence certificate");
     assert!(matches!(cell.segment_key(POOL, s2).await.unwrap(), SegmentKey::Present(_)), "S2's K_S exists");
 
+    phases.push(("head checks", started.elapsed()));
     let redirected = first.wake(db).await.unwrap();
+    phases.push(("redirect", started.elapsed()));
     assert!(
         matches!(&redirected, Verdict::Redirect { to: Some(node) } if node.node == second.identity().node().to_string()),
         "the old writer redirects to the new one: {redirected:?}",
     );
     assert!(first.put(db, &[(9, "late")]).await.is_err(), "the old writer acknowledges nothing after the fence");
+    phases.push(("late put refused", started.elapsed()));
     second.put(db, &[(2, "after the handoff")]).await.unwrap();
+    phases.push(("put on the successor", started.elapsed()));
     let session = second.session(db).await.unwrap();
+    phases.push(("session", started.elapsed()));
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "handed off"), (2, "after the handoff")]));
+    phases.push(("read", started.elapsed()));
     assert_eq!(second.head_version(db).await.unwrap().1, HeadVersion(3), "writes do not CAS");
-    assert!(started.elapsed() < MEMBER_TTL, "no member-record timeout was needed");
+    assert!(started.elapsed() < MEMBER_TTL, "no member-record timeout was needed: {phases:?}");
     first.kill().await;
     second.kill().await;
 }
