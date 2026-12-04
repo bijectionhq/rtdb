@@ -2,7 +2,8 @@ use std::{borrow::Cow, collections::BTreeMap};
 use std::sync::{Arc, Weak};
 use arrow_schema::SchemaRef;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_node::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, Node, PreparedSql, control_schema};
+use rtdb_node::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, Node, control_schema};
+use rtdb_session::{PreparedSql, ResultSignaturePolicy};
 use rtdb_session::{CommitResult, ReplaySubmissionPermit, TransactionStatus};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
 use rtdb_pg_codec::{ArrowWrite, Format, SessionEnvironment};
@@ -685,7 +686,7 @@ impl ProtocolSession {
                 options.parameter_types.insert(index, ty.maybe());
             }
         }
-        let query = PreparedSql::prepare(query, context, options, rtdb_node::ResultSignaturePolicy::Dynamic)?;
+        let query = PreparedSql::prepare(query, context, options, ResultSignaturePolicy::Dynamic)?;
         if query.is_dml() { return Err(protocol("COPY TO requires a read query")); }
         let parameter_count = query.parameter_count();
         if oids.len() > parameter_count { return Err(protocol("Too many COPY parameter types")); }

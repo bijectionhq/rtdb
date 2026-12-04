@@ -663,7 +663,7 @@ fn admit_source(source: &str, context: &QueryContext, options: &mut PrepareOptio
     context.memory.reserve(source.len().checked_add(256).ok_or_else(size_error)?)
 }
 
-pub(crate) async fn prepare_query_at_snapshot(
+pub async fn prepare_query_at_snapshot(
     source: &str, context: Arc<QueryContext>, options: &PrepareOptions, arguments: &[Value],
 ) -> Result<(PreparedQuery, Arc<QueryContext>)> {
     let _syntax = admit_sql_syntax(source, &context.memory)?;
@@ -674,7 +674,7 @@ pub(crate) async fn prepare_query_at_snapshot(
     Ok((PreparedQuery::from_prepared_in(prepared, &context.catalog, &memory)?, context))
 }
 
-pub(crate) fn prepare_query(source: &str, context: &QueryContext, options: &PrepareOptions) -> Result<PreparedQuery> {
+pub fn prepare_query(source: &str, context: &QueryContext, options: &PrepareOptions) -> Result<PreparedQuery> {
     let _syntax = admit_sql_syntax(source, &context.memory)?;
     let prepared = rtdb_sql::prepare_in(source, &context.catalog, options, &context.memory)?;
     PreparedQuery::from_prepared_in(prepared, &context.catalog, &context.memory)

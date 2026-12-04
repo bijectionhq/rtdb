@@ -1,5 +1,8 @@
 //! SQL session state and the ports that open a node’s reads and writes.
 
+mod statement;
+pub use statement::{PreparedSql, ResultSignaturePolicy, prepare_query, prepare_query_at_snapshot};
+
 mod capture;
 pub use capture::{CaptureResidency, HeldQueryRead, LogQueryCapture, QueryCapture, TransactionCapture};
 

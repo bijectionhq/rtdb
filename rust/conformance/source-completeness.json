@@ -263,7 +263,7 @@
       "conclusion": "The recorded whole-path source review covers public sessions, durable submission with static SQL eligibility checks, staged predecessor reads, native mutation resolution, replica read-back, term admission, atomic publication and caller completion.",
       "implementation_paths": [
         "rust/crates/node/src/session.rs",
-        "rust/crates/node/src/statement.rs",
+        "rust/crates/session/src/statement.rs",
         "rust/crates/tx/src/submission.rs",
         "rust/crates/tx/src/resolver.rs",
         "rust/crates/replication/src/appender.rs",
@@ -272,7 +272,7 @@
       ],
       "evidence": {
         "rust/crates/node/src/session.rs": "df9e7c932f6ff3621984633c9b94c4ba9b0422b6330d628f8ea5f70f631238c6",
-        "rust/crates/node/src/statement.rs": "1aca60dc667279de6be11d3e5f4fc24f5f192432cbefebbda6cc7e3218beb0d1",
+        "rust/crates/session/src/statement.rs": "1aca60dc667279de6be11d3e5f4fc24f5f192432cbefebbda6cc7e3218beb0d1",
         "rust/crates/tx/src/submission.rs": "baface59f3758f0e749107244fbaa09722f0d3608a24899826cdf7ee32d9c7ea",
         "rust/crates/tx/src/resolver.rs": "e0ca1fc05178b2cd79b61e0961919c240cbc27db2ce09d4bf026cd4806af6ba5",
         "rust/crates/replication/src/appender.rs": "c62347b8038046ac8920a6b5491ce50654fb5970b15b8a12055c9fbcfad95296",
@@ -485,7 +485,7 @@
       "requirement": "Embedded syntax errors report the same category, code and message as the server frontends and leave the connection usable. The absent ANTLR recognizer cause is the declared `embedded_sql_parser_cause` migration.",
       "superseded_requirement": "Qualify actual receipts from the paired reference and native embedded observers through the declared-migration comparator. Enforce private native-cache nonescape before production parsing. Run the serialized pgwire and Flight comparison independently of the embedded migration and reconcile any diagnostic differences it reports.",
       "rebaselined": "Owner decision 2026-11-18: Phase 1 closes against the README gate. Every user-observable surface has a wired, compiled and tested production path, and branches that reject input the reference accepts are listed. JVM-internal mechanism equivalence is Phase 2 differential qualification.",
-      "resolution": "PreparedSql::prepare in rust/crates/node/src/statement.rs reports syntax errors through the same statement_syntax_diagnostic projection as pgwire and Flight SQL, so embedded ADBC returns the reference listener message, category incorrect and code xtdb/sql-error, and the connection stays usable (rust/crates/ffi/src/tests.rs, rust/crates/node/tests/statement.rs, bindings/jvm/src/test/java/xtdb/rust/NativeAdbcTest.java). The absent ANTLR cause is the declared embedded_sql_parser_cause migration."
+      "resolution": "PreparedSql::prepare in rust/crates/session/src/statement.rs reports syntax errors through the same statement_syntax_diagnostic projection as pgwire and Flight SQL, so embedded ADBC returns the reference listener message, category incorrect and code xtdb/sql-error, and the connection stays usable (rust/crates/ffi/src/tests.rs, rust/crates/node/tests/statement.rs, bindings/jvm/src/test/java/xtdb/rust/NativeAdbcTest.java). The absent ANTLR cause is the declared embedded_sql_parser_cause migration."
     },
     {
       "id": "planning-allocation",
@@ -498,7 +498,7 @@
       "requirement": "Every production frontend admits source and syntax memory before tokenizing, and over-budget statements fail with a resource error without poisoning the session. The size limit that rejects statements the reference accepts is listed.",
       "superseded_requirement": "Complete admission before retained tokenizer payload and scratch allocation, lexer and parser growth, AST construction and catalog-dependent binding. Preserve the located slots of elided comments, token-array replacement overlap, the overlap of retained tokens and syntax during Simple Query batch construction, and each syntax reservation until its tree is consumed or discarded. Complete coverage of retained syntax and control payload growth beyond the per-statement estimate. Reuse classified syntax during initial preparation in the remaining frontends and retain prepared outputs through their last owner. Cover remaining production preparation and operand allocations with the caller-owned finite budget.",
       "rebaselined": "Owner decision 2026-11-18: Phase 1 closes against the README gate. Every user-observable surface has a wired, compiled and tested production path, and branches that reject input the reference accepts are listed. JVM-internal mechanism equivalence is Phase 2 differential qualification.",
-      "resolution": "Every frontend admits source and syntax memory before tokenizing: rust/crates/node/src/statement.rs, rust/crates/sql/src/batch.rs, rust/crates/pgwire/src/protocol.rs and rust/crates/tx/src/submission.rs. Over-budget statements fail with rtdb/memory-budget-exceeded and leave the session usable (rust/crates/node/tests/native.rs and statement.rs, rust/crates/ffi/src/tests.rs). Listed divergence: the per-statement estimate rejects statements above roughly 4 MiB at the default 512 MiB execution budget, which the reference accepts; binder and catalog allocations beyond the estimate are covered by the shared budget rather than a preparation reservation."
+      "resolution": "Every frontend admits source and syntax memory before tokenizing: rust/crates/session/src/statement.rs, rust/crates/sql/src/batch.rs, rust/crates/pgwire/src/protocol.rs and rust/crates/tx/src/submission.rs. Over-budget statements fail with rtdb/memory-budget-exceeded and leave the session usable (rust/crates/node/tests/native.rs and statement.rs, rust/crates/ffi/src/tests.rs). Listed divergence: the per-statement estimate rejects statements above roughly 4 MiB at the default 512 MiB execution budget, which the reference accepts; binder and catalog allocations beyond the estimate are covered by the shared budget rather than a preparation reservation."
     },
     {
       "id": "azure-desktop-credentials",

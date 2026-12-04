@@ -840,7 +840,7 @@ Moves are invisible to clients only if the gateway owns connections and session 
 **Changes.**
 
 1. **Split session from execution.**
-   `node/src/session.rs` and `node/src/statement.rs` are refactored so that parameters, prepared statements, the transaction buffer up to commit and the session basis are a value the node receives per request.
+   `node/src/session.rs` and `session/src/statement.rs` are refactored so that parameters, prepared statements, the transaction buffer up to commit and the session basis are a value the node receives per request.
    This is a `refactor(node)` commit with classic behaviour unchanged.
 2. **Crate `gateway`.**
    Terminates pgwire (reusing `pgwire/src/protocol.rs` and `wire.rs`) and Flight SQL, authenticates, mints capabilities and idempotency keys, and sends statements to nodes over an RPC carrying the capability, the session state and the basis.

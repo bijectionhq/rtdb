@@ -9,7 +9,9 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_types::{Anomaly, Result, TableRef, Value, rtdb_v1::At};
 use tokio_util::sync::CancellationToken;
 
-use crate::{DatabaseCatalog, database::DatabaseFactory, statement::prepare_query};
+use rtdb_session::prepare_query;
+
+use crate::{DatabaseCatalog, database::DatabaseFactory};
 
 /// What a query's catalog runtime reads from its node, shared by every query on the node.
 pub(crate) struct RuntimeProviders {

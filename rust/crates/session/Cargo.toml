@@ -7,6 +7,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+arrow-array.workspace = true
+arrow-buffer.workspace = true
+arrow-schema.workspace = true
+parking_lot.workspace = true
+rtdb-query-operators.workspace = true
+rtdb-sql.workspace = true
+stacker.workspace = true
 base64.workspace = true
 hmac = "=0.12.1"
 rtdb-crypt.workspace = true
@@ -32,6 +39,13 @@ uuid.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+rtdb-cache.workspace = true
+rtdb-index-live.workspace = true
+rtdb-index-reader.workspace = true
+rtdb-store.workspace = true
+rtdb-testkit.workspace = true
 
 [lints]
 workspace = true

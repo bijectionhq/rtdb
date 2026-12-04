@@ -31,7 +31,8 @@ use rtdb_session::{CaptureResidency, LogQueryCapture, QueryBasis, QueryCapture, 
 use rtdb_session::placed_receipts::invalid_token;
 
 use crate::{Clock, Database, DatabaseAccess, DatabaseCatalog, NodeOptions, OpenWrite, PlacedQueryCapture, SessionIdentity,
-    catalog::CatalogCommand, database::DatabaseFactory, serving::QueryHead, statement::prepare_query};
+    catalog::CatalogCommand, database::DatabaseFactory, serving::QueryHead};
+use rtdb_session::prepare_query;
 
 
 #[derive(Clone)]
@@ -653,7 +654,7 @@ impl NativeSession {
     pub async fn query_sql(&mut self, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
         let context = self.query_context().await?;
         let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(), default_timezone: context.timezone.clone(), generate_series_end_exclusive: context.options.generate_series_end_exclusive, ..Default::default() };
-        let (prepared, context) = crate::statement::prepare_query_at_snapshot(sql, context, &options, &arguments).await?;
+        let (prepared, context) = rtdb_session::prepare_query_at_snapshot(sql, context, &options, &arguments).await?;
         prepared.execute_column_rows(context, arguments, None).await
     }
     pub async fn query_xtql(&mut self, source: &str, arguments: Vec<Value>) -> Result<QueryCursor> {

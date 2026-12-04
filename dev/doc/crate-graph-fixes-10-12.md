@@ -169,6 +169,7 @@ Even so, `Resolve`'s signature fixes everything a decision reads, so the obligat
 Out of `rtdb-tx` into `rtdb-resolve`:
 - `resolver` (less `TxResolver`), with `OpenTransaction`, `TransactionBuffer`, `ResolveContext`, `Footprint`, `Attempt`, `ErasureAdmission`, `MutationPlans` and every `resolver::*` submodule except `footprint_grant` and `footprint_grant_state`
 - `submission` (`prepare_submission`, `PreparedDml`, `ScheduledOperation`)
+  The session cut later moves `PreparedDml` to `rtdb-sql` and the generic `ScheduledOperation` to `rtdb-tx`.
 - the two `hosted_control` modules that read through `rtdb-query`, `replay_rank` and `retired_family`; the rest of `hosted_control` is the control vocabulary and stays
 
 Staying in `rtdb-tx`, the writer's own:

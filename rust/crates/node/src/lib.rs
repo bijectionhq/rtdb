@@ -39,8 +39,6 @@ pub use node::{SearchFileFormat, default_artefact_kinds};
 pub use node::{PlacedOpenPermit, REOPEN_WAIT, Reopen};
 pub use node::{REPLICA_BEHIND, NativeSession, Node, NodeDriver, NodeServices};
 
-mod statement;
-pub use statement::{PreparedSql, ResultSignaturePolicy};
 mod control;
 pub use control::{ControlExecutionOptions, ControlFrontend, ControlResult, control_schema, transaction_settings};
 

@@ -58,7 +58,7 @@
     "rust/crates/expr/src/functions.rs:76"
    ],
    "category": "internal-guard",
-   "rationale": "Only the synchronous expression API rejects a reached nonzero SLEEP. Query operators evaluate through evaluate_async, and static DML expansion excludes volatile expressions (rust/crates/resolve/src/submission.rs:51), so SQL and XTQL SLEEP never reach it.",
+   "rationale": "Only the synchronous expression API rejects a reached nonzero SLEEP. Query operators evaluate through evaluate_async, and static DML expansion excludes volatile expressions (rust/crates/sql/src/prepared_dml.rs:51), so SQL and XTQL SLEEP never reach it.",
    "reference": "core/src/main/clojure/xtdb/expression.clj sleep codegen blocks the calling thread; RTDB suspends instead."
   },
   {
@@ -135,7 +135,7 @@
    "code": "rtdb.node/prepared-session-statement",
    "classification": "native-gap",
    "sites": [
-    "rust/crates/node/src/statement.rs:221"
+    "rust/crates/session/src/statement.rs:694"
    ],
    "category": "internal-guard",
    "rationale": "pgwire, Flight SQL and ADBC route session-control statements through the control parser before preparing; statements outside the grammar now report xtdb/sql-error.",
