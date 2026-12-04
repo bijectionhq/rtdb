@@ -205,6 +205,15 @@ struct LiveTermPostings {
     next: usize,
 }
 
+struct LivePostingInput<'a> {
+    segment: &'a rtdb_index::LiveTable,
+    column: &'a str,
+    analyzer: rtdb_text::Analyzer,
+    from: u32,
+    to: u32,
+    prepared: Option<(&'a BooleanArray, LargeListArray, std::ops::Range<usize>)>,
+}
+
 impl LivePostingPage {
     fn bytes(&self) -> usize {
         self.terms.get_array_memory_size() + self.rows.get_array_memory_size()
@@ -214,11 +223,10 @@ impl LivePostingPage {
             + self.frequencies.get_array_memory_size() + self.ids.get_array_memory_size() + 256
     }
 
-    fn from_rows(segment: &rtdb_index::LiveTable, column: &str, analyzer: rtdb_text::Analyzer, from: u32, to: u32,
-        available: usize, cancellation: &CancellationToken,
-        prepared: Option<(&BooleanArray, LargeListArray, std::ops::Range<usize>)>,
+    fn from_rows(input: LivePostingInput<'_>, available: usize, cancellation: &CancellationToken,
         admit: impl FnOnce(usize) -> Option<Arc<MemoryReservation>>,
     ) -> Result<Option<Self>> {
+        let LivePostingInput { segment, column, analyzer, from, to, prepared } = input;
         let mut texts = [None; LIVE_PAGE_ROWS as usize];
         let mut estimated = 16_384 + (to - from) as usize * 128;
         let complete = visit_live_rows(segment, from, to, column, |row, column, offset| {
@@ -508,8 +516,9 @@ impl ServingPostings {
                 let from = postings.rows;
                 let to = from.saturating_add(LIVE_PAGE_ROWS).min(segment.row_count());
                 let prepared = commit.map(|(delta, _)| delta.page(&key, (from - first) as usize..(to - first) as usize));
-                let Some(page) = LivePostingPage::from_rows(segment, column, *analyzer, from, to, usize::MAX,
-                    cancellation, prepared, |bytes| budget.reserve(bytes).ok())? else { break; };
+                let input = LivePostingInput { segment, column, analyzer: *analyzer, from, to, prepared };
+                let Some(page) = LivePostingPage::from_rows(input, usize::MAX, cancellation,
+                    |bytes| budget.reserve(bytes).ok())? else { break; };
                 postings.bytes += page._reservation.as_ref().expect("admitted page").bytes();
                 postings.pages.push(Arc::new(page));
                 postings.rows = to;
@@ -561,7 +570,8 @@ impl LivePostings {
         while from < segment.row_count() {
             let to = from.saturating_add(LIVE_PAGE_ROWS).min(segment.row_count());
             let remaining = LIVE_POSTING_BYTES.saturating_sub(self.bytes);
-            let Some(page) = LivePostingPage::from_rows(segment, column, analyzer, from, to, remaining, cancellation, None, &mut admit)? else { break; };
+            let input = LivePostingInput { segment, column, analyzer, from, to, prepared: None };
+            let Some(page) = LivePostingPage::from_rows(input, remaining, cancellation, &mut admit)? else { break; };
             let bytes = page._reservation.as_ref().expect("admitted page").bytes();
             self.pages.push(Arc::new(page));
             self.bytes += bytes;
@@ -1225,7 +1235,8 @@ mod tests {
         let key = (table, "body".into(), rtdb_text::Analyzer::Simple);
         let input = delta.page(&key, 1..3);
         let child = input.1.values().as_string::<i32>().value_data().as_ptr();
-        let page = LivePostingPage::from_rows(segment, "body", rtdb_text::Analyzer::Simple, 1, 3, 1 << 20, &cancellation, Some(input),
+        let input = LivePostingInput { segment, column: "body", analyzer: rtdb_text::Analyzer::Simple, from: 1, to: 3, prepared: Some(input) };
+        let page = LivePostingPage::from_rows(input, 1 << 20, &cancellation,
             |bytes| memory.reserve(bytes).ok()).unwrap().unwrap();
         drop(delta);
         drop(encoded.encoded);
