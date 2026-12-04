@@ -76,3 +76,6 @@ pub use lease::{Leased, Lookup, Registry, lease_duration};
 
 mod client;
 pub use client::{Caller, CallerOwner, ClientSession, ClientSessionBackend, ClientSessionError, ResourceOwner, SessionPlacement, StoreReadLease};
+
+mod client_keys;
+pub use client_keys::ClientSessionKeys;

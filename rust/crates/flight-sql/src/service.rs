@@ -246,7 +246,7 @@ impl Call {
 
     pub(crate) fn store_watch_signer(&self) -> Result<rtdb_crypt::store_watch_drain::Signer, Status> {
         let session = Uuid::parse_str(&self.session.id).map_err(arrow)?;
-        self.service.0.auth.store_watch_signer(session)
+        self.service.0.auth.keys.store_watch_signer(session).map_err(status)
     }
 
     pub async fn close_session(&self) {
@@ -344,7 +344,7 @@ impl Service {
         self.0.config.maximum_message_bytes
     }
         pub(crate) fn ticket_binding<'a>(&self, call: &'a Call) -> crate::ticket::Binding<'a> {
-        crate::ticket::Binding { mac: self.0.auth.ticket_mac(), session: &call.session.id, owner: call.session.caller.owner }
+        crate::ticket::Binding { mac: self.0.auth.keys.ticket_mac(), session: &call.session.id, owner: call.session.caller.owner }
     }
     fn fence_session(&self, session: &ClientSession<FlightNode, StoreRelease, TimedStoreSession>) {
         session.close();
@@ -498,7 +498,7 @@ impl Service {
                 return Err(Status::permission_denied("The exact-read Flight session only admits exact v1 queries"));
             }
             if let Some(raw) = credentials.raw() {
-                if session.caller.mac.is_none_or(|mac| !auth::equal(&mac, &self.0.auth.mac(raw))) { return Err(auth::unauthenticated("these credentials aren't the ones the session was authenticated with")); }
+                if session.caller.mac.is_none_or(|mac| !auth::equal(&mac, &self.0.auth.keys.credential_mac(raw))) { return Err(auth::unauthenticated("these credentials aren't the ones the session was authenticated with")); }
             }
             // An enrolled Store bearer retains only the right to close its
             // own exact session after the original credential loses access.
@@ -789,7 +789,7 @@ impl FlightService for Service {
         let drain_proof = if call.minted && call.session.store_drain_enrolled {
             let session = Uuid::parse_str(&call.session.id).map_err(arrow)?;
             let mut proof: tonic::metadata::MetadataValue<_> =
-                self.0.auth.issue_store_drain(session, &call.database).parse().map_err(arrow)?;
+                self.0.auth.keys.issue_store_drain(session, &call.database).parse().map_err(arrow)?;
             proof.set_sensitive(true);
             Some(proof)
         } else { None };

@@ -6562,7 +6562,10 @@ name = "rtdb-session"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
+ "hmac",
  "rtdb-columnar",
+ "rtdb-crypt",
  "rtdb-expr",
  "rtdb-format",
  "rtdb-java-date",
@@ -6572,9 +6575,11 @@ dependencies = [
  "rtdb-types",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "tokio-util",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

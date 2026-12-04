@@ -34,7 +34,7 @@ impl Service {
         let mut databases = databases.iter();
         let database = databases.next().and_then(|value| value.to_str().ok())
             .filter(|database| !database.is_empty() && databases.next().is_none()).ok_or_else(refused)?;
-        if !self.0.auth.verify_store_drain(session, database, proof.as_encoded_bytes()) {
+        if !self.0.auth.keys.verify_store_drain(session, database, proof.as_encoded_bytes()) {
             return Err(refused());
         }
         Ok(Some(VerifiedStoreDrain(session)))
@@ -54,7 +54,7 @@ impl Service {
         }
         let permit = self.0.permits.clone().try_acquire_owned()
             .map_err(|_| Status::resource_exhausted("Flight concurrent-call limit reached"))?;
-        let store_watch_drain = self.0.auth.store_watch_signer(proof.0)?.drained();
+        let store_watch_drain = self.0.auth.keys.store_watch_signer(proof.0).map_err(status)?.drained();
         let result = CloseResult { status: 1, store_reads_drained: true, store_watch_drain };
         let charge = self.memory().reserve(wire::add(result.encoded_len(), 256)?).map_err(status)?;
         let body = wire::retain(result.encode_to_vec(), charge);
