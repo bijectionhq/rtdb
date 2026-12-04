@@ -1,6 +1,6 @@
 use std::alloc::Layout;
 use rtdb_types::{Anomaly, Result, Value};
-use rtdb_compat::java_text::{JavaString, JavaText};
+use rtdb_java_date::java_text::{JavaString, JavaText};
 use crate::{EvalContext, numeric::overflow};
 use super::{Pattern, compile_text, regex_error, source::work_bytes, failure::{CompileFailure, RetainedAnomaly, retain_text, retain_units}};
 use super::super::{add, check_size, illegal};

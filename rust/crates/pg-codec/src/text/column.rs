@@ -28,7 +28,7 @@ pub fn read_text_column<'a>(oid: u32, count: usize, mut cell: impl FnMut(usize) 
         20 => primitive::<Int64Type>(count, cell, |text| text.parse().map_err(invalid))?,
         700 => primitive::<Float32Type>(count, cell, float32)?,
         701 => primitive::<Float64Type>(count, cell, float)?,
-        1083 => primitive::<Time64NanosecondType>(count, cell, |text| Ok(rtdb_types::parse_iso_local_time(text)? as i64))?,
+        1083 => primitive::<Time64NanosecondType>(count, cell, |text| Ok(rtdb_java_date::parse_iso_local_time(text)? as i64))?,
         11112 => primitive::<DurationMicrosecondType>(count, cell, crate::interval::duration_micros)?,
         1007 => list(count, cell, false, PrimitiveBuilder::<Int32Type>::new(), append_integer_row::<Int32Type>)?,
         1016 => list(count, cell, false, PrimitiveBuilder::<Int64Type>::new(), append_integer_row::<Int64Type>)?,
@@ -218,7 +218,7 @@ pub fn read_source_text_column<'a>(
                 }
                 Ok(Arc::new(builder.finish()))
             })?,
-        1082 => scalar_column(name, count, cell, output, rtdb_types::CivilDate::parse_iso, |_| ScalarType::DateDay, |_| 0,
+        1082 => scalar_column(name, count, cell, output, rtdb_java_date::CivilDate::parse_iso, |_| ScalarType::DateDay, |_| 0,
             |_, rows| native_array::<Date32Type, _>(rows, |date| i32::try_from(date.epoch_day()).map_err(|_| {
                 Anomaly::incorrect("xtdb/date-out-of-range", format!("Date {date} is outside the range of its Arrow date type"))
             })))?,

@@ -92,7 +92,7 @@ async fn ordinary_sql_asserts_the_ordered_ceiling_and_places_offsets_from_the_sa
         let StoredOperation::Put(row) = event.operation else { panic!("Expected a put"); };
         let Value::Utf8(id) = &row["_id"] else { panic!("Expected an encoded key"); };
         let expected = Timestamp(1_000_101);
-        assert_eq!(rtdb_types::parse_sql_timestamp_instant(id.strip_prefix("at-").unwrap(), "UTC").unwrap().as_micros().unwrap(), expected);
+        assert_eq!(rtdb_java_date::parse_sql_timestamp_instant(id.strip_prefix("at-").unwrap(), "UTC").unwrap().as_micros().unwrap(), expected);
         assert_eq!(rtdb_expr::timestamp_micros(&row["v"], "UTC").unwrap(), expected);
     }
 }

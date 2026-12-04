@@ -51,7 +51,7 @@ pub struct SearchBuilder {
     store: Arc<dyn ObjectStore>,
     storage: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
-    clock: Arc<dyn Fn() -> rtdb_types::Instant + Send + Sync>,
+    clock: Arc<dyn Fn() -> rtdb_java_date::Instant + Send + Sync>,
     runtime: Arc<crate::SearchRuntime>,
     /// Each artefact id's indexed columns and analyzer, by table, id and definition version.
     columns: Mutex<BTreeMap<(rtdb_types::TableRef, ArtefactId, i64), (Vec<String>, rtdb_text::Analyzer)>>,
@@ -61,7 +61,7 @@ pub struct SearchBuilder {
 }
 
 impl SearchBuilder {
-    pub fn new(database: String, store: Arc<dyn ObjectStore>, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, clock: Arc<dyn Fn() -> rtdb_types::Instant + Send + Sync>, runtime: Arc<crate::SearchRuntime>) -> Self {
+    pub fn new(database: String, store: Arc<dyn ObjectStore>, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, clock: Arc<dyn Fn() -> rtdb_java_date::Instant + Send + Sync>, runtime: Arc<crate::SearchRuntime>) -> Self {
         Self { database, store, storage, memory, clock, runtime, columns: Mutex::new(BTreeMap::new()), history: None, scrubbed: Mutex::new(BTreeMap::new()), unmergeable: Mutex::default() }
     }
     fn with_history(mut self, history: Option<Arc<dyn rtdb_index::table_history::TableHistorySource>>) -> Self {

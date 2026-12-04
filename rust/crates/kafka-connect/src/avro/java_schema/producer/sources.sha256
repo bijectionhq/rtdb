@@ -59,8 +59,8 @@ d7a2fd4b00d01dce358dc117aab87ad521ba8238c303eedcd145a1acc9cbae45  repo/rust/crat
 df93dec42aabdd716c407a2a5e381fe6024b6219db15f98aae08b2f10f58697e  repo/rust/crates/kafka/src/connect/converter.rs
 ea3ecb610917d78b97556910eda301266ec2758d61d9bc3aa7692bfdc41af124  repo/rust/crates/kafka/src/connect/json_decimal.rs
 2e87d2a3e83e1e07bc89f6d65f0f21632c0e48b7ce82c160731f7a2e13edfb03  repo/rust/crates/kafka/src/connect/json_value.rs
-b7b1482311b665a9289ea699b5b7e387457016a9b34d3d0240e557b243897933  repo/rust/crates/types/src/jvm_number.rs
-a36e339251bcaad0ace6ed1b65b84a234ba21e9d2b92039e7f926fa2b1f8d3f9  repo/rust/crates/types/src/jvm_number/parse.rs
+b7b1482311b665a9289ea699b5b7e387457016a9b34d3d0240e557b243897933  repo/rust/crates/java-date/src/jvm_number.rs
+a36e339251bcaad0ace6ed1b65b84a234ba21e9d2b92039e7f926fa2b1f8d3f9  repo/rust/crates/java-date/src/jvm_number/parse.rs
 1f13ff29d584901f26d57783adc2f0a4cf047cbf5098b5b2f744d83550d4d9cb  repo/rust/vendor/apache-avro/src/schema.rs
 61d214a78c593de1b9333a4200ef331b007307d81dbace0b96aaacb855967132  repo/rust/vendor/apache-avro/src/schema/scoped.rs
 31520c464941b1b57bbd4577a73dc17b833aef484a4ba316316dab210b40807b  repo/rust/vendor/apache-avro/src/util.rs

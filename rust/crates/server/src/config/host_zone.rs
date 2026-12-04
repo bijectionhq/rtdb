@@ -1,6 +1,6 @@
 use std::{path::Path, time::{SystemTime, UNIX_EPOCH}};
 use rtdb_types::Result;
-use rtdb_compat::LegacyTimeZone;
+use rtdb_java_date::LegacyTimeZone;
 
 /// The host's time zone, as XTDB's pgwire server takes it from `Clock/systemDefaultZone`:
 /// the startup environment's `TZ`, else the zone `/etc/localtime` links to or is a copy of under `/usr/share/zoneinfo`.
@@ -13,7 +13,7 @@ pub(crate) fn host_timezone(environment: &impl Fn(&str) -> Option<String>) -> Re
 /// No source gives `GMT`; an ID the JVM does not know gives the host's `GMT±hh:mm` offset at `now` (epoch milliseconds).
 /// - Errors: zone files beyond the bounded capture limits, or a legacy custom offset outside ±18 hours.
 pub fn host_timezone_from(tz: Option<&str>, localtime: &Path, zoneinfo: &Path, now: i64) -> Result<String> {
-    let id = rtdb_compat::default_timezone_id(tz, localtime, zoneinfo, now)
+    let id = rtdb_java_date::default_timezone_id(tz, localtime, zoneinfo, now)
         .map_err(|error| super::invalid(format!("Cannot determine the host time zone: {error}")))?;
     Ok(LegacyTimeZone::parse(&id)?.to_zone_id()?.to_string())
 }

@@ -33,8 +33,8 @@ pub fn text_value_reader(oid: u32) -> Option<fn(&str) -> Result<Value>> {
         1700 => decimal,
         17 => |text| bytea(text).map(|bytes| Value::Binary(bytes.into_owned())),
         2950 => |text| parse_uuid(text).map(Value::Uuid),
-        1082 => |text| Ok(Value::calendar_date(rtdb_types::CivilDate::parse_iso(text)?, rtdb_types::DateUnit::Day)),
-        1083 => |text| Ok(Value::Time { value: rtdb_types::parse_iso_local_time(text)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 }),
+        1082 => |text| Ok(Value::calendar_date(rtdb_java_date::CivilDate::parse_iso(text)?, rtdb_java_date::DateUnit::Day)),
+        1083 => |text| Ok(Value::Time { value: rtdb_java_date::parse_iso_local_time(text)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 }),
         1114 => |text| Ok(Value::Timestamp { value: local_timestamp_micros(text)?, unit: TimeUnit::Microsecond, timezone: None }),
         1184 => timestamp,
         1186 => |text| {
@@ -137,13 +137,13 @@ fn bytea_text_decode_accepts_postgres_forms_and_rejects_invalid_digits() {
 }
 
 pub(super) fn local_timestamp_micros(text: &str) -> Result<i64> {
-    let (value, timezone) = rtdb_types::parse_sql_timestamp_micros(text)?;
+    let (value, timezone) = rtdb_java_date::parse_sql_timestamp_micros(text)?;
     if timezone.is_some() { return Err(invalid("Invalid PostgreSQL local timestamp")); }
     Ok(value)
 }
 
 pub(super) fn zoned_timestamp_micros(text: &str) -> Result<(i64, String)> {
-    let (value, zone) = rtdb_types::parse_sql_timestamp_micros(text)?;
+    let (value, zone) = rtdb_java_date::parse_sql_timestamp_micros(text)?;
     let zone = zone.ok_or_else(|| invalid("Zoned timestamp requires an offset or region"))?;
     Ok((value, rtdb_expr::normalize_timezone(&zone)?))
 }

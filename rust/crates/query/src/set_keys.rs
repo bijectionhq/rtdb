@@ -347,7 +347,7 @@ impl<'a> DirectKey<'a> {
                 (LogicalType::Scalar(ScalarType::DateDay), DataType::Date32) =>
                     return Some(Self::Date(i64::from(cell.array.as_primitive::<Date32Type>().value(cell.row)))),
                 (LogicalType::Scalar(ScalarType::DateMilli), DataType::Date64) =>
-                    return Some(Self::Date(cell.array.as_primitive::<Date64Type>().value(cell.row).div_euclid(rtdb_types::java_date::MILLIS_PER_DAY))),
+                    return Some(Self::Date(cell.array.as_primitive::<Date64Type>().value(cell.row).div_euclid(rtdb_java_date::java_date::MILLIS_PER_DAY))),
                 _ => {}
             }
         }
@@ -1625,7 +1625,7 @@ mod tests {
     fn date_keys_share_hashes_and_compare_by_the_containing_day() {
         let context = context();
         let days = [Value::DateDay(-1), Value::DateDay(i32::MAX)];
-        let millis = [Value::DateMilli(-1), Value::DateMilli(i64::from(i32::MAX) * rtdb_types::java_date::MILLIS_PER_DAY)];
+        let millis = [Value::DateMilli(-1), Value::DateMilli(i64::from(i32::MAX) * rtdb_java_date::java_date::MILLIS_PER_DAY)];
         let page = |values: &[Value]| {
             let logical = values[0].logical_type();
             let array = rtdb_columnar::copy_array(&logical, values).unwrap();
@@ -1683,7 +1683,7 @@ mod tests {
 
     #[test]
     fn projected_row_key_admits_calendar_objects_on_an_owned_copy() {
-        use rtdb_types::{CalendarDate, CivilDate, DateUnit};
+        use rtdb_java_date::{CalendarDate, CivilDate, DateUnit};
 
         let context = context();
         let mut fields = rtdb_types::StructFields::new();

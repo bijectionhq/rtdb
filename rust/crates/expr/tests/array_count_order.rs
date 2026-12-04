@@ -147,7 +147,7 @@ fn monomorphic_boolean_payloads_defer_nested_controls_while_nullable_booleans_se
 
 #[test]
 fn polymorphic_count_intermediates_apply_value_box_date_admission() {
-    let wide = Expr::Literal(V::calendar_date(rtdb_types::CivilDate::MAX,rtdb_types::DateUnit::Day));
+    let wide = Expr::Literal(V::calendar_date(rtdb_java_date::CivilDate::MAX,rtdb_java_date::DateUnit::Day));
     let count = rendered_length(choose(yes(),wide.clone(),nil()));
     assert_eq!(run(&trim(Expr::List(vec![]),count)).unwrap_err().code,"xtdb.expression/overflow-error");
     let count = rendered_length(choose(yes(),wide.clone(),wide));

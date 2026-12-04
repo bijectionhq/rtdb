@@ -5,7 +5,8 @@ use bytes::Bytes;
 use hmac::{Hmac, Mac};
 use rtdb_columnar::MemoryBudget;
 use rtdb_node::QueryBasis;
-use rtdb_types::{Anomaly, Instant, TimeBasis, Timestamp};
+use rtdb_types::{Anomaly, TimeBasis, Timestamp};
+use rtdb_java_date::Instant;
 use serde::{Deserialize, Deserializer, Serialize, Serializer,
     de::{MapAccess, SeqAccess, Visitor, value::{MapAccessDeserializer, SeqAccessDeserializer}}, ser::SerializeMap};
 use serde_json::{Map, Value};
@@ -410,7 +411,7 @@ fn micros(text: &str) -> Result<Timestamp, Status> {
 }
 
 pub(crate) fn timestamp(time: Timestamp) -> Result<String, Status> {
-    rtdb_types::Instant::from(time).to_iso_string().map_err(status)
+    rtdb_java_date::Instant::from(time).to_iso_string().map_err(status)
 }
 
 #[cfg(test)]

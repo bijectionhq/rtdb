@@ -1,4 +1,4 @@
-use rtdb_compat::java_text::JavaString;
+use rtdb_java_date::java_text::JavaString;
 use super::owned::Values;
 
 pub(in crate::registry) struct SchemaString {

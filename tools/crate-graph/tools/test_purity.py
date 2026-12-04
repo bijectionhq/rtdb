@@ -74,15 +74,15 @@ with tempfile.TemporaryDirectory(prefix='purity-fixture-') as d:
     checks.append(('--write-moves refuses a rise', rc == 1 and 'rose from 1 to 2' in out and run('--check')[0] == 1, out))
     (p.parent / 'moved.rs').write_text('\n')
     run('--write')
-    (root / 'rust/crates/types').rename(root / 'rust/crates/compat')
+    (root / 'rust/crates/types').rename(root / 'rust/crates/java-date')
     for pkg in pkgs:
         if pkg['id'] == 'types':
-            pkg.update(name='rtdb-compat', manifest_path=str(root / 'rust/crates/compat/Cargo.toml'))
-            pkg['targets'][0].update(name='rtdb_compat', src_path=str(root / 'rust/crates/compat/src/lib.rs'))
+            pkg.update(name='rtdb-java-date', manifest_path=str(root / 'rust/crates/java-date/Cargo.toml'))
+            pkg['targets'][0].update(name='rtdb_java_date', src_path=str(root / 'rust/crates/java-date/src/lib.rs'))
     meta.write_text(json.dumps({'workspace_root': str(root / 'rust'), 'workspace_members': [p['id'] for p in pkgs], 'packages': pkgs}))
     rc, out = run('--write-moves')
     checks.append(('--write-moves records a renamed crate directory', rc == 0 and run('--check')[0] == 0, out))
-    (root / 'rust/crates/compat/src/lib.rs').write_text(PURE + 'fn more() { let _ = std::fs::read("x"); }\n')
+    (root / 'rust/crates/java-date/src/lib.rs').write_text(PURE + 'fn more() { let _ = std::fs::read("x"); }\n')
     rc, out = run('--write-moves')
     checks.append(('--write-moves refuses a rise in a renamed crate', rc == 1 and 'rose' in out, out))
 

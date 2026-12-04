@@ -3,7 +3,7 @@ use super::*;
 use serde_json::value::RawValue;
 #[cfg(test)]
 use crate::json_value::RawObject;
-use rtdb_types::jvm_number::{Error as NumberError, Number};
+use rtdb_java_date::jvm_number::{Error as NumberError, Number};
 #[cfg(test)]
 pub(super) const MAX_DOCUMENT_BYTES: usize = 256 * 1024;
 #[cfg(test)]

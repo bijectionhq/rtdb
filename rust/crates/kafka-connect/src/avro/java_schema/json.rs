@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_compat::java_text::JavaText;
+use rtdb_java_date::java_text::JavaText;
 
 /// Equality, hashing and retention may reject source-valid values beyond the native traversal depth limit of 128.
 #[derive(Clone)]

@@ -1,5 +1,6 @@
 use rtdb_plan::{TemporalCast, TemporalKind, fractional_precision};
-use rtdb_types::{Anomaly, Instant, LogicalType, Result, TimeUnit, Value};
+use rtdb_types::{Anomaly, LogicalType, Result, TimeUnit, Value};
+use rtdb_java_date::Instant;
 use crate::{numeric::overflow, temporal::IntervalParts};
 
 pub(crate) fn with_context_resolved(value: &Value, target: &TemporalCast, context: &crate::EvalContext<'_>) -> Result<Value> {
@@ -62,7 +63,7 @@ fn text_nanos(text: &str, target: &TemporalCast) -> Result<i128> {
     match &target.kind {
         TemporalKind::TimestampLocal | TemporalKind::TimestampZone(_) => {
                 let zoned = matches!(target.kind, TemporalKind::TimestampZone(_));
-                rtdb_types::parse_sql_timestamp_cast(text, zoned).map_err(|error| {
+                rtdb_java_date::parse_sql_timestamp_cast(text, zoned).map_err(|error| {
                     if error.code == "xtdb/invalid-date-time" { error }
                     else { invalid_temporal_text(text, if zoned { "timestamp with timezone" } else { "timestamp without timezone" }) }
                 })
@@ -92,5 +93,5 @@ fn quantize(nanos: i128, target: &TemporalCast) -> Result<i64> {
 pub(crate) fn invalid_temporal_text(text: &str, kind: &str) -> Anomaly { Anomaly::incorrect("xtdb.expression/invalid-temporal-string", format!("String '{text}' has invalid format for type {kind}")).with_context("s", text.into()).with_context("date-type", kind.into()) }
 
 pub(crate) fn time_nanos(text: &str) -> Result<u64> {
-    rtdb_types::parse_iso_local_time(text).map_err(|_| invalid_temporal_text(text, "time without timezone"))
+    rtdb_java_date::parse_iso_local_time(text).map_err(|_| invalid_temporal_text(text, "time without timezone"))
 }

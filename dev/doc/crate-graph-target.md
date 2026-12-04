@@ -228,16 +228,16 @@ Mutable binder state is scoped to the preparation call.
 
 ### `rtdb-types`' domain records move with their owners
 
-Fix 9 moved the Java compatibility modules `java_text`, `java_case` and `legacy_zone` into `rtdb-compat` and deleted `java_hash_map`.
-The domain records fix 9 also named are a design item rather than a move:
-
+- `rtdb-java-date` owns the OpenJDK and Clojure compatibility modules, timezone data, and SQL temporal literal parsing.
+  It takes errors, timestamps and allocation from `rtdb-base`.
+  The `legacy-date` feature builds the locale tables for the legacy formatter and host-date consumers.
+  Arrow calendar value admission lives with `Value`, and the SQL frontend adapts parsed date and timestamp literals into values.
 - `owned_world`, `owned_schema`, `owned_changes` and `fixed_range` live in `rtdb-fold`.
   The fold extends the base relation name with the schema-dependent decision through `OwnedRelationFold`.
 - `placed_attempt` and `assertion` live in the writer.
   Format owns the placed admission codec and the landing coordinates shared by storage and search.
-- `sql_time` and `duration_text` stay in base.
-  They parse SQL literals for `format`, `plan`, `pg-codec`, `query` and `sql`, and in `rtdb-compat` they would put the locale tables into `format`'s build.
-- `jvm_number`, `java_map`, `java_date`, `calendar`, `zone`, `tzdb` and `clojure_index` stay as long as `Value`, `kernel`, `pg`, `version` and the list values read them.
+- Trace sinks and events live in `rtdb-metrics`.
+- The directory sync helper lives in `rtdb-directory`.
 
 ## Sequencing
 

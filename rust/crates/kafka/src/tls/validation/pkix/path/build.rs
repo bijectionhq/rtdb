@@ -62,7 +62,7 @@ impl<'a, 'source> Builder<'a, 'source> {
             builder.subjects.push(Subject { certificate: *index, canonical: name.canonical().to_owned(), _charge: charge });
         }
         let indices = (0..builder.subjects.len()).collect::<Vec<_>>();
-        let order = rtdb_types::java_hash_map_order(capacity(builder.anchors.len())?, indices.iter(),
+        let order = rtdb_java_date::java_hash_map_order(capacity(builder.anchors.len())?, indices.iter(),
             |index| builder.subjects[*index].canonical.encode_utf16().fold(0i32, |hash, unit| hash.wrapping_mul(31).wrapping_add(i32::from(unit))),
             |left, right| builder.identity(builder.subjects[*left].certificate).cmp(&builder.identity(builder.subjects[*right].certificate)))
             .ok_or_else(|| invalid("TLS trusted-subject map exceeds allocation range"))?;
@@ -227,12 +227,12 @@ impl<'a, 'source> Builder<'a, 'source> {
         for index in indices {
             if !unique.iter().any(|previous: &usize| self.candidates[*previous].encoded == self.candidates[index].encoded) { unique.push(index); }
         }
-        let order = rtdb_types::java_hash_map_order(initial, unique.iter(), |index| self.candidates[*index].hash,
+        let order = rtdb_java_date::java_hash_map_order(initial, unique.iter(), |index| self.candidates[*index].hash,
             |left, right| self.identity(*left).cmp(&self.identity(*right))).expect("admitted Java certificate map capacity");
         order.into_iter().map(|index| unique[index]).collect()
     }
     fn identity_order(&self, initial: usize, indices: &[usize]) -> Vec<usize> {
-        let order = rtdb_types::java_hash_map_order(initial, indices.iter(), |index| (self.identity(*index) as i32) & i32::MAX,
+        let order = rtdb_java_date::java_hash_map_order(initial, indices.iter(), |index| (self.identity(*index) as i32) & i32::MAX,
             |left, right| self.identity(*left).cmp(&self.identity(*right))).expect("admitted Java anchor map capacity");
         order.into_iter().map(|index| indices[index]).collect()
     }

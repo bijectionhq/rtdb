@@ -25,7 +25,7 @@ rtdb-adapter = { path = "crates/adapter" }
 rtdb-fold = { path = "crates/fold" }
 rtdb-base = { path = "crates/base" }
 rtdb-types = { path = "crates/types" }
-rtdb-compat = { path = "crates/compat" }
+rtdb-java-date = { path = "crates/java-date" }
 rtdb-columnar = { path = "crates/columnar" }
 rtdb-temporal = { path = "crates/temporal" }
 rtdb-trie = { path = "crates/trie" }

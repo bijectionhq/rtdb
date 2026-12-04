@@ -1,5 +1,5 @@
 use rtdb_types::{Anomaly, Result as NativeResult};
-use rtdb_compat::java_text::{JavaString, JavaText};
+use rtdb_java_date::java_text::{JavaString, JavaText};
 use super::Mode;
 use super::super::response::{Metadata, Properties, Rule, RuleKind, RuleMode, RuleSet};
 

@@ -13,7 +13,8 @@ use rtdb_format::data::{PutText, PutTextColumn};
 use rtdb_index::Snapshot;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_storage::{ObjectKey, cache::BufferPool};
-use rtdb_types::{Instant, Result};
+use rtdb_java_date::Instant;
+use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
 
 use crate::{SearchAccelerator, SearchArtefacts, SearchDefinition, SearchFile, definitions_in};

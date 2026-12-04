@@ -197,8 +197,22 @@ mod tests {
         PercentileFraction, PercentileKind, QualifiedTable, RegexForm as F, RegexFormBuilder, RegexFormKind, RegexLiteralKind, RegexReplacement, Scan, SetOperator, SortExpr, Statement, TemporalFilter,
         TemporalKind, WindowExpr, WindowFunction};
     use rtdb_query::PreparedQuery;
-    use rtdb_types::{AnomalyCategory, CalendarDate, CivilDate, DateUnit, DecimalValue, Keyword, LogicalType as L,
-        MemoryBudget, ScalarType as S, TableRef, TimeUnit, Value as V};
+    use rtdb_types::{
+        AnomalyCategory,
+        DecimalValue,
+        Keyword,
+        LogicalType as L,
+        MemoryBudget,
+        ScalarType as S,
+        TableRef,
+        TimeUnit,
+        Value as V,
+    };
+    use rtdb_java_date::{
+        CalendarDate,
+        CivilDate,
+        DateUnit,
+    };
     use serde_json::{Value as Json, json};
 
     fn raw_build(emit: impl FnOnce(&mut RegexFormBuilder<'_>) -> Result<()>) -> F { let mut builder = RegexFormBuilder::new_untracked(); emit(&mut builder).unwrap(); builder.finish().unwrap() }

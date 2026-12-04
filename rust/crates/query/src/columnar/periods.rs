@@ -400,7 +400,8 @@ mod tests {
     use rtdb_columnar::MemoryBudget;
     use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, TemporalCast, TemporalKind, function_type_with_args};
     use rtdb_storage::{MemoryStore, cache::BufferPool};
-    use rtdb_types::{CivilDate, LogicalType, Result, TimeUnit, Timestamp, Value};
+    use rtdb_java_date::CivilDate;
+    use rtdb_types::{LogicalType, Result, TimeUnit, Timestamp, Value};
     use tokio_util::sync::CancellationToken;
 
     use super::{Column, ColumnBatch, bounds, construct, owned_projection_bytes, range_bins};

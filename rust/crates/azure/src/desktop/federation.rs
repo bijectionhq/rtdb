@@ -112,7 +112,7 @@ fn java_float_literal(value: &str) -> bool {
 }
 
 fn map_order(candidates: &[Candidate]) -> Result<Vec<usize>> {
-    rtdb_types::java_hash_map_order(16, candidates.iter().map(|candidate| &candidate.id),
+    rtdb_java_date::java_hash_map_order(16, candidates.iter().map(|candidate| &candidate.id),
         |key| key.encode_utf16().fold(0i32, |hash, unit| hash.wrapping_mul(31).wrapping_add(i32::from(unit))),
         |left, right| left.encode_utf16().cmp(right.encode_utf16())).ok_or_else(|| invalid("Azure federation policy map exceeds its capacity"))
 }
@@ -126,7 +126,7 @@ fn parse_policy(text: &str, legacy_namespace: bool, publish_namespace: bool) -> 
     let second = select_policies(&document, &policies, SECURITY_2005, "SignedSupportingTokens");
     let second = map_order(&second)?.into_iter().map(|index| second[index].clone()).collect::<Vec<_>>();
     let addition_keys = second.iter().map(|candidate| &candidate.id).collect::<Vec<_>>();
-    let order = rtdb_types::java_hash_map_put_all_order(None, candidates.iter().map(|candidate| &candidate.id), &addition_keys,
+    let order = rtdb_java_date::java_hash_map_put_all_order(None, candidates.iter().map(|candidate| &candidate.id), &addition_keys,
         |key| key.encode_utf16().fold(0i32, |hash, unit| hash.wrapping_mul(31).wrapping_add(i32::from(unit))),
         |left, right| left.encode_utf16().cmp(right.encode_utf16())).ok_or_else(|| invalid("Azure federation policy map exceeds its capacity"))?;
     candidates.extend(second);

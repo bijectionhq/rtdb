@@ -1,6 +1,7 @@
 use regex::Regex;
 use rtdb_format::transit::TransitValue as T;
-use rtdb_types::{CivilDate,CivilDateTime,FixedOffset,Instant,Result,ZoneId};
+use rtdb_java_date::{CivilDate, CivilDateTime, FixedOffset, Instant, ZoneId};
+use rtdb_types::Result;
 use super::{Object,invalid,tagged};
 mod xml_date;
 
@@ -65,14 +66,14 @@ impl Time {
             "time/period" => Self::Period(Period::parse(text)?),
             "time/duration" => Self::Duration(crate::temporal_text::iso_duration(text)?),
             "time/date" => Self::Date(CivilDate::parse_iso(text)?),
-            "time/time" => Self::LocalTime(rtdb_types::parse_iso_local_time(text)?),
-            "time/date-time" => Self::LocalDateTime(rtdb_types::parse_sql_local_datetime(text)?),
+            "time/time" => Self::LocalTime(rtdb_java_date::parse_iso_local_time(text)?),
+            "time/date-time" => Self::LocalDateTime(rtdb_java_date::parse_sql_local_datetime(text)?),
             "time/offset-time" => {
                 let at = text.find(['Z','z','+','-']).ok_or_else(invalid)?;
                 let offset = &text[at..];
                 if offset != "Z" && offset != "z" && !matches!(offset.len(),6 | 9) { return Err(invalid()); }
                 let offset = FixedOffset::parse(if offset == "z" { "Z" } else { offset })?;
-                Self::OffsetTime { local: rtdb_types::parse_iso_local_time(&text[..at])?,offset }
+                Self::OffsetTime { local: rtdb_java_date::parse_iso_local_time(&text[..at])?,offset }
             }
             "time/instant" => Self::Instant(Zoned::parse(text)?.instant),
             "time/zoned-date-time" => Self::ZonedDateTime(Zoned::parse(text)?),
@@ -158,7 +159,7 @@ impl Time {
 
 impl Zoned {
     fn new(instant: Instant,zone: ZoneId) -> Result<Self> { zone.local_datetime(instant)?;Ok(Self { instant,zone }) }
-    fn parse(text: &str) -> Result<Self> { let (instant,zone) = rtdb_types::parse_sql_zoned_datetime(text)?;Self::new(instant,zone) }
+    fn parse(text: &str) -> Result<Self> { let (instant,zone) = rtdb_java_date::parse_sql_zoned_datetime(text)?;Self::new(instant,zone) }
     fn from_object(value: Option<&Object>) -> Result<Option<Self>> {
         Ok(match value {
             None | Some(Object::Null) => None,Some(Object::String(text)) => Some(Self::parse(text)?),

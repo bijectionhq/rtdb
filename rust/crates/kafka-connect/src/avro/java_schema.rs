@@ -5,7 +5,7 @@ use std::{
 };
 use rtdb_columnar::MemoryReservation;
 use rtdb_types::{Anomaly, Result};
-use rtdb_compat::java_text::JavaText;
+use rtdb_java_date::java_text::JavaText;
 use super::{error, super::ConversionContext};
 
 mod text;

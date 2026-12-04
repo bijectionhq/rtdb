@@ -5603,7 +5603,7 @@ mod tests {
         let timestamp = |timezone: &str| ScalarType::Timestamp { unit, timezone: Some(timezone.into()) };
         let schema = Schema::new(vec![field(0, timestamp(timezone))]).unwrap();
         let at = 1_730_611_800_000_000_i64;
-        let day = Expr::DurationLiteral(rtdb_types::DurationLiteral::parse("P1DT0.0000019S").unwrap());
+        let day = Expr::DurationLiteral(rtdb_java_date::DurationLiteral::parse("P1DT0.0000019S").unwrap());
         let quarter_second = Expr::Literal(Value::Duration { value: 250, unit: rtdb_types::TimeUnit::Millisecond });
         let now = Expr::Call { name: "now".into(), args: vec![], return_type: LogicalType::Scalar(timestamp("UTC")) };
         let now = rtdb_plan::bind_clock_timezone(now, Some(timezone)).unwrap();
@@ -5632,7 +5632,7 @@ mod tests {
         use rtdb_types::TimeUnit;
 
         let memory = MemoryBudget::new(1 << 20);
-        let duration = Expr::DurationLiteral(rtdb_types::DurationLiteral::parse("PT0.0000019S").unwrap());
+        let duration = Expr::DurationLiteral(rtdb_java_date::DurationLiteral::parse("PT0.0000019S").unwrap());
         for (unit, timezone) in [(TimeUnit::Second, None), (TimeUnit::Millisecond, Some("America/New_York".to_owned()))] {
             let source = field(0, ScalarType::Timestamp { unit, timezone: timezone.clone() });
             let schema = Schema::new(vec![source.clone()]).unwrap();
@@ -6938,7 +6938,7 @@ mod tests {
         assert_eq!(cursor.scalar_fallbacks, Some(0));
         drop(cursor);
         let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_java_date::Instant::from(Timestamp(0)), timezone: "UTC",
             outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
         for (index, expression) in expressions.iter().enumerate() {
             for (row, values) in rows.iter().enumerate() {
@@ -7001,7 +7001,7 @@ mod tests {
         assert_eq!(cursor.scalar_fallbacks, Some(0));
         drop(cursor);
         let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_java_date::Instant::from(Timestamp(0)), timezone: "UTC",
             outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
         for (index, expression) in expressions.iter().enumerate() {
             for (row, values) in rows.iter().enumerate() {
@@ -7934,7 +7934,7 @@ mod tests {
 
     fn row_path_projection(expression: &Expr, schema: &Schema, batch: &ColumnBatch, memory: &Arc<MemoryBudget>) -> Vec<Result<Value>> {
         let scope = rtdb_expr::EvaluationScope::new(memory).unwrap();
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_java_date::Instant::from(Timestamp(0)), timezone: "UTC",
             outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
         (0..batch.len).map(|row| {
             let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
@@ -8799,7 +8799,7 @@ mod tests {
             let batch = batch(&mut random, 64, &memory);
             let expression = arithmetic(&mut random, &schema, 3);
             let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_java_date::Instant::from(Timestamp(0)), timezone: "UTC",
                 outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
             let rows: Vec<Vec<Value>> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
             let column = match functions::column(&expression, &schema, &batch, rtdb_expr::Parameters::Values(&[]), &memory) {
@@ -8870,7 +8870,7 @@ mod tests {
             };
             let truth = functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&parameters)).unwrap().unwrap_or_else(|| panic!("the kernel evaluates {predicate:?}"));
             let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&parameters), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&parameters), parameter_types: None, current_time: rtdb_java_date::Instant::from(Timestamp(0)), timezone: "UTC",
                 outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
             for (row, expected) in truth.iter().enumerate() {
                 let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
@@ -8892,7 +8892,7 @@ mod tests {
             let Some(truth) = functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap() else { continue };
             evaluated += 1;
             let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_java_date::Instant::from(Timestamp(0)), timezone: "UTC",
                 outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
             for (row, expected) in truth.iter().enumerate() {
                 let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
@@ -9018,7 +9018,7 @@ mod tests {
             for round in 0..3000 {
                 let batch = batch(&mut random, 32, &memory);
                 let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-                let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+                let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_java_date::Instant::from(Timestamp(0)), timezone: "UTC",
                     outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
                 let rows: Vec<Vec<Value>> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
                 if round % 2 == 0 {

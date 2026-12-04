@@ -5,7 +5,8 @@
 
 use std::{ops::Bound, sync::Arc};
 
-use crate::{Iid, Instant, Timestamp};
+use crate::{Iid, Timestamp};
+use rtdb_java_date::Instant;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct RelationId(pub Iid);

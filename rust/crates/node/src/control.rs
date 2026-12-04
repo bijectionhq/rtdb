@@ -447,11 +447,11 @@ impl NativeSession {
 /// Retain `allocation` until returned settings are installed into charged session state or dropped.
 /// `catalog` must be the captured basis when an expression resolves relation names.
 /// Evaluation stays on the caller's future; dropping it cancels SLEEP without installing partial settings.
-pub async fn transaction_settings(options: &TransactionOptions, parameters: &[Value], timezone: &str, session_timezone: &str, current_time: impl Into<rtdb_types::Instant>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope, catalog: Option<&dyn rtdb_expr::PgCatalogLookup>) -> Result<TransactionSettings> {
+pub async fn transaction_settings(options: &TransactionOptions, parameters: &[Value], timezone: &str, session_timezone: &str, current_time: impl Into<rtdb_java_date::Instant>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope, catalog: Option<&dyn rtdb_expr::PgCatalogLookup>) -> Result<TransactionSettings> {
     evaluate_transaction_settings(options, Parameters::Values(parameters), timezone, session_timezone, current_time, memory, allocation, catalog).await
 }
 
-async fn evaluate_transaction_settings(options: &TransactionOptions, parameters: Parameters<'_>, timezone: &str, session_timezone: &str, current_time: impl Into<rtdb_types::Instant>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope, catalog: Option<&dyn rtdb_expr::PgCatalogLookup>) -> Result<TransactionSettings> {
+async fn evaluate_transaction_settings(options: &TransactionOptions, parameters: Parameters<'_>, timezone: &str, session_timezone: &str, current_time: impl Into<rtdb_java_date::Instant>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope, catalog: Option<&dyn rtdb_expr::PgCatalogLookup>) -> Result<TransactionSettings> {
     let initial = EvalContext { parameters, parameter_types: None, current_time: current_time.into(), timezone, outer_rows: &[], snapshot_token: None, allocation: Some(allocation), catalog };
     let timezone_update = update_string(options.timezone.as_ref(), &initial, "TIMEZONE").await?;
     let timezone = match &timezone_update { OptionUpdate::Set(timezone) => rtdb_expr::normalize_timezone(timezone)?, OptionUpdate::Clear => session_timezone.to_owned(), OptionUpdate::Unchanged => timezone.to_owned() };
@@ -505,7 +505,7 @@ async fn session_parameter_text(expression: &Expr, context: &EvalContext<'_>, al
     use std::ops::ControlFlow;
 
     let value = if let Expr::DurationLiteral(value) = expression {
-        allocation.reserve(rtdb_types::DurationLiteral::MAX_TEXT_LEN)?;
+        allocation.reserve(rtdb_java_date::DurationLiteral::MAX_TEXT_LEN)?;
         Value::Utf8(value.to_iso_string())
     } else {
         if let Expr::Parameter { index, .. } = expression
@@ -527,9 +527,9 @@ async fn session_parameter_text(expression: &Expr, context: &EvalContext<'_>, al
     Ok(Some(text))
 }
 
-async fn clock_update(option: Option<&ControlValue>, context: &EvalContext<'_>) -> Result<OptionUpdate<rtdb_types::Instant>> {
+async fn clock_update(option: Option<&ControlValue>, context: &EvalContext<'_>) -> Result<OptionUpdate<rtdb_java_date::Instant>> {
     if let Some(ControlValue::TimestampLiteral(text)) = option {
-        return rtdb_types::parse_sql_timestamp_instant(text,context.timezone).map(OptionUpdate::Set);
+        return rtdb_java_date::parse_sql_timestamp_instant(text,context.timezone).map(OptionUpdate::Set);
     }
     update(option,context,|value| if matches!(value,Value::Null | Value::Undefined) { Ok(None) }
         else { rtdb_expr::query_clock_instant(&value,context.timezone).map(Some) }).await

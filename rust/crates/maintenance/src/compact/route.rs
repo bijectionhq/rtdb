@@ -1,4 +1,5 @@
-use rtdb_types::{CivilDate, Result, Timestamp};
+use rtdb_java_date::CivilDate;
+use rtdb_types::{Result, Timestamp};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecencyPartition {

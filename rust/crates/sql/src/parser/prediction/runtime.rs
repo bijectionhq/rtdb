@@ -1,6 +1,6 @@
 use std::{alloc::Layout, marker::PhantomData, sync::Arc};
 use rtdb_types::{AllocationScope, Anomaly, MemoryBudget};
-use rtdb_compat::java_text::JavaText;
+use rtdb_java_date::java_text::JavaText;
 use crate::lexer::{IndexedLexeme, StreamError, TokenStream};
 use crate::parser::grammar::{Grammar, GrammarError, OwnedGrammar, State, StateKindView, TokenSet, TokenType, TransitionView};
 use super::{Alternative, FactoryError, PredictionError, PredictionMode, PredictionStorage, Result, Semantic, push};

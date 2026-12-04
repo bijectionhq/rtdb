@@ -4,7 +4,8 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, Relation, RelationNode, Schema, UnaryOp,
     RegexFormView, RegexFormKind as F, RegexFormIter, RegexFormPairIter,
     RegexLiteralView, RegexLiteralKind as LiteralKind, RegexLiteralIter, RegexLiteralPairIter, RegexFieldIter};
-use rtdb_types::{AllocationScope, CheckedIndex, ClojureKeyIndex, KeySemantics, Keyword, LogicalType, Result, ScalarType, Value, clojure_string_hasheq, clojure_symbol_hasheq};
+use rtdb_types::{AllocationScope, Keyword, LogicalType, Result, ScalarType, Value};
+use rtdb_java_date::{CheckedIndex, ClojureKeyIndex, KeySemantics, clojure_string_hasheq, clojure_symbol_hasheq};
 use crate::invalid;
 
 pub(crate) struct ExplainPlan { pub schema: Schema, rows: Arc<Vec<Vec<Value>>>, retained_bytes: usize, _reservation: Arc<MemoryReservation> }
@@ -656,7 +657,7 @@ fn form<'work>(expr: &Expr, columns: &Columns<'work>, work: &'work ExplainWork) 
     match expr {
         Expr::Literal(value) => literal(RegexLiteralView::new(value), work),
         Expr::DurationLiteral(value) => {
-            work.admit(rtdb_types::DurationLiteral::MAX_TEXT_LEN)?;
+            work.admit(rtdb_java_date::DurationLiteral::MAX_TEXT_LEN)?;
             work.pieces(&[RenderPiece::Text("#time/duration "), RenderPiece::JsonText(&value.to_iso_string())])
         }
         Expr::Column { id, .. } | Expr::Correlated { id, .. } => column(*id, columns, work),
@@ -954,7 +955,8 @@ mod patch_endpoint_tests {
 mod rendering_tests {
     use super::*;
     use rtdb_plan::{RegexForm, RegexFormBuilder};
-    use rtdb_types::{CalendarDate, CivilDate, DateUnit, DecimalValue, TimeUnit};
+    use rtdb_java_date::{CalendarDate, CivilDate, DateUnit};
+    use rtdb_types::{DecimalValue, TimeUnit};
 
     fn work(memory: &Arc<MemoryBudget>) -> ExplainWork {
         ExplainWork { memory: Arc::clone(memory), state: RefCell::new(WorkState::Building { reservation: memory.reserve(0).unwrap(), base_bytes: 0, cumulative_buffers: 0 }) }

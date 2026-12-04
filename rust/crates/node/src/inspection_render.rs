@@ -305,14 +305,14 @@ fn scalar(value: &Value) -> Result<String> {
         Value::Decimal(value) => decimal(value),
         Value::Date(value) => format!("#time/date {}", quoted(&value.date().to_string())),
         Value::DateDay(days) => format!("#time/date {}", quoted(&date(i64::from(*days)))),
-        Value::DateMilli(millis) => format!("#time/date {}", quoted(&date(millis.div_euclid(rtdb_types::java_date::MILLIS_PER_DAY)))),
+        Value::DateMilli(millis) => format!("#time/date {}", quoted(&date(millis.div_euclid(rtdb_java_date::java_date::MILLIS_PER_DAY)))),
         Value::Time { value, unit, .. } => format!("#time/time {}", quoted(&time(nanos(*value, *unit), false))),
         Value::Timestamp { value, unit, timezone } => {
             let nanos = nanos(*value, *unit);
             if let Some(zone) = timezone {
                 let text = zoned(nanos, zone)?;
                 format!("#time/zoned-date-time {}", quoted(&text))
-            } else { rtdb_types::CivilDateTime::from_epoch_nanos(nanos)?; format!("#time/date-time {}", quoted(&datetime(nanos, false))) }
+            } else { rtdb_java_date::CivilDateTime::from_epoch_nanos(nanos)?; format!("#time/date-time {}", quoted(&datetime(nanos, false))) }
         }
         Value::Duration { value, unit } => format!("#time/duration {}", quoted(&duration(nanos(*value, *unit)))),
         Value::IntervalYearMonth(months) => interval(*months, 0, 0),
@@ -333,9 +333,9 @@ fn nanos(value: i64, unit: TimeUnit) -> i128 { i128::from(value) * match unit { 
 fn zoned(nanos: i128, zone: &str) -> Result<String> {
     let zone = rtdb_expr::normalize_timezone(zone)?;
     let seconds = i64::try_from(nanos.div_euclid(1_000_000_000)).map_err(|_| invalid("Timestamp exceeds formatter range"))?;
-    let offset = rtdb_types::ZoneId::parse(&zone)?.offset_at(seconds)?;
+    let offset = rtdb_java_date::ZoneId::parse(&zone)?.offset_at(seconds)?;
     let local = nanos + i128::from(offset.seconds()) * 1_000_000_000;
-    rtdb_types::CivilDateTime::from_epoch_nanos(local)?;
+    rtdb_java_date::CivilDateTime::from_epoch_nanos(local)?;
     let bracket = !(zone == "Z" || zone.starts_with(['+', '-']));
     Ok(format!("{}{}{}", datetime(local, false), offset, if bracket { format!("[{zone}]") } else { String::new() }))
 }
@@ -352,7 +352,7 @@ fn datetime(nanos: i128, utc: bool) -> String {
     format!("{}T{}{}", date(days as i64), time(nanos.rem_euclid(86_400_000_000_000), utc), if utc { "Z" } else { "" })
 }
 pub(crate) fn date(days: i64) -> String {
-    rtdb_types::CivilDate::from_epoch_day(days).expect("validated calendar date or physical Arrow date").to_string()
+    rtdb_java_date::CivilDate::from_epoch_day(days).expect("validated calendar date or physical Arrow date").to_string()
 }
 fn duration(nanos: i128) -> String {
     if nanos == 0 { return "PT0S".into(); }

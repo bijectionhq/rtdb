@@ -1,4 +1,4 @@
-use rtdb_compat::java_text::JavaString;
+use rtdb_java_date::java_text::JavaString;
 use super::{ConversionContext, Result, beans::{Properties, StringSet, Tags}, cursor::Cursor, owned::Values, scalars};
 
 pub(super) fn list<T>(cursor: &mut Cursor<'_>, context: &mut ConversionContext,

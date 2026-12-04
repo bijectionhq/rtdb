@@ -1,4 +1,5 @@
-use crate::{Anomaly, Instant, Result, Timestamp};
+use crate::{Anomaly, Result, Timestamp};
+use rtdb_java_date::Instant;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
 

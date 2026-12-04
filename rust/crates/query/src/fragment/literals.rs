@@ -6,7 +6,8 @@ use arrow_buffer::{OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, Schema};
 use rtdb_columnar::{BatchBuilder, MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, RegexForm, RegexFormBuilder, RegexFormKind, RegexLiteralKind, RegexReplacement, Scan, TemporalFilter};
-use rtdb_types::{CalendarDate, CivilDate, DateUnit, DecimalValue, ListValue, LogicalType, Result, TimeUnit, Value};
+use rtdb_java_date::{CalendarDate, CivilDate, DateUnit};
+use rtdb_types::{DecimalValue, ListValue, LogicalType, Result, TimeUnit, Value};
 
 use super::{FragmentBytes, ScanFragment, invalid, numeric_literal, portable};
 

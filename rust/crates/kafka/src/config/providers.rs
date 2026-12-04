@@ -39,7 +39,7 @@ pub fn resolve<'a>(
     let classes: Vec<_> = list(aliases).filter_map(|alias| {
         original.get(&format!("{PROVIDERS}.{alias}.class")).map(|class| (alias, class.as_str()))
     }).collect();
-    let order = rtdb_types::java_hash_map_order(
+    let order = rtdb_java_date::java_hash_map_order(
         16,
         classes.iter().map(|(alias, _)| alias),
         |alias| string_hash(alias),
@@ -66,7 +66,7 @@ pub fn resolve<'a>(
     }
 
     let options: Vec<_> = original.iter().collect();
-    let option_order = rtdb_types::java_hash_map_order(
+    let option_order = rtdb_java_date::java_hash_map_order(
         16, options.iter().map(|(name, _)| *name), |name| string_hash(name),
         |left, right| left.encode_utf16().cmp(right.encode_utf16()),
     ).ok_or_else(allocation)?;
@@ -139,7 +139,7 @@ struct ProviderRequests<'a> {
 }
 
 fn request_order(encounters: &[&str]) -> Vec<usize> {
-    rtdb_types::java_hash_map_compute_if_absent_order(
+    rtdb_java_date::java_hash_map_compute_if_absent_order(
         encounters, |key| string_hash(key),
         |left, right| left.encode_utf16().cmp(right.encode_utf16()),
     )

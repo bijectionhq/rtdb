@@ -20,7 +20,7 @@ parking_lot.workspace = true
 rtdb-kafka.workspace = true
 rtdb-storage.workspace = true
 rtdb-types.workspace = true
-rtdb-compat.workspace = true
+rtdb-java-date = { workspace = true, features = ["legacy-date"] }
 rtdb-tls.workspace = true
 zeroize = "1.8"
 rtdb-format.workspace = true

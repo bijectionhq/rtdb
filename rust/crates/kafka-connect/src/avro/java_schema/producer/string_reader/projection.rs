@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_types::jvm_number::Number;
+use rtdb_java_date::jvm_number::Number;
 
 trait Sink { fn text(&mut self, text: &str) -> Result<()>; }
 struct Measure(usize);

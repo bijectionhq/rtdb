@@ -1,6 +1,6 @@
 use super::*;
 use rtdb_types::MemoryBudget;
-use rtdb_compat::java_text::JavaString;
+use rtdb_java_date::java_text::JavaString;
 use crate::EvaluationScope;
 
 fn raw(pattern: &[u16]) -> Pattern {

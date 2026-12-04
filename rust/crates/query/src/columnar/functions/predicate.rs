@@ -10,7 +10,8 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit, UnionMode};
 use rtdb_expr::kernels;
-use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value, ZoneId, java_date::MILLIS_PER_DAY};
+use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
+use rtdb_java_date::{ZoneId, java_date::MILLIS_PER_DAY};
 
 use super::super::{Column, SelectedRows, plain_scalar};
 use super::{Charged, Vector};

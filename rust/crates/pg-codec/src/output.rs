@@ -4,7 +4,7 @@ use std::sync::Arc;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::temporal_text::{TimestampText, date_text, interval_text, nanos};
 use rtdb_format::transit::TransitValue;
-use rtdb_types::format_iso_duration as duration_text;
+use rtdb_java_date::format_iso_duration as duration_text;
 use rtdb_types::{Anomaly, AnomalyKind, PgType, Result, TimeUnit, Value};
 use crate::{EncodedValue, binary::{PG_EPOCH_DAYS, PG_EPOCH_MICROS}, invalid, size_error};
 
@@ -366,7 +366,7 @@ fn tagged_json(tag: &str, text: &str, output: &mut String) -> Result<()> { outpu
 fn scalar_text(value: &Value) -> Result<(&'static str, String)> {
     Ok(match value {
         Value::Keyword(value) => ("xt:keyword", value.as_str().into()), Value::Uuid(value) => ("xt:uuid", uuid::Uuid::from_bytes(*value).to_string()),
-        Value::DateDay(days) => ("xt:date", date_text(i64::from(*days))?), Value::DateMilli(value) => ("xt:date", date_text(value.div_euclid(rtdb_types::java_date::MILLIS_PER_DAY))?),
+        Value::DateDay(days) => ("xt:date", date_text(i64::from(*days))?), Value::DateMilli(value) => ("xt:date", date_text(value.div_euclid(rtdb_java_date::java_date::MILLIS_PER_DAY))?),
         Value::Time { value, unit, .. } => ("xt:time", time_text(nanos(*value, *unit), false)?),
         Value::Timestamp { value, unit, timezone } => (if timezone.is_some() { "xt:timestamptz" } else { "xt:timestamp" }, timestamp_text(*value, *unit, timezone.as_deref(), TimestampText::Iso)?),
         Value::Duration { value, unit } => ("xt:duration", duration_text(nanos(*value, *unit))),

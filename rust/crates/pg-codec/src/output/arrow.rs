@@ -140,7 +140,7 @@ fn write_arrow_numeric(
             let _scratch = memory.reserve(8192)?;
             let sign = if buffer[start] & 0x80 != 0 { 0xff } else { 0 };
             buffer[..start].fill(sign);
-            let decimal = rtdb_types::jvm_number::decimal_coefficient_display(buffer, parameters.scale);
+            let decimal = rtdb_java_date::jvm_number::decimal_coefficient_display(buffer, parameters.scale);
             write!(output, "{decimal}").map_err(write_error)?;
         }
     }
@@ -353,7 +353,7 @@ fn settle(bytes: Vec<u8>, reservation: Arc<MemoryReservation>) -> Result<Option<
 }
 
 fn decimal_parts_text(coefficient: &[u8], scale: i32) -> String {
-    rtdb_types::jvm_number::decimal_parts_text(
+    rtdb_java_date::jvm_number::decimal_parts_text(
         &num_bigint::BigInt::from_signed_bytes_be(coefficient),
         scale,
     )

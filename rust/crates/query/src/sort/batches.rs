@@ -986,7 +986,7 @@ fn decimal_at(cell: ArrowCell<'_>, logical: Option<&LogicalType>) -> Option<f64>
         }
     };
     let width = usize::from(parameters.bit_width / 8);
-    Some(rtdb_types::jvm_number::decimal_bytes_to_f64(&bytes[bytes.len() - width..], scale))
+    Some(rtdb_java_date::jvm_number::decimal_bytes_to_f64(&bytes[bytes.len() - width..], scale))
 }
 
 fn write_batch(writer: &mut SpillWriter, batch: ColumnBatch, plan: &SortPlan) -> Result<()> {

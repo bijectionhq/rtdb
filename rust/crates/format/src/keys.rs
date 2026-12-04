@@ -2,7 +2,8 @@ use std::fmt;
 use std::str::FromStr;
 
 use rtdb_types::kernel::{DatabaseId, ObjectName};
-use rtdb_types::{Anomaly, CivilDate, Result, StorageEpoch, StorageVersion, kernel::Pos};
+use rtdb_types::{Anomaly, Result, StorageEpoch, StorageVersion, kernel::Pos};
+use rtdb_java_date::CivilDate;
 use serde::Serialize;
 use uuid::{Uuid, Variant};
 

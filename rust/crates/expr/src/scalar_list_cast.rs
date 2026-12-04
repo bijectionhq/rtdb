@@ -12,9 +12,21 @@ use arrow_array::{
 };
 use rtdb_columnar::ArrowCell;
 use rtdb_plan::{CastTarget, TemporalCast};
+use rtdb_java_date::{
+    CivilDate,
+    Instant,
+};
 use rtdb_types::{
-    CivilDate, Instant, ListBuilder, ListValue, ListView, LogicalType, NumericCell, Result, ScalarList, ScalarType,
-    TimeUnit, Value,
+    ListBuilder,
+    ListValue,
+    ListView,
+    LogicalType,
+    NumericCell,
+    Result,
+    ScalarList,
+    ScalarType,
+    TimeUnit,
+    Value,
 };
 
 use crate::{cast, list_cast, numeric::overflow};
@@ -427,7 +439,7 @@ fn cast_temporal(
     let date_raw = |days| -> Result<Option<i64>> {
         let days = CivilDate::from_epoch_day(days)?.epoch_day();
         Ok(if *target == S::DateDay { i32::try_from(days).ok().map(i64::from) }
-            else { days.checked_mul(rtdb_types::java_date::MILLIS_PER_DAY) })
+            else { days.checked_mul(rtdb_java_date::java_date::MILLIS_PER_DAY) })
     };
     let raw = match (value, source, target) {
         (TemporalValue::Text(text), _, _) if temporal.is_some() => {
@@ -451,7 +463,7 @@ fn cast_temporal(
         (TemporalValue::Seconds(value), _, S::Duration(unit)) => cast::duration_seconds(value, *unit)?,
         (TemporalValue::Raw(value), _, _) if source == target => value,
         (TemporalValue::Raw(value), S::DateDay | S::DateMilli, _) => {
-            let days = if *source == S::DateDay { value } else { value.div_euclid(rtdb_types::java_date::MILLIS_PER_DAY) };
+            let days = if *source == S::DateDay { value } else { value.div_euclid(rtdb_java_date::java_date::MILLIS_PER_DAY) };
             match target {
                 S::Timestamp { unit, timezone: target_zone } => cast::date_to_timestamp(days, *unit, target_zone.is_some(), timezone)?,
                 _ => return date_raw(days),

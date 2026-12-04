@@ -1,5 +1,5 @@
 use rtdb_types::decimal_digit;
-use rtdb_compat::java_text::{JavaString, JavaText};
+use rtdb_java_date::java_text::{JavaString, JavaText};
 use super::{ConversionContext, Failure, FailureKind, Profile, Result, cursor::{Cursor, Kind}};
 
 pub(super) fn text(cursor: &mut Cursor<'_>, context: &mut ConversionContext) -> Result<Option<JavaString>> {

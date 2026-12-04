@@ -1,7 +1,8 @@
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use rtdb_types::{Instant as QueryInstant, Timestamp};
+use rtdb_java_date::Instant as QueryInstant;
+use rtdb_types::Timestamp;
 use tokio::time::Instant;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

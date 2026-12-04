@@ -417,7 +417,7 @@ fn leaf_payload(value: &Value) -> Shape<'_> {
 fn leaf_part(value: &Value, index: usize) -> Shape<'_> {
     Shape::Atom(match value {
         Value::Decimal(value) => match index { 0 => return list(value.unscaled.len()), 1 => Atom::I32(value.precision), 2 => Atom::I32(value.scale), _ => Atom::U16(value.bit_width) },
-        Value::Date(value) => match index { 0 => return structure("CivilDate", &["epoch_day"]), _ => return Shape::Unit(match value.unit() { rtdb_types::DateUnit::Day => "Day", rtdb_types::DateUnit::Millisecond => "Millisecond" }) },
+        Value::Date(value) => match index { 0 => return structure("CivilDate", &["epoch_day"]), _ => return Shape::Unit(match value.unit() { rtdb_java_date::DateUnit::Day => "Day", rtdb_java_date::DateUnit::Millisecond => "Millisecond" }) },
         Value::Time { value, unit: time_unit, bit_width } => match index { 0 => Atom::I64(*value), 1 => return Shape::Unit(unit(*time_unit)), _ => Atom::U8(*bit_width) },
         Value::Timestamp { value, unit: time_unit, timezone } => match index { 0 => Atom::I64(*value), 1 => return Shape::Unit(unit(*time_unit)), _ => return if timezone.is_some() { tuple("Some") } else { Shape::Unit("None") } },
         Value::Duration { value, unit: time_unit } => match index { 0 => Atom::I64(*value), _ => return Shape::Unit(unit(*time_unit)) },

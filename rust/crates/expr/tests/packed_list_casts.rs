@@ -195,11 +195,11 @@ fn packed_text_and_temporal_casts_match_scalar_cells_and_arrow_layout() {
 
 #[test]
 fn date_list_cast_keeps_wide_calendar_values_until_expression_admission() {
-    let date = rtdb_types::CivilDate::from_epoch_day(i64::from(i32::MAX) + 1).unwrap();
+    let date = rtdb_java_date::CivilDate::from_epoch_day(i64::from(i32::MAX) + 1).unwrap();
     let input = V::list(vec![V::Utf8(date.to_string())]);
     let target = CastTarget::List(Box::new(CastTarget::Fixed(L::Scalar(S::DateDay))));
     let value = rtdb_expr::cast_target(&input, &target, "UTC").unwrap();
-    assert_eq!(value, V::list(vec![V::calendar_date(date, rtdb_types::DateUnit::Day)]));
+    assert_eq!(value, V::list(vec![V::calendar_date(date, rtdb_java_date::DateUnit::Day)]));
     assert!(value.has_calendar_object());
 
     let expr = Expr::Cast { expr: Box::new(Expr::Literal(input)), target };
@@ -256,7 +256,8 @@ fn mixed_text_and_numeric_casts_write_one_typed_child() {
 #[test]
 fn time_list_cast_uses_the_query_clock_and_keeps_the_result_in_arrow() {
     use rtdb_plan::{CastTimezone, TemporalCast, TemporalKind};
-    use rtdb_types::{Instant, TimeUnit};
+    use rtdb_java_date::Instant;
+    use rtdb_types::TimeUnit;
     let input = [
         V::Time { value: 9_000_123, unit: TimeUnit::Millisecond, bit_width: 32 },
         V::Null,

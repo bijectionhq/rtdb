@@ -95,7 +95,7 @@ async fn a_horizon_requires_every_live_file_and_a_complete_flush() {
 async fn a_horizon_does_not_schedule_a_file_by_its_historical_partition() {
     let source: Arc<dyn ErasedSource> = Arc::new(NoErasures);
     let mut historical = file(1, 1, &[]);
-    let date = rtdb_types::CivilDate::from_ymd(1970, 1, 1).unwrap();
+    let date = rtdb_java_date::CivilDate::from_ymd(1970, 1, 1).unwrap();
     historical.trie_key = Some(TrieKey::new(1, Some(date), Vec::new(), Pos(1)).unwrap().to_string());
     let jobs = available_jobs_erasing(&catalog(vec![historical]), &source, Some(Timestamp(25))).await.unwrap();
     assert!(jobs.is_empty());

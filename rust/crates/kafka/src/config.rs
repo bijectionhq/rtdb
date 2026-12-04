@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, fs::File, io::Read, mem::size_of, path::PathBuf, sync::Arc, time::Duration};
 use rtdb_format::generated::xtdb::kafka::proto as pb;
-use rtdb_types::{AllocationScope, Anomaly, MemoryBudget, Result, jvm_number::Number};
+use rtdb_types::{AllocationScope, Anomaly, MemoryBudget, Result};
+use rtdb_java_date::jvm_number::Number;
 use serde::{Deserialize, Serialize};
 
 pub mod providers;

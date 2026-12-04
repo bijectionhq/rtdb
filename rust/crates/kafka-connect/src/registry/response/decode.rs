@@ -1,4 +1,4 @@
-use rtdb_compat::java_text::JavaString;
+use rtdb_java_date::java_text::JavaString;
 #[cfg(test)]
 use super::{Failure, FailureKind};
 use super::{ConversionContext, Result, beans::*, collections, cursor::{Cursor, Kind}, owned::Values, scalars};

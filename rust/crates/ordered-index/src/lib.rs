@@ -22,7 +22,8 @@ use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, read_owned_entit
 use rtdb_index::Snapshot;
 use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_types::{Anomaly, Instant, LogicalType, Result, ScalarType, TableRef, Value};
+use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TableRef, Value};
+use rtdb_java_date::Instant;
 use rtdb_types::AnomalyKind;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;

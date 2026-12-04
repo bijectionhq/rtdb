@@ -7,7 +7,8 @@ use rtdb_format::keys::ArtefactId;
 use rtdb_index::Snapshot;
 use rtdb_plan::Catalog;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_types::{Anomaly, Instant, LogicalType, Result, TableRef};
+use rtdb_types::{Anomaly, LogicalType, Result, TableRef};
+use rtdb_java_date::Instant;
 use tokio_util::sync::CancellationToken;
 
 /// One version of a search index definition, as `xt.search_indexes` holds it (fts.allium: SearchIndexDefinition).

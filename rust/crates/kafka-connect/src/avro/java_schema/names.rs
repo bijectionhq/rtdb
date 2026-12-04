@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_compat::java_text::JavaText;
+use rtdb_java_date::java_text::JavaText;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::avro) struct Name { full: Option<Text> }

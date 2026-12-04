@@ -567,7 +567,7 @@ impl QueryTracing {
 pub struct QueryContext {
     pub catalog: CatalogSnapshot,
     pub memory: Arc<MemoryBudget>,
-    pub current_time: rtdb_types::Instant,
+    pub current_time: rtdb_java_date::Instant,
     pub timezone: String,
     pub options: QueryOptions,
     pub cancellation: CancellationToken,
@@ -598,12 +598,12 @@ pub trait QueryDeliveryGuard: Send + Sync {
 }
 
 impl QueryContext {
-    pub fn new(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_types::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken) -> Result<Arc<Self>> {
+    pub fn new(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_java_date::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken) -> Result<Arc<Self>> {
         Self::with_owner(catalog, memory, current_time, timezone, options, parent_cancellation, parent_cancellation)
     }
     /// Both cancellation sources end active pulls; cancelling a cursor leaves either parent unchanged.
     /// The query holds a child of each, so its per-row checks never contend on a token every query shares.
-    pub fn with_owner(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_types::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
+    pub fn with_owner(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_java_date::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
         if options.batch_rows == 0 || options.list_batch_rows == 0 || options.sort_memory_bytes == 0 {
             return Err(invalid("invalid-options", "Batch rows and sort bytes must be positive"));
         }

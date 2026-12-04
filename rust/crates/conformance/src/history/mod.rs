@@ -37,7 +37,7 @@ struct Prefix { id: String, transactions: usize }
 #[derive(Deserialize)]
 struct Query { id: String, prefix: String, valid_time: String, system_time: String }
 
-fn instant(value: &str) -> Result<Timestamp, Error> { Ok(rtdb_types::Instant::parse_iso(value)?.as_micros()?) }
+fn instant(value: &str) -> Result<Timestamp, Error> { Ok(rtdb_java_date::Instant::parse_iso(value)?.as_micros()?) }
 fn valid_id(value: &str) -> bool { !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')) }
 impl Fixture {
     fn validate(&self) -> Result<(), Error> {
@@ -146,8 +146,8 @@ async fn observe(node: &Node, reads: &Reads, prefix: &str, layout: &str, query: 
     let mut session = node.session("xtdb", Arc::new(Identity))?;
     let mut context = session.query_context().await?;
     Arc::get_mut(&mut context).ok_or("fixture query context is not exclusively owned")?.options.bypass_temporal_pruning = bypass;
-    let valid = rtdb_types::Instant::parse_iso(&query.valid_time)?.to_iso_string()?;
-    let system = rtdb_types::Instant::parse_iso(&query.system_time)?.to_iso_string()?;
+    let valid = rtdb_java_date::Instant::parse_iso(&query.valid_time)?.to_iso_string()?;
+    let system = rtdb_java_date::Instant::parse_iso(&query.system_time)?.to_iso_string()?;
     let sql = format!("SELECT price, _valid_from AS valid_from, _valid_to AS valid_to, _system_from AS system_from, _system_to AS system_to FROM products FOR VALID_TIME AS OF TIMESTAMP '{valid}' FOR SYSTEM_TIME AS OF TIMESTAMP '{system}' WHERE _id = '{id}'");
     let before = reads.snapshot();
     let prepared = rtdb_sql::prepare_in(&sql, &context.catalog, &Default::default(), &context.memory)?;

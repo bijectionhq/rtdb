@@ -1,6 +1,8 @@
 #![cfg(feature = "arrow")]
 
-use rtdb_types::{CalendarDate, CivilDate, DateUnit, Value};
+use rtdb_types::CalendarValue;
+use rtdb_java_date::{CalendarDate, CivilDate, DateUnit};
+use rtdb_types::Value;
 
 #[test]
 fn calendar_objects_roundtrip_their_validated_date_and_selected_unit() {
@@ -49,4 +51,11 @@ fn calendar_objects_and_admitted_dates_report_the_same_invalid_identifier_type()
             assert_eq!(error.context["type"], "java.time.LocalDate");
         }
     }
+}
+
+#[test]
+fn wide_calendar_values_roundtrip_as_values() {
+    let value = Value::calendar_date(CivilDate::MAX, DateUnit::Day);
+    let encoded = serde_json::to_string(&value).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&encoded).unwrap(), value);
 }

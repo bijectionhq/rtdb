@@ -26,7 +26,7 @@ impl SimpleTrust {
         let encoded = anchors.iter().map(|certificate| certificate.to_der().map_err(invalid)).collect::<Result<Vec<_>>>()?;
         let mut seen = BTreeSet::new();
         let indices = encoded.iter().enumerate().filter_map(|(index, bytes)| seen.insert(bytes.as_slice()).then_some(index)).collect::<Vec<_>>();
-        let order = rtdb_types::java_hash_map_order(16, indices.iter(), |index| encoded[*index].iter().fold(1i32, |hash, byte| hash.wrapping_mul(31).wrapping_add(i32::from(*byte as i8))),
+        let order = rtdb_java_date::java_hash_map_order(16, indices.iter(), |index| encoded[*index].iter().fold(1i32, |hash, byte| hash.wrapping_mul(31).wrapping_add(i32::from(*byte as i8))),
             |left, right| (anchors[*left].as_ptr() as usize).cmp(&(anchors[*right].as_ptr() as usize))).expect("constant Java map capacity");
         let mut anchors = anchors.into_iter().map(Some).collect::<Vec<_>>();
         let anchors = order.into_iter().map(|index| anchors[indices[index]].take().expect("deduplicated trust anchor")).collect();

@@ -1,39 +1,6 @@
 use crate::{Anomaly, Iid, Result, Timestamp, interval_step, kernel::Pos};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "InstantParts", into = "InstantParts")]
-pub struct Instant { seconds: i64, nanos: u32 }
-
-#[derive(Serialize, Deserialize)]
-struct InstantParts { seconds: i64, nanos: u32 }
-
-impl Instant {
-    pub fn new(seconds: i64, nanos: u32) -> Result<Self> {
-        if nanos >= 1_000_000_000 {
-            return Err(Anomaly::incorrect("xtdb/invalid-instant", "Nanoseconds must be within one second"));
-        }
-        Ok(Self { seconds, nanos })
-    }
-    pub fn seconds(self) -> i64 { self.seconds }
-    pub fn nanos(self) -> u32 { self.nanos }
-    pub fn as_micros(self) -> Result<Timestamp> { Timestamp::from_epoch_parts(self.seconds, self.nanos as i32) }
-}
-
-impl TryFrom<InstantParts> for Instant {
-    type Error = Anomaly;
-    fn try_from(value: InstantParts) -> Result<Self> { Self::new(value.seconds, value.nanos) }
-}
-impl From<Instant> for InstantParts {
-    fn from(value: Instant) -> Self { Self { seconds: value.seconds, nanos: value.nanos } }
-}
-impl From<Timestamp> for Instant {
-    fn from(value: Timestamp) -> Self {
-        let (seconds, nanos) = value.epoch_parts();
-        Self { seconds, nanos: nanos as u32 }
-    }
-}
-
 /// Exclusive log cutoff bound to the exact clock certificate that authorized it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimedLogCutoff {

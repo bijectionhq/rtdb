@@ -288,7 +288,7 @@ pub enum Expr {
     In { expr: Box<Expr>, values: Vec<Expr>, negated: bool },
     Like { expr: Box<Expr>, pattern: Box<Expr>, escape: Option<char>, case_insensitive: bool, negated: bool },
     /// Keeps the source duration's signed-second range until a consumer demands an Arrow value.
-    DurationLiteral(rtdb_types::DurationLiteral),
+    DurationLiteral(rtdb_java_date::DurationLiteral),
 }
 
 impl Expr {

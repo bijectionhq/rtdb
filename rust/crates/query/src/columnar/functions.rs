@@ -19,7 +19,8 @@ use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_expr::kernels::{self, Function, LikeMatcher, Selection};
 use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema, UnaryOp, temporal_arithmetic_type};
-use rtdb_types::{Instant, LogicalType, Result, ScalarType, TimeUnit, Value, ZoneId};
+use rtdb_java_date::{Instant, ZoneId};
+use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
 
 use super::{Column, ColumnBatch, PredicateSelection, SelectedColumn, StoredVector, calendar::{CalendarInput, CalendarType}, float_vector::nonnull,
     plain_scalar};
@@ -2705,7 +2706,7 @@ mod tests {
             let batch = batch(&mut random, 40, &memory);
             let expr = match round % 3 { 0 => number(&mut random, 3), 1 => text(&mut random, 3), _ => tally(&mut random) };
             let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_java_date::Instant::from(Timestamp(0)), timezone: "UTC",
                 outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
             let expected: Vec<rtdb_types::Result<Value>> = (0..batch.len).map(|row| {
                 let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
@@ -4057,7 +4058,7 @@ mod tests {
         let session = Session { timezone: "UTC", current_time: Instant::default() };
         for offset in [
             single_field_interval("1", "HOUR"), single_field_interval("1", "DAY"), Expr::Literal(Value::IntervalYearMonth(1)),
-            Expr::DurationLiteral(rtdb_types::DurationLiteral::parse("PT1S").unwrap()),
+            Expr::DurationLiteral(rtdb_java_date::DurationLiteral::parse("PT1S").unwrap()),
         ] {
             let shifted = Expr::binary(BinaryOp::Add, zoned.expression(), offset);
             session_error(&Expr::binary(BinaryOp::Gt, shifted.clone(), zoned.expression()), &schema, &batch, session);
@@ -4078,7 +4079,7 @@ mod tests {
         let source = Field { data_type: LogicalType::Scalar(timestamp(TimeUnit::Millisecond)), ..field(0) };
         let boundary = typed_field(1, timestamp(TimeUnit::Microsecond));
         let shifted = Expr::binary(BinaryOp::Add, source.expression(),
-            Expr::DurationLiteral(rtdb_types::DurationLiteral::parse("PT1S").unwrap()));
+            Expr::DurationLiteral(rtdb_java_date::DurationLiteral::parse("PT1S").unwrap()));
         let predicate = Expr::binary(BinaryOp::Gt, shifted, boundary.expression());
         let session = Session { timezone: "UTC", current_time: Instant::default() };
         let batch = |reaches_rescale: bool, reaches_shift: bool| {
@@ -4106,7 +4107,7 @@ mod tests {
         let nullable_bound = typed_field(1, ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: zone.clone() });
         let schema = Schema::new(vec![source.clone(), nullable_bound.clone()]).unwrap();
         let promoted = Expr::binary(BinaryOp::Add, source.expression(),
-            Expr::DurationLiteral(rtdb_types::DurationLiteral::parse("PT1S").unwrap()));
+            Expr::DurationLiteral(rtdb_java_date::DurationLiteral::parse("PT1S").unwrap()));
         let bound = Expr::Literal(Value::Timestamp { value: i64::MAX, unit: TimeUnit::Microsecond, timezone: zone });
         let shifted_bound = Expr::binary(BinaryOp::Add, bound.clone(), Expr::Literal(Value::IntervalYearMonth(1)));
 

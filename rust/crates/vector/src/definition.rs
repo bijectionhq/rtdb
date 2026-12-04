@@ -8,7 +8,8 @@ use rtdb_format::keys::ArtefactId;
 use rtdb_index::Snapshot;
 use rtdb_index::artefact::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
-use rtdb_types::{Anomaly, Instant, ListKind, LogicalType, Result, ScalarType, TableRef, Value};
+use rtdb_types::{Anomaly, ListKind, LogicalType, Result, ScalarType, TableRef, Value};
+use rtdb_java_date::Instant;
 use rtdb_plan::Catalog;
 use tokio_util::sync::CancellationToken;
 

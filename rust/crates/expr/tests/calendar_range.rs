@@ -1,6 +1,7 @@
 use rtdb_expr::{arithmetic, cast, evaluate, evaluate_async, EvalContext};
 use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema};
-use rtdb_types::{CivilDate, DateUnit, LogicalType, ScalarType, TimeUnit as U, Value as V};
+use rtdb_java_date::{CivilDate, DateUnit};
+use rtdb_types::{LogicalType, ScalarType, TimeUnit as U, Value as V};
 
 fn target(scalar: ScalarType) -> LogicalType { LogicalType::Scalar(scalar) }
 

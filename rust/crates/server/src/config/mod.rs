@@ -332,7 +332,7 @@ pub fn apple_sync(environment: &impl Fn(&str) -> Option<String>) -> Result<rtdb_
 /// - Errors: a setting already installed or used with a different value.
 pub fn install_process_settings(environment: &impl Fn(&str) -> Option<String>) -> Result<()> {
     rtdb_types::install_runtime_version(environment("XTDB_VERSION").as_deref(), environment("GIT_SHA").as_deref())?;
-    rtdb_types::install_tzdb_file(environment("RTDB_TZDB_FILE").filter(|path| !path.is_empty()).map(std::path::PathBuf::from))?;
+    rtdb_java_date::install_tzdb_file(environment("RTDB_TZDB_FILE").filter(|path| !path.is_empty()).map(std::path::PathBuf::from))?;
     rtdb_metrics::authority_trace::install(environment("RTDB_AUTHORITY_TRACE_PATH").filter(|path| !path.is_empty()).map(std::path::PathBuf::from))
 }
 

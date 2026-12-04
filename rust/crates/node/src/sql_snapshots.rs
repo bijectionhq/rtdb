@@ -12,7 +12,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 
 use rtdb_query::QueryContext;
-use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, Instant, Result, TimeBasis};
+use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, Result, TimeBasis};
+use rtdb_java_date::Instant;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 

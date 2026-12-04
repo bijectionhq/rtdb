@@ -1,4 +1,5 @@
-use rtdb_types::{Result, ZoneId};
+use rtdb_types::Result;
+use rtdb_java_date::ZoneId;
 
 pub(crate) type Zone = ZoneId;
 pub(crate) fn zone(timezone: &str) -> Result<Zone> { ZoneId::parse(timezone) }

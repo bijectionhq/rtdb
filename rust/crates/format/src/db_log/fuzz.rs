@@ -31,7 +31,7 @@ fn seeded_checkpoint_envelopes() {
         let outputs: Vec<_> = (0..seed % 3).map(|_| kernel::ObjectRef { name: name(), digest: [seed as u8; 32] }).collect();
         let files = outputs.iter().enumerate().map(|(index, object)| {
             let level = (seed + index as u64) % 3;
-            let recency = (level > 0 && seed % 2 == 1).then(|| rtdb_types::CivilDate::from_epoch_day((seed % 30_000) as i64).unwrap());
+            let recency = (level > 0 && seed % 2 == 1).then(|| rtdb_java_date::CivilDate::from_epoch_day((seed % 30_000) as i64).unwrap());
             let part = (0..level).map(|depth| ((seed >> depth) % 4) as u8).collect();
             let key = crate::keys::TrieKey::new(level as i64, recency, part, kernel::Pos(seed % 1024)).unwrap();
             crate::log::proto::publication::File {

@@ -100,7 +100,7 @@ impl ScalarDecimal {
 
     pub(crate) fn as_f64(&self, context: &crate::EvalContext<'_>) -> Result<f64> {
         reserve_work(context, self.digit_bound())?;
-        Ok(rtdb_types::jvm_number::decimal_bytes_to_f64(&self.coefficient.to_signed_bytes_be(), self.scale))
+        Ok(rtdb_java_date::jvm_number::decimal_bytes_to_f64(&self.coefficient.to_signed_bytes_be(), self.scale))
     }
 
     pub(crate) fn compare(&self, other: &Self, context: &crate::EvalContext<'_>) -> Result<Ordering> {
@@ -312,7 +312,7 @@ pub fn decimal_text(value: &DecimalValue) -> String {
     decimal_parts_text(&coefficient(value),value.scale)
 }
 
-pub(crate) use rtdb_types::jvm_number::decimal_parts_text;
+pub(crate) use rtdb_java_date::jvm_number::decimal_parts_text;
 
 /// Truncates toward zero and returns the low signed 64 bits, as Java BigDecimal.longValue does.
 pub fn decimal_long_value(value: &DecimalValue) -> i64 {
@@ -333,7 +333,7 @@ pub fn decimal_long_value(value: &DecimalValue) -> i64 {
 
 /// Rounds a decimal to binary64, retaining signed underflow and IEEE infinities.
 pub fn decimal_to_f64(value: &DecimalValue) -> f64 {
-    rtdb_types::jvm_number::decimal_bytes_to_f64(&value.unscaled, value.scale)
+    rtdb_java_date::jvm_number::decimal_bytes_to_f64(&value.unscaled, value.scale)
 }
 
 pub(crate) fn compare_parts(left: &BigInt, left_scale: i64, right: &BigInt, right_scale: i64) -> Ordering {

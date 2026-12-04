@@ -1,3 +1,4 @@
+use rtdb_types::CalendarValue;
 use std::{cmp::Ordering, collections::{HashMap, HashSet}, mem::size_of, sync::Arc};
 
 use arrow_array::{Array, cast::AsArray, types::*};
@@ -480,9 +481,9 @@ fn fixed_scalar_results(
         (A::Min | A::Max, S::Time { unit: TimeUnit::Microsecond, bit_width: 64 }) => primitive!(Time64MicrosecondType, time),
         (A::Min | A::Max, S::Time { unit: TimeUnit::Nanosecond, bit_width: 64 }) => primitive!(Time64NanosecondType, time),
         (A::Min | A::Max, S::DateDay) => primitive!(Date32Type, |state| {
-            date_result(state, rtdb_types::DateUnit::Day)?.map(i32::try_from).transpose().map_err(|_| state_error())
+            date_result(state, rtdb_java_date::DateUnit::Day)?.map(i32::try_from).transpose().map_err(|_| state_error())
         }),
-        (A::Min | A::Max, S::DateMilli) => primitive!(Date64Type, |state| date_result(state, rtdb_types::DateUnit::Millisecond)),
+        (A::Min | A::Max, S::DateMilli) => primitive!(Date64Type, |state| date_result(state, rtdb_java_date::DateUnit::Millisecond)),
         (A::Min | A::Max, S::Timestamp { unit, .. }) => match unit {
             TimeUnit::Second => primitive!(TimestampSecondType, timestamp),
             TimeUnit::Millisecond => primitive!(TimestampMillisecondType, timestamp),
@@ -527,13 +528,13 @@ fn fixed_scalar_results(
     }
 }
 
-fn date_result(state: &ScalarAccumulator, unit: rtdb_types::DateUnit) -> Result<Option<i64>> {
+fn date_result(state: &ScalarAccumulator, unit: rtdb_java_date::DateUnit) -> Result<Option<i64>> {
     match &state.accumulator {
         ScalarState::Empty => Ok(None),
         ScalarState::TemporalExtremum(value) => Ok(Some(*value)),
         state => {
             if let Some(Value::Date(value)) = state.retained() {
-                match rtdb_types::CalendarDate::new(value.date(), unit).object_value()? {
+                match rtdb_java_date::CalendarDate::new(value.date(), unit).object_value()? {
                     Value::DateDay(days) => return Ok(Some(i64::from(days))),
                     Value::DateMilli(millis) => return Ok(Some(millis)),
                     _ => {}
@@ -1853,7 +1854,7 @@ impl NumericCell {
         const TEXT_CAPACITY: usize = 96;
         let mut text = [0; TEXT_CAPACITY];
         let mut tail = text.as_mut_slice();
-        write!(tail, "{}", rtdb_types::jvm_number::decimal_coefficient_display(coefficient, parameters.scale))
+        write!(tail, "{}", rtdb_java_date::jvm_number::decimal_coefficient_display(coefficient, parameters.scale))
             .map_err(|_| sum_state())?;
         let len = TEXT_CAPACITY - tail.len();
         let decimal = std::str::from_utf8(&text[..len]).map_err(|_| sum_state())?;
@@ -2385,7 +2386,7 @@ impl ScalarAccumulator {
             Value::DateDay(ticks) => return Ok(self.date_extremum(i64::from(*ticks), false, minimum)),
             Value::DateMilli(ticks) => return Ok(self.date_extremum(*ticks, true, minimum)),
             Value::Date(date) => {
-                let millis = date.unit() == rtdb_types::DateUnit::Millisecond;
+                let millis = date.unit() == rtdb_java_date::DateUnit::Millisecond;
                 if self.date_wins(date.date().epoch_day(), millis, minimum) {
                     self.accumulator = ScalarState::Retained(OwnedRow::new(vec![value], state)?);
                 }
@@ -2488,7 +2489,7 @@ impl ScalarAccumulator {
 }
 
 fn date_days(ticks: i64, millis: bool) -> i64 {
-    if millis { ticks.div_euclid(rtdb_types::java_date::MILLIS_PER_DAY) } else { ticks }
+    if millis { ticks.div_euclid(rtdb_java_date::java_date::MILLIS_PER_DAY) } else { ticks }
 }
 
 fn percentile_ranks(kind: PercentileKind, fraction: f64, count: i32) -> Result<(i32, i32, f64)> {

@@ -2,7 +2,8 @@ use rtdb_types::transit_value::AnomalyTransitContext;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::MemoryReservation;
 use rtdb_plan::{QuerySettings, SettingValue};
-use rtdb_types::{Anomaly, Instant, Result, TimeBasis, Timestamp, TransactionKey, TxId, Value};
+use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxId, Value};
+use rtdb_java_date::Instant;
 use crate::{AdmittedDatabase, CatalogSnapshot, QueryContext, invalid, read_capture::DatabaseCapture};
 
 mod retained_position;
@@ -68,7 +69,7 @@ pub(crate) struct ReadBasis {
     times: Option<TimeBasis>,
     token_basis: Option<TimeBasis>,
     snapshot_time: Option<Timestamp>,
-    clock_fallback: rtdb_types::Instant,
+    clock_fallback: rtdb_java_date::Instant,
     pub token: Option<String>,
     admitted_token: Option<String>,
     _reservation: Arc<MemoryReservation>,
@@ -95,7 +96,7 @@ fn catalog_bound(catalog: &CatalogSnapshot) -> Result<usize> {
 impl QueryContext {
     /// Retains API read options separately from the captured heads and SQL execution settings.
     /// `clock_fallback` is the engine clock used when a CLOCK_TIME parameter resolves to null.
-    pub fn with_read_options(self: Arc<Self>, times: &TimeBasis, snapshot_time: Option<Timestamp>, clock_fallback: impl Into<rtdb_types::Instant>) -> Result<Arc<Self>> {
+    pub fn with_read_options(self: Arc<Self>, times: &TimeBasis, snapshot_time: Option<Timestamp>, clock_fallback: impl Into<rtdb_java_date::Instant>) -> Result<Arc<Self>> {
         let charge = self.memory.reserve(basis_bound(times)?.checked_add(catalog_bound(&self.catalog)?).ok_or_else(size_error)?)?;
         let times = times.clone();
         let token = None;
@@ -333,10 +334,10 @@ impl QueryContext {
         let fallback = self.read_basis.as_ref().map_or(self.current_time, |basis| basis.clock_fallback);
         let current_time = match settings.clock_time.as_ref() {
             None | Some(SettingValue::Literal(Value::Null | Value::Undefined)) => self.current_time,
-            Some(SettingValue::TimestampLiteral(text)) => rtdb_types::parse_sql_timestamp_instant(text, &self.timezone)?,
+            Some(SettingValue::TimestampLiteral(text)) => rtdb_java_date::parse_sql_timestamp_instant(text, &self.timezone)?,
             Some(expression) => match setting_value(expression, parameters)? {
                 Value::Null | Value::Undefined => fallback,
-                Value::Utf8(text) => rtdb_types::parse_query_clock(text, &self.timezone)?,
+                Value::Utf8(text) => rtdb_java_date::parse_query_clock(text, &self.timezone)?,
                 value => rtdb_expr::query_clock_instant(value, &self.timezone)?,
             },
         };
@@ -354,11 +355,11 @@ impl QueryContext {
         validate_basis(times.as_ref(), &self.catalog)?;
         let requested_cap = match &settings.snapshot_time {
             Some(SettingValue::TimestampLiteral(text)) =>
-                Some(rtdb_types::parse_sql_timestamp_instant(text, &self.timezone)?),
+                Some(rtdb_java_date::parse_sql_timestamp_instant(text, &self.timezone)?),
             Some(expression) => match setting_value(expression, parameters)? {
                 Value::Null | Value::Undefined => None,
                 Value::Utf8(text) if admitted_basis.is_some() && !matches!(text.as_str(), "infinity" | "-infinity") =>
-                    Some(rtdb_types::parse_sql_timestamp_instant(text, &self.timezone)?),
+                    Some(rtdb_java_date::parse_sql_timestamp_instant(text, &self.timezone)?),
                 value @ (Value::Timestamp { .. } | Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_)) if admitted_basis.is_some() =>
                     Some(rtdb_expr::query_clock_instant(value, &self.timezone)?),
                 value => Some(rtdb_expr::timestamp_micros(value, &self.timezone)?.into()),
@@ -570,7 +571,7 @@ mod tests {
         let reopened = Arc::clone(&base).reopen_sql_snapshot(&settings, rtdb_expr::Parameters::Values(&[])).await.unwrap();
         let applied = reopened.apply_settings(&settings, rtdb_expr::Parameters::Values(&[])).unwrap();
         assert_eq!(applied.snapshot_token(), Some("tok2"));
-        assert_eq!(applied.current_time, rtdb_types::parse_sql_timestamp_instant("2025-01-01T00:00:00Z", "UTC").unwrap());
+        assert_eq!(applied.current_time, rtdb_java_date::parse_sql_timestamp_instant("2025-01-01T00:00:00Z", "UTC").unwrap());
         assert_eq!(applied.catalog.database("xtdb").unwrap().partitions[0].system_time_cap(), Some(Timestamp(2)));
 
         // SETTING SNAPSHOT_TOKEN + SNAPSHOT_TIME lowers the cap and clears the cached token so it re-encodes.
@@ -583,7 +584,7 @@ mod tests {
         let applied = reopened.apply_settings(&capped_settings, rtdb_expr::Parameters::Values(&[])).unwrap();
         assert_eq!(applied.snapshot_token(), None);
         assert_eq!(applied.catalog.database("xtdb").unwrap().partitions[0].system_time_cap(), Some(Timestamp(1)));
-        assert_eq!(applied.current_time, rtdb_types::parse_sql_timestamp_instant("2025-01-01T00:00:00Z", "UTC").unwrap());
+        assert_eq!(applied.current_time, rtdb_java_date::parse_sql_timestamp_instant("2025-01-01T00:00:00Z", "UTC").unwrap());
 
         // Read-option SNAPSHOT_TIME applied alongside a reopened token lowers the cap on admission and stays idempotent on reopen.
         let with_cap = Arc::clone(&base).with_read_options(&TimeBasis::default(), Some(Timestamp(1)), Timestamp(100)).unwrap();

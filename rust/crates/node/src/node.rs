@@ -369,7 +369,7 @@ impl Node {
 
     pub fn now(&self) -> Timestamp { self.factory.clock.now() }
     /// Captures the query clock without narrowing to the durable timestamp unit.
-    pub fn query_instant(&self) -> rtdb_types::Instant { self.factory.clock.query_instant() }
+    pub fn query_instant(&self) -> rtdb_java_date::Instant { self.factory.clock.query_instant() }
     pub fn shutdown(&self) { self.run.end(); }
     pub fn cancellation(&self) -> &CancellationToken { &self.run.token }
     pub fn critical_ingestion_error(&self) -> Option<Anomaly> {
@@ -3653,7 +3653,7 @@ impl NativeSessionService {
         }
     }
 
-    async fn fresh_snapshot_basis_once(&self, _default_sql_clock: Option<rtdb_types::Instant>, cancellation: &CancellationToken)
+    async fn fresh_snapshot_basis_once(&self, _default_sql_clock: Option<rtdb_java_date::Instant>, cancellation: &CancellationToken)
         -> Result<(TimeBasis, Option<crate::QueryCapture>)>
     {
         if !self.node.catalog.is_placed() { return Ok((self.snapshot_basis()?, None)); }
@@ -3712,7 +3712,7 @@ impl SessionService for NativeSessionService {
     }
     async fn revalidate(&self) -> Result<()> { self.check_open()?; self.identity.revalidate(self.node.now()).await }
     fn now(&self) -> Timestamp { self.node.now() }
-    fn query_instant(&self) -> rtdb_types::Instant { self.node.query_instant() }
+    fn query_instant(&self) -> rtdb_java_date::Instant { self.node.query_instant() }
     fn snapshot_basis(&self) -> Result<TimeBasis> {
         if !self.node.catalog.is_placed() { return self.node.snapshot_basis(); }
         self.node.ensure_open()?;
@@ -3720,13 +3720,13 @@ impl SessionService for NativeSessionService {
         let time = database.partition.value().live().latest_completed_tx().map(|key| key.system_time.into());
         Ok(TimeBasis { databases: BTreeMap::from([(self.database.clone(), vec![time])]) })
     }
-    async fn fresh_query_instant(&self) -> Result<rtdb_types::Instant> {
+    async fn fresh_query_instant(&self) -> Result<rtdb_java_date::Instant> {
         match &self.node.factory.decision_clock {
             Some(_) => {
-                let receiver: rtdb_types::Instant = self.node.receiver_time().await?.into();
+                let receiver: rtdb_java_date::Instant = self.node.receiver_time().await?.into();
                 // The receiver clock is sampled, so it can trail the system time already given to a transaction this database applied.
                 let applied = if self.node.catalog.is_placed() {
-                    self.database()?.partition.value().live().latest_completed_tx().map(|key| rtdb_types::Instant::from(key.system_time))
+                    self.database()?.partition.value().live().latest_completed_tx().map(|key| rtdb_java_date::Instant::from(key.system_time))
                 } else { None };
                 Ok(applied.map_or(receiver, |applied| receiver.max(applied)))
             }
@@ -3734,7 +3734,7 @@ impl SessionService for NativeSessionService {
         }
     }
 
-    async fn fresh_snapshot_basis(&self, default_sql_clock: Option<rtdb_types::Instant>, cancellation: &CancellationToken)
+    async fn fresh_snapshot_basis(&self, default_sql_clock: Option<rtdb_java_date::Instant>, cancellation: &CancellationToken)
         -> Result<(TimeBasis, Option<crate::QueryCapture>)>
     {
         self.while_placed(&self.database, || self.fresh_snapshot_basis_once(default_sql_clock, cancellation)).await

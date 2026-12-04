@@ -409,7 +409,7 @@ An arbitrary JVM host expression or Java object tag fails during read or prepara
 Upstream XTDB uses whichever `lib/tzdb.dat` the host JDK provides.
 RTDB compiles in OpenJDK `tzdb.dat` (`2026e`, overridable at build time via `RTDB_TZDB_PATH`) and decodes it lazily on first region lookup.
 At runtime, the server and Multi binaries install an optional `RTDB_TZDB_FILE` path at startup to replace the bundled database without rebuilding.
-Legacy `java.util.Date` text parsing is ported from OpenJDK 25 CLDR tables in `rtdb-compat`.
+Legacy `java.util.Date` text parsing is ported from OpenJDK 25 CLDR tables in `rtdb-java-date`.
 
 **Why.**
 A standalone native binary has no JDK installation to supply `tzdb.dat` and still needs an operator-replaceable zone database.
@@ -419,10 +419,10 @@ Time-zone transitions can differ from an XTDB node running on a JDK with a diffe
 An unreadable `RTDB_TZDB_FILE` fails with `xtdb/tzdb-unavailable` on the first region lookup rather than aborting startup.
 
 **Where in the code.**
-- `RC/types/src/zone.rs` (`install_tzdb_file`, `tzdb_version`)
+- `RC/java-date/src/zone.rs` (`install_tzdb_file`, `tzdb_version`)
 - `RC/types/build.rs`
 - `RC/server/src/config/mod.rs`
-- `RC/compat/src/`
+- `RC/java-date/src/`
 
 ### 3.4 Host locale source for `UPPER` and `LOWER`
 
@@ -439,7 +439,7 @@ A host with no readable locale starts normally and uses root Unicode case mappin
 
 **Where in the code.**
 - `RC/expr/src/string.rs` (`case_language`, `language_or_root`)
-- `RC/compat/src/date_platform.rs` (`process_language`)
+- `RC/java-date/src/date_platform.rs` (`process_language`)
 
 ### 3.5 Extended scalar types and RTDB-specific error codes and SQLSTATEs
 

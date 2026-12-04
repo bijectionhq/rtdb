@@ -1,4 +1,4 @@
-use rtdb_compat::java_text::JavaString;
+use rtdb_java_date::java_text::JavaString;
 use super::{ConversionContext, Failure, FailureKind, Profile, Result, TextBufferObservation, owned::Values, overflow};
 
 mod input;

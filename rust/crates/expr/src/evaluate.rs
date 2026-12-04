@@ -5,7 +5,8 @@ use crate::numeric::{inapplicable, integer, integer_value, number, overflow};
 use arrow_array::RecordBatch;
 use rtdb_columnar::{MemoryBudget, OwnedBatch, copy_array, estimate_builder_bytes, to_field};
 use rtdb_plan::{BinaryOp, Expr, Schema, UnaryOp};
-use rtdb_types::{Anomaly, ListValue, LogicalType, Result, Instant, Value};
+use rtdb_types::{Anomaly, ListValue, LogicalType, Result, Value};
+use rtdb_java_date::Instant;
 use std::cmp::Ordering;
 use std::sync::Arc;
 

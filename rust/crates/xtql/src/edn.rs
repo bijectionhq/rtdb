@@ -2,7 +2,7 @@ use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
 use rtdb_plan::SourceSpan;
 use rtdb_types::{Anomaly, Result};
-use rtdb_types::jvm_number::Number;
+use rtdb_java_date::jvm_number::Number;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -3,7 +3,8 @@ use std::{sync::Arc, time::Duration};
 use rtdb_columnar::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,ExpressionInvocation,ExpressionRow,ParameterLookup,Parameters,RowInput,evaluate,evaluate_async,function_type};
 use rtdb_plan::{BinaryOp,CastTarget,ColumnId,Expr,Field,Schema,UnaryOp};
-use rtdb_types::{CivilDate,DateUnit,LogicalType,ScalarType,TimeUnit,Value};
+use rtdb_java_date::{CivilDate, DateUnit};
+use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
 
 fn call(name: &str,args: Vec<Expr>) -> Expr {
     let return_type = function_type(name,&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();

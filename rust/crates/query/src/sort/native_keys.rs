@@ -259,7 +259,7 @@ impl Kind {
             DataType::Boolean => Key::Integer(i64::from(u8::from(array.as_boolean().value(row)))),
             DataType::Date32 => Key::Integer(i64::from(value!(Date32Type))),
             DataType::Date64 => Key::Integer(
-                value!(Date64Type).div_euclid(rtdb_types::java_date::MILLIS_PER_DAY),
+                value!(Date64Type).div_euclid(rtdb_java_date::java_date::MILLIS_PER_DAY),
             ),
             DataType::Timestamp(unit, _) => Key::Integer(match unit {
                 ArrowTime::Second => value!(TimestampSecondType),

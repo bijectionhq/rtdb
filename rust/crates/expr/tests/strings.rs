@@ -304,7 +304,7 @@ fn upper_and_lower_use_the_process_default_locale_case_rules() {
 
 #[test]
 fn turkic_and_lithuanian_case_rules_are_javas() {
-    use rtdb_compat::CaseLanguage;
+    use rtdb_java_date::CaseLanguage;
     for language in ["tr", "az"] {
         let rules = CaseLanguage::of(language);
         assert_eq!(rules.to_upper("istanbul"), "İSTANBUL", "{language}");

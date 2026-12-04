@@ -10,7 +10,8 @@ use bytes::Bytes;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_index::{LiveIndex, LiveTable};
 use rtdb_storage::{ObjectKey, ObjectStore};
-use rtdb_types::{Anomaly, AnomalyCategory, Instant, Result, TableRef, Timestamp, transit_value::{TransitValue, from_json_value}};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, transit_value::{TransitValue, from_json_value}};
+use rtdb_java_date::Instant;
 use zeroize::Zeroizing;
 
 use crate::NativeCheckpointAuthority;

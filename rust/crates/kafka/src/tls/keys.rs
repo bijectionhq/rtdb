@@ -34,7 +34,7 @@ impl KeyManager {
 
     pub(crate) fn from_aliases(algorithm: Algorithm, aliases: &[&[u16]]) -> Self {
         let order = if algorithm == Algorithm::SunX509 {
-            rtdb_types::java_hash_map_order(16, aliases.iter(), |alias| alias.iter().fold(0i32, |hash, unit| hash.wrapping_mul(31).wrapping_add(i32::from(*unit))), |left, right| left.cmp(right)).expect("constant Java map capacity")
+            rtdb_java_date::java_hash_map_order(16, aliases.iter(), |alias| alias.iter().fold(0i32, |hash, unit| hash.wrapping_mul(31).wrapping_add(i32::from(*unit))), |left, right| left.cmp(right)).expect("constant Java map capacity")
         } else { (0..aliases.len()).collect() };
         Self { algorithm, order }
     }

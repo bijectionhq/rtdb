@@ -147,8 +147,8 @@ impl AvroDatumPlan {
     }
     #[cfg(test)]
     pub fn parse_admitted_java_text(
-        text: rtdb_compat::java_text::JavaText<'_>,
-        references: &[rtdb_compat::java_text::JavaText<'_>],
+        text: rtdb_java_date::java_text::JavaText<'_>,
+        references: &[rtdb_java_date::java_text::JavaText<'_>],
         options: &BTreeMap<String, String>,
         policy: SourcePolicy,
         context: &mut ConversionContext,

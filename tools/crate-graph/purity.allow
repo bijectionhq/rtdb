@@ -10,8 +10,6 @@ clock	rust/crates/storage/src/publication_batch/segments.rs	clock	4
 clock	rust/crates/storage/src/sealing/delivery.rs	clock	5
 purity	rust/crates/columnar/src/arrow_flow.rs	clock	1
 purity	rust/crates/columnar/src/arrow_flow.rs	env	1
-purity	rust/crates/compat/src/date_platform.rs	env	2
-purity	rust/crates/compat/src/date_platform.rs	fs	4
 purity	rust/crates/expr/src/evaluate/reader.rs	runtime	3
 purity	rust/crates/expr/src/evaluate/reader/calls.rs	runtime	1
 purity	rust/crates/expr/src/functions.rs	runtime	1
@@ -21,6 +19,9 @@ purity	rust/crates/expr/src/transit_object/legacy_date_text.rs	clock	1
 purity	rust/crates/expr/src/volatile.rs	random	1
 purity	rust/crates/format/src/ipc.rs	fs	1
 purity	rust/crates/format/src/publication.rs	fs	2
+purity	rust/crates/java-date/src/date_platform.rs	env	2
+purity	rust/crates/java-date/src/date_platform.rs	fs	4
+purity	rust/crates/java-date/src/zone.rs	fs	2
 purity	rust/crates/plan/src/observer.rs	clock	1
 purity	rust/crates/query/src/accelerate.rs	runtime	1
 purity	rust/crates/query/src/analysis.rs	clock	2
@@ -56,6 +57,5 @@ purity	rust/crates/search/src/runtime.rs	runtime	5
 purity	rust/crates/spatial/src/lane.rs	fs	3
 purity	rust/crates/spatial/src/lane.rs	runtime	1
 purity	rust/crates/spatial/src/postings.rs	fs	1
-purity	rust/crates/types/src/zone.rs	fs	2
 purity	rust/crates/vector/src/lane.rs	fs	5
 purity	rust/crates/vector/src/lane.rs	runtime	1

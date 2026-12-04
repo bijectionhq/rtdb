@@ -845,7 +845,7 @@ fn logical_value(
     let invalid = || error("conversion-error", "Invalid Protobuf logical value");
     let millis = match name {
         DATE => {
-            use rtdb_types::java_date::{
+            use rtdb_java_date::java_date::{
                 CUTOVER_DAY, MILLIS_PER_DAY, date_from_epoch_day, gregorian_day, julian_day,
             };
             let year = i32::try_from(integer("year")?).map_err(|_| invalid())?;

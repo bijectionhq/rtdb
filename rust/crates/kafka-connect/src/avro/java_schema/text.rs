@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_compat::java_text::{JavaString, JavaText};
+use rtdb_java_date::java_text::{JavaString, JavaText};
 
 #[derive(Clone, Debug)]
 pub(in crate::avro) struct Text { value: JavaString, charge: Arc<MemoryReservation> }

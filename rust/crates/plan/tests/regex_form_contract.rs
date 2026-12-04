@@ -1,7 +1,8 @@
 use rtdb_types::StructFields;
 use std::{cell::Cell, fmt};
 use rtdb_plan::{RegexForm as F, RegexReplacement};
-use rtdb_types::{CalendarDate, CivilDate, DateUnit, DecimalValue, Keyword, TimeUnit, Value as V};
+use rtdb_java_date::{CalendarDate, CivilDate, DateUnit};
+use rtdb_types::{DecimalValue, Keyword, TimeUnit, Value as V};
 use serde::{Serialize, Serializer, ser::{SerializeMap, SerializeSeq}};
 
 #[derive(Debug, PartialEq, Eq)]

@@ -1614,7 +1614,8 @@ async fn sql_snapshot_tokens_are_xtdb_time_bases_read_at_the_redeeming_clock() {
 #[tokio::test]
 async fn capping_a_portable_snapshot_token_preserves_sparse_entries_and_nanoseconds() {
     use rtdb_format::basis::encode_time_basis;
-    use rtdb_types::{Instant, TimeBasis};
+    use rtdb_java_date::Instant;
+    use rtdb_types::TimeBasis;
 
     let clock = TestClock::starting_at(1_000_010);
     let placed = Placed::start_with(Placed::options(), Placed::services(clock.clone(), local()), clock).await;
@@ -1707,7 +1708,7 @@ async fn sql_snapshot_tokens_combine_with_snapshot_time_await_token_and_clock_ti
     assert_eq!(combined_clock.len(), 1);
     assert_eq!(combined_clock[0][0], Value::I64(10));
     assert_eq!(combined_clock[0][1], Value::Timestamp {
-        value: rtdb_types::parse_sql_timestamp_instant("2025-01-02T03:04:05Z", "UTC").unwrap().as_micros().unwrap().0,
+        value: rtdb_java_date::parse_sql_timestamp_instant("2025-01-02T03:04:05Z", "UTC").unwrap().as_micros().unwrap().0,
         unit: rtdb_types::TimeUnit::Microsecond,
         timezone: Some("UTC".into()),
     });
@@ -1747,7 +1748,7 @@ async fn sql_snapshot_tokens_combine_with_snapshot_time_await_token_and_clock_ti
     assert_eq!(overridden_clock, vec![vec![
         Value::I64(10),
         Value::Timestamp {
-            value: rtdb_types::parse_sql_timestamp_instant("2026-06-07T08:09:10Z", "UTC").unwrap().as_micros().unwrap().0,
+            value: rtdb_java_date::parse_sql_timestamp_instant("2026-06-07T08:09:10Z", "UTC").unwrap().as_micros().unwrap().0,
             unit: rtdb_types::TimeUnit::Microsecond,
             timezone: Some("UTC".into()),
         },
@@ -2144,7 +2145,7 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
     let node = &placed.node;
     let cancellation = CancellationToken::new();
     let basis_at = |micros: i64| QueryBasis {
-        snapshot: rtdb_types::TimeBasis { databases: BTreeMap::from([("xtdb".into(), vec![Some(rtdb_types::Instant::from(Timestamp(micros)))])]) },
+        snapshot: rtdb_types::TimeBasis { databases: BTreeMap::from([("xtdb".into(), vec![Some(rtdb_java_date::Instant::from(Timestamp(micros)))])]) },
         capture: None,
         resume_token: None,
         has_await_floor: false,
@@ -2153,7 +2154,7 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
     assert_eq!((error.code.as_str(), error.message.as_deref()), ("xtdb/unindexed-tx", Some("system-time (2020-01-01T00:00:00Z) is after the latest completed tx (nil)")));
     assert_eq!(serde_json::Value::Object(error.context.clone().into_iter().collect()), serde_json::json!({
         "latest-completed-tx": rtdb_types::transit_value::to_json_value(&rtdb_types::transit_value::TransitValue::Null).unwrap(),
-        "system-time": rtdb_types::transit_value::to_json_value(&rtdb_types::transit_value::TransitValue::instant(rtdb_types::Instant::from(Timestamp(1_577_836_800_000_000))).unwrap()).unwrap(),
+        "system-time": rtdb_types::transit_value::to_json_value(&rtdb_types::transit_value::TransitValue::instant(rtdb_java_date::Instant::from(Timestamp(1_577_836_800_000_000))).unwrap()).unwrap(),
     }));
     placed.put("xtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
     let error = node.query_context("xtdb", &basis_at(1_609_459_200_000_000), &Authority, &cancellation).await.err().unwrap();
@@ -2199,7 +2200,7 @@ async fn bijection_at_selects_read_validity_and_refuses_writes_until_cleared() {
     session.execute_control(&parse("SET bijection.at = TIMESTAMP '2027-01-15T00:00:00Z'"), &[], &token).await.unwrap();
     let result = rows(session.query_sql("SELECT value, CURRENT_TIMESTAMP FROM docs", vec![]).await.unwrap()).await;
     assert_eq!(result[0][0], Value::I64(10));
-    let fixed = rtdb_types::parse_sql_timestamp_instant("2027-01-15T00:00:00Z", "UTC").unwrap().as_micros().unwrap();
+    let fixed = rtdb_java_date::parse_sql_timestamp_instant("2027-01-15T00:00:00Z", "UTC").unwrap().as_micros().unwrap();
     assert_eq!(rtdb_expr::timestamp_micros(&result[0][1], "UTC").unwrap(), fixed);
     assert!(session.execute_control(&parse("BEGIN READ WRITE"), &[], &token).await.is_err());
     let refused = session.state_mut().execute_tx(vec![put(node, 2, 20)], AutonomousTxOptions::default()).await.unwrap_err();

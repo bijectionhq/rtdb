@@ -4,7 +4,8 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Anomaly, Iid, Result, TableRef, Timestamp, ZoneId};
+use crate::{Anomaly, Iid, Result, TableRef, Timestamp};
+use rtdb_java_date::ZoneId;
 
 pub type Time = Timestamp;
 pub type Digest = [u8; 32];

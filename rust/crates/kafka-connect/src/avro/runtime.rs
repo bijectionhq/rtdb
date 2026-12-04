@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, mem::size_of, sync::Arc};
 use rtdb_columnar::MemoryReservation;
 use rtdb_types::Result;
-use rtdb_compat::java_text::JavaText;
+use rtdb_java_date::java_text::JavaText;
 use super::{AvroDatumPlan, ConversionContext, InputBuffers, SchemaStringFactory, SourcePolicy, error};
 use crate::registry::reader_symbols::InternAuthority;
 mod pool;

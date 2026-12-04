@@ -471,7 +471,7 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
             return Ok(true);
         }
         (DataType::Date32, None) => ("time/date", date_text(i64::from(value!(Date32Type)))?),
-        (DataType::Date64, None) => ("time/date", date_text(value!(Date64Type).div_euclid(rtdb_types::java_date::MILLIS_PER_DAY))?),
+        (DataType::Date64, None) => ("time/date", date_text(value!(Date64Type).div_euclid(rtdb_java_date::java_date::MILLIS_PER_DAY))?),
         (DataType::Time32(ArrowTimeUnit::Second), None) => ("time/time", time_text(nanos(i64::from(value!(Time32SecondType)), TimeUnit::Second), false)?),
         (DataType::Time32(ArrowTimeUnit::Millisecond), None) => ("time/time", time_text(nanos(i64::from(value!(Time32MillisecondType)), TimeUnit::Millisecond), false)?),
         (DataType::Time64(ArrowTimeUnit::Microsecond), None) => ("time/time", time_text(nanos(value!(Time64MicrosecondType), TimeUnit::Microsecond), false)?),
@@ -483,7 +483,7 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
         }
         (DataType::Duration(unit), None) => {
             let (value, unit) = temporal!(unit, DurationSecondType, DurationMillisecondType, DurationMicrosecondType, DurationNanosecondType);
-            ("time/duration", rtdb_types::format_iso_duration(nanos(value, unit)))
+            ("time/duration", rtdb_java_date::format_iso_duration(nanos(value, unit)))
         }
         (DataType::Interval(arrow_schema::IntervalUnit::YearMonth), None) => ("xtdb/interval", interval_text(value!(IntervalYearMonthType), 0, 0)),
         (DataType::Interval(arrow_schema::IntervalUnit::DayTime), None) => {
@@ -498,7 +498,7 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
             let Some((parameters, coefficient)) = cell.decimal_coefficient()? else { return Ok(false); };
             let width = usize::from(parameters.bit_width / 8);
             let coefficient = num_bigint::BigInt::from_signed_bytes_be(&coefficient[coefficient.len() - width..]);
-            let value = rtdb_types::jvm_number::decimal_parts_text(&coefficient, parameters.scale);
+            let value = rtdb_java_date::jvm_number::decimal_parts_text(&coefficient, parameters.scale);
             quoted(output, top, |output| json(output, &format!("~f{value}")))?;
             return Ok(true);
         }

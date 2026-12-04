@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-java-date.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-schema.workspace = true
@@ -24,3 +25,5 @@ uuid.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]

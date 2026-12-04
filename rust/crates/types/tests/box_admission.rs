@@ -1,6 +1,7 @@
 #![cfg(feature = "arrow")]
 
-use rtdb_types::{CivilDate,DateUnit,Value};
+use rtdb_java_date::{CivilDate, DateUnit};
+use rtdb_types::Value;
 
 #[test]
 fn box_date_admission_checks_days_and_retains_millisecond_calendar_days() {

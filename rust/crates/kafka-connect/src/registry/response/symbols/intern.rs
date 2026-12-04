@@ -5,7 +5,7 @@ use std::{
     sync::{Arc, Mutex, Weak},
 };
 use rtdb_types::{MemoryReservation, Result};
-use rtdb_compat::java_text::JavaText;
+use rtdb_java_date::java_text::JavaText;
 use super::{ConversionContext, InternAuthority, Profile, SymbolName, poisoned_lock};
 
 #[derive(Clone)]

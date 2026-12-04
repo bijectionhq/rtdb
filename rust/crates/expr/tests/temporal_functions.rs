@@ -1,7 +1,8 @@
 use rtdb_columnar::MemoryBudget;
 use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async, scalar_call};
 use rtdb_plan::{Expr, Schema, function_type_with_args};
-use rtdb_types::{CivilDate, DateUnit, IntervalUnit, LogicalType as L, ScalarType as S, TimeUnit as U, Timestamp, Value as V};
+use rtdb_java_date::{CivilDate, DateUnit};
+use rtdb_types::{IntervalUnit, LogicalType as L, ScalarType as S, TimeUnit as U, Timestamp, Value as V};
 
 fn lit(value: V) -> Expr { Expr::Literal(value) }
 fn text(value: &str) -> Expr { lit(V::Utf8(value.into())) }

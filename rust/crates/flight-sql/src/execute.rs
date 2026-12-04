@@ -7,7 +7,8 @@ use rtdb_node::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeS
 use rtdb_plan::{Binder, ControlStatement};
 use rtdb_query::{BoundParameters, QueryContext, QueryCursor};
 use rtdb_tx::SqlArguments;
-use rtdb_types::{Anomaly, Instant, LogicalType, ScalarType, TimeUnit, Value};
+use rtdb_types::{Anomaly, LogicalType, ScalarType, TimeUnit, Value};
+use rtdb_java_date::Instant;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tonic::{Response, Status};
 use crate::{error::{cancelled, invalid, status}, service::{Call, Output, Service, query_ticket}, state::ConnectionResource, ticket::{Cut, Inspection, QueryRun, Ticket, TicketBasis, invalid_ticket}, wire};

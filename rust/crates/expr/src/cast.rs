@@ -1,13 +1,14 @@
 use crate::numeric::{decimal, decimal_value, floating_value, inapplicable, integer, integer_value, number, number_format, overflow};
 use crate::timezone::{Zone, zone};
 use num_bigint::BigInt;
-use rtdb_types::{Anomaly, CivilDate, DateUnit, Instant, LogicalType, NumericCell, Result, ScalarType, TimeUnit, Timestamp, Value, jvm_number::Number};
+use rtdb_types::{Anomaly, LogicalType, NumericCell, Result, ScalarType, TimeUnit, Timestamp, Value};
+use rtdb_java_date::{CivilDate, DateUnit, Instant, jvm_number::Number};
 use std::str::FromStr;
 
 pub fn parse_timestamp(text: &str, timezone: &str) -> Result<Timestamp> {
     if text == "infinity" { return Ok(Timestamp::MAX); }
     if text == "-infinity" { return Ok(Timestamp::MIN); }
-    rtdb_types::parse_sql_timestamp_instant(text, timezone)?.as_micros()
+    rtdb_java_date::parse_sql_timestamp_instant(text, timezone)?.as_micros()
 }
 
 /// Converts temporal ticks with truncation toward zero and reports overflow if they exceed the signed 64-bit range.
@@ -58,7 +59,7 @@ pub fn timestamp_micros(value: &Value, timezone: &str) -> Result<Timestamp> {
 /// Unsupported values and invalid calendar/zone inputs return an anomaly.
 pub fn query_clock_instant(value: &Value, timezone: &str) -> Result<Instant> {
     if let Some(days) = value.date_days() {
-        return zone(timezone)?.resolve_local(rtdb_types::CivilDateTime::midnight(CivilDate::from_epoch_day(days)?), None);
+        return zone(timezone)?.resolve_local(rtdb_java_date::CivilDateTime::midnight(CivilDate::from_epoch_day(days)?), None);
     }
     match value {
         Value::Timestamp { value, unit, timezone: source_zone } => {
@@ -67,11 +68,11 @@ pub fn query_clock_instant(value: &Value, timezone: &str) -> Result<Instant> {
             let nanos = (value.rem_euclid(hz) * (1_000_000_000 / hz)) as u32;
             if source_zone.is_some() { Instant::new(seconds, nanos) }
             else {
-                let local = rtdb_types::CivilDateTime::from_epoch_second(seconds, nanos)?;
+                let local = rtdb_java_date::CivilDateTime::from_epoch_second(seconds, nanos)?;
                 zone(timezone)?.resolve_local(local, None)
             }
         }
-        Value::Utf8(text) => rtdb_types::parse_query_clock(text, timezone),
+        Value::Utf8(text) => rtdb_java_date::parse_query_clock(text, timezone),
         _ => Err(inapplicable("query-clock", &[value])),
     }
 }
@@ -126,7 +127,7 @@ pub(crate) fn timestamp_text_raw(text: &str, unit: TimeUnit, zoned: bool) -> Res
         "-infinity" => return Ok(i64::MIN),
         _ => (),
     }
-    let nanos = rtdb_types::parse_sql_timestamp_cast(text, zoned)?;
+    let nanos = rtdb_java_date::parse_sql_timestamp_cast(text, zoned)?;
     timestamp_from_nanos(nanos, unit)
 }
 

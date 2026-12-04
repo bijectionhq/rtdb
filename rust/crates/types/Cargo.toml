@@ -8,11 +8,12 @@ publish = false
 [features]
 # Kernel crates disable defaults to use the shared history types without Arrow.
 default = ["arrow"]
-arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:arrow-select"]
+arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:arrow-select", "rtdb-java-date/arrow"]
 # A fixed iid key for tests; enable it only from dev-dependencies.
 test-key = []
 
 [dependencies]
+rtdb-java-date.workspace = true
 rtdb-base.workspace = true
 arrow-array = { workspace = true, optional = true }
 arrow-buffer = { workspace = true, optional = true }
@@ -30,15 +31,10 @@ uuid.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
 bigdecimal.workspace = true
-num-bigint.workspace = true
-num-rational.workspace = true
-num-traits.workspace = true
-regex.workspace = true
 ring = "0.17.14"
 tracing.workspace = true
 
-[build-dependencies]
-sha2.workspace = true
-
 [lints]
 workspace = true
+
+[dev-dependencies]

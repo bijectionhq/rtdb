@@ -147,7 +147,7 @@ impl DocumentConversion<'_> {
         if let Some(name) = schema.and_then(logical_date_name) {
             let millis = super::data::date_millis(&value).ok_or_else(|| error("conversion-error", "Logical date value is not a java.util.Date representation"))?;
             return Ok(match name {
-                "org.apache.kafka.connect.data.Date" => Value::calendar_date(rtdb_types::CivilDate::from_epoch_day(millis.div_euclid(86_400_000))?, rtdb_types::DateUnit::Day),
+                "org.apache.kafka.connect.data.Date" => Value::calendar_date(rtdb_java_date::CivilDate::from_epoch_day(millis.div_euclid(86_400_000))?, rtdb_java_date::DateUnit::Day),
                 "org.apache.kafka.connect.data.Time" => Value::Time { value: millis.rem_euclid(86_400_000) * 1_000_000, unit: rtdb_types::TimeUnit::Nanosecond, bit_width: 64 },
                 _ => return convert_document(super::data::date_value(millis)),
             });
