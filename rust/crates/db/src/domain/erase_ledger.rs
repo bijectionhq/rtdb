@@ -62,10 +62,10 @@ fn entries(domain: &str, issuer: Uuid) -> String {
 }
 
 /// Every prefix `issuer`'s ledger lives under in `domain`, which its disposal sweeps once no descendant reads it.
-pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 10] {
+pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 11] {
     [entries(domain, issuer), revocations(domain, issuer), format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()),
         format!("data/{domain}/erase-ledger/covered/{}", issuer.simple()), selectors(domain, issuer), selections(domain, issuer),
-        frames(domain, issuer),
+        frames(domain, issuer), attempts(domain, issuer),
         format!("data/{domain}/erase-ledger/audited/{}", issuer.simple()), punctured_prefix(domain, issuer), unjudged_prefix(domain, issuer)]
 }
 
@@ -384,6 +384,34 @@ pub(crate) async fn record_selection(sealing: &dyn ObjectStore, domain: &str, is
 pub(crate) async fn selection(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<Bytes>> {
     match store.get(&selection_key(domain, issuer, key)?).await {
         Ok(bytes) => Ok(Some(bytes)),
+        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn attempts(domain: &str, issuer: Uuid) -> String {
+    format!("data/{domain}/erase-ledger/attempts/{}", issuer.simple())
+}
+
+fn attempt_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
+    use sha2::{Digest as _, Sha256};
+    Ok(ObjectKey::new(format!("{}/{}", attempts(domain, issuer), super::tags::hex(&Sha256::digest(key))))?)
+}
+
+/// Records, through `sealing` and before the erase request under `key` transacts, the head position `from` it commits
+/// above, create-only: the first attempt's record stands, so a retry looks for a commit from the earliest attempt on.
+pub(crate) async fn record_attempt(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8], from: u64) -> Result<()> {
+    match sealing.put(&attempt_key(domain, issuer, key)?, Bytes::copy_from_slice(&from.to_be_bytes())).await {
+        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// The head position the first attempt of the erase request under `key` recorded, or `None` where none transacted.
+pub(crate) async fn attempt(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<u64>> {
+    match store.get(&attempt_key(domain, issuer, key)?).await {
+        Ok(bytes) => <[u8; 8]>::try_from(bytes.as_ref()).map(|from| Some(u64::from_be_bytes(from)))
+            .map_err(|_| Anomaly::fault("rtdb/erase-attempt", "An erase attempt's recorded position is not 8 bytes")),
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }

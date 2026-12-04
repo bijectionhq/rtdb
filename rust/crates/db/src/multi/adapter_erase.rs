@@ -19,8 +19,10 @@
 //! not, since a descendant may hold it; what it reports resolved and unmatched is what this database holds. A predicate
 //! that resolved nothing transacts no erase at all.
 //! The first answer records the digest of its cut's frame create-only beside the selection, so that a retry reports it
-//! once the log no longer holds the frame. A retry that finds that record but no receipt is refused [`KEY_EXPIRED`]
-//! rather than erasing again.
+//! once the log no longer holds the frame. Each attempt records, create-only and before it transacts, the head it commits
+//! above. A retry that finds no receipt erases only once it can tell that no attempt committed: none answered, and the
+//! log holds every record since the first attempt with none under its key. Otherwise it is refused [`KEY_EXPIRED`], so
+//! an erase never commits twice.
 
 use std::collections::BTreeSet;
 
@@ -158,11 +160,12 @@ impl MultiDatabase {
         }
         let receipt = match self.recorded_receipt(&key).await? {
             Some(receipt) => receipt,
-            None if self.recorded_frame(&key).await?.is_some() => {
-                return Err(Anomaly::new(AnomalyCategory::NotFound, KEY_EXPIRED,
-                    "The erase under this key was answered, and its receipt is no longer retained"));
-            }
             None => {
+                if !self.never_committed(&key).await? {
+                    return Err(Anomaly::new(AnomalyCategory::NotFound, KEY_EXPIRED,
+                        "An erase under this key may have committed, and its receipt is no longer retained"));
+                }
+                self.record_attempt(&key).await?;
                 let ids = match ids {
                     _ if by_keys => requested.iter().flat_map(named_ids).collect::<BTreeSet<_>>().into_iter().collect(),
                     Some(ids) => ids,
@@ -182,6 +185,56 @@ impl MultiDatabase {
             }
         };
         self.erased(&key, receipt, resolved, unmatched).await
+    }
+
+    /// Whether no erase under `key`, whose receipt this database no longer holds, can have committed: none answered,
+    /// and none attempted, or the log holds every record since the first attempt and none of them is a transaction
+    /// under `key`. A retry that cannot tell is refused [`KEY_EXPIRED`] rather than erasing twice.
+    async fn never_committed(&self, key: &[u8]) -> Result<bool> {
+        if self.recorded_frame(key).await?.is_some() { return Ok(false); }
+        let Some(from) = crate::domain::erase_ledger::attempt(self.store.as_ref(), &self.options.domain, self.options.database, key).await?
+        else { return Ok(true) };
+        Ok(self.committed_since(key, from).await? == Some(false))
+    }
+
+    /// Records the head the erase request under `key` is about to commit above, before it transacts.
+    async fn record_attempt(&self, key: &[u8]) -> Result<()> {
+        let from = self.head().cut().basis.position();
+        let publication = self.publications().publication();
+        crate::domain::erase_ledger::record_attempt(publication.store.as_ref(), &self.options.domain, self.options.database, key, from)
+            .await?;
+        Ok(publication.keys.publish().await?)
+    }
+
+    /// Whether the log holds a transaction under `key` committed above position `from`: `None` where it no longer holds
+    /// every record above `from`, or more than [`ATTEMPT_SCAN_RECORDS`] lie above it.
+    async fn committed_since(&self, key: &[u8], from: u64) -> Result<Option<bool>> {
+        let (start, floor, head) = {
+            let state = self.state();
+            (state.coordinates.lsn(from)?, state.log_floor, state.head)
+        };
+        if start < floor || head.0.saturating_sub(start.0) > ATTEMPT_SCAN_RECORDS { return Ok(None); }
+        let mut next = start.0.saturating_add(1);
+        while next <= head.0 {
+            let page = match self.db_log.read(rtdb_logkeeper::Lsn(next)).await {
+                Ok(page) => page,
+                Err(rtdb_logkeeper::DbLogError::Trimmed { .. }) => return Ok(None),
+                Err(error) => return Err(rtdb_log::db_log::db_log_error(error)),
+            };
+            let mut read = None;
+            for (at, bytes) in page.records.into_iter().filter(|(at, _)| at.0 >= next && at.0 <= head.0) {
+                read = Some(at.0);
+                if let rtdb_format::db_log::Record::Tx { payload, .. } = self.db_log.decode(at, &bytes).await?.record
+                    && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(&payload)?
+                    && tx.receipt().key == key
+                {
+                    return Ok(Some(true));
+                }
+            }
+            let Some(read) = read else { return Ok(None) };
+            next = read.saturating_add(1);
+        }
+        Ok(Some(false))
     }
 
     /// The frame digest of the cut at `position` the erase request under `key` answers: the one its first answer
@@ -269,6 +322,10 @@ impl MultiDatabase {
             "A predicate erase cannot resolve the rows a fork child alone holds; erase them by keys, which reach every descendant"))
     }
 }
+
+/// The most log records a retry reads to learn whether an earlier attempt under its key committed; past it, the retry
+/// cannot tell and is refused [`KEY_EXPIRED`].
+const ATTEMPT_SCAN_RECORDS: u64 = 1 << 16;
 
 /// The most bytes a predicate's resolve reads at the latest cut; a predicate over more is refused
 /// `Overloaded{UnpublishedBytes}`, and its caller erases the rows by keys in smaller ranges.

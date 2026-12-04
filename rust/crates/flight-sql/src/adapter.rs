@@ -505,7 +505,10 @@ impl AdapterChangesRoute for NodeChanges {
             AdapterChanges::Restored { cap, at, cap_time } => {
                 return Ok(Poll::Ready(ChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) }));
             }
-            AdapterChanges::Expired { floor, last_restore } => return Err(cursor_expired(floor, last_restore)),
+            AdapterChanges::Expired { floor, floor_time, last_restore } => {
+                let floor = proto::Cut { database_id: database.to_wire(), position: floor, time_micros: floor_time.map(|time| time.0) };
+                return Err(cursor_expired(floor, last_restore));
+            }
             AdapterChanges::Touches { seen, through, touches, times } => (seen, through, touches, times),
         };
         if request.through.is_some_and(|requested| requested > seen) {
@@ -561,7 +564,7 @@ impl AdapterChangesRoute for NodeChanges {
 }
 
 /// The refusal of a cursor below the floor, with the newest restore it missed, or the confirmation that it missed none.
-fn cursor_expired(floor: u64, last_restore: Option<rtdb_node::serving::ExpiredRestore>) -> Reason {
+fn cursor_expired(floor: proto::Cut, last_restore: Option<rtdb_node::serving::ExpiredRestore>) -> Reason {
     use proto::refusal::cursor_expired::Restores;
     let restores = match last_restore {
         Some(restore) => Restores::LastRestore(proto::ChangesRestored {
@@ -571,7 +574,7 @@ fn cursor_expired(floor: u64, last_restore: Option<rtdb_node::serving::ExpiredRe
         }),
         None => Restores::NoRestore(proto::Empty {}),
     };
-    Reason::CursorExpired(proto::refusal::CursorExpired { floor, restores: Some(restores) })
+    Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(floor), restores: Some(restores) })
 }
 
 struct AdmittedChanges {
@@ -1096,12 +1099,13 @@ mod tests {
         use proto::refusal::cursor_expired::Restores;
 
         let restore = rtdb_node::serving::ExpiredRestore { cap: 3, at: 10, cap_time: Some(rtdb_types::Timestamp(300)) };
-        let Reason::CursorExpired(missed) = cursor_expired(12, Some(restore)) else { panic!("a cursor below the floor expires") };
-        assert_eq!(missed.floor, 12);
+        let floor = proto::Cut { database_id: bytes::Bytes::from_static(&[1; 16]), position: 12, time_micros: Some(1_200) };
+        let Reason::CursorExpired(missed) = cursor_expired(floor.clone(), Some(restore)) else { panic!("a cursor below the floor expires") };
+        assert_eq!(missed.floor, Some(floor.clone()), "the floor's cut carries its batch time");
         assert_eq!(missed.restores, Some(Restores::LastRestore(proto::ChangesRestored {
             cap: Some(3), at: Some(10), cap_time_micros: Some(300),
         })));
-        let Reason::CursorExpired(none) = cursor_expired(12, None) else { panic!("a cursor below the floor expires") };
+        let Reason::CursorExpired(none) = cursor_expired(floor, None) else { panic!("a cursor below the floor expires") };
         assert_eq!(none.restores, Some(Restores::NoRestore(proto::Empty {})), "a confirmed absence is not a missing answer");
     }
 

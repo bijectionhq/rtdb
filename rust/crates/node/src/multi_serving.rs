@@ -3128,8 +3128,9 @@ mod tests {
         driver.database.lock().await.set_history_window(std::time::Duration::from_micros(5)).await.unwrap();
         driver.database.lock().await.retained_root(None).await.unwrap();
         let expired = driver.adapter_changes(request(first.basis.position(), None), &cancel).await.unwrap();
-        let AdapterChanges::Expired { floor, last_restore } = expired else { panic!("a cursor below the floor expires: {expired:?}") };
+        let AdapterChanges::Expired { floor, floor_time, last_restore } = expired else { panic!("a cursor below the floor expires: {expired:?}") };
         assert!(floor > first.basis.position());
+        assert!(floor_time.is_none_or(|time| time > first.system_time), "the floor's batch time is above the expired cursor's");
         match last_restore {
             Some(restore) => assert_eq!((restore.cap, restore.at), (cap, at), "the restore whose record lies at or below the floor"),
             None => assert!(at > floor, "only a restore above the floor is left for the feed to report"),

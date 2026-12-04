@@ -2196,7 +2196,7 @@ surface ConnectionLifecycle {
 -- Every cursor that crosses a restore's record receives its marker, carrying the cap, the record's position and the cap's system time, before any page past the record.
 -- A cursor at the cap continues past the record with no rebuild.
 -- A cursor between the cap and the record rebuilds from the cap, and a resume request there receives the marker or feed-restored, never a page.
--- A changes cursor below the retained history refuses CursorExpired with the floor and the newest restore whose record lies at or below the floor, or a confirmation that the database never folded one.
+-- A changes cursor below the retained history refuses CursorExpired with the floor's cut and the newest restore whose record lies at or below the floor, or a confirmation that the database never folded one.
 -- The fold keeps the newest restore it drops past its bound of restores, so that answer outlives the history window and moves with the fold.
 -- The restore reply carries no rows.
 -- An adapter byte table is an ordinary table: each row's entity id is its key bytes, stored under the keyed iid, with the value in a Binary cell v or a counter in an I64 cell n.
@@ -2216,7 +2216,9 @@ surface ConnectionLifecycle {
 -- An identical erase retry under the same principal-scoped retry key returns the original cut, erase deadline, resolved count, unmatched keys and cut evidence.
 -- The erase reply's cut evidence is the frame identity a read at its cut with require_cut_evidence reports: the frame digest, or genesis for a predicate erase that resolved nothing at position 0.
 -- The first answer records that evidence create-only under its key beside what the selector resolved to, so that a retry reports it once the log no longer holds the frame.
--- A retry whose key records that evidence but no longer retains its receipt refuses KeyExpired and erases nothing.
+-- Each attempt records, create-only and before it commits, the head it commits above.
+-- A retry that finds no receipt erases only where it can tell that no attempt under its key committed: none answered, and the log holds every record since the first attempt with none under its key.
+-- Otherwise it refuses KeyExpired and erases nothing, so an erase never commits twice under one key.
 -- The erase record keeps the request's permit digest for audit without judging it.
 -- An erase of a table not declared erasable refuses NotErasable.
 -- A dropped table keeps the erasability it was declared with, and an erase reaches its history, which still reads as of a cut before the drop; declaring the table anew declares its erasability anew.

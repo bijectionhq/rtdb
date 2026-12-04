@@ -47,6 +47,7 @@ pub fn select_changes<'a, G>(
         proto::ChangeProjection::Unspecified => return Err(invalid()),
     };
     select(
+        &request.database_id,
         history,
         Request {
             after: request.after,
@@ -62,6 +63,7 @@ pub fn select_changes<'a, G>(
 }
 
 fn select<'a, G>(
+    database: &[u8],
     history: Retained<'a, Effect<'a, G>>,
     request: Request<'_>,
     seen: u64,
@@ -83,7 +85,7 @@ fn select<'a, G>(
         FeedProjection::FirstTouch => feed::first_touch(history, request, seen, admit)
             .map(|page| project(page, FeedPage::FirstTouch)),
     }
-    .map_err(|error| super::change_refusal(error, floor))
+    .map_err(|error| super::change_refusal(error, database, floor))
 }
 
 /// Retry a pending feed in the same Flight request, with one shared deadline.
@@ -165,7 +167,7 @@ mod tests {
             limit_groups: Some(NonZeroUsize::MIN),
         };
         let Poll::Ready(FeedPage::Full(full)) =
-            select(history(), request, 3, FeedProjection::Full, |_, _| VISIBLE).unwrap()
+            select(b"", history(), request, 3, FeedProjection::Full, |_, _| VISIBLE).unwrap()
         else {
             panic!("expected full page");
         };
@@ -174,7 +176,7 @@ mod tests {
         assert_eq!(full.batches[0].groups[0].touch(), Touch::Erase(erase));
 
         let Poll::Ready(FeedPage::FirstTouch(first)) =
-            select(history(), request, 3, FeedProjection::FirstTouch, |_, _| {
+            select(b"", history(), request, 3, FeedProjection::FirstTouch, |_, _| {
                 VISIBLE
             })
             .unwrap()
@@ -192,6 +194,7 @@ mod tests {
     fn adapter_feed_refuses_at_the_effective_cursor_floor() {
         let entries: [Option<Vec<Effect<'_, ()>>>; 2] = [None, None];
         let result = select(
+            b"",
             Retained {
                 trimmed_through: 6,
                 history_floor: 7,
@@ -210,7 +213,7 @@ mod tests {
         );
         assert!(
             matches!(result, Err(crate::proto::refusal::Reason::CursorExpired(refusal))
-            if refusal.floor == 7)
+            if refusal.floor.as_ref().map(|floor| floor.position) == Some(7))
         );
     }
 

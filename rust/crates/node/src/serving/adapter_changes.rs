@@ -72,9 +72,10 @@ pub struct ExpiredRestore {
 pub enum AdapterChanges {
     /// The cursor is at or inside the undone interval `[cap, at)` of a restore; `cap_time` is the batch time at `cap`.
     Restored { cap: u64, at: u64, cap_time: Option<Timestamp> },
-    /// The cursor precedes the retained history, whose oldest position is `floor`. `last_restore` is the newest restore
-    /// whose record lies at or below the floor, or none where the database never folded one.
-    Expired { floor: u64, last_restore: Option<ExpiredRestore> },
+    /// The cursor precedes the retained history, whose oldest position is `floor`, at batch time `floor_time` while
+    /// that batch still reads. `last_restore` is the newest restore whose record lies at or below the floor, or none
+    /// where the database never folded one.
+    Expired { floor: u64, floor_time: Option<Timestamp>, last_restore: Option<ExpiredRestore> },
     /// The touches in `(after, through]`, ascending by position, with the batch time of every position a page can
     /// end at. `seen` is the applied head.
     Touches { seen: u64, through: u64, touches: Vec<AdapterTouch>, times: BTreeMap<u64, Timestamp> },
@@ -112,7 +113,8 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
                     cap_time: if mark.position == 0 { None } else { time(mark.position).await.ok() },
                 }),
             };
-            return Ok(AdapterChanges::Expired { floor, last_restore });
+            let floor_time = time(floor).await.ok();
+            return Ok(AdapterChanges::Expired { floor, floor_time, last_restore });
         }
     };
     if after > seen {

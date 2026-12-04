@@ -1,5 +1,5 @@
 {
- "format_version": 68,
+ "format_version": 69,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1096,6 +1096,7 @@
    "rtdb/empty-valid-time",
    "rtdb/encoded-union-leg",
    "rtdb/erase",
+   "rtdb/erase-attempt",
    "rtdb/erase-family-forbidden",
    "rtdb/erase-frame",
    "rtdb/erase-outcome",
@@ -1939,7 +1940,7 @@
    "rtdb.adapter.v1.Refusal.BasisRetired.guard_index=3",
    "rtdb.adapter.v1.Refusal.CounterBound.mutation_index=1",
    "rtdb.adapter.v1.Refusal.CounterType.mutation_index=1",
-   "rtdb.adapter.v1.Refusal.CursorExpired.floor=1",
+   "rtdb.adapter.v1.Refusal.CursorExpired.floor=4",
    "rtdb.adapter.v1.Refusal.CursorExpired.last_restore=3",
    "rtdb.adapter.v1.Refusal.CursorExpired.no_restore=2",
    "rtdb.adapter.v1.Refusal.Fenced.epoch=1",

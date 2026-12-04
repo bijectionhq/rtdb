@@ -491,8 +491,9 @@ message EraseRequest {
   Table table = 1;
   // 16 to 64 bytes, scoped to the authenticated principal. An identical retry
   // under the same key returns the original recorded cut, erase_by, resolved
-  // count, unmatched keys and evidence. A retry after the original receipt is
-  // no longer retained is refused KeyExpired and erases nothing.
+  // count, unmatched keys and evidence. A retry that finds no receipt erases
+  // only where RTDB can tell that no earlier attempt under the key committed;
+  // otherwise it is refused KeyExpired and erases nothing.
   bytes retry_key = 2;
   // 32 bytes. Stored in the erase record for audit; RTDB does not judge it.
   bytes permit_digest = 3;
@@ -700,13 +701,16 @@ message SealTerminalReply {
 message Refusal {
   message RetryUnverifiable { uint64 position = 1; }
   // A changes cursor below the retained history, whose oldest position is
-  // floor. restores names the newest in-place restore whose record lies at or
-  // below floor, kept past the history window, or confirms that the database
-  // never folded one. Absent, the refusal carries no evidence either way.
-  // last_restore's cap_time_micros is absent once the batch at cap is no
+  // floor. floor's time is absent once the batch at floor is no longer
+  // readable. restores names the newest in-place restore whose record lies at
+  // or below floor, kept past the history window, or confirms that the
+  // database never folded one. Absent, the refusal carries no evidence either
+  // way. last_restore's cap_time_micros is absent once the batch at cap is no
   // longer readable.
   message CursorExpired {
-    uint64 floor = 1;
+    // `uint64 floor = 1` is retired in favour of the Cut floor.
+    reserved 1;
+    Cut floor = 4;
     oneof restores {
       Empty no_restore = 2;
       ChangesRestored last_restore = 3;

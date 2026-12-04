@@ -4323,6 +4323,45 @@ async fn an_adapter_erase_retry_whose_receipt_is_no_longer_retained_is_refused_k
 }
 
 #[tokio::test]
+async fn an_erase_attempt_that_committed_before_recording_its_frame_is_never_erased_again() {
+    use crate::EraseReach::IssuerAndDescendants;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    put_adapter_key(&mut writer, 1, b"subject").await;
+    writer.transact(&erasable(2)).await.unwrap();
+    let erase = adapter_erase(9, IssuerAndDescendants);
+    writer.record_attempt(&erase.key).await.unwrap();
+    writer.transact(&request(9, Op::Erase {
+        table: table(), ids: vec![EntityId::Binary(b"subject".to_vec())], permit_digest: Some([7; 32]),
+    })).await.unwrap();
+    writer.transact(&put(3, 3, "after")).await.unwrap();
+
+    assert!(!writer.never_committed(&erase.key).await.unwrap(),
+        "the log holds the attempt's commit, so a retry that finds no receipt is refused rather than erasing again");
+    let other = adapter_erase(10, IssuerAndDescendants);
+    writer.record_attempt(&other.key).await.unwrap();
+    writer.transact(&put(4, 4, "later")).await.unwrap();
+    assert!(writer.never_committed(&other.key).await.unwrap(), "an attempt that stopped before committing is retried");
+}
+
+#[tokio::test]
+async fn an_erase_attempt_that_stopped_before_committing_erases_on_its_retry() {
+    use crate::EraseReach::IssuerAndDescendants;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    put_adapter_key(&mut writer, 1, b"subject").await;
+    writer.transact(&erasable(2)).await.unwrap();
+    let erase = adapter_erase(9, IssuerAndDescendants);
+    writer.record_attempt(&erase.key).await.unwrap();
+    writer.transact(&put(3, 3, "after")).await.unwrap();
+
+    writer.erase_rows(erase).await.expect("no attempt committed, so the retry erases");
+    assert_eq!(visible_adapter_rows(&writer).await, 0);
+}
+
+#[tokio::test]
 async fn a_family_erase_is_forbidden_below_the_lineage_root_and_reaches_every_fork_from_it() {
     use crate::EraseReach::Family;
     let cell = Cell::new();
