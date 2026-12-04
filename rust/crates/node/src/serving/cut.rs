@@ -32,15 +32,22 @@ impl Reads {
     }
 }
 
-/// Refuses `rtdb/erasure-pending` where a table the read scans was erased after `selected` and its erasure rewrite has
-/// not yet replaced every file admitted before that erase: a cut before the erase would read the erased rows back from
-/// such a file. It is retryable, since the rewrite takes them out while the key that seals them still exists.
-pub async fn require_erasures_rewritten(head: &HeadState, selected: Cut, reads: &Reads) -> Result<()> {
+/// Refuses `rtdb/erasure-pending` where a table the read scans was erased after `selected` by an erase the read's masks
+/// do not yet hold, while a file or the live index may still hold the rows it erased: a cut before the erase would
+/// read them back. Once its ledger entry is written and read, the masks hide those rows at every cut, the erase's
+/// own included, so a read below it is served before its rewrite runs. It is retryable, since the entry is written
+/// before the erase is acknowledged.
+pub async fn require_erasures_masked(head: &HeadState, selected: Cut, reads: &Reads) -> Result<()> {
+    let masks = head.snapshot.lineage_erasures();
     for table in reads.tables(head)? {
-        if head.catalog.last_erase(&table).is_none_or(|erase| erase.0 <= selected.basis.position()) { continue; }
-        if head.catalog.tries(&table).await?.tainted().any(|tainted| tainted) {
+        let Some(erase) = head.catalog.last_erase(&table).filter(|erase| erase.0 > selected.basis.position()) else { continue };
+        if masks.hold_erase_at(head.meta.ancestors(), erase.0) { continue; }
+        let mut live = head.live().table_segments(&table);
+        if head.catalog.tries(&table).await?.tainted().any(|tainted| tainted)
+            || live.try_fold(false, |held, segment| Ok::<_, Anomaly>(held || segment.holds_erase()?))?
+        {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/erasure-pending",
-                format!("Table {table} was erased after the read's cut and its erasure rewrite has not run yet")));
+                format!("Table {table} was erased after the read's cut by an erase whose ledger entry the read does not hold yet")));
         }
     }
     Ok(())

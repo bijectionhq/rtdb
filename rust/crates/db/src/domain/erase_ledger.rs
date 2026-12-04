@@ -371,8 +371,14 @@ impl LedgerReads {
         self.ledgers.retain(|db, _| chain.contains(db));
         self.ledgers.extend(read);
         let mut merged = LineageErasures::default();
-        for (db, (_, erased)) in &self.ledgers {
-            if *db == own { merged.extend(erased) } else { merged.extend_inherited(erased) }
+        for (db, (newest, erased)) in &self.ledgers {
+            if *db == own {
+                merged.extend(erased);
+                merged.read_own_through(*newest);
+            } else {
+                merged.extend_inherited(erased);
+                merged.read_through(*db.as_bytes(), *newest);
+            }
         }
         self.current = Some(Arc::new(merged));
         Ok(self.current())

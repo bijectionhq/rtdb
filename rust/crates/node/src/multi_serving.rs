@@ -538,7 +538,7 @@ impl MultiServing {
     async fn admit_read(&self, head: &HeadState, source: &QuerySource) -> Result<AdmittedRead> {
         head.meta.require_local_custody()?;
         let selected = cut::resolve(head, &self.storage, source.at).await?;
-        cut::require_erasures_rewritten(head, selected, &source.reads).await?;
+        cut::require_erasures_masked(head, selected, &source.reads).await?;
         Ok(AdmittedRead { selected, custody_scan: CustodyScan::at(&head.meta, self.tokens.custody_vault()) })
     }
 
@@ -2269,19 +2269,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_read_before_an_erase_waits_for_its_rewrite_then_reads_the_row_absent() {
-        let (cell, id, writer, written, _) = erased_in_a_flushed_file().await;
-        for reply in both_heads(&writer, At::Exactly(written)).await {
-            let refused = writer.open_view(reply, &notes_at(At::Exactly(written)), false).await.err().unwrap();
-            assert_eq!(refused.code, "rtdb/erasure-pending");
-        }
-
-        rewrite_erasures(&cell, id, &writer).await;
-        assert!(!notes_tainted(&writer).await, "the rewrite replaced every file admitted before the erase");
+    async fn a_read_before_an_erase_reads_the_row_absent_before_its_rewrite() {
+        let (cell, _, writer, written, _) = erased_in_a_flushed_file().await;
         for reply in both_heads(&writer, At::Exactly(written)).await {
             let view = writer.open_view(reply, &notes_at(At::Exactly(written)), false).await.unwrap();
             assert_eq!(titles(view, &cell).await, Vec::<Value>::new());
         }
+        assert!(notes_tainted(&writer).await, "the rewrite has not run");
+    }
+
+    #[tokio::test]
+    async fn a_read_before_an_erase_its_masks_do_not_hold_is_refused_while_a_file_holds_the_row() {
+        let (_cell, _, writer, written, _) = erased_in_a_flushed_file().await;
+        let head = writer.coalesced_head().await.unwrap();
+        let reads = cut::Reads::Tables(vec![TableRef::new("public", "notes")]);
+        let below = cut::exact(&head, &writer.storage, written).await.unwrap();
+        cut::require_erasures_masked(&head, below, &reads).await.unwrap();
+        let unread = head.with_lineage_erasures(rtdb_index::LineageErasures::none());
+        assert_eq!(cut::require_erasures_masked(&unread, below, &reads).await.unwrap_err().code, "rtdb/erasure-pending");
+        cut::require_erasures_masked(&unread, unread.cut(), &reads).await.unwrap();
     }
 
     /// Every title a change page over all of `driver`'s history shows, in its before and after images.
@@ -2308,12 +2314,44 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_change_page_from_before_an_erase_waits_for_its_rewrite_then_shows_no_image_of_the_row() {
-        let (cell, id, writer, _, _) = erased_in_a_flushed_file().await;
-        assert_eq!(imaged_titles(&writer).await.err().unwrap().code, "rtdb/erasure-pending");
-
-        rewrite_erasures(&cell, id, &writer).await;
+    async fn a_change_page_from_before_an_erase_shows_no_image_of_the_row_before_its_rewrite() {
+        let (_cell, _, writer, _, _) = erased_in_a_flushed_file().await;
         assert_eq!(imaged_titles(&writer).await.unwrap(), vec![Value::Utf8("kept".into())]);
+        assert!(notes_tainted(&writer).await, "the rewrite has not run");
+    }
+
+    #[tokio::test]
+    async fn a_fork_childs_read_from_before_its_parents_erase_reads_the_row_absent() {
+        let (cell, clock, parent) = clocked_writer().await;
+        let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let cancellation = CancellationToken::new();
+        let shared = parent.transact(note(1, 1, "pii"), &cancellation).await.unwrap().basis;
+        parent.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
+        let mut parent = parent.database().lock().await;
+        let (at, root) = parent.retained_root(None).await.unwrap();
+        parent.fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_db::ForkCut::Head, rtdb_db::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        let child = MultiServing::new(cell.writer(child_id, 1).await, Arc::clone(&cell.memory));
+        clock.store(20, Ordering::Relaxed);
+        let own = child.transact(note(3, 3, "own"), &cancellation).await.unwrap().basis;
+
+        clock.store(30, Ordering::Relaxed);
+        parent.transact(&erase_note(4, 1)).await.unwrap();
+        child.transact(note(5, 4, "later"), &cancellation).await.unwrap();
+        child.coalesced_head().await.unwrap();
+        for reply in both_heads(&child, At::Exactly(own)).await {
+            let view = child.open_view(reply, &notes_at(At::Exactly(own)), false).await.unwrap();
+            let mut read = titles(view, &cell).await;
+            read.sort_by_key(|title| format!("{title:?}"));
+            assert_eq!(read, vec![Value::Utf8("kept".into()), Value::Utf8("own".into())]);
+        }
+        let before_fork = Basis::new(own.database_id(), shared.position());
+        for reply in both_heads(&child, At::Exactly(before_fork)).await {
+            let view = child.open_view(reply, &notes_at(At::Exactly(before_fork)), false).await.unwrap();
+            assert_eq!(titles(view, &cell).await, Vec::<Value>::new(), "the parent's row, as of the write that put it");
+        }
+        let imaged = imaged_titles(&child).await.unwrap();
+        assert!(!imaged.contains(&Value::Utf8("pii".into())), "{imaged:?}");
     }
 
     #[tokio::test]

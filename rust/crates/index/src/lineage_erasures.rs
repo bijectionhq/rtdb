@@ -11,7 +11,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_types::{Iid, Interval, TableRef, Timestamp};
 
-use crate::footprint::ErasedSubjects;
+use crate::{fold_meta::Ancestor, footprint::ErasedSubjects};
 
 /// Every erased `(table, iid)` of a lineage chain, with the latest admission time of an erase that named it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -20,6 +20,9 @@ pub struct LineageErasures {
     /// The tables an erase issued by another database of the chain names, each with the latest such erase's `t_e`: no
     /// `Erase` of this database's own log drops their column sketches, which may hold its subjects' values.
     inherited: BTreeMap<TableRef, Timestamp>,
+    /// The newest entry read of the reading database's own ledger, and of each other ledger by database id.
+    own_read_through: Option<u64>,
+    read_through: BTreeMap<[u8; 16], u64>,
 }
 
 /// One table's masks: its erased iids, each with the latest `t_e` at or below which its versions read as absent, and
@@ -130,6 +133,33 @@ impl LineageErasures {
         }
     }
 
+    /// Records that the reading database's own ledger was read through its newest entry, `newest`.
+    pub fn read_own_through(&mut self, newest: Option<u64>) { self.own_read_through = newest; }
+
+    /// Records that the ledger of `database`, another of the chain, was read through its newest entry, `newest`.
+    pub fn read_through(&mut self, database: [u8; 16], newest: Option<u64>) {
+        match newest {
+            Some(newest) => { self.read_through.insert(database, newest); }
+            None => { self.read_through.remove(&database); }
+        }
+    }
+
+    /// Whether these masks hold the erase at `at` of the reading database's history, which before each fork of
+    /// `ancestors` is that ancestor's: the ledger it owes an entry to was read through `at`.
+    /// An erase whose entry is not yet written, or not yet read, is in no mask.
+    pub fn hold_erase_at(&self, ancestors: &[Ancestor], at: u64) -> bool {
+        let mut owner = None;
+        for ancestor in ancestors {
+            if at > ancestor.forked_at { break; }
+            owner = Some(ancestor.database_id);
+        }
+        let through = match owner {
+            None => self.own_read_through,
+            Some(database) => self.read_through.get(&database).copied(),
+        };
+        through.is_some_and(|through| through >= at)
+    }
+
     /// Whether an erase another database issued names `table`, so that its column sketches may hold an erased value.
     pub fn inherits_erase_of(&self, table: &TableRef) -> bool { self.inherited.contains_key(table) }
 
@@ -210,6 +240,22 @@ mod tests {
             (Timestamp(20), BTreeSet::from([Iid([1; 16])])), (Timestamp(30), BTreeSet::from([Iid([2; 16])])),
         ]));
         assert!(LineageErasures::none().is_empty());
+    }
+
+    #[test]
+    fn an_erase_is_held_once_the_ledger_of_the_database_whose_history_holds_it_was_read_through_it() {
+        let (parent, grandparent) = ([1; 16], [2; 16]);
+        let ancestors = [Ancestor { database_id: parent, forked_at: 20 }, Ancestor { database_id: grandparent, forked_at: 10 }];
+        let mut masks = LineageErasures::default();
+        assert!(!masks.hold_erase_at(&ancestors, 30), "no ledger read");
+        masks.read_own_through(Some(30));
+        masks.read_through(parent, Some(25));
+        masks.read_through(grandparent, Some(5));
+        assert!(masks.hold_erase_at(&ancestors, 30));
+        assert!(!masks.hold_erase_at(&ancestors, 31), "an erase whose entry the own ledger was not read through");
+        assert!(masks.hold_erase_at(&ancestors, 15), "before the fork, the parent's history");
+        assert!(!masks.hold_erase_at(&ancestors, 8), "before the parent's fork, the grandparent's, read only through 5");
+        assert!(!masks.hold_erase_at(&[], 31));
     }
 
     fn valid(lower: i64, upper: i64) -> Interval { Interval::from_micros(lower, upper).unwrap() }

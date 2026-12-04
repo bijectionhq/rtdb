@@ -82,7 +82,7 @@ pub(crate) fn store_touches(batches: &[AppliedBatch]) -> StoreWatchIndex {
 
 /// The batches of `(after, upper]` that wrote to `tables`, or to any table outside `rtdb` when `tables` is empty,
 /// ascending by position, under the read law: no version an erase or a revocation of the lineage hides is read, and a
-/// read from before an erase whose rewrite has not run refuses `rtdb/erasure-pending`. A read resuming after a batch a
+/// read from before an erase whose ledger entry its masks do not hold yet refuses `rtdb/erasure-pending`. A read resuming after a batch a
 /// restore undid refuses `rtdb/feed-restored`; a change page bounds `upper` and reports the marker by
 /// `FoldMeta::feed_bound` before it reads.
 pub(crate) async fn read(
@@ -116,7 +116,7 @@ pub(crate) async fn read(
     };
     let scanned = super::cut::Reads::Tables(tables.clone());
     let from = Cut { basis: Basis::new(current.basis.database_id(), after), system_time: window.from };
-    super::cut::require_erasures_rewritten(head, from, &scanned).await?;
+    super::cut::require_erasures_masked(head, from, &scanned).await?;
     let snapshot = super::cut::read(head, current, &scanned).await?;
     let erased = snapshot.lineage_erasures();
     let mut admission = reads::admission(CHANGE_READ_BYTES)?;
