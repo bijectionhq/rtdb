@@ -9,7 +9,7 @@ use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::published_object_key;
 use rtdb_index_inventory::CatalogTrie;
 use rtdb_index_pages::BoundedCatalog;
-use rtdb_index::{footprint::ObjectReach, footprint::PageIndex, footprint::PageKind, footprint::Site, footprint::footprint};
+use rtdb_index_footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_index_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};
 use rtdb_store::ObjectKey;
 use rtdb_storage::ObjectStore;
@@ -49,7 +49,7 @@ pub(super) struct Erased<'a> {
 impl Erased<'_> {
     pub(super) fn tables(&self) -> Vec<TableRef> { self.subjects.tables.keys().cloned().collect() }
 
-    /// The sketch pages `catalog` names that may hold an erased value, as the [`rtdb_index::footprint::SketchLocator`]
+    /// The sketch pages `catalog` names that may hold an erased value, as the [`rtdb_index_footprint::SketchLocator`]
     /// finds them.
     pub(super) async fn sketch_pages(&self, catalog: &BoundedCatalog) -> Result<BTreeSet<ObjectKey>> {
         let mut pages = BTreeSet::new();

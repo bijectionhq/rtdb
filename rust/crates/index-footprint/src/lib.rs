@@ -15,8 +15,6 @@ use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, P
 
 use rtdb_index_mask::ErasedSubjects;
 
-use rtdb_index_pages::BoundedCatalog;
-
 /// The kinds of page a database's publications hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PageKind {
@@ -82,7 +80,13 @@ pub enum Site<'a> {
     /// One live file of `table`, as a database's root publishes it.
     File { table: &'a TableRef, file: &'a publication::File },
     /// The table-level pages a root names for `table`, read for the erase at `position` of `issuer`'s log.
-    Catalog { table: &'a TableRef, catalog: &'a BoundedCatalog, issuer: DatabaseId, position: Pos },
+    Catalog { table: &'a TableRef, catalog: &'a dyn SketchCatalog, issuer: DatabaseId, position: Pos },
+}
+
+/// Resolves the sketch page still exposed by a catalog at an erase's position.
+pub trait SketchCatalog: Send + Sync {
+    fn reached_sketch(&self, table: &TableRef, issuer: DatabaseId, position: Pos, t_e: Timestamp)
+        -> Result<Option<ObjectKey>>;
 }
 
 /// The page index a [`DataLocator`] routes subjects through, which its caller reads from storage.
@@ -250,14 +254,8 @@ impl Locator for SketchLocator {
     async fn reach(&self, site: &Site<'_>, erased: &ErasedSubjects, _: &dyn PageIndex) -> Result<Vec<ObjectReach>> {
         let Site::Catalog { table, catalog, issuer, position } = site else { return Ok(Vec::new()) };
         if erased.of(table).is_none() { return Ok(Vec::new()) }
-        let Some(oid) = catalog.table_catalog().entry(table).map(|entry| entry.oid) else { return Ok(Vec::new()) };
-        let undropped = if catalog.database_id() != *issuer {
-            catalog.undropped_oids(std::slice::from_ref(*table), erased.t_e).contains(&oid)
-        } else {
-            catalog.at() < *position
-        };
-        if !undropped { return Ok(Vec::new()) }
-        Ok(catalog.sketch_page_key(oid)?.map(|object| ObjectReach { kind: self.kind(), object, reach: Reach::Whole })
+        Ok(catalog.reached_sketch(table, *issuer, *position, erased.t_e)?
+            .map(|object| ObjectReach { kind: self.kind(), object, reach: Reach::Whole })
             .into_iter().collect())
     }
 }

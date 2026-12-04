@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_format::log::proto::publication;
 use rtdb_index_inventory::CatalogTrie;
 use rtdb_index_pages::NoSuccessors;
-use rtdb_index::{footprint::PageKind, footprint::Reach, footprint::Site, footprint::footprint};
+use rtdb_index_footprint::{PageKind, Reach, Site, footprint};
 use rtdb_store::{ObjectKey, SUCCESSOR_MOVED};
 use rtdb_storage::ObjectStore;
 use rtdb_unit_store::UnitStore;

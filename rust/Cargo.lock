@@ -5323,6 +5323,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-index",
  "rtdb-index-catalog",
+ "rtdb-index-footprint",
  "rtdb-index-inventory",
  "rtdb-index-io",
  "rtdb-index-mask",
@@ -5805,6 +5806,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-index-footprint"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "rtdb-format",
+ "rtdb-index-mask",
+ "rtdb-store",
+ "rtdb-types",
+ "tokio",
+]
+
+[[package]]
 name = "rtdb-index-inventory"
 version = "0.1.0"
 dependencies = [
@@ -5903,6 +5916,7 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index-catalog",
+ "rtdb-index-footprint",
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-keys",
@@ -7365,6 +7379,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-index-artefact",
  "rtdb-index-catalog",
+ "rtdb-index-footprint",
  "rtdb-index-inventory",
  "rtdb-index-io",
  "rtdb-index-live",

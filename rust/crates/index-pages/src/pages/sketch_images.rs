@@ -237,6 +237,21 @@ async fn read_sketch_page(store: &PageStore, page: PageRef) -> Result<(SketchIma
     }
 }
 
+impl rtdb_index_footprint::SketchCatalog for BoundedCatalog {
+    fn reached_sketch(
+        &self, table: &TableRef, issuer: rtdb_types::kernel::DatabaseId, position: rtdb_types::kernel::Pos, t_e: Timestamp,
+    ) -> Result<Option<ObjectKey>> {
+        let Some(oid) = self.table_catalog().entry(table).map(|entry| entry.oid) else { return Ok(None); };
+        let undropped = if self.database_id() != issuer {
+            self.undropped_oids(std::slice::from_ref(table), t_e).contains(&oid)
+        } else {
+            self.at() < position
+        };
+        if !undropped { return Ok(None); }
+        self.sketch_page_key(oid)
+    }
+}
+
 impl BoundedCatalog {
     /// The object key of the sketch page this image names for the table `oid`, if it names one.
     pub fn sketch_page_key(&self, oid: u32) -> Result<Option<ObjectKey>> {

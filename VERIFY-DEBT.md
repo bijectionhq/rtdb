@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `tidy(crate-graph): clean writer split dependency edges` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-cell --lib; cargo test --locked -p rtdb-storage --lib; cargo check --locked -p rtdb-host --features multi,azure,gcs,kafka-connect,pg-source; cargo check --locked -p rtdb-multi.
+- `refactor(index-footprint): erase locators read sketches through a catalog port` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-footprint tests:: && cargo check --locked -p rtdb-erasure -p rtdb-index-pages -p rtdb-writer --tests`.
 
 - `refactor(store): put remote ledger CAS behind a byte exchange` (codex-split-storage): built: no. Run `cargo test --locked -p rtdb-storage --features remote remote_ledger`.
 

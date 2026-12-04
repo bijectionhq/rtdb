@@ -79,6 +79,8 @@ Readers own their log cursor, and only a successful read at the durable tip may 
 
 `rtdb-index-io` owns the passive object-backed copy-on-write page adapters and artefact input reads.
 
+`rtdb-index-footprint` owns the passive locators for pages and objects reached by erasure.
+
 `rtdb-index-mask` owns the lineage erase and revocation masks applied by readers.
 
 `rtdb-index-inventory` owns the passive resident trie inventory, including derived files and recovered primary names.

@@ -3,7 +3,6 @@ pub mod catalog;
 pub mod erase_inflight;
 pub mod erase_ledger;
 mod event_revision;
-pub mod footprint;
 pub mod head;
 mod live;
 pub mod page_reader;

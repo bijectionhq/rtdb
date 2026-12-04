@@ -396,6 +396,9 @@ The writer admission predicate keeps its mounted source path until its Verus bin
 `rtdb-index-catalog` owns the passive table registry, definition history and statistics.
 The paged catalog supplies inherited erase coordinates when the registry decides which sketches to drop.
 
+`rtdb-index-footprint` owns the passive locators for erased versions in each file and for catalog sketch pages.
+The paged catalog supplies the sketch page still exposed at the erase's position.
+
 `rtdb-index-mask` holds the passive erase and revocation masks, the per-table erase coordinates and the remasking port.
 The read fold applies those masks, while the erasure band writes and reads the ledgers that supply them.
 `rtdb-lineage` owns the passive ancestor coordinate and format decodes the custody group cell.

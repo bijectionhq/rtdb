@@ -675,7 +675,7 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
 
 #[tokio::test]
 async fn the_audit_reads_an_erased_version_in_a_file_whose_summary_says_it_holds_none() {
-    use rtdb_index::footprint::{DataLocator, Locator as _, Site};
+    use rtdb_index_footprint::{DataLocator, Locator as _, Site};
     let (cell, _parent, child) = erased_in_a_family().await;
     let ledger = rtdb_index::erase_ledger::listed(child.store.as_ref(), "test", DATABASE).await.unwrap();
     let (_, subjects) = rtdb_index::erase_ledger::subjects(child.store.as_ref(), "test", DATABASE, ledger[0]).await.unwrap();
@@ -1148,7 +1148,7 @@ async fn only_the_issuers_scope_follows_the_successor() {
 
 #[tokio::test]
 async fn a_sketch_page_is_found_through_its_locator() {
-    use rtdb_index::footprint::{Locator as _, PageKind, Site, SketchLocator};
+    use rtdb_index_footprint::{Locator as _, PageKind, Site, SketchLocator};
     let (cell, _parent, child) = erased_in_a_family().await;
     let position = rtdb_index::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_index::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
