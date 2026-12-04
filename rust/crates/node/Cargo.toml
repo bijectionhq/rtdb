@@ -11,7 +11,7 @@ default = ["search"]
 checkpoint-bench = ["rtdb-format/checkpoint-bench", "rtdb-storage/checkpoint-bench"]
 dst = ["rtdb-db/dst"]
 testing = ["dep:rtdb-search", "rtdb-db/test-util", "rtdb-types/test-key"]
-search = ["dep:rtdb-search", "dep:rtdb-text"]
+search = ["dep:rtdb-search"]
 fts-experiments = ["search", "rtdb-search/experiments"]
 kafka-connect = ["dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
 pg-source = ["dep:rtdb-pg-source"]
@@ -39,7 +39,6 @@ rtdb-format.workspace = true
 rtdb-storage.workspace = true
 rtdb-index.workspace = true
 rtdb-ordered-index.workspace = true
-rtdb-trie.workspace = true
 rtdb-temporal.workspace = true
 rtdb-plan.workspace = true
 rtdb-sql.workspace = true
@@ -57,7 +56,6 @@ rtdb-pg-source = { workspace = true, optional = true }
 rtdb-spatial.workspace = true
 rtdb-vector.workspace = true
 rtdb-search = { workspace = true, optional = true }
-rtdb-text = { workspace = true, optional = true }
 async-trait.workspace = true
 futures.workspace = true
 prost-types.workspace = true
@@ -76,6 +74,8 @@ tracing.workspace = true
 [dev-dependencies]
 rtdb-search.workspace = true
 rtdb-index = { workspace = true, features = ["test-support"] }
+rtdb-text.workspace = true
+rtdb-trie.workspace = true
 rtdb-types = { workspace = true, features = ["test-key"] }
 rtdb-db = { workspace = true, features = ["test-util"] }
 rtdb-lineage.workspace = true
