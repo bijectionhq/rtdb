@@ -102,7 +102,8 @@ Slices 1 to 3 are equivalence moves; slice 4 onwards follows the five-primitive 
    - `open_reclamation_ledger` and its `Cipher` parameter leave the `ObjectStore` trait with fix 3;
    - the local and read-only logs stop naming `ClassicKeyVault`, because they take sealed bytes (fix 12, slice 7);
    - `CachedStore` and `RemoteStore` drop `get_expecting_sealed`, whose callers already go through `UnitStore`.
-4. `refactor(reclaim,crypt)`: move `storage::sealing::classic::{local_erasure, kafka_retirement, kafka_references}` into `rtdb-reclaim`, so `crypt` names no erasure type.
+4. Dropped (2026-12-04): placed databases use lineage custody and Logkeeper after the classic runtime deletion in `51d06f2e54` and `aaa96b6b2f`.
+   The classic Local enrollment and Kafka prefix retirement helpers serve the retained standalone log code and its tests.
 5. Landed (2026-12-04): `storage::layout` owns the bucket layout, and local catalog and batch callers supply the terminal-name check.
    The process already constructs provider options directly.
    Classic config deletion left the provider protobuf conversions with test-only callers, so the conversions are retired.
