@@ -390,6 +390,58 @@ impl EntityId {
     }
 }
 
+/// A half-open range of entity ids in [`EntityId`]'s order, over its order-preserving encoding, the complete typed
+/// handle ([`EntityId::handle_bytes`]): one tag byte, 0 for a string, 1 for a keyword, 2 for an integer, 3 for a uuid
+/// and 4 for binary, then the payload: the UTF-8 bytes of a string or a keyword's name, the integer's eight bytes
+/// big-endian with the sign bit flipped, the uuid's sixteen bytes, or the binary bytes. Unsigned lexicographic order of
+/// encodings is the ids' order, across types and within each.
+///
+/// A bound is any byte string, not only an id's encoding, so a range can name every id of one type: `[2]` to `[3]`
+/// holds every integer id. Entity ids carry no float or timestamp, so the encoding has none to mis-order.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct TypedRange {
+    start: Vec<u8>,
+    end: Option<Vec<u8>>,
+}
+
+/// The refusal of a typed range that holds no id: its end at or below its start.
+pub const INVALID_TYPED_RANGE: &str = "rtdb/invalid-typed-range";
+
+impl TypedRange {
+    /// `[start, end)` over encodings; no `end` is unbounded. Refuses [`INVALID_TYPED_RANGE`] unless `start < end`.
+    pub fn new(start: Vec<u8>, end: Option<Vec<u8>>) -> Result<Self> {
+        if end.as_ref().is_some_and(|end| *end <= start) {
+            return Err(Anomaly::incorrect(INVALID_TYPED_RANGE, "A typed range's end must lie above its start"));
+        }
+        Ok(Self { start, end })
+    }
+
+    /// `[start, end)` between two ids.
+    pub fn between(start: &EntityId, end: Option<&EntityId>) -> Result<Self> {
+        Self::new(start.handle_bytes(), end.map(EntityId::handle_bytes))
+    }
+
+    pub fn start(&self) -> &[u8] { &self.start }
+
+    pub fn end(&self) -> Option<&[u8]> { self.end.as_deref() }
+
+    /// Whether `id` lies in the range.
+    pub fn contains(&self, id: &EntityId) -> bool {
+        let mut integer = [0; 8];
+        let (tag, payload) = id.handle_parts(&mut integer);
+        let at_or_above = |bound: &[u8]| (tag, payload) >= encoding_parts(bound);
+        at_or_above(&self.start) && self.end.as_deref().is_none_or(|end| !at_or_above(end))
+    }
+}
+
+/// An encoding's tag and payload; the empty encoding sorts below every tag.
+fn encoding_parts(bound: &[u8]) -> (u8, &[u8]) {
+    match bound.split_first() {
+        Some((tag, payload)) => (*tag, payload),
+        None => (0, &[]),
+    }
+}
+
 /// Homogeneous key order of a private identity page, including an empty first bound.
 #[derive(Clone, Debug)]
 pub enum OwnedIdentityScan<'a> {
@@ -1114,5 +1166,98 @@ mod iid_tests {
         assert_ne!(name, other.counted_group(&table, "per_room", b"salary"), "another lineage names the group apart");
         let unkeyed = Sha256::digest([&6u64.to_be_bytes()[..], b"public", &5u64.to_be_bytes(), b"seats", &8u64.to_be_bytes(), b"per_room", &6u64.to_be_bytes(), b"salary"].concat());
         assert_ne!(&name[..], unkeyed.as_slice(), "a guess at the group cannot be checked without the lineage secret");
+    }
+}
+
+#[cfg(test)]
+mod typed_range_tests {
+    use std::cmp::Ordering;
+
+    use super::*;
+
+    /// Boundary ids of every type: integers at both edges of each byte width and of the sign, strings and keywords
+    /// with shared prefixes, embedded NULs and multi-byte characters, and uuids and binaries at their extremes.
+    fn boundaries() -> Vec<EntityId> {
+        let texts = ["", "\0", "\0\0", "a", "a\0", "a\0b", "a\u{1}", "ab", "abc", "b", "z\u{7f}", "\u{80}", "é", "\u{ffff}", "\u{10ffff}"];
+        let mut ids = Vec::new();
+        for value in [i64::MIN, i64::MIN + 1, -(1 << 32), -(1 << 31) - 1, -(1 << 31), -65_536, -256, -255, -2, -1, 0, 1, 2, 255, 256,
+            65_535, (1 << 31) - 1, 1 << 31, 1 << 32, i64::MAX - 1, i64::MAX]
+        {
+            ids.push(EntityId::Integer(value));
+        }
+        for text in texts {
+            ids.push(EntityId::String(text.to_owned()));
+            if !text.is_empty() { ids.push(EntityId::Keyword(Keyword::from_name(text))); }
+        }
+        for bytes in [[0; 16], { let mut low = [0; 16]; low[15] = 1; low }, { let mut high = [0; 16]; high[0] = 0x80; high }, [0xff; 16]] {
+            ids.push(EntityId::Uuid(bytes));
+        }
+        for bytes in [&[][..], &[0], &[0, 0], &[0, 1], &[1], &[0x7f], &[0x80], &[0xff], &[0xff, 0]] {
+            ids.push(EntityId::Binary(bytes.to_vec()));
+        }
+        ids
+    }
+
+    /// `count` ids drawn from a fixed xorshift seed, spread over every type.
+    fn drawn(count: usize) -> Vec<EntityId> {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = move || { state ^= state << 13; state ^= state >> 7; state ^= state << 17; state };
+        (0..count).map(|_| {
+            let word = next();
+            let short = |word: u64| (0..word % 5).map(|shift| (word >> (8 * shift)) as u8).collect::<Vec<u8>>();
+            match word % 5 {
+                0 => EntityId::String(short(next()).into_iter().map(|byte| char::from(byte % 0x80)).collect()),
+                1 => EntityId::Keyword(Keyword::from_name(format!("k{}", next() % 1000))),
+                2 => EntityId::Integer(next() as i64 >> (next() % 64)),
+                3 => EntityId::Uuid([next().to_be_bytes(), next().to_be_bytes()].concat().try_into().unwrap()),
+                _ => EntityId::Binary(short(next())),
+            }
+        }).collect()
+    }
+
+    fn corpus() -> Vec<EntityId> { boundaries().into_iter().chain(drawn(400)).collect() }
+
+    #[test]
+    fn the_typed_encodings_byte_order_is_the_ids_order() {
+        let ids = corpus();
+        for left in &ids {
+            assert_eq!(&EntityId::from_handle_bytes(&left.handle_bytes()).unwrap(), left, "the encoding decodes to its id");
+            for right in &ids {
+                assert_eq!(left.handle_bytes().cmp(&right.handle_bytes()), left.cmp(right), "{left:?} against {right:?}");
+            }
+        }
+        assert_eq!(EntityId::Integer(-1).cmp(&EntityId::Integer(0)), Ordering::Less, "the id order is the integers' own");
+    }
+
+    #[test]
+    fn a_typed_range_holds_exactly_the_ids_between_its_bounds() {
+        let ids = boundaries();
+        for lo in &ids {
+            for hi in ids.iter().filter(|hi| *hi > lo) {
+                let range = TypedRange::between(lo, Some(hi)).unwrap();
+                let open = TypedRange::between(lo, None).unwrap();
+                for id in &ids {
+                    assert_eq!(range.contains(id), lo <= id && id < hi, "{id:?} in [{lo:?}, {hi:?})");
+                    assert_eq!(open.contains(id), lo <= id, "{id:?} in [{lo:?}, ..)");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_typed_range_over_one_tag_holds_every_id_of_that_type_alone() {
+        let integers = TypedRange::new(vec![2], Some(vec![3])).unwrap();
+        for id in corpus() {
+            assert_eq!(integers.contains(&id), matches!(id, EntityId::Integer(_)), "{id:?}");
+        }
+        let everything = TypedRange::new(Vec::new(), None).unwrap();
+        assert!(corpus().iter().all(|id| everything.contains(id)));
+    }
+
+    #[test]
+    fn a_typed_range_whose_end_is_not_above_its_start_is_refused() {
+        for (start, end) in [(vec![2], vec![2]), (vec![3], vec![2]), (vec![2, 0], vec![2])] {
+            assert_eq!(TypedRange::new(start, Some(end)).unwrap_err().code, INVALID_TYPED_RANGE);
+        }
     }
 }
