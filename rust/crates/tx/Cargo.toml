@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+test-support = []
+
 [dependencies]
 rtdb-index-mask.workspace = true
 rtdb-fold.workspace = true

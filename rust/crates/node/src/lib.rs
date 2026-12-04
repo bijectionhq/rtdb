@@ -1,6 +1,7 @@
 #![recursion_limit = "256"]
 
 mod session;
+#[cfg(test)]
 mod sql_snapshots;
 mod catalog;
 mod config;

@@ -37,6 +37,7 @@ rtdb-edge.workspace = true
 rtdb-identity.workspace = true
 rtdb-lineage.workspace = true
 rtdb-log.workspace = true
+rtdb-metrics.workspace = true
 logkeeper-contract.workspace = true
 rtdb-node.workspace = true
 rtdb-server = { workspace = true, features = ["multi", "s3", "backup-object-holds"] }

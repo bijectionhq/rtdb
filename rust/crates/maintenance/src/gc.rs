@@ -7,8 +7,7 @@ pub trait CollectionObserver: Send + Sync {
     fn trie_deleted(&self, _elapsed: Duration) {}
 }
 
-/// Process-wide counts of the erasure incidents storage raises, which `CollectionMetrics` exports.
-/// Writer incidents the node pages on, exported by [`crate::CollectionMetrics`].
+/// Process-wide counts of writer incidents.
 pub mod writer_incidents {
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -79,7 +78,7 @@ pub mod erasure_incidents {
     static DROP_UNREADABLE_LATE: AtomicU64 = AtomicU64::new(0);
     static SUSPENDED_SEGMENT_UNREAD: AtomicU64 = AtomicU64::new(0);
 
-    /// Every incident counter by the name `CollectionMetrics` exports it under.
+    /// Every incident counter and its metric name.
     pub const COUNTERS: [(&str, fn() -> u64); 13] = [
         (PUNCTURE_LATE_TOTAL, puncture_late),
         (PUNCTURE_UNJUDGED_TOTAL, puncture_unjudged),

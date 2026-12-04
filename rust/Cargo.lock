@@ -5856,6 +5856,7 @@ dependencies = [
  "rtdb-identity",
  "rtdb-lineage",
  "rtdb-log",
+ "rtdb-metrics",
  "rtdb-native-api",
  "rtdb-node",
  "rtdb-server",

@@ -55,6 +55,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(query): extract scalar and hashed set keys` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query --tests` and `cargo test --locked -p rtdb-query-set-keys`.
 - `docs(verification): record the remaining db split mounts` (codex-fix-suspend): documentation only. P7 destination rebinds and P8/P11 proof updates remain in the final proof pass.
+- `tidy(rtdb): remove unreachable production modules` (codex-dead-zero): built: no. Run `cargo check --locked -p rtdb-fold -p rtdb-format -p rtdb-index -p rtdb-maintenance -p rtdb-multi -p rtdb-node -p rtdb-resolve -p rtdb-tx --tests`, `cargo test --locked -p rtdb-index --lib row_address::tests`, `cargo test --locked -p rtdb-node --lib sql_snapshots::tests`, `cargo test --locked -p rtdb-pg-source --features ingest --lib integration::`, and the replay cases in the `rtdb-resolve` resolution and submission tests.
 
 - `refactor(query): extract accelerator candidate and output contracts` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-node -p rtdb-search -p rtdb-vector -p rtdb-ordered-index --tests` and `cargo test --locked -p rtdb-query-accelerate`.
 - `fix(lint): resolve stale references in their source context` (codex-dead-zero): Python fixture and source scan passed. No Cargo verification applies.

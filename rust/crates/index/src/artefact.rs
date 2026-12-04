@@ -109,7 +109,7 @@ pub trait ArtefactBuilder: Send + Sync {
     async fn wait_for_work(&self) { std::future::pending::<()>().await }
 }
 
-/// Process-wide counts of artefact builds a kind refused, which `CollectionMetrics` exports.
+/// Process-wide counts of refused artefact builds.
 pub mod refusals {
     use std::sync::atomic::{AtomicU64, Ordering};
 

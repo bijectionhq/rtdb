@@ -23,5 +23,6 @@ pub use metrics::{SourceAssignmentMetrics, SourceMetrics, SourceMetricsFactory};
 pub use rtdb_pg_codec::read_text;
 pub use token::{ConfirmationState, Lsn};
 
-#[cfg(all(test, feature = "ingest"))]
+#[cfg(test)]
+#[cfg(feature = "ingest")]
 mod integration;

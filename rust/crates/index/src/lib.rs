@@ -12,7 +12,7 @@ pub mod page_reader;
 pub mod read;
 pub mod read_set;
 mod partition;
-#[allow(dead_code)]
+#[cfg(test)]
 mod row_address;
 mod snapshot;
 pub mod store;

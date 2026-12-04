@@ -9,7 +9,7 @@
 //! issuing principal, history and storage generation. An XTDB node refuses a sealed token as an invalid basis.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use rtdb_query::QueryContext;
 use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, Result, TimeBasis};
@@ -70,65 +70,12 @@ fn decode(token: &str, owner: Option<&str>, codec: Option<&dyn crate::placed_rec
     Ok((basis.times, basis.cut))
 }
 
-/// Lets `context` issue tokens for the views it executes.
-pub(crate) fn with_issuer(context: Arc<QueryContext>, owner: Option<&str>, database: Option<Weak<crate::Database>>) -> Arc<QueryContext> {
-    let owner = owner.map(Arc::<str>::from);
-    let include_empty = database.is_none();
-    context.with_snapshot_token_issuer(Arc::new(move |view| {
-        let database = database.as_ref().and_then(Weak::upgrade);
-        let codec = database.as_deref().filter(|database| database.name() == view.database())
-            .and_then(|database| database.await_authority.codec());
-        encode(&view, owner.as_deref(), codec, include_empty)
-    }))
-}
-
 fn invalid_basis(detail: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect("xtdb.basis/invalid-basis", format!("Invalid basis: {detail}"))
 }
 
 fn overlaid() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unsupported, "rtdb/snapshot-token-overlay", "A SQL snapshot token cannot name a read with world overlays")
-}
-
-/// The token cannot be read on this node: another storage generation, or a fixed world clock (`bijection.at`).
-
-
-pub(crate) struct SqlSnapshotAdmission {
-    pub(crate) node: crate::Node,
-    pub(crate) identity: Arc<dyn crate::SessionIdentity>,
-}
-
-impl SqlSnapshotAdmission {
-    /// Redeems a token against the current context's catalog, clock and zone, with no server-side state.
-    /// As in XTDB, a database is read by its name at the token's times: one replaced since the token was issued is read
-    /// as it is now, and refuses with `xtdb/unindexed-tx` when it has not reached those times.
-    pub(crate) async fn restore(
-        &self, token: &str, current: &QueryContext, cancellation: &CancellationToken,
-    ) -> Result<rtdb_query::SqlSnapshotView> {
-        use rtdb_plan::Catalog;
-
-        let name = current.catalog.default_database();
-        self.node.admit_retained_catalog(&current.catalog, self.identity.as_ref(), cancellation).await?;
-        let database = self.node.catalog().database(name)?;
-        let current_database = current.catalog.database(name)?;
-        let (times, cut) = decode(token, self.identity.user(), database.await_authority.codec())?;
-        // A sealed token also names the storage generation it was read from, which XTDB's basis cannot express.
-        if let (Some(issued), Some(redeemed)) = (cut, current_database.partitions().first().and_then(|snapshot| snapshot.catalog_cut()))
-            && (issued.storage_version != redeemed.storage_version || issued.storage_epoch != redeemed.storage_epoch)
-        {
-            return Err(invalid_basis("the sealed token was read from another storage generation"));
-        }
-        let view = rtdb_query::SqlSnapshotView::at_times(current, &times)?;
-        self.node.admit_retained_catalog(&view.catalog, self.identity.as_ref(), cancellation).await?;
-        Ok(view)
-    }
-}
-
-#[async_trait::async_trait]
-impl rtdb_query::SnapshotAdmission for SqlSnapshotAdmission {
-    async fn reopen(&self, token: &str, current: &QueryContext) -> Result<rtdb_query::SqlSnapshotView> {
-        self.restore(token, current, &current.cancellation).await
-    }
 }
 
 #[cfg(test)]

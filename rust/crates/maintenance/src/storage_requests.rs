@@ -1,4 +1,4 @@
-//! Process-wide counts of the object store requests RTDB's own bookkeeping makes, which `CollectionMetrics` exports.
+//! Process-wide counts of the object store requests RTDB's own bookkeeping makes.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 

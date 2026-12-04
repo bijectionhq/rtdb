@@ -3,16 +3,18 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::disallowed_methods)]
 
+#[cfg(test)]
 #[allow(unexpected_cfgs)]
-pub mod ack;
+mod ack;
 #[allow(unexpected_cfgs)]
 mod admission_bounds;
 #[allow(unexpected_cfgs)]
 pub mod changes;
 #[allow(unexpected_cfgs)]
 pub mod codec;
+#[cfg(test)]
 #[allow(unexpected_cfgs)]
-pub mod cover;
+mod cover;
 pub mod cursor;
 #[allow(unexpected_cfgs)]
 mod cursor_decision;
@@ -21,22 +23,23 @@ pub mod history;
 pub mod install;
 #[allow(unexpected_cfgs)]
 pub mod intake;
+#[cfg(test)]
 #[allow(unexpected_cfgs)]
-pub mod kafka;
+mod kafka;
+#[cfg(test)]
 #[allow(unexpected_cfgs)]
-pub mod ready;
+mod ready;
+#[cfg(test)]
 #[allow(unexpected_cfgs)]
-pub mod select;
+mod select;
 
 #[cfg(test)]
 mod differential;
 
-pub use ack::may_acknowledge;
 pub use changes::changes;
 pub use cursor::{Cursor, Decision, decide};
 pub use history::{Delivery, Folded, Kind, Machine, StepError, Stepped, kind, step};
 pub use install::{VerifiedCut, capture, install, verify_cut, verify_image};
-pub use ready::{Readiness, readiness};
 
 mod fixed_range;
 mod owned_changes;

@@ -14,4 +14,3 @@ pub use runtime::{ServerDriver, ServerHandle, ListenerAddresses, PlacedOptions};
 #[cfg(feature = "multi")]
 pub use resources::{domain_segment_keys, domain_source_credentials, source_factories};
 pub use resources::open_domain_key_service;
-pub use rtdb_metrics::logging;

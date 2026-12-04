@@ -23,14 +23,14 @@ pub mod resolved_tx;
 pub mod writer;
 pub use resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest, ScheduledWrite, TransactionAuthorization, tx_id};
 pub mod system_time;
-mod replica;
+#[cfg(any(test, feature = "test-support"))]
+pub mod replica;
 mod inspection;
 pub use inspection::{OperationRows, OperationValue, decode_operation_rows, visit_operation_rows};
 
 pub use values::*;
 pub use guard_attribution::attributed_historical_guard_original;
 pub use tx_resolver::TxResolver;
-pub use replica::{ReplayedTransaction, decode_replica};
 
 pub use idempotency_window::{RECEIPT_WINDOW_MICROS, expiration as idempotency_expiration};
 pub use bounded_retry::BOUNDED_RETRY_METADATA_KEY;
@@ -38,6 +38,7 @@ pub use bounded_retry::BOUNDED_RETRY_METADATA_KEY;
 pub mod funded_control;
 pub use funded_control::FundedControl;
 
+#[cfg(any(test, feature = "test-support"))]
 mod placed_attempt;
 
 
