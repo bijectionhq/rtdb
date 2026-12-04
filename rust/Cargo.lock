@@ -6739,7 +6739,6 @@ dependencies = [
  "rtdb-log",
  "rtdb-maintenance",
  "rtdb-metrics",
- "rtdb-search",
  "rtdb-store",
  "rtdb-testkit",
  "rtdb-tx",

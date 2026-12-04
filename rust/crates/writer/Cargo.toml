@@ -41,7 +41,6 @@ zeroize = "1"
 
 [dev-dependencies]
 rtdb-erasure.workspace = true
-rtdb-search.workspace = true
 rtdb-testkit.workspace = true
 async-trait.workspace = true
 keyhome = { workspace = true, features = ["logkeeper"] }
