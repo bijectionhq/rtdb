@@ -8,6 +8,7 @@ pub use decision_clock::{DecisionClock, DecisionObservation, FundedCutoff, Order
 mod values;
 mod ipc;
 mod source;
+pub mod source_failure;
 mod guard_attribution;
 mod idempotency_window;
 mod replay_submission;

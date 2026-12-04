@@ -42,7 +42,7 @@ impl std::fmt::Display for SourceFailure {
 
 /// The table a put, delete or erase writes, and the message the reference's crash-log wrapper around it gives.
 /// Its patch path has no such wrapper.
-pub(super) fn document_write(operation: &Operation) -> Option<(&TableRef, &'static str)> {
+pub(crate) fn document_write(operation: &Operation) -> Option<(&TableRef, &'static str)> {
     match operation {
         Operation::Public(TxOp::DeleteDocs { table, .. }) => Some((table, "error deleting documents")),
         Operation::Public(TxOp::EraseDocs { table, .. }) => Some((table, "error erasing documents")),
@@ -53,7 +53,7 @@ pub(super) fn document_write(operation: &Operation) -> Option<(&TableRef, &'stat
 
 /// The failed put, delete or erase, read from the transaction as the operation left it; a caller's error is rethrown by the reference
 /// without a crash log, so it names no operation.
-pub(super) fn failed_operation(buffer: &TransactionBuffer, operation: &Operation, error: &Anomaly) -> Option<FailedOperation> {
+pub(crate) fn failed_operation(buffer: &TransactionBuffer, operation: &Operation, error: &Anomaly) -> Option<FailedOperation> {
     if error.is_caller_error() { return None; }
     let (table, message) = document_write(operation)?;
     Some(FailedOperation { table: table.clone(), message, open_tx: buffer.transaction_segment(table) })

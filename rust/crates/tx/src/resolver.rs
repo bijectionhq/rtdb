@@ -23,6 +23,7 @@ use tokio_util::sync::CancellationToken;
 use crate::bounded_retry::is_bounded_receipts_table;
 use crate::replay_submission::{ReplaySubmission, duplicate_replay, is_replay_table, replay_table};
 use crate::resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest};
+use crate::source_failure::{self, SourceFailure};
 use crate::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
 use crate::values::{BoundArgumentRow, IngestMode, OwnedRowLayout, plain_scalar_field};
 use crate::{
@@ -71,8 +72,6 @@ mod positioned_control;
 use owned_unique::OwnedUniqueChanges;
 mod world_constraints;
 pub use world_constraints::{ArchivedWorldConstraints, AssertionFenceClaim, AssertionFenceWorldWinner, PreparedFamilyDerivative, WorldConstraintArchive};
-mod source_failure;
-pub use source_failure::{FailedOperation, SourceFailure};
 
 pub const IDEMPOTENCY_GUARD_RESULT: &str = "rtdb/idempotency-guard";
 

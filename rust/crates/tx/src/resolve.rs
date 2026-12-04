@@ -9,7 +9,8 @@ use rtdb_types::{Anomaly, Result, SourcePosition, Timestamp, TransactionKey, ker
 use rtdb_format::PlacedAttempt;
 
 use crate::system_time::{TimeReq, assign, time_refusal};
-use crate::{ResolvedTx, SourceFailure, SourceTransaction, TransactionWriter, WriterPublication};
+use crate::source_failure::SourceFailure;
+use crate::{ResolvedTx, SourceTransaction, TransactionWriter, WriterPublication};
 
 /// Resolves one transaction in sequence, on the leader.
 ///
