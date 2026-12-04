@@ -3,41 +3,6 @@ use arrow_array::Array;
 use rtdb_types::{Anomaly, ListView, NumericCell, Result, TimeUnit, Value};
 use crate::{admission::Admission, numeric::overflow, temporal::IntervalParts, EvaluationScope};
 
-/// Bounds scratch and output retained while casting a value to text, including Transit cache expansion.
-/// Acquire this charge before calling `cast` directly and retain it until the returned text acquires its own owner.
-pub fn allocation_bound(value: &Value) -> Result<usize> {
-    let base = value.retained_bytes()?.checked_mul(64).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
-    let extra = match value {
-        Value::Uri(text) => rtdb_types::UriParts::parse(text)?.ascii_allocation_bound()?,
-        Value::Transit(bytes) => bytes.len().checked_mul(bytes.len()).and_then(|bytes| bytes.checked_mul(16)).ok_or_else(overflow)?,
-        Value::List(_) | Value::Set(_) | Value::FixedSizeList(_) => match value.list_view().unwrap() {
-            rtdb_types::ListView::F32(values) => float_bound(values.len(), values.null_count(), &Value::F32(0.0))?,
-            rtdb_types::ListView::F64(values) => float_bound(values.len(), values.null_count(), &Value::F64(0.0))?,
-            values @ (ListView::Union(_) | ListView::Numeric(_)) => {
-                (0..values.len()).try_fold(0usize, |bytes, index| {
-                    let extra = match values.numeric_component(index) {
-                        NumericCell::Decimal(_, params) => usize::from(params.bit_width / 8),
-                        _ => 0,
-                    };
-                    bytes.checked_add(4096 + 64 * (std::mem::size_of::<Value>() + extra)).ok_or_else(overflow)
-                })?
-            }
-            values => values.iter().try_fold(0usize, |bytes, value| bytes.checked_add(allocation_bound(value.as_ref())?).ok_or_else(overflow))?,
-        },
-        Value::Struct(fields) => fields.values().try_fold(0usize, |bytes, value| bytes.checked_add(allocation_bound(value)?).ok_or_else(overflow))?,
-        Value::Map { entries, .. } => entries.iter().try_fold(0usize, |bytes, (key, value)| bytes.checked_add(allocation_bound(key)?).and_then(|bytes| bytes.checked_add(allocation_bound(value).ok()?)).ok_or_else(overflow))?,
-        _ => 0,
-    };
-    base.checked_add(extra).ok_or_else(overflow)
-}
-
-/// The bound of a packed float list's components, each of which bounds alike by its presence alone.
-fn float_bound(len: usize, nulls: usize, present: &Value) -> Result<usize> {
-    let absent = nulls.checked_mul(allocation_bound(&Value::Null)?);
-    let present = (len - nulls).checked_mul(allocation_bound(present)?);
-    absent.zip(present).and_then(|(absent, present)| absent.checked_add(present)).ok_or_else(overflow)
-}
-
 /// Formats an ordinary Arrow string or a floating-point list with SQL `str` semantics.
 pub fn arrow_text(cell: rtdb_columnar::ArrowCell<'_>, allocation: &EvaluationScope) -> Result<Option<String>> {
     use arrow_array::cast::AsArray;
@@ -258,7 +223,7 @@ mod tests {
     fn per_component(value: &Value) -> (usize, String) {
         let list = value.list_view().unwrap();
         let bound = value.retained_bytes().unwrap() * 64 + 4096
-            + list.iter().map(|component| allocation_bound(component.as_ref()).unwrap()).sum::<usize>();
+            + list.iter().map(|component| component.as_ref().text_allocation_bound().unwrap()).sum::<usize>();
         let text = format!("[{}]", list.iter().map(|component| object(component.as_ref(), 1).unwrap()).collect::<Vec<_>>().join(" "));
         (bound, text)
     }
@@ -269,7 +234,7 @@ mod tests {
         let double = Value::FixedSizeList(ListValue::from_f64(arrow_array::Float64Array::from(vec![Some(0.1), None, Some(f64::INFINITY), Some(1e300)])));
         for value in [single, double, Value::List(ListValue::from_f64(arrow_array::Float64Array::from(Vec::<f64>::new())))] {
             let (bound, text) = per_component(&value);
-            assert_eq!(allocation_bound(&value).unwrap(), bound);
+            assert_eq!(value.text_allocation_bound().unwrap(), bound);
             assert_eq!(reader(&value, 0).unwrap(), text);
         }
     }
@@ -303,8 +268,8 @@ mod tests {
             let scalar_text: Vec<_> = values.iter().map(|value| object(value, 1).unwrap()).collect();
             let packed = Value::list(values.clone());
             assert_eq!(text(&packed).unwrap(), format!("[{}]", scalar_text.join(" ")));
-            assert_eq!(allocation_bound(&packed).unwrap(),
-                4096 + 64 * packed.retained_bytes().unwrap() + values.iter().map(|value| allocation_bound(value).unwrap()).sum::<usize>());
+            assert_eq!(packed.text_allocation_bound().unwrap(),
+                4096 + 64 * packed.retained_bytes().unwrap() + values.iter().map(|value| value.text_allocation_bound().unwrap()).sum::<usize>());
         }
         assert_eq!(text(&Value::list(vec![Value::F64(-0.0), Value::F64(1e7)])).unwrap(), "[-0.0 1.0E7]");
     }

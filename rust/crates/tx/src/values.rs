@@ -541,7 +541,7 @@ impl ArrowDocuments {
                 lease.grow_to(lease.bytes().checked_add(read_bound).ok_or_else(overflow)?)?;
                 let mut value = rtdb_columnar::read_value(cell.field, cell.array, cell.row)?;
                 value.admit_object_dates()?;
-                let bytes = rtdb_expr::text_allocation_bound(&value)?;
+                let bytes = value.text_allocation_bound()?;
                 lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(overflow)?)?;
                 transit::value_to_transit(&value)?
             }))

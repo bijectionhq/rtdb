@@ -113,7 +113,7 @@ fn resolve(value: &Value, context: &EvalContext<'_>) -> Result<Option<String>> {
         Value::Timestamp { value, .. } | Value::Time { value, .. } | Value::Duration { value, .. } => value.to_string(),
         Value::Binary(value) | Value::FixedSizeBinary(value) => String::from_utf8_lossy(value).into_owned(),
         Value::Transit(bytes) => {
-            context.reserve(super::render::allocation_bound(value)?)?;
+            context.reserve(value.text_allocation_bound()?)?;
             let decoded = rtdb_format::transit::decode_msgpack(bytes)?;
             match format_argument(decoded,Admission::for_context(context.allocation))? {
                 FormatArgument::Semantic(value) => value,

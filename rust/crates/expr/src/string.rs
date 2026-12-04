@@ -201,7 +201,7 @@ impl StringFunction {
 }
 
 fn scalar_text(value: &Value, context: &EvalContext<'_>) -> Result<String> {
-    context.reserve(render::allocation_bound(value)?)?;
+    context.reserve(value.text_allocation_bound()?)?;
     if let Value::RegClass(oid) = value { return crate::pg_catalog::relation_text(*oid, context); }
     if let Value::RegProc(oid) = value { return Ok(crate::pg_catalog::proc_text(*oid)); }
     render::text(value)

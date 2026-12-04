@@ -460,7 +460,7 @@ async fn session_parameter_text(expression: &Expr, context: &EvalContext<'_>, al
             ControlFlow::Continue(value) => value,
         }
     };
-    allocation.reserve(rtdb_expr::text_allocation_bound(&value)?)?;
+    allocation.reserve(value.text_allocation_bound()?)?;
     if matches!(value, Value::Null | Value::Undefined) { return Ok(None); }
     let Value::Utf8(text) = rtdb_expr::scalar_call("str", &[value], context)? else { return Err(invalid("Session parameter could not be formatted")); };
     Ok(Some(text))

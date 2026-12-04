@@ -139,7 +139,8 @@ The writer sequences and applies resolved records through `rtdb-tx`, whose `Reso
 `rtdb-resolve` implements that port and owns SQL submission checks, DML planning and expression evaluation against the transaction's read view.
 The writer has no direct expression or plan imports.
 Transaction application used `rtdb-plan` to validate ranked search analyzer names and `rtdb-expr` to size the Transit diagnostic for missing document IDs in the value and Arrow paths.
-These operations validate a declaration and admit a diagnostic, so write application needs neither a query planner nor a scalar evaluator.
+Analyzer validation belongs to the passive analyzer vocabulary in `rtdb-text`, and the retained allocation bound belongs to the passive value in `rtdb-types`.
+Resolved writes carry their effects into the writer band; the serve-band resolver evaluates the expressions over its captured read view before returning those effects.
 
 ### Dependency boundaries
 

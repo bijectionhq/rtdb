@@ -593,7 +593,7 @@ pub(crate) fn document_id(document: &StructFields<Value>, memory: &Arc<MemoryBud
     }
     let bound = document.iter().try_fold(4096usize, |bytes, (key, value)| {
         let key_bytes = key.len().checked_mul(8).ok_or_else(overflow)?;
-        let value_bytes = rtdb_expr::text_allocation_bound(value)?;
+        let value_bytes = value.text_allocation_bound()?;
         bytes.checked_add(key_bytes).and_then(|bytes| bytes.checked_add(value_bytes)).ok_or_else(overflow)
     })?;
     let _scratch = memory.reserve(bound)?;

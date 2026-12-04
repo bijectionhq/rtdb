@@ -14,7 +14,6 @@ rtdb-format.workspace = true
 rtdb-log.workspace = true
 logkeeper-contract.workspace = true
 rtdb-text.workspace = true
-rtdb-expr.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-schema.workspace = true

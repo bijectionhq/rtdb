@@ -1370,3 +1370,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(pgwire): submit bound statements and COPY through session` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-pgwire --lib` and `cargo check --locked -p rtdb-session -p rtdb-pgwire --all-features --tests`.
 
 - `refactor(types): own the portable writer seal` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-types --lib kept_seal`, `cargo test --locked -p rtdb-adapter-server --lib a_synthetic_cut_and_a_pending_seal_have_distinct_wire_refusals`, and `cargo check --locked -p rtdb-cell -p rtdb-writer -p rtdb-session -p rtdb-host --all-features --tests`.
+- `refactor(tx): admit value diagnostics below the evaluator` (cut-query): built: no. Run `cargo test --locked -p rtdb-types text_allocation_bound`, `cargo test --locked -p rtdb-expr --lib packed_float_lists_print_and_bound`, and `cargo test --locked -p rtdb-tx --lib missing_arrow_id`.

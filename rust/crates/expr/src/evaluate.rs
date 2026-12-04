@@ -495,7 +495,7 @@ macro_rules! expression_body {
         }
         Expr::Cast { expr, target } => {
             let value = $eval!(expr)?;
-            context.reserve(crate::string::render::allocation_bound(&value)?)?;
+            context.reserve(value.text_allocation_bound()?)?;
             crate::pg_catalog::cast(&value, target, context)
         }
         Expr::SimpleCase { .. } | Expr::Between { .. } | Expr::RegexReplace {..} => $reader!(expr),

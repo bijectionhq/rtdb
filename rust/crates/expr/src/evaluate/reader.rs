@@ -865,7 +865,7 @@ fn cast_value<'a>(value: EvalValue<'a>,target: Target<'a>,frame: &'a EvaluationF
             return make_list(Kind::List,ListReader::Cast { input: value,element,union_admitted },frame);
         }
         let value = materialize(value,frame)?.await?;
-        frame.context.reserve(crate::string::render::allocation_bound(&value)?)?;
+        frame.context.reserve(value.text_allocation_bound()?)?;
         let output = match target {
             Target::Cast(target) => crate::pg_catalog::cast(&value,target,frame.context)?,
             Target::Fixed(ty) => {

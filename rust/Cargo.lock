@@ -6595,7 +6595,6 @@ dependencies = [
  "logkeeper-contract",
  "prost",
  "rtdb-columnar",
- "rtdb-expr",
  "rtdb-fold",
  "rtdb-format",
  "rtdb-keys",

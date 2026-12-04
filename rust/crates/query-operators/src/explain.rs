@@ -610,7 +610,7 @@ fn aggregate_form<'work>(aggregate: &rtdb_plan::AggregateExpr, columns: &Columns
                 rtdb_plan::PercentileFraction::Integer(value) => work.pieces(&[RenderPiece::I64(*value)])?,
                 rtdb_plan::PercentileFraction::Literal(value) => {
                     let value = Value::F64(*value);
-                    let _reservation = work.memory.reserve(rtdb_expr::text_allocation_bound(&value)?)?;
+                    let _reservation = work.memory.reserve(value.text_allocation_bound()?)?;
                     let Value::F64(value) = value else { unreachable!() };
                     let text = rtdb_types::java_f64_text(value);
                     work.copy_text(&text)?
@@ -876,7 +876,7 @@ fn render_float(value: rtdb_types::FloatComponent, sink: &mut TextSink<'_>) -> R
     if let FloatComponent::Null = value {
         return sink.append(&[RenderPiece::Text("nil")]);
     }
-    let _reservation = sink.work.memory.reserve(rtdb_expr::text_allocation_bound(&FLOAT_SAMPLE)?)?;
+    let _reservation = sink.work.memory.reserve(FLOAT_SAMPLE.text_allocation_bound()?)?;
     let text = match value {
         FloatComponent::F32(value) => rtdb_types::java_f32_text(value),
         FloatComponent::F64(value) => rtdb_types::java_f64_text(value),
@@ -906,7 +906,7 @@ fn render_leaf(value: &Value, sink: &mut TextSink<'_>) -> Result<()> {
         Value::F32(value) => render_float(rtdb_types::FloatComponent::F32(*value), sink),
         Value::F64(value) => render_float(rtdb_types::FloatComponent::F64(*value), sink),
         Value::Decimal(decimal) => {
-            let _reservation = sink.work.memory.reserve(rtdb_expr::text_allocation_bound(value)?)?;
+            let _reservation = sink.work.memory.reserve(value.text_allocation_bound()?)?;
             let text = rtdb_expr::decimal_text(decimal);
             sink.append(&[RenderPiece::Text(&text), RenderPiece::Text("M")])
         }
@@ -918,7 +918,7 @@ fn render_leaf(value: &Value, sink: &mut TextSink<'_>) -> Result<()> {
         }
         other @ (Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::Time { .. } | Value::Timestamp { .. } | Value::Duration { .. }
             | Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. } | Value::IntervalMonthDayNano { .. } | Value::IntervalMonthDayMicro { .. } | Value::TimestampTzRange { .. }) => {
-            let _reservation = sink.work.memory.reserve(rtdb_expr::text_allocation_bound(other)?)?;
+            let _reservation = sink.work.memory.reserve(other.text_allocation_bound()?)?;
             let Value::Utf8(text) = rtdb_expr::cast(other, &LogicalType::Scalar(ScalarType::Utf8), "UTC")? else { return Err(invalid("explain-literal", "Temporal literal did not render as text")); };
             let tag = match other { Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => "time/date", Value::Time { .. } => "time/time", Value::Timestamp { timezone: None, .. } => "time/date-time", Value::Timestamp { .. } => "time/zoned-date-time", Value::Duration { .. } => "time/duration", Value::TimestampTzRange { .. } => "xt/tstz-range", _ => "xt/interval" };
             sink.append(&[RenderPiece::Text("#"), RenderPiece::Text(tag), RenderPiece::Text(" "), RenderPiece::JsonText(&text)])
@@ -1151,7 +1151,7 @@ mod rendering_tests {
     #[test]
     fn concrete_leaf_scratch_overlaps_the_admitted_destination() {
         for value in [Value::Uri("https://example.test/é".into()), Value::Decimal(DecimalValue { unscaled: vec![123], precision: 3, scale: 2, bit_width: 16 }), Value::Time { value: 0, unit: TimeUnit::Second, bit_width: 32 }] {
-            let bound = match &value { Value::Uri(text) => rtdb_types::UriParts::parse(text).unwrap().ascii_allocation_bound().unwrap(), _ => rtdb_expr::text_allocation_bound(&value).unwrap() };
+            let bound = match &value { Value::Uri(text) => rtdb_types::UriParts::parse(text).unwrap().ascii_allocation_bound().unwrap(), _ => value.text_allocation_bound().unwrap() };
             let memory = MemoryBudget::new(1 << 20);
             {
                 let work = work(&memory);
@@ -1173,7 +1173,7 @@ mod rendering_tests {
             let mut operations = 0;
             let value = match index { 0 => Value::Uri("https://example.test/é".into()), 1 => Value::Decimal(DecimalValue { unscaled: vec![123], precision: 3, scale: 2, bit_width: 16 }), _ => Value::Time { value: 0, unit: TimeUnit::Second, bit_width: 32 } };
             let uri = match &value { Value::Uri(text) => Some(rtdb_types::UriParts::parse(text).unwrap()), _ => None };
-            let bound = match &uri { Some(uri) => uri.ascii_allocation_bound().unwrap(), None => rtdb_expr::text_allocation_bound(&value).unwrap() };
+            let bound = match &uri { Some(uri) => uri.ascii_allocation_bound().unwrap(), None => value.text_allocation_bound().unwrap() };
             let _reservation = memory.reserve(bound).unwrap();
             operations += 1;
             let text = match &value {

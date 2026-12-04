@@ -34,7 +34,6 @@ The [target graph](crate-graph-target.md) records the intended dependency direct
 | [`rtdb-vector`](../../rust/crates/vector/README.adoc) | fold | Builds and searches approximate nearest-neighbour index artefacts. |
 | [`rtdb-xtql`](../../rust/crates/xtql/README.adoc) | fold | Binds XTQL forms into logical query plans. |
 | [`rtdb-maintenance`](../../rust/crates/maintenance/README.adoc) | writer | Plans and executes compaction and derived-file maintenance. |
-| [`rtdb-resolve`](../../rust/crates/resolve/README.adoc) | writer | Resolves submitted SQL and prepared writes at an admitted cut. |
 | [`rtdb-tx`](../../rust/crates/tx/README.adoc) | writer | Admits and replays database transactions through resolution ports. |
 | [`rtdb-writer`](../../rust/crates/writer/README.adoc) | writer | Sequences, submits and flushes database writes. |
 | [`rtdb-erasure`](../../rust/crates/erasure/README.adoc) | erasure | Executes reachability collection, physical erasure and custody retirement. |
@@ -49,6 +48,7 @@ The [target graph](crate-graph-target.md) records the intended dependency direct
 | [`rtdb-pg-codec`](../../rust/crates/pg-codec/README.adoc) | serve | Encodes and decodes PostgreSQL values for the server and source. |
 | [`rtdb-pg-source`](../../rust/crates/pg-source/README.adoc) | serve | Streams PostgreSQL change data through the external source port. |
 | [`rtdb-pgwire`](../../rust/crates/pgwire/README.adoc) | serve | Serves the PostgreSQL frontend protocol through the session host port. |
+| [`rtdb-resolve`](../../rust/crates/resolve/README.adoc) | serve | Resolves submitted SQL and prepared writes at an admitted cut. |
 | [`rtdb-session`](../../rust/crates/session/README.adoc) | serve | Owns authentication, connection state and caller-scoped reads and writes. |
 | [`rtdb-store-api`](../../rust/crates/store-api/README.adoc) | serve | Validates and translates ordered Store protocol requests. |
 | [`rtdb-azure`](../../rust/crates/azure/README.adoc) | backend | Implements byte storage against Azure Blob Storage. |

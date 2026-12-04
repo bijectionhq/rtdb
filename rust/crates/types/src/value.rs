@@ -1,5 +1,6 @@
 use crate::StructFields;
-use crate::CalendarValue;
+use crate::{CalendarValue, NumericCell};
+use arrow_array::Array;
 use crate::{Anomaly, EntityId, ListValue, IntervalUnit, Keyword, ListKind, ListView, LogicalType, Result, ScalarType, TimeUnit};
 use crate::{CalendarDate, CivilDate, DateUnit};
 use serde::{Deserialize, Serialize};
@@ -43,6 +44,16 @@ pub enum Value {
     List(ListValue), Set(Vec<Value>), Map { entries: Vec<(Value, Value)>, sorted: bool },
     FixedSizeList(ListValue), TimestampTzRange { lower: i64, upper: i64 },
     Struct(StructFields<Value>),
+}
+
+fn float_bound(len: usize, nulls: usize, present: &Value) -> Result<usize> {
+    let absent = nulls.checked_mul(Value::Null.text_allocation_bound()?);
+    let present = (len - nulls).checked_mul(present.text_allocation_bound()?);
+    absent.zip(present).and_then(|(absent, present)| absent.checked_add(present)).ok_or_else(text_size_overflow)
+}
+
+fn text_size_overflow() -> Anomaly {
+    Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error")
 }
 
 mod float32_bits {
@@ -152,6 +163,42 @@ impl Value {
     /// The result excludes allocator bookkeeping and includes this value's inline storage.
     pub fn retained_bytes(&self) -> Result<usize> {
         self.heap_bytes()?.checked_add(std::mem::size_of::<Self>()).ok_or_else(size_overflow)
+    }
+
+    /// Bounds scratch and output for text rendering and Transit cache expansion.
+    pub fn text_allocation_bound(&self) -> Result<usize> {
+        let base = self.retained_bytes()?.checked_mul(64).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(text_size_overflow)?;
+        let extra = match self {
+            Value::Uri(text) => crate::UriParts::parse(text)?.ascii_allocation_bound()?,
+            Value::Transit(bytes) => bytes.len().checked_mul(bytes.len())
+                .and_then(|bytes| bytes.checked_mul(16)).ok_or_else(text_size_overflow)?,
+            Value::List(_) | Value::Set(_) | Value::FixedSizeList(_) => match self.list_view().unwrap() {
+                ListView::F32(values) => float_bound(values.len(), values.null_count(), &Value::F32(0.0))?,
+                ListView::F64(values) => float_bound(values.len(), values.null_count(), &Value::F64(0.0))?,
+                values @ (ListView::Union(_) | ListView::Numeric(_)) => {
+                    (0..values.len()).try_fold(0usize, |bytes, index| {
+                        let extra = match values.numeric_component(index) {
+                            NumericCell::Decimal(_, params) => usize::from(params.bit_width / 8),
+                            _ => 0,
+                        };
+                        bytes.checked_add(4096 + 64 * (std::mem::size_of::<Value>() + extra)).ok_or_else(text_size_overflow)
+                    })?
+                }
+                values => values.iter().try_fold(0usize, |bytes, value| {
+                    bytes.checked_add(value.as_ref().text_allocation_bound()?).ok_or_else(text_size_overflow)
+                })?,
+            },
+            Value::Struct(fields) => fields.values().try_fold(0usize, |bytes, value| {
+                bytes.checked_add(value.text_allocation_bound()?).ok_or_else(text_size_overflow)
+            })?,
+            Value::Map { entries, .. } => entries.iter().try_fold(0usize, |bytes, (key, value)| {
+                bytes.checked_add(key.text_allocation_bound()?)
+                    .and_then(|bytes| bytes.checked_add(value.text_allocation_bound().ok()?))
+                    .ok_or_else(text_size_overflow)
+            })?,
+            _ => 0,
+        };
+        base.checked_add(extra).ok_or_else(text_size_overflow)
     }
 
     pub(crate) fn heap_bytes(&self) -> Result<usize> {
@@ -289,5 +336,18 @@ pub fn float_order(left: f64, right: f64) -> std::cmp::Ordering {
         (true, false) => Ordering::Greater,
         (false, true) => Ordering::Less,
         (false, false) => left.total_cmp(&right),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_allocation_bound_includes_nested_transit_expansion() {
+        let transit = Value::Transit(vec![0; 9]);
+        let nested = Value::Struct(StructFields::from([("raw".into(), transit.clone())]));
+        let base = |value: &Value| value.retained_bytes().unwrap() * 64 + 4096;
+        assert_eq!(nested.text_allocation_bound().unwrap(), base(&nested) + base(&transit) + 9 * 9 * 16);
     }
 }
