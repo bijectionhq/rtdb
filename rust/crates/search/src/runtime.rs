@@ -792,7 +792,7 @@ impl SearchRuntime {
         let remote = !fresh && store.reserved_reads().supports_scan_ranges(key);
         let memory = storage.prepaid_metadata_budget().unwrap_or(&self.tree_admission);
         let result: rtdb_types::Result<_> = async {
-            let local = if remote { store.cached_local_file(key).await? } else { store.local_file(key).await? };
+            let local = store.local_file(key).await?;
             if let Some(local) = local {
                 let bytes = bytes::Bytes::from_owner(crate::Source::mapped(local)?);
                 let weight = bytes.len().saturating_add(65_536);
@@ -892,8 +892,7 @@ impl SearchRuntime {
         }
         let unavailable = |error: rtdb_storage::Error| match error { rtdb_storage::Error::MissingObject(_) => FileError::Missing, error => FileError::Unavailable(error.into()) };
         let ranged = locator.filter(|_| !repairing && storage.object_store().reserved_reads().supports_scan_ranges(key));
-        let local = if ranged.is_some() { storage.object_store().cached_local_file(key).await }
-            else { storage.object_store().local_file(key).await };
+        let local = storage.object_store().local_file(key).await;
         if let Some(local) = local.map_err(unavailable)? {
             let size = usize::try_from(local.len()).unwrap_or(usize::MAX);
             let source = crate::Source::mapped(local).map_err(FileError::Corrupt)?;

@@ -601,8 +601,8 @@ impl SegmentCompactor {
             let key = input.trie().key.clone();
             let data_key = input.trie().data_key(slug)?;
             let meta_key = input.trie().metadata_key(slug)?;
-            let data_local = self.store.cached_local_file(&data_key).await.map_err(crate::invalid)?;
-            let metadata_local = self.store.cached_local_file(&meta_key).await.map_err(crate::invalid)?;
+            let data_local = self.store.local_file(&data_key).await.map_err(crate::invalid)?;
+            let metadata_local = self.store.local_file(&meta_key).await.map_err(crate::invalid)?;
             let publication = None;
             let (data_object, metadata_object) = (input.data_object(), input.metadata_object());
             // An input this node's cache lacks may come whole from a zone peer before the reads below.
