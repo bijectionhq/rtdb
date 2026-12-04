@@ -171,3 +171,17 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: the P6 trace still holds over the split: a retry erases only where `committed_since` answers `Some(false)` for the attempt it recorded, and that scan reads the same log, coordinates and floor as before.
 - maps-to: `RTDB.Erase.AdapterRetry` `at_most_one_erase_per_key`, `committed_without_receipt_expires`
 - mutation-controls: `committed_since` answering `Some(false)` past `ATTEMPT_SCAN_RECORDS`; `never_committed` ignoring a recorded frame — each must fail.
+
+## P19 The fold area splits along the FoldMeta sub-folds
+- status: todo (split out of P7)
+- files: `rust/crates/index/src/fold_meta.rs` and `fold_meta/{custody,retention,lineage,definitions,attachments,format_floor,source,erasure}.rs`, `rust/crates/index/src/store/writer.rs` (`StoreFence` writer transitions), landed `25f0c548d6`, `eacaca1e30`, `1fd26185fb`; `verification/rtdb/fold/area.json`.
+- obligation: each sub-fold's step preserves its own invariants — custody group lifecycle, erase deadline monotonicity, Store-fence epochs, pin and hold expiry, fork caps and restores, the format floor's monotonicity, the source cursor's owner and `bound_at` checks — and `fork_child` and `restored` carry each sub-fold as their `(1)`/`(2)`/`(3)` annotations state.
+- maps-to: `dev/doc/db.allium` FoldMeta effects; `dev/doc/crate-graph-target.md` sub-fold list
+- mutation-controls: `FormatFloor::raise` accepting a lower floor; `Source::advance` skipping the owner check; `Retention::expire_pins` keeping an expired pin — each must fail.
+
+## P20 FoldMeta effect routing, and a refused effect changes nothing
+- status: todo
+- files: `rust/crates/index/src/fold_meta.rs` (`FoldMeta::apply_effect`, the dispatcher), landed `25f0c548d6`.
+- obligation: every `FoldMetaEffect` variant reaches exactly the sub-folds P7 names and leaves every other sub-fold equal; `Witnessed` alone changes two (`Head::witness` then `Retention::expire_pins` over the new bound) within one clone; a refused effect leaves the whole `FoldMeta` value unchanged, including any sub-fold a two-sub-fold effect had already stepped.
+- maps-to: `dev/doc/db.allium` FoldMeta apply; P7 dispatcher list
+- mutation-controls: `Witnessed` stepping Retention against the old bound; a refusal after `Head::witness` that keeps the witnessed head; an effect routed to an extra sub-fold — each must fail.
