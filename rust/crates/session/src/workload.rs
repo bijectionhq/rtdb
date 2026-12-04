@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::transaction::{native_appointment_status, native_receipt, native_transaction};
-use rtdb_tx::transact::{Receipt, workload};
+use rtdb_tx::transact::workload;
 use rtdb_types::{Anomaly, MemoryReservation, Result, Timestamp};
 use rtdb_types::transaction_api::{
     NativeReceipt, NativeTxStatus, request,
@@ -25,7 +26,7 @@ pub trait Workload: WorkloadFeed {
 
     async fn managed_appointment_status(
         &self, appointment: &workload::ManagedAppointment, key: &[u8], cancellation: &CancellationToken,
-    ) -> Result<Receipt>;
+    ) -> Result<OrderedReceipt>;
 }
 
 pub struct WorkloadRequest(workload::Request);
@@ -112,7 +113,7 @@ impl AppointmentAccess {
 impl dyn Workload + '_ {
     pub async fn execute(&self, request: WorkloadRequest, cancellation: &CancellationToken) -> Result<WorkloadReply> {
         Ok(match self.managed_workload(request.0, cancellation).await? {
-            workload::Reply::Receipt(receipt) => WorkloadReply::Receipt(native_receipt(receipt)),
+            workload::Reply::Receipt(receipt) => WorkloadReply::Receipt(native_receipt(receipt.into())),
             workload::Reply::Placement(placement) => WorkloadReply::Placement(placement),
             workload::Reply::Predecessor(predecessor) => WorkloadReply::Predecessor(predecessor),
             workload::Reply::ReadCut(_) => WorkloadReply::ReadCut,

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::read_files::DatabaseFiles;
-use rtdb_tx::transact::Receipt;
 use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_cell::{custody_reads::HeldOccurrence, read_capture::CapturedHead};
@@ -20,7 +20,7 @@ pub struct ConfirmedCustodyOccurrence<'a> {
     pub group: CustodyGroupId,
     pub original: [u8; 32],
     pub occurrence: HeldOccurrence<'a>,
-    pub receipt: Receipt,
+    pub receipt: OrderedReceipt,
 }
 
 impl dyn Custody + '_ {

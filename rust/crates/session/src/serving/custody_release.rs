@@ -1,9 +1,10 @@
 use crate::CustodyContributors;
 use async_trait::async_trait;
+use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::read_capture::CapturedHead;
 use rtdb_cell::custody_reads::settlement::SettlementRead;
 use rtdb_types::custody_release::{CustodyGroupId, CustodyRelease};
-use rtdb_tx::transact::{CustodyWriterFence, Receipt, TrustedCustodyCommand, TrustedCustodyRelease};
+use rtdb_tx::transact::{CustodyWriterFence, TrustedCustodyCommand, TrustedCustodyRelease};
 use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 use std::collections::BTreeSet;
@@ -291,7 +292,7 @@ impl ResponseRelease<'_> {
         self.order_command(command).await.map(drop)
     }
 
-    async fn order_command(&self, command: TrustedCustodyCommand) -> Result<Receipt> {
+    async fn order_command(&self, command: TrustedCustodyCommand) -> Result<OrderedReceipt> {
         let receipt = self
             .custody()?
             .submit_custody_release(command, self.cancellation)
@@ -421,7 +422,7 @@ mod tests {
 
     #[async_trait]
     impl Writer for Driver {
-        async fn transact(&self, request: OrderedTransaction, _: &CancellationToken) -> Result<Receipt> {
+        async fn transact(&self, request: OrderedTransaction, _: &CancellationToken) -> Result<OrderedReceipt> {
             let request = request.into_kernel_request();
             let mut state = self.state.lock().await;
             let claims = ClaimSealer::new(DATABASE_ID, [3; 32]);
@@ -433,17 +434,17 @@ mod tests {
                     "Lost the committed reply",
                 ));
             }
-            Ok(receipt)
+            Ok(receipt.into())
         }
 
-        async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
+        async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<OrderedReceipt> {
             let state = self.state.lock().await;
             let keys = BTreeSet::from([rtdb_fold::persisted::ReadKey::Receipt { key: key.to_vec(), namespace: None }]);
             let mut admission = rtdb_fold::table_catalog::Admission::read(&self.memory)?;
             let (receipt, _) = cancellation.run_until_cancelled(rtdb_tx::transact::read_until(
                 state.head(), self.storage.engine_files(), &mut admission, keys, |reads| state.tx_status(reads, key, None),
             )).await.ok_or_else(release_unavailable)??;
-            Ok(receipt)
+            Ok(receipt.into())
         }
     }
 
@@ -461,7 +462,7 @@ mod tests {
             &self,
             command: TrustedCustodyCommand,
             cancellation: &CancellationToken,
-        ) -> Result<Receipt> {
+        ) -> Result<OrderedReceipt> {
             self.transact(command.into_request()?.into(), cancellation).await
         }
 
@@ -479,7 +480,7 @@ mod tests {
             check_release_cut(self, &head, writer, groups, head.cut().system_time, cancellation).await
         }
 
-        async fn original_custody_receipt(&self, key: &[u8], _: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
+        async fn original_custody_receipt(&self, key: &[u8], _: Basis, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
             self.tx_status(key, cancellation).await
         }
     }
@@ -523,7 +524,7 @@ mod tests {
         }
     }
 
-    fn witness(receipt: &Receipt) -> OriginalReceipt {
+    fn witness(receipt: &OrderedReceipt) -> OriginalReceipt {
         OriginalReceipt {
             key: receipt.key.clone(),
             basis: receipt.basis,

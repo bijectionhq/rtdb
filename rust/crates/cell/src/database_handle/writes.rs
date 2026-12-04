@@ -1,55 +1,55 @@
-use rtdb_tx::transact::{ROW_CUSTODY, Receipt, ScopedTransact, prepare_custody, workload};
+use rtdb_tx::transact::{ROW_CUSTODY, ScopedTransact, prepare_custody, workload};
 use rtdb_types::{
     Result, Timestamp, kernel::LabelScope, rtdb_v1::Basis, store::writer::StoreWriterHandoff,
 };
 
 use super::DatabaseHandle;
-use crate::transaction::OrderedTransaction;
+use crate::transaction::{OrderedReceipt, OrderedTransaction};
 use crate::store_writer::StoreWriterSettlement;
 
 impl DatabaseHandle {
-    pub async fn transact(&self, request: OrderedTransaction) -> Result<Receipt> {
+    pub async fn transact(&self, request: OrderedTransaction) -> Result<OrderedReceipt> {
         let mut request = request.into_kernel_request();
         if request.uses_custody() && self.features.contains(&ROW_CUSTODY) {
             let head = self.current_head().await?;
             let vault = self.tokens.custody_vault().with_origins(head.fold().meta.custody().origins());
             prepare_custody(&mut request, &vault).await?;
         }
-        self.writes.transact(request).await
+        self.writes.transact(request).await.map(Into::into)
     }
 
     pub async fn transact_scoped(
         &self, request: OrderedTransaction, labels: LabelScope, receipt_namespace: [u8; 32],
-    ) -> Result<Receipt> {
-        self.writes.transact_scoped(request.into_kernel_request(), labels, receipt_namespace).await
+    ) -> Result<OrderedReceipt> {
+        self.writes.transact_scoped(request.into_kernel_request(), labels, receipt_namespace).await.map(Into::into)
     }
 
-    pub async fn transact_at_epoch(&self, request: OrderedTransaction, epoch: u64, expiry: Timestamp) -> Result<Receipt> {
-        self.writes.transact_at_epoch(request.into_kernel_request(), epoch, expiry).await
+    pub async fn transact_at_epoch(&self, request: OrderedTransaction, epoch: u64, expiry: Timestamp) -> Result<OrderedReceipt> {
+        self.writes.transact_at_epoch(request.into_kernel_request(), epoch, expiry).await.map(Into::into)
     }
 
-    pub async fn submit_response(&self, request: OrderedTransaction) -> Result<Receipt> {
+    pub async fn submit_response(&self, request: OrderedTransaction) -> Result<OrderedReceipt> {
         let request = request.into_kernel_request();
         if !request.is_response_release() {
             return Err(crate::custody_retirement::release_unavailable());
         }
-        self.writes.transact(request).await
+        self.writes.transact(request).await.map(Into::into)
     }
 
-    pub async fn tx_status(&self, key: &[u8]) -> Result<Receipt> {
-        self.database.lock().await.writes().tx_status(key).await
+    pub async fn tx_status(&self, key: &[u8]) -> Result<OrderedReceipt> {
+        self.database.lock().await.writes().tx_status(key).await.map(Into::into)
     }
 
-    pub async fn tx_status_scoped(&self, key: &[u8], scope: ScopedTransact<'_>) -> Result<Receipt> {
-        self.database.lock().await.writes().tx_status_scoped(key, scope).await
+    pub async fn tx_status_scoped(&self, key: &[u8], scope: ScopedTransact<'_>) -> Result<OrderedReceipt> {
+        self.database.lock().await.writes().tx_status_scoped(key, scope).await.map(Into::into)
     }
 
-    pub async fn original_custody_receipt(&self, key: &[u8], basis: Basis) -> Result<Receipt> {
-        self.database.lock().await.writes().original_custody_receipt(key, basis).await
+    pub async fn original_custody_receipt(&self, key: &[u8], basis: Basis) -> Result<OrderedReceipt> {
+        self.database.lock().await.writes().original_custody_receipt(key, basis).await.map(Into::into)
     }
 
-    pub async fn original_writer_receipt(&self, key: &[u8], basis: Basis) -> Result<Receipt> {
-        self.database.lock().await.writes().original_writer_receipt(key, basis).await
+    pub async fn original_writer_receipt(&self, key: &[u8], basis: Basis) -> Result<OrderedReceipt> {
+        self.database.lock().await.writes().original_writer_receipt(key, basis).await.map(Into::into)
     }
 
     pub async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff) -> Result<StoreWriterSettlement> {
@@ -64,8 +64,8 @@ impl DatabaseHandle {
         self.database.lock().await.writes().managed_appointment_ready(appointment).await
     }
 
-    pub async fn managed_appointment_status(&self, appointment: &workload::ManagedAppointment, key: &[u8]) -> Result<Receipt> {
-        self.database.lock().await.writes().managed_appointment_status(appointment, key).await
+    pub async fn managed_appointment_status(&self, appointment: &workload::ManagedAppointment, key: &[u8]) -> Result<OrderedReceipt> {
+        self.database.lock().await.writes().managed_appointment_status(appointment, key).await.map(Into::into)
     }
 }
 

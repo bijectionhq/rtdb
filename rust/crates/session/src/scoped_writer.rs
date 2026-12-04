@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_tx::transact::Receipt;
 use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::{MemoryReservation, Result, Timestamp, scoped_hold::ScopedHoldCommand};
+use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::transaction::{OrderedTransaction, native_receipt, native_status};
 use rtdb_types::transaction_api::{NativeReceipt, NativeTxStatus, request};
 use tokio_util::sync::CancellationToken;
@@ -52,10 +52,10 @@ pub trait RowVisibility: Send + Sync {
                           scope: &ServingScope, cancellation: &CancellationToken) -> Result<QueryView>;
 
     async fn transact_scoped(&self, request: OrderedTransaction, scope: ServingScope,
-                             cancellation: &CancellationToken) -> Result<Receipt>;
+                             cancellation: &CancellationToken) -> Result<OrderedReceipt>;
 
     async fn tx_status_scoped(&self, key: &[u8], scope: &ServingScope,
-                              cancellation: &CancellationToken) -> Result<Receipt>;
+                              cancellation: &CancellationToken) -> Result<OrderedReceipt>;
 
     async fn changes_scoped(&self, request: Changes, scope: &ServingScope,
                             cancellation: &CancellationToken) -> Result<ChangePage>;

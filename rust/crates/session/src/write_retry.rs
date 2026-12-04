@@ -4,8 +4,8 @@ use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_types::transaction_api::submission::{BOUNDED_RETRY_METADATA_KEY, SubmitOptions};
 use rtdb_format::transaction_result::{RetainedAnomaly, TransactionResult};
+use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::transaction::{OrderedTransaction, ResolvedEffects};
-use rtdb_tx::transact::Receipt;
 use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TransactionKey, TxId, Value, rtdb_v1::Claim};
 use sha2::{Digest, Sha256};
@@ -14,15 +14,15 @@ use tokio_util::sync::CancellationToken;
 /// Transactions submitted to the attachment's database, and their receipts.
 #[async_trait]
 pub trait Writer: Send + Sync {
-    async fn transact(&self, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<Receipt>;
+    async fn transact(&self, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
 
     async fn transact_at_epoch(
         &self, _: Transact, _: u64, _: rtdb_types::Timestamp, _: &CancellationToken,
-    ) -> Result<Receipt> {
+    ) -> Result<OrderedReceipt> {
         Err(Anomaly::unsupported("rtdb/serving-grant-writer", "The writer cannot order a scoped submit"))
     }
 
-    async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt>;
+    async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<OrderedReceipt>;
 }
 
 impl dyn Writer + '_ {
@@ -95,7 +95,7 @@ pub async fn complete_write(
 
 /// How a write's attempts ended: the writer's receipt for one, or the key of one it decided for other operations.
 enum Decided {
-    Receipt(Receipt),
+    Receipt(OrderedReceipt),
     TakenKey,
 }
 
@@ -140,7 +140,7 @@ async fn decide(
 }
 
 /// The receipt `writer` holds for `key`; none for a key it has not decided, or is still deciding.
-async fn recorded(writer: &dyn Writer, key: &[u8], cancellation: &CancellationToken) -> Result<Option<Receipt>> {
+async fn recorded(writer: &dyn Writer, key: &[u8], cancellation: &CancellationToken) -> Result<Option<OrderedReceipt>> {
     match writer.tx_status(key, cancellation).await {
         Ok(receipt) => Ok(Some(receipt)),
         Err(error) if matches!(error.category, AnomalyCategory::NotFound | AnomalyCategory::Busy) => Ok(None),
@@ -150,7 +150,7 @@ async fn recorded(writer: &dyn Writer, key: &[u8], cancellation: &CancellationTo
 
 /// Has `writer` decide `request`, sending it again under the same key while the writer leaves its outcome unknown;
 /// `None` where the writer decided the key for another fingerprint.
-async fn send(writer: &dyn Writer, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<Option<Receipt>> {
+async fn send(writer: &dyn Writer, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<Option<OrderedReceipt>> {
     let mut resends = 0;
     loop {
         match writer.transact(request.clone(), cancellation).await {
@@ -215,7 +215,7 @@ impl RetryKey {
     }
 }
 
-fn tx_key(receipt: &Receipt) -> Result<TransactionKey> {
+fn tx_key(receipt: &OrderedReceipt) -> Result<TransactionKey> {
     let tx_id = i64::try_from(receipt.basis.position())
         .map_err(|_| Anomaly::fault("rtdb.multi/session-outcome", "A receipt's position exceeds a transaction id"))?;
     Ok(TransactionKey { tx_id: TxId(tx_id), system_time: receipt.system_time })
@@ -270,7 +270,7 @@ mod tests {
     /// leaves outcomes unknown while `down`.
     #[derive(Default)]
     struct Receipts {
-        decided: BTreeMap<Vec<u8>, ([u8; 32], Receipt)>,
+        decided: BTreeMap<Vec<u8>, ([u8; 32], OrderedReceipt)>,
         decisions: std::collections::VecDeque<Outcome>,
         applied: usize,
         /// Goes down once it applies a write, before answering it.
@@ -287,21 +287,23 @@ mod tests {
 
     #[async_trait]
     impl Writer for FakeWriter {
-        async fn transact(&self, request: OrderedTransaction, _: &CancellationToken) -> Result<Receipt> {
+        async fn transact(&self, request: OrderedTransaction, _: &CancellationToken) -> Result<OrderedReceipt> {
             let request = request.into_kernel_request();
             let mut writer = self.0.lock().unwrap();
             if writer.down { return Err(unknown_outcome()); }
             let fingerprint = request.custody_request_digest.unwrap();
             if let Some((decided, receipt)) = writer.decided.get(&request.key) {
                 if *decided != fingerprint { return Err(Anomaly::new(AnomalyCategory::Conflict, DECIDED_KEY, "taken")); }
-                return Ok(Receipt { replayed: true, ..receipt.clone() });
+                let mut replay = receipt.clone();
+                replay.replayed = true;
+                return Ok(replay);
             }
             let outcome = writer.decisions.pop_front().unwrap();
             let applies = outcome == Outcome::Then;
-            let receipt = Receipt {
+            let receipt: OrderedReceipt = rtdb_tx::transact::Receipt {
                 key: request.key.clone(), basis: rtdb_types::rtdb_v1::Basis::new([1; 16], writer.decided.len() as u64 + 1),
                 system_time: Timestamp(1), outcome, replayed: false, erasure: None, decision_clock: None, store_reading: None, adapter: None,
-            };
+            }.into();
             writer.decided.insert(request.key, (fingerprint, receipt.clone()));
             if applies {
                 writer.applied += 1;
@@ -310,10 +312,14 @@ mod tests {
             Ok(receipt)
         }
 
-        async fn tx_status(&self, key: &[u8], _: &CancellationToken) -> Result<Receipt> {
+        async fn tx_status(&self, key: &[u8], _: &CancellationToken) -> Result<OrderedReceipt> {
             let writer = self.0.lock().unwrap();
             if writer.down { return Err(unknown_outcome()); }
-            writer.decided.get(key).map(|(_, receipt)| Receipt { replayed: true, ..receipt.clone() })
+            writer.decided.get(key).map(|(_, receipt)| {
+                let mut replay = receipt.clone();
+                replay.replayed = true;
+                replay
+            })
                 .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-transaction", "No outcome is recorded"))
         }
     }

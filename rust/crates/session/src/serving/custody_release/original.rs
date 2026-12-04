@@ -1,4 +1,5 @@
 use super::*;
+use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::custody_retirement::{
     CarrierObservation, OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint,
     original_writer_commitment,
@@ -52,7 +53,7 @@ impl<'a> AttachedCustodyCarrierLog<'a> {
         self.attachment.custody().ok_or_else(release_unavailable)
     }
 
-    fn confirm_receipt(&self, expected: &OriginalReceipt, receipt: &Receipt) -> Result<()> {
+    fn confirm_receipt(&self, expected: &OriginalReceipt, receipt: &OrderedReceipt) -> Result<()> {
         if expected.basis.database_id() != self.authority.database_id
             || receipt.key != expected.key
             || receipt.basis != expected.basis

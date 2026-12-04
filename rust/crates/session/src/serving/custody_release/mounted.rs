@@ -6,6 +6,7 @@ use std::{
 
 use parking_lot::Mutex;
 use rtdb_columnar::MemoryBudget;
+use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::delivery::DeliveryCutoff;
 use rtdb_tx::transact::{
     ClosureRoute, EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose,
@@ -678,7 +679,7 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
         &self,
         contributors: &CustodyContributors,
         mut admission: CustodyResponseAdmission,
-    ) -> Result<Receipt> {
+    ) -> Result<OrderedReceipt> {
         admission
             .registrations
             .sort_unstable_by_key(|registration| (registration.group, registration.occurrence));

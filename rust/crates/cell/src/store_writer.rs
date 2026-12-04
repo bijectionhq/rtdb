@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::transaction::OrderedTransaction;
+use crate::transaction::{OrderedReceipt, OrderedTransaction};
 use rtdb_tx::transact::{Receipt, Transact};
 use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::{
@@ -40,6 +40,12 @@ pub enum StoreWriterOutcome {
     Closed { epoch: u64, final_cut: Cut, previous: Option<StoreWriterClaim> },
     Refused(Anomaly),
     Other,
+}
+
+impl From<OrderedReceipt> for StoreWriterSettlement {
+    fn from(receipt: OrderedReceipt) -> Self {
+        receipt.into_kernel_receipt().into()
+    }
 }
 
 impl From<Receipt> for StoreWriterSettlement {

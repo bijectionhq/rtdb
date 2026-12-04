@@ -3,6 +3,7 @@ use rtdb_types::store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreV
 use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
+use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::store_reads::StoreWatchResult;
 use rtdb_cell::read_tokens::ReadTokens;
 use rtdb_cell::read_capture::CapturedHead;
@@ -13,7 +14,7 @@ use rtdb_cell::{AdapterLifecycle, database_handle::AttachmentHealth};
 use crate::{Adapter, Feed, StoreWatch, Workload, Writer};
 use crate::{StoreChangedKeys, StoreChanges};
 use rtdb_cell::read_files::DatabaseFiles;
-use rtdb_tx::transact::{CustodyWriterFence, Receipt, TrustedCustodyCommand};
+use rtdb_tx::transact::{CustodyWriterFence, TrustedCustodyCommand};
 use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_cell::history::StoreReadTurn;
 use rtdb_types::{
@@ -165,17 +166,17 @@ pub trait Custody: Send + Sync {
 
     fn custody_read_resources(&self) -> Option<(&DatabaseFiles, &Arc<rtdb_types::MemoryBudget>)>;
 
-    async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt>;
+    async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
 
     async fn store_writer_handoff_receipt(&self, _handoff: StoreWriterHandoff, _cancellation: &CancellationToken) -> Result<rtdb_cell::store_writer::StoreWriterSettlement> {
         Err(Anomaly::unsupported("rtdb.store/handoff-unsupported", "This route cannot confirm a writer handoff"))
     }
 
-    async fn original_writer_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
+    async fn original_writer_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         self.original_custody_receipt(key, basis, cancellation).await
     }
 
-    async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<Receipt>;
+    async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
 
     async fn check_custody_release_delivery(&self, groups: &BTreeSet<CustodyGroupId>, writer: &CustodyWriterFence,
                                             generation: Option<u64>, cancellation: &CancellationToken) -> Result<()>;

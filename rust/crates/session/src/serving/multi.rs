@@ -7,6 +7,7 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 use async_trait::async_trait;
 use crate::{StoreChangedKeys, StoreChanges};
 use crate::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, Feed, StoreWatch, WorkloadFeed, WorkloadReadCut, Writer, change_page};
+use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::store_reads::StoreWatchResult;
 use rtdb_cell::read_tokens::ReadTokens;
 use rtdb_cell::read_files::DatabaseFiles;
@@ -19,7 +20,7 @@ use rtdb_types::applied_cut::Cut;
 use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
 use rtdb_cell::store_reads::StoreSizes;
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
-use rtdb_tx::transact::{CustodyWriterFence, Receipt, TrustedCustodyCommand, workload};
+use rtdb_tx::transact::{CustodyWriterFence, TrustedCustodyCommand, workload};
 use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
@@ -217,7 +218,7 @@ struct AdmittedRead {
 pub trait MultiWriteRoute: Send + Sync {
     async fn forward(
         &self, database_id: [u8; 16], request: &OrderedTransaction, admission: MultiWriteAdmission<'_>,
-    ) -> Result<Option<Receipt>>;
+    ) -> Result<Option<OrderedReceipt>>;
 
     async fn forward_workload(&self, _database_id: [u8; 16], _request: workload::Request)
         -> Result<workload::Reply> {
@@ -460,7 +461,7 @@ impl MultiServing {
     /// Peer ingress calls this entry point and cannot submit a second forwarding attempt.
     pub async fn transact_local(
         &self, request: OrderedTransaction, scope: Option<ServingScope>,
-    ) -> Result<Receipt> {
+    ) -> Result<OrderedReceipt> {
         self.serve(async {
             request.ordinary()?;
             if let Some(scope) = scope {
@@ -472,7 +473,7 @@ impl MultiServing {
 
     async fn transact_routed(
         &self, request: OrderedTransaction, scope: Option<ServingScope>, cancellation: &CancellationToken,
-    ) -> Result<Receipt> {
+    ) -> Result<OrderedReceipt> {
         if self.route.is_none() {
             return cancellation.run_until_cancelled(self.transact_local(request, scope)).await.ok_or_else(interrupted)?;
         }
@@ -504,7 +505,7 @@ impl MultiServing {
         }).await
     }
 
-    pub async fn submit_response_local(&self, request: OrderedTransaction) -> Result<Receipt> {
+    pub async fn submit_response_local(&self, request: OrderedTransaction) -> Result<OrderedReceipt> {
         self.serve(self.handle.submit_response(request)).await
     }
 
@@ -653,20 +654,20 @@ impl Writer for MultiServing {
         &self,
         request: OrderedTransaction,
         cancellation: &CancellationToken,
-    ) -> Result<Receipt> {
+    ) -> Result<OrderedReceipt> {
         self.transact_routed(request, None, cancellation).await
     }
 
     async fn transact_at_epoch(
         &self, request: OrderedTransaction, epoch: u64, expiry: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<Receipt> {
+    ) -> Result<OrderedReceipt> {
         self.serve(async {
             cancellation.run_until_cancelled(self.handle.transact_at_epoch(request, epoch, expiry))
                 .await.ok_or_else(interrupted)?
         }).await
     }
 
-    async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
+    async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 self.handle.tx_status(key).await
@@ -698,7 +699,7 @@ impl Workload for MultiServing {
 
     async fn managed_appointment_status(
         &self, appointment: &workload::ManagedAppointment, key: &[u8], cancellation: &CancellationToken,
-    ) -> Result<Receipt> {
+    ) -> Result<OrderedReceipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 self.handle.managed_appointment_status(appointment, key).await
@@ -1005,7 +1006,7 @@ impl Custody for MultiServing {
         Some((&self.storage, &self.memory))
     }
 
-    async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<Receipt> {
+    async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         self.serve(async {
             let request = command.into_request()?.into();
             cancellation.run_until_cancelled(async {
@@ -1032,7 +1033,7 @@ impl Custody for MultiServing {
         }).await
     }
 
-    async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
+    async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 self.handle.original_custody_receipt(key, basis).await
@@ -1048,7 +1049,7 @@ impl Custody for MultiServing {
         }).await
     }
 
-    async fn original_writer_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
+    async fn original_writer_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 self.handle.original_writer_receipt(key, basis).await
@@ -1094,12 +1095,12 @@ impl RowVisibility for MultiServing {
     }
 
     async fn transact_scoped(&self, request: OrderedTransaction, scope: ServingScope,
-                             cancellation: &CancellationToken) -> Result<Receipt> {
+                             cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         self.transact_routed(request, Some(scope), cancellation).await
     }
 
     async fn tx_status_scoped(&self, key: &[u8], scope: &ServingScope,
-                              cancellation: &CancellationToken) -> Result<Receipt> {
+                              cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 self.handle.tx_status_scoped(key, scope.transaction_scope()).await
@@ -1862,7 +1863,8 @@ mod tests {
         assert_eq!(refused.basis, receipt.basis);
         assert_eq!(refused.system_time, receipt.system_time);
         assert!(driver.changes_scoped(changes(), &scope, &cancel).await.unwrap().groups.is_empty());
-        let replayed = Receipt { replayed: true, ..refused };
+        let mut replayed = refused;
+        replayed.replayed = true;
         let retry = driver.transact_scoped(transaction.clone().into(), scope.clone(), &cancel).await.unwrap();
         assert_eq!(retry, replayed);
         assert_eq!(driver.tx_status_scoped(&transaction.key, &scope, &cancel).await.unwrap(), replayed);
@@ -2850,7 +2852,7 @@ mod tests {
 
     #[async_trait]
     impl MultiWriteRoute for PeerRoute {
-        async fn forward(&self, _database_id: [u8; 16], request: &OrderedTransaction, _admission: MultiWriteAdmission<'_>) -> Result<Option<Receipt>> {
+        async fn forward(&self, _database_id: [u8; 16], request: &OrderedTransaction, _admission: MultiWriteAdmission<'_>) -> Result<Option<OrderedReceipt>> {
             let received = OrderedTransaction::decode_peer(&request.encode_peer()?)?;
             self.0.transact(received, &CancellationToken::new()).await.map(Some)
         }

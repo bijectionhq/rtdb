@@ -5,9 +5,37 @@ pub use native_request::native_transaction;
 
 use rtdb_tx::transact::{FundedReceipt, Guard, Op, Receipt, Transact, Window, STORE_DENIAL_COMMITTED};
 use rtdb_types::transaction_api::settlement::{Erasure, Outcome};
-use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, rtdb_v1::Claim, scoped_hold::ScopedHoldCommand, transaction_api::{AppointmentEvidence, DecisionClockEvidence, NativeOutcome, NativeReceipt, NativeTxStatus}};
+use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Timestamp, adapter::Evidence, rtdb_v1::{Basis, Claim}, scoped_hold::ScopedHoldCommand, transaction_api::{AppointmentEvidence, DecisionClockEvidence, NativeOutcome, NativeReceipt, NativeTxStatus}};
 
-pub fn native_receipt(receipt: Receipt) -> NativeReceipt {
+/// The settled transaction observed through the cell's writer port.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrderedReceipt {
+    pub key: Vec<u8>,
+    pub basis: Basis,
+    pub system_time: Timestamp,
+    pub outcome: Outcome,
+    pub replayed: bool,
+    pub erasure: Option<Erasure>,
+    pub store_reading: Option<Timestamp>,
+    pub adapter: Option<Evidence>,
+    decision_clock: Option<FundedReceipt>,
+}
+
+impl From<Receipt> for OrderedReceipt {
+    fn from(receipt: Receipt) -> Self {
+        let Receipt { key, basis, system_time, outcome, replayed, erasure, store_reading, adapter, decision_clock } = receipt;
+        Self { key, basis, system_time, outcome, replayed, erasure, store_reading, adapter, decision_clock }
+    }
+}
+
+impl OrderedReceipt {
+    pub fn into_kernel_receipt(self) -> Receipt {
+        let Self { key, basis, system_time, outcome, replayed, erasure, store_reading, adapter, decision_clock } = self;
+        Receipt { key, basis, system_time, outcome, replayed, erasure, store_reading, adapter, decision_clock }
+    }
+}
+
+pub fn native_receipt(receipt: OrderedReceipt) -> NativeReceipt {
     let outcome = match receipt.outcome {
         Outcome::Then => NativeOutcome::Then,
         Outcome::Otherwise { failed } => NativeOutcome::Otherwise { failed },
@@ -32,7 +60,7 @@ pub fn native_receipt(receipt: Receipt) -> NativeReceipt {
     }
 }
 
-pub fn decision_clock_evidence(receipt: FundedReceipt) -> DecisionClockEvidence {
+fn decision_clock_evidence(receipt: FundedReceipt) -> DecisionClockEvidence {
     DecisionClockEvidence {
         booking: receipt.booking(),
         predecessor: receipt.predecessor(),
@@ -42,7 +70,7 @@ pub fn decision_clock_evidence(receipt: FundedReceipt) -> DecisionClockEvidence 
 }
 
 pub fn native_status(
-    receipt: Receipt, decision_owner: Option<[u8; 32]>, appointment_owner: Option<[u8; 32]>,
+    receipt: OrderedReceipt, decision_owner: Option<[u8; 32]>, appointment_owner: Option<[u8; 32]>,
 ) -> NativeTxStatus {
     if receipt.decision_clock.is_some_and(FundedReceipt::is_appointment) {
         return native_appointment_status(receipt, appointment_owner);
@@ -53,7 +81,7 @@ pub fn native_status(
     NativeTxStatus::Ordinary { receipt: native_receipt(receipt), decision_clock }
 }
 
-pub fn native_appointment_status(receipt: Receipt, owner: Option<[u8; 32]>) -> NativeTxStatus {
+pub fn native_appointment_status(receipt: OrderedReceipt, owner: Option<[u8; 32]>) -> NativeTxStatus {
     let Some(offer) = receipt.decision_clock.filter(|offer| {
         offer.is_appointment() && owner.is_some_and(|owner| offer.belongs_to(owner))
     }) else {
@@ -153,7 +181,7 @@ fn native_receipt_keeps_an_armed_erase_deadline_and_the_applied_basis() {
         decision_clock: None,
         store_reading: None,
         adapter: None,
-    });
+    }.into());
     assert_eq!(receipt.basis, basis);
     assert_eq!(receipt.system_time, time);
     assert_eq!(receipt.unreadable_by, Some(rtdb_types::Timestamp(60)));
