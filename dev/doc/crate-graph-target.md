@@ -215,6 +215,7 @@ The first ones have landed: `CacheRead` for the disk cache's read, `Backfill` fo
 `OwnedCorpusQuery` is the passive value for reading one owned search path’s corpus at a held valid time.
 `L0Source` is the passive value for locating the catalogued level-zero blocks of a logical run.
 `LivePostingInput` is the passive value for a live segment’s analyzed column and row range, with its prepared tokens when available.
+`SearchBuild` is the passive value for building a trie’s search file from its data object and analyzed columns.
 About a hundred functions across the workspace still take eight or more, most of them in `tx`'s resolvers and `search`'s ranking; each takes its value type as it is next changed.
 
 ### SQL binding composes passive objects

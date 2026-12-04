@@ -649,6 +649,13 @@ impl BuiltFiles {
 /// The tries of a partition group share one file, each its own member.
 pub struct TrieFile { pub trie: rtdb_format::keys::TrieKey, pub data: rtdb_storage::ObjectKey, pub identity: String, pub file: Arc<SearchFile>, pub member: u32 }
 
+pub(crate) struct SearchBuild<'a> {
+    pub(crate) trie: &'a rtdb_format::keys::TrieKey,
+    pub(crate) data: &'a ObjectKey,
+    pub(crate) columns: &'a [String],
+    pub(crate) analyzer: rtdb_text::Analyzer,
+}
+
 pub struct SearchRuntime {
     write_format: i32,
     search_pages: Arc<crate::file::PageCache>,
@@ -978,7 +985,8 @@ impl SearchRuntime {
     /// Retained pages use the built-file residency budget when admitted to the cache and `memory` otherwise.
     pub async fn built(&self, database: &str, storage: &Arc<BufferPool>, trie: &rtdb_format::keys::TrieKey, data: &rtdb_storage::ObjectKey, columns: &[String],
         analyzer: rtdb_text::Analyzer, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<TrieFile> {
-        self.built_inner(database, storage, trie, data, columns, analyzer, memory, cancellation)
+        let build = SearchBuild { trie, data, columns, analyzer };
+        self.built_inner(database, storage, build, memory, cancellation)
             .await
             .map_err(crate::file::BuildError::into_anomaly)
     }
@@ -987,7 +995,8 @@ impl SearchRuntime {
     /// when the input rows are not in buildable order or the memory budget refuses the build.
     pub(crate) async fn try_built(&self, database: &str, storage: &Arc<BufferPool>, trie: &rtdb_format::keys::TrieKey, data: &rtdb_storage::ObjectKey, columns: &[String],
         analyzer: rtdb_text::Analyzer, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Option<TrieFile>> {
-        match self.built_inner(database, storage, trie, data, columns, analyzer, memory, cancellation).await {
+        let build = SearchBuild { trie, data, columns, analyzer };
+        match self.built_inner(database, storage, build, memory, cancellation).await {
             Ok(file) => Ok(Some(file)),
             Err(crate::file::BuildError::InputOrder(_)) => Ok(None),
             Err(crate::file::BuildError::Anomaly(error)) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => Ok(None),
@@ -995,8 +1004,9 @@ impl SearchRuntime {
         }
     }
 
-    async fn built_inner(&self, database: &str, storage: &Arc<BufferPool>, trie: &rtdb_format::keys::TrieKey, data: &rtdb_storage::ObjectKey, columns: &[String],
-        analyzer: rtdb_text::Analyzer, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> std::result::Result<TrieFile, crate::file::BuildError> {
+    async fn built_inner(&self, database: &str, storage: &Arc<BufferPool>, build: SearchBuild<'_>,
+        memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> std::result::Result<TrieFile, crate::file::BuildError> {
+        let SearchBuild { trie, data, columns, analyzer } = build;
         let identity = format!("{data}#{columns:?}#{analyzer}");
         let share = storage.prepaid_metadata_budget().is_none();
         let cache_key = (database.to_string(), identity.clone());
