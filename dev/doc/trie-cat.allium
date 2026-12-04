@@ -596,6 +596,7 @@ value DerivedPublication {
     base: Position
     derivations: List<Derivation>
     retirements: List<Retirement>
+    ordered_index_erase: Position?
 }
 
 rule DecideDerivedPublication {
@@ -607,6 +608,9 @@ rule DecideDerivedPublication {
     -- A later erase overtakes the rebuild's witness.
     when: DecideDerivedPublication(table, at, publication)
 
+    let latest = trie_catalog.last_erase(table)
+    let witness = publication.ordered_index_erase
+
     ensures:
         if publication.derivations.any(d => not trie_catalog.is_live(table, d.trie)):
             InputNotLive
@@ -614,9 +618,13 @@ rule DecideDerivedPublication {
             AlreadyApplied
         else if at <= publication.base:
             BaseNotBeforePublication
-        else if adds_file(table, publication) and planned_before_last_erase(table, publication):
+        else if witness != null and (at <= witness or latest = null or witness > latest):
+            InvalidErasureWitness
+        else if adds_file(table, publication) and latest != null and (at <= latest or publication.base < latest):
             ErasedSincePlan
-        else if adds_file(table, publication) and extends_tainted_trie(table, publication):
+        else if adds_file(table, publication) and extends_tainted_trie(table, publication) and witness != latest:
+            TaintedInput
+        else if adds_file(table, publication) and extends_revoked_trie(table, publication):
             TaintedInput
         else if reuses_known_name(table, publication):
             OutputNotFresh
