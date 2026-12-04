@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(cell): capture protected adapter reads on the placed handle` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-session --lib adapter_empty_read_keeps_a_bounded_delivery_view` and `cargo test --locked -p rtdb-session --lib adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_drop`.
+
 - `docs(tx): describe the pgwire SQL control surface` (wire-protocols): built: no. Spec prose only.
 - `refactor(cell): keep delivery cutoffs behind the cell port` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-types --lib the_release_permit_preserves_the_original_deadline_and_retains_its_hold`, `cargo test --locked -p rtdb-keys --lib delivery` and `cargo test --locked -p rtdb-session --lib custody_release`.
 

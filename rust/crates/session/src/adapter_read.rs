@@ -14,7 +14,8 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold::head::HeadState;
 use rtdb_types::applied_cut::Cut;
 use rtdb_fold::persisted::KeySeek;
-use rtdb_keys::storage::{cache::BufferPool, sealing::{PlaintextDelivery, PlaintextView}};
+use rtdb_cell::delivery::{AnswerRead, DeliveryGrant};
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::adapter::Value as AdapterValue;
 use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, TypedRange, Value, rtdb_v1::Basis};
@@ -329,9 +330,9 @@ impl AdapterReadGrant {
     }
 }
 
-impl From<PlaintextDelivery> for AdapterReadGrant {
-    fn from(delivery: PlaintextDelivery) -> Self {
-        Self(delivery.into())
+impl From<DeliveryGrant> for AdapterReadGrant {
+    fn from(delivery: DeliveryGrant) -> Self {
+        Self(delivery)
     }
 }
 
@@ -342,7 +343,7 @@ pub trait AdapterReadDelivery: Send + Sync {
 }
 
 #[async_trait]
-impl AdapterReadDelivery for PlaintextView {
+impl AdapterReadDelivery for AnswerRead {
     async fn grant(&self, _: &CancellationToken) -> Result<AdapterReadGrant> {
         self.grant().await.map(AdapterReadGrant::from)
     }

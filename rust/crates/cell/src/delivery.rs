@@ -1,6 +1,10 @@
 use std::{future::Future, sync::Arc};
 
-use rtdb_keys::storage::sealing::{DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery, PlaintextView};
+use rtdb_fold::HeadState;
+use rtdb_keys::storage::{
+    HeldView, IoRegion, ReadLease,
+    sealing::{DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery, PlaintextView},
+};
 use rtdb_types::{HostClock, MemoryBudget, Result, plaintext_delivery::ReleasePermit};
 use tokio::time::Instant;
 
@@ -108,6 +112,34 @@ impl AnswerRead {
     }
 }
 
+
+impl crate::database_handle::DatabaseHandle {
+    /// Captures the held files and their delivery lease from the same head.
+    pub fn protected_answer<T, F>(
+        &self, memory: Arc<MemoryBudget>, read: impl FnOnce(Arc<HeadState>) -> F,
+    ) -> impl Future<Output = Result<(T, Arc<AnswerRead>)>>
+    where
+        F: Future<Output = Result<T>>,
+    {
+        let clock = self.runtime_clock();
+        let deadline = clock.runtime_now() + PLAINTEXT_DELIVERY_WINDOW;
+        let lease = Arc::new(ReadLease::until(deadline, clock));
+        let answer = Arc::new(AnswerRead::new(memory, clock));
+        async move {
+            let value = answer.reading(async {
+                let storage = self.buffers();
+                let head = Arc::new(self.current_head().await?);
+                let held = HeldView::catalog_at(
+                    storage.object_store().as_ref(), Arc::clone(&head),
+                    head.snapshot.catalog_cut(), head.snapshot.catalog_checkpoint(),
+                ).await?;
+                PlaintextView::track_protected_cut(Arc::clone(&held), Arc::clone(&lease))?;
+                IoRegion::reading(held, IoRegion::leased(Some(lease), read(head))).await
+            }).await?;
+            Ok((value, answer))
+        }
+    }
+}
 
 #[cfg(test)]
 #[tokio::test]

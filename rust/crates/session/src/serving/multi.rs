@@ -815,20 +815,9 @@ impl AdapterReader for MultiServing {
         &self, ranges: Vec<crate::AdapterRange>, at: Option<u64>, evidence: crate::AdapterReadEvidence, cancellation: &CancellationToken,
     ) -> Result<(crate::AdapterRows, Arc<dyn crate::AdapterReadDelivery>)> {
         use crate::{AdapterReadEvidence::{self, Digest, Exact}, adapter_read::{adapter_read_cut, read_adapter_ranges_at}};
-        use rtdb_keys::storage::{HeldView, IoRegion, ReadLease, sealing::{PLAINTEXT_DELIVERY_WINDOW, PlaintextView}};
-
         self.serve(async {
-            let deadline = self.runtime_now() + PLAINTEXT_DELIVERY_WINDOW;
-            let lease = Arc::new(ReadLease::until(deadline.into_std(), self.clock));
-            let view = PlaintextView::new(Arc::clone(&self.memory), self.clock);
-            let rows = cancellation.run_until_cancelled(view.reading(async {
-                let head = Arc::new(self.current_head().await?);
-                let held = HeldView::catalog_at(
-                    self.storage.object_store().as_ref(), head.clone(),
-                    head.snapshot.catalog_cut(), head.snapshot.catalog_checkpoint(),
-                ).await?;
-                PlaintextView::track_protected_cut(held.clone(), lease.clone())?;
-                IoRegion::reading(held, IoRegion::leased(Some(lease), async {
+            let (rows, view) = cancellation.run_until_cancelled(
+                self.handle.protected_answer(Arc::clone(&self.memory), |head| async move {
                     let cut = adapter_read_cut(&head, &self.storage, at).await?;
                     let position = cut.basis.position();
                     let (frame_digest, exact_seal) = if position == 0 {
@@ -843,8 +832,8 @@ impl AdapterReader for MultiServing {
                     };
                     let rows = read_adapter_ranges_at(&head, &self.storage, &ranges, cut).await?;
                     Ok::<_, Anomaly>(crate::AdapterRows { frame_digest, exact_seal, ..rows })
-                })).await
-            })).await.ok_or_else(interrupted)??;
+                }),
+            ).await.ok_or_else(interrupted)??;
             Ok((rows, view as Arc<dyn crate::AdapterReadDelivery>))
         }).await
     }
@@ -2962,6 +2951,7 @@ mod tests {
             table: TableRef::new("public", "bytes"), start: Vec::new(), end: None, after: None, reverse: false, limit: None,
         }];
         let (read, view) = driver.adapter_read(ranges, None, crate::AdapterReadEvidence::Digest, &CancellationToken::new()).await.unwrap();
+        assert_eq!(read.cut.basis.database_id(), *id.as_bytes());
         assert_eq!(read.ranges, vec![crate::AdapterPage { rows: vec![], resume: None }]);
         let grant = view.grant(&CancellationToken::new()).await.unwrap();
         assert!(grant.is_bounded());
