@@ -117,8 +117,11 @@ impl ScanAccelerator for SearchAccelerator {
         let Some(scoring) = request.ranked_scorer(top).await? else { return Ok(None); };
         if top.analyzer != definition.analyzer { return Ok(None); }
         let Some(limit) = request.ranked_prefix_len(top).await else { return Ok(None); };
-        let result = tree::PartitionRankSource::open(self, request, definition, column, top.column, matching.query().clone(), scoring,
-            top.ascending_id, limit, Narrowing::default()).await;
+        let query = tree::RankedQuery {
+            definition, column, column_id: top.column, matching: matching.query().clone(), scorer: scoring,
+            ascending_id: top.ascending_id, limit,
+        };
+        let result = tree::PartitionRankSource::open(self, request, query, Narrowing::default()).await;
         match result {
             Ok(source) => Ok(source.map(|source| source as Box<dyn rtdb_query::RankSource + 'a>)),
             Err(error) if optional_build_refused(&error) => Ok(None),
@@ -1260,8 +1263,11 @@ impl SearchAccelerator {
         if !options.estimate_first && !options.baseline {
             let (ranked, io) = crate::file::observe_tree_io(Box::pin(async {
                 let ranking = rtdb_query::QueryRanking::new(std::num::NonZeroUsize::new(limit).expect("nonempty prefix"), 1, request.memory)?;
-                let source = Box::pin(tree::PartitionRankSource::open(self, *request, definition.clone(), column, top_k.column, matching.clone(),
-                    Arc::clone(&scoring), top_k.ascending_id, limit, options));
+                let query = tree::RankedQuery {
+                    definition: definition.clone(), column, column_id: top_k.column, matching: matching.clone(),
+                    scorer: Arc::clone(&scoring), ascending_id: top_k.ascending_id, limit,
+                };
+                let source = Box::pin(tree::PartitionRankSource::open(self, *request, query, options));
                 let Some(source) = rtdb_query::run_rank_partition(&ranking, 0, source, request.cancellation).await?
                     else { return Ok(None); };
                 let tried_ranking = work.tried_ranking;

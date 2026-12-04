@@ -263,10 +263,22 @@ pub(super) struct PartitionRankSource<'a> {
     pub(super) work: NarrowingWork,
 }
 
+/// A ranked MATCH over one search index: the `limit` best rows of `column`, scored by `scorer` among the rows `matching`
+/// matches, with ties broken by the ascending `ascending_id` column where it is set.
+pub(super) struct RankedQuery<'q> {
+    pub(super) definition: SearchDefinition,
+    pub(super) column: &'q str,
+    pub(super) column_id: ColumnId,
+    pub(super) matching: Query,
+    pub(super) scorer: Arc<Scorer>,
+    pub(super) ascending_id: Option<ColumnId>,
+    pub(super) limit: usize,
+}
+
 impl<'a> PartitionRankSource<'a> {
-    pub(super) async fn open(search: &'a SearchAccelerator, request: ScanRequest<'a>, definition: SearchDefinition, column: &str,
-        column_id: ColumnId, matching: Query, scorer: Arc<Scorer>, ascending_id: Option<ColumnId>, limit: usize, options: Narrowing<'a>)
+    pub(super) async fn open(search: &'a SearchAccelerator, request: ScanRequest<'a>, query: RankedQuery<'_>, options: Narrowing<'a>)
         -> Result<Option<Box<Self>>> {
+        let RankedQuery { definition, column, column_id, matching, scorer, ascending_id, limit } = query;
         if !request.bounds.valid_time.is_point() || !request.bounds.system_time.is_point()
             || definition.table.is_owned_event_data() || TableRef::owned_schema(&definition.table.schema) {
             return Ok(None);
