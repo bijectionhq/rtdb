@@ -1,4 +1,4 @@
-use rtdb_format::PlacedAttemptScope;
+use crate::PlacedAttemptScope;
 use rtdb_types::{Anomaly, EntityId, FUNDED_RECEIPTS_TABLE, Result, StructFields, TableRef, Timestamp, Value};
 
 pub const AUTHORITY: &str = "bj_installation";
@@ -54,7 +54,7 @@ impl FundedControl {
             .ok_or_else(invalid)
     }
 
-    pub(crate) fn source_header(&self) -> StructFields<Value> {
+    pub fn source_header(&self) -> StructFields<Value> {
         StructFields::from([
             ("relation".into(), Value::Utf8(self.table.into())),
             ("scope".into(), Value::Binary(self.scope.encode().to_vec())),
@@ -65,4 +65,22 @@ impl FundedControl {
 
 fn invalid() -> Anomaly {
     Anomaly::incorrect("rtdb.clock/funded-control", "Invalid funded receipt or clock check")
+}
+
+#[cfg(test)]
+#[test]
+fn a_funded_authority_header_preserves_the_original_scope_and_time() {
+    let scope = PlacedAttemptScope::new("history", 3).unwrap();
+    let expected = Timestamp(17);
+    let row = StructFields::from([
+        ("_id".into(), Value::Utf8("authority".into())),
+        ("database_id".into(), Value::Binary(vec![9; 16])),
+        ("writer".into(), Value::Binary(vec![5; 16])),
+    ]);
+    let control = FundedControl::new(AUTHORITY, scope, Some(expected), row, true).unwrap();
+    assert_eq!(control.source_header(), StructFields::from([
+        ("relation".into(), Value::Utf8(AUTHORITY.into())),
+        ("scope".into(), Value::Binary(scope.encode().to_vec())),
+        ("expected".into(), Value::I64(expected.0)),
+    ]));
 }

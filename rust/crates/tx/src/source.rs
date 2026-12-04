@@ -1651,7 +1651,7 @@ impl SourceOperationReader<'_> {
                 };
                 if check { document.retain(|_, value| !matches!(value, Value::Null)); }
                 let scope = rtdb_format::PlacedAttemptScope::decode(&scope)?;
-                TxOp::FundedControl(crate::FundedControl::new(&table, scope, optional_timestamp(value("expected")?)?, document, check)?)
+                TxOp::FundedControl(rtdb_format::funded_control::FundedControl::new(&table, scope, optional_timestamp(value("expected")?)?, document, check)?)
             }
             "rtdb-funded-clock-slot-v1" => {
                 let (Value::I64(id), Value::I64(micros), Value::Binary(issued), Value::Bool(funded)) =

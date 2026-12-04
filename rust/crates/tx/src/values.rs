@@ -1495,7 +1495,7 @@ impl FootprintGrantOp {
 pub enum TxOp {
     Sql { sql: String, args: Option<SqlArguments> },
     SqlBytes { sql: String, arg_bytes: RetainedBytes },
-    FundedControl(crate::FundedControl),
+    FundedControl(rtdb_format::funded_control::FundedControl),
     FundedDeadline { until: Timestamp, recheck_at_staging: bool, log_before: Option<rtdb_types::TimedLogCutoff> },
     FundedClockSlot { slot: FundedClockSlot },
     FootprintGrant(FootprintGrantOp),

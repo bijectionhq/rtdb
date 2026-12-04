@@ -36,7 +36,4 @@ pub use tx_resolver::TxResolver;
 pub use idempotency_window::{RECEIPT_WINDOW_MICROS, expiration as idempotency_expiration};
 pub use bounded_retry::BOUNDED_RETRY_METADATA_KEY;
 
-pub mod funded_control;
-pub use funded_control::FundedControl;
-
 pub fn overflow() -> rtdb_types::Anomaly { rtdb_types::Anomaly::fault("rtdb.tx/overflow", "Transaction position or allocation exceeded its range") }

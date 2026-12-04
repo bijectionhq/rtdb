@@ -1,5 +1,6 @@
 use sha2::{Digest, Sha256};
-use rtdb_tx::{DecisionObservation, FundedControl, FundedClockSlot};
+use rtdb_tx::{DecisionObservation, FundedClockSlot};
+use rtdb_format::funded_control::FundedControl;
 use rtdb_types::{Anomaly, EntityId, FUNDED_RECEIPTS_TABLE, Result, Timestamp, TxId, Value};
 use rtdb_format::PlacedAttemptScope;
 

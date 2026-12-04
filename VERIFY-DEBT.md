@@ -1621,3 +1621,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(cell): route from versioned membership and sharded names` (routing-control): built: no. Run `cargo test --locked -p rtdb-cell --lib membership`, `cargo test --locked -p rtdb-store --lib directory::registers`, `cargo test --locked -p rtdb-testkit --lib a_request_sent_by_a_stale_ring` and `cargo test --locked -p rtdb-multi --test edge_ingress`.
 
 - `tidy(testkit): remove the unused spatial dependency` (cut-wiring). Built: no. Run `cargo check --locked -p rtdb-testkit --tests`.
+
+- `refactor(format): own funded control source values` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-format --lib a_funded_authority_header_preserves_the_original_scope_and_time` and `cargo test --locked -p rtdb-session --lib requires_exactly_the_original_create_only_terminal`.
