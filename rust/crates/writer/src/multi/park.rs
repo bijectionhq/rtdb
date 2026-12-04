@@ -3,10 +3,10 @@
 
 use rtdb_store::directory::obligations::Owing;
 use rtdb_fold::placed_roots::{ColdImage, RootRef, publication::put_cold};
-use rtdb_log::{fenced_end, no_writer};
+use rtdb_log::{fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::{Digest32, Head, Lsn, Refusal, Versioned, WriteError};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::Pos};
 
 use super::{
     WriterEpoch,
@@ -27,6 +27,7 @@ pub struct ColdParked {
     pub root: RootRef,
     pub chain: Digest32,
     pub owing: Owing,
+    pub(super) recorded: RecordedCut,
 }
 
 impl SeatLifecycle<'_> {
@@ -70,6 +71,9 @@ impl SeatLifecycle<'_> {
             let last_masking = self.database.flush_read().last_masking().await?.min(end);
             let root = self.database.flush_writer().cut_root(writer_epoch, end, chain, last_masking).await?;
             let owing = self.database.erasure().owing(root.through != opened).await?;
+            let frame = self.database.write_view().adapter_frame_digest(through.0).await?;
+            let time = root.root_publish.t_through;
+            let recorded = RecordedCut::parked((time != Timestamp::MIN).then_some(time.0), frame);
             self.database.write_view().keep_segment_evidence(&seat.log, &seat.segment(), end).await?;
             seat.stand().mark_fenced();
             let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
@@ -79,7 +83,7 @@ impl SeatLifecycle<'_> {
             if fenced != end {
                 return Err(tail_moving());
             }
-            Ok(ColdParked { owing, root, chain: recovered })
+            Ok(ColdParked { owing, root, chain: recovered, recorded })
         }.await;
         self.end_parking(parked.is_ok());
         match parked {
@@ -113,10 +117,9 @@ impl SeatLifecycle<'_> {
         self.database.seat_state.seating.held().ok_or_else(no_writer)?;
         let version = super::seat::seat_version(&seat).await?;
         let writer_epoch = WriterEpoch { epoch: rtdb_log::db_log::Epoch(version.0) };
-        match seat.log.heads.seal(&seat.log.db, version, parked.root.park(parked.chain)?).await {
-            Ok(sealed) => {
+        match seat.log.seal_parked(version, parked.root.park(parked.chain)?, parked.recorded).await {
+            Ok(head) => {
                 self.database.seat_state.seating = Seating::Unseated;
-                let head = sealed.into_head();
                 let image = ColdImage::of_cold_head(&head.value)
                     .ok_or_else(|| Anomaly::fault("rtdb/park-head", "A park's seal installed no Cold head"))?;
                 put_cold(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &image).await?;

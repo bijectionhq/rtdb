@@ -16,7 +16,7 @@ use logkeeper::{
 use logkeeper_contract::{CellId, IdentityVerifier, KeeperId, Member, PoolId, RootFetch, SegmentKeys, WITNESS_REUSE};
 use logkeeper_net::{CaIdentityVerifier, Transport};
 
-use crate::scoped_head::ScopedHeadRegisters;
+use crate::scoped_head::{CutCodec, ScopedHeadRegisters};
 
 /// How much of the cell's keeper hints a node reads (Logkeeper SCALE-v1.1 S6) and how long a bound on now reuses
 /// witnessed time (SCALE-v1 S3). A zone's hint buckets split as it grows, so no bucket count is configured.
@@ -107,6 +107,7 @@ pub fn renew(transport: &dyn Transport, identity: &rtdb_identity::NodeIdentity) 
 pub struct LogTier {
     port: Arc<dyn KeeperPort>,
     registers: Arc<ScopedHeadRegisters>,
+    cut_codec: Option<CutCodec>,
     /// The keepers a pool's client places on until its first refresh ([`LogTier::refresh_keepers`]).
     keepers: KeeperSet,
     cell: CellId,
@@ -145,7 +146,7 @@ impl LogTier {
         config.validate().map_err(invalid)?;
         Ok(Self {
             port, registers: Arc::new(ScopedHeadRegisters::new(registers)), keepers: KeeperSet::new(keepers), cell, config, verifier, segment_keys, roots,
-            pools: Mutex::default(), directory: OnceLock::new(),
+            cut_codec: None, pools: Mutex::default(), directory: OnceLock::new(),
         })
     }
 
@@ -173,6 +174,11 @@ impl LogTier {
         self.config.segment_lifetime
     }
 
+    pub fn with_cut_codec(mut self, codec: CutCodec) -> Self {
+        self.cut_codec = Some(codec);
+        self
+    }
+
     pub fn scoped_heads(&self) -> Arc<ScopedHeadRegisters> { Arc::clone(&self.registers) }
 
     /// This process's client on `pool`'s heads and segments: the same client for the process's life. A client opened
@@ -188,11 +194,13 @@ impl LogTier {
             Some(_) => KeeperSet::new(Vec::new()),
             None => self.keepers.clone(),
         };
+        let registers = Arc::new(self.registers.for_pool());
         let client = Log::new(
-            Arc::clone(&self.port), self.scoped_heads(), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
+            Arc::clone(&self.port), registers.clone(), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
             pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),
         ).map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
         let client = Arc::new(client);
+        if let Some(codec) = self.cut_codec { registers.bind_log(&client, codec); }
         pools.insert(pool.clone(), Arc::clone(&client));
         if let (Some(directory), Ok(runtime)) = (directory, tokio::runtime::Handle::try_current()) {
             let opened = Arc::clone(&client);

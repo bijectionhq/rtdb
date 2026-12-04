@@ -146,6 +146,13 @@ A `SourceSpec` names its credential in the storage domain's key home and never c
 Ranked reads use a read of ranked index rows.
 Budget reads belong to RTDB's budget surface.
 
+`heads` returns each database's serving scope, recorded cut and its frame digest from one version of the head register.
+For an awake database the cut is the end preceding the registered segment.
+For a parked checkpoint it includes the retained genesis and Exact batch seal matched to the checkpoint.
+A fence-only checkpoint receives `CutUnsealable`, and a retired head receives `CutRetired`.
+The read never wakes or attaches a database.
+`pool_watch` serves batch paths.
+
 ## Server integration
 
 The Flight router matches `Verb::from_descriptor`, binds the authenticated database and principal, then calls `exchange` with that binding, the schema frame, and the remaining input.

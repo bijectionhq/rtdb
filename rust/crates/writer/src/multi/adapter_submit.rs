@@ -12,7 +12,6 @@ use rtdb_tx::{adapter::AdapterHandoff, transact::{Receipt, Transact}};
 use rtdb_types::adapter::{self, AdapterWriter};
 use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result};
 
-use rtdb_tx::log_entry::RecordLog;
 
 use super::{pipeline::{Writes, WriteView}, Role, seat::{SeatLifecycle, Seating}};
 
@@ -130,14 +129,8 @@ impl WriteView<'_> {
         self.frame_digest(lsn, &bytes)
     }
 
-    pub(super) fn frame_digest(&self, at: Lsn, bytes: &[u8]) -> Result<[u8; 32]> {
-        if let rtdb_format::db_log::Record::Tx { payload, .. } = self.database.db_log.decode(at, bytes)?.record
-            && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(&payload)?
-            && let Some(adapter::Evidence::Applied { batch_digest, .. }) = tx.receipt().adapter
-        {
-            return Ok(batch_digest);
-        }
-        Ok(rtdb_fold::digest::stored_frame_digest(bytes))
+    pub(super) fn frame_digest(&self, _at: Lsn, bytes: &[u8]) -> Result<[u8; 32]> {
+        rtdb_tx::log_entry::frame_evidence(bytes).map(|(digest, _)| digest)
     }
 
     /// The writer's seal of the committed tip, signed now under its segment's key: no keeper is asked. `None` on a

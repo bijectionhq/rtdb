@@ -888,35 +888,6 @@ impl Agent {
     }
 }
 
-/// A heads read asks a writer here for its tip without holding the database, so the read keeps none of them awake.
-impl crate::heads::LocalTips for Agent {
-    fn tip(&self, db: Db) -> Fut<'_, Option<rtdb_types::writer_seal::WriterSeal>> {
-        Box::pin(async move {
-            let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
-            let Some(serving) = serving else { return Ok(None) };
-            serving.database().lock().await.write_view().tip_seal().await
-        })
-    }
-
-    fn writer_epoch(&self, db: Db, segment: logkeeper_contract::SegmentId) -> Fut<'_, Option<u64>> {
-        Box::pin(async move {
-            let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
-            let Some(serving) = serving else { return Ok(None) };
-            Ok(serving.database().lock().await.seat_status().writer_epoch_on(segment))
-        })
-    }
-
-    fn check_scope(&self, db: Db, pool: Pool, writer_epoch: u64) -> Fut<'_, bool> {
-        Box::pin(async move {
-            if &pool != self.pool() { return Ok(false); }
-            let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
-            let Some(serving) = serving else { return Ok(false) };
-            serving.database().lock().await.require_scope(writer_epoch).await?;
-            Ok(true)
-        })
-    }
-}
-
 #[async_trait::async_trait]
 impl Holdings for Agent {
     async fn database(&self, name: &str) -> Result<Option<LineageDbId>> {

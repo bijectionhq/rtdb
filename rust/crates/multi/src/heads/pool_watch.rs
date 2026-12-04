@@ -228,7 +228,7 @@ impl PoolWatch {
                 Err(error) => return Err(refusal(&log_error(error))),
             };
         }
-        let seals = match log
+        let path = match log
             .reads
             .seals_after(&segment, after, SEALS_PER_DATABASE)
             .await
@@ -241,12 +241,15 @@ impl PoolWatch {
             }
             Err(error) => return Err(refusal(&log_error(error))),
         };
-        if seals.is_empty() && after < recorded {
+        if !path.windows(2).all(|pair| pair[1].links_onto(&pair[0]) || pair[1].reseals(&pair[0])) {
+            return Err(refusal(&log_error(Refusal::Corrupted)));
+        }
+        if path.is_empty() && after < recorded {
             return self.archive_after_reclaim(log, resume.as_ref(), after, recorded).await;
         }
         let mut prior = cursor;
         let mut through = after;
-        seals
+        path
             .iter()
             .map(|seal| {
                 prior = Some(linked(log, prior, through, &segment.genesis, seal)?);

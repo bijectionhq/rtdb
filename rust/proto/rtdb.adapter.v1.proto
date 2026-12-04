@@ -702,11 +702,9 @@ message EraseReply {
 
 // rtdb.adapter.v1.heads. Unary; the request carries no rows, and is served on
 // any node of the cell for databases of any pool, with no database route.
-// It reads each database's head register and never wakes a database: a parked
-// or ended database is answered from its register alone, and an awake one
-// from its writer's own state on the node that writes it, else from one
-// keeper query of its segment. Its cost is a bounded number of register reads
-// and at most one keeper query per database asked, whatever the cell holds.
+// Each database's scope, cut, recorded time and frame digest come from a
+// single observation of its head register. The read never wakes or attaches
+// a database. A parked checkpoint also reads its matching retained seal.
 // Each database is authorized as a read of it is; one the principal may not
 // read is refused Unauthorized in its own entry, and the others are answered.
 message HeadsRequest {
@@ -717,10 +715,8 @@ message HeadsRequest {
 message HeadQuery {
   // 16 bytes.
   bytes database_id = 1;
-  // The last of the client's floor seal in the database's current segment.
-  // When set and below the head's seal, the awake head's evidence carries the
-  // seal path from it.
-  optional uint64 since_last = 2;
+  // Seal paths are served by pool_watch.
+  optional uint64 since_last = 2 [deprecated = true];
 }
 
 message HeadsRead {
@@ -789,22 +785,24 @@ message HeadEvidence {
   oneof head {
     AwakeHead awake = 3;
     ParkedHead parked = 4;
-    EndedHead ended = 5;
+    EndedHead ended = 5 [deprecated = true];
     Refusal refusal = 6;
   }
+  // The serving scope at this version. Absent on a refusal.
+  ServingScope scope = 7;
+  // The position recorded in the register and the newest batch time at or
+  // below it. An awake head records the end preceding its current segment.
+  Cut cut = 8;
+  // 32 bytes when the cut names a frame in this database's log.
+  optional bytes frame_digest = 9;
 }
 
 // Hot: one segment, one writer.
 message AwakeHead {
-  // The segment's genesis is always present. seal is the newest seal the
-  // writer's node holds, or one keeper query found, of the segment's
-  // committed tip; empty while the segment holds no batch.
+  // The observed segment's inline genesis. The batch seal is empty.
   SealEvidence sealed = 1;
-  // With since_last: BatchSeal::put of the segment's batch seals ending above
-  // max(since_last, genesis.base - 1), ascending, each linking to the one
-  // before it, the last of them sealed.seal's batch end. Earlier segments'
-  // seals are not served here: the genesis predecessor links the path to them.
-  repeated bytes path = 2;
+  // Seal paths are served by pool_watch.
+  repeated bytes path = 2 [deprecated = true];
 }
 
 // Cold: parked, and no keeper holds anything for it. The register's root
@@ -820,9 +818,12 @@ message ParkedHead {
   // Sealed evidence is the keepers' fence certificate of the parked segment.
   bytes basis = 4;
   uint64 last_masking = 5;
+  // The retained inline genesis and Exact batch seal at the checkpoint cut.
+  // A checkpoint fenced before its first batch returns CutUnsealable.
+  SealEvidence exact = 6;
 }
 
-// End: no seal of the head is admitted again.
+// Retired heads return CutRetired.
 message EndedHead {
   message Moved {
     string pool = 1;

@@ -192,7 +192,6 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         logs: settings.logs, databases, sources: settings.sources, node: server.node().clone(), addr, standing: settings.standing,
         options: agent_options,
     })?;
-    settings.heads.attach(Arc::downgrade(&(Arc::clone(&agent) as Arc<dyn crate::heads::LocalTips>)));
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     let front = Arc::new(Front { holdings: Arc::clone(&agent) as Arc<dyn Holdings>, tls: settings.client_tls, listeners });

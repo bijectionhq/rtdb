@@ -39,6 +39,31 @@ impl RecordLog for DbLog {
     }
 }
 
+/// The digest an Exact read gives a frame, and the frame’s effect on recorded batch time.
+pub fn frame_evidence(bytes: &[u8]) -> Result<([u8; 32], rtdb_log::scoped_head::FrameTime)> {
+    use rtdb_log::scoped_head::FrameTime;
+
+    let stored = || rtdb_fold::digest::stored_frame_digest(bytes);
+    let record = Record::decode(&unframe(bytes)?.record)?;
+    match record {
+        Record::Tx { payload, .. } => match TransactionRecord::decode(&payload)? {
+            TransactionRecord::Tx(tx) => {
+                let receipt = tx.receipt();
+                let digest = match receipt.adapter {
+                    Some(rtdb_types::adapter::Evidence::Applied { batch_digest, .. }) => batch_digest,
+                    _ => stored(),
+                };
+                let time = receipt.system_time.0;
+                Ok((digest, if tx.needs_terminal() { FrameTime::Pending(time) } else { FrameTime::Batch(time) }))
+            }
+            // Legacy transaction control variants are carried as standalone records by the placed writer.
+            _ => Ok((stored(), FrameTime::Control)),
+        },
+        Record::Settle { tx_lsn } | Record::Refuse { tx_lsn } => Ok((stored(), FrameTime::Terminal(Lsn(tx_lsn)))),
+        _ => Ok((stored(), FrameTime::Control)),
+    }
+}
+
 /// The applied record and its byte digest, when the caller read the log bytes at the head.
 pub struct AppliedLogHead<'a> {
     pub at: Lsn,

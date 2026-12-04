@@ -4,13 +4,13 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, EndCause, FenceCertificate, Head, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, ReadResult, Reads,
+    BatchSeal, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, EndCause, FenceCertificate, Head, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, Next, ReadResult, Reads,
     Refusal, RootBasis, Scope, SegmentGenesis, SegmentRef, Versioned, WriteResult, fork_chain,
 };
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
-use crate::{LogLimits, scoped_head::ScopedHeadRegisters};
+use crate::{LogLimits, scoped_head::{HeadObservation, PARK_CUT, RecordedCut, ScopedHeadRegisters}};
 use rtdb_types::log_address;
 
 /// One pool's log, as one node holds it: the four roles of the pool's log handle, the verifier every head read through
@@ -123,12 +123,19 @@ impl DatabaseLog {
     }
 
     pub async fn head_with_epoch(&self) -> ReadResult<(Versioned<Head>, u64)> {
-        if let Some(registers) = &self.scoped_heads {
-            return registers.read(&self.db).await;
-        }
+        let observed = self.observe_head().await?;
+        Ok((observed.head, observed.writer_epoch))
+    }
+
+    pub async fn observe_head(&self) -> ReadResult<HeadObservation> {
+        if let Some(registers) = &self.scoped_heads { return registers.read(&self.db).await; }
         let head = self.head().await?;
-        let epoch = head.version.0;
-        Ok((head, epoch))
+        Ok(HeadObservation { writer_epoch: head.version.0, head, cut: RecordedCut::default() })
+    }
+
+    pub async fn seal_parked(&self, version: HeadVersion, next: Next, cut: RecordedCut) -> WriteResult<Versioned<Head>> {
+        let Next::Park { through, .. } = &next else { return Err(Refusal::InvalidBasis.into()); };
+        PARK_CUT.scope((self.db.clone(), version, *through, cut), self.heads.seal(&self.db, version, next)).await.map(|sealed| sealed.into_head())
     }
 
     /// Creates a fork child or declared-loss successor as Cold at its parent checkpoint's cap.

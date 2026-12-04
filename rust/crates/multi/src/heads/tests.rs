@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use logkeeper::{KeeperSet, Log, LogConfig, MemoryRegisters};
+use logkeeper::{Condition, KeeperSet, Log, LogConfig, MemoryRegisters, RegisterError, RegisterStore, Tag, head_key};
 use logkeeper_contract::{
-    CellId, DbRef, EMPTY_CHAIN, Ending, FetchedRoot, IdentityVerifier, Next, NodeId, PoolId, Record, RootBasis, RootFetch,
-    Scope, Writer as _, root_digest,
+    BoxFuture, CellId, DbRef, EMPTY_CHAIN, Ending, FetchedRoot, Head, IdentityVerifier, Lsn, Next, NodeId, PoolId, Record, Refusal,
+    RootBasis, RootFetch, Scope, SegmentRef, Writer as _, chain_base, root_digest,
 };
 use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
 use rtdb_adapter_server::protocol::seal_evidence::{decode, verify};
@@ -13,8 +13,10 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_store::directory::registers::{name::NameRecord, named::NamedRecord, route::{RouteRecord, Tier}};
 use rtdb_store::directory::{FileStore, Pool};
 use rtdb_adapter_server::AdapterHeadsRoute;
-use rtdb_log::{PoolLog, SeatWriter, scoped_head::ScopedHeadRegisters};
+use rtdb_log::{PoolLog, SeatWriter, scoped_head::{CutCodec, FrameTime, RecordedCut, ScopedHeadRegisters}};
 use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_types::writer_seal::WriterSeal;
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::*;
@@ -27,79 +29,45 @@ fn pool_id() -> PoolId { PoolId::new("pool").unwrap() }
 
 fn address(db: Db) -> DbRef { rtdb_types::log_address::db_ref(&Scope { cell: cell_id(), pool: pool_id() }, db.0) }
 
-/// The one pool's log, as every pool's, its reads through [`BatchedReads`].
 struct OneLog {
     log: Arc<Log>,
     scoped_heads: Arc<ScopedHeadRegisters>,
-    reads: Arc<BatchedReads>,
     verifier: Arc<dyn IdentityVerifier>,
 }
 
 impl Logs for OneLog {
     fn of(&self, _: &Pool) -> Result<PoolLog> {
-        let pool = PoolLog::new(Arc::clone(&self.log), Arc::clone(&self.verifier), None, Scope { cell: cell_id(), pool: pool_id() })
-            .with_scoped_heads(Arc::clone(&self.scoped_heads));
-        Ok(PoolLog { reads: Arc::clone(&self.reads) as Arc<dyn logkeeper_contract::Reads>, ..pool })
+        Ok(PoolLog::new(Arc::clone(&self.log), Arc::clone(&self.verifier), None, Scope { cell: cell_id(), pool: pool_id() })
+            .with_scoped_heads(Arc::clone(&self.scoped_heads)))
     }
 }
 
-/// The log's reads, counting each batched `heads` call and the databases it names, and, once `unlink` is set, serving
-/// each seal path in reverse, as a keeper serving another history would.
-struct BatchedReads {
-    inner: Arc<Log>,
-    batches: std::sync::Mutex<Vec<usize>>,
-    unlink: std::sync::atomic::AtomicBool,
+struct ChangingRegisters {
+    inner: MemoryRegisters,
+    after_get: std::sync::Mutex<Option<Bytes>>,
 }
 
-impl logkeeper_contract::Reads for BatchedReads {
-    fn head<'a>(&'a self, db: &'a DbRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<Versioned<Head>>>> {
-        self.inner.head(db)
-    }
-    fn fresh<'a>(&'a self, db: &'a DbRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Fresh>> {
-        self.inner.fresh(db)
-    }
-    fn query<'a>(&'a self, segment: &'a SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Query>> {
-        self.inner.query(segment)
-    }
-    fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize)
-        -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Page>>
-    {
-        self.inner.read(segment, from, max)
-    }
-    fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<SegmentRef>>> {
-        self.inner.predecessor(segment)
-    }
-    fn genesis<'a>(&'a self, segment: logkeeper_contract::SegmentId, members: &'a [logkeeper_contract::Member])
-        -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<SegmentRef>>
-    {
-        self.inner.genesis(segment, members)
-    }
-    fn latest_seal<'a>(&'a self, segment: &'a SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<BatchSeal>>> {
-        self.inner.latest_seal(segment)
-    }
-    fn seals_after<'a>(&'a self, segment: &'a SegmentRef, after: Lsn, max: usize)
-        -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Vec<BatchSeal>>>
-    {
+impl RegisterStore for ChangingRegisters {
+    fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
-            let mut path = self.inner.seals_after(segment, after, max).await?;
-            if self.unlink.load(std::sync::atomic::Ordering::SeqCst) {
-                path.reverse();
+            let observed = self.inner.get(key).await?;
+            let next = self.after_get.lock().unwrap().take();
+            if let Some(next) = next {
+                let (_, tag) = observed.as_ref().unwrap();
+                self.inner.put(key, next, Condition::Matches(tag.clone())).await?;
             }
-            Ok(path)
+            Ok(observed)
         })
     }
-    fn seal_holding<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<BatchSeal>> {
-        self.inner.seal_holding(segment, at)
+
+    fn put<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+        self.inner.put(key, bytes, condition)
     }
-    fn recovery_bound<'a>(&'a self, segment: &'a SegmentRef, held: &'a BatchSeal)
-        -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::RecoveryBound>>
-    {
-        self.inner.recovery_bound(segment, held)
-    }
-    fn heads<'a>(&'a self, dbs: &'a [DbRef]) -> logkeeper_contract::BoxFuture<'a, Vec<logkeeper_contract::ReadResult<Option<Versioned<Head>>>>> {
-        self.batches.lock().unwrap().push(dbs.len());
-        self.inner.heads(dbs)
-    }
+}
+
+fn frame(bytes: &[u8]) -> Result<([u8; 32], FrameTime)> {
+    let time = <[u8; 8]>::try_from(bytes).ok().map_or(FrameTime::Control, |bytes| FrameTime::Batch(i64::from_be_bytes(bytes)));
+    Ok((Sha256::digest(bytes).into(), time))
 }
 
 struct NoHttp;
@@ -124,7 +92,7 @@ struct Fixture {
     keepers: Arc<CountingPort>,
     head_registers: Arc<CountingRegisters>,
     log: Arc<Log>,
-    reads: Arc<BatchedReads>,
+    changing: Arc<ChangingRegisters>,
     registers: Registers,
     heads: Arc<NodeHeads>,
     memory: MemoryKeepers,
@@ -147,7 +115,8 @@ impl Fixture {
     fn new() -> Self {
         let memory = MemoryKeepers::new(3, 3, u64::try_from(Q.as_millis()).unwrap()).in_cell(cell_id()).unwrap();
         let keepers = CountingPort::new(memory.port([1; 32], NodeId(1), cell_id(), pool_id()));
-        let head_registers = CountingRegisters::new(Arc::new(MemoryRegisters::new()));
+        let changing = Arc::new(ChangingRegisters { inner: MemoryRegisters::new(), after_get: Default::default() });
+        let head_registers = CountingRegisters::new(changing.clone());
         let scoped_heads = Arc::new(ScopedHeadRegisters::new(head_registers.clone()));
         let segment_keys = Arc::new(MemorySegmentKeys::new());
         let roots = Arc::new(WatchRoots::default());
@@ -156,12 +125,12 @@ impl Fixture {
             cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), roots.clone(),
         ).unwrap());
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
-        let reads = Arc::new(BatchedReads { inner: Arc::clone(&log), batches: Default::default(), unlink: Default::default() });
-        let logs = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads: scoped_heads.clone(), reads: Arc::clone(&reads), verifier: memory.identities() });
+        scoped_heads.bind_log(&log, CutCodec { frame, root_time: |_| None });
+        let logs = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads: scoped_heads.clone(), verifier: memory.identities() });
         let heads = NodeHeads::new(registers.clone(), logs, Cell::new("cell"));
         let archive = Arc::new(MemoryStore::default());
         heads.attach_pool_watch(Pool::new("pool"), "domain", archive.clone());
-        Self { keepers, head_registers, log, reads, registers, heads, memory, segment_keys, scoped_heads, roots, archive }
+        Self { keepers, head_registers, log, changing, registers, heads, memory, segment_keys, scoped_heads, roots, archive }
     }
 
     /// A database bound to `name` in the pool, born parked.
@@ -463,7 +432,6 @@ async fn a_heads_read_of_parked_databases_wakes_none() {
     assert!(keepers.is_empty(), "no keeper is asked, so no segment is made: {keepers:?}");
     assert_eq!(registers.get("put"), None, "no head is sealed");
     assert_eq!(registers.get("get"), Some(&queries.len()), "one head register read per database");
-    assert_eq!(*fixture.reads.batches.lock().unwrap(), [queries.len()], "one batched heads read for the pool's databases");
     for query in &queries {
         let db = Db(Uuid::from_slice(&query.database_id).unwrap());
         assert!(matches!(fixture.log.head(&address(db)).await.unwrap().unwrap().value, Head::Cold { .. }), "still parked");
@@ -471,8 +439,7 @@ async fn a_heads_read_of_parked_databases_wakes_none() {
 }
 
 #[tokio::test]
-async fn heads_over_awake_parked_and_ended_databases_return_their_kinds() {
-    use proto::ended_head::Cause;
+async fn heads_refuses_a_retired_head_without_refusing_other_databases() {
 
     let fixture = Fixture::new();
     let awake = fixture.create("awake", 1).await;
@@ -493,59 +460,111 @@ async fn heads_over_awake_parked_and_ended_databases_return_their_kinds() {
 
     let Some(Kind::Awake(head)) = &heads[0].head else { panic!("an awake head: {:?}", heads[0]) };
     let (genesis, seal) = decode(head.sealed.as_ref().unwrap(), None).unwrap();
-    let seal = verify(&genesis, &seal.expect("the segment holds a batch")).unwrap();
-    assert_eq!((seal.seal.last, seal.committed()), (Lsn(1), true), "the writer's seal of the committed tip");
-    assert!(head.path.is_empty(), "no path was asked for");
+    assert!(seal.is_none());
+    assert_eq!(genesis.predecessor_end(), Lsn(0));
+    assert_eq!(heads[0].cut.as_ref().unwrap().position, 0);
     assert!(matches!(&heads[1].head, Some(Kind::Parked(head)) if head.through == 0 && head.chain.as_ref() == EMPTY_CHAIN));
-    assert!(matches!(&heads[2].head, Some(Kind::Ended(head))
-        if head.end == 0 && matches!(&head.cause, Some(Cause::Terminal(terminal)) if terminal.memo.as_ref() == b"memo" && terminal.last_genesis.is_empty())));
+    assert_eq!(heads[2].head, Some(refused(Reason::CutRetired(proto::refusal::CutRetired {
+        cut: Some(proto::Cut { database_id: queries[2].database_id.clone(), position: 0, time_micros: None }),
+    }))));
     assert!(matches!(&heads[3].head, Some(Kind::Refusal(refusal)) if matches!(refusal.reason, Some(Reason::Unauthorized(_)))), "one database the principal may not read");
     assert!(matches!(&heads[4].head, Some(Kind::Refusal(refusal)) if matches!(refusal.reason, Some(Reason::Gone(_)))), "an id no name binds");
-    assert!(heads[..3].iter().all(|head| head.version > 0));
-
-    let with_path = fixture.read(reader(&["awake"]).await, &queries[5..]).await;
-    let Some(Kind::Awake(head)) = &with_path[0].head else { panic!("an awake head") };
-    assert_eq!(head.path.len(), 1, "the seals since the floor");
-    assert_eq!(BatchSeal::decode(&head.path[0]).map(|seal| seal.last), Some(Lsn(1)));
-}
-
-/// The writer this node holds of one database.
-struct HeldTip(Db, WriterSeal, u64);
-
-impl LocalTips for HeldTip {
-    fn tip(&self, db: Db) -> Fut<'_, Option<WriterSeal>> {
-        let tip = (db == self.0).then(|| self.1.clone());
-        Box::pin(async move { Ok(tip) })
-    }
-
-    fn writer_epoch(&self, db: Db, segment: SegmentId) -> Fut<'_, Option<u64>> {
-        let epoch = (db == self.0 && segment == self.1.genesis.id()).then_some(self.2);
-        Box::pin(async move { Ok(epoch) })
-    }
-
-    fn check_scope(&self, _: Db, _: Pool, _: u64) -> Fut<'_, bool> {
-        Box::pin(async { Ok(false) })
-    }
+    assert!(heads[..2].iter().all(|head| head.version > 0));
 }
 
 #[tokio::test]
-async fn an_awake_head_this_node_writes_is_sealed_here_with_no_keeper_round() {
+async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     let fixture = Fixture::new();
-    let awake = fixture.create("awake", 1).await;
-    let cold = fixture.log.head(&address(awake)).await.unwrap().unwrap();
-    let (hot, writer) = fixture.log.seal(&address(awake), cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
-    let writer = writer.expect("a hot seal");
-    writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"one"))]).await.unwrap();
-    let tip = WriterSeal { genesis: hot.value.segment().unwrap().genesis, seal: Some(writer.committed_seal(Lsn(1)).unwrap()) };
-    let held: Arc<dyn LocalTips> = Arc::new(HeldTip(awake, tip.clone(), hot.version.0));
-    fixture.heads.attach(Arc::downgrade(&held));
+    let db = fixture.create("awake", 1).await;
+    let address = address(db);
+    let cold = fixture.log.head(&address).await.unwrap().unwrap();
+    let (hot, writer) = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let writer = SeatWriter::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
+    let first = 9i64.to_be_bytes();
+    writer.append(Lsn(1), vec![Record::plain(Bytes::copy_from_slice(&first))]).await.unwrap();
+    writer.roll(writer.segment().id, None).await.unwrap();
+    let first_roll = fixture.log.head(&address).await.unwrap().unwrap();
+    let key = head_key(&address);
+    let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
+    writer.append(Lsn(2), vec![Record::plain(Bytes::copy_from_slice(&19i64.to_be_bytes()))]).await.unwrap();
+    let replacement = fixture.log.seal(&address, first_roll.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
+    let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
+    fixture.changing.inner.put(&key, old, Condition::Matches(tag)).await.unwrap();
+    *fixture.changing.after_get.lock().unwrap() = Some(new);
     fixture.take();
 
-    let heads = fixture.read(reader(&["awake"]).await, &[query(awake, None)]).await;
-    let (keepers, _) = fixture.take();
-    let Some(Kind::Awake(head)) = &heads[0].head else { panic!("an awake head") };
-    assert_eq!(decode(head.sealed.as_ref().unwrap(), None).unwrap(), (tip.genesis, tip.seal));
-    assert!(keepers.is_empty(), "the local writer's own seal: {keepers:?}");
+    let query = query(db, None);
+    let route = HeadsRoute(fixture.heads.clone());
+    let heads = route.bind(reader(&["awake"]).await, Some(hot.version.0)).heads(vec![query.clone()]).await.unwrap();
+    let answer = &heads[0];
+    assert_eq!(answer.version, first_roll.version.0);
+    assert_eq!(answer.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, hot.version.0);
+    assert_eq!(answer.cut, Some(proto::Cut { database_id: query.database_id, position: 1, time_micros: Some(9) }));
+    assert_eq!(answer.frame_digest, Some(Bytes::copy_from_slice(&Sha256::digest(first))));
+    let Some(Kind::Awake(awake)) = &answer.head else { panic!("expected an awake answer: {answer:?}") };
+    assert_eq!(decode(awake.sealed.as_ref().unwrap(), None).unwrap().0.id(), first_roll.value.segment().unwrap().id);
+    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
+    assert_eq!(fixture.log.head(&address).await.unwrap().unwrap(), replacement);
+}
+
+#[tokio::test]
+async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
+    let fixture = Fixture::new();
+    let db = fixture.create("parked", 1).await;
+    let address = address(db);
+    let cold = fixture.log.head(&address).await.unwrap().unwrap();
+    let (hot, writer) = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let writer = writer.unwrap();
+    let segment = writer.segment().clone();
+    let bytes = 9i64.to_be_bytes();
+    let end = writer.append(Lsn(1), vec![Record::plain(Bytes::copy_from_slice(&bytes))]).await.unwrap();
+    let seal = writer.committed_seal(Lsn(1)).unwrap();
+    let root = Bytes::from_static(b"root at 1");
+    let log = fixture.heads.logs.of(&Pool::new("pool")).unwrap().database(db.0);
+    let digest: [u8; 32] = Sha256::digest(bytes).into();
+    let parked = log.seal_parked(hot.version, Next::Park { root: root.clone(), through: Lsn(1), chain: end.chain, last_masking: Lsn(0) },
+        RecordedCut::parked(Some(9), digest)).await.unwrap();
+    let checkpoint = parked.value.checkpoint().unwrap();
+    let basis = RootBasis::Checkpoint(Box::new(checkpoint.clone()));
+    fixture.roots.0.lock().unwrap().push(FetchedRoot { bytes: root.clone(), db: address, through: Lsn(1), chain: end.chain, basis: basis.clone() });
+    let kept = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
+    fixture.registers.parked_seals().keep_parked_seal(&Cell::new("cell"), db,
+        &rtdb_store::directory::registers::parked_seal::ParkedSeal { sealed: kept.bytes().unwrap() }).await.unwrap();
+    fixture.log.drop_segment(&segment, checkpoint).await.unwrap();
+    fixture.take();
+
+    let heads = fixture.read(reader(&["parked"]).await, &[query(db, None)]).await;
+    assert_eq!(heads[0].version, parked.version.0);
+    assert_eq!(heads[0].cut.as_ref().unwrap().time_micros, Some(9));
+    assert_eq!(heads[0].frame_digest.as_deref(), Some(digest.as_slice()));
+    let Some(Kind::Parked(evidence)) = &heads[0].head else { panic!("expected parked evidence: {heads:?}") };
+    assert_eq!(evidence.root, root);
+    assert_eq!(RootBasis::decode(&evidence.basis), Some(basis));
+    let exact = evidence.exact.as_ref().unwrap();
+    assert_eq!(exact.kind, i32::from(proto::SealKind::Exact));
+    assert_eq!(decode(exact, None).unwrap(), (kept.genesis, kept.seal));
+    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
+}
+
+#[tokio::test]
+async fn heads_refuses_an_empty_fenced_checkpoint_as_unsealable() {
+    let fixture = Fixture::new();
+    let db = fixture.create("parked", 1).await;
+    let address = address(db);
+    let cold = fixture.log.head(&address).await.unwrap().unwrap();
+    let hot = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
+    let segment = hot.value.segment().unwrap();
+    fixture.log.seal(&address, hot.version, Next::Park {
+        root: Bytes::from_static(b"empty checkpoint"), through: Lsn(0), chain: chain_base(segment.id), last_masking: Lsn(0),
+    }).await.unwrap();
+    fixture.take();
+
+    let query = query(db, None);
+    let heads = fixture.read(reader(&["parked"]).await, &[query.clone()]).await;
+    assert_eq!(heads[0].head, Some(refused(Reason::CutUnsealable(proto::refusal::CutUnsealable {
+        cut: Some(proto::Cut { database_id: query.database_id, position: 0, time_micros: None }),
+    }))));
+    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
 }
 
 #[tokio::test]
@@ -554,10 +573,7 @@ async fn scoped_head_confirmation_checks_the_writer_epoch() {
     let db = fixture.create("awake", 1).await;
     let cold = fixture.log.head(&address(db)).await.unwrap().unwrap();
     let (hot, _) = fixture.log.seal(&address(db), cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
-    let tip = WriterSeal { genesis: hot.value.segment().unwrap().genesis, seal: None };
     let epoch = hot.version.0;
-    let held: Arc<dyn LocalTips> = Arc::new(HeldTip(db, tip, epoch));
-    fixture.heads.attach(Arc::downgrade(&held));
     let principal = reader(&["awake"]).await;
     let route = HeadsRoute(Arc::clone(&fixture.heads));
     let refused = route.bind(Arc::clone(&principal), Some(epoch + 1)).heads(vec![query(db, None)]).await.unwrap();
@@ -591,9 +607,6 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     assert_eq!(after, before);
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
 
-    let tip = WriterSeal { genesis: writer.segment().genesis, seal: None };
-    let held: Arc<dyn LocalTips> = Arc::new(HeldTip(db, tip, hot.version.0));
-    fixture.heads.attach(Arc::downgrade(&held));
     let current = route.bind(Arc::clone(&principal), Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(vec![query.clone()]).await.unwrap();
     assert!(matches!(current[0].head, Some(Kind::Awake(_))));
 
@@ -611,24 +624,4 @@ fn refused_scope(db: Db, epoch: u64) -> Kind {
             proto::ScopeRef { database_id: Bytes::copy_from_slice(db.0.as_bytes()), writer_epoch: epoch }, "pool", "cell",
         )),
     }))
-}
-
-#[tokio::test]
-async fn a_seal_path_whose_seals_do_not_link_is_refused_as_corrupted() {
-    let fixture = Fixture::new();
-    let awake = fixture.create("awake", 1).await;
-    let cold = fixture.log.head(&address(awake)).await.unwrap().unwrap();
-    let (_, writer) = fixture.log.seal(&address(awake), cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
-    let writer = writer.expect("a hot seal");
-    writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"one"))]).await.unwrap();
-    writer.append(Lsn(2), vec![Record::plain(Bytes::from_static(b"two"))]).await.unwrap();
-    let principal = || reader(&["awake"]);
-
-    let linked = fixture.read(principal().await, &[query(awake, Some(0))]).await;
-    let Some(Kind::Awake(head)) = &linked[0].head else { panic!("an awake head: {linked:?}") };
-    assert_eq!(head.path.len(), 2, "two batches since the floor");
-
-    fixture.reads.unlink.store(true, std::sync::atomic::Ordering::SeqCst);
-    let unlinked = fixture.read(principal().await, &[query(awake, Some(0))]).await;
-    assert!(matches!(&unlinked[0].head, Some(Kind::Refusal(_))), "a path that neither links nor re-signs is refused: {unlinked:?}");
 }

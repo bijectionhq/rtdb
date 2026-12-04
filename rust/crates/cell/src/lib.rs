@@ -40,6 +40,7 @@ pub mod edge;
 pub mod format_gate;
 pub mod fresh;
 pub mod history;
+pub mod head_evidence;
 pub mod read_progress;
 pub mod read_tokens;
 pub mod timed_store;
@@ -229,7 +230,11 @@ impl LogkeeperLogs {
             segment_keys,
             Arc::clone(&parent_roots) as Arc<dyn RootFetch>,
         )
-        .map_err(tier_error)?;
+        .map_err(tier_error)?
+        .with_cut_codec(rtdb_log::scoped_head::CutCodec {
+            frame: rtdb_tx::log_entry::frame_evidence,
+            root_time: head_evidence::cold_root_time,
+        });
         let tier = Arc::new(tier);
         let _ = built.set(Arc::downgrade(&tier));
         Ok(Arc::new(Self {

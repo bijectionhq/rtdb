@@ -599,31 +599,48 @@ pub(super) fn heads(request: &proto::HeadsRequest) -> Result<(), Status> {
     Ok(())
 }
 
-/// One entry per query in query order, each of a head kind: an awake head with its segment's genesis and a seal path
-/// only where its query asked for one, a parked or ended head with its 32-byte chain digest, or a refusal.
 pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadEvidence]) -> Result<(), Status> {
     use proto::head_evidence::Head;
+    use crate::protocol::seal_evidence::{decode, verify};
 
     let invalid = || Status::internal("invalid adapter head evidence");
-    if heads.len() != request.databases.len() {
-        return Err(invalid());
-    }
+    if heads.len() != request.databases.len() { return Err(invalid()); }
     for (query, evidence) in request.databases.iter().zip(heads) {
-        let valid = evidence.database_id == query.database_id && match &evidence.head {
+        if evidence.database_id != query.database_id { return Err(invalid()); }
+        if let Some(Head::Refusal(refused)) = &evidence.head {
+            if evidence.version != 0 || evidence.scope.is_some() || evidence.cut.is_some() || evidence.frame_digest.is_some()
+                || refused.reason.is_none()
+            { return Err(invalid()); }
+            continue;
+        }
+        let cut = evidence.cut.as_ref().filter(|cut| cut.database_id == query.database_id).ok_or_else(invalid)?;
+        let scope = serving_scope_reply(evidence.scope.as_ref(), &query.database_id)?;
+        if scope.writer_epoch == 0 || scope.writer_epoch > evidence.version
+            || evidence.frame_digest.as_ref().is_some_and(|digest| digest.len() != 32 || cut.position == 0)
+        { return Err(invalid()); }
+        match &evidence.head {
             Some(Head::Awake(awake)) => {
-                let (genesis, seal) = awake.sealed.as_ref()
-                    .and_then(|sealed| crate::protocol::seal_evidence::decode(sealed, None).ok())
-                    .ok_or_else(invalid)?;
-                (awake.path.is_empty() || query.since_last.is_some() && seal.is_some())
-                    && seal.is_none_or(|seal| seal.span_valid(genesis.base))
+                let (genesis, seal) = awake.sealed.as_ref().and_then(|sealed| decode(sealed, None).ok()).ok_or_else(invalid)?;
+                if seal.is_some() || !awake.path.is_empty() || genesis.predecessor_end().0 != cut.position
+                    || genesis.db.db.0.to_be_bytes().as_slice() != query.database_id.as_ref()
+                { return Err(invalid()); }
             }
-            Some(Head::Parked(parked)) => parked.chain.len() == 32,
-            Some(Head::Ended(ended)) => ended.chain.len() == 32,
-            Some(Head::Refusal(refusal)) => refusal.reason.is_some(),
-            None => false,
-        };
-        if !valid {
-            return Err(invalid());
+            Some(Head::Parked(parked)) => {
+                if parked.chain.len() != 32 || parked.through != cut.position || scope.writer_epoch != evidence.version {
+                    return Err(invalid());
+                }
+                if let Some(exact) = &parked.exact {
+                    seal_kind(Some(exact), proto::SealKind::Exact)?;
+                    let (genesis, seal) = decode(exact, None).map_err(|_| invalid())?;
+                    let seal = seal.ok_or_else(invalid)?;
+                    let verified = verify(&genesis, &seal).map_err(|_| invalid())?;
+                    if !verified.holds(Lsn(cut.position)) || seal.last.0 != cut.position || seal.chain.as_slice() != parked.chain.as_ref()
+                        || genesis.db.db.0.to_be_bytes().as_slice() != query.database_id.as_ref()
+                        || evidence.frame_digest.is_none()
+                    { return Err(invalid()); }
+                }
+            }
+            _ => return Err(invalid()),
         }
     }
     Ok(())

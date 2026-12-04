@@ -411,10 +411,18 @@ impl CellLifecycle {
                 tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code, "A park settled with no frame or seal read");
                 None
             });
-            Ok((writer.seal_parked().await?, after, settled))
+            let kept = match (&settled, &segment) {
+                (Some(settled), Some(segment)) => settled.sealed.as_ref().filter(|seal| {
+                    seal.genesis.id() == segment.id && seal.seal.is_some_and(|batch| batch.last.0 == settled.position)
+                }),
+                _ => None,
+            };
+            if let Some(exact) = kept { self.keep_parked_seal(db, exact).await?; }
+            let kept = kept.is_some();
+            Ok((writer.seal_parked().await?, after, settled, kept))
         }.await;
         self.drop_writer(db).await;
-        let (head, after, settled) = parked?;
+        let (head, after, settled, kept) = parked?;
         let through = head.value.recorded().0;
         let settled = settled.filter(|settled| settled.position == through);
         let at_park = segment.as_ref().and_then(|segment| sealed_at_park(segment, &head.value));
@@ -430,7 +438,7 @@ impl CellLifecycle {
             Some(_) | None => None,
         };
         if let Some(segment) = &segment {
-            if let Some(seal) = &at_park {
+            if !kept && let Some(seal) = &at_park {
                 self.keep_parked_seal(db, seal).await?;
             }
             if recorded {
@@ -502,8 +510,7 @@ impl CellLifecycle {
     }
 
     /// Keeps `seal`, the writer's seal at the end a park recovered with the genesis of the segment the park is about to
-    /// drop, at `parked-seal/<cell>/<db>`. A failure is the park's, as a failed drop is: the head stays `Cold`, the
-    /// segment stays, and the next park or writer drops it.
+    /// drop, at `parked-seal/<cell>/<db>`. A failed write keeps the segment for the next park or writer.
     async fn keep_parked_seal(&self, db: Db, seal: &rtdb_types::writer_seal::WriterSeal) -> Result<()> {
         let sealed = seal.bytes().ok_or_else(|| Anomaly::fault("rtdb.multi/parked-seal", "A parked seal carries no seal"))?;
         let kept = rtdb_store::directory::registers::parked_seal::ParkedSeal { sealed };

@@ -1879,16 +1879,18 @@ fn head_query(byte: u8) -> proto::HeadQuery {
 }
 
 fn parked(byte: u8) -> proto::HeadEvidence {
+    let database_id = Bytes::from(vec![byte; 16]);
     proto::HeadEvidence {
-        database_id: Bytes::from(vec![byte; 16]),
+        scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 1 }, "p", "c")),
+        cut: Some(proto::Cut { database_id: database_id.clone(), position: 0, time_micros: None }),
+        database_id,
         version: 1,
         head: Some(proto::head_evidence::Head::Parked(proto::ParkedHead {
             through: 0,
             chain: Bytes::from_static(&[0; 32]),
-            root: Bytes::new(),
-            basis: Bytes::new(),
-            last_masking: 0,
+            ..Default::default()
         })),
+        frame_digest: None,
     }
 }
 

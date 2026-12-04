@@ -32,10 +32,10 @@
     },
     {
       "paths": [
-        "rust/crates/multi/src/heads.rs"
+        "rust/crates/multi/src/heads/pool_watch.rs"
       ],
       "require": {
-        "the keeper path accepts only links and genuine reseals": "if\\s+!path\\.windows\\(2\\)\\.all\\(\\|pair\\|\\s*pair\\[1\\]\\.links_onto\\(\\&pair\\[0\\]\\)\\s+\\|\\|\\s+pair\\[1\\]\\.reseals\\(\\&pair\\[0\\]\\)\\)\\s*\\{\\s*return\\s+Err\\(log_error\\(Refusal::Corrupted\\)\\);\\s*\\}"
+        "the keeper path accepts only links and genuine reseals": "if\\s+!path\\.windows\\(2\\)\\.all\\(\\|pair\\|\\s*pair\\[1\\]\\.links_onto\\(\\&pair\\[0\\]\\)\\s+\\|\\|\\s+pair\\[1\\]\\.reseals\\(\\&pair\\[0\\]\\)\\)\\s*\\{\\s*return\\s+Err\\(refusal\\(\\&log_error\\(Refusal::Corrupted\\)\\)\\);\\s*\\}"
       }
     },
     {
@@ -89,7 +89,7 @@
         "rust/crates/cell/src/lifecycle.rs"
       ],
       "require": {
-        "a park keeps a committed checkpoint seal before dropping the segment": "if\\s+let\\s+Some\\(seal\\)\\s+=\\s+\\&at_park\\s+\\{\\s+self\\.keep_parked_seal\\(db,\\s+seal\\)\\.await\\?;\\s+\\}\\s+if\\s+recorded\\s+\\{\\s+self\\.drop_parked_segment\\(segment,\\s+\\&head\\)\\.await\\?;",
+        "a park keeps a committed checkpoint seal before dropping the segment": "if\\s+!kept\\s+\\&\\&\\s+let\\s+Some\\(seal\\)\\s+=\\s+\\&at_park\\s+\\{\\s+self\\.keep_parked_seal\\(db,\\s+seal\\)\\.await\\?;\\s+\\}\\s+if\\s+recorded\\s+\\{\\s+self\\.drop_parked_segment\\(segment,\\s+\\&head\\)\\.await\\?;",
         "a parked seal must match the committed checkpoint and hold the cut": "let\\s+CheckpointEvidence::Committed\\s+\\{\\s+genesis:\\s+header,\\s+batch_seal\\s+\\}\\s+=\\s+\\&checkpoint\\.evidence\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?kept\\.seal\\.is_some_and\\(\\|seal\\|\\s+seal\\.holds\\(at\\)\\s+\\&\\&\\s+seal\\.last\\s+==\\s+checkpoint\\.through\\s+\\&\\&\\s+seal\\.chain\\s+==\\s+checkpoint\\.chain\\)[\\s\\S]*?if\\s+!batch_seal\\.holds\\(at\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}"
       }
     },

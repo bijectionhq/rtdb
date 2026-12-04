@@ -124,8 +124,6 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     };
     // An adapter handoff on this node asks the database's rank successor to seal over it.
     let configuration = configuration.with_adapter_handoff(Arc::new(crate::handoff::HandToSuccessor::new(&identity, registers.clone(), runtime_clock)?));
-    // The adapter's heads read reads every pool's head registers through this node's log tier, and asks the writers this
-    // node holds once its agent runs.
     let heads = crate::heads::NodeHeads::new(
         registers.clone(), Arc::clone(&logs) as Arc<dyn rtdb_cell::Logs>, rtdb_store::directory::Cell::new(identity.scope().cell.to_string()),
     );

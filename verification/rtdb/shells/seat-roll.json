@@ -53,7 +53,15 @@
         "rust/crates/writer/src/multi/park.rs"
       ],
       "require": {
-        "park seals the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?;\\s*let writer_epoch = WriterEpoch \\{ epoch: rtdb_log::db_log::Epoch\\(version\\.0\\) \\};\\s*match seat\\.log\\.heads\\.seal\\(&seat\\.log\\.db, version, parked\\.root\\.park\\(parked\\.chain\\)\\?\\)\\.await"
+        "park seals the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?;\\s*let writer_epoch = WriterEpoch \\{ epoch: rtdb_log::db_log::Epoch\\(version\\.0\\) \\};\\s*match seat\\.log\\.seal_parked\\(version, parked\\.root\\.park\\(parked\\.chain\\)\\?, parked\\.recorded\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_log.rs"
+      ],
+      "require": {
+        "the park seals the same database and version with its recorded cut": "PARK_CUT\\.scope\\(\\(self\\.db\\.clone\\(\\), version, \\*through, cut\\), self\\.heads\\.seal\\(\\&self\\.db, version, next\\)\\)\\.await"
       }
     },
     {
