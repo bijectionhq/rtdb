@@ -14,7 +14,7 @@ use crate::{
     stamp::{encode, fill, stamp_bytes, STAMP_BYTES},
     store_apply::{
         admits_grouped_close_arms, decide_store_apply, should_apply_primary_bounds,
-        should_stage_primary_closes, timed_store_may_publish, ClockVerdict, StoreApplyDecision,
+        should_stage_primary_closes, timed_store_may_publish, ClockVerdict, StoreApplyDecision, StoreApplyInput,
     },
     store_clock::judge_store_clock,
     writer_fence::{admits_store_writer, CurrentWriter, RequestedWriter},
@@ -39,11 +39,28 @@ fn grouped_close_keeps_counter_ownership_in_both_arms() {
 }
 
 fn grouped_denial_never_stages_the_close() {
-    let clock = ClockVerdict::Committed { micros: 100, version: 2 };
-    let denial = decide_store_apply(true, None, clock, 1, 2, true, None, None, true);
-    let primary = decide_store_apply(
-        true, None, ClockVerdict::Committed { micros: 100, version: 2 }, 1, 2, true, None, None, false,
-    );
+    let denial = decide_store_apply(StoreApplyInput {
+        writer_ok: true,
+        first_failed_read: None,
+        clock: ClockVerdict::Committed { micros: 100, version: 2 },
+        head_version: 1,
+        position: 2,
+        mutates: true,
+        failed_bound: None,
+        failed_claim: None,
+        selected_denial: true,
+    });
+    let primary = decide_store_apply(StoreApplyInput {
+        writer_ok: true,
+        first_failed_read: None,
+        clock: ClockVerdict::Committed { micros: 100, version: 2 },
+        head_version: 1,
+        position: 2,
+        mutates: true,
+        failed_bound: None,
+        failed_claim: None,
+        selected_denial: false,
+    });
     let stages_denial = should_stage_primary_closes(&denial);
     let stages_primary = should_stage_primary_closes(&primary);
     assert(!stages_denial && stages_primary);
@@ -359,17 +376,17 @@ pub fn execute_provider_store_append(
     let position = head_version + 1;
     let apply_bounds = should_apply_primary_bounds(false);
     assert(apply_bounds);
-    let decision = decide_store_apply(
+    let decision = decide_store_apply(StoreApplyInput {
         writer_ok,
         first_failed_read,
-        clock_verdict,
+        clock: clock_verdict,
         head_version,
         position,
-        true,
-        None,
-        None,
-        false,
-    );
+        mutates: true,
+        failed_bound: None,
+        failed_claim: None,
+        selected_denial: false,
+    });
     let (winning_micros, winning_version) = match decision {
         StoreApplyDecision::ApplyPrimary { micros, version } => (micros, version),
         _ => return None,
@@ -542,10 +559,17 @@ pub fn provider_witnesses_and_controls() {
     assert(stale_res is None);
 
     // Control 2 (Changed deciding read): failed read index -> RecordConflict (zero writes).
-    let conflict_dec = decide_store_apply(
-        true, Some(4), ClockVerdict::Committed { micros: 200, version: 10 },
-        9, 10, true, None, None, false,
-    );
+    let conflict_dec = decide_store_apply(StoreApplyInput {
+        writer_ok: true,
+        first_failed_read: Some(4),
+        clock: ClockVerdict::Committed { micros: 200, version: 10 },
+        head_version: 9,
+        position: 10,
+        mutates: true,
+        failed_bound: None,
+        failed_claim: None,
+        selected_denial: false,
+    });
     assert(conflict_dec == StoreApplyDecision::RecordConflict { first_read: 4 });
     let conflict_reply = classify_append_reply(false, TransactOutcomeTag::Otherwise, true, true);
     assert(conflict_reply == WireReplyClass::Conflict);
@@ -556,10 +580,17 @@ pub fn provider_witnesses_and_controls() {
 
     // Control 3 (Partial publication): failed bound without denial -> RecordBoundRefusal (zero writes);
     // selected denial clears primary bounds; stamp placeholder inside prefix rejected by scope.
-    let bound_dec = decide_store_apply(
-        true, None, ClockVerdict::Committed { micros: 200, version: 10 },
-        9, 10, true, Some(0), None, false,
-    );
+    let bound_dec = decide_store_apply(StoreApplyInput {
+        writer_ok: true,
+        first_failed_read: None,
+        clock: ClockVerdict::Committed { micros: 200, version: 10 },
+        head_version: 9,
+        position: 10,
+        mutates: true,
+        failed_bound: Some(0),
+        failed_claim: None,
+        selected_denial: false,
+    });
     assert(bound_dec == StoreApplyDecision::RecordBoundRefusal { bound: 0 });
     let denial_bounds = should_apply_primary_bounds(true);
     assert(!denial_bounds);

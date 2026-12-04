@@ -25,6 +25,7 @@
   ],
   "min_verified_functions": 47,
   "required_functions": {
+    "proof::store_apply::decide_store_apply": "rust/crates/tx/src/transact/store_apply.rs",
     "proof::store_apply::timed_store_may_publish": "rust/crates/tx/src/transact/store_apply.rs",
     "proof::laws::a_timed_store_publication_requires_its_primary_before_the_exclusive_cutoff": "verification/verus/store_append_application/laws.rs",
     "proof::store_apply::admits_grouped_close_arms": "rust/crates/tx/src/transact/store_apply.rs",
