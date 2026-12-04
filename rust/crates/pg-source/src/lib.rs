@@ -6,8 +6,6 @@ mod driver;
 mod indexer;
 #[cfg(feature = "ingest")]
 mod metrics;
-#[cfg(feature = "ingest")]
-mod registry_metrics;
 mod snapshot;
 mod stream;
 mod token;

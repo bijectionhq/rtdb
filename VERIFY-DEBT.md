@@ -41,6 +41,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(pg-source): remove the unused source metrics registry adapter` (codex-dead): built: no. Run `cargo check --locked -p rtdb-pg-source -p rtdb-server --features rtdb-server/pg-source --tests`, `cargo test --locked -p rtdb-pg-source --lib retained_source_observer_shares_charge_and_stops_reporting_streaming_after_assignment_cancel` and `cargo test --locked -p rtdb-pg-source --lib a_committed_change_maps_through_the_indexer_to_rows_at_its_lsn`. These supersede the earlier `registry_metrics` test filter.
 - `tidy(kafka): remove the unused warning metrics provider` (codex-dead): built: no. Run `cargo check --locked -p rtdb-kafka -p rtdb-kafka-connect --tests` and `cargo test --locked -p rtdb-kafka --lib producer_derivation_preserves_tls_ownership_overrides_and_warning_order`.
 - `test(verification): reject a skipped writer tick reseal or recheck` (codex-shellgate). Built: no. Cargo check and test filters: none (Python-only).
 - `refactor(query): require reads when constructing a database snapshot` (codex-read-type). Built: no. Run `cargo check --locked -p rtdb-index -p rtdb-query -p rtdb-resolve -p rtdb-search -p rtdb-tx --tests`, `cargo test --locked -p rtdb-resolve --test resolution staged_`, `cargo test --locked -p rtdb-node --test native native_sessions_execute_data_dependent_writes_and_keep_historical_reads`, and `cargo test --locked -p rtdb-search --lib lane::logical`.
