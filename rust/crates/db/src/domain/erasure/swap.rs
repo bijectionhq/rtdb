@@ -17,7 +17,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, Value, kernel::{Ke
 use uuid::Uuid;
 
 use super::{
-    ContentAudit, EraseOutcome, ErasureIncident, Read, data_object, follows, within_margin,
+    EraseOutcome, ErasureIncident, data_object, follows, within_margin,
+    audit::{ContentAudit, Read},
     patch::{FileView, Patcher, WrittenPatch},
     plan::{ErasePlan, Erased, Member, RootPages, in_subtree},
 };
