@@ -46,6 +46,9 @@ use super::publish::{CatalogEvent, CatalogRefusal, Decision, Leaf, Life, LiveFil
 use super::publish_step::{accepts_erase_position, covers_cut};
 use crate::{SketchDrop, SketchGeneration, TableCatalog, TableMeta, fold_meta::FoldMeta};
 
+mod sketch_images;
+use sketch_images::{SketchImage, SketchImages};
+
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
 const PAGE_FORMAT: u32 = 13;
@@ -230,33 +233,6 @@ struct StatsImage {
     page: Option<PageRef>,
 }
 
-/// One table's sketch page as this replica holds it.
-/// A root names a sketch page by the digest of its bytes as stored, sealed, which only the writer that stores it
-/// learns, so that the digest confirms no guess at the registers once an erase punctures the page.
-/// A replica that installed a root after an erase punctured the page cannot read the table's sketches, and holds none
-/// for it, until a clear of the sketches it folds or a root it adopts the page from gives it one it reads.
-#[derive(Clone, Debug)]
-enum SketchImage {
-    /// The page as stored, and the plaintext the registry's sketches of the table encode to.
-    Held { page: PageRef, bytes: Bytes },
-    /// The page, punctured before this replica read it.
-    Punctured(PageRef),
-    /// A page named since the root this replica last folded, not yet stored, so no replica knows its digest: the
-    /// writer learns it as it stores the page, and every replica takes it from the root that names the page when it
-    /// folds that root's `RootPublish`. `bytes` is the plaintext, or `None` where this replica cannot read the sketches.
-    Unsealed { name: ObjectName, bytes: Option<Bytes> },
-}
-
-impl SketchImage {
-    fn page(&self) -> Option<PageRef> {
-        match self {
-            Self::Held { page, .. } | Self::Punctured(page) => Some(*page),
-            Self::Unsealed { .. } => None,
-        }
-    }
-    fn readable(&self) -> bool { matches!(self, Self::Held { .. } | Self::Unsealed { bytes: Some(_), .. }) }
-}
-
 /// The encoded schema page and the page it is stored as, `None` while there is no table and no name to record.
 #[derive(Clone, Debug, Default)]
 struct SchemaImage {
@@ -343,8 +319,7 @@ pub struct BoundedCatalog {
     schema: Arc<TableCatalog>,
     schema_page: SchemaImage,
     stats_page: StatsImage,
-    /// Each table's sketch page, by oid, for every table holding sketches or whose sketches this replica cannot read.
-    sketches: OrdMap<u32, SketchImage>,
+    sketches: SketchImages,
     tables: OrdMap<TableRef, TableSlot>,
     cache: Arc<PageCache>,
     /// The successors [`BoundedCatalog::tries`] follows from each file to the descriptor a reader opens.
@@ -461,7 +436,7 @@ impl BoundedCatalog {
         // A seeded schema's page is named by the first step or fold metadata, so a delta from this image writes it.
         Self { store: PageStore { objects: Arc::clone(store), names }, database_id, at: Pos(0), next_page: 0, fold: FoldImage::default(),
             fold_meta: MetaImage::default(), schema: Arc::new(schema), schema_page: SchemaImage::default(),
-            stats_page: StatsImage::default(), sketches: OrdMap::new(), tables: OrdMap::new(), cache,
+            stats_page: StatsImage::default(), sketches: SketchImages::default(), tables: OrdMap::new(), cache,
             successors: Arc::new(super::NoSuccessors), absorbed: None }
     }
 
@@ -504,7 +479,7 @@ impl BoundedCatalog {
             futures::stream::iter(named.into_iter().map(|(oid, page)| async move { Ok::<_, Anomaly>((oid, read_sketch_page(store, page).await?)) }))
                 .buffer_unordered(cache.sketch_fetches).try_collect().await?
         };
-        let mut sketches = OrdMap::new();
+        let mut sketches = SketchImages::default();
         let mut hlls_by_oid = BTreeMap::new();
         for (oid, (image, hlls)) in read {
             sketches.insert(oid, image);
@@ -594,7 +569,7 @@ impl BoundedCatalog {
         let mut changes = CatalogChanges::default();
         let fixed = |catalog: &BoundedCatalog| -> HashSet<PageRef> {
             catalog.fold_meta.pages.iter().copied().chain(catalog.schema_page.page).chain(catalog.stats_page.page)
-                .chain(catalog.sketches.values().filter_map(SketchImage::page)).collect()
+                .chain(catalog.sketches.pages()).collect()
         };
         let (before, after) = (fixed(self), fixed(next));
         for page in before.difference(&after) {
@@ -672,24 +647,24 @@ impl BoundedCatalog {
 
     /// The object key of the sketch page this image names for the table `oid`, if it names one.
     pub fn sketch_page_key(&self, oid: u32) -> Result<Option<ObjectKey>> {
-        self.sketches.get(&oid).and_then(SketchImage::page).map(|page| self.store.key(page)).transpose()
+        self.sketches.page(oid).map(|page| self.store.key(page)).transpose()
     }
 
     /// Whether this replica holds a table's sketch page it cannot read: one an erase punctured, or one changed since.
-    pub fn sketches_unavailable(&self) -> bool { self.sketches.values().any(|image| !image.readable()) }
+    pub fn sketches_unavailable(&self) -> bool { self.sketches.unreadable().next().is_some() }
 
     /// Whether this image names a sketch page it does not hold as stored: one named since its last root, whose digest
     /// its writer learns as it stores it, or one an erase punctured. Such an image takes those pages from the root that
     /// names them before it is compared with that root ([`BoundedCatalog::with_adopted_sketches`]).
-    pub fn adopts_sketches(&self) -> bool { self.sketches.values().any(|image| !matches!(image, SketchImage::Held { .. })) }
+    pub fn adopts_sketches(&self) -> bool { self.sketches.adopts() }
 
     /// The tables whose sketches a writer drops before it publishes a root: those `erased` names past their last drop,
     /// and those whose sketch page this replica cannot read, which it could not encode the next change of.
     pub fn sketch_drops(&self, erased: &crate::LineageErasures) -> Vec<rtdb_format::db_log::DroppedSketches> {
         let mut drops = self.schema.sketch_drops(erased);
-        for (oid, image) in self.sketches.iter() {
-            if image.readable() || drops.iter().any(|drop| drop.oid == *oid) { continue; }
-            drops.push(rtdb_format::db_log::DroppedSketches { oid: *oid, through: 0 });
+        for oid in self.sketches.unreadable() {
+            if drops.iter().any(|drop| drop.oid == oid) { continue; }
+            drops.push(rtdb_format::db_log::DroppedSketches { oid, through: 0 });
         }
         drops.sort_by_key(|drop| drop.oid);
         drops
@@ -701,15 +676,7 @@ impl BoundedCatalog {
     /// A table whose sketches this replica cannot read refuses `rtdb.catalog/sketch-unreadable`: a writer drops those
     /// sketches before it cuts a root.
     pub async fn with_sealed_sketches(&self, store: &Arc<dyn ObjectStore>) -> Result<Self> {
-        let mut next = self.clone();
-        for (oid, image) in self.sketches.iter() {
-            let SketchImage::Unsealed { name, bytes } = image else { continue };
-            let bytes = bytes.clone().ok_or_else(|| Anomaly::fault("rtdb.catalog/sketch-unreadable",
-                format!("Table oid {oid}'s sketch page changed since it was punctured, and this replica cannot encode it")))?;
-            let stored = store.put_unit(&UnitName::new(page_key(name)?)?, ObjectForm::Opaque, bytes.clone()).await?;
-            next.sketches.insert(*oid, SketchImage::Held { page: PageRef { name: *name, digest: stored.sha256 }, bytes });
-        }
-        Ok(next)
+        Ok(Self { sketches: self.sketches.sealed(store).await?, ..self.clone() })
     }
 
     /// This catalog taking, for each sketch page it does not hold as stored, the page `root` names for the table, and
@@ -723,53 +690,33 @@ impl BoundedCatalog {
         if !self.adopts_sketches() { return Ok(self.clone()); }
         let top: TopPage = decode(&self.store.fetch(PageRef { name: root.name, digest: root.digest }).await?)?;
         let named: BTreeMap<u32, PageRef> = top.sketches.into_iter().map(|sketch| (sketch.oid, sketch.page.into_ref())).collect();
-        let mut next = self.clone();
+        let (sketches, adopted) = self.sketches.adopted(&self.store, &named).await?;
         let mut schema = (*self.schema).clone();
-        for (oid, image) in self.sketches.iter() {
-            let Some(page) = named.get(oid).copied() else { continue };
-            let held = match image {
-                SketchImage::Held { .. } => continue,
-                SketchImage::Punctured(held) if *held == page => None,
-                SketchImage::Unsealed { name, bytes } if *name == page.name => bytes.as_ref(),
-                SketchImage::Punctured(_) | SketchImage::Unsealed { .. } => continue,
-            };
-            let (adopted, hlls) = read_sketch_page(&self.store, page).await?;
-            if let (Some(held), SketchImage::Held { bytes, .. }) = (held, &adopted) && held != bytes { continue; }
-            if let Some(table) = schema.table_of(*oid).cloned() {
+        for (oid, hlls) in adopted {
+            if let Some(table) = schema.table_of(oid).cloned() {
                 schema.set_hlls(&table, hlls);
             }
-            next.sketches.insert(*oid, adopted);
         }
-        next.schema = Arc::new(schema);
-        Ok(next)
+        Ok(Self { sketches, schema: Arc::new(schema), ..self.clone() })
     }
 
     /// This image holding each sketch page `sealed`, an image of the same catalog, stores where this one names the same
     /// page unstored: a writer's head once the root it cut from that page is written.
     pub fn with_sealed_sketches_of(&self, sealed: &BoundedCatalog) -> Self {
-        let mut next = self.clone();
-        for (oid, image) in self.sketches.iter() {
-            let SketchImage::Unsealed { name, bytes: Some(bytes) } = image else { continue };
-            if let Some(SketchImage::Held { page, bytes: stored }) = sealed.sketches.get(oid)
-                && page.name == *name && stored == bytes
-            {
-                next.sketches.insert(*oid, SketchImage::Held { page: *page, bytes: stored.clone() });
-            }
-        }
-        next
+        Self { sketches: self.sketches.sealed_as(&sealed.sketches), ..self.clone() }
     }
 
     /// Whether this replica folded a change of a table's sketches since their page was punctured, whose page it cannot
     /// encode, so cannot store, until it takes the page from a root.
     pub fn sketches_pending(&self) -> bool {
-        self.sketches.values().any(|image| matches!(image, SketchImage::Unsealed { bytes: None, .. }))
+        self.sketches.pending().next().is_some()
     }
 
     /// This catalog with the sketches of each table whose sketch page it cannot encode cleared, as an erase clears them.
     pub fn without_pending_sketches(&self) -> Self {
         let mut registry = (*self.schema).clone();
-        for (oid, _) in self.sketches.iter().filter(|(_, image)| matches!(image, SketchImage::Unsealed { bytes: None, .. })) {
-            if let Some(table) = self.schema.table_of(*oid) { registry = registry.without_sketches(table); }
+        for oid in self.sketches.pending() {
+            if let Some(table) = self.schema.table_of(oid) { registry = registry.without_sketches(table); }
         }
         self.with_table_catalog(Arc::new(registry))
     }
@@ -1218,11 +1165,7 @@ impl BoundedCatalog {
                 else { TopMeta::Paged(self.fold_meta.pages.iter().copied().map(WireRef::of).collect()) },
             schema: self.schema_page.page.map(WireRef::of),
             stats: self.stats_page.page.map(WireRef::of),
-            sketches: self.sketches.iter().map(|(oid, image)| {
-                let page = image.page().ok_or_else(|| Anomaly::fault("rtdb.catalog/sketch-unsealed",
-                    format!("Table oid {oid}'s sketch page is not stored yet, so its root has no digest for it")))?;
-                Ok(TopSketch { oid: *oid, page: WireRef::of(page) })
-            }).collect::<Result<_>>()?,
+            sketches: self.sketches.top()?,
             tables: self.tables.iter().map(|(table, slot)| Ok(TopTable {
                 oid: self.schema.entry(table).map(|entry| entry.oid)
                     .ok_or_else(|| Anomaly::fault("rtdb.catalog/unregistered-table", format!("The catalog table {table} has no oid")))?,
@@ -1333,8 +1276,7 @@ impl BoundedCatalog {
         }
         let counted: BTreeSet<u32> = registry.entries().filter(|entry| registry.metadata(&entry.table).is_some())
             .map(|entry| entry.oid).collect();
-        let gone: Vec<u32> = self.sketches.keys().copied().filter(|oid| !counted.contains(oid)).collect();
-        for oid in gone { self.sketches.remove(&oid); }
+        self.sketches.retain(|oid| counted.contains(&oid));
         for entry in registry.entries() {
             let (oid, table) = (entry.oid, &entry.table);
             let Some(meta) = registry.metadata(table) else { continue };
