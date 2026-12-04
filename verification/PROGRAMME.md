@@ -228,9 +228,11 @@ That replay rule still needs a native check on the landed graph. [Flush-root rep
 
 Same-lineage fork publication now advances a cell-local shared-reference revision atomically with the child and name, including forks of a fork.
 Production database open now requires a durable lineage secret as its IID-key input.
-Configured Multi uses the domain key home for lineage secrets, publication keyrings and keeper epoch keys.
-Hosted startup requires AWS KMS, and the standalone key-home path can use a local file provider.
-The startup gate needs native provider coverage, stable lookup across restart, and same-family key reuse by a sharing child after the parent is disposed. [Keyed index and open contract](https://github.com/bijectionhq/rtdb/commit/455bd8de8cf638505013a1524d3c359bcb5887b1) · [Publication keyring cutover](https://github.com/bijectionhq/rtdb/commit/a2ee06b289cd9b53e9b704ca27cb711d577f6c54) · [Hosted key home](../dev/doc/rtdb-native-runtime.adoc)
+Configured Multi uses the domain key home for lineage secrets, publication keyrings and segment keys.
+Hosted startup requires AWS KMS.
+Standalone initialization creates its original lineage key in the private state directory, and reopening requires the installed wrapping key.
+The standalone process fixture covers a restart and refusal when that key is missing. [Standalone lineage key home](https://github.com/bijectionhq/rtdb/commit/2406fac4321e19c353b3730b993d7902be4354c6)
+The hosted startup gate needs native provider coverage, stable lookup across restart, and same-family key reuse by a sharing child after the parent is disposed. [Keyed index and open contract](https://github.com/bijectionhq/rtdb/commit/455bd8de8cf638505013a1524d3c359bcb5887b1) · [Publication keyring cutover](https://github.com/bijectionhq/rtdb/commit/a2ee06b289cd9b53e9b704ca27cb711d577f6c54) · [Hosted key home](../dev/doc/rtdb-native-runtime.adoc)
 Manifest withdrawals apply to the latest confirmed manifest and preserve other committed removals. The reaper withdraws shadowed fallbacks before removing local objects or pending-release records.
 Multi serving-store fallback reads now register against the exact physical owner's residence and retain the registration through provider completion, including cancelled callers. Whole-residence disposal drains those registrations before copying the referrers and erasing the source.
 Local reclamation reserves the same lineage used by fork preparation. Whole-residence disposal retains its own reservation across retries, advanced in the same directory transaction that checks the drained residence. It scans published referrers after closing the lineage and reopens publication atomically with the disposal receipt. A remote fork carries the generation observed before its first storage read, so it must reprepare after any intervening retirement.
