@@ -1,422 +1,557 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use logkeeper_contract::{CheckpointEvidence, Predecessor, RootBasis, chain_base};
-use rtdb_adapter_server::protocol::seal_evidence::{VerifiedSeal, decode, verify};
-use rtdb_keys::storage::{
-    ObjectStore, seal_archive::Archive,
-    crypt::lineage::{Birth, lineage},
+use logkeeper_contract::{
+    BatchSeal, CheckpointEvidence, DbId, DbRef, EndCause, HeadVersion, Lsn, PoolId, Predecessor, RootBasis, SegmentGenesis,
+    Versioned, chain_base, root_digest,
 };
+use rtdb_adapter_server::protocol::seal_evidence::{continues, decode, verify};
+use rtdb_cell::pool_watch::{
+    ChangeKind, DeadlineDue, HeadChange, HeadFeedError, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval,
+    PoolKeeperId, PoolWatchLog, WatchTime,
+};
+use rtdb_session::auth::{Clock, VerifiedWorkloadGrant};
+use rtdb_store::directory::registers::suspension::{SuspensionRecord, SuspensionRegisters};
+use rtdb_types::feed_key::FeedInterval;
 
 use rtdb_types::writer_seal::WriterSeal;
 
 use super::*;
-use proto::pool_watch_change::Outcome;
 
-const NAMES_PER_PAGE: usize = 32;
-const SEALS_PER_DATABASE: usize = 16;
+const PER_SOURCE: usize = 8;
+const PAGE_LIMIT: usize = 32;
 
-/// Passive access to one pool's retained seals through its storage domain.
 pub(super) struct PoolWatch {
     pool: Pool,
-    domain: String,
-    store: Arc<dyn ObjectStore>,
+    clock: &'static dyn rtdb_types::HostClock,
 }
 
 impl NodeHeads {
-    pub(crate) fn attach_pool_watch(&self, pool: Pool, domain: &str, store: Arc<dyn ObjectStore>) {
-        let _ = self.pool_watch.set(PoolWatch {
-            pool,
-            domain: domain.to_owned(),
-            store,
-        });
+    pub(crate) fn attach_pool_watch(&self, pool: Pool, clock: &'static dyn rtdb_types::HostClock) {
+        let _ = self.pool_watch.set(PoolWatch { pool, clock });
+    }
+}
+
+enum Entry {
+    Head(HeadChange),
+    Seal(KeeperWatchEntry),
+}
+
+impl Entry {
+    fn address(&self) -> &DbRef {
+        match self { Self::Head(change) => &change.db, Self::Seal(change) => &change.genesis.db }
+    }
+
+    fn key(&self) -> &Bytes {
+        match self { Self::Head(change) => &change.feed_key, Self::Seal(change) => &change.feed_key }
+    }
+
+    fn sequence(&self) -> u64 {
+        match self { Self::Head(change) => change.sequence, Self::Seal(change) => change.sequence }
+    }
+}
+
+enum Position {
+    Head(proto::HeadFeedCursor),
+    Keeper {
+        held: Option<proto::KeeperFeedCursor>,
+        complete: proto::KeeperFeedCursor,
+    },
+}
+
+struct Source {
+    position: Position,
+    entries: VecDeque<Entry>,
+}
+
+impl Source {
+    fn advance(&mut self, sequence: u64) {
+        self.entries.pop_front();
+        match &mut self.position {
+            Position::Head(cursor) => cursor.sequence = sequence,
+            Position::Keeper { held, complete } => {
+                *held = Some(if self.entries.is_empty() {
+                    complete.clone()
+                } else {
+                    proto::KeeperFeedCursor { sequence, ..complete.clone() }
+                });
+            }
+        }
+    }
+
+    fn append_position(self, output: &mut proto::PoolWatchPosition) {
+        match self.position {
+            Position::Head(cursor) => output.head_shards.push(cursor),
+            Position::Keeper { held, complete } => {
+                if self.entries.is_empty() {
+                    output.keeper_streams.push(complete);
+                } else {
+                    output.keeper_streams.extend(held);
+                }
+            }
+        }
     }
 }
 
 impl PoolWatch {
-    async fn deadlines(
-        &self, node: &NodeHeads, principal: &Principal, cursors: Vec<proto::PoolWatchDeadlineCursor>,
-    ) -> Reply<proto::PoolWatchPage> {
-        use rtdb_log::head_feed::{HeadFeedEntry, HeadFeedError};
-        let feed = node.logs.pool_head_feed(&self.pool).ok_or(Reason::Unavailable(Empty {}))?;
-        let pool = node.logs.of(&self.pool).map_err(|error| refusal(&error))?.scope.pool;
-        let mut changes = Vec::new();
-        let mut next = Vec::with_capacity(cursors.len());
-        let per_shard = (256 / cursors.len()).max(1);
-        for cursor in cursors {
-            let shard = u8::try_from(cursor.shard).map_err(|_| Reason::Unsupported(proto::refusal::Unsupported {
-                feature: "pool watch deadline shard".into(),
-            }))?;
-            let page = feed.page(&pool, shard, cursor.after, per_shard).await.map_err(|error| match error {
-                HeadFeedError::Retired => Reason::CutRetired(proto::refusal::CutRetired { cut: None }),
-                HeadFeedError::Refused(error) => refusal(&log_error(error)),
-            })?;
-            for (sequence, db, entry) in page.entries {
-                let HeadFeedEntry::Due(event) = entry else { continue };
-                let db = uuid::Uuid::from_u128(db.db.0);
-                if !matches!(node.resolve(principal, db.as_bytes(), None).await.map_err(|error| refusal(&error))?,
-                    Ok((_, pool)) if pool == self.pool) { continue; }
-                changes.push(proto::PoolWatchChange {
-                    database_id: Bytes::copy_from_slice(db.as_bytes()), name: String::new(),
-                    outcome: Some(Outcome::Due(proto::Due {
-                        slot: event.slot, at_millis: event.at, event_id: Bytes::copy_from_slice(event.token.as_bytes()),
-                        shard: cursor.shard, sequence,
-                    })),
-                });
-            }
-            next.push(proto::PoolWatchDeadlineCursor { shard: cursor.shard, after: page.next });
-        }
-        Ok(proto::PoolWatchPage { next_name: None, changes, deadline_shards: next })
-    }
-
-    pub(super) async fn poll(
-        &self,
-        node: &NodeHeads,
-        principal: &Principal,
-        request: proto::PoolWatchRequest,
-    ) -> Reply<proto::PoolWatchPage> {
+    pub(super) async fn poll(&self, node: &NodeHeads, principal: &Principal, request: proto::PoolWatchRequest) -> Reply<proto::PoolWatchPage> {
         if request.pool != self.pool.as_str() {
-            return Err(Reason::Unsupported(proto::refusal::Unsupported {
-                feature: "pool watch on another pool".into(),
-            }));
+            return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "pool watch on another pool".into() }));
         }
-        if !request.deadline_shards.is_empty() {
-            return self.deadlines(node, principal, request.deadline_shards).await;
-        }
-        let cursors: BTreeMap<_, _> = request
-            .cursors
-            .into_iter()
-            .map(|cursor| (cursor.database_id, cursor.last))
-            .collect();
-        let names = self
-            .names(&node.registers, &node.cell, principal, request.after_name)
-            .await
-            .map_err(|error| refusal(&error))?;
-        let next_name = (names.len() == NAMES_PER_PAGE).then(|| names[NAMES_PER_PAGE - 1].clone());
-        let dbs: Vec<_> = stream::iter(names)
-            .map(|name| async move {
-                let Some(db) = node
-                    .registers
-                    .names()
-                    .name(&self.pool, &name)
-                    .await?
-                    .and_then(|name| name.value.serving())
-                else {
-                    return Ok(None);
-                };
-                let resolved = node
-                    .resolve(principal, db.0.as_bytes(), Some(&name))
-                    .await?;
-                Ok(match resolved {
-                    Ok((resolved, pool)) if pool == self.pool => Some((name, resolved)),
-                    _ => None,
-                })
-            })
-            .buffered(IN_FLIGHT)
-            .collect::<Vec<Result<Option<(String, Db)>>>>()
-            .await
-            .into_iter()
-            .collect::<Result<Vec<_>>>()
-            .map_err(|error| refusal(&error))?
-            .into_iter()
-            .flatten()
-            .collect();
-        if dbs.is_empty() {
-            return Ok(proto::PoolWatchPage {
-                next_name,
-                changes: Vec::new(),
-                deadline_shards: Vec::new(),
-            });
-        }
-
-        let pool = node.logs.of(&self.pool).map_err(|error| refusal(&error))?;
-        let logs: Vec<_> = dbs
-            .into_iter()
-            .map(|(name, db)| (name, pool.database(db.0)))
-            .collect();
-        let addresses: Vec<_> = logs.iter().map(|(_, log)| log.db.clone()).collect();
-        let heads = pool.reads.heads(&addresses).await;
-        if heads.len() != logs.len() {
-            return Err(Reason::Unavailable(Empty {}));
-        }
-        let changes = stream::iter(logs.into_iter().zip(heads))
-            .map(|((name, log), head)| {
-                let cursors = &cursors;
-                async move {
-                    let database_id = Bytes::copy_from_slice(log.database().as_bytes());
-                    let last = cursors.get(&database_id).and_then(Option::as_ref);
-                    let result = match head {
-                        Ok(Some(head)) => self.batches(&log, head.value, last).await,
-                        Ok(None) => Err(Reason::Unavailable(Empty {})),
-                        Err(error) => Err(refusal(&log_error(error))),
-                    };
-                    let outcome = match result {
-                        Ok(batches) if batches.is_empty() => return None,
-                        Ok(batches) => Outcome::Changed(proto::PoolWatchSeals { batches }),
-                        Err(reason) => Outcome::Refusal(proto::Refusal {
-                            reason: Some(reason),
-                            recorded_cut: None,
-                        }),
-                    };
-                    Some(proto::PoolWatchChange {
-                        database_id,
-                        name,
-                        outcome: Some(outcome),
-                    })
-                }
-            })
-            .buffered(IN_FLIGHT)
-            .filter_map(std::future::ready)
-            .collect()
-            .await;
-        Ok(proto::PoolWatchPage { next_name, changes, deadline_shards: Vec::new() })
-    }
-
-    async fn names(
-        &self,
-        registers: &Registers,
-        cell: &Cell,
-        principal: &Principal,
-        mut after: Option<String>,
-    ) -> Result<Vec<String>> {
-        let mut visible = Vec::new();
-        loop {
-            let names = registers
-                .names()
-                .page(&self.pool, after.as_deref(), NAMES_PER_PAGE)
-                .await?;
-            after = names.last().cloned();
-            let end = names.len() < NAMES_PER_PAGE;
-            for name in names {
-                if principal.authorize_database(&name, DatabaseAccess::Read).is_err() {
-                    continue;
-                }
-                let Some(db) = registers.names().name(&self.pool, &name).await?.and_then(|name| name.value.serving()) else {
-                    continue;
-                };
-                if registers.named_records().admits(cell, db, principal.user_id()).await? {
-                    visible.push(name);
-                    if visible.len() == NAMES_PER_PAGE { break; }
-                }
-            }
-            if end || visible.len() == NAMES_PER_PAGE {
-                return Ok(visible);
-            }
-        }
-    }
-
-    async fn batches(
-        &self,
-        log: &DatabaseLog,
-        head: Head,
-        last: Option<&proto::SealEvidence>,
-    ) -> Reply<Vec<proto::SealEvidence>> {
-        log.check_head(&head)
-            .map_err(|error| refusal(&log_error(error)))?;
-        if let Head::Hot {
-            segment, genesis, ..
-        } = &head
-            && (!genesis.well_formed() || genesis.db != log.db || genesis.id() != *segment)
-        {
-            return Err(incomplete());
-        }
-        let resume = last.map(|last| cursor(log, last)).transpose()?;
-        let cursor = resume.as_ref().map(|(_, seal)| *seal);
-        let after = match cursor {
-            Some(cursor) => cursor.seal.last,
-            None => {
-                let birth = lineage(self.store.as_ref(), log.database())
-                    .await
-                    .map_err(|error| refusal(&error))?
-                    .born_of;
-                match birth.map(|parent| parent.birth) {
-                    Some(Birth::Fork { at, .. }) => Lsn(at),
-                    _ => Lsn(0),
-                }
-            }
-        };
-        let recorded = head.recorded();
-        let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
-        if after.0 < archive.floor().await.map_err(|error| refusal(&error))? {
-            return Err(Reason::CutRetired(proto::refusal::CutRetired {
-                cut: Some(proto::Cut {
-                    database_id: Bytes::copy_from_slice(log.database().as_bytes()),
-                    position: after.0,
-                    time_micros: None,
-                }),
-            }));
-        }
-        if after < recorded {
-            let archived = archived(&archive, log, cursor, after, recorded).await?;
-            if !archived.is_empty() {
-                return Ok(archived);
-            }
-        }
-
-        let Some(mut segment) = head.segment() else {
-            return match after.cmp(&recorded) {
-                std::cmp::Ordering::Equal => Ok(Vec::new()),
-                std::cmp::Ordering::Less => require_archived(&archive, log, cursor, after, recorded).await,
-                std::cmp::Ordering::Greater => Err(regressed(log, recorded)),
-            };
-        };
-        if cursor.is_some_and(|cursor| cursor.segment != segment.id) && after > recorded {
-            return Err(regressed(log, recorded));
-        }
-        while after < segment.genesis.predecessor_end() {
-            segment = match log.reads.predecessor(&segment).await {
-                Ok(Some(previous))
-                    if previous.consistent()
-                        && previous.genesis.well_formed()
-                        && previous.db() == &log.db =>
+        let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
+        let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
+        grant.admit_feed(node.cell.as_str(), self.pool.as_str(), &ranges, (&self.clock).now())
+            .map_err(|_| Reason::Forbidden(Empty {}))?;
+        let log = PoolWatchLog::open(node.logs.as_ref(), &self.pool).map_err(|error| refusal(&error))?
+            .ok_or(Reason::Unavailable(Empty {}))?;
+        let prior = match request.position {
+            Some(prior) => {
+                if prior.cell != node.cell.as_str() || prior.pool != self.pool.as_str()
+                    || !ranges.iter().all(|range| prior.intervals.iter().any(|existing| interval(existing).covers(range)))
                 {
-                    previous
+                    return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "pool watch cursor does not cover the requested scope and intervals".into() }));
                 }
-                Ok(_) | Err(Refusal::NotFound | Refusal::Punctured) => {
-                    return require_archived(&archive, log, cursor, after, recorded).await;
-                }
-                Err(error) => return Err(refusal(&log_error(error))),
-            };
-        }
-        let path = match log
-            .reads
-            .seals_after(&segment, after, SEALS_PER_DATABASE)
-            .await
-        {
-            Ok(seals) => seals,
-            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => {
-                return require_archived(&archive, log, cursor, after, recorded).await;
+                prior
             }
-            Err(error) => return Err(refusal(&log_error(error))),
+            None => proto::PoolWatchPosition::default(),
         };
-        if !path.windows(2).all(|pair| pair[1].links_onto(&pair[0]) || pair[1].reseals(&pair[0])) {
-            return Err(refusal(&log_error(Refusal::Corrupted)));
+        let mut sources = self.sources(node, &log, &ranges, &prior).await?;
+        let mut states: BTreeMap<_, _> = request.databases.into_iter().map(|cursor| (cursor.database_id.clone(), cursor)).collect();
+        let mut changes = BTreeMap::new();
+        let mut traversed = 0;
+        let mut offset = (prior.next_source as usize).checked_rem(sources.len()).unwrap_or_default();
+        loop {
+            let mut progressed = false;
+            for step in 0..sources.len() {
+                let index = (offset + step) % sources.len();
+                let source = &mut sources[index];
+                let Some(entry) = source.entries.front() else { continue };
+                let result = self.apply(&log, grant, &ranges, entry, &mut states, &mut changes).await?;
+                if result {
+                    source.advance(entry.sequence());
+                    progressed = true;
+                    traversed += 1;
+                    if traversed == PAGE_LIMIT {
+                        offset = (index + 1) % sources.len();
+                        break;
+                    }
+                }
+            }
+            if !progressed || traversed == PAGE_LIMIT { break; }
         }
-        if path.is_empty() && after < recorded {
-            return require_archived(&archive, log, cursor, after, recorded).await;
+        if traversed == 0 && sources.iter().any(|source| !source.entries.is_empty()) {
+            return Err(Reason::IncompleteHistory(Empty {}));
         }
-        let mut prior = cursor;
-        let mut through = after;
-        path
-            .iter()
-            .map(|seal| {
-                prior = Some(linked(log, prior, through, &segment.genesis, seal)?);
-                through = seal.last;
-                Ok(seal_evidence(
-                    &segment.genesis,
-                    Some(seal),
-                    proto::SealKind::Covering,
-                ))
+        let mut position = proto::PoolWatchPosition {
+            cell: node.cell.as_str().into(), pool: self.pool.as_str().into(),
+            intervals: request.intervals, next_source: offset as u32, ..Default::default()
+        };
+        for source in sources { source.append_position(&mut position); }
+        Ok(proto::PoolWatchPage { changes: changes.into_values().collect(), position: Some(position), pool_lifecycle: Vec::new() })
+    }
+
+    async fn sources(&self, node: &NodeHeads, log: &PoolWatchLog, ranges: &[FeedInterval], prior: &proto::PoolWatchPosition) -> Reply<Vec<Source>> {
+        let cursors = prior.head_shards.iter().map(|cursor| (cursor.shard.clone(), cursor.sequence)).collect();
+        let heads = log.heads(ranges, &cursors, PER_SOURCE).await.map_err(|error| match error {
+            HeadFeedError::Retired => expired(),
+            HeadFeedError::Refused(error) => refusal(&log_error(error)),
+        })?;
+        let now = u64::try_from((&self.clock).now().0 / 1000).unwrap_or_default();
+        let keepers: BTreeSet<_> = node.logs.watch_keepers(now).await.map_err(|error| refusal(&error))?.into_iter().map(|keeper| keeper.0).collect();
+        if prior.keeper_streams.iter().any(|cursor| u128_of(&cursor.keeper_id).is_none_or(|id| !keepers.contains(&id))) {
+            return Err(expired());
+        }
+        let mut sources: Vec<_> = heads.into_iter().map(|page| Source {
+            position: Position::Head(proto::HeadFeedCursor { shard: page.shard, sequence: page.after, through: page.through }),
+            entries: page.entries.into_iter().map(Entry::Head).collect(),
+        }).collect();
+
+        let pages = stream::iter(keepers)
+            .map(|keeper| async move {
+                let id = Bytes::copy_from_slice(&keeper.to_be_bytes());
+                let intervals: Vec<_> = ranges.iter().map(|range| {
+                    let cursor = prior.keeper_streams.iter().filter(|cursor| cursor.keeper_id == id).filter_map(|cursor| {
+                        let covered = interval(cursor.interval.as_ref()?);
+                        (covered.covers(range)).then_some((covered, KeeperWatchCursor {
+                            generation: u128_of(&cursor.generation)?,
+                            sequence: cursor.sequence,
+                        }))
+                    }).max_by_key(|(_, cursor)| cursor.sequence);
+                    KeeperWatchInterval { range: range.clone(), cursor }
+                }).collect();
+                let pages = node.logs.watch_advances(log.scope(), PoolKeeperId(keeper), &intervals, PER_SOURCE)
+                    .await.map_err(|error| match error {
+                        KeeperWatchError::Retired => expired(),
+                        KeeperWatchError::Refused(error) => refusal(&log_error(error)),
+                    })?;
+                if pages.len() != intervals.len() { return Err(incomplete()); }
+                Ok(pages.into_iter().zip(intervals).map(|(page, interval)| {
+                    let held = interval.cursor.as_ref().map(|(_, cursor)| keeper_cursor(&id, &interval.range, cursor));
+                    let complete = keeper_cursor(&id, &interval.range, &page.next);
+                    Source {
+                        position: Position::Keeper { held, complete },
+                        entries: page.entries.into_iter().map(Entry::Seal).collect(),
+                    }
+                }).collect::<Vec<_>>())
+            }).buffered(IN_FLIGHT).collect::<Vec<Reply<Vec<Source>>>>().await;
+        for page in pages { sources.extend(page?); }
+        Ok(sources)
+    }
+
+    async fn apply(
+        &self, log: &PoolWatchLog, grant: &VerifiedWorkloadGrant, ranges: &[FeedInterval], entry: &Entry,
+        states: &mut BTreeMap<Bytes, proto::PoolWatchDatabaseCursor>, changes: &mut BTreeMap<Bytes, proto::PoolWatchChange>,
+    ) -> Reply<bool> {
+        if !ranges.iter().any(|range| range.contains(entry.key())) { return Ok(true); }
+        grant.admit_feed_change(entry.key(), (&self.clock).now()).map_err(|_| Reason::Forbidden(Empty {}))?;
+        let id = Bytes::copy_from_slice(&entry.address().db.0.to_be_bytes());
+        let state = states.entry(id.clone()).or_insert_with(|| proto::PoolWatchDatabaseCursor { database_id: id.clone(), ..Default::default() });
+        let mut life = None;
+        let mut scope = state.head.as_ref().and_then(|head| head.scope.clone());
+        match entry {
+            Entry::Head(change) => {
+                let (event, latest) = self.lifecycle(log, change, &id)?;
+                if let Some(head) = latest {
+                    if !links_head(log, &change.db, state, change, &head)? { return Ok(false); }
+                    scope = head.scope.clone();
+                    if state.committed.as_ref().is_none_or(|prior| head.cut.as_ref().is_some_and(|cut| cut.position >= prior.position))
+                        || change.kind == ChangeKind::Lost
+                    {
+                        state.committed = head.cut.clone().map(|mut cut| {
+                            if let Some(previous) = state.committed.as_ref().filter(|previous| previous.position == cut.position) {
+                                cut.time_micros = cut.time_micros.or(previous.time_micros);
+                            }
+                            cut
+                        });
+                    }
+                    if change.kind == ChangeKind::Lost { state.last = None; }
+                    state.head = Some(head);
+                }
+                if let Some(detail) = &event.detail {
+                    use proto::pool_watch_lifecycle::Detail;
+                    let (placed, cut) = match detail {
+                        Detail::Suspension(receipt) => (receipt.scope.clone(), receipt.fence_cut.as_ref()),
+                        Detail::Resumption(receipt) => (receipt.successor.clone(), receipt.resumed_cut.as_ref()),
+                        Detail::Restored(_) | Detail::Due(_) | Detail::RootsRotated(_) => (None, None),
+                    };
+                    scope = match detail { Detail::Resumption(_) => placed.or(scope), _ => scope.or(placed) };
+                    if let Some(cut) = cut.filter(|cut| state.committed.as_ref().is_none_or(|before| cut.position >= before.position)) {
+                        state.committed = Some(cut.clone());
+                    }
+                }
+                if scope.is_none() && change.kind == ChangeKind::Due {
+                    let observed = log.current_head(&change.db).await.map_err(|error| refusal(&error))?;
+                    if !log.verify_head(&change.db, &observed) { return Err(incomplete()); }
+                    let head = wire_head(&observed, &change.db, &id)?;
+                    scope = head.scope.clone();
+                    state.committed = head.cut.clone();
+                    state.head = Some(head);
+                }
+                life = Some(event);
+            }
+            Entry::Seal(change) => {
+                match seal_step(log, state, change)? {
+                    SealStep::Wait => return Ok(false),
+                    SealStep::Duplicate => return Ok(true),
+                    SealStep::Advance => {}
+                }
+                let seal = &change.seal;
+                let genesis = &change.genesis;
+                let committed = seal.commit.min(seal.last);
+                if committed >= genesis.base && state.committed.as_ref().is_none_or(|cut| cut.position < committed.0) {
+                    let before = state.committed.as_ref();
+                    let time_micros = match log.time_at(genesis, Lsn(before.map_or(0, |cut| cut.position)), committed)
+                        .await.map_err(|error| refusal(&error))?
+                    {
+                        WatchTime::Batch(time) => Some(time),
+                        WatchTime::NoBatch => before.and_then(|cut| cut.time_micros),
+                        WatchTime::Missing => None,
+                    };
+                    state.committed = Some(proto::Cut { database_id: id.clone(), position: committed.0, time_micros });
+                }
+                state.last = Some(seal_evidence(genesis, Some(seal), proto::SealKind::Covering));
+            }
+        }
+        let output = changes.entry(id.clone()).or_insert_with(|| proto::PoolWatchChange {
+            database_id: id,
+            feed_key: entry.key().clone(),
+            ..Default::default()
+        });
+        output.scope = scope.or_else(|| output.scope.clone());
+        output.committed = state.committed.clone();
+        output.cursor = Some(state.clone());
+        output.lifecycle.extend(life);
+        Ok(true)
+    }
+
+    fn lifecycle(&self, log: &PoolWatchLog, change: &HeadChange, id: &Bytes) -> Reply<(proto::PoolWatchLifecycle, Option<proto::PoolWatchHead>)> {
+        use proto::pool_watch_lifecycle::Detail;
+        let mut head = change.head.as_ref().map(|observed| {
+            if !log.verify_head(&change.db, observed) || matches!(&observed.head.value, Head::Hot { genesis, .. } if genesis.feed_key.as_bytes() != change.feed_key.as_ref()) {
+                return Err(incomplete());
+            }
+            wire_head(observed, &change.db, id)
+        }).transpose()?;
+        let db = Db(rtdb_types::log_address::database(&change.db));
+        let cell = Cell::new(change.db.cell.as_str());
+        let detail = match change.kind {
+            ChangeKind::Restored => {
+                let restored = log.restore_seal(&change.db, change.head.as_ref().ok_or_else(incomplete)?, &change.detail)
+                    .map_err(|_| incomplete())?;
+                let Some(proto::pool_watch_head::Head::Parked(parked)) = head.as_mut().and_then(|head| head.head.as_mut()) else {
+                    return Err(incomplete());
+                };
+                parked.evidence = Some(proto::parked_head::Evidence::Exact(seal_evidence(
+                    &restored.genesis, restored.seal.as_ref(), proto::SealKind::Exact,
+                )));
+                Some(Detail::Restored(change.detail.clone()))
+            }
+            ChangeKind::Suspended | ChangeKind::Resumed => {
+                let observed = SuspensionRegisters::decode_feed_change(&change.detail).map_err(|error| refusal(&error))?;
+                Some(match observed {
+                    SuspensionRecord::Suspended { suspension, .. }
+                        if change.kind == ChangeKind::Suspended && suspension.scope.database_id == db =>
+                    {
+                        let mut receipt = crate::lifecycle_api::suspension_receipt(&suspension, &self.pool, &cell).map_err(|error| refusal(&error))?;
+                        receipt.retry_key = Bytes::new();
+                        verify_suspension_seal(receipt.sealed.as_ref(), receipt.fence_cut.as_ref(), &change.db)?;
+                        Detail::Suspension(receipt)
+                    }
+                    SuspensionRecord::Resumed { resume, successor_epoch, .. }
+                        if change.kind == ChangeKind::Resumed && resume.suspension.scope.database_id == db =>
+                    {
+                        let mut receipt = crate::lifecycle_api::resumption_receipt(&resume, successor_epoch, &self.pool, &cell).map_err(|error| refusal(&error))?;
+                        receipt.retry_key = Bytes::new();
+                        if let Some(suspension) = &mut receipt.suspension { suspension.retry_key = Bytes::new(); }
+                        verify_suspension_seal(receipt.sealed.as_ref(), receipt.resumed_cut.as_ref(), &change.db)?;
+                        Detail::Resumption(receipt)
+                    }
+                    _ => return Err(incomplete()),
+                })
+            }
+            ChangeKind::Due => {
+                let due = DeadlineDue::decode(&change.detail).ok_or_else(incomplete)?;
+                Some(Detail::Due(proto::Due {
+                    slot: due.slot, at_millis: due.at, event_id: Bytes::copy_from_slice(due.token.as_bytes()),
+                    range_shard: change.shard.clone(), sequence: change.sequence,
+                }))
+            }
+            _ if head.is_some() => None,
+            _ => return Err(incomplete()),
+        };
+        let event = proto::PoolWatchLifecycle { kind: change.kind as i32, head: head.clone(), detail };
+        Ok((event, head))
+    }
+}
+
+pub(super) fn wire_head(observed: &HeadObservation, db: &DbRef, id: &Bytes) -> Reply<proto::PoolWatchHead> {
+    use proto::{pool_watch_head::Head as WireHead, pool_watch_ended::{Cause, Destination, Loss, Terminal}};
+    let genesis_only = |genesis| seal_evidence(genesis, None, proto::SealKind::Covering);
+    let at = observed.head.value.recorded().0;
+    let head = match &observed.head.value {
+        Head::Hot { genesis, .. } => WireHead::Awake(proto::AwakeHead { sealed: Some(genesis_only(genesis)) }),
+        Head::Cold { root, through, chain, basis, last_masking } => {
+            let evidence = basis.checkpoint().filter(|checkpoint| checkpoint.through == *through && checkpoint.chain == *chain)
+                .and_then(|checkpoint| match &checkpoint.evidence {
+                    CheckpointEvidence::Sealed { .. } => Some(proto::parked_head::Evidence::FenceBacked(proto::FenceBacked {
+                        writer_epoch: observed.writer_epoch, checkpoint: checkpoint.bytes().into(),
+                    })),
+                    CheckpointEvidence::Committed { .. } => None,
+                });
+            WireHead::Parked(proto::ParkedHead {
+                through: at, chain: Bytes::copy_from_slice(chain), root: root.clone(),
+                basis: basis_bytes(basis), last_masking: last_masking.0, evidence,
             })
-            .collect()
-    }
-
-}
-
-async fn require_archived(
-    archive: &Archive<'_>, log: &DatabaseLog, prior: Option<VerifiedSeal>, after: Lsn, recorded: Lsn,
-) -> Reply<Vec<proto::SealEvidence>> {
-    let batches = archived(archive, log, prior, after, recorded).await?;
-    if batches.is_empty() { return Err(incomplete()); }
-    Ok(batches)
-}
-
-async fn archived(
-    archive: &Archive<'_>, log: &DatabaseLog, mut prior: Option<VerifiedSeal>, mut after: Lsn, recorded: Lsn,
-) -> Reply<Vec<proto::SealEvidence>> {
-    let seals = archive.seals_after(after.0, recorded.0, SEALS_PER_DATABASE).await.map_err(|error| refusal(&error))?;
-    seals.into_iter().map(|WriterSeal { genesis, seal }| {
-        let seal = seal.ok_or_else(incomplete)?;
-        prior = Some(linked(log, prior, after, &genesis, &seal)?);
-        after = seal.last;
-        Ok(seal_evidence(&genesis, Some(&seal), proto::SealKind::Covering))
-    }).collect()
-}
-
-fn cursor(log: &DatabaseLog, last: &proto::SealEvidence) -> Reply<(SegmentRef, VerifiedSeal)> {
-    let invalid = || {
-        Reason::Unsupported(proto::refusal::Unsupported {
-            feature: "invalid pool watch cursor".into(),
-        })
+        }
+        Head::End { root, chain, basis, cause, last_masking, .. } => {
+            let destination = |(pool, id): &(logkeeper_contract::PoolId, logkeeper_contract::DbId)| Destination {
+                pool: pool.as_str().into(), database_id: Bytes::copy_from_slice(&id.0.to_be_bytes()),
+            };
+            let cause = match cause {
+                EndCause::Moved { to } => Cause::Moved(destination(to)),
+                EndCause::Lost { successor } => Cause::Lost(Loss { successor: successor.as_ref().map(destination) }),
+                EndCause::Terminal { last, .. } => Cause::Terminal(Terminal { last_segment: last.as_deref().map(genesis_only) }),
+            };
+            WireHead::Ended(proto::PoolWatchEnded {
+                root: root.clone(), chain: Bytes::copy_from_slice(chain), basis: basis_bytes(basis), last_masking: last_masking.0, cause: Some(cause),
+            })
+        }
     };
-    let (genesis, seal) = decode(last, None).map_err(|_| invalid())?;
-    let seal = seal
-        .filter(|seal| {
-            seal.last > seal.previous_last && genesis.well_formed() && genesis.db == log.db
-        })
-        .ok_or_else(invalid)?;
-    let verified = verify(&genesis, &seal).map_err(|_| invalid())?;
-    Ok((SegmentRef::new(genesis), verified))
-}
-
-fn linked(
-    log: &DatabaseLog,
-    prior: Option<VerifiedSeal>,
-    after: Lsn,
-    genesis: &SegmentGenesis,
-    seal: &BatchSeal,
-) -> Reply<VerifiedSeal> {
-    let verified = verify(genesis, seal).map_err(|_| incomplete())?;
-    if genesis.db != log.db || seal.last <= after || seal.previous_last != after {
-        return Err(incomplete());
-    }
-    match prior {
-        Some(prior) if prior.segment == verified.segment => {
-            if !seal.links_onto(&prior.seal) {
-                return Err(incomplete());
-            }
-        }
-        Some(prior) => {
-            if genesis.predecessor_end() != after || seal.previous != chain_base(verified.segment) {
-                return Err(incomplete());
-            }
-            if !continues(genesis, &prior) {
-                return Err(incomplete());
-            }
-        }
-        None => {
-            if after == genesis.predecessor_end() && seal.previous != chain_base(verified.segment) {
-                return Err(incomplete());
-            }
-        }
-    }
-    Ok(verified)
-}
-
-fn continues(genesis: &SegmentGenesis, prior: &VerifiedSeal) -> bool {
-    let checkpoint = match &genesis.predecessor {
-        Predecessor::Segment {
-            id,
-            seal: Some(before),
-            ..
-        } if *id == prior.segment => return before.reseals(&prior.seal),
-        Predecessor::Checkpoint(checkpoint) => checkpoint.as_ref(),
-        Predecessor::Root {
-            basis: RootBasis::Checkpoint(checkpoint),
-            ..
-        } => checkpoint.as_ref(),
-        _ => return true,
-    };
-    if checkpoint.genesis().id() != prior.segment {
-        return true;
-    }
-    match &checkpoint.evidence {
-        CheckpointEvidence::Committed { batch_seal, .. } => batch_seal.reseals(&prior.seal),
-        CheckpointEvidence::Sealed { .. } => {
-            (checkpoint.through, checkpoint.chain) == (prior.seal.last, prior.seal.chain)
-        }
-    }
-}
-
-fn incomplete() -> Reason {
-    Reason::IncompleteHistory(Empty {})
-}
-
-fn regressed(log: &DatabaseLog, through: Lsn) -> Reason {
-    Reason::LogRegressed(proto::refusal::LogRegressed {
-        head: Some(proto::Cut {
-            database_id: Bytes::copy_from_slice(log.database().as_bytes()),
-            position: through.0,
-            time_micros: None,
-        }),
+    Ok(proto::PoolWatchHead {
+        version: observed.head.version.0, head: Some(head),
+        scope: Some(proto::ServingScope::placed(
+            proto::ScopeRef { database_id: id.clone(), writer_epoch: observed.writer_epoch }, db.pool.as_str(), db.cell.as_str(),
+        )),
+        cut: Some(proto::Cut { database_id: id.clone(), position: at, time_micros: observed.cut.time_micros }),
+        frame_digest: observed.cut.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),
     })
 }
+
+fn links_head(log: &PoolWatchLog, db: &DbRef, state: &proto::PoolWatchDatabaseCursor, change: &HeadChange, head: &proto::PoolWatchHead) -> Reply<bool> {
+    if state.head.as_ref().is_some_and(|before| head.version <= before.version) { return Err(incomplete()); }
+    let Some(observed) = &change.head else { return Err(incomplete()) };
+    let next = &observed.head.value;
+    let previous = cursor_head(log, db, state)?;
+    let last = last_seal(log, db, state)?;
+    if change.kind == ChangeKind::Lost { return Ok(true); }
+    if let Some(Head::Cold { root, through, chain, basis, .. }) = &previous
+        && let Head::Hot { genesis, .. } = next
+    {
+        let linked = match &genesis.predecessor {
+            Predecessor::Empty => matches!(basis, RootBasis::Empty),
+            Predecessor::Checkpoint(checkpoint) => basis.checkpoint() == Some(checkpoint.as_ref()),
+            Predecessor::Root { digest, through: cut, chain: digest_chain, basis: previous_basis } =>
+                *digest == root_digest(root) && cut == through && digest_chain == chain && previous_basis == basis,
+            Predecessor::Segment { .. } => false,
+        };
+        if !linked { return Err(incomplete()); }
+    }
+    if let Some(Head::Hot { genesis: previous, .. }) = &previous {
+        let point = match next {
+            Head::Hot { genesis, .. } => {
+                let continuation = continues(previous, genesis).map_err(|_| incomplete())?;
+                Some((continuation.last, continuation.chain))
+            }
+            Head::Cold { .. } | Head::End { .. } => next.checkpoint()
+                .filter(|cp| cp.genesis().id() == previous.id()).map(|cp| (cp.through, cp.chain)),
+        };
+        if let Some((through, chain)) = point {
+            let before = last.as_ref().filter(|(genesis, _)| genesis.id() == previous.id())
+                .map_or((previous.predecessor_end(), chain_base(previous.id())), |(_, seal)| (seal.last, seal.chain));
+            if before.0 < through { return Ok(false); }
+            if before != (through, chain) { return Err(incomplete()); }
+        }
+    }
+    if let Some((_, seal)) = last {
+        if next.recorded() < seal.commit.min(seal.last) { return Err(incomplete()); }
+    }
+    Ok(true)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum SealStep { Wait, Duplicate, Advance }
+
+pub(super) fn seal_step(log: &PoolWatchLog, state: &proto::PoolWatchDatabaseCursor, entry: &KeeperWatchEntry) -> Reply<SealStep> {
+    let genesis = &entry.genesis;
+    let seal = &entry.seal;
+    let prior = last_seal(log, &genesis.db, state)?;
+    if entry.feed_key.as_ref() != genesis.feed_key.as_bytes() || !log.verify_genesis(genesis) || verify(genesis, seal).is_err() {
+        return Err(incomplete());
+    }
+    let current = cursor_head(log, &genesis.db, state)?;
+    if matches!(&current, Some(Head::End { cause: EndCause::Lost { .. }, .. })) {
+        return Ok(SealStep::Duplicate);
+    }
+    if !matches!(&current, Some(Head::Hot { segment, .. }) if *segment == genesis.id()) {
+        return Ok(if current.as_ref().is_some_and(|head| head.recorded() >= seal.last) {
+            SealStep::Duplicate
+        } else {
+            SealStep::Wait
+        });
+    }
+    if let Some((_, before)) = prior.filter(|(previous, _)| previous.id() == genesis.id()) {
+        if seal.reseals(&before) {
+            return Ok(if seal.commit > before.commit { SealStep::Advance } else { SealStep::Duplicate });
+        }
+        if seal.last <= before.previous_last { return Ok(SealStep::Duplicate); }
+        if seal.links_onto(&before) { return Ok(SealStep::Advance); }
+        if seal.previous_last > before.last { return Ok(SealStep::Wait); }
+        return Err(incomplete());
+    }
+    if seal.previous_last == genesis.predecessor_end() && seal.previous == chain_base(genesis.id()) {
+        Ok(SealStep::Advance)
+    } else {
+        Ok(SealStep::Wait)
+    }
+}
+
+fn cursor_head(log: &PoolWatchLog, db: &DbRef, state: &proto::PoolWatchDatabaseCursor) -> Reply<Option<Head>> {
+    use proto::{pool_watch_ended::Cause, pool_watch_head::Head as WireHead};
+    let Some(last) = &state.head else { return Ok(None) };
+    let scope = last.scope.as_ref().ok_or_else(incomplete)?;
+    let coordinates = scope.r#ref.as_ref().ok_or_else(incomplete)?;
+    let cut = last.cut.as_ref().ok_or_else(incomplete)?;
+    let id = db.db.0.to_be_bytes();
+    if scope.cell != db.cell.as_str() || scope.pool != db.pool.as_str()
+        || coordinates.database_id.as_ref() != id || cut.database_id.as_ref() != id
+        || coordinates.writer_epoch == 0 || coordinates.writer_epoch > last.version
+    {
+        return Err(incomplete());
+    }
+    let at = Lsn(cut.position);
+    let inline_genesis = |evidence: &proto::SealEvidence| {
+        let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
+        if seal.is_some() || &genesis.db != db || !log.verify_genesis(&genesis) { return Err(incomplete()); }
+        Ok(genesis)
+    };
+    let value = match last.head.as_ref().ok_or_else(incomplete)? {
+        WireHead::Awake(awake) => Head::hot(inline_genesis(awake.sealed.as_ref().ok_or_else(incomplete)?)?),
+        WireHead::Parked(parked) if parked.through == at.0 => Head::Cold {
+            root: parked.root.clone(), through: at, chain: parked.chain.as_ref().try_into().map_err(|_| incomplete())?,
+            basis: RootBasis::decode(&parked.basis).ok_or_else(incomplete)?, last_masking: Lsn(parked.last_masking),
+        },
+        WireHead::Ended(ended) => {
+            let destination = |dest: &proto::pool_watch_ended::Destination| -> Reply<(PoolId, DbId)> {
+                let pool = PoolId::new(dest.pool.as_str()).ok_or_else(incomplete)?;
+                let id = u128_of(&dest.database_id).map(DbId).ok_or_else(incomplete)?;
+                Ok((pool, id))
+            };
+            let cause = match ended.cause.as_ref().ok_or_else(incomplete)? {
+                Cause::Moved(to) => EndCause::Moved { to: destination(to)? },
+                Cause::Lost(loss) => EndCause::Lost { successor: loss.successor.as_ref().map(destination).transpose()? },
+                Cause::Terminal(terminal) => EndCause::Terminal {
+                    last: terminal.last_segment.as_ref().map(inline_genesis).transpose()?.map(Box::new), memo: Bytes::new(),
+                },
+            };
+            Head::End {
+                end: at, chain: ended.chain.as_ref().try_into().map_err(|_| incomplete())?,
+                root: ended.root.clone(), cause, basis: RootBasis::decode(&ended.basis).ok_or_else(incomplete)?,
+                last_masking: Lsn(ended.last_masking),
+            }
+        }
+        _ => return Err(incomplete()),
+    };
+    let head = HeadObservation {
+        head: Versioned { value, version: HeadVersion(last.version) },
+        writer_epoch: coordinates.writer_epoch, cut: Default::default(),
+    };
+    if head.head.value.recorded() != at || !log.verify_head(db, &head) { return Err(incomplete()); }
+    Ok(Some(head.head.value))
+}
+
+fn last_seal(log: &PoolWatchLog, db: &DbRef, state: &proto::PoolWatchDatabaseCursor) -> Reply<Option<(SegmentGenesis, BatchSeal)>> {
+    state.last.as_ref().map(|evidence| {
+        let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
+        let seal = seal.ok_or_else(incomplete)?;
+        if &genesis.db != db || !log.verify_genesis(&genesis) || verify(&genesis, &seal).is_err() { return Err(incomplete()); }
+        Ok((genesis, seal))
+    }).transpose()
+}
+
+fn verify_suspension_seal(evidence: Option<&proto::SealEvidence>, cut: Option<&proto::Cut>, db: &DbRef) -> Reply<()> {
+    let cut = cut.ok_or_else(incomplete)?;
+    if cut.position == 0 { return Ok(()); }
+    let (genesis, seal) = decode(evidence.ok_or_else(incomplete)?, None).map_err(|_| incomplete())?;
+    let seal = seal.ok_or_else(incomplete)?;
+    if &genesis.db != db || !seal.holds(Lsn(cut.position)) || verify(&genesis, &seal).is_err() {
+        return Err(incomplete());
+    }
+    Ok(())
+}
+
+fn interval(range: &proto::FeedKeyInterval) -> FeedInterval {
+    FeedInterval { start: range.start.to_vec(), end: range.end.as_ref().map(|end| end.to_vec()) }
+}
+
+fn keeper_cursor(id: &Bytes, range: &FeedInterval, cursor: &KeeperWatchCursor) -> proto::KeeperFeedCursor {
+    proto::KeeperFeedCursor {
+        keeper_id: id.clone(), generation: Bytes::copy_from_slice(&cursor.generation.to_be_bytes()), sequence: cursor.sequence,
+        interval: Some(proto::FeedKeyInterval { start: range.start.clone().into(), end: range.end.clone().map(Into::into) }),
+    }
+}
+
+fn u128_of(bytes: &[u8]) -> Option<u128> {
+    Some(u128::from_be_bytes(bytes.try_into().ok()?))
+}
+
+fn incomplete() -> Reason { Reason::IncompleteHistory(Empty {}) }
+fn expired() -> Reason { Reason::CursorExpired(proto::refusal::CursorExpired::default()) }

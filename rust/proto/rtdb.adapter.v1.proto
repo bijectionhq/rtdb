@@ -745,29 +745,53 @@ message HeadsReply {
 }
 
 // rtdb.adapter.v1.pool_watch. Unary, with no rows. Served by a node of pool.
-// Each reply scans a bounded page of names in that pool.
 message PoolWatchRequest {
+  reserved 2, 3, 12;
+  reserved "after_name", "cursors", "deadline_shards";
   string pool = 1;
-  // Omit to begin a sweep. Echo the previous page's next_name to continue it.
-  optional string after_name = 2;
-  // Up to 1024 distinct databases. Omit a database's cursor to read from birth.
-  repeated PoolWatchCursor cursors = 3;
-  // Selects the Due entries from these pool feed shards.
-  // Omit name and database cursors when selecting shards.
-  repeated PoolWatchDeadlineCursor deadline_shards = 12;
+  PoolWatchPosition position = 4;
+  // Echo the last database cursor returned for each relevant database.
+  repeated PoolWatchDatabaseCursor databases = 5;
+  repeated FeedKeyInterval intervals = 6;
 }
 
-message PoolWatchDeadlineCursor {
-  uint32 shard = 1;
-  uint64 after = 2;
+message FeedKeyInterval {
+  bytes start = 1;
+  optional bytes end = 2;
 }
 
-message PoolWatchCursor {
+message PoolWatchPosition {
+  repeated HeadFeedCursor head_shards = 1;
+  repeated KeeperFeedCursor keeper_streams = 2;
+  uint32 next_source = 3;
+  repeated FeedKeyInterval intervals = 4;
+  string cell = 5;
+  string pool = 6;
+  reserved 7 to 10;
+}
+
+message HeadFeedCursor {
+  // A hex first byte followed by the binary path of splits below it.
+  string shard = 1;
+  // The exclusive resume position and the observed tail of this range.
+  uint64 sequence = 2;
+  uint64 through = 3;
+}
+
+message KeeperFeedCursor {
+  bytes keeper_id = 1;
+  // The keeper's 16-byte stream generation.
+  bytes generation = 2;
+  uint64 sequence = 3;
+  FeedKeyInterval interval = 4;
+}
+
+message PoolWatchDatabaseCursor {
   bytes database_id = 1;
-  // The last seal processed for this database, copied from a watch reply.
-  // If the segment was dropped and the backlog is unavailable, the database's change is a definite CutRetired.
-  // Rebuild from the current head of that database.
-  SealEvidence last = 2;
+  PoolWatchHead head = 2;
+  SealEvidence last = 3;
+  Cut committed = 4;
+  reserved 5 to 7;
 }
 
 message PoolWatchReply {
@@ -778,25 +802,90 @@ message PoolWatchReply {
 }
 
 message PoolWatchPage {
-  // Omitted at the end of the sweep. There can be an empty page before the end.
-  optional string next_name = 1;
+  reserved 1, 12;
+  reserved "next_name", "deadline_shards";
   repeated PoolWatchChange changes = 2;
-  repeated PoolWatchDeadlineCursor deadline_shards = 12;
+  PoolWatchPosition position = 3;
+  repeated PoolWatchLifecycle pool_lifecycle = 4;
 }
 
 message PoolWatchChange {
+  reserved 2, 3, 4;
+  reserved "changed", "refusal", "name";
   bytes database_id = 1;
-  oneof outcome {
-    PoolWatchSeals changed = 2;
-    Refusal refusal = 3;
-    Due due = 5;
-  }
-  string name = 4;
+  bytes feed_key = 5;
+  ServingScope scope = 6;
+  Cut committed = 7;
+  PoolWatchDatabaseCursor cursor = 8;
+  repeated PoolWatchLifecycle lifecycle = 9;
+  reserved 10 to 13;
 }
 
-message PoolWatchSeals {
-  // One or more committed batches, in log order. Each seal includes its genesis.
-  repeated SealEvidence batches = 1;
+message PoolWatchLifecycle {
+  enum Kind {
+    UNSPECIFIED = 0;
+    CREATED = 1;
+    FORKED = 2;
+    PARKED = 3;
+    WOKEN = 4;
+    RESTORED = 5;
+    DROPPED = 6;
+    LOST = 7;
+    MOVED = 8;
+    SUSPENDED = 9;
+    RESUMED = 10;
+    CONTINUED = 11;
+    DUE = 12;
+    ROOTS_ROTATED = 13;
+  }
+  Kind kind = 1;
+  PoolWatchHead head = 2;
+  oneof detail {
+    // The durable Restored receipt and its signed frame marker.
+    bytes restored = 3;
+    SuspensionReceipt suspension = 4;
+    ResumptionReceipt resumption = 5;
+    Due due = 6;
+    PoolRootsRotated roots_rotated = 7;
+  }
+}
+
+// Committed with the pool's grant trust root set.
+message PoolRootsRotated {
+  string pool = 1;
+  uint64 root_set_version = 2;
+}
+
+message PoolWatchHead {
+  uint64 version = 1;
+  ServingScope scope = 2;
+  Cut cut = 3;
+  optional bytes frame_digest = 4;
+  oneof head {
+    AwakeHead awake = 5;
+    ParkedHead parked = 6;
+    PoolWatchEnded ended = 7;
+  }
+  reserved 8 to 11;
+}
+
+message PoolWatchEnded {
+  bytes chain = 1;
+  optional bytes root = 2;
+  bytes basis = 3;
+  uint64 last_masking = 4;
+  oneof cause {
+    Destination moved = 5;
+    Loss lost = 6;
+    Terminal terminal = 7;
+  }
+  message Destination {
+    string pool = 1;
+    bytes database_id = 2;
+  }
+  message Loss { Destination successor = 1; }
+  message Terminal { SealEvidence last_segment = 1; }
+  reserved 8 to 11;
 }
 
 // A named slot's elapsed deadline. Repeated delivery uses the same event id.
@@ -804,8 +893,10 @@ message Due {
   string slot = 1;
   sint64 at_millis = 2;
   bytes event_id = 3;
-  uint32 shard = 4;
+  reserved 4;
+  reserved "shard";
   uint64 sequence = 5;
+  string range_shard = 6;
 }
 
 // rtdb.adapter.v1.edit_deadline. Unary, with no rows. A database may assign four slot names.
@@ -911,6 +1002,8 @@ message CreateRequest {
   bytes history_id = 6;
   // Exact authenticated principal IDs. Every other principal is denied.
   repeated string grants = 7;
+  // Immutable byte key for interval subscriptions. Empty selects the database id.
+  bytes feed_key = 8;
 }
 
 // An external source a database ingests through its own writer. A source
@@ -1034,6 +1127,8 @@ message ForkRequest {
     bytes key_prefix = 9;
     ByteRange key_range = 10;
   }
+  // Immutable byte key of the child. Empty selects the child database id.
+  bytes feed_key = 11;
 }
 
 message Forked {
@@ -1412,7 +1507,7 @@ message Refusal {
   // or below floor, kept past the history window, or confirms that the
   // database never folded one. Absent, the refusal carries no evidence either
   // way. last_restore's cap_time_micros is absent once the batch at cap is no
-  // longer readable.
+  // longer readable. For pool_watch, a gap in the source vector has no database floor.
   message CursorExpired {
     // `uint64 floor = 1` is retired in favour of the Cut floor.
     reserved 1;

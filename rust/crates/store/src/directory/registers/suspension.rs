@@ -307,6 +307,14 @@ impl SuspensionRegisters<'_> {
         Ok(SuspensionRecord::admission(self.suspension(cell, db).await?.as_ref().map(|record| &record.value)))
     }
 
+    pub fn encode_feed_change(record: &SuspensionRecord) -> Result<Vec<u8>> {
+        super::encode_at(super::FORMAT, record)
+    }
+
+    pub fn decode_feed_change(bytes: &[u8]) -> Result<SuspensionRecord> {
+        super::decode_at(super::FORMAT, bytes)
+    }
+
     /// The CAS on `suspension/<cell>/<db>` (absent `observed`: create-only).
     pub async fn put_suspension(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &SuspensionRecord) -> Result<Put> {
         cas(self.store, &Self::suspension_key(cell, db)?, observed, record).await

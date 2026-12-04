@@ -454,7 +454,7 @@ impl Service {
                     matches!(kind, CallKind::Handshake | CallKind::StoreWriter)
                 } else if grant.is_provisioning() || grant.is_store_grant() {
                     kind.allows_store_grant()
-                } else if grant.is_serving_grant() {
+                } else if grant.is_serving_grant() || grant.is_feed_grant() {
                     match kind {
                         CallKind::Handshake | CallKind::SessionClose => true,
                         #[cfg(feature = "multi")]
@@ -661,7 +661,7 @@ impl Service {
             } else if let Some(attachment) = follower_attachment {
                 caller.principal.authorize_database(attachment.name(), DatabaseAccess::Read).map_err(status)?;
                 Some(SessionPlacement::catalog(attachment.name().into(), &attachment, false))
-            } else if pool_adapter || caller.principal.workload_grant().is_some_and(|grant| grant.is_serving_grant()) {
+            } else if pool_adapter || caller.principal.workload_grant().is_some_and(|grant| grant.is_serving_grant() || grant.is_feed_grant()) {
                 None
             } else if let Some(grant) = caller.principal.workload_grant()
                 .filter(|grant| grant.is_placement_fence())
@@ -720,9 +720,11 @@ impl Service {
             return Err(Status::permission_denied("The credential requires the scoped RTDB v1 route"));
         }
         let requested_database = requested_database
-            .or_else(|| session.caller.principal.workload_grant().map(|grant| grant.database()));
+            .or_else(|| session.caller.principal.workload_grant().filter(|grant| !grant.is_feed_grant()).map(|grant| grant.database()));
         let (database, attachment) = if store_close {
             (session.store_drain_database(requested_database)?, None)
+        } else if session.caller.principal.workload_grant().is_some_and(|grant| grant.is_feed_grant()) {
+            (String::new(), None)
         } else if matches!(kind, CallKind::SessionClose) {
             session.resolve_close_route(requested_database, &self.0.node)?
         } else {

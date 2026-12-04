@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, EndCause, FenceCertificate, Head, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, Next, ReadResult, Reads,
+    BatchSeal, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, EndCause, FeedKey, FenceCertificate, Head, HeadVersion, Heads, IdentityVerifier, KeyedHeads, Lsn, Maintenance, Next, ReadResult, Reads,
     Refusal, RootBasis, Scope, SegmentGenesis, SegmentRef, Versioned, WriteResult, fork_chain,
 };
 use rtdb_types::{Anomaly, Result};
@@ -18,6 +18,7 @@ use rtdb_types::log_address;
 #[derive(Clone)]
 pub struct PoolLog {
     pub heads: Arc<dyn Heads>,
+    pub keyed_heads: Option<Arc<dyn KeyedHeads>>,
     pub reads: Arc<dyn Reads>,
     pub maintenance: Arc<dyn Maintenance>,
     pub clock: Arc<dyn Clock>,
@@ -36,6 +37,7 @@ impl PoolLog {
     {
         Self {
             heads: Arc::clone(&log) as Arc<dyn Heads>,
+            keyed_heads: None,
             reads: Arc::clone(&log) as Arc<dyn Reads>,
             maintenance: Arc::clone(&log) as Arc<dyn Maintenance>,
             clock: log as Arc<dyn Clock>,
@@ -51,10 +53,16 @@ impl PoolLog {
         self
     }
 
+    pub fn with_keyed_heads(mut self, heads: Arc<dyn KeyedHeads>) -> Self {
+        self.keyed_heads = Some(heads);
+        self
+    }
+
     /// The log of the pool's database `db`: where a database's address is built.
     pub fn database(&self, db: Uuid) -> DatabaseLog {
         DatabaseLog {
             heads: Arc::clone(&self.heads),
+            keyed_heads: self.keyed_heads.clone(),
             reads: Arc::clone(&self.reads),
             maintenance: Arc::clone(&self.maintenance),
             clock: Arc::clone(&self.clock),
@@ -71,6 +79,7 @@ impl PoolLog {
 #[derive(Clone)]
 pub struct DatabaseLog {
     pub heads: Arc<dyn Heads>,
+    pub keyed_heads: Option<Arc<dyn KeyedHeads>>,
     pub reads: Arc<dyn Reads>,
     pub maintenance: Arc<dyn Maintenance>,
     pub clock: Arc<dyn Clock>,
@@ -94,6 +103,7 @@ impl DatabaseLog {
     pub fn pool(&self) -> PoolLog {
         PoolLog {
             heads: Arc::clone(&self.heads),
+            keyed_heads: self.keyed_heads.clone(),
             reads: Arc::clone(&self.reads),
             maintenance: Arc::clone(&self.maintenance),
             clock: Arc::clone(&self.clock),
@@ -138,11 +148,35 @@ impl DatabaseLog {
         PARK_CUT.scope((self.db.clone(), version, *through, cut), self.heads.seal(&self.db, version, next)).await.map(|sealed| sealed.into_head())
     }
 
+    async fn birth_feed_key(&self) -> WriteResult<FeedKey> {
+        let Some(feed) = self.scoped_heads.as_ref().and_then(|registers| registers.feed.as_ref()) else {
+            return Ok(FeedKey::for_database(self.db.db));
+        };
+        let key = feed.feed_key(&self.db).await.map_err(crate::scoped_head::read_error)?;
+        FeedKey::new(key).ok_or_else(|| Refusal::InvalidBasis.into())
+    }
+
+    pub async fn create(&self, root: Bytes) -> WriteResult<Versioned<Head>> {
+        match &self.keyed_heads {
+            Some(heads) => heads.create_with_feed_key(&self.db, self.birth_feed_key().await?, root).await,
+            None => self.heads.create(&self.db, root).await,
+        }
+    }
+
+    pub async fn adopt(&self, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn, after: HeadVersion)
+        -> WriteResult<Versioned<Head>>
+    {
+        match &self.keyed_heads {
+            Some(heads) => heads.adopt_with_feed_key(&self.db, self.birth_feed_key().await?, root, through, chain, basis, last_masking, after).await,
+            None => self.heads.adopt(&self.db, root, through, chain, basis, last_masking, after).await,
+        }
+    }
+
     /// Creates a fork child or declared-loss successor as Cold at its parent checkpoint's cap.
     pub async fn adopt_fork(&self, root: Bytes, basis: RootBasis) -> WriteResult<Versioned<Head>> {
         let RootBasis::Fork { parent, cap } = &basis else { return Err(Refusal::InvalidBasis.into()) };
         let (through, chain, last_masking) = fork_child(parent, *cap);
-        self.heads.adopt(&self.db, root, through, chain, basis, last_masking, HeadVersion(0)).await
+        self.adopt(root, through, chain, basis, last_masking, HeadVersion(0)).await
     }
 
     /// The segment a park sealed Cold that its parker did not drop, as a crash between the seal and the drop leaves it, or a

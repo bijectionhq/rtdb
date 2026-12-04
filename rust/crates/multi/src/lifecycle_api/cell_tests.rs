@@ -204,6 +204,7 @@ async fn exact_fork(node: &Node, name: &str, parent: Db, key: u8) -> proto::Fork
         retry_key: retry_key(key),
         mode: proto::LifecycleMode::Order.into(),
         filter: None,
+        feed_key: Bytes::new(),
     }
 }
 

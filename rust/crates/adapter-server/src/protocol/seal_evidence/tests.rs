@@ -13,6 +13,7 @@ pub(crate) fn genesis(signer: &Signer, base: u64, predecessor: Predecessor) -> S
     SegmentGenesis {
         format: LOG_FORMAT,
         db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(7) },
+        feed_key: logkeeper_contract::FeedKey::for_database(DbId(7)),
         writer: [1; 32],
         writer_node: NodeId(1),
         segment_key: signer.public_key(),
@@ -166,4 +167,14 @@ fn a_roll_that_names_another_end_than_its_predecessors_final_seal_is_refused() {
         fence: FenceCertificate::default(), checkpoint: None,
     });
     assert_eq!(continues(&first, &empty), Ok(BatchEnd::genesis(&first)), "a predecessor that held no batch ends before its base");
+}
+
+#[test]
+fn the_genesis_before_feed_keys_is_refused() {
+    let signer = Signer::from_seed(&[7; 32]);
+    let current = genesis(&signer, 1, Predecessor::Empty);
+    let mut old = current.bytes();
+    old[..2].copy_from_slice(&(LOG_FORMAT - 1).to_be_bytes());
+    assert_eq!(SegmentGenesis::decode(&old), None);
+    assert_eq!(SegmentGenesis::decode(&current.bytes()), Some(current));
 }

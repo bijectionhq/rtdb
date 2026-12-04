@@ -563,6 +563,7 @@ pub fn log_error(error: Refusal) -> DbLogError {
         | Refusal::Needed { .. }
         | Refusal::Busy
         | Refusal::EndMismatch { .. }
+        | Refusal::CursorExpired { .. }
         | Refusal::Exhausted
         | Refusal::Uncommitted { .. }
         | Refusal::Unreachable => DbLogError::Unavailable,

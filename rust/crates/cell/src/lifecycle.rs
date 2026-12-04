@@ -793,7 +793,7 @@ impl CellLifecycle {
                 let point = self.storage.loss_successor_root(db, durable.point, successor).await?;
                 let child = self.db_log(successor);
                 match point.basis {
-                    RootBasis::Empty => child.heads.create(&child.db, point.fork_root).await.map(drop).map_err(write_error)?,
+                    RootBasis::Empty => child.create(point.fork_root).await.map(drop).map_err(write_error)?,
                     basis => child.adopt_fork(point.fork_root, basis).await.map(drop).map_err(write_error)?,
                 }
             }

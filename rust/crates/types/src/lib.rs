@@ -141,3 +141,5 @@ pub mod writer_seal;
 pub mod seal_pack;
 pub mod lost_end;
 pub mod terminal_memo;
+
+pub mod feed_key;

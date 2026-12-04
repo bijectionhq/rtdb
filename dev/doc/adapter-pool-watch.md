@@ -1,44 +1,38 @@
-# Adapter pool watch
+# Pool watch
 
-`rtdb.adapter.v1.pool_watch` is a unary Arrow Flight DoExchange with the adapter schema and no rows.
-Send a `PoolWatchRequest` in the control frame to a node serving the requested pool, using credentials with read access to the databases to watch.
-The node discovers databases through current directory bindings and only reports databases whose names the principal can read.
-Pool watch uses the node's storage domain and accepts ordinary database read credentials.
-It needs no database attachment or writer epoch.
+`rtdb.adapter.v1.pool_watch` is a unary exchange on a pool node.
+It reads ordered feed-key intervals and returns one entry per changed database.
+It can run with every database detached. An idle database requires no name, head, archive or segment reads.
 
-## Poll and resume
+## Feed keys and changes
 
-Start a sweep with `after_name` absent.
-If the reply has `next_name`, pass it back as `after_name` on the next poll.
-The continuation advances through the name listing even when a page has no changes.
-After a page without `next_name`, begin another sweep to see subsequent appends and names that appeared behind the listing position.
-A sweep is a sequence of independent observations of each database, in name-listing order.
+Create and Fork fix an immutable byte key of at most 64 bytes.
+An omitted key uses the database's 16-byte ID.
+The birth register records it before the backend publishes the head. All segment geneses bind the same key.
+A pool move retains the key.
 
-For each database, persist the last `SealEvidence` whose batch you processed, together with its database ID.
-Send it as that database's `PoolWatchCursor` on subsequent polls.
-An omitted cursor starts at the database's birth, above inherited fork history.
-An unchanged database is omitted from `changes`.
-The server returns up to 16 batches per database per poll and accepts up to 1,024 cursors in a request.
-When using cursor subsets for a large pool, include the cursors for the names in the range being scanned.
-Reusing a cursor can replay batches, so store the cursor after processing the corresponding change.
-Batch ends are ordered within a database, and each batch covers the log positions `(previous_last, last]`.
-Watch entries contain seals, so use the database's data APIs if you need row changes.
+A page coalesces changes into each database's latest serving scope, committed cut and time, and chain-resume evidence.
+It also preserves that database's lifecycle events in source order, including create, fork, park, wake, segment succession, suspend, resume, restore, drop and declared loss.
+A restore carries the durable Restored receipt and signed marker.
+Named deadline fires share the same range positions and carry a stable event ID.
+`roots-rotated` is a pool-level lifecycle event carrying the pool and the new root-set version. Pool nodes use it to replace their cached grant trust roots.
+A head change includes the version and the evidence of the CAS that published it, with a parked cut's fence or Exact evidence, terminal evidence, or its new genesis and predecessor.
+A keeper advance contains a writer-signed batch seal and inline genesis. The held end and the signed commit can differ.
+RTDB checks the inline evidence and links the seal against the supplied database cursor. Custody still checks rollback against the evidence it holds.
 
-The watch follows committed batches across a roll, failover or wake and reads archived seals when compaction has reclaimed a segment.
-Polling performs no writes, never consults a writer, and never wakes or extends the residency of a database.
-A parked database can deliver an unseen backlog from the archive and is quiet once its cursor reaches the last batch.
-An empty segment adds no batch.
-The keeper can return a seal originally signed during append, so its signed commit watermark can precede its batch end.
-Logkeeper confirms the batch was committed when serving retained seals, and RTDB archives committed evidence before releasing a segment.
+## Subscriptions and resume
 
-A per-database refusal leaves that database's cursor where it was.
-A cursor below the database's published history floor receives a definite `CutRetired`.
-Rebuild that database from its current head and resume from there.
-At or above the floor, the server follows the signed path through archived segment packs and retained keeper segments.
-The database's window and pins determine the floor independently of segment drops.
-Retry a temporary refusal on the next sweep with the same cursor.
-If the server cannot establish a consecutive signed history, it refuses the database and preserves the cursor.
-This can happen after a lifecycle operation that replaces history or publishes a root without a corresponding signed batch.
-Bindings that have left the watched pool disappear from its listing.
+The request carries up to 16 half-open byte intervals. An omitted end is unbounded.
+A client must present a certificate-bound v8 grant with the sole operation `feed`, from an assignment issuer's dedicated `feedClientIdPrefix`. The grant binds the cell, pool, intervals and expiry. The server checks authorization for every delivered change.
+Tenant and database serving grants do not grant interval access.
 
-The request, reply and seal encodings are defined in [the adapter protobuf](../../rust/proto/rtdb.adapter.v1.proto).
+The source cursor is the page's `position`. Send it back with the database cursors returned in the entries. Keep the existing database cursor for a database absent from the page.
+The position binds the cell, pool and subscribed intervals. A later request may narrow those intervals.
+Its vector contains the exclusive sequence processed and observed completeness horizon for each visited head range, and each keeper's generation, sequence and interval.
+The ranges use lexicographic byte order. A busy range freezes at its split tail. A cursor traverses the rest of that parent before it starts at sequence zero in the intersecting children.
+There is no sequence shared by the pool.
+
+A range keeps its last 8,192 entries. The entry and its authority CAS are recoverable from the range's durable intent.
+If a requested sequence falls before that horizon or a source detects a gap, the exchange returns definite `CursorExpired` with no database floor.
+Reconcile the affected interval from trusted per-database evidence and establish a new source position before resuming.
+An empty page can advance source positions when it crosses filtered entries. Record its position even when it contains no changes.

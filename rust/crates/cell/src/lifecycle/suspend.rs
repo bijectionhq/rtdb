@@ -1,7 +1,8 @@
+use logkeeper::{Condition, RegisterError, Tag};
 use logkeeper_contract::Refusal;
-use rtdb_log::log_error;
+use rtdb_log::{head_feed::ChangeKind, log_error};
 use rtdb_store::directory::{Db, Put, Tagged};
-use rtdb_store::directory::registers::suspension::{Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord};
+use rtdb_store::directory::registers::suspension::{Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord, SuspensionRegisters};
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -29,6 +30,24 @@ fn refused(refusal: SuspensionRefusal) -> Result<(Outcome, Option<SuspensionAnsw
 }
 
 impl CellLifecycle {
+    async fn finish_suspension(
+        &self, db: Db, before: &Tagged<SuspensionRecord>, record: &SuspensionRecord, kind: ChangeKind,
+    ) -> Result<Put> {
+        let Some(feed) = self.logs.pool_head_feed(self.pool()) else {
+            return self.registers.suspensions().put_suspension(&self.options.cell, db, Some(&before.tag), record).await;
+        };
+        let log = self.db_log(db);
+        let key = SuspensionRegisters::suspension_key(&self.options.cell, db)?;
+        let bytes = SuspensionRegisters::encode_feed_change(record)?;
+        let expected = Condition::Matches(Tag(before.tag.0.clone()));
+        match feed.put_lifecycle(&log.db, key, bytes.into(), expected, kind).await {
+            Ok(tag) => Ok(Put::Applied(rtdb_store::directory::Tag(tag.0))),
+            Err(RegisterError::Lost) => Ok(Put::Conflict),
+            Err(_) => Err(busy()),
+        }
+    }
+
+
     /// `rtdb.adapter.v1.suspend` on this node: suspends the database `name` binds under `writer_epoch`, keyed on its
     /// suspension register.
     ///
@@ -94,7 +113,7 @@ impl CellLifecycle {
         let suspension = Suspension { scope, retry_key, fence, frame_digest: parked.frame, sealed };
         let suspending = self.registers.suspensions().suspension(&self.options.cell, db).await?.ok_or_else(busy)?;
         let suspended = suspending.value.suspended(suspension.clone()).ok_or_else(busy)?;
-        match self.registers.suspensions().put_suspension(&self.options.cell, db, Some(&suspending.tag), &suspended).await? {
+        match self.finish_suspension(db, &suspending, &suspended, ChangeKind::Suspended).await? {
             Put::Applied(_) => Ok((Outcome::Done, Some(SuspensionAnswer::Suspended { suspension }))),
             Put::Conflict => Err(busy()),
         }
@@ -172,7 +191,7 @@ impl CellLifecycle {
         let resume = resume.clone();
         let resumed = resuming.value.resumed(successor_epoch).ok_or_else(|| Anomaly::fault("rtdb.multi/suspension-epoch",
             format!("{name}: the epoch {successor_epoch} after a resume is not above the epochs it retired")))?;
-        match self.registers.suspensions().put_suspension(&self.options.cell, db, Some(&resuming.tag), &resumed).await? {
+        match self.finish_suspension(db, &resuming, &resumed, ChangeKind::Resumed).await? {
             Put::Applied(_) => Ok((Outcome::Done, Some(SuspensionAnswer::Resumed { resume, successor_epoch }))),
             Put::Conflict => Err(busy()),
         }

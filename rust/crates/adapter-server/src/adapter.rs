@@ -954,6 +954,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                 ).await.map_err(|error| call.error(status(error)))?)
             }
             Some(Verb::ConfirmScopes) if principal.workload_grant().is_some_and(VerifiedWorkloadGrant::is_serving_grant) => None,
+            Some(Verb::PoolWatch) if principal.workload_grant().is_some_and(VerifiedWorkloadGrant::is_feed_grant) => None,
             _ if scoped => return Err(call.error(Status::permission_denied("The workload grant does not admit this adapter command"))),
             _ => None,
         };

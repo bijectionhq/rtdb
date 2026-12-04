@@ -1,33 +1,62 @@
-//! Durable publication of public head transitions, partitioned by Logkeeper's head hash.
+//! Durable publication of public head transitions to ordered, independently split ranges.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use logkeeper::{Condition, RegisterError, RegisterStore, Tag, head_key};
-use logkeeper_contract::{BoxFuture, CellId, DbId, DbRef, PoolId, Refusal};
+use logkeeper_contract::{BoxFuture, DbId, DbRef, Head, PoolId, Refusal, Scope};
+use rtdb_types::feed_key::{FeedInterval, MAX_FEED_KEY};
 use uuid::Uuid;
 
 use crate::scoped_head::{HeadObservation, decode, read_error};
 
-const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v1\0";
-const DUE_TAG: &[u8] = b"rtdb/due/v1\0";
+const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v2\0";
+const DUE_TAG: &[u8] = b"rtdb/due/v2\0";
 const RETAINED: u64 = 8192;
-pub const HEAD_FEED_SHARDS: usize = 256;
+const SPLIT_AT: u64 = 16_384;
+const MAX_SHARD_LEN: usize = 2 + 9 * MAX_FEED_KEY;
 
 pub trait FeedRegisters: RegisterStore {
     fn delete<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<(), RegisterError>>;
+    fn feed_key<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, Result<Vec<u8>, RegisterError>>;
 }
 
 pub struct HeadFeed(Arc<dyn FeedRegisters>);
 
-pub struct HeadFeedPage {
-    pub entries: Vec<(u64, DbRef, HeadFeedEntry)>,
-    pub next: u64,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ChangeKind { Created = 1, Forked, Parked, Woken, Restored, Dropped, Lost, Moved, Suspended, Resumed, Continued, Due, RootsRotated }
+
+impl ChangeKind {
+    fn decode(value: u8) -> Option<Self> {
+        use ChangeKind::*;
+        Some(match value {
+            1 => Created, 2 => Forked, 3 => Parked, 4 => Woken, 5 => Restored, 6 => Dropped,
+            7 => Lost, 8 => Moved, 9 => Suspended, 10 => Resumed, 11 => Continued, 12 => Due, 13 => RootsRotated, _ => return None,
+        })
+    }
+
+    pub(crate) fn for_head(head: &Head, condition: &Condition) -> Self {
+        match head {
+            Head::Cold { basis: logkeeper_contract::RootBasis::Fork { .. }, .. } if *condition == Condition::Absent => Self::Forked,
+            Head::Cold { .. } if *condition == Condition::Absent => Self::Created,
+            Head::Cold { .. } => Self::Parked,
+            Head::Hot { .. } => Self::Woken,
+            Head::End { cause: logkeeper_contract::EndCause::Lost { .. }, .. } => Self::Lost,
+            Head::End { cause: logkeeper_contract::EndCause::Moved { .. }, .. } => Self::Moved,
+            Head::End { .. } => Self::Dropped,
+        }
+    }
 }
 
-pub enum HeadFeedEntry {
-    Head(HeadObservation),
-    Due(DeadlineDue),
+pub struct HeadChange {
+    pub shard: String,
+    pub sequence: u64,
+    pub db: DbRef,
+    pub feed_key: Bytes,
+    pub kind: ChangeKind,
+    pub head: Option<HeadObservation>,
+    pub detail: Bytes,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -37,32 +66,34 @@ pub struct DeadlineDue {
     pub token: Uuid,
 }
 
-fn due_bytes(db: &DbRef, event: &DeadlineDue) -> Result<Bytes, RegisterError> {
-    let mut bytes = DUE_TAG.to_vec();
-    for field in [db.cell.as_str(), db.pool.as_str(), &event.slot] {
-        let length = u16::try_from(field.len()).map_err(|_| corrupted())?;
-        bytes.extend_from_slice(&length.to_be_bytes());
-        bytes.extend_from_slice(field.as_bytes());
+impl DeadlineDue {
+    fn bytes(&self) -> Result<Vec<u8>, RegisterError> {
+        let mut bytes = DUE_TAG.to_vec();
+        field(&mut bytes, self.slot.as_bytes())?;
+        bytes.extend_from_slice(self.token.as_bytes());
+        bytes.extend_from_slice(&self.at.to_be_bytes());
+        Ok(bytes)
     }
-    bytes.extend_from_slice(&db.db.0.to_be_bytes());
-    bytes.extend_from_slice(event.token.as_bytes());
-    bytes.extend_from_slice(&event.at.to_be_bytes());
-    Ok(bytes.into())
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let mut bytes = bytes.strip_prefix(DUE_TAG)?;
+        let slot = std::str::from_utf8(take_field(&mut bytes)?).ok()?.to_owned();
+        if slot.is_empty() || slot.len() > 64 || !slot.bytes().all(|byte|
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        {
+            return None;
+        }
+        let token = Uuid::from_bytes(take_num(&mut bytes)?);
+        let at = i64::from_be_bytes(take_num(&mut bytes)?);
+        (bytes.is_empty() && at >= 0).then_some(Self { slot, at, token })
+    }
 }
 
-fn decode_due(bytes: &[u8]) -> Option<(DbRef, DeadlineDue)> {
-    fn string(bytes: &[u8]) -> Option<(&str, &[u8])> {
-        let (length, rest) = bytes.split_first_chunk::<2>()?;
-        let (text, rest) = rest.split_at_checked(usize::from(u16::from_be_bytes(*length)))?;
-        Some((std::str::from_utf8(text).ok()?, rest))
-    }
-    let (cell, rest) = string(bytes.strip_prefix(DUE_TAG)?)?;
-    let (pool, rest) = string(rest)?;
-    let (slot, rest) = string(rest)?;
-    let (db, rest) = rest.split_first_chunk::<16>()?;
-    let (token, at) = rest.split_first_chunk::<16>()?;
-    Some((DbRef { cell: CellId::new(cell)?, pool: PoolId::new(pool)?, db: DbId(u128::from_be_bytes(*db)) },
-        DeadlineDue { slot: slot.into(), at: i64::from_be_bytes(at.try_into().ok()?), token: Uuid::from_bytes(*token) }))
+pub struct HeadFeedPage {
+    pub shard: String,
+    pub entries: Vec<HeadChange>,
+    pub after: u64,
+    pub through: u64,
 }
 
 #[derive(Debug)]
@@ -71,87 +102,141 @@ pub enum HeadFeedError {
     Refused(Refusal),
 }
 
-struct Shard<'a> {
-    pool: &'a PoolId,
-    index: u8,
+fn key_path(key: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let (&first, suffix) = key.split_first().unwrap_or((&0, &[]));
+    let mut path = format!("{first:02x}");
+    for &byte in suffix {
+        write!(path, "1{byte:08b}").expect("writing to a string");
+    }
+    path
 }
 
-impl<'a> Shard<'a> {
-    fn of(pool: &'a PoolId, key: &str) -> Result<Self, RegisterError> {
-        let index = key.rsplit('/').nth(1).and_then(|hex| u8::from_str_radix(hex, 16).ok()).ok_or_else(corrupted)?;
-        Ok(Self { pool, index })
-    }
+pub fn valid_shard(shard: &str) -> bool {
+    shard.len() <= MAX_SHARD_LEN && shard.as_bytes().get(..2).is_some_and(|base| {
+        base.iter().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    }) && shard.as_bytes()[2..].iter().all(|byte| matches!(byte, b'0' | b'1'))
+}
 
-    fn state(&self) -> String { format!("headfeed-state/{}/{:02x}", self.pool, self.index) }
-    fn entry(&self, sequence: u64) -> String { format!("headfeed/{}/{:02x}/{sequence:020}", self.pool, self.index) }
+fn upper_bound(shard: &str) -> Option<String> {
+    if let Some(bit) = shard.as_bytes()[2..].iter().rposition(|bit| *bit == b'0') {
+        return Some(format!("{}1", &shard[..2 + bit]));
+    }
+    u8::from_str_radix(&shard[..2], 16).ok()?.checked_add(1).map(|next| format!("{next:02x}"))
+}
+
+fn intersects(shard: &str, ranges: &[(String, Option<String>)]) -> bool {
+    let end = upper_bound(shard);
+    ranges.iter().any(|(start, limit)| {
+        end.as_deref().is_none_or(|end| start.as_str() < end)
+            && limit.as_deref().is_none_or(|limit| shard < limit)
+    })
 }
 
 #[derive(Default)]
 struct State {
     tail: u64,
+    sample: Bytes,
+    distinct: bool,
+    split: bool,
     pending: Option<Transition>,
-    due: Option<Bytes>,
 }
 
 #[derive(Clone)]
 struct Transition {
     condition: Condition,
-    head: Bytes,
-    publish: bool,
+    authority: String,
+    value: Bytes,
+    entry: Bytes,
+}
+
+fn take<'a>(input: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
+    let (value, rest) = input.split_at_checked(n)?;
+    *input = rest;
+    Some(value)
+}
+
+fn take_num<const N: usize>(input: &mut &[u8]) -> Option<[u8; N]> {
+    take(input, N)?.try_into().ok()
+}
+
+fn take_field<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
+    let len = u32::from_be_bytes(take_num(input)?) as usize;
+    take(input, len)
+}
+
+fn field(out: &mut Vec<u8>, value: &[u8]) -> Result<(), RegisterError> {
+    let len = u32::try_from(value.len()).map_err(|_| corrupted())?;
+    out.extend_from_slice(&len.to_be_bytes());
+    out.extend_from_slice(value);
+    Ok(())
 }
 
 impl State {
     fn bytes(&self) -> Result<Bytes, RegisterError> {
         let mut bytes = STATE_TAG.to_vec();
-        // A failed head CAS can leave the tail unchanged. A helper must still lose the old state tag.
+        // A losing authority CAS can leave the tail unchanged. A helper must still lose the old state tag.
         bytes.extend_from_slice(Uuid::new_v4().as_bytes());
         bytes.extend_from_slice(&self.tail.to_be_bytes());
-        if let Some(due) = &self.due {
-            bytes.push(3);
-            bytes.extend_from_slice(due);
-        } else if let Some(pending) = &self.pending {
-            bytes.push(if pending.publish { 1 } else { 2 });
+        bytes.push(u8::from(self.distinct) | (u8::from(self.split) << 1));
+        field(&mut bytes, &self.sample)?;
+        if let Some(pending) = &self.pending {
             let expected = match &pending.condition {
                 Condition::Absent => "",
-                Condition::Matches(tag) if !tag.0.is_empty() => &tag.0,
+                Condition::Matches(tag) if !tag.0.is_empty() => tag.0.as_str(),
                 Condition::Matches(_) => return Err(corrupted()),
             };
-            let length = u16::try_from(expected.len()).map_err(|_| corrupted())?;
-            bytes.extend_from_slice(&length.to_be_bytes());
-            bytes.extend_from_slice(expected.as_bytes());
-            bytes.extend_from_slice(&pending.head);
+            field(&mut bytes, expected.as_bytes())?;
+            field(&mut bytes, pending.authority.as_bytes())?;
+            field(&mut bytes, &pending.value)?;
+            bytes.extend_from_slice(&pending.entry);
         }
         Ok(bytes.into())
     }
 
     fn decode(bytes: &[u8]) -> Option<Self> {
-        let (_, bytes) = bytes.strip_prefix(STATE_TAG)?.split_first_chunk::<16>()?;
-        let (tail, bytes) = bytes.split_first_chunk::<8>()?;
-        let tail = u64::from_be_bytes(*tail);
-        if bytes.is_empty() {
-            return Some(Self { tail, pending: None, due: None });
-        }
-        let (&kind, bytes) = bytes.split_first()?;
-        if kind == 3 {
-            decode_due(bytes)?;
-            return Some(Self { tail, pending: None, due: Some(Bytes::copy_from_slice(bytes)) });
-        }
-        let publish = match kind { 1 => true, 2 => false, _ => return None };
-        let (length, bytes) = bytes.split_first_chunk::<2>()?;
-        let (expected, head) = bytes.split_at_checked(usize::from(u16::from_be_bytes(*length)))?;
-        let condition = if expected.is_empty() {
-            Condition::Absent
+        let mut input = bytes.strip_prefix(STATE_TAG)?;
+        take(&mut input, 16)?;
+        let tail = u64::from_be_bytes(take_num(&mut input)?);
+        let [flags] = take_num(&mut input)?;
+        if flags > 3 { return None; }
+        let split = flags & 2 != 0;
+        let sample = Bytes::copy_from_slice(take_field(&mut input)?);
+        let pending = if input.is_empty() {
+            None
         } else {
-            Condition::Matches(Tag(std::str::from_utf8(expected).ok()?.to_owned()))
+            if split { return None; }
+            let expected = std::str::from_utf8(take_field(&mut input)?).ok()?;
+            let condition = if expected.is_empty() { Condition::Absent } else { Condition::Matches(Tag(expected.to_owned())) };
+            let authority = std::str::from_utf8(take_field(&mut input)?).ok()?.to_owned();
+            let value = Bytes::copy_from_slice(take_field(&mut input)?);
+            let entry = Bytes::copy_from_slice(input);
+            Some(Transition { condition, authority, value, entry })
         };
-        Some(Self { tail, pending: Some(Transition { condition, head: Bytes::copy_from_slice(head), publish }), due: None })
+        Some(Self { tail, sample, distinct: flags & 1 != 0, split, pending })
     }
 }
 
 fn corrupted() -> RegisterError { RegisterError::Failed("Invalid RTDB head feed".into()) }
+fn state_key(pool: &PoolId, shard: &str) -> String { format!("headfeed-state/{pool}/{shard}") }
+fn entry_key(pool: &PoolId, shard: &str, sequence: u64) -> String { format!("headfeed/{pool}/{shard}/{sequence:020}") }
+
+fn decode_entry(mut bytes: &[u8]) -> Option<(DbId, &[u8], ChangeKind, &[u8], &[u8])> {
+    let db = DbId(u128::from_be_bytes(take_num(&mut bytes)?));
+    let feed_key = take_field(&mut bytes)?;
+    let [kind] = take_num(&mut bytes)?;
+    let head = take_field(&mut bytes)?;
+    Some((db, feed_key, ChangeKind::decode(kind)?, head, bytes))
+}
 
 impl HeadFeed {
     pub fn new(store: Arc<dyn FeedRegisters>) -> Self { Self(store) }
+
+    pub async fn feed_key(&self, db: &DbRef) -> Result<Vec<u8>, RegisterError> {
+        let key = self.0.feed_key(db).await?;
+        if key.is_empty() || key.len() > MAX_FEED_KEY { return Err(corrupted()); }
+        Ok(key)
+    }
 
     async fn state(&self, key: &str) -> Result<(State, Condition), RegisterError> {
         match self.0.get(key).await? {
@@ -160,22 +245,62 @@ impl HeadFeed {
         }
     }
 
-    pub(crate) async fn put(
-        &self, pool: &PoolId, key: &str, head: Bytes, condition: Condition, publish: bool,
+    pub(crate) async fn put_head(
+        &self, db: &DbRef, feed_key: &[u8], bytes: Bytes, condition: Condition, event: Option<(ChangeKind, &[u8])>,
     ) -> Result<Tag, RegisterError> {
-        let shard = Shard::of(pool, key)?;
-        let state_key = shard.state();
-        let pending = Transition { condition, head, publish };
+        self.put(db, feed_key, head_key(db), bytes.clone(), condition, event.map(|(kind, detail)| (kind, bytes, detail))).await
+    }
+
+    pub async fn put_lifecycle(
+        &self, db: &DbRef, authority: String, bytes: Bytes, condition: Condition, kind: ChangeKind,
+    ) -> Result<Tag, RegisterError> {
+        if authority != format!("suspension/{}/{}", db.cell, rtdb_types::log_address::database(db)) {
+            return Err(corrupted());
+        }
+        let feed_key = self.feed_key(db).await?;
+        self.put(db, &feed_key, authority, bytes.clone(), condition, Some((kind, Bytes::new(), &bytes))).await
+    }
+
+    pub async fn publish_due(&self, db: &DbRef, event: &DeadlineDue) -> Result<(), RegisterError> {
+        let feed_key = self.feed_key(db).await?;
+        self.put(db, &feed_key, String::new(), Bytes::new(), Condition::Absent,
+            Some((ChangeKind::Due, Bytes::new(), &event.bytes()?))).await.map(|_| ())
+    }
+
+    async fn put(
+        &self, db: &DbRef, feed_key: &[u8], authority: String, value: Bytes, condition: Condition, event: Option<(ChangeKind, Bytes, &[u8])>,
+    ) -> Result<Tag, RegisterError> {
+        if feed_key.is_empty() || feed_key.len() > MAX_FEED_KEY { return Err(corrupted()); }
+        let path = key_path(feed_key);
+        let mut entry = Vec::new();
+        if let Some((kind, head, detail)) = event {
+            entry.extend_from_slice(&db.db.0.to_be_bytes());
+            field(&mut entry, feed_key)?;
+            entry.push(kind as u8);
+            field(&mut entry, &head)?;
+            entry.extend_from_slice(detail);
+        }
+        let pending = Transition { condition, authority, value, entry: entry.into() };
+        let pool = &db.pool;
+        let mut shard = path[..2].to_owned();
         loop {
-            let (mut state, expected) = self.state(&state_key).await?;
-            if state.pending.is_some() || state.due.is_some() {
-                self.finish(&shard, &state_key, &state, expected).await?;
+            let key = state_key(pool, &shard);
+            let (mut state, expected) = self.state(&key).await?;
+            if state.pending.is_some() {
+                let same = pending.authority.is_empty() && state.pending.as_ref()
+                    .is_some_and(|before| before.entry == pending.entry);
+                let result = self.finish(pool, &shard, &key, &state, expected).await?;
+                if same && let Some(tag) = result { return Ok(tag); }
                 continue;
             }
-            if publish && state.tail == u64::MAX { return Err(corrupted()); }
+            if state.split {
+                shard.push(side(&path, shard.len()));
+                continue;
+            }
+            if !pending.entry.is_empty() && state.tail == u64::MAX { return Err(corrupted()); }
             state.pending = Some(pending.clone());
-            match self.0.put(&state_key, state.bytes()?, expected).await {
-                Ok(tag) => return self.finish(&shard, &state_key, &state, Condition::Matches(tag)).await
+            match self.0.put(&key, state.bytes()?, expected).await {
+                Ok(tag) => return self.finish(pool, &shard, &key, &state, Condition::Matches(tag)).await
                     .map_err(|_| RegisterError::Ambiguous)?.ok_or(RegisterError::Lost),
                 Err(RegisterError::Lost) => continue,
                 Err(error) => return Err(error),
@@ -183,77 +308,47 @@ impl HeadFeed {
         }
     }
 
-    pub async fn publish_due(&self, db: &DbRef, event: &DeadlineDue) -> Result<(), RegisterError> {
-        let shard = Shard::of(&db.pool, &head_key(db))?;
-        let state_key = shard.state();
-        let body = due_bytes(db, event)?;
-        loop {
-            let (mut state, expected) = self.state(&state_key).await?;
-            if state.pending.is_some() || state.due.is_some() {
-                let same = state.due.as_ref() == Some(&body);
-                self.finish(&shard, &state_key, &state, expected).await?;
-                if same { return Ok(()); }
-                continue;
-            }
-            if state.tail == u64::MAX { return Err(corrupted()); }
-            state.due = Some(body.clone());
-            match self.0.put(&state_key, state.bytes()?, expected).await {
-                Ok(tag) => {
-                    self.finish(&shard, &state_key, &state, Condition::Matches(tag)).await?;
-                    return Ok(());
-                }
-                Err(RegisterError::Lost) => {}
-                Err(error) => return Err(error),
-            }
-        }
-    }
-
-    async fn publish(&self, shard: &Shard<'_>, tail: u64, body: &Bytes) -> Result<Tag, RegisterError> {
-        let entry = shard.entry(tail);
-        let tag = match self.0.put(&entry, body.clone(), Condition::Absent).await {
-            Ok(tag) => tag,
-            Err(RegisterError::Lost) => self.0.get(&entry).await?
-                .and_then(|(stored, tag)| (&stored == body).then_some(tag)).ok_or_else(corrupted)?,
-            Err(error) => return Err(error),
-        };
-        if tail > RETAINED { self.0.delete(&shard.entry(tail - RETAINED)).await?; }
-        Ok(tag)
-    }
-
-    // The intent survives the authority CAS. Another writer or a watcher can finish it after a lost reply or crash.
-    async fn finish(&self, shard: &Shard<'_>, state_key: &str, state: &State, expected: Condition)
+    // The intent survives the authority CAS. Another publisher or a watcher can finish it.
+    async fn finish(&self, pool: &PoolId, shard: &str, state_key: &str, state: &State, expected: Condition)
         -> Result<Option<Tag>, RegisterError>
     {
-        if let Some(body) = &state.due {
-            let (db, _) = decode_due(body).ok_or_else(corrupted)?;
-            if db.pool != *shard.pool || Shard::of(shard.pool, &head_key(&db))?.index != shard.index {
-                return Err(corrupted());
-            }
-            let tail = state.tail.checked_add(1).ok_or_else(corrupted)?;
-            let tag = self.publish(shard, tail, body).await?;
-            match self.0.put(state_key, State { tail, ..State::default() }.bytes()?, expected).await {
-                Ok(_) | Err(RegisterError::Lost) => return Ok(Some(tag)),
+        let turn = state.pending.as_ref().ok_or_else(corrupted)?;
+        let decision_already_durable = turn.authority.is_empty();
+        let mut applied = if decision_already_durable {
+            let (_, _, kind, _, _) = decode_entry(&turn.entry).ok_or_else(corrupted)?;
+            if kind != ChangeKind::Due { return Err(corrupted()); }
+            None
+        } else {
+            match self.0.put(&turn.authority, turn.value.clone(), turn.condition.clone()).await {
+                Ok(tag) => Some(tag),
+                Err(RegisterError::Lost) => self.0.get(&turn.authority).await?
+                    .and_then(|(head, tag)| (head == turn.value).then_some(tag)),
                 Err(error) => return Err(error),
             }
-        }
-        let turn = state.pending.as_ref().ok_or_else(corrupted)?;
-        let record = crate::scoped_head::record_for_feed(&turn.head).ok_or_else(corrupted)?;
-        let key = head_key(&record.db);
-        if record.db.pool != *shard.pool || Shard::of(shard.pool, &key)?.index != shard.index {
-            return Err(corrupted());
-        }
-        let applied = match self.0.put(&key, turn.head.clone(), turn.condition.clone()).await {
-            Ok(tag) => Some(tag),
-            Err(RegisterError::Lost) => self.0.get(&key).await?
-                .and_then(|(head, tag)| (head == turn.head).then_some(tag)),
-            Err(error) => return Err(error),
         };
-        let mut tail = state.tail;
-        if applied.is_some() && turn.publish {
-            tail = tail.checked_add(1).ok_or_else(corrupted)?;
-            self.publish(shard, tail, &turn.head).await?;
+        let mut next = State { tail: state.tail, sample: state.sample.clone(), distinct: state.distinct, ..State::default() };
+        if (applied.is_some() || decision_already_durable) && !turn.entry.is_empty() {
+            let (_, key, _, _, _) = decode_entry(&turn.entry).ok_or_else(corrupted)?;
+            next.tail = next.tail.checked_add(1).ok_or_else(corrupted)?;
+            let entry = entry_key(pool, shard, next.tail);
+            let published = match self.0.put(&entry, turn.entry.clone(), Condition::Absent).await {
+                Ok(tag) => tag,
+                Err(RegisterError::Lost) => self.0.get(&entry).await?
+                    .and_then(|(body, tag)| (body == turn.entry).then_some(tag)).ok_or_else(corrupted)?,
+                Err(error) => return Err(error),
+            };
+            if decision_already_durable { applied = Some(published); }
+            if next.tail > RETAINED {
+                self.0.delete(&entry_key(pool, shard, next.tail - RETAINED)).await?;
+            }
+            if next.sample.is_empty() {
+                next.sample = Bytes::copy_from_slice(key);
+            } else {
+                next.distinct |= next.sample.as_ref() != key;
+            }
+            next.split = next.tail >= SPLIT_AT && next.distinct && shard.len() < MAX_SHARD_LEN;
         }
-        match self.0.put(state_key, State { tail, ..State::default() }.bytes()?, expected).await {
+        match self.0.put(state_key, next.bytes()?, expected).await {
             Ok(_) => Ok(applied),
             Err(RegisterError::Lost) if applied.is_some() => Ok(applied),
             Err(RegisterError::Lost) => Err(RegisterError::Ambiguous),
@@ -261,139 +356,201 @@ impl HeadFeed {
         }
     }
 
-    pub async fn page(&self, pool: &PoolId, shard: u8, after: u64, limit: usize) -> Result<HeadFeedPage, HeadFeedError> {
-        let index = shard;
-        let refused = |error| HeadFeedError::Refused(read_error(error));
-        let corrupt = || HeadFeedError::Refused(Refusal::Corrupted);
-        let shard = Shard { pool, index };
-        let key = shard.state();
-        let tail = loop {
-            let (state, expected) = self.state(&key).await.map_err(refused)?;
-            if state.pending.is_none() && state.due.is_none() { break state.tail; }
-            self.finish(&shard, &key, &state, expected).await.map_err(refused)?;
-        };
-        if after < tail.saturating_sub(RETAINED) { return Err(HeadFeedError::Retired); }
-        if after > tail { return Err(HeadFeedError::Refused(Refusal::InvalidBasis)); }
-        let mut entries = Vec::new();
-        let mut next = after;
-        while next < tail && entries.len() < limit {
-            next += 1;
-            let (bytes, _) = self.0.get(&shard.entry(next)).await.map_err(refused)?.ok_or(HeadFeedError::Retired)?;
-            let (db, entry) = if let Some((db, event)) = decode_due(&bytes) {
-                (db, HeadFeedEntry::Due(event))
-            } else {
-                let (record, writer_epoch, cut, _) = decode(&bytes).ok_or_else(corrupt)?;
-                (record.db, HeadFeedEntry::Head(HeadObservation {
-                    head: logkeeper_contract::Versioned { value: record.head, version: record.version },
-                    writer_epoch, cut,
-                }))
-            };
-            if db.pool != *pool || Shard::of(pool, &head_key(&db)).map_err(refused)?.index != index {
-                return Err(corrupt());
-            }
-            entries.push((next, db, entry));
+    pub async fn pages(
+        &self, scope: &Scope, intervals: &[FeedInterval], cursors: &BTreeMap<String, u64>, limit: usize,
+    ) -> Result<Vec<HeadFeedPage>, HeadFeedError> {
+        if cursors.keys().any(|shard| !valid_shard(shard)) {
+            return Err(HeadFeedError::Refused(Refusal::InvalidBasis));
         }
-        Ok(HeadFeedPage { entries, next })
+        let ranges: Vec<_> = intervals.iter().map(|range| (key_path(&range.start), range.end.as_deref().map(key_path))).collect();
+        let mut visit: Vec<_> = (0..=u8::MAX).rev().map(|n| format!("{n:02x}")).collect();
+        let mut pages = Vec::new();
+        while let Some(shard) = visit.pop() {
+            if !intersects(&shard, &ranges) { continue; }
+            let key = state_key(&scope.pool, &shard);
+            let (state, exists) = loop {
+                let (state, expected) = self.state(&key).await.map_err(refused)?;
+                if state.pending.is_none() { break (state, expected != Condition::Absent); }
+                self.finish(&scope.pool, &shard, &key, &state, expected).await.map_err(refused)?;
+            };
+            if !exists {
+                if cursors.contains_key(&shard) { return Err(HeadFeedError::Retired); }
+                continue;
+            }
+            let descendants = cursors.keys().any(|cursor| cursor.len() > shard.len() && cursor.starts_with(&shard));
+            let after = cursors.get(&shard).copied().unwrap_or(if descendants && state.split { state.tail } else { 0 });
+            if after > state.tail { return Err(HeadFeedError::Refused(Refusal::InvalidBasis)); }
+            if after < state.tail.saturating_sub(RETAINED) { return Err(HeadFeedError::Retired); }
+            if after == state.tail && state.split {
+                visit.extend([format!("{shard}1"), format!("{shard}0")]);
+            }
+            let mut entries = Vec::new();
+            for sequence in (after..state.tail).take(limit).map(|sequence| sequence + 1) {
+                let (value, _) = self.0.get(&entry_key(&scope.pool, &shard, sequence)).await.map_err(refused)?
+                    .ok_or(HeadFeedError::Retired)?;
+                let (db, key, kind, head, detail) = decode_entry(&value).ok_or(HeadFeedError::Refused(Refusal::Corrupted))?;
+                let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db };
+                let head = if head.is_empty() {
+                    None
+                } else {
+                    let (record, writer_epoch, cut, _) = decode(head).ok_or(HeadFeedError::Refused(Refusal::Corrupted))?;
+                    if record.db != db || record.feed_key.as_bytes() != key { return Err(HeadFeedError::Refused(Refusal::Corrupted)); }
+                    Some(HeadObservation {
+                        head: logkeeper_contract::Versioned { value: record.head, version: record.version },
+                        writer_epoch, cut,
+                    })
+                };
+                entries.push(HeadChange { shard: shard.clone(), sequence, db, feed_key: Bytes::copy_from_slice(key), kind, head, detail: Bytes::copy_from_slice(detail) });
+            }
+            pages.push(HeadFeedPage { shard, entries, after, through: state.tail });
+        }
+        Ok(pages)
     }
 }
 
+fn side(path: &str, depth: usize) -> char {
+    char::from(path.as_bytes().get(depth).copied().unwrap_or(b'0'))
+}
+
+fn refused(error: RegisterError) -> HeadFeedError { HeadFeedError::Refused(read_error(error)) }
+
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    use logkeeper::MemoryRegisters;
-    use logkeeper_contract::{EMPTY_CHAIN, Head, HeadRecord, HeadVersion, Lsn, RootBasis};
+    use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
+    use logkeeper_contract::{CellId, EMPTY_CHAIN, FeedKey, HeadRecord, HeadVersion, Lsn, RootBasis};
+    use crate::scoped_head::ScopedHeadRegisters;
 
     use super::*;
-    use crate::scoped_head::ScopedHeadRegisters;
 
     #[derive(Default)]
     struct Registers {
-        inner: MemoryRegisters,
-        fail_publication: AtomicBool,
+        objects: Mutex<BTreeMap<String, (Bytes, Tag)>>,
+        reads: Mutex<Vec<String>>,
+        fail_append: AtomicBool,
     }
 
     impl RegisterStore for Registers {
         fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
-            self.inner.get(key)
+            Box::pin(async move {
+                self.reads.lock().unwrap().push(key.to_owned());
+                Ok(self.objects.lock().unwrap().get(key).cloned())
+            })
         }
 
-        fn put<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
-            if key.starts_with("headfeed/") && self.fail_publication.swap(false, Ordering::SeqCst) {
-                Box::pin(async { Err(RegisterError::Busy) })
-            } else {
-                self.inner.put(key, bytes, condition)
-            }
+        fn put<'a>(&'a self, key: &'a str, value: Bytes, condition: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
+            Box::pin(async move {
+                if key.starts_with("headfeed/") && self.fail_append.swap(false, Ordering::SeqCst) {
+                    return Err(RegisterError::Busy);
+                }
+                let mut objects = self.objects.lock().unwrap();
+                let actual = objects.get(key).map(|(_, tag)| Condition::Matches(tag.clone())).unwrap_or(Condition::Absent);
+                if actual != condition { return Err(RegisterError::Lost); }
+                let tag = Tag(Uuid::new_v4().to_string());
+                objects.insert(key.to_owned(), (value, tag.clone()));
+                Ok(tag)
+            })
         }
     }
 
     impl FeedRegisters for Registers {
-        fn delete<'a>(&'a self, _key: &'a str) -> BoxFuture<'a, Result<(), RegisterError>> {
-            Box::pin(async { Ok(()) })
+        fn delete<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<(), RegisterError>> {
+            Box::pin(async move { self.objects.lock().unwrap().remove(key); Ok(()) })
+        }
+
+        fn feed_key<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, Result<Vec<u8>, RegisterError>> {
+            Box::pin(async move { Ok(db.db.0.to_be_bytes().to_vec()) })
         }
     }
 
-    fn record(db: DbRef, version: u64) -> Bytes {
+    fn scope() -> Scope {
+        Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() }
+    }
+
+    fn span(start: &[u8], end: &[u8]) -> FeedInterval {
+        FeedInterval { start: start.to_vec(), end: Some(end.to_vec()) }
+    }
+
+    fn head(scope: &Scope, id: u128, key: &[u8], version: u64) -> HeadRecord {
         HeadRecord {
-            db, version: HeadVersion(version), nonce: u128::from(version),
+            db: DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(id) },
+            feed_key: FeedKey::new(key.to_vec()).unwrap(),
+            version: HeadVersion(version), nonce: u128::from(version),
             head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
-        }.bytes().into()
+        }
     }
 
     #[tokio::test]
-    async fn a_watch_finishes_a_committed_head_after_publication_was_interrupted() {
+    async fn a_watch_repairs_an_interrupted_publication_and_idle_heads_cost_no_reads() {
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));
         let mut registers = ScopedHeadRegisters::new(raw.clone());
         registers.feed = Some(Arc::clone(&feed));
-        let db = DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(1) };
-        let key = head_key(&db);
-        let shard = Shard::of(&db.pool, &key).unwrap();
-        raw.fail_publication.store(true, Ordering::SeqCst);
-        assert_eq!(registers.put(&key, record(db.clone(), 1), Condition::Absent).await, Err(RegisterError::Ambiguous));
+        let scope = scope();
+        let initial = head(&scope, 1, b"a", 1);
+        let idle = head(&scope, 2, b"z", 1);
+        let key = head_key(&initial.db);
+        let idle_key = head_key(&idle.db);
+        registers.put(&idle_key, idle.bytes().into(), Condition::Absent).await.unwrap();
+        raw.reads.lock().unwrap().clear();
+        raw.fail_append.store(true, Ordering::SeqCst);
+        assert_eq!(registers.put(&key, initial.bytes().into(), Condition::Absent).await, Err(RegisterError::Ambiguous));
+
+        let intervals = [span(b"a", b"b")];
+        let first = feed.pages(&scope, &intervals, &BTreeMap::new(), 1).await.unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].entries[0].sequence, 1);
+        assert_eq!(first[0].entries[0].head.as_ref().unwrap().head.version, HeadVersion(1));
+        assert!(raw.reads.lock().unwrap().iter().all(|read| read != &idle_key));
+
         let (_, tag) = registers.get(&key).await.unwrap().unwrap();
-        let first = feed.page(&db.pool, shard.index, 0, 1).await.unwrap();
-        assert!(matches!(&first.entries[0].2, HeadFeedEntry::Head(head) if head.head.version.0 == 1));
-        assert_eq!(first.next, 1);
-
-        assert_eq!(registers.put(&key, record(db.clone(), 2), Condition::Absent).await, Err(RegisterError::Lost));
-        registers.put(&key, record(db.clone(), 2), Condition::Matches(tag)).await.unwrap();
-        let second = feed.page(&db.pool, shard.index, first.next, 1).await.unwrap();
-        assert!(matches!(&second.entries[0].2, HeadFeedEntry::Head(head) if head.head.version.0 == 2));
-        assert_eq!(second.next, 2);
-        assert!(feed.page(&db.pool, shard.index, second.next, 1).await.unwrap().entries.is_empty());
+        let next = head(&scope, 1, b"a", 2);
+        assert_eq!(registers.put(&key, next.bytes().into(), Condition::Absent).await, Err(RegisterError::Lost));
+        registers.put(&key, next.bytes().into(), Condition::Matches(tag)).await.unwrap();
+        let positions = BTreeMap::from([(first[0].shard.clone(), 1)]);
+        let second = feed.pages(&scope, &intervals, &positions, 1).await.unwrap();
+        assert_eq!(second[0].entries[0].sequence, 2);
+        let positions = BTreeMap::from([(second[0].shard.clone(), 2)]);
+        raw.reads.lock().unwrap().clear();
+        let idle = feed.pages(&scope, &intervals, &positions, 1).await.unwrap();
+        assert!(idle.iter().all(|page| page.entries.is_empty()));
+        assert!(raw.reads.lock().unwrap().iter().all(|read| read.starts_with("headfeed-state/")));
     }
 
     #[tokio::test]
-    async fn a_due_entry_resumes_after_a_lost_publication_without_changing_the_head() {
-        let store = Arc::new(Registers::default());
-        let feed = HeadFeed::new(store.clone());
-        let db = DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(1) };
-        let key = head_key(&db);
-        let shard = Shard::of(&db.pool, &key).unwrap();
-        let event = DeadlineDue { slot: "refresh".into(), at: 123, token: Uuid::from_u128(7) };
-        store.fail_publication.store(true, Ordering::SeqCst);
-        assert!(feed.publish_due(&db, &event).await.is_err());
-        let page = feed.page(&db.pool, shard.index, 0, 1).await.unwrap();
-        assert_eq!(page.next, 1);
-        assert_eq!(page.entries[0].1, db);
-        assert!(matches!(&page.entries[0].2, HeadFeedEntry::Due(due) if due == &event));
-        assert!(feed.page(&db.pool, shard.index, page.next, 1).await.unwrap().entries.is_empty());
-        assert!(store.get(&key).await.unwrap().is_none());
-        let mut unknown = due_bytes(&db, &event).unwrap().to_vec();
-        unknown[9] = b'9';
-        assert!(decode_due(&unknown).is_none());
+    async fn a_child_range_resumes_after_the_parent_without_replaying_or_skipping() {
+        let raw = Arc::new(Registers::default());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
+        registers.feed = Some(Arc::clone(&feed));
+        let scope = scope();
+        let parent = State { tail: SPLIT_AT - 1, sample: Bytes::from_static(b"a"), distinct: true, ..State::default() };
+        raw.put(&state_key(&scope.pool, "61"), parent.bytes().unwrap(), Condition::Absent).await.unwrap();
+        let final_parent = head(&scope, 1, b"a", 1);
+        registers.put(&head_key(&final_parent.db), final_parent.bytes().into(), Condition::Absent).await.unwrap();
+        let first_child = head(&scope, 2, b"aa", 1);
+        registers.put(&head_key(&first_child.db), first_child.bytes().into(), Condition::Absent).await.unwrap();
+        let interval = [span(b"a", b"b")];
+
+        let parent = feed.pages(&scope, &interval, &BTreeMap::from([("61".into(), SPLIT_AT - 1)]), 1).await.unwrap();
+        assert_eq!(parent[0].entries[0].sequence, SPLIT_AT);
+        assert_eq!(parent.len(), 1);
+
+        let child = feed.pages(&scope, &interval, &BTreeMap::from([("61".into(), SPLIT_AT)]), 1).await.unwrap();
+        let event = child.iter().flat_map(|page| &page.entries).next().unwrap();
+        assert_eq!((event.db.db, event.sequence), (DbId(2), 1));
     }
 
     #[tokio::test]
-    async fn any_missing_entry_under_the_tail_retires_the_cursor() {
-        let store = Arc::new(Registers::default());
-        let feed = HeadFeed::new(store.clone());
-        let pool = PoolId::new("pool").unwrap();
-        let shard = Shard { pool: &pool, index: 0 };
-        store.put(&shard.state(), State { tail: RETAINED + 1, ..State::default() }.bytes().unwrap(), Condition::Absent).await.unwrap();
-
-        assert!(matches!(feed.page(&pool, 0, 0, 1).await, Err(HeadFeedError::Retired)));
-        assert!(matches!(feed.page(&pool, 0, 1, 1).await, Err(HeadFeedError::Retired)));
+    async fn retired_positions_and_holes_refuse_the_watch() {
+        let raw = Arc::new(Registers::default());
+        let feed = HeadFeed::new(raw.clone());
+        let scope = scope();
+        raw.put(&state_key(&scope.pool, "61"), State { tail: RETAINED + 1, ..State::default() }.bytes().unwrap(), Condition::Absent).await.unwrap();
+        let intervals = [span(b"a", b"b")];
+        assert!(matches!(feed.pages(&scope, &intervals, &BTreeMap::new(), 1).await, Err(HeadFeedError::Retired)));
+        let position = BTreeMap::from([("61".into(), 1)]);
+        assert!(matches!(feed.pages(&scope, &intervals, &position, 1).await, Err(HeadFeedError::Retired)));
+        assert!(State::decode(b"rtdb/headfeed-state/v1\0").is_none());
+        assert!(DeadlineDue::decode(b"rtdb/due/v1\0").is_none());
     }
 }

@@ -590,6 +590,7 @@ The register of formats:
 | 119 | Root and checkpoint publications require the aggregate reader lease floor. The old Store Hold log record at tag 17 and format 118 checkpoints without the floor are refused. |
 | 120 | Cold root format 10 retains the selected prefix or range. The child's first committed batch carries that filter in `Forked` at log tag 42, and the adapter's `Forked` receipt carries the same selection on replay. The reader refuses log tag 25, cold root format 9 and format 119 stores. |
 | 121 | Named deadline slots and retry receipts use versioned registers, and the head-change feed carries versioned Due entries. Timer index keys can carry a generation suffix. Readers refuse unknown deadline record and event formats. |
+| 122 | Birth registers use format 3 with immutable feed keys. Logkeeper format 16 binds the key in every head, segment genesis and checkpoint header. Ordered pool feed state uses format 2, and the adapter accepts range cursors. Readers refuse older birth, genesis and feed encodings. |
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 3) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

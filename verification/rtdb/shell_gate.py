@@ -664,10 +664,15 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "seal-evidence", law, link, (link.replace(" && next.seal.previous == at.chain", ""),),
         )
-        keeper = "pair[1].links_onto(&pair[0]) || pair[1].reseals(&pair[0])"
+        keeper = "if seal.reseals(&before) {"
         self.check_rejected_replacements(
             "seal-evidence", "the keeper path accepts only links and genuine reseals", keeper,
-            (keeper.replace("pair[1].reseals(&pair[0])", "pair[1].last == pair[0].last"),),
+            ("if seal.last == before.last {",),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", "the keeper path accepts only links and genuine reseals",
+            "if seal.links_onto(&before) { return Ok(SealStep::Advance); }",
+            ("if seal.previous_last == before.last { return Ok(SealStep::Advance); }",),
         )
 
     def test_terminal_successor_and_expected_time_keep_their_full_coordinates(self):

@@ -4,10 +4,12 @@ use rtdb_types::{Result, tenant_access::TenantAccess};
 use serde::{Deserialize, Serialize};
 
 use super::retry::RetryId;
-use super::{Db, Tagged, cas_provisioning, component, read_provisioning};
+use super::{Db, Tagged, cas_at, component, read_at};
 use crate::directory::{Cell, Pool};
 use super::route::Tier;
 use crate::directory::store::{ConditionalStore, Put, Tag};
+
+const NAMED_FORMAT: u32 = 3;
 
 /// `named/<cell>/<db>`: the name a database was born under, written by the control plane when it plans a create or a
 /// fork, and when a restore's kept fork or a declared loss's successor is born. A hint, like a route (T9): the
@@ -17,6 +19,7 @@ use crate::directory::store::{ConditionalStore, Put, Tag};
 #[serde(deny_unknown_fields)]
 pub struct NamedRecord {
     pub name: String,
+    pub feed_key: Vec<u8>,
     /// The declared loss of this database, recorded before the seal that decides it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loss: Option<LossRecord>,
@@ -29,7 +32,7 @@ pub struct NamedRecord {
 }
 
 impl NamedRecord {
-    pub fn new(name: impl Into<String>) -> Self { Self { name: name.into(), loss: None, provisioned: None, succeeds: None } }
+    pub fn new(name: impl Into<String>) -> Self { Self { name: name.into(), feed_key: Vec::new(), loss: None, provisioned: None, succeeds: None } }
 }
 
 /// A caller-reserved database and the decision that owns its birth.
@@ -87,7 +90,7 @@ impl NamedRegisters<'_> {
 
     /// The name `db` was born under, as the control plane recorded it.
     pub async fn named(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<NamedRecord>>> {
-        read_provisioning(self.store, &Self::named_key(cell, db)?).await
+        read_at(self.store, &Self::named_key(cell, db)?, NAMED_FORMAT).await
     }
 
     pub async fn admits(&self, cell: &Cell, db: Db, principal: Option<&str>) -> Result<bool> {
@@ -98,7 +101,22 @@ impl NamedRegisters<'_> {
     /// The control plane's CAS on `named/<cell>/<db>` (absent `observed`: create-only).
     pub async fn put_named(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &NamedRecord) -> Result<Put> {
         component("name", &record.name)?;
-        cas_provisioning(self.store, &Self::named_key(cell, db)?, observed, record).await
+        let key = Self::named_key(cell, db)?;
+        let mut record = record.clone();
+        if record.feed_key.is_empty() {
+            record.feed_key = db.0.as_bytes().to_vec();
+        }
+        if record.feed_key.len() > rtdb_types::feed_key::MAX_FEED_KEY {
+            return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/feed-key", "The feed key is too long"));
+        }
+        if let Some(expected) = observed {
+            let Some(current) = self.named(cell, db).await? else { return Ok(Put::Conflict) };
+            if &current.tag != expected { return Ok(Put::Conflict); }
+            if current.value.feed_key != record.feed_key {
+                return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/feed-key", "The birth feed key is immutable"));
+            }
+        }
+        cas_at(self.store, &key, observed, &record, NAMED_FORMAT).await
     }
 
     /// Deletes `db`'s `named/` record: a loss successor whose declaration was refused, which no name ever bound.
@@ -111,6 +129,25 @@ impl NamedRegisters<'_> {
 mod tests {
     use super::*;
     use super::super::tests::{db, registers};
+
+    #[test]
+    fn the_birth_record_before_feed_keys_is_refused() {
+        let old = br#"{"format":2,"value":{"name":"orders"}}"#;
+        assert_eq!(super::super::decode_at::<NamedRecord>(NAMED_FORMAT, old).unwrap_err().code, "rtdb.directory/format-unsupported");
+    }
+
+    #[tokio::test]
+    async fn the_birth_feed_key_cannot_change() {
+        let registers = registers();
+        let cell = Cell::new("c");
+        let records = registers.named_records();
+        let db = db(1);
+        records.put_named(&cell, db, None, &NamedRecord::new("orders")).await.unwrap();
+        let mut observed = records.named(&cell, db).await.unwrap().unwrap();
+        assert_eq!(observed.value.feed_key, db.0.as_bytes());
+        observed.value.feed_key = vec![3];
+        assert_eq!(records.put_named(&cell, db, Some(&observed.tag), &observed.value).await.unwrap_err().code, "rtdb.multi/feed-key");
+    }
 
     #[tokio::test]
     async fn a_named_record_is_created_once_and_carries_a_loss() {

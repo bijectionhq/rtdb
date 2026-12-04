@@ -29,7 +29,7 @@ pub fn log_error(error: Refusal) -> Anomaly {
         Refusal::HeadMoved { .. } | Refusal::Exists | Refusal::Gap { .. } | Refusal::StaleRoot { .. } | Refusal::NotFenced
         | Refusal::Needed { .. } | Refusal::NotLost | Refusal::EndMismatch { .. } => AnomalyCategory::Conflict,
         Refusal::TailBeyondRoot { .. } | Refusal::RootBeyondTail { .. } | Refusal::Busy | Refusal::Full => AnomalyCategory::Busy,
-        Refusal::NotFound | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured => AnomalyCategory::NotFound,
+        Refusal::NotFound | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => AnomalyCategory::NotFound,
         Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::NotInScope | Refusal::Fenced | Refusal::Expired => {
             AnomalyCategory::Forbidden
         }

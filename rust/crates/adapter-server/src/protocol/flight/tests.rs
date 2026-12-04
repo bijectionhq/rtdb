@@ -1946,33 +1946,39 @@ impl HeadsBackend for ParkedHeads {
 
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> {
         assert_eq!(request.pool, "p");
-        Ok(proto::PoolWatchPage { next_name: request.after_name, changes: Vec::new(), deadline_shards: Vec::new() })
+        Ok(proto::PoolWatchPage { position: request.position, changes: Vec::new(), pool_lifecycle: Vec::new() })
     }
 }
 
 #[tokio::test]
 async fn pool_watch_uses_the_directory_exchange_and_rejects_duplicate_cursors() {
-    let request = proto::PoolWatchRequest { pool: "p".into(), after_name: Some("last".into()), cursors: Vec::new(), deadline_shards: Vec::new() };
+    let intervals = vec![proto::FeedKeyInterval { start: b"a".as_slice().into(), end: Some(b"z".as_slice().into()) }];
+    let request = proto::PoolWatchRequest {
+        pool: "p".into(), position: Some(proto::PoolWatchPosition {
+            head_shards: vec![proto::HeadFeedCursor { shard: "610".into(), sequence: 3, through: 8 }],
+            intervals: intervals.clone(), cell: "c".into(), pool: "p".into(), ..Default::default()
+        }), intervals, databases: Vec::new(),
+    };
     let command = || schema("rtdb.adapter.v1.pool_watch");
     assert_eq!(exchange(BOUND, TestBackend::new(), command(), stream::empty()).err().unwrap().code(), tonic::Code::Unimplemented);
     let mut output = heads_exchange(ParkedHeads, command(), stream::iter([frame(request.clone(), Rows::empty())])).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let reply: proto::PoolWatchReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(reply.outcome, Some(proto::pool_watch_reply::Outcome::Page(proto::PoolWatchPage {
-        next_name: request.after_name.clone(), changes: Vec::new(),
-        deadline_shards: Vec::new(),
+        position: request.position.clone(), changes: Vec::new(), pool_lifecycle: Vec::new(),
     })));
     assert!(output.next().await.is_none());
 
-    let cursor = proto::PoolWatchCursor {
+    let cursor = proto::PoolWatchDatabaseCursor {
         database_id: head_query(1).database_id,
         last: Some(proto::SealEvidence {
             segment_id: Bytes::from_static(&[0; 16]), genesis: Bytes::from_static(b"genesis"),
             seal: Bytes::from_static(&[0; logkeeper_contract::BATCH_SEAL_BYTES]), kind: 0,
         }),
+        ..Default::default()
     };
-    assert!(validate::pool_watch(&proto::PoolWatchRequest { cursors: vec![cursor.clone()], ..request.clone() }).is_ok());
-    let duplicate = proto::PoolWatchRequest { cursors: vec![cursor.clone(), cursor], ..request };
+    assert!(validate::pool_watch(&proto::PoolWatchRequest { databases: vec![cursor.clone()], ..request.clone() }).is_ok());
+    let duplicate = proto::PoolWatchRequest { databases: vec![cursor.clone(), cursor], ..request };
     let mut output = heads_exchange(ParkedHeads, command(), stream::iter([frame(duplicate, Rows::empty())])).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(output.next().await.unwrap().unwrap_err().code(), tonic::Code::InvalidArgument);

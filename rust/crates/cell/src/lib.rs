@@ -44,6 +44,7 @@ pub mod fresh;
 pub mod history;
 pub mod ordered_reads;
 pub mod head_evidence;
+pub mod pool_watch;
 pub mod read_capture;
 pub mod read_files;
 pub mod read_progress;
@@ -90,10 +91,20 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 /// The head registers of every pool, as this node may use them: its own pool's to read and seal, any other pool's of
 /// its domain to read (a pool move's successor reads the old pool's `End`, SPEC r4 §5.2). IAM enforces the split.
+#[async_trait::async_trait]
 pub trait Logs: Send + Sync {
     fn of(&self, pool: &Pool) -> Result<PoolLog>;
 
     fn pool_head_feed(&self, _pool: &Pool) -> Option<Arc<rtdb_log::head_feed::HeadFeed>> { None }
+
+    async fn watch_keepers(&self, _now: u64) -> Result<Vec<pool_watch::PoolKeeperId>> { Ok(Vec::new()) }
+
+    async fn watch_advances(
+        &self, _scope: &Scope, _keeper: pool_watch::PoolKeeperId,
+        _intervals: &[pool_watch::KeeperWatchInterval], _limit: usize,
+    ) -> std::result::Result<Vec<pool_watch::KeeperWatchPage>, pool_watch::KeeperWatchError> {
+        Err(pool_watch::KeeperWatchError::Refused(logkeeper_contract::Refusal::Unreachable))
+    }
 
     /// The root cache shared with the opened databases that read this log's forks.
     fn parent_roots(&self) -> Option<Arc<ParentRoots>> {
@@ -138,6 +149,8 @@ pub struct LogkeeperLogs {
     /// The cell's one keeper directory, which every pool log of this node is refreshed through, over the discovery the
     /// transport locates keepers by.
     directory: Arc<KeeperDirectory>,
+    hint_store: Arc<dyn HintStore>,
+    zones: Zones,
     /// The pool this node writes, whose log places segments.
     own: PoolId,
 }
@@ -159,12 +172,12 @@ impl LogkeeperLogs {
         let hints: Arc<dyn HintStore> = Arc::new(HintRegisters(Arc::clone(&store)));
         let cell = identity.scope().cell.to_string();
         let discovery = rtdb_log::keeper::keeper_discovery(Arc::clone(&hints), &cell, &zones);
-        let directory = rtdb_log::keeper::keeper_directory(hints, &cell, &zones, Arc::clone(&discovery));
+        let directory = rtdb_log::keeper::keeper_directory(Arc::clone(&hints), &cell, &zones, Arc::clone(&discovery));
         let transport = rtdb_log::keeper::connect(identity, discovery).map_err(tier_error)?;
         let port = Arc::new(TransportPort::new(Arc::clone(&transport)));
         // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
         // chain to.
-        let logs = Self::over(identity, transport, directory, port, store, Vec::new(), limits, scale, rtdb_log::keeper::ca_verifier(identity.trust()), segment_keys)?;
+        let logs = Self::over(identity, transport, directory, hints, zones, port, store, Vec::new(), limits, scale, rtdb_log::keeper::ca_verifier(identity.trust()), segment_keys)?;
         if let Err(error) = logs.refresh_keepers().await {
             tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");
         }
@@ -200,6 +213,8 @@ impl LogkeeperLogs {
         identity: &NodeIdentity,
         transport: Arc<dyn Transport>,
         directory: Arc<KeeperDirectory>,
+        hint_store: Arc<dyn HintStore>,
+        zones: Zones,
         port: Arc<dyn KeeperPort>,
         store: Arc<dyn ConditionalStore>,
         members: Vec<Member>,
@@ -260,6 +275,8 @@ impl LogkeeperLogs {
             parent_roots,
             transport,
             directory,
+            hint_store,
+            zones,
             own,
         }))
     }
@@ -271,6 +288,7 @@ impl LogkeeperLogs {
     }
 }
 
+#[async_trait::async_trait]
 impl Logs for LogkeeperLogs {
     /// The handle on `pool`'s heads and segments, under the node certificate's `{cell, pool}` scope. Only the node's own
     /// pool is written through it (`CellLifecycle`'s `own`); another pool's handle is for reading its heads, as a pool
@@ -279,11 +297,24 @@ impl Logs for LogkeeperLogs {
     fn of(&self, pool: &Pool) -> Result<PoolLog> {
         let pool = pool_id(pool)?;
         let log = self.tier.log(&pool).map_err(tier_error)?;
-        Ok(PoolLog::new(log, Arc::clone(&self.verifier), Some(self.limits), Scope { cell: self.cell_id.clone(), pool }).with_scoped_heads(self.tier.scoped_heads()))
+        Ok(PoolLog::new(Arc::clone(&log), Arc::clone(&self.verifier), Some(self.limits), Scope { cell: self.cell_id.clone(), pool })
+            .with_scoped_heads(self.tier.scoped_heads()).with_keyed_heads(log))
     }
 
     fn pool_head_feed(&self, pool: &Pool) -> Option<Arc<rtdb_log::head_feed::HeadFeed>> {
         (pool.as_str() == self.own.as_str()).then(|| self.tier.head_feed()).flatten()
+    }
+
+    async fn watch_keepers(&self, now: u64) -> Result<Vec<pool_watch::PoolKeeperId>> {
+        pool_watch::keepers(self.hint_store.as_ref(), self.directory.discovery(), self.cell_id.as_str(), &self.zones, now).await
+    }
+
+    async fn watch_advances(
+        &self, scope: &Scope, keeper: pool_watch::PoolKeeperId,
+        intervals: &[pool_watch::KeeperWatchInterval], limit: usize,
+    ) -> std::result::Result<Vec<pool_watch::KeeperWatchPage>, pool_watch::KeeperWatchError> {
+        let log = self.tier.log(&scope.pool).map_err(|_| pool_watch::KeeperWatchError::Refused(logkeeper_contract::Refusal::Unreachable))?;
+        pool_watch::advances(log.as_ref(), scope, keeper, intervals, limit).await
     }
 
     fn parent_roots(&self) -> Option<Arc<ParentRoots>> {
@@ -360,6 +391,16 @@ impl RegisterStore for HeadRegisters {
 }
 
 impl rtdb_log::head_feed::FeedRegisters for HeadRegisters {
+    fn feed_key<'a>(&'a self, db: &'a logkeeper_contract::DbRef) -> BoxFuture<'a, std::result::Result<Vec<u8>, RegisterError>> {
+        Box::pin(async move {
+            let id = rtdb_types::log_address::database(db);
+            let registers = rtdb_store::directory::Registers::new(self.0.clone());
+            let birth = registers.named_records().named(&rtdb_store::directory::Cell::new(db.cell.as_str()), rtdb_store::directory::Db(id))
+                .await.map_err(register_error)?;
+            Ok(birth.map_or_else(|| id.as_bytes().to_vec(), |record| record.value.feed_key))
+        })
+    }
+
     fn delete<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
         Box::pin(async move { self.0.delete(key).await.map_err(register_error) })
     }

@@ -3,8 +3,8 @@
 //!
 //! | Key | Value | Only writer | Write |
 //! | --- | --- | --- | --- |
-//! | `headfeed/<pool>/<hh>/<seq>` | Evidence of one public head transition | that pool's nodes | create-only, then delete below the retained floor |
-//! | `headfeed-state/<pool>/<hh>` | The feed tail and an unfinished head transition | that pool's nodes | create-only, then CAS |
+//! | `headfeed/<pool>/<range>/<seq>` | Evidence of one public head transition | that pool's nodes | create-only, then delete below the retained floor |
+//! | `headfeed-state/<pool>/<range>` | The feed tail and an unfinished head transition | that pool's nodes | create-only, then CAS |
 //! | `route/<cell>/<name>` | [`RouteRecord`](route::RouteRecord): the name's pool and [`Tier`](route::Tier) | the control plane | CAS (`If-None-Match` / `If-Match`) |
 //! | `name/<pool>/<name>` | [`NameRecord`](name::NameRecord): `Bound{db}`, `Dropped{db}` or `Moved{pool}` | a node of that pool | create-only to bind, CAS to change |
 //! | `member/<pool>/<ring>/<node>` | [`MemberRecord`](member::MemberRecord): a hint, of a node or a worker | that node or worker | overwrite its own key and delete on drain |

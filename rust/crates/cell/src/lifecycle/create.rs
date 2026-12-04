@@ -69,7 +69,7 @@ impl CellLifecycle {
             None => {
                 let root = self.storage.empty_root(db, window).await?;
                 let log = self.db_log(db);
-                match log.heads.create(&log.db, root).await {
+                match log.create(root).await {
                     Ok(created) => created,
                     // Another claim of the id created the head first.
                     Err(WriteError::Definite(Refusal::Exists)) if claimed => {

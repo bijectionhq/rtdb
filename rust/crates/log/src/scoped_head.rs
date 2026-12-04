@@ -5,7 +5,7 @@ use bytes::Bytes;
 use logkeeper::{Condition, Log, RegisterError, RegisterStore, Tag, head_key};
 use logkeeper_contract::{BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadVersion, Lsn, ReadResult, Refusal, SegmentId, SegmentRef, Versioned};
 
-use crate::head_feed::HeadFeed;
+use crate::head_feed::{ChangeKind, HeadFeed};
 
 const TAG: &[u8] = b"rtdb/head-scope/v4\0";
 
@@ -132,9 +132,9 @@ impl ScopedHeadRegisters {
         Self { feed: self.feed.clone(), ..Self::new(Arc::clone(&self.store)) }
     }
 
-    async fn write_head(&self, db: &DbRef, key: &str, bytes: Bytes, condition: Condition, publish: bool) -> Result<Tag, RegisterError> {
+    async fn write_head(&self, record: &HeadRecord, key: &str, bytes: Bytes, condition: Condition, event: Option<(ChangeKind, &[u8])>) -> Result<Tag, RegisterError> {
         match &self.feed {
-            Some(feed) => feed.put(&db.pool, key, bytes, condition, publish).await,
+            Some(feed) => feed.put_head(&record.db, record.feed_key.as_bytes(), bytes, condition, event).await,
             None => self.store.put(key, bytes, condition).await,
         }
     }
@@ -180,14 +180,14 @@ impl ScopedHeadRegisters {
             && pending.retry == retry && pending.base == pending.working
         {
             pending.base(db).ok_or(Refusal::Corrupted)?;
-            let (_, epoch, cut, raw) = decode(pending.base).ok_or(Refusal::Corrupted)?;
-            self.write_head(db, &key, encode(epoch, cut, raw), Condition::Matches(tag), false).await.map_err(read_error)?;
+            let (base, epoch, cut, raw) = decode(pending.base).ok_or(Refusal::Corrupted)?;
+            self.write_head(&base, &key, encode(epoch, cut, raw), Condition::Matches(tag), None).await.map_err(read_error)?;
         }
         Ok(())
     }
 
     /// Exposes the parked successor after the writer saved its root and retry receipt.
-    pub async fn expose_restore(&self, db: &DbRef, retry: [u8; 32], expected: HeadVersion, evidence: RecordedCut) -> ReadResult<()> {
+    pub async fn expose_restore(&self, db: &DbRef, retry: [u8; 32], expected: HeadVersion, evidence: RecordedCut, restored: &[u8]) -> ReadResult<()> {
         let key = head_key(db);
         let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
         if !bytes.starts_with(RESTORE_TAG) {
@@ -205,7 +205,7 @@ impl ScopedHeadRegisters {
         if base.version.0.checked_add(1) != Some(epoch) || cut != evidence {
             return Err(Refusal::Corrupted);
         }
-        self.write_head(db, &key, encode(epoch, cut, raw), Condition::Matches(tag), true).await.map_err(read_error)?;
+        self.write_head(&working, &key, encode(epoch, cut, raw), Condition::Matches(tag), Some((ChangeKind::Restored, restored))).await.map_err(read_error)?;
         Ok(())
     }
 }
@@ -256,13 +256,6 @@ fn visible(bytes: &[u8]) -> Result<(HeadRecord, u64, RecordedCut, &[u8]), Regist
 
 pub fn decode_head_record(bytes: &[u8]) -> Option<HeadRecord> {
     decode(bytes).map(|(record, _, _, _)| record)
-}
-
-pub(crate) fn record_for_feed(bytes: &[u8]) -> Option<HeadRecord> {
-    match PendingRestore::decode(bytes) {
-        Some(pending) => decode_head_record(pending.working),
-        None => decode_head_record(bytes),
-    }
 }
 
 fn put_option(out: &mut Vec<u8>, present: bool) {
@@ -383,7 +376,7 @@ impl RegisterStore for ScopedHeadRegisters {
             let turn = restore_turn(&next.db);
             let roll = ROLLING_FROM.try_with(|segment| *segment).ok();
             let prior = match &condition {
-                Condition::Matches(expected) if turn.is_some() || roll.is_some()
+                Condition::Matches(expected) if turn.is_some() || roll.is_some() || matches!(next.head, Head::Hot { .. })
                     || next.head.recorded() != Lsn(0) && !matches!(next.head, Head::End { .. }) => {
                     let Some((before, tag)) = self.store.get(key).await? else { return Err(RegisterError::Lost); };
                     if &tag != expected { return Err(RegisterError::Lost); }
@@ -403,7 +396,7 @@ impl RegisterStore for ScopedHeadRegisters {
                     let epoch = base.version.0.checked_add(1).ok_or_else(malformed)?;
                     let working = encode(epoch, cut, &bytes);
                     let staged = PendingRestore { working: &working, ..pending }.encode()?;
-                    return self.write_head(&next.db, key, staged, condition, false).await;
+                    return self.write_head(&next, key, staged, condition, None).await;
                 }
                 let current = &before.as_ref().ok_or_else(malformed)?.0;
                 let working = encode(next.version.0, cut, &bytes);
@@ -414,7 +407,7 @@ impl RegisterStore for ScopedHeadRegisters {
                 };
                 if let Some(base) = base {
                     let staged = PendingRestore { retry: turn.retry, predecessor_epoch: turn.predecessor_epoch, base, working: &working }.encode()?;
-                    return self.write_head(&next.db, key, staged, condition, false).await;
+                    return self.write_head(&next, key, staged, condition, None).await;
                 }
             }
             let epoch = match (roll, before.as_ref(), &next.head) {
@@ -423,7 +416,11 @@ impl RegisterStore for ScopedHeadRegisters {
                 (Some(_), _, _) => return Err(RegisterError::Lost),
                 (None, _, _) => next.version.0,
             };
-            self.write_head(&next.db, key, encode(epoch, cut, &bytes), condition, true).await
+            let kind = match (before.as_ref(), &next.head) {
+                (Some((previous, _, _)), Head::Hot { .. }) if matches!(previous.head, Head::Hot { .. }) => ChangeKind::Continued,
+                _ => ChangeKind::for_head(&next.head, &condition),
+            };
+            self.write_head(&next, key, encode(epoch, cut, &bytes), condition, Some((kind, &[]))).await
         })
     }
 }
@@ -438,7 +435,7 @@ mod tests {
     fn a_head_without_the_unique_write_tag_is_refused() {
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
-            db, version: HeadVersion(1), nonce: 0,
+            feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0,
             head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
@@ -452,7 +449,7 @@ mod tests {
     fn a_head_with_a_scope_but_without_the_recorded_cut_format_is_refused() {
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
-            db, version: HeadVersion(1), nonce: 0,
+            feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0,
             head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
         };
         let mut legacy = b"rtdb/head-scope/v1\0".to_vec();
@@ -466,7 +463,7 @@ mod tests {
     fn a_head_without_the_private_restore_format_is_refused() {
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
-            db, version: HeadVersion(1), nonce: 0,
+            feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0,
             head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
         };
         let mut bytes = encode(1, RecordedCut::default(), &record.bytes()).to_vec();
@@ -480,7 +477,7 @@ mod tests {
         let registers = ScopedHeadRegisters::new(store.clone());
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
-            db: db.clone(), version: HeadVersion(1), nonce: 0,
+            db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db), version: HeadVersion(1), nonce: 0,
             head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
         };
         let bytes = Bytes::from(record.bytes());

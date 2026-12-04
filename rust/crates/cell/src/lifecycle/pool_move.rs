@@ -75,7 +75,7 @@ impl CellLifecycle {
         self.adopt_deadlines(db, from).await?;
         self.arm(&DueMarker::of_db(self.options.pool.clone(), 0, DueKind::Source, db), None).await?;
         let log = self.db_log(db);
-        match log.heads.adopt(&log.db, moved.root, moved.end, moved.chain, moved.basis, moved.last_masking, old.version).await {
+        match log.adopt(moved.root, moved.end, moved.chain, moved.basis, moved.last_masking, old.version).await {
             Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
             // The create-only put may have landed: a head there now is this adoption's, or a repeat's.
             Err(error @ WriteError::Unknown(_)) => if self.head(db).await?.is_none() { return Err(write_error(error)) },

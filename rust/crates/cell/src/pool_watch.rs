@@ -1,0 +1,207 @@
+//! Pool change sources and checks that can run with every database detached.
+
+use std::{collections::BTreeMap, sync::Arc};
+
+use logkeeper_contract::{DbRef, Head, Lsn, Predecessor, Scope, SegmentGenesis, SegmentRef};
+use rtdb_log::{head_feed::HeadFeed, scoped_head::{FrameTime, HeadObservation}};
+pub use rtdb_log::head_feed::{ChangeKind, DeadlineDue, HeadChange, HeadFeedError, HeadFeedPage};
+use rtdb_store::directory::Pool;
+use rtdb_types::{Result, feed_key::FeedInterval};
+
+use crate::Logs;
+
+pub struct PoolWatchLog {
+    head_changes: Arc<HeadFeed>,
+    log: rtdb_log::PoolLog,
+}
+
+impl PoolWatchLog {
+    pub fn open(logs: &dyn Logs, pool: &Pool) -> Result<Option<Self>> {
+        let Some(head_changes) = logs.pool_head_feed(pool) else { return Ok(None) };
+        Ok(Some(Self { head_changes, log: logs.of(pool)? }))
+    }
+
+    pub fn scope(&self) -> &Scope { &self.log.scope }
+
+    pub async fn heads(&self, intervals: &[FeedInterval], cursors: &BTreeMap<String, u64>, limit: usize)
+        -> std::result::Result<Vec<HeadFeedPage>, HeadFeedError>
+    {
+        self.head_changes.pages(&self.log.scope, intervals, cursors, limit).await
+    }
+
+    pub fn verify_head(&self, address: &DbRef, observed: &HeadObservation) -> bool {
+        let db = rtdb_types::log_address::database(address);
+        let log = self.log.database(db);
+        &log.db == address && log.check_head(&observed.head.value).is_ok()
+            && match &observed.head.value {
+                Head::Hot { segment, writer, genesis } => {
+                    genesis.well_formed() && genesis.db == *address && genesis.id() == *segment && genesis.writer == *writer
+                        && self.verify_genesis(genesis)
+                }
+                _ => true,
+            }
+    }
+
+    pub fn verify_genesis(&self, genesis: &SegmentGenesis) -> bool {
+        if !genesis.well_formed() || genesis.db.cell != self.log.scope.cell || genesis.db.pool != self.log.scope.pool {
+            return false;
+        }
+        let verifier = self.log.verifier.as_ref();
+        match &genesis.predecessor {
+            Predecessor::Empty => true,
+            Predecessor::Checkpoint(checkpoint) => checkpoint.verify_evidence(verifier).is_ok(),
+            Predecessor::Root { through, chain, basis, .. } => {
+                basis.check(&genesis.db, *through, chain, genesis.masking_base, None, verifier, None).is_ok()
+            }
+            Predecessor::Segment { id, base, members, end, chain, seal, fence, checkpoint } => {
+                base.0.checked_sub(1).is_some_and(|before| {
+                    fence.check_for(*id, Lsn(before), members, verifier).ok() == Some((*end, *chain, true))
+                }) && seal.as_ref().is_none_or(|seal| seal.last == *end && seal.chain == *chain)
+                    && checkpoint.as_ref().is_none_or(|checkpoint| checkpoint.verify_evidence(verifier).is_ok())
+            }
+        }
+    }
+
+    pub async fn current_head(&self, address: &DbRef) -> Result<HeadObservation> {
+        let log = self.log.database(rtdb_types::log_address::database(address));
+        log.observe_head().await.map_err(rtdb_log::log_error)
+    }
+
+    pub fn restore_seal(&self, address: &DbRef, observed: &HeadObservation, detail: &[u8]) -> Result<rtdb_types::writer_seal::WriterSeal> {
+        let invalid = || rtdb_types::Anomaly::fault("rtdb/restore-evidence", "A restore feed entry lacks its parked cut");
+        let Head::Cold { through, chain, .. } = &observed.head.value else { return Err(invalid()) };
+        let frame = observed.cut.frame_digest.ok_or_else(invalid)?;
+        rtdb_writer::RecordedRestore::from_feed(detail, address, observed.writer_epoch, *through, *chain, frame)
+    }
+
+    pub async fn time_at(&self, genesis: &SegmentGenesis, before: Lsn, at: Lsn) -> Result<WatchTime> {
+        let log = self.log.database(rtdb_types::log_address::database(&genesis.db));
+        let segment = SegmentRef::new(genesis.clone());
+        let floor = before.max(genesis.predecessor_end());
+        let mut through = at;
+        while through > floor {
+            let from = Lsn((floor.0 + 1).max(through.0.saturating_sub(31)));
+            let count = (through.0 - from.0 + 1) as usize;
+            let mut records = match log.reads.read(&segment, from, count).await {
+                Ok(page) => page.records,
+                Err(logkeeper_contract::Refusal::NotFound | logkeeper_contract::Refusal::Punctured
+                    | logkeeper_contract::Refusal::Trimmed { .. }) => return Ok(WatchTime::Missing),
+                Err(error) => return Err(rtdb_log::log_anomaly(error)),
+            };
+            if records.len() != count || records.last().is_none_or(|(position, _)| *position != through) {
+                records = match log.reads.read(&segment, through, 1).await {
+                    Ok(page) if page.records.first().is_some_and(|(position, _)| *position == through) => page.records,
+                    Ok(_) | Err(logkeeper_contract::Refusal::NotFound | logkeeper_contract::Refusal::Punctured
+                        | logkeeper_contract::Refusal::Trimmed { .. }) => return Ok(WatchTime::Missing),
+                    Err(error) => return Err(rtdb_log::log_anomaly(error)),
+                };
+            }
+            through = Lsn(records[0].0.0 - 1);
+            for (_, record) in records.iter().rev() {
+                let (_, time) = rtdb_tx::log_entry::frame_evidence(&record.bytes)?;
+                if let FrameTime::Batch(time) = time { return Ok(WatchTime::Batch(time)); }
+            }
+        }
+        Ok(if floor == before { WatchTime::NoBatch } else { WatchTime::Missing })
+    }
+
+}
+
+pub enum WatchTime {
+    Batch(i64),
+    NoBatch,
+    Missing,
+}
+
+#[derive(Clone, Copy)]
+pub struct KeeperWatchCursor {
+    pub generation: u128,
+    pub sequence: u64,
+}
+
+pub struct KeeperWatchInterval {
+    pub range: FeedInterval,
+    pub cursor: Option<(FeedInterval, KeeperWatchCursor)>,
+}
+
+pub struct KeeperWatchEntry {
+    pub sequence: u64,
+    pub feed_key: bytes::Bytes,
+    pub genesis: Arc<SegmentGenesis>,
+    pub seal: logkeeper_contract::BatchSeal,
+}
+
+pub struct KeeperWatchPage {
+    pub entries: Vec<KeeperWatchEntry>,
+    pub next: KeeperWatchCursor,
+}
+
+pub enum KeeperWatchError {
+    Retired,
+    Refused(logkeeper_contract::Refusal),
+}
+
+pub use logkeeper_contract::KeeperId as PoolKeeperId;
+
+pub(crate) async fn keepers(
+    store: &dyn logkeeper::HintStore, discovery: &logkeeper::HintDiscovery, cell: &str, zones: &rtdb_log::keeper::Zones, now: u64,
+) -> Result<Vec<PoolKeeperId>> {
+    use logkeeper_proto::{BucketSummary, HintBucket, hint_members_key};
+    let unavailable = || rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/keeper-hints",
+        "A pool watch could not read the keeper directory");
+    let mut hints = BTreeMap::new();
+    for zone in zones.names() {
+        let mut visit = vec![HintBucket::ROOT];
+        while let Some(bucket) = visit.pop() {
+            let Some(bytes) = store.get(hint_members_key(cell, zone, bucket)).await.map_err(|_| unavailable())? else {
+                if bucket == HintBucket::ROOT { continue; }
+                return Err(unavailable());
+            };
+            match BucketSummary::decode(&bytes).ok_or_else(unavailable)? {
+                BucketSummary::Split { depth } if depth == bucket.depth() => {
+                    visit.push(bucket.child(false).ok_or_else(unavailable)?);
+                    visit.push(bucket.child(true).ok_or_else(unavailable)?);
+                }
+                BucketSummary::Leaf(members) => {
+                    hints.extend(members.hints.into_iter().filter(|hint| hint.live(now)).map(|hint| (hint.keeper.0, hint)));
+                }
+                _ => return Err(unavailable()),
+            }
+        }
+    }
+    let keepers = hints.keys().copied().map(PoolKeeperId).collect();
+    discovery.learn(hints.into_values());
+    Ok(keepers)
+}
+
+pub(crate) async fn advances(
+    log: &dyn logkeeper_contract::PoolFeed, scope: &Scope, keeper: PoolKeeperId,
+    intervals: &[KeeperWatchInterval], limit: usize,
+) -> std::result::Result<Vec<KeeperWatchPage>, KeeperWatchError> {
+    use logkeeper_contract::{AdvanceCursor, AdvanceInterval, FeedKey, FeedKeyRange, Refusal};
+    let invalid = || KeeperWatchError::Refused(Refusal::InvalidBasis);
+    let range = |interval: &FeedInterval| -> std::result::Result<FeedKeyRange, KeeperWatchError> {
+        let start = FeedKey::new(interval.start.clone()).ok_or_else(invalid)?;
+        let end = interval.end.as_ref().map(|end| FeedKey::new(end.clone()).ok_or_else(invalid)).transpose()?;
+        Ok(FeedKeyRange { start, end })
+    };
+    let intervals = intervals.iter().map(|interval| {
+        let cursor = interval.cursor.as_ref().map(|(covered, cursor)| -> std::result::Result<AdvanceCursor, KeeperWatchError> {
+            Ok(AdvanceCursor {
+                incarnation: cursor.generation,
+                keeper_seq: cursor.sequence, scope: scope.clone(), range: range(covered)?,
+            })
+        }).transpose()?;
+        Ok(AdvanceInterval { range: range(&interval.range)?, cursor })
+    }).collect::<std::result::Result<Vec<_>, KeeperWatchError>>()?;
+    let advances = log.advances(keeper, scope, &intervals, limit).await.map_err(|error| match error {
+        Refusal::CursorExpired { .. } => KeeperWatchError::Retired,
+        error => KeeperWatchError::Refused(error),
+    })?;
+    Ok(advances.pages.into_iter().map(|page| KeeperWatchPage {
+        entries: page.entries.into_iter().map(|entry| KeeperWatchEntry {
+            sequence: entry.keeper_seq, feed_key: entry.feed_key.into(), genesis: entry.genesis, seal: entry.seal,
+        }).collect(),
+        next: KeeperWatchCursor { generation: page.next.incarnation, sequence: page.next.keeper_seq },
+    }).collect())
+}

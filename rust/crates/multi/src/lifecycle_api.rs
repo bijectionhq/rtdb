@@ -890,6 +890,14 @@ impl LifecycleApi {
             {
                 return Ok(Err(Reason::Forbidden(Empty {})));
             }
+            let records = self.registers().named_records();
+            let feed_key = rtdb_types::feed_key::at_birth(&request.feed_key, db.0);
+            let birth = NamedRecord { feed_key: feed_key.clone(), ..NamedRecord::new(&request.name) };
+            if records.put_named(self.cell(), db, None, &birth).await? == Put::Conflict
+                && records.named(self.cell(), db).await?.is_none_or(|record| record.value.feed_key != feed_key)
+            {
+                return Ok(Err(Reason::KeyConflict(Empty {})));
+            }
             self.control.route_new(&request.name, &pool, self.options.tier).await?;
             Act::Create { name: request.name.clone(), window_secs, db: Some(db), source, claimed }
         } else {
@@ -898,7 +906,7 @@ impl LifecycleApi {
                 owner: id.clone(), request: digest.to_owned(), pool: pool.clone(), tier: self.options.tier,
                 history: history.0, access, is_fork: false,
             };
-            self.reserve(db, &request.name, provisioned).await?;
+            self.reserve(db, &request.name, &request.feed_key, provisioned).await?;
             Act::CreateReserved { name: request.name.clone(), db, tier: self.options.tier, window_secs, source, claimed: false }
         };
         let acted = self.acts.act(&pool, None, &act).await?;
@@ -969,28 +977,29 @@ impl LifecycleApi {
         Ok(self.registers().routes().route(self.cell(), &named.value.name).await?.map(|route| route.value.pool))
     }
 
-    async fn reserve(&self, db: Db, name: &str, provisioned: Provisioned) -> Result<()> {
+    async fn reserve(&self, db: Db, name: &str, requested_key: &[u8], provisioned: Provisioned) -> Result<()> {
         let taken = || Anomaly::new(AnomalyCategory::Forbidden, CLAIMED_ID_TAKEN, "The database UUID has already been used");
         let records = self.registers().named_records();
+        let feed_key = rtdb_types::feed_key::at_birth(requested_key, db.0);
         if let Some(existing) = records.named(self.cell(), db).await? {
-            return if existing.value.provisioned.as_ref().is_some_and(|prior| {
+            return if existing.value.feed_key == feed_key && existing.value.provisioned.as_ref().is_some_and(|prior| {
                 prior.owner == provisioned.owner && prior.request == provisioned.request && prior.pool == provisioned.pool
             }) { Ok(()) } else { Err(taken()) };
         }
         let check = self.acts.act(&provisioned.pool, Some(db), &Act::CheckUnclaimed { name: name.to_owned(), db }).await;
         if let Err(error) = check {
             let current = records.named(self.cell(), db).await?;
-            return if current.is_some_and(|current| current.value.provisioned.as_ref() == Some(&provisioned)) {
+            return if current.is_some_and(|current| current.value.feed_key == feed_key && current.value.provisioned.as_ref() == Some(&provisioned)) {
                 Ok(())
             } else {
                 Err(error)
             };
         }
-        let value = NamedRecord { provisioned: Some(provisioned.clone()), ..NamedRecord::new(name) };
+        let value = NamedRecord { provisioned: Some(provisioned.clone()), feed_key: feed_key.clone(), ..NamedRecord::new(name) };
         match records.put_named(self.cell(), db, None, &value).await? {
             Put::Applied(_) => Ok(()),
             Put::Conflict => {
-                if records.named(self.cell(), db).await?.is_some_and(|current| current.value.provisioned.as_ref() == Some(&provisioned)) {
+                if records.named(self.cell(), db).await?.is_some_and(|current| current.value.feed_key == feed_key && current.value.provisioned.as_ref() == Some(&provisioned)) {
                     Ok(())
                 } else {
                     Err(taken())
@@ -1010,7 +1019,7 @@ impl LifecycleApi {
             owner: id.clone(), request: record.request.clone(), pool: pool.clone(), tier,
             history: child.0, access: TenantAccess::Hidden, is_fork: true,
         };
-        self.reserve(child, &child.to_string(), provisioned).await?;
+        self.reserve(child, &child.to_string(), &request.feed_key, provisioned).await?;
         let cut = TerminalCut { position: parent.position, time_micros: parent.time_micros };
         let expires_at = record.expires_at;
         let act = match fork_filter(request)? {
@@ -2044,7 +2053,7 @@ fn suspended_cut(db: Db, cut: &TerminalCut) -> proto::Cut {
 
 /// The receipt a suspension's every answer carries: its scope and key, its fence cut with the frame digest there (the
 /// genesis anchor at position zero), and the exact seal of the fence kept with it.
-fn suspension_receipt(suspension: &Suspension, pool: &Pool, cell: &Cell) -> Result<proto::SuspensionReceipt> {
+pub(crate) fn suspension_receipt(suspension: &Suspension, pool: &Pool, cell: &Cell) -> Result<proto::SuspensionReceipt> {
     use proto::read_cut_evidence::{Anchor, Record};
     let sealed = custody_seal(suspension.sealed.as_deref())?;
     let anchor = match (suspension.fence.position, suspension.frame_digest) {
@@ -2061,7 +2070,7 @@ fn suspension_receipt(suspension: &Suspension, pool: &Pool, cell: &Cell) -> Resu
     })
 }
 
-fn resumption_receipt(resume: &Resume, successor_epoch: u64, pool: &Pool, cell: &Cell) -> Result<proto::ResumptionReceipt> {
+pub(crate) fn resumption_receipt(resume: &Resume, successor_epoch: u64, pool: &Pool, cell: &Cell) -> Result<proto::ResumptionReceipt> {
     let db = resume.suspension.scope.database_id;
     Ok(proto::ResumptionReceipt {
         suspension: Some(suspension_receipt(&resume.suspension, pool, cell)?),

@@ -4,7 +4,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use subtle::ConstantTimeEq;
 
 use rtdb_types::custody_release::CustodyCarrierAuthority;
-use rtdb_types::{Anomaly, Result, Timestamp};
+use rtdb_types::{Anomaly, Result, Timestamp, feed_key::{FeedInterval, MAX_FEED_INTERVALS}};
 use rtdb_tx::transact::workload::ManagedAppointment;
 use rtdb_types::transaction_api::workload::{Authority, FundedAppointmentScope, Point, bounded};
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,7 @@ pub struct WorkloadGrantConfig {
     client_id_prefix: String,
     assignment: Option<Point>,
     funded_appointment_client_prefix: Option<String>,
+    feed_client_prefix: Option<String>,
 }
 
 impl WorkloadGrantConfig {
@@ -37,6 +38,7 @@ impl WorkloadGrantConfig {
             client_id_prefix,
             assignment: None,
             funded_appointment_client_prefix: None,
+            feed_client_prefix: None,
         })
     }
 
@@ -60,6 +62,21 @@ impl WorkloadGrantConfig {
 
     pub(crate) fn funded_appointment_client(&self, client_id: &str) -> bool {
         self.funded_appointment_client_prefix.as_deref().is_some_and(|prefix| client_id.starts_with(prefix))
+    }
+
+    pub fn with_feed_client_prefix(mut self, prefix: String) -> Result<Self> {
+        if self.assignment.is_none() || !valid_client_id_prefix(&prefix)
+            || !prefix.starts_with(self.client_id_prefix.as_str()) || prefix == self.client_id_prefix
+            || self.funded_appointment_client_prefix.as_ref().is_some_and(|other| other.starts_with(&prefix) || prefix.starts_with(other))
+        {
+            return Err(Anomaly::incorrect("rtdb.auth/workload-grant-config", "Feed grants require a dedicated cell client ID sub-prefix"));
+        }
+        self.feed_client_prefix = Some(prefix);
+        Ok(self)
+    }
+
+    pub(crate) fn feed_client(&self, client_id: &str) -> bool {
+        self.feed_client_prefix.as_deref().is_some_and(|prefix| client_id.starts_with(prefix))
     }
 
     pub fn validate_rules(&self, rules: &[MethodRule]) -> Result<()> {
@@ -116,7 +133,9 @@ struct OriginalCustodyControl {
 struct Claim<'a> {
     version: u32,
     audience: &'a str,
+    #[serde(default)]
     database: &'a str,
+    #[serde(default)]
     database_id: [u8; 16],
     grant_id: [u8; 16],
     expires_at_micros: i64,
@@ -126,7 +145,7 @@ struct Claim<'a> {
     store_fence: Option<StoreFence>,
     store_provisioning: Option<StoreProvisioning>,
     placement_fence: Option<PlacementFence>,
-    scope: Option<ServingClaim>,
+    scope: Option<GrantScope>,
     cnf: Option<Confirmation>,
 }
 
@@ -167,6 +186,25 @@ pub enum StoreFence {
 enum StoreProvisioning {
     InstallDeclarations { database_id: [u8; 16], writer_epoch: u64, scope: StoreScope },
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum GrantScope { Serving(ServingClaim), Feed(FeedClaim) }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FeedClaim {
+    audience: String,
+    cell: String,
+    pool: String,
+    ops: [FeedOperation; 1],
+    intervals: Vec<FeedInterval>,
+    expiry: i64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum FeedOperation { Feed }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -250,6 +288,7 @@ pub struct VerifiedWorkloadGrant {
 }
 
 enum Permission {
+    Feed(Box<FeedClaim>),
     Create(WorkloadOperation),
     Assignment { authority: Box<Authority>, point: Point },
     OriginalCustody(OriginalCustodyControl),
@@ -271,11 +310,10 @@ impl VerifiedWorkloadGrant {
         let claim = Claim::deserialize(raw).map_err(|_| invalid_grant())?;
         let lifetime = claim.expires_at_micros.checked_sub(now.0);
         let audience = config.audience();
+        let feed = matches!(&claim.scope, Some(GrantScope::Feed(_)));
         if claim.audience != audience
             || !valid_identity(subject)
-            || !valid_identity(claim.database)
-            || claim.database == "*"
-            || claim.database_id == [0; 16]
+            || (!feed && (!valid_identity(claim.database) || claim.database == "*" || claim.database_id == [0; 16]))
             || claim.grant_id == [0; 16]
             || !lifetime.is_some_and(|micros| (1..=MAX_LIFETIME_MICROS).contains(&micros))
             || token_expiry <= now
@@ -292,7 +330,22 @@ impl VerifiedWorkloadGrant {
         };
         let store_grant_fields = ["operations", "authority", "original_custody"];
         let permission = if claim.version == 8 && !claim_field_absent(raw, "scope") {
-            let scope = claim.scope.ok_or_else(invalid_grant)?;
+            match claim.scope.ok_or_else(invalid_grant)? {
+            GrantScope::Feed(scope) => {
+                if config.feed_client_prefix.is_none()
+                    || !["database", "database_id", "store_provisioning", "store_fence", "placement_fence"]
+                        .iter().chain(store_grant_fields.iter()).all(|field| claim_field_absent(raw, field))
+                    || scope.audience != audience || !valid_identity(&scope.cell) || scope.cell == "*"
+                    || !valid_identity(&scope.pool) || scope.pool == "*" || scope.expiry != claim.expires_at_micros
+                    || !matches!(scope.ops, [FeedOperation::Feed])
+                    || !(1..=MAX_FEED_INTERVALS).contains(&scope.intervals.len())
+                    || !scope.intervals.iter().all(FeedInterval::valid)
+                {
+                    return Err(invalid_grant());
+                }
+                Permission::Feed(Box::new(scope))
+            }
+            GrantScope::Serving(scope) => {
             if config.assignment().is_none()
                 || !store_grant_fields.iter().chain(["store_fence", "placement_fence"].iter())
                     .all(|field| claim_field_absent(raw, field))
@@ -313,6 +366,8 @@ impl VerifiedWorkloadGrant {
             Permission::Serving(Box::new(ServingGrant {
                 pool: scope.pool.into(), writer_epoch: scope.writer_epoch, ops: scope.ops, declarations,
             }))
+            }
+            }
         } else if !claim_field_absent(raw, "scope") || !claim_field_absent(raw, "store_provisioning") {
             return Err(invalid_grant());
         } else if claim.version == 8 {
@@ -397,7 +452,7 @@ impl VerifiedWorkloadGrant {
 
     pub(super) fn is_assignment_issued(&self) -> bool {
         self.is_assignment() || self.is_original_custody_control() || self.is_funded_appointment()
-            || self.is_store_grant() || self.is_placement_fence() || self.is_serving_grant()
+            || self.is_store_grant() || self.is_placement_fence() || self.is_serving_grant() || self.is_feed_grant()
     }
 
     pub fn is_placement_fence(&self) -> bool {
@@ -454,6 +509,24 @@ impl VerifiedWorkloadGrant {
         };
         admitted.check(current.database_id, clock.now())?;
         Ok(admitted)
+    }
+
+    pub fn is_feed_grant(&self) -> bool { matches!(&self.permission, Permission::Feed(_)) }
+
+    pub fn admit_feed(&self, cell: &str, pool: &str, requested: &[FeedInterval], now: Timestamp) -> Result<()> {
+        let Permission::Feed(scope) = &self.permission else { return Err(invalid_grant()) };
+        if scope.cell != cell || scope.pool != pool || requested.is_empty()
+            || !requested.iter().all(|range| scope.intervals.iter().any(|grant| grant.covers(range)))
+        {
+            return Err(invalid_grant());
+        }
+        self.revalidate(now)
+    }
+
+    pub fn admit_feed_change(&self, key: &[u8], now: Timestamp) -> Result<()> {
+        let Permission::Feed(scope) = &self.permission else { return Err(invalid_grant()) };
+        if !scope.intervals.iter().any(|grant| grant.contains(key)) { return Err(invalid_grant()); }
+        self.revalidate(now)
     }
 
     pub fn is_store_grant(&self) -> bool {
@@ -559,6 +632,8 @@ impl VerifiedWorkloadGrant {
     pub(super) fn memory_bytes(&self) -> usize {
         self.database.capacity() + match &self.permission {
             Permission::Create(_) | Permission::OriginalCustody(_) | Permission::PlacementFence(_) => 0,
+            Permission::Feed(scope) => scope.cell.capacity() + scope.pool.capacity() + scope.audience.capacity()
+                + scope.intervals.iter().map(|range| range.start.capacity() + range.end.as_ref().map_or(0, Vec::capacity)).sum::<usize>(),
             Permission::Store(grant) => {
                 let StoreFence::FencePlacement { scope, .. } = grant.as_ref();
                 scope.memory_bytes()
@@ -588,6 +663,34 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn feed_grants_admit_only_enrolled_cell_intervals_and_unexpired_changes() {
+        let config = WorkloadGrantConfig::new("assignment".into(), "assignment-".into()).unwrap()
+            .with_assignment(Point::new("public.authority", "feed".into(), Timestamp(0)).unwrap());
+        let claim = serde_json::json!({
+            "version": 8, "audience": "assignment", "grant_id": [7; 16].to_vec(), "expires_at_micros": 10,
+            "cnf": { "x5t#S256": URL_SAFE_NO_PAD.encode([7; 32]) },
+            "scope": { "audience": "assignment", "cell": "c", "pool": "p", "ops": ["feed"], "expiry": 10,
+                "intervals": [{ "start": [1], "end": [3] }] },
+        });
+        let verify = |config: &WorkloadGrantConfig| VerifiedWorkloadGrant::from_userinfo(
+            &claim, "issuer", config, "subject", Timestamp(12), Timestamp(0),
+        );
+        assert!(verify(&config).is_err());
+        let config = config.with_feed_client_prefix("assignment-feed-".into()).unwrap();
+        assert!(config.feed_client("assignment-feed-custody"));
+        assert!(!config.feed_client("assignment-tenant"));
+        let grant = verify(&config).unwrap();
+        let wanted = FeedInterval { start: vec![2], end: Some(vec![3]) };
+        let wider = FeedInterval { start: vec![1], end: None };
+        assert!(grant.admit_feed("c", "p", std::slice::from_ref(&wanted), Timestamp(1)).is_ok());
+        assert!(grant.admit_feed("other", "p", &[wanted], Timestamp(1)).is_err());
+        assert!(grant.admit_feed("c", "p", &[wider], Timestamp(1)).is_err());
+        assert!(grant.admit_feed_change(&[2], Timestamp(1)).is_ok());
+        assert!(grant.admit_feed_change(&[3], Timestamp(1)).is_err());
+        assert!(grant.admit_feed_change(&[2], Timestamp(10)).is_err());
+    }
 
     #[test]
     fn funded_appointment_v2_requires_enrollment_and_preserves_the_exact_scope_on_renewal() {

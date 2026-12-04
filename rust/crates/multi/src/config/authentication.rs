@@ -110,6 +110,9 @@ fn workload_issuer(value: Yaml, path: &str, assignment: bool) -> Result<Workload
         if let Some(prefix) = fields.string("fundedAppointmentClientIdPrefix")? {
             grants = grants.with_funded_appointment_client_prefix(prefix)?;
         }
+        if let Some(prefix) = fields.string("feedClientIdPrefix")? {
+            grants = grants.with_feed_client_prefix(prefix)?;
+        }
     }
     fields.finish()?;
     WorkloadIssuerConfig::new(issuer, ca, grants)

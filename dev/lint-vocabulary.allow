@@ -3,3 +3,4 @@ residence	^rust/crates/reclaim/qualification/	The reclaim qualification fixtures
 fork basis	^dev/doc/control-plane-cutover\.md:	A dated pass log: it names Logkeeper's own `GenesisSpec.fork: Option<ForkBasis>` and the fork-basis pass as they landed.
 basis hold	^dev/doc/control-plane-cutover\.md:	A dated pass log: `BASIS_HOLD` is the bound as it stood at that pass, since deleted.
 fork basis	^(rust/crates/writer/src/multi/seat\.rs|dev/doc/db\.allium):[0-9]+:fork-basis$	The shipped error code `rtdb/fork-basis`, a persisted name (tools/crate-graph/persisted-names.json): renaming it changes what clients match. The constant is `FORK_ROOT_BASIS`.
+incarnation	^rust/crates/cell/src/pool_watch\.rs:[0-9]+:incarnation$	Logkeeper AdvanceCursor field at the pool feed boundary.

@@ -196,7 +196,7 @@ impl Provider {
                 let grant = VerifiedWorkloadGrant::from_userinfo(
                     claim, self.issuer.as_str(), config, user, expiry, self.clock.now(),
                 )?;
-                if config.funded_appointment_client(id) != grant.is_funded_appointment() {
+                if config.funded_appointment_client(id) != grant.is_funded_appointment() || config.feed_client(id) != grant.is_feed_grant() {
                     return Err(workload_grant::invalid_grant());
                 }
                 Some(Scope::Workload(grant))

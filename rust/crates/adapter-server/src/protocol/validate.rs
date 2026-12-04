@@ -569,28 +569,46 @@ pub(super) fn erase_recorded(recorded: &proto::EraseRecorded, database: &[u8]) -
 /// The most databases one heads read names.
 pub(crate) const MAX_HEADS: usize = 1024;
 
+fn feed_interval(interval: &proto::FeedKeyInterval) -> bool {
+    interval.start.len() <= rtdb_types::feed_key::MAX_FEED_KEY
+        && interval.end.as_ref().is_none_or(|end| end.len() <= rtdb_types::feed_key::MAX_FEED_KEY && *end > interval.start)
+}
+
 pub(super) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status> {
     let component = |name: &str| {
         !name.is_empty() && !matches!(name, "." | "..")
             && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
     };
     require(component(&request.pool), "adapter pool watch requires a pool name")?;
-    require(request.after_name.as_deref().is_none_or(component), "invalid adapter pool watch name cursor")?;
-    require(request.cursors.len() <= MAX_HEADS, "an adapter pool watch accepts at most 1024 cursors")?;
-    require(request.deadline_shards.is_empty() || (request.after_name.is_none() && request.cursors.is_empty()),
-        "adapter pool watch shard cursors select the deadline feed")?;
-    let mut shards = BTreeSet::new();
-    for cursor in &request.deadline_shards {
-        require(u8::try_from(cursor.shard).is_ok() && shards.insert(cursor.shard), "invalid or repeated pool feed shard")?;
+    require((1..=rtdb_types::feed_key::MAX_FEED_INTERVALS).contains(&request.intervals.len())
+        && request.intervals.iter().all(feed_interval), "invalid adapter pool watch intervals")?;
+    if let Some(position) = &request.position {
+        require(component(&position.cell) && position.pool == request.pool, "invalid adapter pool watch position scope")?;
+        require((1..=rtdb_types::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
+            && position.intervals.iter().all(feed_interval), "invalid adapter pool watch position intervals")?;
+        let mut shards = BTreeSet::new();
+        for cursor in &position.head_shards {
+            require(cursor.shard.len() >= 2 && cursor.shard.len() <= 2 + rtdb_types::feed_key::MAX_FEED_KEY * 9
+                && cursor.shard.as_bytes()[..2].iter().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                && cursor.shard.as_bytes()[2..].iter().all(|byte| matches!(byte, b'0' | b'1'))
+                && cursor.sequence <= cursor.through && shards.insert(cursor.shard.as_str()), "invalid adapter pool watch shard cursor")?;
+        }
+        let mut keepers = BTreeSet::new();
+        for cursor in &position.keeper_streams {
+            let interval = cursor.interval.as_ref().ok_or_else(|| Status::invalid_argument("missing keeper feed interval"))?;
+            require(feed_interval(interval) && cursor.keeper_id.len() == 16 && cursor.generation.len() == 16
+                && keepers.insert((&cursor.keeper_id, &interval.start, &interval.end)), "invalid adapter pool watch keeper cursor")?;
+        }
     }
     let mut ids = BTreeSet::new();
-    for cursor in &request.cursors {
+    for cursor in &request.databases {
         database(&cursor.database_id)?;
         require(ids.insert(&cursor.database_id), "adapter pool watch repeats a database cursor")?;
-        let valid = cursor.last.as_ref().is_some_and(|last| {
-            last.segment_id.len() == 16 && !last.genesis.is_empty() && last.seal.len() == logkeeper_contract::BATCH_SEAL_BYTES
-        });
-        require(valid, "adapter pool watch cursors require a segment genesis and a batch seal")?;
+        require(cursor.head.is_some() || cursor.last.is_some(), "adapter pool watch database cursor has no evidence")?;
+        if let Some(last) = &cursor.last {
+            require(last.segment_id.len() == 16 && !last.genesis.is_empty() && last.seal.len() == logkeeper_contract::BATCH_SEAL_BYTES,
+                "adapter pool watch requires the cursor seal and inline genesis")?;
+        }
     }
     Ok(())
 }
@@ -649,6 +667,7 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
 
 pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
     reserved_uuid(&request.database_id)?;
+    require(request.feed_key.len() <= rtdb_types::feed_key::MAX_FEED_KEY, "adapter feed key is too long")?;
     reserved_uuid(&request.history_id)?;
     require(!request.name.is_empty(), "adapter create requires a name")?;
     require(
@@ -725,6 +744,7 @@ fn reserved_uuid(bytes: &[u8]) -> Result<(), Status> {
 
 pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
     reserved_uuid(&request.child_database_id)?;
+    require(request.feed_key.len() <= rtdb_types::feed_key::MAX_FEED_KEY, "adapter feed key is too long")?;
     retry_key(&request.retry_key)?;
     let cut = request.parent_cut.as_ref().ok_or_else(|| Status::invalid_argument("adapter fork requires a parent cut"))?;
     database(&cut.database_id)?;
