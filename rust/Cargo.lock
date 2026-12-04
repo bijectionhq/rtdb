@@ -6694,6 +6694,7 @@ name = "rtdb-store-api"
 version = "0.1.0"
 dependencies = [
  "bijection-store",
+ "bytes",
  "prost",
  "prost-build",
  "protoc-bin-vendored",

@@ -33,7 +33,8 @@ use tonic::Status;
 
 use super::MAX_WAIT;
 use rtdb_native_api::error;
-use rtdb_store_api::{StoreAppendInput, append_reply, database_id, ranges, reads_within, v1 as proto, within};
+#[cfg(feature = "multi")]
+use rtdb_store_api::{StoreAction, StoreAppendInput, append_reply, database_id, ranges, reads_within, v1 as proto, within};
 use crate::service::{Call, Service};
 
 pub(crate) mod access;
@@ -46,38 +47,8 @@ mod sizes;
 pub(crate) mod timed_append;
 mod writer;
 
-pub(crate) const READ: &str = "rtdb.store.v1.Read";
-pub(crate) const APPEND: &str = "rtdb.store.v1.Append";
-#[cfg(feature = "multi")]
-pub(crate) const TIMED_APPEND_CAPABILITY: &str = "x-rtdb-store-timed-append";
-pub(crate) const ADDRESS_CLOSE_CAPABILITY: &str = "x-rtdb-store-address-close";
-pub(crate) const GROUPED_CLOSE_CAPABILITY: &str = "x-rtdb-store-grouped-address-close";
 pub(crate) const ADDRESS_CLOSE_PROVIDER_READY: bool = false;
-pub(crate) const FACT_CLOSE_CAPABILITY: &str = "x-rtdb-store-fact-close";
 pub(crate) const FACT_CLOSE_PROVIDER_READY: bool = false;
-pub(crate) const READMISSION_EPOCH_SEEDS_CAPABILITY: &str = "x-rtdb-store-readmission-epoch-seeds";
-pub(crate) const STORE_EXCHANGE_HEADER: &str = "x-rtdb-store-exchange";
-pub(crate) const TIMED_APPEND_VERSION: &str = "timed-append-v1";
-pub(crate) const WATCH: &str = "rtdb.store.v1.Watch";
-pub(crate) const CHANGED_KEYS: &str = "rtdb.store.v1.ChangedKeys";
-pub(crate) const RANK: &str = "rtdb.store.v1.Rank";
-pub(crate) use purge::{PURGE_FLOOR, PURGE_WRITER_HEADER};
-pub(crate) use writer::{CLAIM_WRITER, CLOSE_RECEIPT_HEADER, FENCE_WRITER, HANDOFF_WRITER, READ_WRITER_HANDOFF, WRITER_FENCE_HEADER};
-pub(super) use sizes::STORAGE_SIZES;
-pub(crate) const HOLD_VERSION: &str = "rtdb.store.v1.HoldVersion";
-#[cfg(feature = "multi")]
-pub(crate) const HOLD_VERSION_HEADER: &str = "x-rtdb-store-hold-version";
-#[cfg(feature = "multi")]
-pub(crate) const READ_HOLD_HEADER: &str = "x-rtdb-store-read-hold";
-#[cfg(feature = "multi")]
-pub(crate) const READ_WINDOW_HEADER: &str = "x-rtdb-store-read-window";
-#[cfg(feature = "multi")]
-pub(crate) const RANK_HOLD_HEADER: &str = "x-rtdb-store-rank-hold";
-pub(crate) const ACTIONS: &[&str] = &[
-    READ, APPEND, WATCH, CHANGED_KEYS, RANK, STORAGE_SIZES, PURGE_FLOOR, FENCE_WRITER, CLAIM_WRITER, HANDOFF_WRITER, READ_WRITER_HANDOFF,
-    #[cfg(feature = "multi")]
-    HOLD_VERSION,
-];
 
 struct StoreBatch {
     basis: Basis,
@@ -187,10 +158,6 @@ impl ::store::source::RangeSource for StoreRanges<'_> {
     }
 }
 
-fn decode<M: Message + Default>(bytes: Bytes) -> Result<M, Status> {
-    M::decode(bytes).map_err(|_| error::incorrect("Invalid protobuf request"))
-}
-
 fn read_batch_basis(at: At, database_id: [u8; 16], expected_pages: usize, pages: &[StorePage]) -> Result<Basis, Status> {
     use read_reply::PageBasisMatch;
 
@@ -219,21 +186,22 @@ fn read_batch_basis(at: At, database_id: [u8; 16], expected_pages: usize, pages:
 
 impl Service {
     pub(super) async fn store_action(&self, call: &Call, name: &str, body: Bytes) -> Result<Vec<u8>, Status> {
-        match name {
-            READ => self.store_read(call, decode(body)?).await,
-            APPEND => self.store_append(call, decode(body)?).await,
-            WATCH => self.store_watch(call, decode(body)?).await,
-            CHANGED_KEYS => self.store_changed_keys(call, decode(body)?).await,
-            RANK => self.store_rank(call, decode(body)?).await,
-            STORAGE_SIZES => self.store_storage_sizes(call, decode(body)?).await,
-            PURGE_FLOOR => self.store_purge_floor(call, decode(body)?).await,
-            FENCE_WRITER => self.store_fence_writer(call, decode(body)?).await,
-            HANDOFF_WRITER => self.store_handoff_writer(call, decode(body)?).await,
-            READ_WRITER_HANDOFF => self.store_read_writer_handoff(call, decode(body)?).await,
-            CLAIM_WRITER => self.store_claim_writer(call, decode(body)?).await,
+        match StoreAction::decode(name, body, cfg!(feature = "multi"))? {
+            StoreAction::Read(request) => self.store_read(call, request).await,
+            StoreAction::Append(request) => self.store_append(call, request).await,
+            StoreAction::Watch(request) => self.store_watch(call, request).await,
+            StoreAction::ChangedKeys(request) => self.store_changed_keys(call, request).await,
+            StoreAction::Rank(request) => self.store_rank(call, request).await,
+            StoreAction::StorageSizes(request) => self.store_storage_sizes(call, request).await,
+            StoreAction::PurgeFloor(request) => self.store_purge_floor(call, request).await,
+            StoreAction::FenceWriter(request) => self.store_fence_writer(call, request).await,
+            StoreAction::HandoffWriter(request) => self.store_handoff_writer(call, request).await,
+            StoreAction::ReadWriterHandoff(request) => self.store_read_writer_handoff(call, request).await,
+            StoreAction::ClaimWriter(request) => self.store_claim_writer(call, request).await,
             #[cfg(feature = "multi")]
-            HOLD_VERSION => self.store_hold_version(call, decode(body)?).await,
-            _ => Err(error::unsupported("rtdb.store.v1")),
+            StoreAction::HoldVersion(request) => self.store_hold_version(call, request).await,
+            #[cfg(not(feature = "multi"))]
+            StoreAction::HoldVersion(_) => Err(error::unsupported("rtdb.store.v1")),
         }
     }
 

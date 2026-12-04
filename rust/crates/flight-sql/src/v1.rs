@@ -37,8 +37,6 @@ pub(crate) const MANAGED_CREATE: &str = "rtdb.admin.v1.CreateDeployment";
 pub(crate) const TRANSACT: &str = "rtdb.v1.Transact";
 pub(crate) const TX_STATUS: &str = "rtdb.v1.TxStatus";
 pub(crate) const OFFER_DECISION_CLOCK: &str = "rtdb.v1.OfferDecisionClock";
-pub(crate) use store::ACTIONS as STORE_ACTIONS;
-pub(crate) use store::WRITER_FENCE_HEADER;
 pub(crate) use store::access as store_access;
 const RETIRED_BRANCH_ACTIONS: [&str; 3] = [
     "rtdb.v1.OriginalFamilyLanding",
@@ -77,24 +75,11 @@ pub(crate) fn ticket(bytes: &Bytes) -> Option<Ticket> {
 /// The v1 actions a store-only listener serves: the ordered-bytes store and
 /// deployment administration.
 pub(crate) fn store_only_admits(name: &str) -> bool {
-    store::ACTIONS.contains(&name) || name.starts_with("rtdb.admin.v1.")
-}
-
-/// An `rtdb.store.v1` call (`Read`, `Append`, `Watch`).
-pub(crate) fn is_store_action(name: &str) -> bool {
-    store::ACTIONS.contains(&name)
-}
-
-pub(crate) fn is_store_reader_action(name: &str) -> bool {
-    matches!(name, store::READ | store::WATCH | store::CHANGED_KEYS | store::RANK | store::READ_WRITER_HANDOFF)
-}
-
-pub(crate) fn is_store_writer_action(name: &str) -> bool {
-    matches!(name, store::FENCE_WRITER | store::CLAIM_WRITER | store::HANDOFF_WRITER)
+    rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name) || name.starts_with("rtdb.admin.v1.")
 }
 
 pub(crate) fn is_action(name: &str) -> bool {
-    ACTIONS.contains(&name) || store::ACTIONS.contains(&name) || name == custody::RELEASE || name == scoped_hold::ACTION || RETIRED_BRANCH_ACTIONS.contains(&name) || name.starts_with("rtdb.admin.v1.")
+    ACTIONS.contains(&name) || rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name) || name == custody::RELEASE || name == scoped_hold::ACTION || RETIRED_BRANCH_ACTIONS.contains(&name) || name.starts_with("rtdb.admin.v1.")
 }
 
 pub(crate) fn requests_funded_offer(name: &str) -> bool {
@@ -285,7 +270,7 @@ impl Service {
                 .and_then(|request| self.close_exact_read(&call, &request.scope)),
             scoped_hold::ACTION => rtdb_types::boxed(|| self.scoped_hold_action(&call, &action.body)).await,
             name if RETIRED_BRANCH_ACTIONS.contains(&name) => Err(error::anomaly(rtdb_tx::transact::branches_retired())),
-            name if store::ACTIONS.contains(&name) => rtdb_types::boxed(|| self.store_action(&call, name, action.body)).await,
+            name if rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name) => rtdb_types::boxed(|| self.store_action(&call, name, action.body)).await,
             TRANSACT => rtdb_types::boxed(|| self.v1_transact(&call, action.body)).await,
             MANAGED_WORKLOAD => rtdb_types::boxed(|| self.managed_workload_action(&call, action.body)).await,
             TX_STATUS => match decode(action.body) {
@@ -524,15 +509,15 @@ mod store_only_tests {
 
     #[test]
     fn release_checked_readers_admit_only_the_store_read_actions() {
-        let actions = store::ACTIONS.iter().copied()
-            .filter(|name| is_store_reader_action(name))
+        let actions = rtdb_store_api::action::actions(cfg!(feature = "multi"))
+            .filter(|name| rtdb_store_api::action::is_reader_action(name))
             .collect::<Vec<_>>();
-        assert_eq!(actions, [store::READ, store::WATCH, store::CHANGED_KEYS, store::RANK]);
+        assert_eq!(actions, [rtdb_store_api::action::READ, rtdb_store_api::action::WATCH, rtdb_store_api::action::CHANGED_KEYS, rtdb_store_api::action::RANK]);
     }
 
     #[test]
     fn a_store_only_listener_admits_the_store_and_administration_alone() {
-        for action in [store::READ, store::APPEND, store::WATCH, store::STORAGE_SIZES, MANAGED_CREATE, crate::admin::DELETE, crate::admin::RECLAIM_KEYS] {
+        for action in [rtdb_store_api::action::READ, rtdb_store_api::action::APPEND, rtdb_store_api::action::WATCH, rtdb_store_api::action::STORAGE_SIZES, MANAGED_CREATE, crate::admin::DELETE, crate::admin::RECLAIM_KEYS] {
             assert!(store_only_admits(action), "{action}");
         }
         for action in [CAPABILITIES, TX_STATUS, MANAGED_WORKLOAD, "rtdb.v1.Transact", custody::RELEASE] {

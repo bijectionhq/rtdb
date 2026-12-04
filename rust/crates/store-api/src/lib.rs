@@ -13,3 +13,6 @@ mod writer;
 pub use append::{StoreAppendInput, append_reply};
 pub use validate::{database_id, ranges, reads_within, within};
 pub use writer::{fence, ordered_claim};
+
+pub mod action;
+pub use action::StoreAction;

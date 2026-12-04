@@ -1,3 +1,4 @@
+use rtdb_store_api::action::PURGE_FLOOR;
 use rtdb_native_api::error;
 use std::sync::Arc;
 
@@ -11,8 +12,6 @@ use tonic::Status;
 use rtdb_store_api::{StoreRelease, database_id, fence, ordered_claim, ranges};
 use super::{Call, Service, proto};
 
-pub(crate) const PURGE_FLOOR: &str = "rtdb.store.v1.PurgeFloor";
-pub(crate) const PURGE_WRITER_HEADER: &str = "x-rtdb-store-purge-writer";
 
 struct PurgePlan {
     since: Basis,

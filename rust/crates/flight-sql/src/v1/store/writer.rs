@@ -1,3 +1,4 @@
+use rtdb_store_api::action::{FENCE_WRITER, READ_WRITER_HANDOFF};
 use rtdb_native_api::error;
 use prost::Message;
 use rtdb_index_writer::{StoreWriterFence, StoreWriterHandoff};
@@ -9,12 +10,6 @@ use tonic::Status;
 use rtdb_store_api::{database_id, fence, ordered_claim};
 use super::{Call, Service, proto};
 
-pub(crate) const FENCE_WRITER: &str = "rtdb.store.v1.FenceWriter";
-pub(crate) const HANDOFF_WRITER: &str = "rtdb.store.v1.HandoffWriter";
-pub(crate) const READ_WRITER_HANDOFF: &str = "rtdb.store.v1.ReadWriterHandoff";
-pub(crate) const CLAIM_WRITER: &str = "rtdb.store.v1.ClaimWriter";
-pub(crate) const WRITER_FENCE_HEADER: &str = "x-rtdb-store-writer-fence";
-pub(crate) const CLOSE_RECEIPT_HEADER: &str = "x-rtdb-store-close-receipt";
 
 fn close_reply(
     receipt: Receipt, expected: [u8; 16], expected_epoch: Option<u64>,

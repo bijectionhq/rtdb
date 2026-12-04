@@ -1,3 +1,4 @@
+use rtdb_store_api::action::STORAGE_SIZES;
 use rtdb_native_api::error;
 use prost::Message;
 use rtdb_node::{DatabaseAccess, SessionIdentity};
@@ -6,7 +7,6 @@ use tonic::Status;
 use rtdb_store_api::within;
 use super::{Call, Service, proto};
 
-pub(in crate::v1) const STORAGE_SIZES: &str = "rtdb.store.v1.StorageSizes";
 
 impl Service {
     pub(super) async fn store_storage_sizes(&self, call: &Call, request: proto::StorageSizesRequest) -> Result<Vec<u8>, Status> {

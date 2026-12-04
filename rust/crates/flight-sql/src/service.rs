@@ -814,7 +814,7 @@ impl FlightService for Service {
         let mut reply = result_stream(call, Vec::new())?;
         #[cfg(feature = "multi")]
         if let Some(database_id) = timed_append {
-            reply.metadata_mut().insert(crate::v1::store::TIMED_APPEND_CAPABILITY, tonic::metadata::MetadataValue::from_static("1"));
+            reply.metadata_mut().insert(rtdb_store_api::action::TIMED_APPEND_CAPABILITY, tonic::metadata::MetadataValue::from_static("1"));
             reply.metadata_mut().insert_bin(
                 crate::v1::store::timed_append::DATABASE_ID_HEADER,
                 tonic::metadata::MetadataValue::from_bytes(&database_id),
@@ -826,10 +826,11 @@ impl FlightService for Service {
         if fenced_append {
             reply.metadata_mut().insert("x-rtdb-claim-alternative", tonic::metadata::MetadataValue::from_static("1"));
             reply.metadata_mut().insert("x-rtdb-store-bound-group", tonic::metadata::MetadataValue::from_static("1"));
-            reply.metadata_mut().insert(crate::v1::store::CLOSE_RECEIPT_HEADER, tonic::metadata::MetadataValue::from_static("1"));
+            reply.metadata_mut().insert(rtdb_store_api::action::CLOSE_RECEIPT_HEADER, tonic::metadata::MetadataValue::from_static("1"));
         }
         if address_closes {
-            use crate::v1::store::{ADDRESS_CLOSE_CAPABILITY, FACT_CLOSE_CAPABILITY, FACT_CLOSE_PROVIDER_READY, GROUPED_CLOSE_CAPABILITY};
+            use rtdb_store_api::action::{ADDRESS_CLOSE_CAPABILITY, FACT_CLOSE_CAPABILITY, GROUPED_CLOSE_CAPABILITY};
+            use crate::v1::store::FACT_CLOSE_PROVIDER_READY;
             let metadata = reply.metadata_mut();
             metadata.insert(ADDRESS_CLOSE_CAPABILITY, tonic::metadata::MetadataValue::from_static("1"));
             metadata.insert(GROUPED_CLOSE_CAPABILITY, tonic::metadata::MetadataValue::from_static("1"));
@@ -838,22 +839,22 @@ impl FlightService for Service {
             }
         }
         if owned_store {
-            reply.metadata_mut().insert(crate::v1::store::READMISSION_EPOCH_SEEDS_CAPABILITY,
+            reply.metadata_mut().insert(rtdb_store_api::action::READMISSION_EPOCH_SEEDS_CAPABILITY,
                 tonic::metadata::MetadataValue::from_static("1"));
         }
         if fenced_purge {
-            reply.metadata_mut().insert(crate::v1::store::PURGE_WRITER_HEADER, tonic::metadata::MetadataValue::from_static("2"));
+            reply.metadata_mut().insert(rtdb_store_api::action::PURGE_WRITER_HEADER, tonic::metadata::MetadataValue::from_static("2"));
         }
         #[cfg(feature = "multi")]
         if version_hold {
-            reply.metadata_mut().insert(crate::v1::store::HOLD_VERSION_HEADER, tonic::metadata::MetadataValue::from_static("5"));
-            reply.metadata_mut().insert(crate::v1::store::READ_HOLD_HEADER, tonic::metadata::MetadataValue::from_static("1"));
-            reply.metadata_mut().insert(crate::v1::store::READ_WINDOW_HEADER, tonic::metadata::MetadataValue::from_static("1"));
-            reply.metadata_mut().insert(crate::v1::store::RANK_HOLD_HEADER, tonic::metadata::MetadataValue::from_static("1"));
+            reply.metadata_mut().insert(rtdb_store_api::action::HOLD_VERSION_HEADER, tonic::metadata::MetadataValue::from_static("5"));
+            reply.metadata_mut().insert(rtdb_store_api::action::READ_HOLD_HEADER, tonic::metadata::MetadataValue::from_static("1"));
+            reply.metadata_mut().insert(rtdb_store_api::action::READ_WINDOW_HEADER, tonic::metadata::MetadataValue::from_static("1"));
+            reply.metadata_mut().insert(rtdb_store_api::action::RANK_HOLD_HEADER, tonic::metadata::MetadataValue::from_static("1"));
         }
         if let Some(release) = release {
             reply.metadata_mut().insert(STORE_RELEASE_HEADER, release.metadata());
-            reply.metadata_mut().insert(crate::v1::WRITER_FENCE_HEADER, tonic::metadata::MetadataValue::from_static("2"));
+            reply.metadata_mut().insert(rtdb_store_api::action::WRITER_FENCE_HEADER, tonic::metadata::MetadataValue::from_static("2"));
         }
         if let Some(proof) = drain_proof {
             reply.metadata_mut().insert(STORE_DRAIN_PROOF_HEADER, proof);
@@ -868,7 +869,7 @@ impl FlightService for Service {
     async fn list_flights(&self, request: Request<flight::Criteria>) -> Result<Response<Self::ListFlightsStream>, Status> { let call = self.call(&request, request.get_ref().encoded_len()).await?; Err(call.error(unsupported())) }
     async fn poll_flight_info(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::PollInfo>, Status> { let call = self.call(&request, request.get_ref().encoded_len()).await?; Err(call.error(unsupported())) }
     async fn do_exchange(&self, request: Request<Streaming<flight::FlightData>>) -> Result<Response<Self::DoExchangeStream>, Status> {
-        use crate::v1::store::{STORE_EXCHANGE_HEADER, TIMED_APPEND_VERSION};
+        use rtdb_store_api::action::{STORE_EXCHANGE_HEADER, TIMED_APPEND_VERSION};
         if request.metadata().contains_key(STORE_EXCHANGE_HEADER) {
             let versions = request.metadata().get_all(STORE_EXCHANGE_HEADER);
             let mut versions = versions.iter();
@@ -916,9 +917,9 @@ impl FlightService for Service {
         let hold_enabled = false;
         result_stream(call, actions.into_iter().chain(crate::v1::ACTIONS.into_iter()
             .filter(|name| !matches!(*name, crate::v1::MANAGED_WORKLOAD | crate::v1::exact_read::OPEN | crate::v1::exact_read::CLOSE)))
-            .chain(crate::v1::STORE_ACTIONS.iter().copied().filter(|name| store_enabled
-                && (*name != crate::v1::store::PURGE_FLOOR || purge_enabled)
-                && (*name != crate::v1::store::HOLD_VERSION || hold_enabled)))
+            .chain(rtdb_store_api::action::actions(cfg!(feature = "multi")).filter(|name| store_enabled
+                && (*name != rtdb_store_api::action::PURGE_FLOOR || purge_enabled)
+                && (*name != rtdb_store_api::action::HOLD_VERSION || hold_enabled)))
             .map(|name| Ok(flight::ActionType { r#type: name.into(), description: name.into() })).collect())
     }
     async fn get_flight_info(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::FlightInfo>, Status> {
@@ -992,9 +993,9 @@ impl FlightService for Service {
                 crate::v1::TX_STATUS => CallKind::TxStatus,
                 crate::v1::custody::RELEASE => CallKind::V1CustodyRelease,
                 crate::v1::TRANSACT => CallKind::V1Appointment,
-                name if crate::v1::is_store_reader_action(name) => CallKind::StoreRead,
-                name if crate::v1::is_store_writer_action(name) => CallKind::StoreWriter,
-                name if crate::v1::is_store_action(name) => CallKind::Store,
+                name if rtdb_store_api::action::is_reader_action(name) => CallKind::StoreRead,
+                name if rtdb_store_api::action::is_writer_action(name) => CallKind::StoreWriter,
+                name if rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name) => CallKind::Store,
                 _ => CallKind::V1Action,
             };
             let call = self.call_with_kind(&request, request.get_ref().encoded_len(), kind)

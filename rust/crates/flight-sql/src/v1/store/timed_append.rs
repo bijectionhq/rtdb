@@ -1,3 +1,4 @@
+use rtdb_store_api::action::TIMED_APPEND_CAPABILITY;
 use rtdb_native_api::error;
 use std::{sync::Arc, time::Duration};
 
@@ -14,7 +15,7 @@ use tokio::sync::oneshot;
 use tonic::{Response, Status, Streaming, metadata::MetadataMap};
 
 use rtdb_store_api::{StoreAppendInput, append_reply, database_id};
-use super::{TIMED_APPEND_CAPABILITY, proto};
+use super::proto;
 use rtdb_flight_wire as wire;
 use crate::{
     TimedStoreWriter,
