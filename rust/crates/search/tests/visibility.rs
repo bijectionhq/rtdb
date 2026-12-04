@@ -89,7 +89,7 @@ async fn label_visibility_precedes_expression_errors_and_refuses_ranking() -> Re
 async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Result<()> {
     use rtdb_index::fold_meta::{RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
     use rtdb_query::{AdmittedDatabase, ErasureWitness, ReadAdmission};
-    use rtdb_search::{HeldVectorOverlay, NearestQuery, nearest::NativeNearest};
+    use rtdb_vector::{HeldVectorOverlay, NativeNearest, NearestQuery};
     use rtdb_types::kernel::{Cut, DatabaseId, Pos};
 
     let snapshot = history(false)?;

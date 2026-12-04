@@ -11,7 +11,7 @@ use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, FloatComponent, Interval, LogicalType, NumericCell, Result,
     ScalarType, TableRef, TemporalBounds, TimeUnit, Timestamp, Value,
 };
-use rtdb_vector::{Cut, NativeVectorPath, Partition, Round, Shortlist, UnitProbe, VectorDefinition};
+use crate::{Cut, NativeVectorPath, Partition, Round, Shortlist, UnitProbe, VectorDefinition};
 
 use super::{
     HeldVectorOverlay, MAX_NEAREST_FILTERS, NearestHit, NearestQuery, NearestWindow, identity_charge,

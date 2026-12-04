@@ -127,7 +127,7 @@ impl Catalog {
         {
             use rtdb_columnar::EntityIdRef;
             use rtdb_index::fold_meta::RankedIndexKind;
-            use rtdb_search::{HeldVectorOverlay, NearestQuery, nearest::NativeNearest};
+            use rtdb_vector::{HeldVectorOverlay, NativeNearest, NearestQuery};
 
             if request.target != self.target {
                 return Err(uncovered());

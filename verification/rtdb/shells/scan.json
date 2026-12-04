@@ -25,7 +25,7 @@
     },
     {
       "paths": [
-        "rust/crates/search/src/nearest/native.rs"
+        "rust/crates/vector/src/nearest/native.rs"
       ],
       "require": {
         "native nearest reads under the captured admission before the shortlist": "(?s)async fn rank\\b.*?\\.require_table_admission\\(&name\\)\\?;.*?\\.system_limit\\(snapshot\\.system_time_cap\\(\\)\\).*?Shortlist::open_"

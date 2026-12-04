@@ -5,7 +5,6 @@ pub mod accelerate;
 pub mod definitions;
 pub mod file;
 pub mod lane;
-pub mod nearest;
 mod member_bounds;
 use rtdb_query::rank_cutoff;
 mod rank_windows;
@@ -18,5 +17,4 @@ pub use file::{DocMatch, FORMAT_VERSION, MemberMatches, SearchFile, SearchRow, S
 pub use definitions::{SearchDefinition, definitions_in};
 pub use lane::{GROUP_BYTES, KIND, SearchArtefacts, SearchBuilder, search_pages};
 pub use accelerate::SearchAccelerator;
-pub use nearest::{HeldVectorOverlay, NearestQuery};
 pub use runtime::{Repairs, SearchBuild, SearchRunAudit, SearchRuntime, Suspect};
