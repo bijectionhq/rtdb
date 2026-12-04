@@ -17,6 +17,7 @@
 | P18 writer-owned scan for adapter erase retries | `db/src/multi/adapter_erase.rs` `erase_rows` and `AdapterErase::never_committed`, `db/src/multi/erase_port.rs` `MultiDatabase::{erase_site, committed_since}` | `RTDB.Erase.AdapterRetry` `recorded_retry_requires_clear_scan`, `recorded_retry_past_scan_budget_expires`, `recorded_frame_blocks_execution`, and `shells/adapter-erase.json` |
 | P20 FoldMeta effect routing and refusal atomicity | `index/src/fold_meta.rs` `FoldMeta::{apply, apply_above, apply_effect}`, `Head::witness`, and `index/src/fold_meta/pins.rs` `Retention::expire_pins` | `RTDB.Core.FoldMetaDispatch` and `shells/fold-meta.json` |
 | Held row admission correspondence | `node/src/node/owned_rows.rs` `OwnedRowReader::{open_point_at, open_historical_point, nominate_expired_identity, resolve_expiry_nomination, open_valid_during}` and `OwnedValidHistory::{next_batch, witness}` | `system_time` correspondence mount and `shells/held-rows.json` |
+| P22 terminal decision, replay, and disposal | `directory/src/registers/terminal.rs` `TerminalRecord` and `Registers::drop_terminal`, `log/src/terminal.rs` `TerminalMemo::{encode, decode}` and `recorded`, `db/src/log_ended.rs` `LogEnded::{checked, read}` | `RTDB.Serve.Terminal` and `shells/terminal-disposal.json` |
 
 P1's trigger uses `CustodyIndex::may_hold`, with P2 covering membership for the original listed and `Any` indexes.
 P16 extends the witness binding so an output must exclude the group through a listing or a plan-backed exclusion.
@@ -81,3 +82,11 @@ It binds the expiry nomination to the scope, owner, relation, identity and held 
 The history cursor becomes eligible to issue evidence on successful exhaustion.
 The clock and point-coordinate laws remain in the system-time Verus area.
 The controls substitute local time for the held system coordinate and allow evidence after reading a nonterminal batch.
+
+P22 models register writes through the decision and drop entry points.
+Resume, busy, and replay preserve the current register, while a refusal allows the next request to write a new deciding record.
+The model's 16-byte and 32-byte fields are the UUID's encoded bytes and the capture digest.
+It proves the versioned 49-byte encoding round trip and distinguishes an empty memo from a sealed decision.
+The disposal witness compares the successor, digest, and expected end position with the dropped register.
+The system timestamp is part of the register's decision and is absent from the log memo.
+The source checks bind the transition arms, observed-tag drop, byte framing, same-database register read, and the witness guards.

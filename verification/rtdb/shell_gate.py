@@ -203,6 +203,34 @@ class ShellTests(unittest.TestCase):
             complete, ("self.complete = result.is_ok();",),
         )
 
+    def test_terminal_register_cannot_refuse_a_sealed_decision(self):
+        deciding = "TerminalRecord::Deciding(decision) => Some(TerminalRecord::Refused { decision: *decision, refusal }),"
+        self.check_rejected_replacements(
+            "terminal-disposal", "only deciding can become refused",
+            deciding, (deciding.replace("TerminalRecord::Deciding(decision)", "TerminalRecord::Deciding(decision) | TerminalRecord::Sealed(decision)"),),
+        )
+
+    def test_terminal_replay_cannot_answer_a_deciding_record(self):
+        finalized = "TerminalRecord::Sealed(sealed) | TerminalRecord::Dropped(sealed) => Some(sealed),"
+        self.check_rejected_replacements(
+            "terminal-disposal", "only sealed and dropped replay their recorded decision",
+            finalized, (finalized.replace("=>", "| TerminalRecord::Deciding(sealed) =>"),),
+        )
+
+    def test_terminal_memo_encoding_never_omits_its_version(self):
+        version = "bytes.push(MEMO_VERSION);"
+        self.check_rejected_replacements(
+            "terminal-disposal", "even a zero memo is encoded with its version and both fields",
+            version, (f"if !self.successor.is_nil() || self.capture_digest != [0; 32] {{ {version} }}",),
+        )
+
+    def test_a_sealed_terminal_head_alone_cannot_witness_disposal(self):
+        empty = "EndWitness::Drop(Head::End { end, cause: EndCause::Terminal { memo, .. }, .. }) if memo.is_empty() => {"
+        self.check_rejected_replacements(
+            "terminal-disposal", "disposal checks a terminal end and requires the recorded drop for a nonempty memo",
+            empty, (empty.replace(" if memo.is_empty()", ""),),
+        )
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
