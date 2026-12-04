@@ -12,6 +12,7 @@ mod placed_attempt;
 pub mod replica;
 pub mod snapshot;
 pub mod visible_rows;
+mod writer_cell;
 
 pub struct TestHostClock;
 
