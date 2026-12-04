@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowTimeUnit};
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
 use rtdb_plan::AggregateFunction;
 use rtdb_query_columnar::{Column, ColumnBatch};
-use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TimeUnit, Value};
+use rtdb_types::{Anomaly, CalendarValue, LogicalType, Result, ScalarType, TimeUnit, Value};
 
 use crate::reduction::{NumericCell, ScalarAccumulator, ScalarState, sum_state, without_nullability};
 

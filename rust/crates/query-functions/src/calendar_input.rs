@@ -68,6 +68,10 @@ pub struct CalendarInput<'a> {
 }
 
 impl<'a> CalendarInput<'a> {
+    pub(super) fn constant(ticks: i64, ty: CalendarType<'a>) -> Self {
+        Self { source: CalendarSource::Constant(Some(ticks)), ty }
+    }
+
     pub fn bind(expr: &'a Expr, schema: &'a Schema, batch: &'a ColumnBatch, parameters: rtdb_expr::Parameters<'a>, parameter_types: &'a [LogicalType]) -> Option<Self> {
         let (source, ty) = match expr {
             Expr::Literal(value) => {

@@ -378,10 +378,9 @@ pub fn project(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: &Bound
             let Some(stride) = BinStride::bind(stride, schema, batch, params) else { return Ok(None); };
             let Some(source) = CalendarOperand::bind(source, schema, batch, params, timezone) else { return Ok(None); };
             let origin = match args.get(2) {
-                None => CalendarOperand::direct(CalendarInput {
-                    source: CalendarSource::Constant(Some(0)),
-                    ty: CalendarType::Timestamp(TimeUnit::Microsecond, Some("UTC")),
-                }),
+                None => CalendarOperand::direct(CalendarInput::constant(
+                    0, CalendarType::Timestamp(TimeUnit::Microsecond, Some("UTC")),
+                )),
                 Some(origin) => {
                     let Some(origin) = CalendarOperand::bind(origin, schema, batch, params, timezone) else { return Ok(None); };
                     origin
