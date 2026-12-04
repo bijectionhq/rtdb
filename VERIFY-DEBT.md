@@ -43,6 +43,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(resolve): give footprint grants their own passive part` (codex-opentx): built: no. Run `cargo check --locked -p rtdb-resolve --tests` and `cargo test --locked -p rtdb-resolve --lib resolver::footprint_grant_state::tests`.
 - `dev(storage): remove retired classic log and sealing references` (codex-classic-dead): built: no. Cargo check and test filters: none (documentation and static rules only).
 - `tidy(storage): remove the unmounted guarded append sample` (codex-classic-dead): built: no. Cargo check and test filters: none (unmounted source).
 - `refactor(resolve): give transaction receipts their own passive part` (codex-opentx): built: no. Run `cargo check --locked -p rtdb-resolve --tests`, `cargo test --locked -p rtdb-resolve --lib receipt_retention_without_receipt_tables_skips_and_sees_what_the_transaction_snapshot_sees`, `cargo test --locked -p rtdb-resolve --test resolution supplied_time_retries_use_the_receipt_before_assigning_a_new_time` and `cargo test --locked -p rtdb-resolve --test resolution a_placed_outcome_retires_expired_receipts_and_requires_the_marked_format`.

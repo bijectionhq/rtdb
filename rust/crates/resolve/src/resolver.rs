@@ -37,6 +37,7 @@ use mutation_plans::MutationPlans;
 mod resolution_candidate;
 use rtdb_tx::footprint_grant;
 mod footprint_grant_state;
+use footprint_grant_state::TransactionGrants;
 mod positioned_control;
 mod retry;
 mod retention;
@@ -372,12 +373,12 @@ impl Resolving<'_> {
             } else {
                 footprint_grant::WriterKind::Sql
             };
-            outcome = tx.check_ss8_writer_fence(writer_kind, &written_tables, ss8_carried).await;
+            outcome = tx.grants().check_ss8_writer_fence(writer_kind, &written_tables, ss8_carried).await;
             if outcome.is_ok() {
                 if let Some((work_key, attempt)) = ss8_carried {
-                    outcome = tx.retire_ss8_work_on_commit(work_key, Some(attempt)).await;
+                    outcome = tx.grants().retire_ss8_work_on_commit(work_key, Some(attempt)).await;
                 } else if let Some((work_key, _, _)) = ss8_debit {
-                    outcome = tx.retire_ss8_work_on_commit(work_key, None).await;
+                    outcome = tx.grants().retire_ss8_work_on_commit(work_key, None).await;
                 }
             }
         }
@@ -400,7 +401,7 @@ impl Resolving<'_> {
             && result.error().is_some_and(footprint_grant_state::is_definite_occ_conflict)
             && let Some((work_key, work_age, limit)) = ss8_debit
         {
-            tx.record_ss8_occ_debit(work_key, work_age, limit).await?;
+            tx.grants().record_ss8_occ_debit(work_key, work_age, limit).await?;
         }
         if let Some(receipt) = bounded_receipt { tx.receipts().write_bounded_receipt(receipt, receipt_time)?; }
         if !has_source_controls { tx.receipts().retire_expired_receipts(clock).await?; }
@@ -553,6 +554,11 @@ impl<'a> OpenTransaction<'a> {
     fn with_buffer(base: Read, buffer: TransactionBuffer, options: &'a SubmitOptions, context: &'a ResolveContext) -> Self {
         let terms_time = buffer.tx_key().system_time;
         Self { writes: TransactionWrites::new(buffer, context), reads: TransactionReads::new(base, options, context), attempt: Default::default(), decision: None, terms_time, plans: None }
+    }
+
+    fn grants(&mut self) -> TransactionGrants<'_, 'a> {
+        let decision_time = self.decision_time();
+        TransactionGrants::new(&mut self.writes, &self.reads, decision_time)
     }
 
     fn receipts(&mut self) -> TransactionReceipts<'_, 'a> {
@@ -825,7 +831,7 @@ impl<'a> OpenTransaction<'a> {
                 Ok(())
             }
             Operation::Public(TxOp::FundedDeadline { .. } | TxOp::FundedClockSlot { .. } | TxOp::CheckDurableRange { .. }) => Ok(()),
-            Operation::Public(TxOp::FootprintGrant(op)) => self.apply_ss8_grant_op(op).await,
+            Operation::Public(TxOp::FootprintGrant(op)) => self.grants().apply_ss8_grant_op(op).await,
             Operation::Public(TxOp::InsertDocs { table, documents, valid_from, valid_to }) => self.put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Insert).await,
             Operation::Public(TxOp::PutDocs { table, documents, valid_from, valid_to }) => self.put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Put).await,
             Operation::Public(TxOp::DeleteDocs { table, ids, valid_from, valid_to }) => {

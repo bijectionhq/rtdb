@@ -18,7 +18,10 @@ use rtdb_tx::footprint_grant::{
 };
 use rtdb_tx::{FootprintGrantOp, FootprintGrantOptions};
 
-use super::{OpenTransaction, interval, overflow, positioned_control::{ControlCell, control_record}};
+use super::{
+    interval, overflow, positioned_control::{ControlCell, control_record},
+    transaction_reads::TransactionReads, transaction_writes::TransactionWrites,
+};
 
 pub(crate) const SS8_WORK_DEBITS: &str = "ss8_work_debits";
 pub(crate) const SS8_FOOTPRINT_GRANTS: &str = "ss8_footprint_grants";
@@ -265,7 +268,17 @@ fn footprint_with_additions(
     rtdb_columnar::retain_array(Arc::new(list), &charge).map(Some)
 }
 
-impl OpenTransaction<'_> {
+pub(super) struct TransactionGrants<'t, 'a> {
+    writes: &'t mut TransactionWrites<'a>,
+    reads: &'t TransactionReads<'a>,
+    decision_time: Timestamp,
+}
+
+impl<'t, 'a> TransactionGrants<'t, 'a> {
+    pub(super) fn new(writes: &'t mut TransactionWrites<'a>, reads: &'t TransactionReads<'a>, decision_time: Timestamp) -> Self {
+        Self { writes, reads, decision_time }
+    }
+
     async fn load_ss8_grants(&self, retain: Option<RetainFootprint<'_>>) -> Result<Vec<DurableGrantRow>> {
         match self.scan_ss8_grants(retain).await? {
             GrantScan::Complete(rows) => Ok(rows),
@@ -283,7 +296,7 @@ impl OpenTransaction<'_> {
         }
         let mut query = self.reads
             .open_query(
-                &self.writes, self.decision_time(),
+                &self.writes, self.decision_time,
                 "SELECT _id, work_age, writer_attempt, reopened_cut, progress_step, footprint, status FROM xt.ss8_footprint_grants FOR ALL VALID_TIME",
                 Vec::new(),
             )
@@ -365,7 +378,7 @@ impl OpenTransaction<'_> {
         }
         let mut query = self.reads
             .open_query(
-                &self.writes, self.decision_time(),
+                &self.writes, self.decision_time,
                 "SELECT work_age, remaining_credits FROM xt.ss8_work_debits FOR ALL VALID_TIME WHERE _id = ?",
                 vec![Value::Utf8(work_key.to_owned())],
             )
@@ -711,6 +724,7 @@ impl OpenTransaction<'_> {
 #[cfg(test)]
 mod tests {
     use rtdb_index::read::over_bare_snapshot;
+    use super::super::OpenTransaction;
     use super::*;
 
     #[test]
@@ -786,13 +800,13 @@ mod tests {
         base.apply(&seed.stage()?)?;
 
         let mut transaction = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
-        let rows = transaction.load_ss8_grants(Some(RetainFootprint::FirstWaiterExcept("released"))).await?;
+        let rows = transaction.grants().load_ss8_grants(Some(RetainFootprint::FirstWaiterExcept("released"))).await?;
         let selected = rows.iter().filter(|grant| grant.positioned_footprint.is_some())
             .map(|grant| grant.work_key.as_str()).collect::<Vec<_>>();
         assert_eq!(selected, ["waiter"]);
         drop(selected);
         drop(rows);
-        transaction.release_and_rotate_ss8_grant("released", Some(released.writer_attempt)).await?;
+        transaction.grants().release_and_rotate_ss8_grant("released", Some(released.writer_attempt)).await?;
 
         let mut baseline = TransactionBuffer::new(base.snapshot(), key, Arc::clone(&memory))?;
         baseline.delete(table.clone(), &EntityId::String(released.work_key), valid)?;
@@ -836,7 +850,7 @@ mod tests {
             let mut transaction = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
             let mut promoted = waiter.clone();
             promoted.positioned_footprint = Some(rtdb_columnar::retain_array(Arc::clone(&array), &memory.reserve(footprint_bytes)?)?);
-            transaction.stage_ss8_rotation("released", Some(promoted))?;
+            transaction.grants().stage_ss8_rotation("released", Some(promoted))?;
             assert!(transaction.writes.buffer.has_pending_table(&table));
             assert_eq!(memory.used_bytes(), put_bytes + delete_bytes);
         }
