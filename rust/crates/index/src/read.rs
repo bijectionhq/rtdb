@@ -22,7 +22,8 @@ use std::{collections::BTreeSet, ops::Deref, sync::Arc};
 use rtdb_format::{custody_group, data::{StoredEvent, StoredOperation}};
 use rtdb_types::{Anomaly, HISTORY_WINDOW, Result, TableRef, Timestamp};
 
-use crate::{HeadState, Snapshot, StagedWrite, TransactionBuffer};
+use crate::{HeadState, Snapshot, TransactionBuffer};
+use rtdb_index_live::StagedWrite;
 use rtdb_index_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE, Cut};
 use rtdb_index_catalog::TableCatalog;
 use rtdb_index_mask::{LineageErasures, MissingPage, RevokedVersion};
@@ -256,7 +257,7 @@ mod tests {
 
     #[test]
     fn index_resolution_at_a_past_cut_uses_that_cuts_definitions() -> Result<()> {
-        use crate::LiveIndex;
+        use rtdb_index_live::LiveIndex;
         use rtdb_index_meta::FoldMetaEffect;
         use rtdb_types::{TransactionKey, TxId};
         let timed = |position, time| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
@@ -304,7 +305,7 @@ mod tests {
     fn revoked_root() -> Result<(HeadState, Iid)> {
         use rtdb_types::{EntityId, Interval};
         use sha2::{Digest, Sha256};
-        use crate::LiveIndex;
+        use rtdb_index_live::LiveIndex;
         use rtdb_index_meta::{Addresses, CustodyTarget, FoldMetaEffect, PlacedOccurrence};
         use rtdb_index_catalog::TableCatalog;
         let catalog = TableCatalog::default().with_entries_for([docs()])?;

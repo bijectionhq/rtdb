@@ -9,7 +9,8 @@ use arrow_schema::{DataType, Schema};
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_format::transit::{self, TransitValue as T};
-use rtdb_index::{StagedWrite, TransactionBuffer, read::Read};
+use rtdb_index::{TransactionBuffer, read::Read};
+use rtdb_index_live::StagedWrite;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, Interval, LogicalType, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
@@ -1929,7 +1930,7 @@ mod tests {
         let header = |row| Ok(EventHeader { position: None, commit_position: 0, iid: Iid([row as u8; 16]),
             system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put });
         let base = Snapshot::new(Arc::new(rtdb_index::TrieCatalog::default()), Arc::new(rtdb_index_catalog::TableCatalog::default()),
-            Arc::new(rtdb_index::LiveIndex::new(None, rtdb_trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
+            Arc::new(rtdb_index_live::LiveIndex::new(None, rtdb_trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
         let mut old = TransactionBuffer::new(base.clone(), key, Arc::clone(&memory)).unwrap();
         for row in 0..input.len() {
             let (document, offset) = mutation_document(&input, row).unwrap();
@@ -1952,7 +1953,7 @@ mod tests {
         let combined = combined.stage().unwrap();
         let (old, combined) = (&old.tables()[&target], &combined.tables()[&target]);
         assert_eq!(old.column_types(), combined.column_types());
-        let encode = |write: &rtdb_index::TableWrite| {
+        let encode = |write: &rtdb_index_live::TableWrite| {
             let batch = write.batch().unwrap().arrow();
             rtdb_tx::ipc::encode(batch.schema_ref(), [batch], &memory).unwrap()
         };

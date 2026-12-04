@@ -6,7 +6,8 @@ use rtdb_types::object_keys::TrieKey;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, CatalogCheckpoint, LineageKeys, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
 
-use crate::{CatalogCut, CatalogTrie, FrozenLive, LiveIndex, ServingSearch, Snapshot, StagedWrite, TrieCatalog, TrieState, catalog::BoundedCatalog, head::HeadState, snapshot::CatalogPublication};
+use crate::{CatalogCut, CatalogTrie, Snapshot, TrieCatalog, TrieState, catalog::BoundedCatalog, head::HeadState, snapshot::CatalogPublication};
+use rtdb_index_live::{FrozenLive, LiveIndex, ServingSearch, StagedWrite};
 use rtdb_index_meta::FoldMeta;
 use rtdb_index_catalog::TableCatalog;
 use rtdb_index_mask::LineageErasures;
@@ -255,7 +256,7 @@ impl PartitionState {
     pub fn apply(&self, write: &StagedWrite) -> Result<()> {
         let captured = self.value();
         let built = captured.live.apply(write).and_then(|mut live| {
-            live.search = None;
+            live.set_serving_search(None);
             Ok((live, register_tables(&captured.table_catalog, write)?))
         });
         let mut value = self.value.write();
@@ -278,7 +279,7 @@ impl PartitionState {
     fn apply_locked(&self, write: &StagedWrite) -> Result<()> {
         let mut value = self.value.write();
         let mut live = value.live.apply(write)?;
-        live.search = None;
+        live.set_serving_search(None);
         let table_catalog = register_tables(&value.table_catalog, write)?;
         let mut next = value.as_ref().clone();
         next.live = Arc::new(live);
@@ -300,7 +301,7 @@ impl PartitionState {
         if !Arc::ptr_eq(&prepared.predecessor, &value.live) {
             return Err(invalid("Prepared search data no longer follows the live index"));
         }
-        Arc::make_mut(&mut prepared.next.live).search = search;
+        Arc::make_mut(&mut prepared.next.live).set_serving_search(search);
         let mut next = value.as_ref().clone();
         next.table_catalog = if Arc::ptr_eq(&prepared.predecessor_catalog, &value.table_catalog) {
             prepared.next.table_catalog
@@ -507,7 +508,7 @@ mod tests {
             ("_id".into(), Value::Utf8(name.into())), ("version".into(), Value::I64(version)),
         ]);
         let key = |name: &str, version: i64| rtdb_index_catalog::DefinitionKey { scope: "xt".into(), id: name.into(), version };
-        let mut staged: Vec<Arc<crate::StagedWrite>> = Vec::new();
+        let mut staged: Vec<Arc<rtdb_index_live::StagedWrite>> = Vec::new();
         for (id, change) in [(0, Some("body")), (1, Some("title")), (2, None), (3, Some("body"))] {
             let base = state.resolving_snapshot(&staged).unwrap();
             let mut tx = crate::TransactionBuffer::new(base, TransactionKey { tx_id: TxId(id), system_time: Timestamp(10 + id) },
@@ -538,7 +539,7 @@ mod tests {
             let mut tx = crate::TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
             tx.put(table, StructFields::from([
                 ("_id".into(), Value::Utf8("body".into())), ("version".into(), Value::I64(0)),
-                (crate::DEFINITION_ORDINAL.into(), Value::I64(16_384)),
+                (rtdb_index_live::DEFINITION_ORDINAL.into(), Value::I64(16_384)),
             ]), Interval::ALL).unwrap();
             let refused = tx.stage().unwrap_err();
             assert_eq!((refused.code.as_str(), refused.category), ("rtdb.index/definition-ordinal", AnomalyCategory::Incorrect), "{refused:?}");

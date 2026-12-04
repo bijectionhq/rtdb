@@ -5,7 +5,6 @@ mod event_revision;
 pub mod footprint;
 pub mod head;
 mod live;
-mod prepared_order;
 pub mod page_reader;
 pub mod read;
 pub mod read_set;
@@ -21,7 +20,7 @@ pub mod visibility;
 
 pub use catalog::BoundedCatalog;
 pub use head::HeadState;
-pub use live::{DEFINITION_ORDINAL, holds_definitions, BlockPages, FrozenLive, LiveBatch, LiveIndex, LiveTable, LocatedRows, PreparedSearchDelta, SearchDelta, ServingSearch, StagedWrite, TableWrite, TransactionBuffer};
+pub use live::TransactionBuffer;
 pub use partition::{PartitionState, PartitionValue, PreparedWrite, TrieCollection};
 pub use rtdb_types::CatalogCut;
 pub use snapshot::Snapshot;

@@ -4,7 +4,8 @@ use rtdb_storage::ObjectStore;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, LineageKeys, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{DatabaseId, ObjectRef, Pos}, rtdb_v1::Basis};
 
-use crate::{CatalogTrie, LiveIndex, Snapshot, TrieCatalog, catalog::{BoundedCatalog, CatalogEvent, CatalogRefusal, pages::read::PageCache, TableTries}};
+use crate::{CatalogTrie, Snapshot, TrieCatalog, catalog::{BoundedCatalog, CatalogEvent, CatalogRefusal, pages::read::PageCache, TableTries}};
+use rtdb_index_live::LiveIndex;
 use rtdb_index_catalog::TableCatalog;
 use rtdb_index_meta::{Cut, FoldMeta, FoldMetaLimits, RestoreRecord};
 
@@ -366,7 +367,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::{StagedWrite, TableWrite};
+    use rtdb_index_live::{StagedWrite, TableWrite};
     use rtdb_index_live::IndexBatch;
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }

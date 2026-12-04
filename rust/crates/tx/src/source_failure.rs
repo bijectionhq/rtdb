@@ -3,7 +3,8 @@
 
 use std::sync::Arc;
 
-use rtdb_index::{LiveTable, TransactionBuffer};
+use rtdb_index::TransactionBuffer;
+use rtdb_index_live::LiveTable;
 use rtdb_types::{Anomaly, Result, TableRef};
 
 use crate::TxOp;

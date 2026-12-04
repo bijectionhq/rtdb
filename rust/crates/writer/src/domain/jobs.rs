@@ -14,7 +14,8 @@ use std::sync::{Arc, Mutex};
 
 use rtdb_format::PublishRecord;
 use rtdb_storage::layout::CURRENT_STORAGE_VERSION;
-use rtdb_index::{LiveIndex, PartitionValue, catalog::{BoundedCatalog, root_name}, head::HeadState};
+use rtdb_index::{PartitionValue, catalog::{BoundedCatalog, root_name}, head::HeadState};
+use rtdb_index_live::LiveIndex;
 use rtdb_index_catalog::Decision;
 use rtdb_maintenance::{CompactionExecutor, MergeConfig, ScopedErase, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, LedgerMark, offered_compaction}};
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, SnapshotSource, available_artefact_jobs, retired_artefacts};

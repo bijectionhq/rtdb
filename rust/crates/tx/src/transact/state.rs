@@ -2,7 +2,8 @@
 //! (`dev/doc/bounded-writer-cutover.md` §2.7).
 
 use rtdb_types::MemoryBudget;
-use rtdb_index::{catalog::{CatalogEvent, OwedNotice, Revocation, Taint}, store::StoreView, StagedWrite};
+use rtdb_index::{catalog::{CatalogEvent, OwedNotice, Revocation, Taint}, store::StoreView};
+use rtdb_index_live::StagedWrite;
 
 use super::db_writer::{
     Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, NEED_READS, ReceiptRow, Reads, Staged,

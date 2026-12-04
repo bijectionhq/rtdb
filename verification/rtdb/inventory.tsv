@@ -163,7 +163,7 @@ rust/crates/index/src/branches/winner.rs	retired_store_range	verus	move	r-w9-ret
 rust/crates/index/src/branches/winner.rs	root_store_tombstone	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
 rust/crates/index/src/catalog/publish_step.rs	catalog_publish	verus	keep	r-w5-compaction	RTDB.Repr.Catalog	design	active
 rust/crates/index-meta/src/format_floor.rs	fold_format_floor	verus	keep	r-w2-fold	RTDB.Core.FoldMetaLaws	design	active
-rust/crates/index/src/prepared_order.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/index-live/src/prepared_order.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/index/src/replayed_reset_epochs.rs	replayed_reset	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
 rust/crates/index/src/row_address.rs	live_iid_contents	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/index/src/row_address.rs	live_row_address	verus	keep	r-w5-compaction	RTDB.Repr	design	active

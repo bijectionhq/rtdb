@@ -397,7 +397,7 @@ impl SearchBuilder {
     }
 
     async fn build_logical(&self, index: &LogicalIndex, columns: &[String], snapshot: &Snapshot, trie: TrieInput,
-        seal: Option<(Snapshot, Arc<rtdb_index::LiveTable>)>, forward_owner: Option<[u8; 32]>,
+        seal: Option<(Snapshot, Arc<rtdb_index_live::LiveTable>)>, forward_owner: Option<[u8; 32]>,
         cancellation: &CancellationToken) -> Result<(PreparedLogicalRun, Option<ForwardFile>)> {
         let TrieInput { source, input, size } = trie;
         let entry = snapshot.table_entry(&index.table).ok_or_else(|| fault("Logical search table has no slug"))?;

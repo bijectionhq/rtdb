@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_types::object_keys::TrieKey;
-use rtdb_index::{CatalogTrie, PartitionState, Snapshot, StagedWrite, StoredOperation, TransactionBuffer};
+use rtdb_index::{CatalogTrie, PartitionState, Snapshot, StoredOperation, TransactionBuffer};
+use rtdb_index_live::StagedWrite;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{kernel::Pos, EntityId, LineageKeys, Interval, LogicalType, ScalarType, TableRef, Timestamp, TransactionKey, TxId, Value};
 

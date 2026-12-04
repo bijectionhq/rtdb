@@ -309,7 +309,7 @@ enum Judged { Hidden, Visible { exact: bool } }
 struct Cutter<'a> {
     files: &'a [TrieFile],
     skipped: &'a [rtdb_types::object_keys::TrieKey],
-    segments: Vec<&'a Arc<rtdb_index::LiveTable>>,
+    segments: Vec<&'a Arc<rtdb_index_live::LiveTable>>,
     /// The read's erases of the table: a document's versions they erase are no version of it.
     erased: Option<&'a rtdb_index_mask::ErasedIids>,
     bounds: TemporalBounds,

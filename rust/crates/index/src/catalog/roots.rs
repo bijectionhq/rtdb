@@ -3,7 +3,8 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::db_log::Record;
-use crate::{LiveIndex, catalog::{BoundedCatalog, CatalogEvent, Limits, UnpublishedBudget, root_name}, head::HeadState};
+use crate::{catalog::{BoundedCatalog, CatalogEvent, Limits, UnpublishedBudget, root_name}, head::HeadState};
+use rtdb_index_live::LiveIndex;
 use rtdb_index_meta::{FoldMeta, Cut};
 use crate::read_set::{ReadKey, prefetch};
 use rtdb_storage::cache::BufferPool;

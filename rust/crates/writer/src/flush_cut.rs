@@ -9,7 +9,8 @@ use rtdb_format::{PublishRecord, ipc::ArrowFileWriter, log::proto::{TemporalMeta
 use rtdb_types::object_keys::{PhysicalObjectName, TrieKey, published_object_key};
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_index::catalog::BoundedCatalog;
-use rtdb_index::{BlockPages, FrozenLive, LiveTable, StoredEvent, StoredOperation, TableWrite};
+use rtdb_index::{StoredEvent, StoredOperation};
+use rtdb_index_live::{BlockPages, FrozenLive, LiveTable, TableWrite};
 use rtdb_index_live::IndexBatch;
 use rtdb_storage::{ObjectKey, ObjectStore, StoredUnit, UnitName};
 use rtdb_types::object_keys::legacy_database_id;
@@ -427,7 +428,8 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_flush_publishes_batch_times_even_without_user_rows() {
-        use rtdb_index::{LiveIndex, StagedWrite, catalog::{CatalogEvent, pages::read::PageCache}};
+        use rtdb_index::catalog::{CatalogEvent, pages::read::PageCache};
+        use rtdb_index_live::{LiveIndex, StagedWrite};
         use rtdb_index_catalog::TableCatalog;
         use rtdb_storage::MemoryStore;
         use rtdb_types::{Timestamp, TransactionKey, kernel::DatabaseId};

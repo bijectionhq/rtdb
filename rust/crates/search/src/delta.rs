@@ -7,7 +7,7 @@ use arrow_ipc::writer::FileWriter;
 use arrow_schema::{ArrowError, DataType, Field, Schema};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::data::PutText;
-use rtdb_index::{PreparedSearchDelta, StagedWrite};
+use rtdb_index_live::{PreparedSearchDelta, StagedWrite};
 use rtdb_types::{Anomaly, Result, TableRef};
 use tokio_util::sync::CancellationToken;
 
@@ -256,7 +256,8 @@ fn read_batch(buffer: Buffer, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> 
 mod tests {
     use super::*;
     use arrow_array::StringArray;
-    use rtdb_index::{StoredEvent, StoredOperation, TableWrite};
+    use rtdb_index::{StoredEvent, StoredOperation};
+    use rtdb_index_live::TableWrite;
     use rtdb_index_live::IndexBatch;
     use rtdb_types::{EntityId, Interval, StructFields, Timestamp, TransactionKey, TxId, Value};
 

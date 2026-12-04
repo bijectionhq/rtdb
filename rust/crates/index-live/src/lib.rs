@@ -1,3 +1,9 @@
+mod prepared_order;
 mod rows;
+mod state;
 
 pub use rows::{IndexBatch, LiveRelation, LiveRowLineage, LiveRowProof, RowSource};
+pub use state::{
+    BlockPages, DEFINITION_ORDINAL, FrozenLive, LiveBatch, LiveIndex, LiveTable, LocatedRows, PreparedSearchDelta,
+    SearchDelta, ServingSearch, StagedWrite, TableWrite, holds_definitions, identical_types,
+};

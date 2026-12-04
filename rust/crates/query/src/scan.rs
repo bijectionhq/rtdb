@@ -28,7 +28,8 @@ use rtdb_format::{data::{EventBatch, PutText}, ipc::PageProjection, metadata::Me
 use rtdb_types::object_keys::{TableSlug, TrieKey};
 #[cfg(test)]
 use rtdb_format::{ipc::PageDecoder, metadata::MetadataFile, page_directory::PageDirectory};
-use rtdb_index::{CatalogTrie, LiveTable, LocatedRows, Snapshot, TrieState};
+use rtdb_index::{CatalogTrie, Snapshot, TrieState};
+use rtdb_index_live::{LiveTable, LocatedRows};
 use rtdb_index_live::{IndexBatch, RowSource};
 use rtdb_index::page_reader::{DataProjection, MAX_IID_DEPTH, PageReader, RoutedPages, file_iid_range, page_buffer, path_range,
     point_cancelled, read_metadata, read_point_directory, route_pages};
@@ -3052,7 +3053,8 @@ mod tests {
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::OuterRows, parameters::BoundParameters};
     use rtdb_format::{data::{StoredEvent, StoredOperation, build_event_batch}, ipc::write_file, metadata::MetadataBuilder};
     use rtdb_types::object_keys::TrieKey;
-    use rtdb_index::{LiveIndex, PartitionState, TransactionBuffer};
+    use rtdb_index::{PartitionState, TransactionBuffer};
+    use rtdb_index_live::LiveIndex;
     use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable};
     use rtdb_storage::{MemoryStore, ObjectRead, ObjectStore, Result as StorageResult, StoredObject};
     use rtdb_trie::TrieConfig;
@@ -3168,7 +3170,7 @@ mod tests {
         assert_eq!(ranked_key(&unreadable, 0, 1.0).unwrap_err(), unreadable.value(0).unwrap_err());
     }
 
-    fn fixture_l0(live: &rtdb_index::LiveIndex) -> TrieKey {
+    fn fixture_l0(live: &rtdb_index_live::LiveIndex) -> TrieKey {
         let committed = live.latest_completed_tx().expect("the fixture has a committed cut");
         TrieKey::l0(rtdb_types::kernel::Pos(u64::try_from(committed.tx_id.0).unwrap())).unwrap()
     }

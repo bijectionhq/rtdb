@@ -33,7 +33,7 @@
 //! not unknown, and the caller completes or reuses their reservations.
 use std::collections::{BTreeMap, VecDeque};
 
-use rtdb_index::StagedWrite;
+use rtdb_index_live::StagedWrite;
 
 use super::db_writer::{Cut, FoldMeta, FoldMetaEffect, HeadState, Staged, stage};
 use rtdb_index::read_set::{ReadKey, ReadSet};

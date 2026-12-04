@@ -5,7 +5,8 @@ use std::any::{Any, TypeId};
 
 use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, LineageKeys, LogicalType, Result, StatsSeed, TableIids, TableRef, Timestamp, TransactionKey, kernel::Pos};
 
-use crate::{CatalogTrie, LiveIndex, LiveTable, StagedWrite, TrieCatalog};
+use crate::{CatalogTrie, TrieCatalog};
+use rtdb_index_live::{LiveIndex, LiveTable, StagedWrite};
 use rtdb_types::catalog::TableEntry;
 use rtdb_index_catalog::TableCatalog;
 use rtdb_types::absent_type;
@@ -255,7 +256,7 @@ impl Snapshot {
         Arc::clone(memos.entry(TypeId::of::<T>()).or_insert_with(|| Arc::new(T::default())))
             .downcast().expect("memo type matches its key")
     }
-    pub fn serving_search<T: std::any::Any>(&self) -> Option<&T> { self.visible.durable.search.as_ref()?.get() }
+    pub fn serving_search<T: std::any::Any>(&self) -> Option<&T> { self.visible.durable.serving_search() }
     /// Whether a transaction's own uncommitted writes are layered over this snapshot.
     pub fn has_overlays(&self) -> bool { !self.visible.layered.is_empty() }
     pub fn system_time_cap(&self) -> Option<Timestamp> { self.visible.system_time_cap }

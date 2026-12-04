@@ -159,7 +159,7 @@ fn seed_logical<'a>(runs: impl Iterator<Item = (usize, &'a rtdb_format::log::pro
     }
 }
 
-fn nominate_live(segment: &rtdb_index::LiveTable, row: u32, matched: crate::runtime::LiveMatch<'_>,
+fn nominate_live(segment: &rtdb_index_live::LiveTable, row: u32, matched: crate::runtime::LiveMatch<'_>,
     request: &ScanRequest<'_>, scorer: &Scorer, order: TreeRankOrder, scope: Option<rtdb_query_accelerate::IidScope<'_>>) -> Result<Option<Nomination>> {
     if request.cancellation.is_cancelled() { return Err(search_cancelled()); }
     let source = segment.row(row)?;
@@ -255,7 +255,7 @@ pub(super) struct PartitionRankSource<'a> {
     logical_seed: Vec<(RankKey, usize)>,
     coverage: BTreeSet<rtdb_types::kernel::Pos>,
     gap_queued: bool,
-    segments: Vec<&'a Arc<rtdb_index::LiveTable>>,
+    segments: Vec<&'a Arc<rtdb_index_live::LiveTable>>,
     visibility: Option<super::point::PackedVisibility>,
     points: Option<rtdb_query_accelerate::IidScope<'a>>,
     checked: BTreeSet<Iid>,

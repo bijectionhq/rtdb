@@ -5685,6 +5685,10 @@ dependencies = [
  "imbl",
  "rtdb-columnar",
  "rtdb-format",
+ "rtdb-index-catalog",
+ "rtdb-index-mask",
+ "rtdb-testkit",
+ "rtdb-trie",
  "rtdb-types",
 ]
 

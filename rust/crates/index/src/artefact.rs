@@ -26,15 +26,15 @@ pub trait ArtefactBuilder: Send + Sync {
 
     fn prepares_serving_search(&self) -> bool { false }
 
-    async fn prepare_serving_search(&self, _read: crate::read::Read, _cancellation: &CancellationToken) -> Result<Option<crate::ServingSearch>> { Ok(None) }
+    async fn prepare_serving_search(&self, _read: crate::read::Read, _cancellation: &CancellationToken) -> Result<Option<rtdb_index_live::ServingSearch>> { Ok(None) }
 
     fn logs_search_deltas(&self) -> bool { false }
 
-    async fn prepare_search_delta(&self, _read: crate::read::Read, _write: std::sync::Arc<crate::StagedWrite>,
-        _cancellation: &CancellationToken) -> Result<Option<crate::PreparedSearchDelta>> { Ok(None) }
+    async fn prepare_search_delta(&self, _read: crate::read::Read, _write: std::sync::Arc<rtdb_index_live::StagedWrite>,
+        _cancellation: &CancellationToken) -> Result<Option<rtdb_index_live::PreparedSearchDelta>> { Ok(None) }
 
-    async fn install_search_delta(&self, read: crate::read::Read, _write: &crate::StagedWrite, _delta: Option<crate::SearchDelta>,
-        cancellation: &CancellationToken) -> Result<Option<crate::ServingSearch>> {
+    async fn install_search_delta(&self, read: crate::read::Read, _write: &rtdb_index_live::StagedWrite, _delta: Option<rtdb_index_live::SearchDelta>,
+        cancellation: &CancellationToken) -> Result<Option<rtdb_index_live::ServingSearch>> {
         self.prepare_serving_search(read, cancellation).await
     }
 

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::{StagedWrite, TableWrite};
+use rtdb_index_live::{StagedWrite, TableWrite};
 use rtdb_index_live::RowSource;
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Iid, Interval, Result, StructFields, TableRef, Timestamp, Value,
