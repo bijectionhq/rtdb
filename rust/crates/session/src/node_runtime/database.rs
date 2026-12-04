@@ -54,6 +54,10 @@ impl Database {
         ))
     }
 
+    pub fn read_tokens(&self) -> Result<rtdb_cell::read_tokens::ReadTokens> {
+        self.token_authority().map(Into::into)
+    }
+
     pub fn wire_tokens_supported(&self) -> bool { self.serving.token_authority().is_some() }
 
     pub fn name(&self) -> &str { &self.name }

@@ -215,6 +215,10 @@ pub trait ServingDriver: Send + Sync {
     fn authorize_provisioned(&self, _principal: Option<&str>) -> Result<()> { Ok(()) }
     fn features(&self) -> &[&str];
     fn token_authority(&self) -> Option<TokenAuthority> { None }
+
+    fn read_tokens(&self) -> Option<rtdb_cell::read_tokens::ReadTokens> {
+        self.token_authority().map(Into::into)
+    }
     fn uses_database_tokens(&self) -> bool { false }
     /// The pool a query reads this attachment's files through, when its files live in storage of its own rather than
     /// the node database's.

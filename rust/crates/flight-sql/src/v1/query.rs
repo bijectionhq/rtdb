@@ -20,7 +20,8 @@ use arrow_flight::FlightData;
 use arrow_schema::{DataType, Field, Schema};
 use prost::Message;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_keys::storage::crypt::tokens::{PageToken, TokenIssuer};
+use rtdb_cell::read_tokens::ReadTokenIssuer;
+use rtdb_types::read_tokens::PageToken;
 use rtdb_fold::meta::erase_inflight::InflightBasis;
 use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::ServingDriver;
@@ -169,7 +170,7 @@ enum QueryTarget {
 struct OpenedQuery {
     cursor: QueryCursor,
     target: QueryTarget,
-    issuer: Option<TokenIssuer>,
+    issuer: Option<ReadTokenIssuer>,
     labels: Option<LabelScope>,
     page: PageToken,
     limit: u64,
@@ -435,7 +436,7 @@ impl Service {
             .map_err(error::anomaly)?;
         let replica = self.exact_replica(call)?;
         let authority = if request.page.is_some() {
-            Some(replica.driver.token_authority().ok_or_else(|| error::unsupported("query.page"))?)
+            Some(replica.driver.read_tokens().ok_or_else(|| error::unsupported("query.page"))?)
         } else {
             None
         };
@@ -656,7 +657,7 @@ impl Service {
             if !database.wire_tokens_supported() {
                 return Err(error::unsupported(if request.track { "query.track" } else { "query.page" }));
             }
-            Some(database.token_authority().map_err(error::anomaly)?)
+            Some(database.read_tokens().map_err(error::anomaly)?)
         } else { None };
         let raw_scope = uuid::Uuid::from_bytes(driver.database_id());
         let scope = visibility.as_ref().map_or(raw_scope, |scope| {

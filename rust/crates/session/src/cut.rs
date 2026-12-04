@@ -9,7 +9,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, TableRef, rtdb
 
 use rtdb_fold::persisted::basis_ahead;
 
-use rtdb_keys::storage::crypt::tokens::PageToken;
+use rtdb_types::read_tokens::PageToken;
 
 use crate::HeldQueryRead;
 

@@ -2209,7 +2209,7 @@ mod tests {
         let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
 
         let opened = writer.query(notes_at(At::Exactly(first.basis)), false, now(), &cancellation).await.unwrap();
-        let page = rtdb_keys::storage::crypt::tokens::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
+        let page = rtdb_types::read_tokens::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
         clock.store(20, Ordering::Relaxed);
         writer.transact(write(2, "two", None), &cancellation).await.unwrap();
         writer.database().lock().await.set_history_window(Duration::from_micros(5)).await.unwrap();

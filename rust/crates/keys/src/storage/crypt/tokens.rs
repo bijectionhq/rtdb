@@ -10,6 +10,7 @@ use rtdb_types::{
         MAX_CLAIM_PAYLOAD_BYTES, valid_branch_name,
     },
     kernel::DatabaseId,
+    read_tokens::{CustodyReadProof, PageToken},
 };
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -122,14 +123,6 @@ pub struct TokenIssuer {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PageToken {
-    pub basis: Basis,
-    pub clock: Timestamp,
-    pub offset: u64,
-    pub request: [u8; 32],
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExportTicket {
     pub pin: Uuid,
     pub basis: Basis,
@@ -153,15 +146,6 @@ pub struct ReceiverClockObservation {
     pub observed_at: Timestamp,
     pub request: [u8; 32],
     pub session: [u8; 32],
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CustodyReadProof {
-    pub basis: Basis,
-    pub key_generation: Option<u64>,
-    pub expires_at: Timestamp,
-    pub contributors: Vec<([u8; 16], [u8; 32])>,
-    pub reviewed_source_sha256: Option<[u8; 32]>,
 }
 
 const CUSTODY_READ_HEADER: usize = Basis::WIDTH + 1 + 8 + 8 + 32 + 32;

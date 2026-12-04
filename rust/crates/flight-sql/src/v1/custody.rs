@@ -6,7 +6,7 @@ use arrow_flight as flight;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use prost::Message as _;
 use rtdb_session::auth::{OriginalCustodyOperation, VerifiedWorkloadGrant};
-use rtdb_keys::storage::crypt::tokens::CustodyReadProof;
+use rtdb_types::read_tokens::CustodyReadProof;
 use rtdb_fold::meta::{
     CustodyCarrierAuthority, CustodyReleasePhase, CustodyReleaseRegistration,
     CustodyResponseAdmission, CustodyResponsePart,
@@ -432,7 +432,7 @@ impl Service {
         &self,
         call: &Call,
         database: &Arc<Database>,
-        issuer: &rtdb_keys::storage::crypt::tokens::TokenIssuer,
+        issuer: &rtdb_cell::read_tokens::ReadTokenIssuer,
         basis: Basis,
         generation: Option<u64>,
         contributors: CustodyContributors,
@@ -875,7 +875,7 @@ impl Service {
         if !(1..=MAX_READ_PROOFS).contains(&proofs.len()) {
             return Err(unavailable());
         }
-        let tokens = database.token_authority().map_err(error::anomaly)?;
+        let tokens = database.read_tokens().map_err(error::anomaly)?;
         let session = session_binding(call);
         let mut selected = None;
         let mut contributors = CustodyContributors::new();

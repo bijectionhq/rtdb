@@ -124,7 +124,7 @@ impl Service {
                     features.push("query".into());
                     let supports_page = if call.session.exact_replica().is_some() {
                         let replica = self.exact_replica(&call)?;
-                        replica.driver.token_authority().is_some()
+                        replica.driver.read_tokens().is_some()
                     } else {
                         self.0.node.catalog().database(&call.database).ok().is_some_and(|database| database.wire_tokens_supported())
                     };
