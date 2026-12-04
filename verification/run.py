@@ -768,7 +768,7 @@ def verify_compaction_publication_versions(args, source):
     }
     cases = (
         ("publication_versions_come_from_the_acknowledgement_or_verified_existing_bytes",
-         ["-p", "rtdb-storage", "--features", "remote", "--test", "remote_lifetime"], "publication-read",
+         ["-p", "rtdb-store-remote", "--test", "remote_lifetime"], "publication-read",
          "rust/crates/store-remote/src/lib.rs", "        Ok(version)\n    }\n\n    async fn publication_confirmed",
          "        Ok(self.client.head(&self.path(key)).await.map_err(|error| provider_error(key, error))?.version)\n    }\n\n    async fn publication_confirmed",
          "the same read must supply the body and version"),
@@ -1365,6 +1365,8 @@ def main():
         "rust/Cargo.lock",
         "verification/verus/foreign_contracts/prost.md",
         "rust/crates/storage/src/object_store.rs",
+        "rust/crates/store/src/io.rs",
+        "rust/crates/store-fs/src/local.rs",
         "rust/crates/s3/src/lib.rs",
         "rust/crates/s3/src/versions.rs",
         "rust/crates/types/src/position.rs",

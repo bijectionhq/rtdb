@@ -73,7 +73,7 @@ flowchart TB
   end
 
   subgraph L["Leaves · named only by processes"]
-    S3["store-s3"]; GCS["store-gcs"]; AZ["store-azure"]; FS["store-fs"]
+    S3["rtdb-s3"]; GCS["rtdb-gcs"]; AZ["rtdb-azure"]; FS["rtdb-store-fs"]
     KMSA["kms-aws"]; KMSF["kms-file"]
     KAF["source-kafka"]; PGS["source-postgres"]
     PROM["observe-prometheus"]
@@ -189,7 +189,7 @@ The `rtdb-multi` launcher and `rtdb-ffi` both call this library.
 ### Store contract values
 
 `rtdb-store` owns the passive `ObjectStore` byte port, object names, preconditions, read requests, provider observations, digests and storage errors in the store band.
-The runtime object store adds reservations, catalog custody, sealed unit writes and retirement to that byte port.
+`rtdb-storage` composes that byte port with reservations, catalog custody, sealed unit writes and retirement in the keys band.
 The values are passive and shared by object-store callers and implementations.
 
 ### Filesystem object storage
@@ -203,6 +203,11 @@ The store runtime supplies I/O admission, recovery custody and the conditional l
 `rtdb-store-remote` is a passive keys-band adapter for provider byte reads, conditional publication and ledger exchange.
 Azure, GCS and S3 supply the provider clients and version-specific settlement operations at the backend band.
 The host selects each configured leaf and supplies the I/O region that admits and drains its operations.
+
+### Reclamation
+
+`rtdb-reclaim` owns authenticated ledger state, reachability, erasure images and grant decisions in the erasure band.
+The storage runtime supplies revision compare-and-swap and the deletion capability used to settle a grant.
 
 ### Erasure page codec
 
@@ -362,12 +367,11 @@ Mutable binder state is scoped to the preparation call.
 - `rtdb-java-date` owns the legacy OpenJDK formatters, Clojure collection compatibility, and SQL temporal literal parsing.
   The `legacy-date` feature builds the locale tables for the legacy formatter and host-date consumers.
   Arrow calendar value admission lives with `Value`, and the SQL frontend adapts parsed date and timestamp literals into values.
-- `owned_world`, `owned_schema`, `owned_changes` and `fixed_range` live in `rtdb-fold`.
-  The fold extends the base relation name with the schema-dependent decision through `OwnedRelationFold`.
+- Ordered Store change-feed and fixed-range decisions live in `rtdb-fold`.
 - `placed_attempt` and `assertion` live in the writer.
   Format owns the placed admission codec and the landing coordinates shared by storage and search.
 - Trace sinks and events live in `rtdb-metrics`.
-- The directory sync helper lives in `rtdb-directory`.
+- The directory sync handle lives in `rtdb-store` and is shared by registers and filesystem storage.
 
 ## Fold crate cuts
 
