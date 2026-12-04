@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_flight_sql::rtdb::store::v1::{KeyRange, PurgeFloorRequest, WriterFence};
+use rtdb_store_api::v1::{KeyRange, PurgeFloorRequest, WriterFence};
 use tonic::Code;
 
 const ACTION: &str = "rtdb.store.v1.PurgeFloor";

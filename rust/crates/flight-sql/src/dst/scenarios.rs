@@ -7,7 +7,7 @@ use crate::flight_client::{Client, connect_linked_store_channel};
 
 #[test]
 fn shared_scheduler_successor_at_a_later_epoch_replays_the_original_append_through_flight() {
-    use crate::rtdb::store::v1 as store;
+    use rtdb_store_api::v1 as store;
     use rtdb_simulation::scheduler::{Decision, Outcome, Quiescence, Scheduler};
 
     async fn append(client: &mut Client, request: &store::AppendRequest) -> (u64, i64) {
@@ -97,8 +97,8 @@ where
         }).unwrap().join().unwrap();
 }
 
-fn dst_write(fixture: &Fixture, id: u8) -> crate::rtdb::store::v1::AppendRequest {
-    use crate::rtdb::store::v1 as store;
+fn dst_write(fixture: &Fixture, id: u8) -> rtdb_store_api::v1::AppendRequest {
+    use rtdb_store_api::v1 as store;
     store::AppendRequest {
         key: vec![id; 16],
         database_id: fixture.database_id().to_vec(),
@@ -108,8 +108,8 @@ fn dst_write(fixture: &Fixture, id: u8) -> crate::rtdb::store::v1::AppendRequest
 }
 
 /// The append's stamp if it committed; `None` if the writer refused it, by status or by outcome.
-async fn dst_append(client: &mut Client, request: &crate::rtdb::store::v1::AppendRequest) -> Option<(u64, i64)> {
-    use crate::rtdb::store::v1 as store;
+async fn dst_append(client: &mut Client, request: &rtdb_store_api::v1::AppendRequest) -> Option<(u64, i64)> {
+    use rtdb_store_api::v1 as store;
     let reply = client.action("rtdb.store.v1.Append", request.encode_to_vec().into()).await.ok()?;
     match store::AppendReply::decode(reply[0].body.clone()).unwrap().outcome {
         Some(store::append_reply::Outcome::Committed(stamp)) => Some((stamp.version, stamp.micros)),

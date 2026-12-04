@@ -150,6 +150,7 @@ rust/crates/simulation/tests/cell/**	eg-w2-sim
 rust/crates/simulation/tests/sessions.rs	eg-w2-sim
 rust/crates/spatial/**	r-w4-query
 rust/crates/sql/**	r-w4-query
+rust/crates/store-api/**	r-w9-retire-docs
 rust/crates/storage/**	r-w3-storage
 rust/crates/storage/src/log/**	r-w2-replication
 rust/crates/storage/src/reclaim/erase.rs	r-w7-erase

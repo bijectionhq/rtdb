@@ -18,7 +18,6 @@ mod protocol;
 mod server;
 mod service;
 mod state;
-mod store_release;
 mod ticket;
 mod wire;
 #[cfg(all(test, feature = "multi"))]
@@ -36,7 +35,6 @@ pub use config::{EXACT_FAILOVER_PRINCIPAL_HEADER, ExactReplicaAttachment, ExactR
 pub use config::StoreReplyPollGate;
 pub use server::{FlightEgress, FlightEgressIo, ServerDriver, ServerHandle, ServerStatus};
 pub use service::store_drain::{REQUEST_STORE_DRAIN_HEADER, STORE_DRAIN_PROOF_HEADER};
-pub use store_release::{HEADER as STORE_RELEASE_HEADER, LINKED_RELEASE as LINKED_STORE_RELEASE};
 
 /// Private Flight gateway request marker and response cutoff.
 pub const GATEWAY_ANSWER_DEADLINE_HEADER: &str = "x-rtdb-answer-deadline";
@@ -52,12 +50,3 @@ mod admin;
 #[cfg(feature = "multi")]
 pub use admin::{DeploymentAdminAction, DeploymentAdminAuthority, DeploymentLifecycle};
 pub use v1::custody::CustodyProviderRoute;
-pub use v1::{STORE_API, STORE_SCOPED_GRANTS_FEATURE};
-
-pub mod rtdb {
-    pub mod store {
-        pub mod v1 {
-            include!(concat!(env!("OUT_DIR"), "/rtdb.store.v1.rs"));
-        }
-    }
-}

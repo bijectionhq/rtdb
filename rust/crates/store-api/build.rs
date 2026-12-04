@@ -1,8 +1,6 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = "../../proto";
-    let schemas = [
-        "../../proto/rtdb.store.v1.proto",
-    ];
+    let schemas = ["../../proto/rtdb.store.v1.proto"];
     for schema in schemas {
         println!("cargo:rerun-if-changed={schema}");
     }

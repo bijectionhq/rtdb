@@ -31,12 +31,6 @@ const API: &str = "rtdb.v1";
 const RECEIVER_CLOCK: &str = "query.receiver-clock";
 const APPLIED_POSITION: &str = "query.applied-position";
 const FOLLOWER_PROGRESS: &str = "query.follower-progress";
-/// The attested contract Bijection speaks (`rtdb.store.v1`).
-pub const STORE_API: &str = "rtdb.store.v1";
-/// The store admits scoped store grants: Bijection's placement fence
-/// (version 6) and managed provisioning (version 7), each confined to the
-/// key prefixes its scope names.
-pub const STORE_SCOPED_GRANTS_FEATURE: &str = "store.scoped-grants";
 const MAX_PAGE_ROWS: u32 = 4096;
 const MAX_CHANGE_GROUPS: u32 = 256;
 const MAX_WAIT: Duration = Duration::from_secs(30);

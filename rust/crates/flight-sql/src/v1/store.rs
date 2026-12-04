@@ -38,7 +38,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, Timestamp, rtdb_v1::{At, Basis}};
 use tonic::Status;
 
 use super::{MAX_WAIT, check_key, error};
-use crate::{rtdb::store::v1 as proto, service::{Call, Service}};
+use rtdb_store_api::v1 as proto;
+use crate::service::{Call, Service};
 
 pub(crate) mod access;
 mod append_decode;

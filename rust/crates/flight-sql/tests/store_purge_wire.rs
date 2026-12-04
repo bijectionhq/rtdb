@@ -1,5 +1,5 @@
 use prost::Message;
-use rtdb_flight_sql::rtdb::store::v1::{KeyRange, PurgeFloorReply, PurgeFloorRequest, WriterFence};
+use rtdb_store_api::v1::{KeyRange, PurgeFloorReply, PurgeFloorRequest, WriterFence};
 
 #[test]
 fn purge_request_keeps_zero_versions_and_exact_guard_order_on_the_wire() {

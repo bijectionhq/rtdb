@@ -12,7 +12,7 @@ use tonic::{Request, Response, Status, Streaming};
 use uuid::Uuid;
 use rtdb_storage::sealing::{DeliveryDeadline, PlaintextDelivery};
 use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Credentials}, error::{arrow, cancelled, status, unsupported}, lease::{Leased, Lookup, Registry}, server::{Binding, ServerStatus}, state::{ConnectionResource, Prepared, PreparedScope, Session, SessionPlacement, StoreReadLease, Transaction}, wire};
-use crate::store_release::{self, StoreRelease};
+use rtdb_store_api::{STORE_RELEASE_HEADER, StoreRelease};
 
 pub(crate) mod store_drain;
 use store_drain::{REQUEST_STORE_DRAIN_HEADER, STORE_DRAIN_PROOF_HEADER};
@@ -343,7 +343,7 @@ impl Service {
             return Err(Status::invalid_argument("A timed Store handshake cannot probe access"));
         }
         let store_action = kind.requires_store_release();
-        let offers_store_release = request.metadata().contains_key(store_release::HEADER);
+        let offers_store_release = request.metadata().contains_key(STORE_RELEASE_HEADER);
         let store_handshake = is_handshake && offers_store_release;
         if store_action && offers_store_release {
             return Err(Status::invalid_argument("A store release belongs on the Flight handshake"));
@@ -792,7 +792,7 @@ impl FlightService for Service {
             reply.metadata_mut().insert(crate::v1::store::RANK_HOLD_HEADER, tonic::metadata::MetadataValue::from_static("1"));
         }
         if let Some(release) = release {
-            reply.metadata_mut().insert(store_release::HEADER, release.metadata());
+            reply.metadata_mut().insert(STORE_RELEASE_HEADER, release.metadata());
             reply.metadata_mut().insert(crate::v1::WRITER_FENCE_HEADER, tonic::metadata::MetadataValue::from_static("2"));
         }
         if let Some(proof) = drain_proof {

@@ -76,6 +76,7 @@ rtdb-pg-codec = { path = "crates/pg-codec" }
 rtdb-pgwire = { path = "crates/pgwire" }
 rtdb-server = { path = "crates/server", default-features = false }
 rtdb-metrics = { path = "crates/metrics" }
+rtdb-store-api = { path = "crates/store-api" }
 rtdb-native-api = { path = "crates/native-api" }
 rtdb-flight-sql = { path = "crates/flight-sql" }
 rtdb-ffi = { path = "crates/ffi" }

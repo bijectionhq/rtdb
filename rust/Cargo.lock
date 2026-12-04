@@ -5431,8 +5431,6 @@ dependencies = [
  "logkeeper-testkit",
  "lz4_flex",
  "prost",
- "prost-build",
- "protoc-bin-vendored",
  "rtdb-adapter",
  "rtdb-auth",
  "rtdb-columnar",
@@ -5456,6 +5454,7 @@ dependencies = [
  "rtdb-simulation",
  "rtdb-sql",
  "rtdb-storage",
+ "rtdb-store-api",
  "rtdb-testkit",
  "rtdb-tx",
  "rtdb-types",
@@ -6594,6 +6593,17 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-store-api"
+version = "0.1.0"
+dependencies = [
+ "bijection-store",
+ "prost",
+ "prost-build",
+ "protoc-bin-vendored",
+ "tonic",
 ]
 
 [[package]]

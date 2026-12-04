@@ -2,11 +2,12 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex, Weak, atomic::{AtomicBool, O
 use bytes::Bytes;
 use rtdb_auth::Principal;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_store_api::StoreRelease;
 use rtdb_node::{Database, NativeSession, Node, PreparedSql};
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
 use uuid::Uuid;
-use crate::{error::status, lease::Leased, store_release::StoreRelease, wire::BoundParameters};
+use crate::{error::status, lease::Leased, wire::BoundParameters};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Owner { Anonymous, Authenticated(Uuid) }

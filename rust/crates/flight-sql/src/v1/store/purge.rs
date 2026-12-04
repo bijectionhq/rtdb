@@ -8,7 +8,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, rtdb_v1::Basis};
 use tonic::Status;
 
 use super::{Call, Service, error, database_id, proto, ranges, writer};
-use crate::store_release::StoreRelease;
+use rtdb_store_api::StoreRelease;
 
 pub(crate) const PURGE_FLOOR: &str = "rtdb.store.v1.PurgeFloor";
 pub(crate) const PURGE_WRITER_HEADER: &str = "x-rtdb-store-purge-writer";

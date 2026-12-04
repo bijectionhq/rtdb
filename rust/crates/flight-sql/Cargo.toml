@@ -11,6 +11,7 @@ multi = ["dep:rtdb-adapter", "tonic/tls-ring", "tonic/tls-native-roots"]
 [dependencies]
 rtdb-index-writer.workspace = true
 rtdb-native-api.workspace = true
+rtdb-store-api.workspace = true
 rtdb-session.workspace = true
 rtdb-java-date.workspace = true
 rtdb-metrics.workspace = true
@@ -60,10 +61,6 @@ tokio-stream = { version = "=0.1.19", features = ["net"] }
 async-stream = "=0.3.6"
 hmac = "=0.12.1"
 zeroize = "=1.9.1"
-
-[build-dependencies]
-prost-build.workspace = true
-protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
 rtdb-simulation.workspace = true

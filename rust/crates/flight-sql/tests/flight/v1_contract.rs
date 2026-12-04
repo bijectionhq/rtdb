@@ -3,7 +3,7 @@ use rtdb_storage::cache::BufferPool;
 
 #[tokio::test]
 async fn store_changed_keys_resumes_within_one_commit_and_covers_the_quiet_tail() {
-    use rtdb_flight_sql::rtdb::store::v1 as store;
+    use rtdb_store_api::v1 as store;
     let running = Running::start(Some("secret"), FlightConfig { store_only: true, ..Default::default() }).await;
     let database_id = running.database_id("xtdb");
     let mut writer = connect_linked_store(&running.server).await;
@@ -52,7 +52,7 @@ async fn store_changed_keys_resumes_within_one_commit_and_covers_the_quiet_tail(
 
 #[tokio::test]
 async fn store_watch_returns_the_first_touch_and_resumes_across_disjoint_writes() {
-    use rtdb_flight_sql::rtdb::store::v1 as store;
+    use rtdb_store_api::v1 as store;
     let running = Running::start(Some("secret"), FlightConfig { store_only: true, ..Default::default() }).await;
     let database_id = running.database_id("xtdb");
     let mut writer = connect_linked_store(&running.server).await;
@@ -826,7 +826,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 #[tokio::test]
 async fn a_store_access_probe_binds_a_verified_denial_to_the_placed_store() {
     use rtdb_auth::{GrantedAccess, Method, MethodRule, PasswordHash};
-    use rtdb_flight_sql::rtdb::store::v1::StoreAccessDenial;
+    use rtdb_store_api::v1::StoreAccessDenial;
     const PROBE: &str = "x-rtdb-store-access-probe-bin";
     const DENIAL: &str = "x-rtdb-store-access-denial-bin";
     let running = Running::start_with_placements(None, FlightConfig::default(), &["catalog"]).await;
@@ -875,7 +875,7 @@ async fn a_store_access_probe_binds_a_verified_denial_to_the_placed_store() {
 #[tokio::test]
 async fn exact_logical_store_handoff_requires_the_owner_and_admits_only_its_successor() {
     use rtdb_auth::{GrantedAccess, Method, MethodRule, PasswordHash};
-    use rtdb_flight_sql::rtdb::store::v1 as store;
+    use rtdb_store_api::v1 as store;
     const HANDOFF: &str = "rtdb.store.v1.HandoffWriter";
     const CLAIM: &str = "rtdb.store.v1.ClaimWriter";
     const FENCE: &str = "rtdb.store.v1.FenceWriter";
@@ -934,7 +934,7 @@ async fn exact_logical_store_handoff_requires_the_owner_and_admits_only_its_succ
 
 #[tokio::test]
 async fn store_appends_require_the_latest_claim_for_the_same_placement() {
-    use rtdb_flight_sql::rtdb::store::v1 as store;
+    use rtdb_store_api::v1 as store;
     const FENCE: &str = "rtdb.store.v1.FenceWriter";
     const CLAIM: &str = "rtdb.store.v1.ClaimWriter";
     const APPEND: &str = "rtdb.store.v1.Append";
@@ -1049,7 +1049,7 @@ async fn linked_rank_reads_the_stated_cut_and_refuses_the_old_digest() {
         layout::{Place, catalog_place},
         rank::{RankQuery, frame::Frame, vector::{self, VectorPartition, VectorQuery}},
     };
-    use rtdb_flight_sql::rtdb::store::v1 as proto;
+    use rtdb_store_api::v1 as proto;
 
     let (running, mut client, database_id) = linked_store().await;
     let relation = "documents";
@@ -1157,7 +1157,7 @@ async fn linked_rank_reads_the_stated_cut_and_refuses_the_old_digest() {
 #[tokio::test]
 async fn store_sizes_reports_the_committed_version_and_checks_database_id() {
     use ::store::segment::segment;
-    use rtdb_flight_sql::rtdb::store::v1 as store;
+    use rtdb_store_api::v1 as store;
 
     let (running, mut client, database_id) = linked_store().await;
     let tablet = [8; 16];
@@ -1198,7 +1198,7 @@ async fn store_sizes_reports_the_committed_version_and_checks_database_id() {
 
 #[tokio::test]
 async fn default_store_reads_every_range_at_the_selected_retained_version() {
-    use rtdb_flight_sql::rtdb::store::v1 as store;
+    use rtdb_store_api::v1 as store;
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start(Some("secret"), config).await;
     let database_id = running.database_id("xtdb");
@@ -1238,7 +1238,7 @@ async fn default_store_reads_every_range_at_the_selected_retained_version() {
 
 #[tokio::test]
 async fn a_store_range_read_returns_its_keys_in_key_order_whatever_their_iids() {
-    use rtdb_flight_sql::rtdb::store::v1 as store;
+    use rtdb_store_api::v1 as store;
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start(Some("secret"), config).await;
     let database_id = running.database_id("xtdb");
@@ -1271,7 +1271,7 @@ async fn a_store_range_read_returns_its_keys_in_key_order_whatever_their_iids() 
 /// key it reads conflicts.
 #[tokio::test]
 async fn an_append_whose_reads_omit_a_key_ignores_later_writes_to_it() {
-    use rtdb_flight_sql::rtdb::store::v1 as store;
+    use rtdb_store_api::v1 as store;
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start(Some("secret"), config).await;
     let database_id = running.database_id("xtdb");

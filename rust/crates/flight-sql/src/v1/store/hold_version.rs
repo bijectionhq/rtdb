@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use tonic::Status;
 
 use super::{Call, HOLD_VERSION, Service, error, database_id, proto::{self, hold_version_reply::Outcome, hold_version_request::Operation}};
-use crate::store_release::StoreRelease;
+use rtdb_store_api::StoreRelease;
 
 pub(super) fn reader_account(call: &Call) -> Result<(Option<&str>, &str), Status> {
     let caller = &call.session.caller;
