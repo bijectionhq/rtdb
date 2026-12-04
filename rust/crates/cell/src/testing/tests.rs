@@ -91,7 +91,7 @@ async fn an_obligation_whose_marker_was_lost_is_rearmed_by_the_failover_the_awak
     drop(x);
     let later = now_ms() + 3_600_000;
     let runner = Runner {
-        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("y"), log: Arc::clone(&y.log),
+        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("y"), log: y.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&y.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     };
@@ -291,7 +291,7 @@ async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its
     let marker = DueMarker::of_db(p.clone(), now_ms(), DueKind::Sweep, db);
     registers.timers().arm(&marker, "y").await.expect("arm");
     let runner = Runner {
-        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("y"), log: Arc::clone(&y.log),
+        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("y"), log: y.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&y.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     };
@@ -318,7 +318,7 @@ async fn a_dispose_timer_reading_an_end_on_a_minority_certificate_disposes_nothi
     assert!(matches!(ended.value, Head::End { basis: RootBasis::Checkpoint(_), cause: EndCause::Terminal { .. }, .. }), "an end from Hot records its certificate");
     forged.forge(forged_minority);
     let runner = |node: &Node, me: &str| Runner {
-        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached(me), log: Arc::clone(&node.log),
+        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached(me), log: node.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&node.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     };
@@ -349,7 +349,7 @@ async fn a_dispose_timer_disposes_only_a_checked_end_of_a_drop() {
     let forged = shared.as_writer(key(2));
     let y = node(&registers, &storage, vec![(p.clone(), forged.clone())], "y", key(2));
     let runner = |node: &Node, me: &str| Runner {
-        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached(me), log: Arc::clone(&node.log),
+        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached(me), log: node.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&node.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     };
@@ -393,7 +393,7 @@ async fn a_dispose_timer_beside_a_moved_end_disposes_nothing() {
     registers.timers().arm(&marker, "x").await.expect("arm");
     let storage = Arc::new(FakeStorage::default());
     let runner = Runner {
-        registers: registers.clone(), pool: a.clone(), me: crate::rank::uncached("x"), log: Arc::clone(&x.log),
+        registers: registers.clone(), pool: a.clone(), me: crate::rank::uncached("x"), log: x.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&x.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     };
@@ -906,7 +906,7 @@ async fn a_collect_timer_collects_its_database_without_waking_it() {
     crate::timers::arm_owed(&registers, &p, db, &[Owed { kind: DueKind::Collect, at }], "x").await.expect("arm");
 
     let runner = Runner {
-        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("x"), log: Arc::clone(&x.log),
+        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("x"), log: x.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&x.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     };
@@ -940,7 +940,7 @@ async fn a_fork_whose_edge_close_failed_has_it_closed_by_its_fork_edge_timer() {
 
     storage.refuse_close.store(false, Ordering::SeqCst);
     let runner = Runner {
-        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("x"), log: Arc::clone(&x.log),
+        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("x"), log: x.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&x.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     };
@@ -1137,7 +1137,7 @@ async fn an_old_route_reads_as_standard_and_route_writes_keep_the_tier() {
 
 fn runner(registers: &Registers, pool: &Pool, me: &str, node: &Node, storage: &Arc<FakeStorage>) -> Runner {
     Runner {
-        registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached(me), log: Arc::clone(&node.log),
+        registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached(me), log: node.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&node.lifecycle), storage: Arc::clone(storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     }
