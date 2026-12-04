@@ -7,9 +7,11 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-remote = []
+remote = ["dep:object_store", "dep:percent-encoding"]
 
 [dependencies]
+percent-encoding = { version = "2.3", optional = true }
+object_store = { workspace = true, optional = true }
 rtdb-observe.workspace = true
 rtdb-affinity.workspace = true
 rtdb-metrics.workspace = true

@@ -13,7 +13,7 @@ use std::time::Duration;
 use object_store::{ClientOptions, StaticCredentialProvider, azure::{AzureAuthorizer, AzureCredentialProvider, MicrosoftAzure, MicrosoftAzureBuilder}, client::{HttpConnector, HttpRequest, HttpRequestBody, ReqwestConnector}};
 use rtdb_storage::layout::StorageRoot;
 use rtdb_storage::{IoRegion, ObjectStore};
-use rtdb_store_remote::RemoteStore;
+use rtdb_storage::remote::RemoteStore;
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};

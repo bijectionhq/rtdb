@@ -7,8 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-rtdb-storage.workspace = true
-rtdb-store-remote.workspace = true
+rtdb-storage = { workspace = true, features = ["remote"] }
 rtdb-types.workspace = true
 object_store = { workspace = true, features = ["gcp"] }
 serde.workspace = true

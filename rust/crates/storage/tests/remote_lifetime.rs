@@ -9,7 +9,7 @@ use object_store::{CopyOptions, GetOptions, GetResult, GetResultPayload, ListRes
 use rtdb_types::MemoryBudget;
 use rtdb_types::store::{Error, ObjectKey};
 use rtdb_storage::{IoRegion, ObjectStore, ReadReservation, publication_log::PublicationLog};
-use rtdb_store_remote::{PublicationResult, PublicationUploads, RemoteStore};
+use rtdb_storage::remote::{PublicationResult, PublicationUploads, RemoteStore};
 use tokio::sync::Semaphore;
 
 #[derive(Debug)]

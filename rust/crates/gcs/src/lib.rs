@@ -5,7 +5,7 @@ use std::sync::Arc;
 use object_store::gcp::GoogleCloudStorageBuilder;
 use rtdb_storage::layout::StorageRoot;
 use rtdb_storage::{IoRegion, ObjectStore};
-use rtdb_store_remote::RemoteStore;
+use rtdb_storage::remote::RemoteStore;
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};

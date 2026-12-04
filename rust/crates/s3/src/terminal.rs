@@ -6,7 +6,7 @@ use object_store::path::Path;
 use ring::signature::{ED25519, UnparsedPublicKey};
 use rtdb_types::store::{Error, ObjectKey};
 use rtdb_storage::{IoRegion, ObjectStore};
-use rtdb_store_remote::RemoteStore;
+use rtdb_storage::remote::RemoteStore;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, S3ObjectNamespace};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -131,7 +131,7 @@ mod tests {
 
     use super::*;
     use crate::versions::VersionedInventory;
-    use rtdb_store_remote::PublicationUploads;
+    use rtdb_storage::remote::PublicationUploads;
 
     fn terminal_config() -> (S3Config, Ed25519KeyPair) {
         let key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();

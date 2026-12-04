@@ -3,7 +3,7 @@ use rtdb_store::ObjectRead;
 use bytes::Bytes;
 use rtdb_types::store::{Error, ObjectKey};
 use rtdb_storage::{ObjectStore, catalog_authority::CatalogAuthority};
-use rtdb_store_remote::RemoteStore;
+use rtdb_storage::remote::RemoteStore;
 use std::sync::Arc;
 
 #[tokio::test]

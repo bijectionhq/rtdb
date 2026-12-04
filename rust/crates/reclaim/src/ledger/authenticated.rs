@@ -1679,7 +1679,7 @@ mod tests {
         #[cfg(feature = "remote")]
         let stores = {
             let mut stores = stores;
-            stores.push(Arc::new(rtdb_store_remote::RemoteStore::new(
+            stores.push(Arc::new(rtdb_storage::remote::RemoteStore::new(
                 Arc::new(object_store::memory::InMemory::new()),
                 None,
             )));
@@ -2055,7 +2055,7 @@ mod tests {
             ObjectStore as ProviderStore, ObjectStoreExt, memory::InMemory, path::Path,
         };
 
-        use rtdb_store_remote::{ExactAllocationDeletion, RemoteStore};
+        use rtdb_storage::remote::{ExactAllocationDeletion, RemoteStore};
 
         struct Provider(Arc<dyn ProviderStore>);
 

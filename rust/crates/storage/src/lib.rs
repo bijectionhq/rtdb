@@ -35,6 +35,8 @@ mod write_vectored;
 pub use durability::{AppleSync, sync_directory, sync_file};
 #[cfg(feature = "remote")]
 pub mod publication_log;
+#[cfg(feature = "remote")]
+pub mod remote;
 
 pub use io_lane::{IoClass, IoLane};
 pub use remote_version_step::valid_object_version;

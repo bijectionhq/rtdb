@@ -9,7 +9,7 @@ use object_store::{
 use rtdb_types::store::ObjectKey;
 use rtdb_types::Result;
 
-use rtdb_storage::ledger::{RemoteLedgerExchange, RemoteLedgerVersion};
+use crate::ledger::{RemoteLedgerExchange, RemoteLedgerVersion};
 
 pub(super) struct ObjectLedgerExchange {
     client: Arc<dyn ProviderStore>,

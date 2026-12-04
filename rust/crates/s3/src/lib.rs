@@ -12,7 +12,7 @@ use aws_credential_types::provider::SharedCredentialsProvider;
 use object_store::{RetryConfig, StaticCredentialProvider, aws::{AmazonS3Builder, AmazonS3ConfigKey, AwsCredential, S3ConditionalPut, S3CopyIfNotExists}};
 use rtdb_storage::layout::StorageRoot;
 use rtdb_storage::{IoRegion, ObjectStore};
-use rtdb_store_remote::RemoteStore;
+use rtdb_storage::remote::RemoteStore;
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, Result, S3ObjectNamespace};
 use serde::{Deserialize, Serialize};

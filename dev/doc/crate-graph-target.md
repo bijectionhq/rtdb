@@ -210,7 +210,7 @@ The store runtime supplies I/O admission, recovery custody and the conditional l
 
 ### Remote object storage
 
-`rtdb-store-remote` is a passive keys-band adapter for provider byte reads, conditional publication and ledger exchange.
+`rtdb-storage::remote` is the passive keys-band adapter for provider byte reads, conditional publication and ledger exchange.
 Azure, GCS and S3 supply the provider clients and version-specific settlement operations at the backend band.
 The host selects each configured leaf and supplies the I/O region that admits and drains its operations.
 

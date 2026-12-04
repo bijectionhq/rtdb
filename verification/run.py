@@ -769,7 +769,7 @@ def verify_compaction_publication_versions(args, source):
     cases = (
         ("publication_versions_come_from_the_acknowledgement_or_verified_existing_bytes",
          ["-p", "rtdb-store-remote", "--test", "remote_lifetime"], "publication-read",
-         "rust/crates/store-remote/src/lib.rs", "        Ok(version)\n    }\n\n    async fn publication_confirmed",
+         "rust/crates/storage/src/remote/mod.rs", "        Ok(version)\n    }\n\n    async fn publication_confirmed",
          "        Ok(self.client.head(&self.path(key)).await.map_err(|error| provider_error(key, error))?.version)\n    }\n\n    async fn publication_confirmed",
          "the same read must supply the body and version"),
     )
@@ -802,7 +802,7 @@ def verify_s3_object_version(args, source):
     if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
         raise ValueError("the S3 adapter did not observe the expected version IDs")
 
-    adapter = source / "rust/crates/store-remote/src/lib.rs"
+    adapter = source / "rust/crates/storage/src/remote/mod.rs"
     original = adapter.read_bytes()
     try:
         replace_once(adapter, ".filter(|version| valid_object_version(version.as_bytes()))", "")
@@ -1171,7 +1171,7 @@ def verify_azure_replay(args, source):
         ("ack-on-accept", "rust/crates/azure/src/copy.rs",
          'Some(b"success") => Ok(response),', 'Some(b"success" | b"pending") => Ok(response),',
          "a_pending_copy_finishes_before_publication_and_staging_cleanup", "publication or cleanup preceded copy completion"),
-        ("delete-on-unknown", "rust/crates/store-remote/src/lib.rs",
+        ("delete-on-unknown", "rust/crates/storage/src/remote/mod.rs",
          "            Err(error) if copy_outcome_unknown(&error) => return Err(provider_error(key, error)),\n", "",
          "an_unconfirmed_copy_preserves_its_staging_source", "an uncertain copy did not keep its staging source"),
     )
@@ -1347,8 +1347,8 @@ def main():
         "rust/crates/azure/src/copy.rs",
         "rust/crates/azure/src/lib.rs",
         "rust/crates/azure/tests/copy_completion.rs",
-        "rust/crates/store-remote/src/lib.rs",
-        "rust/crates/store-remote/tests/remote_lifetime.rs",
+        "rust/crates/storage/src/remote/mod.rs",
+        "rust/crates/storage/tests/remote_lifetime.rs",
         "rust/crates/search/src/file.rs",
         "rust/crates/search/src/lane.rs",
         "rust/crates/format/src/lib.rs",
