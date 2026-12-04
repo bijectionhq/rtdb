@@ -67,6 +67,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: each area keeps its existing controls, re-pointed.
 - Fix 11 system-time port (codex-resolve-prep): confirm the public `assign` contract remains visible through the `system_time` Verus mount.
   If Verus requires wider spec visibility for the public postcondition, widen the ghost helpers `spec_assign` and `addressable_time` while preserving the system-time laws and their existing mutations.
+  The two ghost helpers now match the visibility of the public `assign` contract; deferred checks use the restored `system_time` registration from P31.
 
 ## P8 Later, when their source lands
 - status: todo (blocked on source)

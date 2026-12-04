@@ -67,11 +67,11 @@ verus! {
         }
     }
 
-    pub(crate) open spec fn addressable_time(time: int) -> Result<i64, TimeRefusal> {
+    pub open spec fn addressable_time(time: int) -> Result<i64, TimeRefusal> {
         if i64::MIN as int <= time < i64::MAX as int { Ok(time as i64) } else { Err(TimeRefusal::Exhausted) }
     }
 
-    pub(crate) open spec fn spec_assign(
+    pub open spec fn spec_assign(
         lead: Option<u64>, previous: Option<i64>, request: TimeReq,
     ) -> Result<i64, TimeRefusal> {
         match request {
