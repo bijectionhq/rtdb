@@ -25,6 +25,7 @@ It holds exactly two pieces of key knowledge, both of them §13's:
   The store does not know that what it wraps is a lineage key.
 
 Everything else about keys belongs to `keys` (`rtdb-crypt`), the only crate above the leaves that holds a writing `RawStore` and the only crate that holds a `KeyHome`.
+Because no generic cache or read tier can wrap a `KeyHome`, every lease bounded by `L_KEY` over it — the `K_S` cache, the keyring lease `PublicationKeys::assign` takes, and the `B` mark lease — lives in one explicit typed lease cache in `rtdb-crypt`, with its bound a named parameter and no second cache anywhere.
 The store never names a cipher, a nonce, a `Seal`, a `SealedUnit`, a keyring, a generation, `L_KEY`, a page layout, a sealed or plaintext key family, a plaintext cache or delivery window, or whether an object is sealed: `StoredObject` loses its `sealed` field and `sealed_under`, and `get_expecting_sealed` becomes `UnitStore::open` in `keys`.
 The read tiers and the disk cache keep objects as stored, so the store caches ciphertext without knowing it is ciphertext.
 The store knows nothing of erasure either: grants, condemned keys, ledgers and the `reclaim` names go to the erasure band, and a provider's version delete is `delete(key, Precondition::Version(v))`, which erasure calls under its own grant.
@@ -104,6 +105,7 @@ Slices 1 to 3 are equivalence moves; slice 4 onwards follows the five-primitive 
 5. `refactor(storage)`: move the bucket layout from `format::keys` into `storage::layout`, inject the local catalog's terminal test, and give the leaves options values that `rtdb-config` builds.
 6. `refactor(storage,crypt)`: introduce `KeyHome` and the `Kms` port, and move the key-home and KMS reads and writes of `crypt` onto them.
    This lands with SEAL-ALL commit 6, which splits `RawStore` from `UnitStore`, so the key home is never reachable as a `RawStore`.
+   The slice that moves keys into `rtdb-crypt` asserts that exactly one lease cache reads through a `KeyHome`, as a crate-graph check that fails on a second.
 
 ### Risks
 
