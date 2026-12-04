@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use rtdb_directory::{Cell, Db, FormatVersion, MemberRecord, Millis, NameRecord, Pool, Put, Registers, RouteRecord, Tagged, Tier, now_ms};
-use rtdb_logkeeper::log::WriterKey;
+use logkeeper_contract::KeyDigest;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::decide::Outcome;
@@ -117,7 +117,7 @@ impl Edge {
     }
 
     /// The member whose writer key is `writer`, through its writer alias: two reads, never a listing of the pool.
-    pub async fn writer(&self, pool: &Pool, writer: WriterKey) -> Result<Option<Candidate>> {
+    pub async fn writer(&self, pool: &Pool, writer: KeyDigest) -> Result<Option<Candidate>> {
         Ok(self.registers.member_by_writer(pool, &writer_digest(writer)).await?.map(|(key, record)| Candidate { key, record }))
     }
 
@@ -148,10 +148,10 @@ impl Edge {
 }
 
 /// The member record a node advertises: its writer key is how a redirect finds it.
-pub fn writer_digest(key: WriterKey) -> String { key.0.iter().map(|byte| format!("{byte:02x}")).collect() }
+pub fn writer_digest(key: KeyDigest) -> String { key.iter().map(|byte| format!("{byte:02x}")).collect() }
 
 /// Whether `record` advertises the writer `key`.
-pub fn advertises(record: &MemberRecord, key: WriterKey) -> bool { record.key_digest == writer_digest(key) }
+pub fn advertises(record: &MemberRecord, key: KeyDigest) -> bool { record.key_digest == writer_digest(key) }
 
 /// One pool's side of a pool move: the steps a node of that pool runs ([`CellLifecycle`] on the node itself, or the
 /// control process's proxy that sends each step to a node of the pool).

@@ -7,8 +7,9 @@
 
 use std::time::Duration;
 
+use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision};
 use rtdb_directory::{Db, Pool, SurvivingCut};
-use rtdb_logkeeper::log::WriterKey;
+use logkeeper_contract::KeyDigest;
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
@@ -94,6 +95,29 @@ pub enum Act {
     },
     /// Stop the external source on the writer (waking a parked database), as its own `UnbindSource` under `retry_key`.
     UnbindSource { name: String, retry_key: Vec<u8> },
+    /// TERM-v1: decide `decision` on the database's terminal register and seal its head terminally with it; with
+    /// `replay`, change nothing and answer the decision that stands ([`CellLifecycle::seal_terminal`]).
+    SealTerminal { name: String, decision: TerminalDecision, replay: bool },
+}
+
+/// A terminal seal's answer, as [`Acted::terminal`] carries it to the control process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "terminal", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TerminalAnswer {
+    /// This decision stands.
+    Sealed(TerminalDecision),
+    /// Another decision stands.
+    Terminal(TerminalDecision),
+    /// The head is not the expected cut: it is at `position`, whose recorded time is `time_micros` when this node read
+    /// one. Nothing was decided.
+    HeadMoved { position: u64, time_micros: Option<i64> },
+    /// The successor is not a direct fork of the database at the expected cut; `fork_cut` is its actual cut in this
+    /// database, when it forks this database at all. Nothing was decided.
+    NotForkedAt { fork_cut: Option<TerminalCut> },
+    /// Dropped, moved or lost before any decision.
+    Gone,
+    /// A replay found no decision.
+    NoDecision,
 }
 
 /// The halves of a declared loss, which the control process records the loss between.
@@ -113,7 +137,7 @@ impl Act {
             Self::Create { name, .. } | Self::Drop { name } | Self::Restore { name, .. } | Self::MoveOut { name, .. }
             | Self::AdoptMoved { name, .. } | Self::MarkMoved { name, .. } | Self::DeclareLost { name, .. }
             | Self::SetHistoryWindow { name, .. } | Self::RestorePoints { name } | Self::BindSource { name, .. }
-            | Self::UnbindSource { name, .. } => name,
+            | Self::UnbindSource { name, .. } | Self::SealTerminal { name, .. } => name,
             Self::Fork { parent, .. } => parent,
         }
     }
@@ -152,6 +176,9 @@ pub struct Acted {
     /// For a source binding, the position of the record that bound it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bound_at: Option<u64>,
+    /// For a terminal seal that reached its decision, the answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<TerminalAnswer>,
 }
 
 impl From<Outcome> for Answered {
@@ -185,13 +212,13 @@ impl Answered {
 }
 
 /// The writer key a member record's `key_digest` names.
-pub fn parse_writer(hex: &str) -> Option<WriterKey> {
+pub fn parse_writer(hex: &str) -> Option<KeyDigest> {
     if hex.len() != 64 { return None; }
     let mut key = [0u8; 32];
     for (index, byte) in key.iter_mut().enumerate() {
         *byte = u8::from_str_radix(hex.get(index * 2..index * 2 + 2)?, 16).ok()?;
     }
-    Some(WriterKey(key))
+    Some(key)
 }
 
 /// A keeper id as an operator writes it: the hex of its 128-bit id, with or without hyphens.
@@ -204,6 +231,7 @@ pub fn parse_keeper(text: &str) -> Result<u128> {
 pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
     let plain = |outcome: Outcome| Acted {
         outcome: outcome.into(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None, bound_at: None,
+        terminal: None,
     };
     Ok(match act {
         Act::Create { name, window_secs, db, source } => {
@@ -247,6 +275,10 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             Acted { bound_at, ..plain(outcome) }
         }
         Act::UnbindSource { name, retry_key } => plain(lifecycle.unbind_source(&name, retry_key).await?),
+        Act::SealTerminal { name, decision, replay } => {
+            let (outcome, terminal) = lifecycle.seal_terminal(&name, decision, replay).await?;
+            Acted { terminal, ..plain(outcome) }
+        }
     })
 }
 
@@ -256,7 +288,7 @@ mod tests {
 
     #[test]
     fn outcomes_round_trip_with_the_writer_as_its_digest() {
-        let writer = WriterKey([7; 32]);
+        let writer: KeyDigest = [7; 32];
         for outcome in [
             Outcome::Done, Outcome::Gone, Outcome::Redirect { writer }, Outcome::Elsewhere { pool: Pool::new("b") },
             Outcome::Created { db: Db(uuid::Uuid::from_u128(1)) },
@@ -274,5 +306,28 @@ mod tests {
         assert_eq!(serde_json::to_string(&act).unwrap(), r#"{"act":"create","name":"n"}"#);
         let act: Act = serde_json::from_str(r#"{"act":"fork","parent":"p","child":"c","window_secs":3600}"#).unwrap();
         assert_eq!(act, Act::Fork { parent: "p".into(), child: "c".into(), as_of_micros: None, window_secs: Some(3_600), at_position: None, db: None });
+    }
+
+    #[test]
+    fn a_terminal_seal_and_its_answers_round_trip() {
+        let decision = TerminalDecision {
+            successor: Db(uuid::Uuid::from_u128(2)), expected: TerminalCut { position: 7, time_micros: 700 }, capture_digest: [9; 32],
+        };
+        let act = Act::SealTerminal { name: "n".into(), decision, replay: false };
+        assert_eq!(serde_json::from_str::<Act>(&serde_json::to_string(&act).unwrap()).unwrap(), act);
+        assert_eq!(act.name(), "n");
+        for answer in [
+            TerminalAnswer::Sealed(decision), TerminalAnswer::Terminal(decision), TerminalAnswer::HeadMoved { position: 9, time_micros: None },
+            TerminalAnswer::NotForkedAt { fork_cut: Some(TerminalCut { position: 3, time_micros: 300 }) }, TerminalAnswer::Gone,
+            TerminalAnswer::NoDecision,
+        ] {
+            let acted = Acted { terminal: Some(answer), ..Acted {
+                outcome: Answered::Done, kept: None, points: None, restored: None, cut_time_micros: None, surviving: None,
+                bound_at: None, terminal: None,
+            } };
+            assert_eq!(serde_json::from_str::<Acted>(&serde_json::to_string(&acted).unwrap()).unwrap(), acted);
+        }
+        let before: Acted = serde_json::from_str(r#"{"outcome":{"outcome":"done"}}"#).unwrap();
+        assert_eq!(before.terminal, None, "an answer from before TERM-v1 carries none");
     }
 }
