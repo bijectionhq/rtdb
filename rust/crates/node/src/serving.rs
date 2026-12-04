@@ -140,7 +140,7 @@ impl Changes {
 
     pub async fn poll_workload<Admitted, E>(
         &self, workload: Option<&dyn Workload>, cancellation: &CancellationToken,
-        mut admit: impl FnMut() -> Admitted, map_anomaly: impl Fn(Anomaly) -> E,
+        mut admit: impl FnMut() -> Admitted, map_anomaly: impl Fn(Anomaly) -> E, cancelled: impl FnOnce() -> E,
     ) -> std::result::Result<(ChangePage, WorkloadReadCut), E>
     where
         Admitted: std::future::Future<Output = std::result::Result<WorkloadReadCut, E>>,
@@ -162,9 +162,9 @@ impl Changes {
                 return Ok((page, cut));
             };
             let change = applied.changed(Instant::now() + remaining);
-            let changed = cancellation.run_until_cancelled(change).await.ok_or_else(|| map_anomaly(Anomaly::new(
-                AnomalyCategory::Interrupted, "rtdb/workload-change-cancelled", "The workload change poll was cancelled",
-            )))?;
+            let Some(changed) = cancellation.run_until_cancelled(change).await else {
+                return Err(cancelled());
+            };
             if changed.is_err() {
                 return Err(map_anomaly(Anomaly::new(
                     AnomalyCategory::Unavailable, "rtdb/unavailable", "The Original Changes attachment is unavailable",

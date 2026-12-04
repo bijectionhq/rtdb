@@ -1041,11 +1041,8 @@ impl Service {
                         }
                         Ok(cut)
                     },
-                    |anomaly| if anomaly.code == "rtdb/workload-change-cancelled" {
-                        error::map_status(crate::error::cancelled())
-                    } else {
-                        error::anomaly(anomaly)
-                    },
+                    error::anomaly,
+                    || error::map_status(crate::error::cancelled()),
                 ).await?;
                 let now = self.0.node.now();
                 let source = rtdb_node::serving::QuerySource::new(rtdb_types::rtdb_v1::At::Exactly(cut.basis), change.reads());
