@@ -4,7 +4,8 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::{database_keys::DatabaseKeys, token_keys::StoredTokenKeys, tokens::TokenAuthority};
 use rtdb_format::db_log::Record;
-use rtdb_index::{catalog::pressure::Limits, catalog::pressure::UnpublishedBudget, head::HeadState};
+use rtdb_index::head::HeadState;
+use rtdb_index_catalog::{Limits, UnpublishedBudget};
 use rtdb_index_store::KeyRange;
 use rtdb_index_meta::{FoldMetaEffect, Cut};
 use rtdb_storage::{IoClass, IoRegion};
@@ -432,8 +433,8 @@ impl MultiDatabase {
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::new(options.limits)?;
-        let clock = options.runtime_clock;
-        let witnessed = Arc::new(rtdb_log::WitnessedTime::new(move || clock.runtime_now()));
+        let runtime_clock = options.runtime_clock;
+        let witnessed = Arc::new(rtdb_log::WitnessedTime::new(move || runtime_clock.runtime_now()));
         let keepers = Arc::new(rtdb_log::signed_time::SeatedKeeperWitness::default());
         let time_witnesses = options.time_witnesses.clone().unwrap_or_else(|| Arc::clone(&keepers) as Arc<dyn rtdb_log::WitnessSource>);
         let decision_clock = Arc::new(rtdb_tx::WitnessDecisionClock::new(Arc::clone(&time_witnesses), *options.database.as_bytes()));

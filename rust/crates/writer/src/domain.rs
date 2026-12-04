@@ -15,7 +15,7 @@ use rtdb_unit_store::UnitStore;
 use rtdb_keys::keyrings::{LeaseClock, UnitKeyrings};
 use rtdb_store::ObjectKey;
 use rtdb_storage::ObjectStore;
-use rtdb_types::{Anomaly, Result, Timestamp};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
