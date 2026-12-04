@@ -22,6 +22,16 @@ pub struct PointStorageRead {
     pub ended_ns: u64,
 }
 
+pub struct PgwirePoint {
+    pub port: u16,
+    pub tag: char,
+    pub arrived_ns: u64,
+    pub started_ns: u64,
+    pub ended_ns: u64,
+    pub flush_started_ns: Option<u64>,
+    pub flush_ended_ns: Option<u64>,
+}
+
 pub enum StoreAppendEvent<'a> {
     Requested,
     Refused { grpc_code: &'a str, code: Option<&'a str> },
@@ -34,6 +44,10 @@ pub trait StorageTrace: Send + Sync {
     fn point_enabled(&self) -> bool;
     fn point_now_ns(&self) -> u64;
     fn point_read(&self, read: PointStorageRead);
+    fn point_selects_pgwire(&self, application_name: Option<&str>) -> bool;
+    fn point_pgwire(&self, point: PgwirePoint);
+    fn write_path_start(&self, _database: &str) -> Option<u64> { None }
+    fn write_path_record(&self, _database: &str, _source: i64, _stage: &str, _at: Option<u64>) {}
     fn authority_enabled(&self) -> bool;
     fn provider_queue(&self, key: &str, bytes: usize, elapsed_ns: u64, end_ns: u64);
     fn certified_answer(&self, read: &CertifiedRead);

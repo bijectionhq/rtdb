@@ -1,4 +1,4 @@
-use rtdb_observe::storage_trace::{CertifiedRead, PointStorageRead, StorageTrace, StoreAppendEvent};
+use rtdb_observe::storage_trace::{CertifiedRead, PgwirePoint, PointStorageRead, StorageTrace, StoreAppendEvent};
 use rtdb_types::Result;
 
 use crate::{authority_trace, dst_trace, point_trace};
@@ -16,6 +16,24 @@ impl StorageTrace for ProcessStorageTrace {
     fn point_read(&self, read: PointStorageRead) {
         let PointStorageRead { object, range_start, range_end, started_ns, ended_ns } = read;
         point_trace::record(point_trace::Event::Storage { object, range_start, range_end, started_ns, ended_ns });
+    }
+
+    fn point_selects_pgwire(&self, application_name: Option<&str>) -> bool {
+        point_trace::selects_application(application_name)
+    }
+
+    fn point_pgwire(&self, point: PgwirePoint) {
+        point_trace::record(point.into());
+    }
+
+    #[cfg(feature = "checkpoint-bench")]
+    fn write_path_start(&self, database: &str) -> Option<u64> {
+        crate::write_path_trace::start(database)
+    }
+
+    #[cfg(feature = "checkpoint-bench")]
+    fn write_path_record(&self, database: &str, source: i64, stage: &str, at: Option<u64>) {
+        crate::write_path_trace::record(database, source, stage, at);
     }
 
     fn authority_enabled(&self) -> bool { authority_trace::enabled() }

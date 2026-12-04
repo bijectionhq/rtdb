@@ -58,12 +58,12 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     pub fn through_gateway(mut self, enabled: bool) -> Self { self.gateway = enabled; self }
     pub async fn raw(&mut self, bytes: &[u8]) -> Result<()> { self.output.write_all(bytes).await.map_err(network)?; self.flush().await }
     pub async fn flush(&mut self) -> Result<()> {
-        if let Some(timing) = &mut self.timing {
-            timing.started_ns.get_or_insert_with(rtdb_metrics::point_trace::now_ns);
+        if let (Some(timing), Some(trace)) = (&mut self.timing, rtdb_observe::storage_trace::trace()) {
+            timing.started_ns.get_or_insert_with(|| trace.point_now_ns());
         }
         let result = self.output.flush().await.map_err(network);
-        if let Some(timing) = &mut self.timing {
-            timing.ended_ns = Some(rtdb_metrics::point_trace::now_ns());
+        if let (Some(timing), Some(trace)) = (&mut self.timing, rtdb_observe::storage_trace::trace()) {
+            timing.ended_ns = Some(trace.point_now_ns());
         }
         result
     }

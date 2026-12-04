@@ -183,7 +183,7 @@ The servers may use `rtdb-session` and `rtdb-cell` for requests, `rtdb-native-ap
 
 **Owns.** Process and harness entry points select implementations and connect ports.
 `rtdb-host` shares process assembly, listener startup and teardown for the Multi executable, the FFI entry point, conformance and the filesystem observer.
-The session installs the SQL runtime environment and the metrics root owns the recording implementations.
+The session installs the SQL runtime environment.
 Protocol tests assemble a placed node with `rtdb-testkit`.
 `rtdb-metrics` provides the concrete observation implementation.
 `rtdb-simulation` supplies deterministic execution support and `rtdb-testkit` owns shared test fixtures.
@@ -266,7 +266,6 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | normal | `rtdb-native-api` | `rtdb-fold` | `cut-wiring` | The Control plane database-handle rule puts access to index and catalog state behind the cell-issued handle. |
 | normal | `rtdb-native-api` | `rtdb-tx` | `cut-wiring` | The Control plane database-handle rule puts transaction operations behind the cell-issued handle. |
 | normal | `rtdb-pg-source` | `rtdb-fold` | `cut-wiring` | Expose source position and binding through the ingest contract. |
-| normal | `rtdb-pgwire` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | normal | `rtdb-pgwire` | `rtdb-query` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-pgwire` | `rtdb-sql` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-query` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |

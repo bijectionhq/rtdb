@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use rtdb_session::auth::{Authenticator, Method};
+use rtdb_observe::storage_trace::{PgwirePoint, trace};
 use rtdb_columnar::MemoryReservation;
 use rtdb_session::{NativeSessionBackend, NativeSessionHost};
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
@@ -29,8 +30,6 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
         Self { process, stream: Box::new(rtdb_query::DeliveryIo::new(stream)), address, encrypted, node, auth, config, registry, cancellation, draining }
     }
     pub async fn run(self) -> Result<()> {
-        use rtdb_metrics::point_trace;
-
         let memory = Arc::clone(self.node.memory());
         let _region = memory.reserve(32 * 1024)?;
         let mut stream = Some(self.stream);
@@ -44,7 +43,7 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
         let stream = stream.take().ok_or_else(|| protocol("Connection transport is absent after authentication"))?;
         let registration = self.registry.register(self.process);
         if let Some(observer) = self.node.execution_observer() { observer.connection_event(rtdb_observe::ConnectionEvent::Opened); }
-        let sample = point_trace::selects_application(settings.parameters.get("application_name").map(String::as_str));
+        let point_trace = trace().filter(|trace| trace.point_selects_pgwire(settings.parameters.get("application_name").map(String::as_str)));
         let gateway = settings.gateway_session_state;
         let clock = self.node.runtime_clock();
         let mut protocol = crate::protocol::ProtocolSession::new(session, self.node, self.config.clone(), settings, Arc::clone(&registration.slot));
@@ -58,7 +57,7 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
                 loop {
                     let Some(frame) = reader.read(limit).await? else { return Ok(()); };
                     let terminate = frame.tag == b'X'; if terminate { slot.peer_closed(); }
-                    let arrived = (sample && matches!(frame.tag, b'B' | b'E' | b'S' | b'Q')).then(point_trace::now_ns);
+                    let arrived = point_trace.filter(|_| matches!(frame.tag, b'B' | b'E' | b'S' | b'Q')).map(|trace| trace.point_now_ns());
                     if sender.send((frame, arrived)).await.is_err() || terminate { return Ok(()); }
                 }
             }).await.unwrap_or(Ok(()));
@@ -84,15 +83,15 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
             };
             if frame.tag == b'X' { break Ok(()); }
             let tag = char::from(frame.tag);
-            let started = arrived.map(|_| {
+            let started = arrived.zip(point_trace).map(|(_, trace)| {
                 writer.timing = Some(FlushTiming::default());
-                point_trace::now_ns()
+                trace.point_now_ns()
             });
             let work = protocol.handle(frame, &mut writer);
             let result = tokio::select! { biased; _ = self.cancellation.cancelled() => None, result = work => Some(result) };
-            if let (Some(arrived_ns), Some(started_ns), Some(timing)) = (arrived, started, writer.timing.take()) {
-                point_trace::record(point_trace::Event::Pgwire {
-                    port: self.address.port(), tag, arrived_ns, started_ns, ended_ns: point_trace::now_ns(),
+            if let (Some(trace), Some(arrived_ns), Some(started_ns), Some(timing)) = (point_trace, arrived, started, writer.timing.take()) {
+                trace.point_pgwire(PgwirePoint {
+                    port: self.address.port(), tag, arrived_ns, started_ns, ended_ns: trace.point_now_ns(),
                     flush_started_ns: timing.started_ns, flush_ended_ns: timing.ended_ns,
                 });
             }

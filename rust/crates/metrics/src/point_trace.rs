@@ -50,6 +50,15 @@ pub enum Event {
     },
 }
 
+impl From<rtdb_observe::storage_trace::PgwirePoint> for Event {
+    fn from(point: rtdb_observe::storage_trace::PgwirePoint) -> Self {
+        let rtdb_observe::storage_trace::PgwirePoint {
+            port, tag, arrived_ns, started_ns, ended_ns, flush_started_ns, flush_ended_ns,
+        } = point;
+        Self::Pgwire { port, tag, arrived_ns, started_ns, ended_ns, flush_started_ns, flush_ended_ns }
+    }
+}
+
 struct Capture {
     events: Mutex<Vec<Event>>,
     dropped: AtomicU64,
@@ -142,6 +151,18 @@ pub fn finish_query(stage: QueryStage, started_ns: Option<u64>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pgwire_point_trace_keeps_the_flush_interval() {
+        let point = rtdb_observe::storage_trace::PgwirePoint {
+            port: 5432, tag: 'Q', arrived_ns: 10, started_ns: 12, ended_ns: 50,
+            flush_started_ns: Some(40), flush_ended_ns: Some(48),
+        };
+        let row = serde_json::to_value(Event::from(point)).unwrap();
+        assert_eq!(row["event"], "pgwire");
+        assert_eq!(row["flush_started_ns"], 40);
+        assert_eq!(row["flush_ended_ns"], 48);
+    }
 
     #[test]
     fn point_trace_counts_contention_and_capacity_drops() {
