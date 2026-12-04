@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/node/src/multi_serving/view_cache.rs"
+        "rust/crates/session/src/view_cache.rs"
       ],
       "require": {
         "a waiting round leaves the monitor before its refresh result is published": "(?s)state\\.waiting\\.take\\(\\).*?if let Some\\(round\\) = promoted \\{\\s*let _guard = ActiveRoundGuard\\(self\\);\\s*let result = refresh\\(round\\.extra\\)\\.await;\\s*let _ = round\\.tx\\.send\\(Some\\(result\\.clone\\(\\)\\)\\);"

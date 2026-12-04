@@ -36,7 +36,7 @@ use crate::{Database, DatabaseCatalog};
 
 mod derived;
 use rtdb_writer::{IngestActivity, run_source_ingest};
-mod view_cache;
+use rtdb_session::FreshViewCoalescer;
 use rtdb_writer::WriterWorkGate;
 
 pub(crate) struct MultiSqlDelivery {
@@ -117,9 +117,9 @@ pub struct MultiServing {
     route: Option<Arc<dyn MultiWriteRoute>>,
     work_gate: Option<Arc<WriterWorkGate>>,
     writer_gate: Option<WriterWorkGate>,
-    heads: view_cache::FreshViewCoalescer<Arc<HeadState>>,
+    heads: FreshViewCoalescer<Arc<HeadState>>,
     exact_mirror: rtdb_index::exact_mirror::ExactQuorumMirror,
-    quorum_head: view_cache::FreshViewCoalescer<rtdb_log::QuorumHead>,
+    quorum_head: FreshViewCoalescer<rtdb_log::QuorumHead>,
 }
 
 /// A source command's receipt: refused when the writer refused the command.
@@ -485,9 +485,9 @@ impl MultiServing {
             route: None,
             work_gate: None,
             writer_gate: None,
-            heads: view_cache::FreshViewCoalescer::default(),
+            heads: FreshViewCoalescer::default(),
             exact_mirror,
-            quorum_head: view_cache::FreshViewCoalescer::default(),
+            quorum_head: FreshViewCoalescer::default(),
         }
     }
 

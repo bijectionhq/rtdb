@@ -26,7 +26,7 @@ impl<T> Default for CoalescerState<T> {
 /// Monitor Object that coalesces concurrent head refreshes into
 /// linearizable two-phase single-flight rounds.
 /// Every caller receives a refresh started strictly after it entered `run`.
-pub(super) struct FreshViewCoalescer<T> {
+pub struct FreshViewCoalescer<T> {
     state: Mutex<CoalescerState<T>>,
     turn_free: Notify,
 }
@@ -47,7 +47,7 @@ impl<T> Drop for ActiveRoundGuard<'_, T> {
 }
 
 impl<T: Clone> FreshViewCoalescer<T> {
-    pub(super) async fn run<F, Fut>(&self, extra: bool, mut refresh: F) -> Result<T>
+    pub async fn run<F, Fut>(&self, extra: bool, mut refresh: F) -> Result<T>
     where
         F: FnMut(bool) -> Fut,
         Fut: Future<Output = Result<T>>,
