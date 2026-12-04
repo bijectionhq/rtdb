@@ -678,4 +678,6 @@ No prover runs until the final pass: a written task names its checker command in
 - files: `verification/lean/ordered_effect_composition.py`, `verification/lean/mixed_journal_roundtrip.py`.
 - In both files replace `REPLAY = 'rust/crates/writer/src/replay.rs'` with `REPLAY = 'rust/crates/tx/src/replay.rs'`.
 - Keep the existing `Record::Tx` decode and apply witnesses and mutation controls.
+- The mixed-journal driver also names the retired `self.transactions.apply_with_effects(self.coordinates.position(lsn)?, record)?;` source expression.
+- Rebind that check to `receipt = self.transactions.apply(self.coordinates.position(lsn)?, record)?;` and trace it through `TransactState::apply_staged` and `publish` to confirm the same effects reach the head.
 - Run both source drivers with their existing Lean arguments during the final proof pass.
