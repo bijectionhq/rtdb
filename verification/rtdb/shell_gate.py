@@ -771,12 +771,13 @@ class ShellTests(unittest.TestCase):
             guard, ("if false {",),
         )
 
-    def test_roll_marks_an_unknown_or_fenced_result_for_admission(self):
-        observed = "Err(WriteError::Definite(Refusal::Fenced) | WriteError::Unknown(_))"
+    def test_roll_marks_unknown_fenced_and_equivocated_results_for_admission(self):
+        observed = "Err(WriteError::Definite(Refusal::Fenced | Refusal::Equivocated { .. }) | WriteError::Unknown(_))"
         self.check_rejected_replacements(
             "seat-roll", "capability observations mark fenced and unknown outcomes on the stand",
             observed, (observed.replace(" | WriteError::Unknown(_)", ""),
-                       observed.replace("WriteError::Definite(Refusal::Fenced) | ", "")),
+                       observed.replace("Refusal::Fenced | ", ""),
+                       observed.replace(" | Refusal::Equivocated { .. }", "")),
         )
 
     def test_roll_checks_the_fence_signal_after_draining(self):
@@ -794,7 +795,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "seat-roll", "the lifecycle tears down a fenced or lost roll and never tries it again in place",
-            "Roll::Fenced => {}", ("Roll::Fenced => return self.resealing(db, reopening).await,",),
+            "Roll::Fenced => {}", ("Roll::Fenced => return Ok(true),",),
         )
 
     def test_a_rolled_head_fork_cannot_use_the_later_head(self):

@@ -77,6 +77,7 @@ No prover runs until the final pass: a written task names its checker command in
   Review the funded-clock shell check for the retired owned-range validator and refresh the source-completeness evidence after the relocated resolver passes the deferred checks.
 - proof: The native replay driver now mutates source-abort smoothing and expects the regressing raw time to hit the staged-write predecessor guard.
   The funded-clock shell still binds both live exact range validators and their shared refusal check.
+- proof: The seat-roll shell binds definite equivocation to the fence mark, checks the suspension release cap on covered drops and passes the sampled admission through a teardown reseal.
 
 ## P8 Later, when their source lands
 - status: todo (config and classic retirement recorded; page payload projection written, schema and literal-value law open)
