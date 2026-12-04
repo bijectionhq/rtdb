@@ -654,9 +654,9 @@ verification/tla/InstalledCheckpoint.cfg	-	tla	retire	r-w9-retire-docs	RTDBRecla
 verification/tla/InstalledCheckpoint.tla	-	tla	retire	r-w9-retire-docs	RTDBReclaim residence-retirement and recovery profiles (79d37a4d85, 52719e6459)	design	retired
 verification/tla/JournalProvenance.cfg	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	inferred	active
 verification/tla/JournalProvenance.tla	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	inferred	active
-verification/tla/Kernel.cfg	-	tla	rewrite	r-w1-log-link	verification/tla/RTDB.tla	design	active
-verification/tla/Kernel.tla	-	tla	rewrite	r-w1-log-link	verification/tla/RTDB.tla	design	active
-verification/tla/KernelProgress.cfg	-	tla	rewrite	r-w1-log-link	verification/tla/RTDB.tla	design	active
+verification/tla/Kernel.cfg	-	tla	rewrite	r-w1-log-link	verification/tla/RTDB.tla	design	retired
+verification/tla/Kernel.tla	-	tla	rewrite	r-w1-log-link	verification/tla/RTDB.tla	design	retired
+verification/tla/KernelProgress.cfg	-	tla	rewrite	r-w1-log-link	verification/tla/RTDB.tla	design	retired
 verification/tla/KeyLineageEnrollment.cfg	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
 verification/tla/KeyLineageEnrollment.tla	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
 verification/tla/LeaseAdmission.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
