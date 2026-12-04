@@ -1,6 +1,6 @@
 pub mod holds;
 
-#[path = "../../index/src/store.rs"]
+#[path = "../../fold/src/store.rs"]
 mod store;
 
 pub use store::*;

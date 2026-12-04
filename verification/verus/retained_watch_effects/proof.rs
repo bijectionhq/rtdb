@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/index/src/store/effect_key.rs"]
+#[path = "../../../rust/crates/fold/src/store_rows/effect_key.rs"]
 mod effect_key;
 
 use effect_key::select;

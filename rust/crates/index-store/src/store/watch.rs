@@ -5,13 +5,13 @@ use rtdb_types::Result;
 
 use super::KeyRange;
 
-#[path = "../../../index/src/store/watch/decision.rs"]
+#[path = "../../../fold/src/store/watch/decision.rs"]
 mod decision;
-#[path = "../../../index/src/store/watch/key_index.rs"]
+#[path = "../../../fold/src/store/watch/key_index.rs"]
 mod key_index;
-#[path = "../../../index/src/store/watch/positions.rs"]
+#[path = "../../../fold/src/store/watch/positions.rs"]
 mod positions;
-#[path = "../../../index/src/store/watch/scan.rs"]
+#[path = "../../../fold/src/store/watch/scan.rs"]
 mod scan;
 pub use decision::StoreTouch;
 use key_index::KeyPositions;

@@ -7,7 +7,7 @@ use rtdb_format::{protected_row::custody_payload, protected_row::written_basis};
 use rtdb_format::custody_group;
 use sha2::{Digest, Sha256};
 
-#[path = "../../../index/src/store/closure_fence/admission.rs"]
+#[path = "../../../fold/src/store/closure_fence/admission.rs"]
 mod admission;
 
 pub const EPOCH: &[u8] = b"owned.address-epoch.v1";

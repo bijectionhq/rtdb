@@ -6,7 +6,7 @@ use rtdb_types::{Anomaly, Result};
 use rtdb_format::protected_row::written_basis;
 use super::{DeriveWorkBudget, StoreView, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_WINDOW}, value_of};
 
-#[path = "../../../index/src/store/epoch_claim/decision.rs"]
+#[path = "../../../fold/src/store/epoch_claim/decision.rs"]
 mod decision;
 use decision::{PriorClaim, prior_claim};
 

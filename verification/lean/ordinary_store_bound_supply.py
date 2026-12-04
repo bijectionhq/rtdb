@@ -11,7 +11,7 @@ from branch_index_store_put import ROOT, require_in_order, section
 from ordinary_store_selection import RESOLVE
 
 
-STORE = 'rust/crates/index/src/store.rs'
+STORE = 'rust/crates/fold/src/store.rs'
 APPLY = 'rust/crates/tx/src/transact/store_apply.rs'
 INPUTS = (*ordinary_store_selection.INPUTS, APPLY)
 

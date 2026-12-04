@@ -666,12 +666,11 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Store resolver source after the index split
 
-- status: open
-- Move `rust/crates/index/src/store.rs` to `rust/crates/index-store/src/store.rs`, remove its `#[path]` in `index-store/src/lib.rs`, and remove the child path attributes after moving all mounted files below.
-- Replace `rust/crates/index/src/store.rs` with `rust/crates/index-store/src/store.rs` in `verification/lean/{ordered_effect_composition,ordinary_stamped_held_composition,ordinary_store_bound_supply,ordinary_store_selection,ordinary_store_stamp}.py`.
-- Move `rust/crates/index/src/store/effect_key.rs` to `rust/crates/index-meta/src/store_rows/effect_key.rs`, remove its `#[path]` in `index-meta/src/store_rows.rs`, and replace the old full path in `verification/verus/retained_watch_effects/{proof.rs,area.json}`.
-- For each remaining mounted file under `rust/crates/index/src/store/`, find its original path in `verification/verus/{erase_kernel,retained_watch_keys,retained_watch_effects,store_append_application,retired_store_range}/`.
-- Move each mounted file to the same relative path under `rust/crates/index-store/src/store/`, replace the prefix `rust/crates/index/src/store/` with `rust/crates/index-store/src/store/` wherever its path appears in the verification bindings, and remove the matching `#[path]` in the Store crate.
+- status: landing
+- The resolver and its proof-bound helpers now live under `rust/crates/fold/src/store.rs` and `rust/crates/fold/src/store/`.
+- The row-effect key lives at `rust/crates/fold/src/store_rows/effect_key.rs`.
+- The current Store and metadata packages mount these sources while their package consolidation is pending.
+- The existing verification bindings and their mutation controls follow the new source paths.
 
 ## Trie inventory source after the index split
 

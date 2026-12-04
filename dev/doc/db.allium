@@ -2529,7 +2529,7 @@ value TallyEffect {
     -- A grouped constraint is checked against the count rows of the groups the transaction moved, each a point read.
     -- `StoreKey` nominates a store key that became live in the key index: a put into `store.keys`, addressed by the IID of the key's store row under the lineage's key, so that the IID reveals neither the key nor its place in key order.
     -- Key order lives only inside the index's sealed meta files: each page's statistics carry the least and greatest 64-byte prefix of the keys it holds, and a range read decodes only the pages whose bounds meet the range.
-    -- See: index-store/src/store/sizes.rs, index-meta/src/fold_meta/group_counts.rs, index/src/store.rs, tx/src/transact/candidate/tally.rs, tx/src/transact/db_writer.rs, node/src/serving/sizes.rs
+    -- See: index-store/src/store/sizes.rs, index-meta/src/fold_meta/group_counts.rs, fold/src/store.rs, tx/src/transact/candidate/tally.rs, tx/src/transact/db_writer.rs, node/src/serving/sizes.rs
     kind: StoreSize | CountGroup | StoreKey
 }
 

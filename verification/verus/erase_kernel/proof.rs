@@ -10,19 +10,19 @@ mod marker_scan_page;
 mod marker_emission;
 #[path = "../../../rust/crates/tx/src/transact/address_close/presence_fold/admission.rs"]
 mod presence_fold;
-#[path = "../../../rust/crates/index/src/store/epoch_presence/admission.rs"]
+#[path = "../../../rust/crates/fold/src/store/epoch_presence/admission.rs"]
 mod epoch_presence;
-#[path = "../../../rust/crates/index/src/store/epoch_index_backfill/admission.rs"]
+#[path = "../../../rust/crates/fold/src/store/epoch_index_backfill/admission.rs"]
 mod epoch_index_backfill;
 #[path = "../../../rust/crates/reclaim/src/erase.rs"]
 mod production;
-#[path = "../../../rust/crates/index/src/store/closure_fence/admission.rs"]
+#[path = "../../../rust/crates/fold/src/store/closure_fence/admission.rs"]
 mod closure_floor;
 #[path = "../../../rust/crates/node/src/serving/custody_release/survivor_readiness/admission.rs"]
 mod survivor_readiness;
 #[path = "../../../rust/crates/tx/src/transact/address_close/settlement/admission.rs"]
 mod settlement_admission;
-#[path = "../../../rust/crates/index/src/store/epoch_claim/decision.rs"]
+#[path = "../../../rust/crates/fold/src/store/epoch_claim/decision.rs"]
 mod epoch_claim_decision;
 
 use vstd::prelude::*;

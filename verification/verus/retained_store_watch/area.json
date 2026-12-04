@@ -14,14 +14,14 @@
     "drop_position_byte": {
       "mutate": [
         {
-          "file": "rust/crates/index/src/store/stamp.rs",
+          "file": "rust/crates/fold/src/store/stamp.rs",
           "find": "(position >> 8u64) as u8, position as u8,",
           "replace": "(position >> 8u64) as u8, 0u8,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/store/stamp.rs",
+          "file": "rust/crates/fold/src/store/stamp.rs",
           "function": "encode",
           "category": "assertion failed"
         }
@@ -31,14 +31,14 @@
     "clobber_partition_prefix": {
       "mutate": [
         {
-          "file": "rust/crates/index/src/store/stamp.rs",
+          "file": "rust/crates/fold/src/store/stamp.rs",
           "find": "        i += 1;\n    }",
           "replace": "        i += 1;\n    }\n    if at > 0 { bytes[at - 1] = 0; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/store/stamp.rs",
+          "file": "rust/crates/fold/src/store/stamp.rs",
           "function": "fill",
           "category": "assertion failed"
         }
@@ -48,14 +48,14 @@
     "choose_later_range_touch": {
       "mutate": [
         {
-          "file": "rust/crates/index/src/store/watch/decision.rs",
+          "file": "rust/crates/fold/src/store/watch/decision.rs",
           "find": "    let first = if next < previous { next } else { previous };",
           "replace": "    let first = if next > previous { next } else { previous };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/store/watch/decision.rs",
+          "file": "rust/crates/fold/src/store/watch/decision.rs",
           "function": "range_minimum",
           "category": "postcondition not satisfied"
         }
@@ -65,14 +65,14 @@
     "drop_tied_range_ordinal": {
       "mutate": [
         {
-          "file": "rust/crates/index/src/store/watch/decision.rs",
+          "file": "rust/crates/fold/src/store/watch/decision.rs",
           "find": "        if position == self.position {",
           "replace": "        if position == self.position && self.matched_ranges.is_empty() {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/store/watch/decision.rs",
+          "file": "rust/crates/fold/src/store/watch/decision.rs",
           "function": "record_ordinal",
           "category": "postcondition not satisfied"
         }
