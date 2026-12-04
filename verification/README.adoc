@@ -242,8 +242,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The link:rtdb/RTDB/Repr/Recency.lean[recency laws] prove when an ordered shortcut agrees with the full fold and give a ceiling at a retained cut.
   The native replays check finite cohorts and an encoded history with an erase and untouched older rows.
   The merge replay checks the native heap and page adapter on finite batches. Temporal resolution and compaction output layout have separate refinement obligations.
-* `tla/Kernel.tla` explores a bounded protocol with one durable log and two terms and requests, plus the pinned and copied read variants.
-  It assumes durable append is atomic and does not implement a consensus provider.
+* The maintained history workload in `tla/RTDB.tla` checks durable acknowledgement, term fencing, whole batches, request uniqueness and pin stability for pinned and copied readers.
+  The workload assumes atomic durable append through an abstract log. link:tla/RTDBHistoryChecks.cfg[History safety] · link:tla/RTDBHistoryProgress.cfg[Acknowledgement progress] · link:rtdb/evidence/W1-history-and-log3-landed.md[Registered history cases]
 * The link:rtdb/RTDB/Core/Resolve.lean[resolution laws] prove that serialized and validated resolution preserve every increment in the comparison program.
   The link:rtdb/RTDB/Core/Controls.lean[blind-publish control] reaches a lost increment when both writers stage against the same predecessor and both publish.
   The kernel also checks that accepted batches use the ordered predecessor and that publishing a confirmed staged head preserves the resolver view.
