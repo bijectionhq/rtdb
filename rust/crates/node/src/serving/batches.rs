@@ -345,7 +345,8 @@ mod tests {
 
     #[tokio::test]
     async fn the_store_feeds_report_a_restore_to_a_cursor_at_its_cap_and_stop_a_page_from_below_at_the_cap() {
-        use crate::serving::{StoreChanges, changed_store_keys, store_touches};
+        use crate::serving::{changed_store_keys, store_touches};
+        use rtdb_index_store::StoreChanges;
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_index_meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
         let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };

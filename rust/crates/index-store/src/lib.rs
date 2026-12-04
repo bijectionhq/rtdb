@@ -4,3 +4,6 @@ pub mod holds;
 mod store;
 
 pub use store::*;
+
+mod store_changes;
+pub use store_changes::{StoreChangedKeys, StoreChanges};

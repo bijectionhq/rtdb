@@ -10,7 +10,7 @@ use rtdb_index_meta::{FoldMeta, RestoreMark, Cut};
 use rtdb_index_writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_index_store::watch::StoreWatchIndex;
 use rtdb_index_meta::store_rows::StoreReads;
-use rtdb_index_store::StoreView;
+use rtdb_index_store::{StoreChangedKeys, StoreChanges, StoreView};
 use rtdb_query::{QueryContext};
 use rtdb_index_reader::{ReadKey, ReadSet};
 use rtdb_cache::cache::BufferPool;
@@ -37,12 +37,10 @@ mod reads;
 mod sizes;
 pub(crate) use sizes::store_size_snapshot;
 pub mod ranked_ivf;
-mod store_changes;
 mod store_watch_window;
 mod visibility;
 pub use custody::{ConfirmedCustodyOccurrence, CustodyInventory, CustodyScan};
 pub use visibility::{ScopedLabels, ServingScope, ROW_VISIBILITY};
-pub use store_changes::{StoreChangedKeys, StoreChanges};
 pub(crate) use rtdb_index_meta::ScopedHold;
 
 #[derive(Clone)]

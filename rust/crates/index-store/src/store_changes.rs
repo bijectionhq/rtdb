@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use rtdb_index_store::{KeyRange, MAX_PAGE_ENTRIES};
+use crate::{KeyRange, MAX_PAGE_ENTRIES};
 use rtdb_index_meta::RestoreMark;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 
@@ -63,14 +63,14 @@ impl StoreChanges {
 
     /// This request without its continuation: a split group whose version a restore undid is never resumed, and the
     /// page starts again past the restore's record.
-    pub(crate) fn restarted(&self) -> Self {
+    pub fn restarted(&self) -> Self {
         Self { ranges: self.ranges.clone(), after: self.after, through: self.through, after_key: None, limit: self.limit }
     }
 
-    pub(crate) fn continues(&self) -> bool { self.after_key.is_some() }
+    pub fn continues(&self) -> bool { self.after_key.is_some() }
 
     /// One page of `groups`, which a feed bound reads no further than `upper`, at or below `through`.
-    pub(crate) fn page<'a, K: Iterator<Item = &'a [u8]>>(
+    pub fn page<'a, K: Iterator<Item = &'a [u8]>>(
         &self, floor: Basis, head: Basis, upper: Basis, groups: impl IntoIterator<Item = (Basis, usize, K)>,
     ) -> Result<StoreChangedKeys> {
         if self.after.database_id() != head.database_id() || self.after < floor {
