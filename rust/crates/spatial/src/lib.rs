@@ -13,7 +13,7 @@ pub use rtdb_expr::spatial::{Classification, Predicate};
 pub use lane::SpatialArtefacts;
 pub use nearest::PreparedNearest;
 pub use probe::Probe;
-pub use read::{NearestPosition, Page, PageOrder, PreparedProbe, PreparedRange, PreparedRegion, Request, committed_native_ready, gather_document, open_probe, path_ready, read_held, read_prepared, read_probe, SpatialPathExtension};
+pub use read::{NearestPosition, Page, PageOrder, PreparedPath, PreparedProbe, PreparedRange, PreparedRegion, Request, committed_native_ready, gather_document, open_probe, path_ready, read_held, read_prepared, read_probe, SpatialPathExtension};
 pub use rtdb_query::OwnedSpatialProjection as Projection;
 
 #[cfg(test)]

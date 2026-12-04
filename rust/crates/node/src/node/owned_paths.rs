@@ -259,8 +259,8 @@ impl OwnedPathReader<'_> {
     ) -> Result<(rtdb_spatial::Page, Option<OwnedRangeWitness>)> {
         self.held.admit_read().await?;
         let context = self.held.relation_context(relation)?;
-        let work = Box::pin(rtdb_spatial::read_probe(Arc::clone(&context), &self.held.owner, relation,
-            path, prepared, request, columns, probe));
+        let path = rtdb_spatial::PreparedPath { relation, path, region: prepared };
+        let work = Box::pin(rtdb_spatial::read_probe(Arc::clone(&context), &self.held.owner, path, request, columns, probe));
         let page = context.reading(work).await?;
         let witness = if observe { self.held.relation_witness(relation)? } else { None };
         self.held.check_relation(relation)?;

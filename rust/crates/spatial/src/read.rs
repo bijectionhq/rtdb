@@ -529,10 +529,10 @@ impl PreparedRegion {
     }
 }
 
-struct PreparedPath<'a> {
-    relation: &'a OwnedRelation,
-    path: &'a OwnedRelation,
-    region: &'a PreparedRegion,
+pub struct PreparedPath<'a> {
+    pub relation: &'a OwnedRelation,
+    pub path: &'a OwnedRelation,
+    pub region: &'a PreparedRegion,
 }
 
 pub async fn read_prepared(
@@ -549,10 +549,9 @@ pub async fn read_prepared(
 }
 
 pub async fn read_probe(
-    context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, path: &OwnedRelation,
-    region: &PreparedRegion, request: Request<'_>, columns: &[&str], probe: crate::Probe<'_>,
+    context: Arc<QueryContext>, owner: &str, prepared: PreparedPath<'_>, request: Request<'_>,
+    columns: &[&str], probe: crate::Probe<'_>,
 ) -> Result<Page> {
-    let prepared = PreparedPath { relation, path, region };
     read_page(context, owner, prepared, request, Projection::SelectedDocuments(columns), Some(probe)).await
 }
 
