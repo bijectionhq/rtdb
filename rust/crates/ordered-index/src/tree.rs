@@ -12,7 +12,7 @@ use bytes::Bytes;
 use futures::{TryStreamExt, stream::FuturesOrdered};
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_storage::{IoRegion, ObjectKey, cache::BufferPool, object_store::IndexPageScope};
+use rtdb_storage::{IoRegion, cache::BufferPool};
 use rtdb_types::{AnomalyKind, EventHeader, Iid, Interval, Result, Timestamp};
 use ring::digest::{SHA256, digest};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
@@ -21,6 +21,7 @@ use super::{
     correction, format_error, ipc,
     key::{Atom, AtomRef, Bucket},
     maintenance::cancelled,
+    pack::PackPages,
     postings::{KeyRow, Postings, Tuple},
     references, seek,
 };
@@ -778,100 +779,59 @@ pub(super) type Root = Option<Link>;
 #[derive(Default)]
 struct DecodedPages {
     bytes: usize,
-    entries: BTreeMap<ObjectKey, Arc<Node>>,
+    entries: BTreeMap<(i64, String), Arc<Node>>,
 }
 
 #[derive(Default)]
 pub(super) struct ReachablePages {
-    pub keys: BTreeSet<ObjectKey>,
+    pub keys: BTreeSet<(i64, String)>,
     pub bytes: u64,
     allocations: Vec<Arc<MemoryReservation>>,
 }
 
 pub(super) struct Tree {
     pub storage: Arc<BufferPool>,
-    pub directory: ObjectKey,
+    pub pages: Arc<PackPages>,
     pub scope: u64,
     pub memory: Arc<MemoryBudget>,
     decoded: Mutex<DecodedPages>,
-    // Drop this after the decoded cache.
-    permit: Option<Arc<dyn Send + Sync>>,
 }
 
 impl Tree {
     pub async fn new(
         storage: &Arc<BufferPool>,
-        directory: &ObjectKey,
+        pages: &Arc<PackPages>,
         memory: &Arc<MemoryBudget>,
         scope: u64,
     ) -> Result<Self> {
-        let permit = match storage.object_store().index_page_lifecycle() {
-            Some(lifecycle) => Some(
-                lifecycle
-                    .retain(IndexPageScope {
-                        index: directory,
-                        generation: scope,
-                    })
-                    .await?,
-            ),
-            None => None,
-        };
         Ok(Self {
             storage: storage.clone(),
-            directory: directory.clone(),
+            pages: Arc::clone(pages),
             scope,
             memory: memory.clone(),
             decoded: Mutex::default(),
-            permit,
         })
     }
 
     pub fn shares_result_buffers(&self) -> bool {
-        self.permit.is_none() || rtdb_query::encoding_ordered_batch()
+        true
     }
 
     pub fn retain_result_buffers(
         &self,
         reservation: &Arc<MemoryReservation>,
     ) -> Arc<dyn Send + Sync> {
-        match &self.permit {
-            Some(permit) => Arc::new((reservation.clone(), permit.clone())),
-            None => reservation.clone(),
-        }
+        reservation.clone()
     }
 
-    pub fn page_scope(&self) -> IndexPageScope<'_> {
-        IndexPageScope {
-            index: &self.directory,
-            generation: self.scope,
-        }
-    }
-
-    async fn admitted<T>(&self, work: impl Future<Output = T>) -> T {
-        match &self.permit {
-            Some(permit) => IoRegion::reading(rtdb_storage::HeldView::recovery(permit.clone()), work).await,
-            None => work.await,
-        }
-    }
-
-    pub fn pages(&self) -> Result<ObjectKey> {
-        Ok(ObjectKey::new(format!(
-            "{}/generations/{:016x}/pages",
-            self.directory, self.scope
-        ))?)
-    }
-
-    fn page_key(&self, generation: i64, digest: &str) -> Result<ObjectKey> {
+    fn page_id(generation: i64, digest: &str) -> Result<(i64, String)> {
         if generation < 0
             || digest.len() != 64
             || !digest.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
             return Err(format_error("Invalid ordered index page address"));
         }
-        Ok(ObjectKey::new(format!(
-            "{}/generations/{:016x}/pages/{generation:016x}/{digest}",
-            self.directory, self.scope,
-        ))?)
+        Ok((generation, digest.to_owned()))
     }
 
     fn leaf_link(&self, entries: Vec<EntryView<'_>>) -> Result<Link> {
@@ -929,7 +889,7 @@ impl Tree {
             Link::New(node) => return Ok(Arc::clone(node)),
             Link::Stored(pointer) => pointer,
         };
-        let object = self.page_key(pointer.generation, &pointer.digest)?;
+        let object = Self::page_id(pointer.generation, &pointer.digest)?;
         let cached = self.decoded.lock().entries.get(&object).cloned();
         if let Some(node) = cached {
             if node.entries != pointer.entries
@@ -945,15 +905,12 @@ impl Tree {
         }
         let bound = pointer.size.saturating_mul(8).saturating_add(4096);
         let opening = self.memory.reserve(bound)?;
-        // Derived index pages are rebuildable, and must never make a durable
-        // replica-local copy outside the object owner's erasure inventory.
-        let store = self.storage.object_store();
         let bytes = IoRegion::retaining(
             opening.clone(),
-            self.admitted(store.get_fresh_exact(&object, pointer.size)),
+            self.pages.read(pointer.generation, &pointer.digest, pointer.size, &self.memory),
         )
         .await?;
-        let workers = overlap_decode && self.permit.is_none() && bytes.len() >= MIN_PARALLEL_BRANCH_BYTES
+        let workers = overlap_decode && bytes.len() >= MIN_PARALLEL_BRANCH_BYTES
             && bytes.starts_with(&ipc::CONTINUATION);
         let (node, retained) = if workers
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
@@ -1431,12 +1388,8 @@ impl Tree {
             )?;
             let digest = page_digest(&encoded);
             let size = encoded.len();
-            let object = self.page_key(generation, &digest)?;
-            IoRegion::retaining(
-                output,
-                self.admitted(self.storage.object_store().put(&object, encoded.into())),
-            )
-            .await?;
+            Self::page_id(generation, &digest)?;
+            self.pages.stage(generation, digest.clone(), encoded.into(), output);
             let pointer = Arc::new(Pointer {
                 digest,
                 generation,
@@ -1462,13 +1415,13 @@ impl Tree {
             if cancellation.is_cancelled() {
                 return Err(cancelled());
             }
-            let key = self.page_key(pointer.generation, &pointer.digest)?;
+            let key = Self::page_id(pointer.generation, &pointer.digest)?;
             if reachable.keys.contains(&key) {
                 return Ok(());
             }
             let reservation = self
                 .memory
-                .reserve(key.as_str().len().saturating_add(512))?;
+                .reserve(key.1.len().saturating_add(512))?;
             reachable.keys.insert(key);
             reachable.allocations.push(reservation);
             reachable.bytes = reachable
@@ -1830,24 +1783,21 @@ mod count_tests {
 
         let store = Arc::new(MemoryStore::default());
         let storage = Arc::new(BufferPool::new(store, 1 << 20));
-        let directory = ObjectKey::new("ordered-page-digest")?;
+        let pages = PackPages::empty();
         let memory = MemoryBudget::new(1 << 20);
-        let tree = Tree::new(&storage, &directory, &memory, 0).await?;
+        let tree = Tree::new(&storage, &pages, &memory, 0).await?;
         let revision = Key::Revision(IndexRevision::through_time(Timestamp(1)));
         let root = tree.edit(None, vec![(revision, Some(Item::Revision(None)))])
             .await?.unwrap();
         let pointer = tree.persist(&root, 0, &mut BTreeMap::new(), &CancellationToken::new()).await?;
-        let path = tree.page_key(pointer.generation, &pointer.digest)?;
-        let store = storage.object_store();
-        let bytes = store.get(&path).await?;
+        let bytes = pages.staged_bytes(pointer.generation, &pointer.digest).expect("the persisted page is staged");
         assert_eq!(pointer.digest, format!("{:x}", Sha256::digest(&bytes)));
 
         let mut changed = bytes.to_vec();
         changed[0] ^= 1;
-        store.delete(&path).await?;
-        store.put(&path, Bytes::from(changed)).await?;
+        pages.replace_staged(pointer.generation, &pointer.digest, Bytes::from(changed));
 
-        let reopened = Tree::new(&storage, &directory, &memory, 0).await?;
+        let reopened = Tree::new(&storage, &pages, &memory, 0).await?;
         let error = reopened.open(&Link::Stored(pointer)).await.unwrap_err();
         assert_eq!(error.message.as_deref(), Some("Ordered index page checksum mismatch"));
         Ok(())
@@ -1856,10 +1806,10 @@ mod count_tests {
     #[tokio::test]
     async fn ordered_replay_groups_addresses_across_leaves_and_checks_only_reached_pages() -> Result<()> {
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let directory = ObjectKey::new("ordered-grouped-spans")?;
+        let pages = PackPages::empty();
         let memory = MemoryBudget::new(16 << 20);
         let token = CancellationToken::new();
-        let tree = Tree::new(&storage, &directory, &memory, 0).await?;
+        let tree = Tree::new(&storage, &pages, &memory, 0).await?;
         let address = |n: u16| {
             let mut iid = Iid::MIN;
             iid.0[..2].copy_from_slice(&n.to_be_bytes());
@@ -1878,14 +1828,11 @@ mod count_tests {
         let Page::Branch(children) = &node.page else { panic!("Expected multiple leaves"); };
         let Link::Stored(skipped) = &children[1] else { panic!("Expected a stored leaf"); };
         let Key::Row(skipped_address) = &skipped.first else { panic!("Expected a correction row"); };
-        let object = tree.page_key(skipped.generation, &skipped.digest)?;
-        let store = storage.object_store();
-        let mut bytes = store.get(&object).await?.to_vec();
+        let mut bytes = pages.staged_bytes(skipped.generation, &skipped.digest).expect("the skipped leaf is staged").to_vec();
         bytes[0] ^= 1;
-        store.delete(&object).await?;
-        store.put(&object, Bytes::from(bytes)).await?;
+        pages.replace_staged(skipped.generation, &skipped.digest, Bytes::from(bytes));
 
-        let tree = Tree::new(&storage, &directory, &memory, 0).await?;
+        let tree = Tree::new(&storage, &pages, &memory, 0).await?;
         let addresses = [0, 2, 5, 106, 107, 300, 318, 320].map(address);
         let addresses = addresses.each_ref();
         let spans = tree.spans_in_order(&root, &addresses, &token).await?;
@@ -1900,18 +1847,18 @@ mod count_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn ordered_replay_overlapped_branch_decode_validates_the_reference() -> Result<()> {
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let directory = ObjectKey::new("ordered-branch-decode")?;
+        let pages = PackPages::empty();
         let memory = MemoryBudget::new(16 << 20);
         let token = CancellationToken::new();
-        let tree = Tree::new(&storage, &directory, &memory, 0).await?;
+        let tree = Tree::new(&storage, &pages, &memory, 0).await?;
         let edits = (0..1200).map(|n| {
             (Key::Revision(IndexRevision::through_time(Timestamp(n))), Some(Item::Revision(None)))
         }).collect();
         let root = tree.edit(None, edits).await?.unwrap();
         let mut pointer = tree.persist(&root, 0, &mut BTreeMap::new(), &token).await?;
-        let bytes = storage.object_store().get(&tree.page_key(pointer.generation, &pointer.digest)?).await?;
+        let bytes = pages.staged_bytes(pointer.generation, &pointer.digest).expect("the branch is staged");
         assert!(bytes.starts_with(&ipc::CONTINUATION) && bytes.len() >= MIN_PARALLEL_BRANCH_BYTES);
-        let tree = Tree::new(&storage, &directory, &memory, 0).await?;
+        let tree = Tree::new(&storage, &pages, &memory, 0).await?;
         let valid = tree.open_page(&Link::Stored(Arc::clone(&pointer)), false, true).await?;
         assert_eq!(valid.entries, 1200);
         Arc::make_mut(&mut pointer).entries += 1;
@@ -1923,10 +1870,10 @@ mod count_tests {
     #[tokio::test]
     async fn rank_reads_persisted_cardinalities_across_leaf_boundaries() -> Result<()> {
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let directory = ObjectKey::new("count-test")?;
+        let pages = PackPages::empty();
         let memory = MemoryBudget::new(16 << 20);
         let cancel = CancellationToken::new();
-        let tree = Tree::new(&storage, &directory, &memory, 0).await?;
+        let tree = Tree::new(&storage, &pages, &memory, 0).await?;
         let edits = (0..150)
             .map(|n| (Key::Revision(IndexRevision::through_time(Timestamp(n))), Some(Item::Revision(None))))
             .collect();
@@ -1935,7 +1882,7 @@ mod count_tests {
             .persist(&root, 0, &mut BTreeMap::new(), &cancel)
             .await?;
         assert_eq!(pointer.entries, 150);
-        let reopened = Tree::new(&storage, &directory, &memory, 0).await?;
+        let reopened = Tree::new(&storage, &pages, &memory, 0).await?;
         let mut reachable = ReachablePages::default();
         reopened.mark(Arc::clone(&pointer), &mut reachable, &cancel).await?;
         assert!(reachable.keys.len() > 1);

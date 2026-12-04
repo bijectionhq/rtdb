@@ -16,14 +16,6 @@ pub fn is_trie_retirement_object(key: &str) -> bool {
         .is_some_and(|suffix| suffix.starts_with('/'))
 }
 
-/// Independently derived ordered indexes belong to one source history.
-pub const ORDERED_INDEX_ROOT: &str = "ordered-index/v2";
-
-pub fn is_ordered_index_object(name: &str) -> bool {
-    name == ORDERED_INDEX_ROOT || name.strip_prefix(ORDERED_INDEX_ROOT)
-        .is_some_and(|suffix| suffix.starts_with('/'))
-}
-
 
 pub fn lex_hex(value: u64) -> String {
     let body = format!("{value:x}");

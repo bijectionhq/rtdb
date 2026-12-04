@@ -88,12 +88,13 @@ pub enum SearchFileFormat {
     Logical,
 }
 
-/// The derived artefacts a node builds by default: search in `format`, spatial and vector, and entity history when
-/// any of them reads it.
+/// The derived artefacts a node builds by default: search in `format`, spatial, vector and ordered indexes, and entity
+/// history when any of them reads it.
 pub fn default_artefact_kinds(format: SearchFileFormat) -> Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>> {
     let mut kinds: Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>> = default_search(format).artefact_kinds.into_iter().chain([
         Arc::new(rtdb_spatial::SpatialArtefacts) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
         Arc::new(rtdb_vector::VectorArtefacts) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
+        Arc::new(rtdb_ordered_index::OrderedIndexArtefacts) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
     ]).collect();
     if kinds.iter().any(|kind| kind.enables_event_history()) {
         kinds.push(Arc::new(rtdb_maintenance::EntityHistoryArtefacts));

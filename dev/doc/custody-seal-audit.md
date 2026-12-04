@@ -193,8 +193,7 @@ Wrapper delegation inside `ObjectStore` implementations and non-`ObjectStore` re
 | `store/src/token_keys.rs:58` | token key wrapped by the key service | PASSTHROUGH |
 | `store/src/objects.rs:110`, `:116` | writer object | SEALED by the caller; no production caller outside `store` |
 | `node/src/database/tokens.rs:87` | `database_id` marker | CONFIG |
-| `ordered-index/src/checkpoint.rs:191`, `:351` | cleanup marker, ordered-index manifest | CONFIG |
-| `ordered-index/src/tree.rs:1437` | ordered-index page | CONFIG |
+| `ordered-index/src/maintenance.rs` (`publish`), through `index/src/derived.rs:59` | ordered-index pack: its pages and checkpoint | SEALED, derived artefact family |
 | `search/src/lane/forward.rs:66` | `tables/.../*.bin` search artefact | CONFIG, a family `UnitStore` would refuse |
 | `index/src/cow_pages.rs:46` | term-directory pages | CONFIG |
 | `storage/src/log/mod.rs:506` | offloaded replica-log payload | CONFIG |
@@ -218,7 +217,8 @@ Wrapper delegation inside `ObjectStore` implementations and non-`ObjectStore` re
    A unit can be sealed under a lineage destroyed after the publication began; collection then deletes it, but it is written.
    Fixed in `d4ec1d3137`: each object after a publication's first leases its keyring, and the keyring read checks the lineage.
 4. **S4, medium: classic sealing is all or nothing by configuration.**
-   The ordered index, search artefacts, term-directory pages and replica payloads have no family and are plaintext whenever no vault is configured, and the e2e test does not reach them.
+   Search artefacts, term-directory pages and replica payloads have no family and are plaintext whenever no vault is configured, and the e2e test does not reach them.
+   The ordered index left this list when its pages and checkpoints became derived packs, sealed under their publication's keyring; its out-of-catalog manifests, cleanup markers and pages are gone.
 5. **S5, low: `write_birth` bypasses `UnitStore`** (`db/src/domain/lineage_secrets.rs:109`), so the family check never runs for it; the family is passthrough, so nothing leaks.
 
 ### Proposed type shape
@@ -286,7 +286,7 @@ Why it is enforced by types:
 
 - To `Sealer::seal` plus `put_unit`: `db/src/domain/erasure.rs:67`, the eight `db/src/domain/erase_ledger.rs` sites, `replication/src/flush.rs:260`, `:311`, `:320`, `index/src/derived.rs:53`, `:59`, `index/src/catalog/pages.rs:684`, `maintenance/src/allocation.rs:77`, `maintenance/src/rewrite.rs:77`, `replication/src/crash_log.rs:151`, `store/src/objects.rs:110`, `:116`.
 - To `put_passthrough`: `db/src/domain.rs:286`, `db/src/multi/roots.rs:457`, `:483`, `db/src/domain/versioned.rs:53`, `db/src/domain/tags.rs:93`, `db/src/domain/lineage_secrets.rs:42`, `db/src/domain/collection.rs:824`, `db/src/domain/collection/retirements.rs:80`, `:152`, `store/src/token_keys.rs:58`, `storage/src/reclaim/ledger.rs:393`, `storage/src/sealing/classic.rs:141`, `s3/src/terminal.rs:116`, `:117`.
-- Needing a family or a seal decision first: `replication/src/serving/source.rs:96` (S1), `replication/src/driver/intake.rs:802` (S2), `node/src/database/tokens.rs:87`, `ordered-index/src/checkpoint.rs:191`, `:351`, `ordered-index/src/tree.rs:1437`, `search/src/lane/forward.rs:66`, `index/src/cow_pages.rs:46`, `storage/src/log/mod.rs:506`.
+- Needing a family or a seal decision first: `replication/src/serving/source.rs:96` (S1), `replication/src/driver/intake.rs:802` (S2), `node/src/database/tokens.rs:87`, `search/src/lane/forward.rs:66`, `index/src/cow_pages.rs:46`, `storage/src/log/mod.rs:506`.
 - Removed: `create_allocated` and `storage/src/reclaim/allocate.rs:164`, which has no production constructor; `put_private_file` and the `put_*_with_publication` pair fold into `put_unit`'s returned `StoredUnit`.
 - Wrappers: `UnitStore` and `EncryptingStore` become the two `Sealer` sources; `CachedStore` and `PinnedReads` become `RawStore` wrappers.
 

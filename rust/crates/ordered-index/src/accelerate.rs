@@ -28,9 +28,9 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    Definition, OwnedProjection, checkpoint, definitions,
+    Definition, OwnedProjection, definitions,
     key::{Atom, AtomRef, Bucket, Family, family, owned_family},
-    maintenance::{cancelled, read_root, source_frontier, source_rows},
+    maintenance::{cancelled, open_index, read_root, source_frontier, source_rows},
     postings::{Kind, Tuple},
     tree::{Cursor, Hit, KeyRef, Measure, MeasureDomain, Root, Tree, cardinality_overflow},
 };
@@ -694,15 +694,13 @@ async fn use_index(
         }));
     }
 
-    let directory = definition.directory()?;
     let through = source_frontier(request.snapshot, &definition.table);
-    let checkpoint =
-        checkpoint::latest(request.storage, &directory, request.memory, through).await?;
+    let (pages, checkpoint) = open_index(request.storage, request.snapshot, definition, request.memory).await?;
     if checkpoint.is_none() && through >= 0 {
         return Ok(None);
     }
     let scope = checkpoint.as_ref().map_or(0, |checkpoint| checkpoint.scope);
-    let tree = Tree::new(request.storage, &directory, request.memory, scope).await?;
+    let tree = Tree::new(request.storage, &pages, request.memory, scope).await?;
     let system_at = request.bounds.system_time.lower();
     let Some(root) = read_root(
         &tree,
@@ -756,9 +754,7 @@ async fn covered_root(
     definition: &Definition,
     present: Timestamp,
 ) -> Result<(Tree, Root)> {
-    let through = source_frontier(snapshot, &definition.table);
-    let directory = definition.directory()?;
-    let checkpoint = checkpoint::latest(storage, &directory, &context.memory, through).await?;
+    let (pages, checkpoint) = open_index(storage, snapshot, definition, &context.memory).await?;
     let durable_rows = source_rows(snapshot, &definition.table);
     let covered_rows = checkpoint
         .as_ref()
@@ -768,7 +764,7 @@ async fn covered_root(
         return Err(super::uncovered_owned_range());
     }
     let scope = checkpoint.as_ref().map_or(0, |checkpoint| checkpoint.scope);
-    let tree = Tree::new(storage, &directory, &context.memory, scope).await?;
+    let tree = Tree::new(storage, &pages, &context.memory, scope).await?;
     let root = read_root(
         &tree,
         definition,
@@ -1970,13 +1966,13 @@ mod tests {
 
     #[tokio::test]
     async fn vacant_range_covers_future_matching_activation_and_expiry() -> Result<()> {
-        use rtdb_storage::{MemoryStore, ObjectKey, cache::BufferPool};
+        use rtdb_storage::{MemoryStore, cache::BufferPool};
 
         use super::super::{postings::KeyRow, tree::{Address, Item, Key}};
 
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
         let memory = MemoryBudget::new(16 << 20);
-        let tree = Tree::new(&storage, &ObjectKey::new("range-clock-test")?, &memory, 0).await?;
+        let tree = Tree::new(&storage, &crate::pack::PackPages::empty(), &memory, 0).await?;
         let mut edits = Vec::new();
         for (key, from, to) in [(1, 0, 16), (2, 16, 24), (3, 8, 16)] {
             for bucket in Bucket::cover(rtdb_types::Interval::new(Timestamp(from), Timestamp(to))?) {

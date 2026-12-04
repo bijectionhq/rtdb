@@ -4,7 +4,9 @@ mod correction;
 mod domain;
 mod ipc;
 mod key;
+mod lane;
 mod maintenance;
+mod pack;
 mod postings;
 mod projection;
 mod references;
@@ -20,17 +22,17 @@ use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, read_owned_entit
 use rtdb_index::Snapshot;
 use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_storage::ObjectKey;
 use rtdb_types::{Anomaly, Instant, LogicalType, Result, ScalarType, TableRef, Value};
 use rtdb_types::AnomalyKind;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 pub use accelerate::{OrderedIndexAccelerator, RowBounds};
+pub use lane::OrderedIndexArtefacts;
 pub use maintenance::OrderedIndexMaintenance;
+pub use pack::KIND;
 pub use usage::{Inventory, owned_file_bytes};
 
-use rtdb_format::keys::ORDERED_INDEX_ROOT as INDEX_ROOT;
 const LEAF_LAYOUT_VERSION: u8 = 11;
 const PAGE_LAYOUT_VERSION: u8 = 15;
 const CATALOG: (&str, &str) = ("xt", "ordered_indexes");
@@ -44,7 +46,8 @@ struct Definition {
 }
 
 impl Definition {
-    fn directory(&self) -> Result<ObjectKey> {
+    /// The artefact id its packs are recorded under: a digest of the definition and the page layout, never its name.
+    fn artefact_id(&self) -> Result<rtdb_format::keys::ArtefactId> {
         let mut digest = Sha256::new();
         serde_json::to_writer(
             &mut digest,
@@ -52,16 +55,14 @@ impl Definition {
                 &self.table.schema,
                 &self.table.table,
                 &self.name,
+                &self.columns,
                 self.version,
                 PAGE_LAYOUT_VERSION,
             ),
         )
         .map_err(format_error)?;
-        let digest = digest.finalize();
-        Ok(ObjectKey::new(format!(
-            "{INDEX_ROOT}/{:016x}-{digest:x}",
-            self.version
-        ))?)
+        let digest = hex::encode(&digest.finalize()[..16]);
+        Ok(rtdb_format::keys::ArtefactId::built_in(format!("oi{PAGE_LAYOUT_VERSION}h{digest}")))
     }
 
     fn payload_bytes_for(&self, table: &TableRef) -> Result<usize> {
@@ -821,27 +822,19 @@ mod tests {
     }
 
     #[test]
-    fn definition_directory_includes_the_page_layout_version() -> Result<()> {
+    fn the_artefact_id_changes_with_the_page_layout_and_names_no_index() -> Result<()> {
         let definition = Definition {
             name: "path / \\ \" é".into(),
             table: TableRef::new("quoted\n", "表"),
             columns: vec!["key".into(), "_id".into()],
             version: 12345,
         };
-        let preimage = serde_json::to_vec(&(
-            &definition.table.schema,
-            &definition.table.table,
-            &definition.name,
-            definition.version,
-            PAGE_LAYOUT_VERSION,
-        ))
-        .map_err(format_error)?;
-        let expected = ObjectKey::new(format!(
-            "{INDEX_ROOT}/{:016x}-{:x}",
-            definition.version,
-            Sha256::digest(&preimage),
-        ))?;
-        assert_eq!(definition.directory()?, expected);
+        let id = definition.artefact_id()?;
+        assert_eq!(id.ordinal, rtdb_format::keys::BUILT_IN_ARTEFACT_ORDINAL);
+        assert!(id.encoding.starts_with(&format!("oi{PAGE_LAYOUT_VERSION}h")));
+        assert!(!id.encoding.contains("path") && !id.encoding.contains("key"));
+        let other = Definition { version: 12346, ..definition.clone() };
+        assert_ne!(other.artefact_id()?, id);
         Ok(())
     }
 }

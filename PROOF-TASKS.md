@@ -221,3 +221,10 @@ No prover runs until the final pass: a written task names its checker command in
 - files: `verification/verus/system_time/proof.rs`, `rust/crates/node/src/node/owned_paths.rs`
 - obligation: Check the correspondence for ordered range evidence and lifetime release against the relocated path reader.
 - maps-to: `dev/doc/ordered-index.allium` held range release and `dev/doc/fts.allium` `CapturedReadAdmission`
+
+## P23 Ordered-index pack chains and their structural coverage
+- status: todo
+- files: `rust/crates/ordered-index/src/maintenance.rs` (`tail_after`, `source_frontier`, `OrderedIndexMaintenance::{refresh_index, advance, rebuild}`, `read_flushed_root`), `rust/crates/ordered-index/src/pack.rs` (`chain`, `PackSpan::decode`, `PackPages::read`); `verification/verus/ordered_replay/area.json`, which still mounts `rust/crates/ordered-index/src/replay_coverage.rs`, whose row-count law no longer gates publication or reads.
+- obligation: (1) a checkpoint through `t` is advanced or read only while every live trie of its table at a position past `t` is a level-0 trie, and the tries replayed after it are exactly those, in source order, so no event is replayed twice or skipped; (2) `chain` returns a chain only when its packs share one scope and their spans tile `(-1, head.through]` without gap or overlap, so a page's generation names exactly one pack; (3) a page is read from the pack whose span holds its generation, at the length its reference records, and checked against its digest; (4) a rebuild replays every live trie once and retires, in the same publication, every pack its definition version records; (5) an advance whose inputs hold an erase declines.
+- maps-to: `dev/doc/db.allium` `OrderedIndexReplay` (`PackChain`, `StructuralCoverage`, `ErasureBeforePublication`)
+- mutation-controls: `tail_after` admitting a level-1 trie past the checkpoint; `chain` accepting a pack of another scope or a span that overlaps its predecessor; `PackPages::read` taking the first pack rather than the covering one; `rebuild` omitting the retirements; `advance` ignoring `cuts.scope` — each must fail.

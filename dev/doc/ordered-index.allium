@@ -19,10 +19,10 @@ entity Checkpoint {
 -- Invariants
 --
 -- Repeating a declaration with IF NOT EXISTS preserves the definition and its generation.
--- A checkpoint covers the table catalog's durable event count at its frontier.
--- The checkpoint becomes usable after every referenced page is durable.
--- A manifest read admits the selected extent before fetching its body and matches the physical version when the storage owner exposes one.
--- Immutable publication evidence confirms a checkpoint's exact bytes before reclamation begins.
+-- A checkpoint is published in a pack: a derived file holding the pages its step wrote and its manifest, recorded on the table's newest live tries (db.allium: OrderedIndexReplay).
+-- A pack's record carries its span, its rebuild scope and its replayed source rows, and its artefact id is a digest of the definition and layout, never a name.
+-- A checkpoint covers every live trie at or before its frontier, and is usable only while every pack of its chain from its rebuild is recorded.
+-- A manifest read admits the head pack's manifest extent before decoding it, and refuses a manifest that disagrees with its record's span.
 -- A checkpoint root owns its retained pointer backing after manifest decode workspace is released.
 -- A root contains each winning indexed row over disjoint valid-time spans at its system-time point.
 -- Aligned bucket decomposition places an eligible row in exactly one of the prefixes containing a valid-time point.
@@ -53,8 +53,8 @@ entity Checkpoint {
 -- Ordered-index checkpoint manifests, revision directories, and branch pages use Arrow IPC on every store.
 -- Posting and correction pages carry Arrow IPC payloads.
 -- The checkpoint checksum binds its frontier, page scope, source row count, and optional revision root reference.
--- Maintenance builds a missing checkpoint at the adopted frontier from the captured source events.
--- A reader validates each immutable page's size and digest before decoding its contents.
+-- Maintenance advances a checkpoint over the level-0 tries after it, and rebuilds from every live trie once compaction has written one past it.
+-- A reader finds a page in the pack whose span holds its generation, and validates its size and digest before decoding its contents.
 -- Arrow references bind the measured subtree count, domain, and coefficient alongside the full key fences.
 -- One Arrow reference row binds the pointer identity once and carries its first and last typed fences separately.
 -- An Arrow posting fence can share its address bytes under the reservation already held by its key tuple.
@@ -84,19 +84,19 @@ entity Checkpoint {
 -- All participating equality classes must be adjacent in the index order.
 -- On the ordinary fallback plan, an input-opening error takes precedence over an OFFSET or FETCH error.
 -- After the input opens, OFFSET is checked before FETCH.
--- An erasure removes the IID's old membership from every affected root and makes unreachable pages collectible.
+-- An erasure removes the IID's old membership from every affected root, and the rebuild that follows retires the packs that held it.
 -- Replay discovers captured erase cuts before it writes pages, and projects each IID from its latest erase onward.
 -- Replay can retain decoded input pages through erase discovery and key projection within its memory budget.
 -- Replay validates every input row's event controls before projecting selected rows in bounded chunks.
 -- Revisions assembled in the same replay share each complete identity's retained bytes and reservation.
 -- When retention is declined, replay can read exact IPC blocks from the held source in file order.
 -- Each range agrees with the observed file identity, and the replay releases its backing after key projection.
--- A checkpoint's page scope is zero before the first captured erase, and one past the last source block containing an erase afterward.
--- Every page reachable from a checkpoint uses that checkpoint's scope. Page addresses within the scope retain their source block.
--- After the replacement checkpoint is published, collection releases older scopes and preserves pages staged in newer scopes.
--- Data compaction preserves input events and changes no ordered-index checkpoint.
+-- A rebuild's scope is one past its frontier, and every pack of its chain carries that scope.
+-- Page addresses within a chain retain their source block, which names the one pack whose span holds it.
+-- A rebuild retires every pack its definition version records in its own publication, and collection takes them once no root reaches them.
+-- Compaction that replaces a pack's tries breaks every chain through it, and the next step rebuilds.
 -- A millisecond date key uses the UTC day containing its value, including for negative milliseconds.
 -- Date32 and Date64 values on the same day use the same epoch-day key.
 -- The layout version participates in every definition's derived address.
 -- Older postings with truncating Date64 keys are bypassed while the new layout is built.
--- Replacing a layout retires the former address with the same storage fences as a dropped definition.
+-- A pass retires every pack of a definition version that has left force, as it does a dropped definition's.

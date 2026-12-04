@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use rtdb_format::page_layout::ObjectForm;
 use bytes::Bytes;
 use parking_lot::RwLock;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::ops::Range;
@@ -319,23 +319,6 @@ impl RetainedBytes {
     }
 }
 
-/// A derived ordered index's published page namespace.
-#[derive(Clone, Copy)]
-pub struct IndexPageScope<'a> {
-    pub index: &'a ObjectKey,
-    pub generation: u64,
-}
-
-/// The hosted store's authority over indexed page copies and their retirement.
-/// A retained permit covers decoded pages and provider requests spawned while
-/// holding it. The retirement operation records the obligation before returning.
-#[async_trait]
-pub trait IndexPageLifecycle: Send + Sync {
-    async fn retain(&self, scope: IndexPageScope<'_>) -> Result<Arc<dyn Send + Sync>>;
-    async fn retire_before(&self, scope: IndexPageScope<'_>) -> Result<()>;
-    async fn retire_dropped(&self, active: &BTreeSet<ObjectKey>, through: i64) -> Result<()>;
-}
-
 #[async_trait]
 pub trait ObjectStore: Send + Sync {
     /// Whether physical transfers already acquire provider capacity.
@@ -351,7 +334,6 @@ pub trait ObjectStore: Send + Sync {
     async fn require_erasure_catalog(&self, _cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<()> { Ok(()) }
     /// Published checkpoint files survive a process restart on the same storage.
     fn syncs_checkpoints(&self) -> bool { false }
-    fn index_page_lifecycle(&self) -> Option<&dyn IndexPageLifecycle> { None }
     /// This store's part in the catalog's lifetime; `None` grants no custody and releases at once.
     fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { None }
     /// This store's part in search; `None` stages nothing.

@@ -580,7 +580,8 @@ fn world_tombstone(
 mod tests {
     use super::*;
     use rtdb_index::{IndexBatch, StoredEvent, StoredOperation};
-    use rtdb_storage::{MemoryStore, ObjectKey, cache::BufferPool};
+    use rtdb_storage::{MemoryStore, cache::BufferPool};
+    use crate::pack::PackPages;
     use rtdb_types::{StructFields, Value};
 
     fn put(id: i64, system: i64, valid: Interval, key: i64) -> StoredEvent {
@@ -672,9 +673,9 @@ mod tests {
     #[tokio::test]
     async fn ordered_replay_grouping_keeps_the_cut_and_applies_later_erases() -> Result<()> {
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20));
-        let directory = ObjectKey::new("ordered-read-ahead")?;
+        let pages = PackPages::empty();
         let memory = MemoryBudget::new(32 << 20);
-        let tree = Tree::new(&storage, &directory, &memory, 0).await?;
+        let tree = Tree::new(&storage, &pages, &memory, 0).await?;
         let token = CancellationToken::new();
         let original: Vec<_> = (0..100).map(|id| put(id, 0, Interval::ALL, id)).collect();
         let through = IndexRevision::through_time(Timestamp(1));
@@ -687,7 +688,7 @@ mod tests {
         live.push(erased);
         live.push(put(20, 2, Interval::ALL, 1000));
         let replay = changes(&live, &memory, &token);
-        let tree = Tree::new(&storage, &directory, &memory, 0).await?;
+        let tree = Tree::new(&storage, &pages, &memory, 0).await?;
         let replayed = replay.read(&tree, Some(Link::Stored(pointer)), through, EventOrder::OldestFirst, &token).await?;
         let expected: Vec<_> = original.iter().enumerate().filter(|(id, _)| *id != 10)
             .map(|(id, event)| (100 + id as i128, event.iid)).collect();
@@ -791,7 +792,7 @@ mod tests {
         ];
         let memory = MemoryBudget::new(32 << 20);
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20));
-        let tree = Tree::new(&storage, &ObjectKey::new("world-index")?, &memory, 0).await?;
+        let tree = Tree::new(&storage, &PackPages::empty(), &memory, 0).await?;
         let token = CancellationToken::new();
         let batch = IndexBatch::from_events(&events, &StructFields::new(), &memory)?;
         let mut changes = Changes::default();
@@ -822,10 +823,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_correction_retracts_the_original_bucket_and_a_pin_keeps_its_root() {
-        let directory = ObjectKey::new("index").unwrap();
+        let pages = PackPages::empty();
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20));
         let memory = MemoryBudget::new(32 << 20);
-        let tree = Tree::new(&storage, &directory, &memory, 0).await.unwrap();
+        let tree = Tree::new(&storage, &pages, &memory, 0).await.unwrap();
         let token = CancellationToken::new();
         let mut roots = RevisionRoots::default();
         let original = put(1, 0, Interval::from_micros(0, 16).unwrap(), 90);
@@ -867,8 +868,8 @@ mod tests {
 
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20));
         let memory = MemoryBudget::new(32 << 20);
-        let directory = ObjectKey::new("tied-revisions").unwrap();
-        let tree = Tree::new(&storage, &directory, &memory, 0).await.unwrap();
+        let pages = PackPages::empty();
+        let tree = Tree::new(&storage, &pages, &memory, 0).await.unwrap();
         let token = CancellationToken::new();
         let mut roots = RevisionRoots::default();
         let mut first = put(1, 40, Interval::ALL, 2);
@@ -892,10 +893,10 @@ mod tests {
     async fn an_erase_removes_only_the_complete_key_at_a_shared_iid() {
         use rtdb_types::EntityId;
 
-        let directory = ObjectKey::new("shared-iid-index").unwrap();
+        let pages = PackPages::empty();
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20));
         let memory = MemoryBudget::new(32 << 20);
-        let tree = Tree::new(&storage, &directory, &memory, 0).await.unwrap();
+        let tree = Tree::new(&storage, &pages, &memory, 0).await.unwrap();
         let token = CancellationToken::new();
         let mut roots = RevisionRoots::default();
         let mut first = put(1, 0, Interval::ALL, 2);
@@ -926,10 +927,10 @@ mod tests {
 
     #[tokio::test]
     async fn an_erasure_scrubs_older_revisions_and_respects_commit_order() {
-        let directory = ObjectKey::new("index").unwrap();
+        let pages = PackPages::empty();
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20));
         let memory = MemoryBudget::new(32 << 20);
-        let tree = Tree::new(&storage, &directory, &memory, 0).await.unwrap();
+        let tree = Tree::new(&storage, &pages, &memory, 0).await.unwrap();
         let token = CancellationToken::new();
         let mut roots = RevisionRoots::default();
         let original = put(1, 0, Interval::ALL, 2);

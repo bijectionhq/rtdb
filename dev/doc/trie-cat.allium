@@ -618,7 +618,7 @@ rule RemoveArtefact {
 ------------------------------------------------------------
 -- Rules: Derived publication
 --
--- A builder of derived files (search runs, entity histories, spatial files) does not write the catalog.
+-- A builder of derived files (search runs, entity histories, spatial and vector files, ordered-index packs) does not write the catalog.
 -- It submits a derived `PublishRecord` to the database's writer, which appends it only when the catalog decides it applies, and every node folds it on replay.
 -- Publication and retirement are both derived from that one record: there is no separate artefacts-removed record in the native model.
 -- See: index/src/catalog/publish.rs (TableCat::decide_derived, TableCat::derive), format/src/publication.rs (Retirement)

@@ -6,12 +6,10 @@ use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::{PublishRecord, database::proto::{DatabaseConfig, database_config}, keys::TrieKey};
 use rtdb_index::{DerivedPublisher, PartitionState, catalog::{BoundedCatalog, Decision, PageCache}, fold_meta::FoldMetaLimits};
-use rtdb_maintenance::{ArtefactDriver, ArtefactHandle, CatalogSource, CollectionObserver, CompactionDriver, CompactionExecutor, CompactionHandle, CompactionJob, CompactionPublisher, CycleDriver, CycleHandle, CycleWorker, SegmentCompactor};
+use rtdb_maintenance::{ArtefactDriver, ArtefactHandle, CatalogSource, CollectionObserver, CompactionDriver, CompactionExecutor, CompactionHandle, CompactionJob, CompactionPublisher, SegmentCompactor};
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactKind, SnapshotSource};
-use rtdb_ordered_index::OrderedIndexMaintenance;
 use rtdb_replication::{PartitionLogs, ProgressMonitor, ReplicationDriver, ReplicationHandle, Role, TermHandle};
-use rtdb_query::DatabaseSnapshot;
-use rtdb_storage::{HeldView, IoRegion, ObjectStore, cache::{BufferPool, CacheBudget}};
+use rtdb_storage::{IoRegion, ObjectStore, cache::{BufferPool, CacheBudget}};
 use rtdb_tx::{ResolveContext, TransactionAuthorization};
 use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, ReplicaPosition, Result, SourcePosition, Term, TransactionKey};
 use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard, Semaphore, mpsc, watch};
@@ -21,8 +19,6 @@ use tokio_util::sync::CancellationToken;
 use crate::{Clock, DatabaseCatalog, ExternalSource, ExternalSourceFactory, ExternalSources, NodeOptions, REPLICA_BEHIND, ReplicaReadIndex, ResourceDriver, ResourceFactory, catalog::{CatalogCommand, CatalogEffects}};
 
 pub(crate) mod tokens;
-
-type OrderedIndexCycle = watch::Sender<Option<CycleHandle>>;
 
 /// Cell routing coordinates. The directory epoch identifies the placement
 /// session while the application series acquires its own log writer epoch.
@@ -76,7 +72,6 @@ pub struct Database {
     fragment_origin: Option<rtdb_query::FragmentOrigin>,
     compaction: Option<CompactionHandle>,
     artefacts: Vec<ArtefactHandle>,
-    ordered_cycle: Option<OrderedIndexCycle>,
     cancellation: CancellationToken,
     io: Arc<IoRegion>,
 }
@@ -365,15 +360,6 @@ impl Database {
     /// Builds every artefact the lanes can currently build, returning once each is published or with the first failure.
     pub async fn build_artefacts(&self) -> Result<()> {
         for lane in &self.artefacts { lane.build_all().await?; }
-        if let Some(cycle) = &self.ordered_cycle {
-            let mut installed = cycle.subscribe();
-            let wait = async {
-                let cycle = installed.wait_for(Option::is_some).await.map_err(|_| closed())?;
-                cycle.as_ref().cloned().ok_or_else(closed)
-            };
-            let order = self.cancellation.run_until_cancelled(wait).await.ok_or_else(closed)??;
-            order.await_cycle().await?;
-        }
         Ok(())
     }
     pub async fn flush(&self) -> Result<SourcePosition> {
@@ -651,17 +637,10 @@ impl DatabaseFactory {
             let source = if self.options.replication.enabled && self.options.replication.may_lead && !read_only {
                 match &configuration.external_source { Some(source) => Some(self.external_factory(source)?.open(source, &name, Arc::clone(&io)).await?), None => None }
             } else { None };
-            let ordered_worker = (!read_only && !sealed_local_erasure && self.options.replication.enabled && self.options.replication.may_lead).then(|| Arc::new(OrderedIndexCycleWorker {
-                index: OrderedIndexMaintenance::new(name.clone(), Arc::clone(&storage), Arc::clone(&self.memory)),
-                storage: Arc::clone(&storage),
-                clock: Arc::clone(&self.clock),
-                snapshots: Arc::clone(&snapshots),
-            }));
-            let ordered_cycle = ordered_worker.as_ref().map(|_| watch::channel(None).0);
             let mut maintenance_options = self.options.clone();
             if sealed_local_erasure { maintenance_options.automatic_gc = false; }
             let supervisor = MaintenanceSupervisor { replication: replication.clone(), compaction: compaction.clone(), artefacts: artefacts.clone(),
-                options: maintenance_options, source, ordered_worker, ordered_cycle: ordered_cycle.clone() };
+                options: maintenance_options, source };
             let fragment_origin = resources.fragment_storage.map(|storage| rtdb_query::FragmentOrigin {
                 storage, replica_epoch: logs.replica_epoch.0,
             });
@@ -686,7 +665,7 @@ impl DatabaseFactory {
                 custody_provider: Default::default(), replica_read_index: opened_logs.replica_read_index,
                 await_authority: opened_logs.await_authority,
                 transaction_admission: RwLock::default(), submitted_bytes: AtomicU64::new(0),
-                query_cpu, fragment_origin, compaction, artefacts, ordered_cycle, cancellation: cancellation.clone(), io: Arc::clone(&io) });
+                query_cpu, fragment_origin, compaction, artefacts, cancellation: cancellation.clone(), io: Arc::clone(&io) });
             let driver = DatabaseDriver { database: Arc::clone(&database), replication: replica_driver, compactor,
                 artefacts: artefact_drivers, live_artefacts, supervisor, logs: opened_logs.drivers, log_cancellation };
             Ok(OpenedDatabase { database, driver, secondaries })
@@ -829,7 +808,7 @@ impl DerivedPublisher for PublishArtefacts {
         self.replication.term().ok_or_else(not_leading)?.publish_derived(record).await
     }
 }
-struct TermRegion { term: Term, cancellation: CancellationToken, ordered: Option<CycleHandle>, tasks: JoinSet<Result<()>> }
+struct TermRegion { term: Term, cancellation: CancellationToken, tasks: JoinSet<Result<()>> }
 impl TermRegion {
     async fn join(mut self) -> Result<()> {
         self.cancellation.cancel();
@@ -839,32 +818,12 @@ impl TermRegion {
     }
 }
 
-struct OrderedIndexCycleWorker {
-    index: OrderedIndexMaintenance,
-    storage: Arc<BufferPool>,
-    clock: Arc<dyn Clock>,
-    snapshots: Arc<dyn SnapshotSource>,
-}
-
-#[async_trait]
-impl CycleWorker for OrderedIndexCycleWorker {
-    async fn collect(&self, cancellation: &CancellationToken) -> Result<()> {
-        let partition = self.snapshots.snapshot();
-        let snapshot = partition.snapshot();
-        let read = DatabaseSnapshot::new(vec![partition.read(snapshot.clone())?], Arc::clone(&self.storage));
-        let view = HeldView::catalog(self.storage.object_store().as_ref(), partition, snapshot.catalog_cut()).await?;
-        IoRegion::reading(view, self.index.refresh(&snapshot, &read, || self.clock.now(), cancellation)).await
-    }
-}
-
 struct MaintenanceSupervisor {
     replication: ReplicationHandle,
     compaction: Option<CompactionHandle>,
     artefacts: Vec<ArtefactHandle>,
     options: NodeOptions,
     source: Option<Box<dyn ExternalSource>>,
-    ordered_worker: Option<Arc<OrderedIndexCycleWorker>>,
-    ordered_cycle: Option<OrderedIndexCycle>,
 }
 
 impl MaintenanceSupervisor {
@@ -881,15 +840,7 @@ impl MaintenanceSupervisor {
             let token = cancellation.clone();
             tasks.spawn(async move { source.run(term, after, status, token).await });
         }
-        let ordered = if let Some(worker) = &self.ordered_worker {
-            let worker: Arc<dyn CycleWorker> = worker.clone();
-            let (driver, handle) = CycleDriver::new(worker, self.options.automatic_artefacts, self.options.command_capacity)?;
-            tasks.spawn(driver.run(cancellation.clone()));
-            handle.signal();
-            Some(handle)
-        } else { None };
-        if let Some(cycle) = &self.ordered_cycle { cycle.send_replace(ordered.clone()); }
-        Ok(TermRegion { term: handle.term(), cancellation, ordered, tasks })
+        Ok(TermRegion { term: handle.term(), cancellation, tasks })
     }
     async fn run(mut self, cancellation: CancellationToken) -> Result<()> {
         let mut status = self.replication.watch_status();
@@ -900,7 +851,6 @@ impl MaintenanceSupervisor {
             let current = status.borrow_and_update().clone();
             let term = match current.role { Role::Leading(term) => Some(term), _ => None };
             if region.as_ref().map(|region| region.term) != term {
-                if let Some(cycle) = &self.ordered_cycle { cycle.send_replace(None); }
                 if let Some(previous) = region.take() { if let Err(error) = previous.join().await { if !cancellation.is_cancelled() && error.category != AnomalyCategory::Interrupted { break Err(error); } } }
                 if let Some(handle) = self.replication.term() {
                     tokio::select! {
@@ -919,7 +869,6 @@ impl MaintenanceSupervisor {
                 adopted = next;
                 if let Some(compaction) = &self.compaction { compaction.signal_block(); }
                 for lane in &self.artefacts { lane.signal_block(); }
-                if let Some(ordered) = region.as_ref().and_then(|region| region.ordered.as_ref()) { ordered.signal(); }
             }
             tokio::select! {
                 biased;
@@ -928,7 +877,6 @@ impl MaintenanceSupervisor {
                 result = async { region.as_mut().expect("guarded term region").tasks.join_next().await }, if region.is_some() => break Err(component_exit(result)),
             }
         };
-        if let Some(cycle) = &self.ordered_cycle { cycle.send_replace(None); }
         if let Some(region) = region { let drained = region.join().await; if result.is_ok() && !cancellation.is_cancelled() { return drained; } }
         result
     }

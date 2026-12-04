@@ -32,7 +32,7 @@ use rtdb_types::{Anomaly, Result};
 
 use crate::{
     Error, ExpectedObject, ObjectKey, ObjectObservation, ObjectReadAllocation, ObjectStore, ReadReservation,
-    RetainedBytes, StoredObject, cache::reserve_read, object_store::{IndexPageLifecycle, ScanRange, ScanRead},
+    RetainedBytes, StoredObject, cache::reserve_read, object_store::{ScanRange, ScanRead},
 };
 use crate::cache_metrics::refused_retries;
 use cipher::{
@@ -615,10 +615,6 @@ impl ObjectStore for EncryptingStore {
     fn syncs_checkpoints(&self) -> bool {
         self.classic_control.is_some() && self.inner.syncs_checkpoints()
     }
-
-    fn index_page_lifecycle(&self) -> Option<&dyn IndexPageLifecycle> {
-        self.inner.index_page_lifecycle()
-    }
     async fn head(&self, key: &ObjectKey) -> crate::Result<StoredObject> {
         self.inner.head(key).await.and_then(|stored| self.plain(stored))
     }
@@ -728,12 +724,9 @@ impl ObjectStore for EncryptingStore {
         if precondition == crate::Precondition::Absent {
             return self.inner.write(key, self.seal(key, bytes).await?, precondition).await;
         }
-        // An ordered checkpoint needs a receipt tied to the bytes verified by the retry.
-        let ordered = rtdb_format::keys::is_ordered_index_object(key.as_str());
         let sealed = if matches!(&self.keys, ObjectKeys::Units(_)) {
             match self.seal_missing(key, bytes.clone()).await? {
                 Some(sealed) => sealed,
-                None if ordered => return Ok(None),
                 None => return crate::provider_publication::of(&*self.inner).retirement_publication(key).await,
             }
         } else {
@@ -741,7 +734,7 @@ impl ObjectStore for EncryptingStore {
         };
         match self.inner.write(key, sealed, precondition).await {
             Err(Error::ConflictingObject(_)) if self.existing_for_put(key).await?.as_ref() == Some(&bytes) => {
-                if ordered { Ok(None) } else { crate::provider_publication::of(&*self.inner).retirement_publication(key).await }
+                crate::provider_publication::of(&*self.inner).retirement_publication(key).await
             }
             written => written,
         }

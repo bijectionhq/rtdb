@@ -7,8 +7,8 @@ use rtdb_query::{OrderedIndexInventory, OrderedIndexStorage, QueryContext};
 use rtdb_types::{OwnedRelation, Result, TableRef};
 
 use super::{
-    Definition, DefinitionSet, checkpoint, definition_allocation_overflow, definitions, format_error,
-    maintenance::source_frontier, tree::Tree,
+    Definition, DefinitionSet, definition_allocation_overflow, definitions, format_error,
+    maintenance::{open_index, source_frontier}, tree::Tree,
 };
 
 /// Totals only requested Root tables from the held owner's protected path catalog.
@@ -34,8 +34,7 @@ pub async fn owned_file_bytes(
         }
         let Some(bytes) = totals.get_mut(&definition.table) else { continue; };
         context.check_cancelled()?;
-        let through = source_frontier(snapshot, &definition.table);
-        if let Some((_, size)) = checkpoint_file_bytes(context, &database.storage, definition, through).await? {
+        if let Some((_, size)) = checkpoint_file_bytes(context, &database.storage, snapshot, definition).await? {
             *bytes = bytes.checked_add(size).ok_or_else(|| format_error("Ordered index file bytes overflow"))?;
         }
     }
@@ -45,14 +44,13 @@ pub async fn owned_file_bytes(
 async fn checkpoint_file_bytes(
     context: &QueryContext,
     storage: &Arc<rtdb_storage::cache::BufferPool>,
+    snapshot: &rtdb_index::Snapshot,
     definition: &super::Definition,
-    through: i64,
 ) -> Result<Option<(i64, i64)>> {
-    let directory = definition.directory()?;
-    let Some(manifest) = checkpoint::latest(storage, &directory, &context.memory, through).await? else {
+    let (pages, Some(manifest)) = open_index(storage, snapshot, definition, &context.memory).await? else {
         return Ok(None);
     };
-    let tree = Tree::new(storage, &directory, &context.memory, manifest.scope).await?;
+    let tree = Tree::new(storage, &pages, &context.memory, manifest.scope).await?;
     let bytes = manifest.file_bytes(&tree, &context.cancellation).await?;
     Ok(Some((manifest.through, i64::try_from(bytes).map_err(format_error)?)))
 }
@@ -88,22 +86,25 @@ impl OrderedIndexInventory for Inventory {
             };
             for definition in definitions.iter() {
                 let through = source_frontier(snapshot, &definition.table);
-                if let Some((current, _)) = indexes.get_mut(definition) {
-                    *current = i64::max(*current, through);
+                if let Some((current, held, _)) = indexes.get_mut(definition) {
+                    if through > *current {
+                        *current = through;
+                        *held = snapshot.clone();
+                    }
                     continue;
                 }
                 let bytes = definition.payload_bytes_for(&definition.table)?
                     .checked_add(1024).ok_or_else(definition_allocation_overflow)?;
                 let allocation = context.memory.reserve(bytes)?;
-                indexes.insert(definition.clone(), (through, allocation));
+                indexes.insert(definition.clone(), (through, snapshot.clone(), allocation));
             }
         }
 
         let mut allocation = context.memory.reserve(256)?;
         let mut rows = Vec::new();
-        while let Some((definition, (through, payload))) = indexes.pop_first() {
+        while let Some((definition, (_, snapshot, payload))) = indexes.pop_first() {
             context.check_cancelled()?;
-            let Some((through_block, bytes)) = checkpoint_file_bytes(context, &database.storage, &definition, through).await? else {
+            let Some((through_block, bytes)) = checkpoint_file_bytes(context, &database.storage, &snapshot, &definition).await? else {
                 continue;
             };
             let Definition { table, name, version, columns } = definition;

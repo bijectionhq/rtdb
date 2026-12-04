@@ -2566,15 +2566,26 @@ contract XtdbRefusesRtdbExtensionRecords {
 }
 
 contract OrderedIndexReplay {
-    @invariant AdoptedEventCoverage
-        -- Ordered-index maintenance checks its flushed inputs against the captured table's adopted L0 inventory.
-        -- If a data object is missing, a native local database can rebuild from a retained log from the first block through the captured checkpoint.
-        -- The log admits the captured boundary and transaction head, confirms the intervening blocks, and reproduces the event count of each recorded nonempty block.
-        -- Publication requires complete inventory and total row coverage.
+    @invariant PackChain
+        -- Ordered-index maintenance is the ordered-index artefact kind's pass, run against a planned root by the domain's job protocol.
+        -- Each step publishes one pack: a derived file holding the pages it wrote and the checkpoint it reached, recorded on the table's live tries at its newest source position.
+        -- A pack covers the source positions after its predecessor's through its own, and its record carries that span, its rebuild scope and its replayed source rows, never a value.
+        -- A checkpoint reads through the chain of packs from its rebuild to itself, and a chain missing any pack is not read.
+        -- So compaction of a pack's tries, or an erase puncturing it, breaks every chain through it, and the next step rebuilds.
+
+    @invariant StructuralCoverage
+        -- A checkpoint through a position covers every live trie at or before it.
+        -- It advances by replaying the level-0 tries after it, and a reader replays them after it too.
+        -- Once compaction has written a live trie past the checkpoint, neither advances on it: maintenance rebuilds and a read is not accelerated.
+        -- A rebuild replays every live trie of the table as one block at the newest source position, and retires every pack the definition version still records in the same publication.
 
     @invariant ErasureBeforePublication
-        -- A log rebuild identifies the last erase of each entity across the captured inputs before projecting events into the ordered index.
-        -- The rebuilt historical roots exclude events from before that erase.
+        -- A step identifies the last erase of each entity across its inputs before projecting events into the ordered index.
+        -- An advance whose inputs hold an erase declines, and the rebuild that follows excludes events from before each erase from its historical roots.
+        -- A read replays the erases after its checkpoint, which cut the historical roots they reach.
+
+    @invariant RetiredWithTheirDefinition
+        -- A pass retires every pack of a definition version at or below its basis that is no longer in force.
 }
 
 contract LocalCheckpointRepair {

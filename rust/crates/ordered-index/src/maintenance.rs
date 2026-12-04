@@ -8,162 +8,273 @@ use std::{
 
 use arrow_buffer::Buffer;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_format::{data::EventBatch, ipc::PageDecoder};
-use rtdb_index::{Snapshot, input::read_page};
+use rtdb_format::{Retirement, data::EventBatch, ipc::PageDecoder, keys::TrieKey};
+use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionValue, Snapshot, StagedDerived, TrieCatalog, TrieState, catalog::Decision, input::read_page};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_storage::{ObjectKey, ObjectStore, ReadReservation, cache::BufferPool};
-use rtdb_types::{kernel::Pos, Anomaly, AnomalyCategory, EventHeader, Iid, PhysicalObjectVersion, Result, TableRef, Timestamp, WorldShadow};
+use rtdb_types::{Anomaly, AnomalyCategory, EventHeader, Iid, PhysicalObjectVersion, Result, TableRef, Timestamp, WorldShadow, kernel::ObjectName};
 use rtdb_types::AnomalyKind;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    Definition, DefinitionSet, INDEX_ROOT, checkpoint, definitions, format_error,
+    Definition, DefinitionSet, checkpoint, definitions, format_error,
+    pack::{self, Chain, PackPages, PackSpan},
     projection::{Changes, EventOrder, KeyLayout, RevisionRoots},
     replay_coverage::{classify_replay_block, replay_complete},
     tree::{AddressRef, Root, Tree},
 };
 
+/// One database's ordered-index maintenance: each step advances or rebuilds an index in force at a partition's root,
+/// and publishes what it wrote as a pack through the writer.
 pub struct OrderedIndexMaintenance {
     database: String,
+    store: Arc<dyn ObjectStore>,
     storage: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
 }
 
 impl OrderedIndexMaintenance {
+    /// Maintenance publishing through `store`, which seals each pack under its publication's keyring, and reading
+    /// sources and packs through `storage`.
     pub fn new(
         database: String,
+        store: Arc<dyn ObjectStore>,
         storage: Arc<BufferPool>,
         memory: Arc<MemoryBudget>,
     ) -> Self {
         Self {
             database,
+            store,
             storage,
             memory,
         }
     }
 
-    /// Refreshes every index in force in `read`, a read of `snapshot` through the read law.
+    /// Retires the packs of every definition version that has left force at `value`, then advances or rebuilds every
+    /// index in force there, publishing each pack through `publisher`.
     pub async fn refresh(
         &self,
-        snapshot: &Snapshot,
-        read: &DatabaseSnapshot,
+        value: &Arc<PartitionValue>,
+        publisher: &dyn DerivedPublisher,
         current_time: impl FnOnce() -> Timestamp,
         cancellation: &CancellationToken,
     ) -> Result<()> {
         if cancellation.is_cancelled() {
             return Err(cancelled());
         }
+        let snapshot = value.snapshot();
+        let read = DatabaseSnapshot::new(vec![value.read(value.snapshot())?], Arc::clone(&self.storage));
         let now = snapshot
             .tx_basis()
             .map_or_else(current_time, |basis| basis.system_time);
         let definitions = definitions(
             &self.database,
-            read,
+            &read,
             &self.memory,
             now.into(),
             cancellation,
         )
         .await?;
         let owned = super::owned_definitions(
-            &self.database, read, &self.memory, now.into(), cancellation,
+            &self.database, &read, &self.memory, now.into(), cancellation,
         ).await?;
-        let active = definitions.as_deref().into_iter()
+        let active: Vec<&Definition> = definitions.as_deref().into_iter()
             .chain(owned.as_ref())
-            .flat_map(DefinitionSet::iter);
-        let directories = active.clone()
-            .map(|definition| definition.directory())
-            .collect::<Result<BTreeSet<_>>>()?;
-        if let Some(basis) = snapshot
-            .tx_basis()
-            .filter(|_| snapshot.contains_table(&TableRef::new(super::CATALOG.0, super::CATALOG.1)))
-        {
-            prune_dropped(&self.storage, &directories, basis.tx_id.0, cancellation).await?;
+            .flat_map(DefinitionSet::iter)
+            .collect();
+        if let Some(basis) = snapshot.tx_basis() {
+            self.retire_dropped(value, &active, basis.tx_id.0, publisher).await?;
         }
         for definition in active {
-            let directory = definition.directory()?;
-            self.refresh_index(snapshot, definition, &directory, cancellation)
-                .await?;
+            self.refresh_index(value, &snapshot, definition, publisher, cancellation).await?;
+        }
+        Ok(())
+    }
+
+    /// Retires every pack recorded for a definition version at or below `basis` that is not in force: a dropped index,
+    /// or one a later version replaced.
+    async fn retire_dropped(
+        &self, value: &PartitionValue, active: &[&Definition], basis: i64, publisher: &dyn DerivedPublisher,
+    ) -> Result<()> {
+        let in_force = active.iter()
+            .map(|definition| Ok((definition.table.clone(), definition.artefact_id()?, definition.version)))
+            .collect::<Result<BTreeSet<_>>>()?;
+        let catalog = value.trie_catalog();
+        for table in catalog.tables() {
+            let mut retired = BTreeSet::new();
+            for trie in catalog.iter_tries(table) {
+                for (record, object) in trie.derived_files() {
+                    let version = record.definition_version();
+                    if record.kind() == pack::KIND && version <= basis
+                        && !in_force.contains(&(table.clone(), record.artefact_id(), version)) {
+                        retired.insert(object.name);
+                    }
+                }
+            }
+            if retired.is_empty() { continue; }
+            let entry = value.table_catalog().require_entry(table)?;
+            let base = value.head()?.catalog.at();
+            settle(rtdb_index::retire_derived(publisher, entry, base, retired.into_iter().map(Retirement::File).collect()).await)?;
         }
         Ok(())
     }
 
     async fn refresh_index(
         &self,
+        value: &PartitionValue,
         snapshot: &Snapshot,
         definition: &Definition,
-        directory: &ObjectKey,
+        publisher: &dyn DerivedPublisher,
         cancellation: &CancellationToken,
     ) -> Result<()> {
-        self.refresh_from_files(snapshot, definition, directory, cancellation).await
-    }
-
-    async fn refresh_from_files(
-        &self,
-        snapshot: &Snapshot,
-        definition: &Definition,
-        directory: &ObjectKey,
-        cancellation: &CancellationToken,
-    ) -> Result<()> {
+        let catalog = snapshot.trie_catalog();
         let through = source_frontier(snapshot, &definition.table);
         if through < 0 {
             return Ok(());
         }
-        let expected = source_rows(snapshot, &definition.table);
-        if let Ok(Some(checkpoint)) =
-            checkpoint::latest(&self.storage, directory, &self.memory, through).await
-            && checkpoint.source_rows <= expected
-            && let Ok(tree) = Tree::new(&self.storage, directory, &self.memory, checkpoint.scope).await
+        if let Some(chain) = pack::chain(catalog, definition, through)?
+            && let Some(tail) = tail_after(catalog, &definition.table, chain.head().through)
         {
-            if checkpoint.through == through && checkpoint.source_rows == expected {
-                match checkpoint.collect(&tree, cancellation).await {
-                    Ok(()) => return Ok(()),
-                    Err(error) if error.category == AnomalyCategory::Interrupted => {
-                        return Err(error);
-                    }
-                    Err(_) => (),
-                }
-            } else {
-                let sources =
-                    source_files(snapshot, &definition.table, checkpoint.through, through)?;
-                let cuts = erase_cuts(&self.storage, &self.memory, &sources, &source_columns(definition), cancellation).await?;
-                if cuts.cuts.scope == 0 {
-                    let mut roots = checkpoint.roots();
-                    let advanced =
-                        replay_flushed(&tree, definition, &sources, cuts, &mut roots, cancellation).await;
-                    match advanced {
-                        Ok(rows) if checkpoint.source_rows.checked_add(rows) == Some(expected) => {
-                            let next = checkpoint::publish(
-                                &tree,
-                                through,
-                                expected,
-                                roots.archived,
-                                cancellation,
-                            )
-                            .await?;
-                            return next.finish(&tree, cancellation).await;
-                        }
-                        Err(error) if error.category == AnomalyCategory::Interrupted => {
-                            return Err(error);
-                        }
-                        Ok(_) | Err(_) => (),
-                    }
-                }
+            if tail.is_empty() {
+                return Ok(());
+            }
+            match self.advance(value, snapshot, definition, &chain, &tail, publisher, cancellation).await {
+                Ok(true) => return Ok(()),
+                Err(error) if error.category == AnomalyCategory::Interrupted => return Err(error),
+                Ok(false) | Err(_) => (),
             }
         }
-        let sources = source_files(snapshot, &definition.table, -1, through)?;
-        let cuts = erase_cuts(&self.storage, &self.memory, &sources, &source_columns(definition), cancellation).await?;
-        let tree = Tree::new(&self.storage, directory, &self.memory, cuts.cuts.scope).await?;
-        checkpoint::request_collection(&tree, through).await?;
-        let mut roots = RevisionRoots::default();
-        let rows =
-            replay_flushed(&tree, definition, &sources, cuts, &mut roots, cancellation).await?;
-        if rows != expected {
-            return Err(incomplete_source());
-        }
-        let checkpoint =
-            checkpoint::publish(&tree, through, expected, roots.archived, cancellation).await?;
-        checkpoint.collect(&tree, cancellation).await
+        self.rebuild(value, snapshot, definition, through, publisher, cancellation).await
     }
+
+    /// Replays the level-0 tries after `chain`'s checkpoint onto it and publishes the next pack of the chain, or
+    /// declines, for a rebuild, when an erase reaches them.
+    #[expect(clippy::too_many_arguments, reason = "the step's planned root, its index and its inputs")]
+    async fn advance(
+        &self,
+        value: &PartitionValue,
+        snapshot: &Snapshot,
+        definition: &Definition,
+        chain: &Chain,
+        tail: &[&CatalogTrie],
+        publisher: &dyn DerivedPublisher,
+        cancellation: &CancellationToken,
+    ) -> Result<bool> {
+        let pages = PackPages::over(self.storage.object_store(), Some(chain));
+        let head = chain.head();
+        let checkpoint = checkpoint::latest(&pages, Some(head), &self.memory).await?
+            .ok_or_else(incomplete_source)?;
+        let tree = Tree::new(&self.storage, &pages, &self.memory, checkpoint.scope).await?;
+        let sources = trie_sources(snapshot, &definition.table, tail)?;
+        let cuts = erase_cuts(&self.storage, &self.memory, &sources, &source_columns(definition), cancellation).await?;
+        if cuts.cuts.scope != 0 {
+            return Ok(false);
+        }
+        let mut roots = checkpoint.roots();
+        let rows = replay_flushed(&tree, definition, &sources, cuts, &mut roots, cancellation).await?;
+        let source_rows = checkpoint.source_rows.checked_add(rows).ok_or_else(incomplete_source)?;
+        let through = sources.last().map(|source| source.block).ok_or_else(incomplete_source)?;
+        let span = PackSpan { scope: checkpoint.scope, after: head.through, through, source_rows };
+        self.publish(value, definition, &tree, span, roots.archived, Vec::new(), publisher, cancellation).await?;
+        Ok(true)
+    }
+
+    /// Replays every live trie of the table, as one block at `through`, into a new chain, and publishes its first pack
+    /// in place of every pack the definition version still records.
+    async fn rebuild(
+        &self,
+        value: &PartitionValue,
+        snapshot: &Snapshot,
+        definition: &Definition,
+        through: i64,
+        publisher: &dyn DerivedPublisher,
+        cancellation: &CancellationToken,
+    ) -> Result<()> {
+        let catalog = snapshot.trie_catalog();
+        let live = live_tries(catalog, &definition.table);
+        let sources = trie_sources(snapshot, &definition.table, &live)?;
+        let inputs = erase_cuts(&self.storage, &self.memory, &sources, &source_columns(definition), cancellation).await?;
+        let pages = PackPages::over(self.storage.object_store(), None);
+        let scope = u64::try_from(through).map_err(format_error)? + 1;
+        let tree = Tree::new(&self.storage, &pages, &self.memory, scope).await?;
+        let mut roots = RevisionRoots::default();
+        let rows = replay_merged(&tree, definition, &sources, inputs, through, &mut roots, cancellation).await?;
+        let retires = pack::recorded(catalog, definition)?.into_keys().collect();
+        let span = PackSpan { scope, after: -1, through, source_rows: rows };
+        self.publish(value, definition, &tree, span, roots.archived, retires, publisher, cancellation).await
+    }
+
+    /// Stores the pages `tree` wrote, with its checkpoint at `span`, as one pack recorded on the table's newest live
+    /// tries, retiring the packs `retires` names in the same publication.
+    #[expect(clippy::too_many_arguments, reason = "the pack's planned root, its contents and what it replaces")]
+    async fn publish(
+        &self,
+        value: &PartitionValue,
+        definition: &Definition,
+        tree: &Tree,
+        span: PackSpan,
+        archive: Root,
+        retires: Vec<ObjectName>,
+        publisher: &dyn DerivedPublisher,
+        cancellation: &CancellationToken,
+    ) -> Result<()> {
+        let (encoded, manifest) = checkpoint::encode(tree, span.through, span.source_rows, archive, cancellation)?;
+        let span = PackSpan { after: span.after, ..encoded };
+        let directory = tempfile::tempdir().map_err(format_error)?;
+        let path = directory.path().join("ordered-index.pack");
+        let length = tree.pages.write_pack(&path, &manifest)?;
+        let sha256 = rtdb_format::file_sha256(&path)?;
+        let record = pack::record(definition, span, length)?;
+        let catalog = value.trie_catalog();
+        let anchors = newest_live(catalog, &definition.table);
+        if anchors.is_empty() {
+            return Ok(());
+        }
+        let entry = value.table_catalog().require_entry(&definition.table)?;
+        let base = value.head()?.catalog.at();
+        settle(rtdb_index::publish_derived_run(self.store.as_ref(), publisher, catalog, entry, base, &anchors,
+            StagedDerived { file: &path, sha256, length, record }, retires).await)
+    }
+}
+
+/// The outcome of a publication: `InputNotLive` means compaction replaced an anchor after the plan, and
+/// `ErasedSincePlan` or `TaintedInput` that an erase overtook it; each leaves the catalog unchanged for the next step
+/// to plan again.
+fn settle(decision: Result<Decision>) -> Result<()> {
+    match decision? {
+        Decision::Applied | Decision::AlreadyApplied | Decision::TableRetired | Decision::InputNotLive(_)
+            | Decision::ErasedSincePlan(_) | Decision::TaintedInput { .. } => Ok(()),
+        refused => Err(format_error(format!("The catalog refused an ordered index pack: {refused:?}"))),
+    }
+}
+
+fn live_tries<'a>(catalog: &'a TrieCatalog, table: &TableRef) -> Vec<&'a CatalogTrie> {
+    let mut live: Vec<_> = catalog.iter_tries(table).filter(|trie| trie.state == TrieState::Live).collect();
+    live.sort_by(|left, right| (left.key.through(), &left.key).cmp(&(right.key.through(), &right.key)));
+    live
+}
+
+/// The live tries at the table's newest source position, which record its packs.
+fn newest_live(catalog: &TrieCatalog, table: &TableRef) -> Vec<TrieKey> {
+    let live = live_tries(catalog, table);
+    let newest = live.last().map(|trie| trie.key.through());
+    live.into_iter().filter(|trie| Some(trie.key.through()) == newest).map(|trie| trie.key.clone()).collect()
+}
+
+/// The level-0 tries a checkpoint through `through` lacks, in source order, or `None` once compaction has written a
+/// trie past it: the tries it covers then no longer separate from the ones it lacks, and only a rebuild covers them.
+pub(super) fn tail_after<'a>(catalog: &'a TrieCatalog, table: &TableRef, through: i64) -> Option<Vec<&'a CatalogTrie>> {
+    let mut tail = Vec::new();
+    for trie in live_tries(catalog, table) {
+        if (trie.key.through().0 as i64) <= through {
+            continue;
+        }
+        if trie.key.level() != 0 {
+            return None;
+        }
+        tail.push(trie);
+    }
+    Some(tail)
 }
 
 fn source_columns(definition: &Definition) -> Cow<'_, [String]> {
@@ -471,6 +582,42 @@ async fn replay_flushed(
     Ok(rows)
 }
 
+/// Replays every source into one set of changes and applies it as one block at `through`: the live tries of a table
+/// hold its events across many blocks, which no order of whole files separates.
+async fn replay_merged(
+    tree: &Tree,
+    definition: &Definition,
+    sources: &[SourceFile],
+    inputs: ReplayInputs,
+    through: i64,
+    roots: &mut RevisionRoots,
+    cancellation: &CancellationToken,
+) -> Result<i64> {
+    let ReplayInputs { cuts, decoded } = inputs;
+    let mut changes = Changes::default();
+    let mut rows = 0_i64;
+    let mut decoded = decoded.map(Vec::into_iter);
+    let columns = source_columns(definition);
+    for source in sources {
+        let count = if let Some(decoded) = &mut decoded {
+            let held = decoded.next().ok_or_else(incomplete_source)?;
+            for (batch, _page) in held.pages {
+                changes.add_batch(&batch, 0, &definition.columns, &tree.memory, cancellation,
+                    KeyLayout::for_table(&definition.table), |header, address| cuts.retains(header, address))?;
+            }
+            held.rows
+        } else {
+            read_flushed(&tree.storage, &tree.memory, source, &columns, cancellation, |batch, _, _| {
+                changes.add_batch(&batch, 0, &definition.columns, &tree.memory, cancellation,
+                    KeyLayout::for_table(&definition.table), |header, address| cuts.retains(header, address))
+            }).await?
+        };
+        rows = rows.checked_add(count).ok_or_else(incomplete_source)?;
+    }
+    apply_block(tree, through, roots, changes, cancellation).await?;
+    Ok(rows)
+}
+
 async fn apply_block(tree: &Tree, block: i64, roots: &mut RevisionRoots, changes: Changes, cancellation: &CancellationToken) -> Result<()> {
     roots.apply(tree, changes, EventOrder::NewestFirst, cancellation).await?;
     // A rebuild and incremental replay must write identical addresses for the same block.
@@ -524,6 +671,20 @@ async fn tail_changes(
     Ok((*rows, Arc::clone(changes)))
 }
 
+/// The pages of `definition`'s newest complete chain in `snapshot`, read from `storage`, and the checkpoint it reached.
+pub(super) async fn open_index(
+    storage: &Arc<BufferPool>,
+    snapshot: &Snapshot,
+    definition: &Definition,
+    memory: &Arc<MemoryBudget>,
+) -> Result<(Arc<PackPages>, Option<checkpoint::Checkpoint>)> {
+    let through = source_frontier(snapshot, &definition.table);
+    let chain = pack::chain(snapshot.trie_catalog(), definition, through)?;
+    let pages = PackPages::over(storage.object_store(), chain.as_ref());
+    let checkpoint = checkpoint::latest(&pages, chain.as_ref().map(Chain::head), memory).await?;
+    Ok((pages, checkpoint))
+}
+
 pub(super) async fn read_root(
     tree: &Tree,
     definition: &Definition,
@@ -548,6 +709,8 @@ pub(super) async fn read_root(
         .map(Some)
 }
 
+/// The root at `revision` over the checkpoint and the level-0 tries after it, or `None` where compaction has written a
+/// trie the checkpoint does not cover or the tail is longer than a read replays.
 async fn read_flushed_root(
     tree: &Tree,
     definition: &Definition,
@@ -556,38 +719,28 @@ async fn read_flushed_root(
     revision: super::tree::IndexRevision,
     cancellation: &CancellationToken,
 ) -> Result<Option<Root>> {
-    let through = source_frontier(snapshot, &definition.table);
-    let (after, mut rows, mut root) = if let Some(checkpoint) = checkpoint {
-        let root = checkpoint
+    let after = checkpoint.as_ref().map_or(-1, |checkpoint| checkpoint.through);
+    let Some(tail) = tail_after(snapshot.trie_catalog(), &definition.table, after) else {
+        return Ok(None);
+    };
+    if tail.len() > MAX_TAIL_FILES {
+        return Ok(None);
+    }
+    let mut root = match checkpoint {
+        Some(checkpoint) => checkpoint
             .roots()
             .at(tree, revision)
             .await?
-            .and_then(|(_, root)| root);
-        (checkpoint.through, checkpoint.source_rows, root)
-    } else {
-        (-1, 0, None)
+            .and_then(|(_, root)| root),
+        None => None,
     };
-    let file_count = snapshot
-        .trie_catalog()
-        .l0_source(&definition.table, position(after), position(through))
-        .take(MAX_TAIL_FILES + 1)
-        .count();
-    if file_count > MAX_TAIL_FILES {
-        return Ok(None);
-    }
-    let files = source_files(snapshot, &definition.table, after, through)?;
-    for source in files {
-        let (count, changes) =
+    for source in trie_sources(snapshot, &definition.table, &tail)? {
+        let (_, changes) =
             tail_changes(tree, definition, snapshot, Some(&source), cancellation).await?;
-        rows = rows.checked_add(count).ok_or_else(incomplete_source)?;
         root = changes
             .read(tree, root, revision, EventOrder::NewestFirst, cancellation)
             .await?;
     }
-    if rows != source_rows(snapshot, &definition.table) {
-        return Err(incomplete_source());
-    }
-
     Ok(Some(root))
 }
 
@@ -602,12 +755,10 @@ fn incomplete_source() -> Anomaly {
     format_error("Ordered index inputs do not cover the captured table rows")
 }
 
+/// The newest source position a live trie of `table` holds, or `-1` before its first.
 pub(super) fn source_frontier(snapshot: &Snapshot, table: &TableRef) -> i64 {
-    snapshot.trie_catalog().l0_max_through(table).map_or(-1, |through| through.0 as i64)
+    live_tries(snapshot.trie_catalog(), table).last().map_or(-1, |trie| trie.key.through().0 as i64)
 }
-
-/// The position a checkpoint's frontier names; `-1`, before every source, is `Pos(0)`.
-fn position(frontier: i64) -> Pos { Pos(u64::try_from(frontier).unwrap_or(0)) }
 
 struct SourceFile {
     block: i64,
@@ -640,70 +791,19 @@ impl<'a> ReplayCoverage<'a> {
     }
 }
 
-fn source_files(
-    snapshot: &Snapshot,
-    table: &TableRef,
-    after: i64,
-    through: i64,
-) -> Result<Vec<SourceFile>> {
-    if after >= through {
-        return Ok(Vec::new());
-    }
+/// The data files of `tries` of `table`, read through the page view an erase patched them under.
+fn trie_sources(snapshot: &Snapshot, table: &TableRef, tries: &[&CatalogTrie]) -> Result<Vec<SourceFile>> {
     let storage = snapshot
         .table_entry(table)
         .ok_or_else(|| format_error("An index source table has no recorded storage identity"))?;
-    let files = snapshot
-        .trie_catalog()
-        .l0_source(table, position(after), position(through))
-        .map(|trie| {
-            Ok(SourceFile {
-                block: trie.key.through().0 as i64,
-                object: trie.data_key(&storage.slug)?,
-                size: usize::try_from(trie.data_file_size).map_err(format_error)?,
-                rows: trie.metadata.as_ref().and_then(|metadata| metadata.row_count),
-            })
+    tries.iter().map(|trie| {
+        Ok(SourceFile {
+            block: trie.key.through().0 as i64,
+            object: trie.data_key(&storage.slug)?,
+            size: usize::try_from(trie.data_file_size).map_err(format_error)?,
+            rows: trie.metadata.as_ref().and_then(|metadata| metadata.row_count),
         })
-        .collect::<Result<Vec<_>>>()?;
-    if files.last().map(|source| source.block) != Some(through) {
-        return Err(incomplete_source());
-    }
-    Ok(files)
-}
-
-async fn prune_dropped(
-    storage: &BufferPool,
-    active: &std::collections::BTreeSet<ObjectKey>,
-    through: i64,
-    cancellation: &CancellationToken,
-) -> Result<()> {
-    let store = storage.object_store();
-    let managed = store.index_page_lifecycle();
-    if let Some(lifecycle) = managed {
-        lifecycle.retire_dropped(active, through).await?;
-    }
-    let root = ObjectKey::new(INDEX_ROOT)?;
-    for object in store.list(Some(&root)).await? {
-        if cancellation.is_cancelled() {
-            return Err(cancelled());
-        }
-        let generation = object
-            .key
-            .as_str()
-            .strip_prefix(INDEX_ROOT)
-            .and_then(|path| path.strip_prefix('/'))
-            .and_then(|path| path.split_once('-'))
-            .and_then(|(part, _)| i64::from_str_radix(part, 16).ok());
-        if generation.is_some_and(|generation| generation <= through)
-            && !active.iter().any(|index| object.key.is_under(index))
-        {
-            if managed.is_some() && object.key.as_str().contains("/pages/") {
-                continue;
-            }
-            store.delete(&object.key).await?;
-            storage.invalidate(&object.key).await?;
-        }
-    }
-    Ok(())
+    }).collect()
 }
 
 pub(super) fn cancelled() -> Anomaly {
@@ -957,7 +1057,7 @@ mod tests {
             drop(other_work);
             assert_eq!(std::mem::take(&mut *store.reads.lock()), vec![None]);
 
-            let tree = Tree::new(&storage, &definition.directory()?, &memory, inputs.cuts.scope).await?;
+            let tree = Tree::new(&storage, &PackPages::empty(), &memory, inputs.cuts.scope).await?;
             let mut roots = RevisionRoots::default();
             assert_eq!(replay_flushed(&tree, &definition, &sources, inputs, &mut roots, &cancellation).await?, 4);
             let reads = std::mem::take(&mut *store.reads.lock());
@@ -1016,7 +1116,7 @@ mod tests {
         let memory = MemoryBudget::new(32 << 20);
         let cancellation = CancellationToken::new();
         let definition = Definition { name: "ordered".into(), table: TableRef::new("public", "orders"), columns: vec!["key".into()], version: 0 };
-        let tree = Tree::new(&storage, &definition.directory()?, &memory, 5).await?;
+        let tree = Tree::new(&storage, &PackPages::empty(), &memory, 5).await?;
         let cuts = ErasureCuts::default();
         let result = flushed_changes(&tree, &definition, &source, &cancellation, Some(&cuts)).await;
         let error = result.err().expect("the replacement range must be refused");
