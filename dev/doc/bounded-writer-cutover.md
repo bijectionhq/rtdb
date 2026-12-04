@@ -579,6 +579,7 @@ The register of formats:
 | 108 | Version 2 of the birth name and lifecycle retry registers records reserved database and history identities, exact principal grants and a default tenant deny in the database's birth name record. Fork retry receipts require Exact evidence and an inline genesis. Fork expiry replaces the receipt by CAS with a durable refusal. Format 107 stores and version 1 of those register envelopes are refused. |
 | 109 | Cold root format 9 records an optional child-owned catalog, the exact selected cut, and the checkpoint root bytes in a filtered fork's birth root. Format 108 stores and cold root format 8 are refused. |
 | 110 | Drop requests and receipts bind to the original writer epoch. Format 109 stores, requests carrying only a database id, and drop records missing the scope field are refused. |
+| 111 | Restore requests and cell acts identify the serving epoch and the exact surviving cut. Format 110 stores and timestamp-only Restore requests and acts are refused. |
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

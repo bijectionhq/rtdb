@@ -90,12 +90,12 @@ pub enum Act {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         db: Option<Db>,
     },
-    /// Restore in place to `as_of_micros`; with `keep_as`, the undone head is first forked to a database bound to it.
+    ResolveRestoreTime { name: String, as_of_micros: i64 },
+    /// Restore in place to an exact cut; with `keep_as`, the undone head is first forked to a database bound to it.
     Restore {
         name: String,
-        as_of_micros: i64,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        database: Option<Db>,
+        scope: ScopeRef,
+        to: TerminalCut,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         retry_digest: Option<[u8; 32]>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -209,7 +209,7 @@ impl Act {
         match self {
             Self::CreateReserved { name, .. } | Self::CheckUnclaimed { name, .. } | Self::AttachFork { name, .. }
             | Self::Create { name, .. } | Self::ReadServingScope { name, .. } | Self::Drop { name } | Self::DropBound { name, .. } | Self::DropQuarantined { name, .. }
-            | Self::AcceptQuarantine { name, .. } | Self::Restore { name, .. } | Self::MoveOut { name, .. }
+            | Self::AcceptQuarantine { name, .. } | Self::ResolveRestoreTime { name, .. } | Self::Restore { name, .. } | Self::MoveOut { name, .. }
             | Self::AdoptMoved { name, .. } | Self::MarkMoved { name, .. } | Self::DeclareLost { name, .. }
             | Self::SetHistoryWindow { name, .. } | Self::RestorePoints { name } | Self::BindSource { name, .. }
             | Self::UnbindSource { name, .. } | Self::SealTerminal { name, .. } | Self::Suspend { name, .. } | Self::Resume { name, .. } => name,
@@ -269,6 +269,8 @@ pub struct Acted {
     /// For a successful restore, the scopes and any new marker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restored: Option<RestoreReceipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restore_to: Option<TerminalCut>,
     /// For a fork at a position, the system time of the parent's cut there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut_time_micros: Option<i64>,
@@ -346,7 +348,7 @@ pub fn parse_keeper(text: &str) -> Result<u128> {
 /// Runs one act on this node's lifecycle.
 pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
     let plain = |outcome: Outcome| Acted {
-        outcome: outcome.into(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None, bound_at: None,
+        outcome: outcome.into(), kept: None, points: None, restored: None, restore_to: None, cut_time_micros: None, surviving: None, bound_at: None,
         terminal: None, sealed: None, suspension: None, scope: None, fork_time_micros: None,
     };
     let mut acted = match act {
@@ -397,8 +399,13 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             };
             Acted { cut_time_micros, sealed, ..plain(outcome) }
         }
-        Act::Restore { name, database, retry_digest, as_of_micros, keep_as, kept } => {
-            let (outcome, kept, restored) = lifecycle.restore_scoped(&name, database, as_of_micros, keep_as.as_deref(), kept, retry_digest).await?;
+        Act::ResolveRestoreTime { name, as_of_micros } => {
+            let (outcome, resolved) = lifecycle.resolve_restore_time(&name, as_of_micros).await?;
+            let (scope, restore_to) = resolved.map_or((None, None), |(scope, cut)| (Some(scope), Some(cut)));
+            Acted { scope, restore_to, ..plain(outcome) }
+        }
+        Act::Restore { name, scope, retry_digest, to, keep_as, kept } => {
+            let (outcome, kept, restored) = lifecycle.restore(&name, scope, to, keep_as.as_deref(), kept, retry_digest).await?;
             Acted { kept, restored, ..plain(outcome) }
         }
         Act::MoveOut { name, to } => plain(lifecycle.move_out(&name, &to).await?),
@@ -505,12 +512,17 @@ mod tests {
             TerminalAnswer::NoDecision,
         ] {
             let acted = Acted { terminal: Some(answer), sealed: Some(vec![4; 8]), ..Acted {
-                outcome: Answered::Done, kept: None, points: None, restored: None, cut_time_micros: None, surviving: None,
+                outcome: Answered::Done, kept: None, points: None, restored: None, restore_to: None, cut_time_micros: None, surviving: None,
                 bound_at: None, terminal: None, sealed: None, suspension: None, scope: None, fork_time_micros: None,
             } };
             assert_eq!(serde_json::from_str::<Acted>(&serde_json::to_string(&acted).unwrap()).unwrap(), acted);
         }
         let before: Acted = serde_json::from_str(r#"{"outcome":{"outcome":"done"}}"#).unwrap();
         assert_eq!(before.terminal, None, "an answer from before TERM-v1 carries none");
+    }
+
+    #[test]
+    fn a_time_based_restore_act_is_refused() {
+        assert!(serde_json::from_str::<Act>(r#"{"act":"restore","name":"orders","as_of_micros":10}"#).is_err());
     }
 }

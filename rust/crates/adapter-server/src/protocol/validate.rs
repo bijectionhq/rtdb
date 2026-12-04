@@ -741,7 +741,9 @@ pub(super) fn matching_scope(answer: Option<&proto::ServingScope>, asked: Option
 }
 
 pub(super) fn restore(request: &proto::RestoreRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
+    let scope = scope(request.scope.as_ref())?;
+    let cut = request.to.as_ref().ok_or_else(|| Status::invalid_argument("adapter restore requires an exact cut"))?;
+    require(cut.database_id == scope.database_id, "adapter restore's cut must name the scoped database")?;
     retry_key(&request.retry_key)?;
     require(
         request.keep_undone.as_ref().is_none_or(|keep| !keep.keep_as.is_empty()),
@@ -830,7 +832,8 @@ pub(super) fn unbind_source(request: &proto::UnbindSourceRequest) -> Result<(), 
     retry_key(&request.retry_key)
 }
 
-pub(super) fn restore_done(done: &proto::RestoreDone, database_id: &[u8], keeps: bool) -> Result<(), Status> {
+pub(super) fn restore_done(done: &proto::RestoreDone, scope: &proto::ScopeRef, to: &proto::Cut, keeps: bool) -> Result<(), Status> {
+    let database_id = scope.database_id.as_ref();
     let predecessor = serving_scope_reply(done.predecessor.as_ref(), database_id)?;
     let successor = serving_scope_reply(done.successor.as_ref(), database_id)?;
     let placement = done.predecessor.as_ref().zip(done.successor.as_ref())
@@ -840,19 +843,18 @@ pub(super) fn restore_done(done: &proto::RestoreDone, database_id: &[u8], keeps:
         (Some(marker), Some(evidence)) => {
             outcome_cut(evidence.surviving_cut.as_ref(), database_id)?;
             let cut = evidence.surviving_cut.as_ref().ok_or_else(|| Status::internal("adapter restore omitted its surviving cut"))?;
-            if evidence.exact.is_some() || cut.position == 0 {
-                read_provenance(cut, evidence.exact.as_ref(), &[], 0, true, false)?;
-                let sealed = evidence.exact.as_ref().and_then(|exact| exact.sealed.as_ref());
-                standalone_seal(sealed, cut.position)?;
-                if let Some(sealed) = sealed {
-                    let (genesis, _) = crate::protocol::seal_evidence::decode(sealed, None)
-                        .map_err(|_| Status::internal("adapter restore's Exact seal is invalid"))?;
-                    if rtdb_types::log_address::database(&genesis.db).as_bytes() != database_id {
-                        return Err(Status::internal("adapter restore's Exact seal names another database"));
-                    }
+            read_provenance(cut, evidence.exact.as_ref(), &[], 0, true, false)?;
+            let sealed = evidence.exact.as_ref().and_then(|exact| exact.sealed.as_ref());
+            standalone_seal(sealed, cut.position)?;
+            if let Some(sealed) = sealed {
+                let (genesis, _) = crate::protocol::seal_evidence::decode(sealed, None)
+                    .map_err(|_| Status::internal("adapter restore's Exact seal is invalid"))?;
+                if rtdb_types::log_address::database(&genesis.db).as_bytes() != database_id {
+                    return Err(Status::internal("adapter restore's Exact seal names another database"));
                 }
             }
             predecessor.writer_epoch < successor.writer_epoch
+                && cut.position == to.position && to.time_micros.is_none_or(|time| cut.time_micros == Some(time))
                 && marker.cap == Some(cut.position) && marker.cap_time_micros == cut.time_micros
                 && marker.at.is_some_and(|at| evidence.source_through < at)
                 && evidence.source_through >= cut.position && evidence.source_root.len() == 32
@@ -864,7 +866,7 @@ pub(super) fn restore_done(done: &proto::RestoreDone, database_id: &[u8], keeps:
         (false, None) => true,
         _ => false,
     };
-    if placement && marked && kept {
+    if predecessor == scope && placement && marked && kept {
         Ok(())
     } else {
         Err(Status::internal("adapter restore returned invalid scopes or cut evidence"))
@@ -876,23 +878,44 @@ mod restore_tests {
     use super::*;
 
     #[test]
-    fn a_rewind_advances_the_epoch_and_proves_its_surviving_cut() {
+    fn legacy_restore_by_time_without_a_scope_is_refused() {
+        use prost::Message as _;
+
+        let mut legacy = vec![0x0a, 16];
+        legacy.extend_from_slice(&[1; 16]);
+        legacy.extend_from_slice(&[0x12, 16]);
+        legacy.extend_from_slice(&[2; 16]);
+        legacy.extend_from_slice(&[0x18, 20]);
+        let request = proto::RestoreRequest::decode(legacy.as_slice()).unwrap();
+        assert_eq!(restore(&request).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn a_rewind_advances_the_epoch_and_proves_the_requested_cut() {
         let database_id: bytes::Bytes = vec![1; 16].into();
-        let scope = proto::ServingScope::placed(proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 7 }, "p", "c");
+        let reference = proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 7 };
+        let to = proto::Cut { database_id, position: 0, time_micros: None };
+        let scope = proto::ServingScope::placed(reference.clone(), "p", "c");
         let mut done = proto::RestoreDone { predecessor: Some(scope.clone()), successor: Some(scope), ..Default::default() };
-        assert!(restore_done(&done, &database_id, false).is_ok());
-        assert!(restore_done(&done, &database_id, true).is_err());
+        assert!(restore_done(&done, &reference, &to, false).is_ok());
+        assert!(restore_done(&done, &reference, &to, true).is_err());
         done.successor.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch += 1;
-        assert!(restore_done(&done, &database_id, false).is_err());
-        done.restored = Some(proto::ChangesRestored { cap: Some(3), at: Some(9), cap_time_micros: None });
-        assert!(restore_done(&done, &database_id, false).is_err());
+        assert!(restore_done(&done, &reference, &to, false).is_err());
+        done.restored = Some(proto::ChangesRestored { cap: Some(0), at: Some(9), cap_time_micros: None });
         done.cut_evidence = Some(proto::RestoreCutEvidence {
-            surviving_cut: Some(proto::Cut { database_id: database_id.clone(), position: 3, time_micros: None }),
-            source_through: 8, source_root: vec![2; 32].into(), exact: None,
+            surviving_cut: Some(to.clone()), source_through: 8, source_root: vec![2; 32].into(), exact: None,
         });
-        assert!(restore_done(&done, &database_id, false).is_ok());
+        assert!(restore_done(&done, &reference, &to, false).is_err());
+        done.cut_evidence.as_mut().unwrap().exact = Some(proto::ReadCutEvidence {
+            anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None,
+        });
+        assert!(restore_done(&done, &reference, &to, false).is_ok());
+        let other_cut = proto::Cut { position: 1, ..to.clone() };
+        assert!(restore_done(&done, &reference, &other_cut, false).is_err());
+        let other_epoch = proto::ScopeRef { writer_epoch: 6, ..reference.clone() };
+        assert!(restore_done(&done, &other_epoch, &to, false).is_err());
         done.cut_evidence.as_mut().unwrap().source_through = 9;
-        assert!(restore_done(&done, &database_id, false).is_err());
+        assert!(restore_done(&done, &reference, &to, false).is_err());
     }
 }
 

@@ -20,6 +20,7 @@ use rtdb_store::directory::{Db, Millis};
 use rtdb_store::directory::registers::due::DueKind;
 use rtdb_store::directory::registers::named::SurvivingCut;
 use rtdb_store::directory::registers::suspension::WriterAdmission;
+use rtdb_store::directory::registers::terminal::TerminalCut;
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, Lsn, RootBasis, Versioned, Writer as LogWriter};
 use rtdb_log::DatabaseLog;
 use serde::{Deserialize, Serialize};
@@ -200,8 +201,6 @@ pub trait Writer: Send + Sync {
     /// Park step 5 (storage's `seal_parked`): `seal(Cold{root, through: E})`, folding a tail a second fencer recovered
     /// (`TailBeyondRoot`) and sealing again. The seal is Logkeeper's, called through the writer's `Log`.
     fn seal_parked(&self) -> Fut<'_, Versioned<Head>>;
-    /// Reads the hot writer's settled fold before the lifecycle decides whether to park for a restore.
-    fn check_restore(&self, time_micros: i64, retry_digest: Option<[u8; 32]>) -> Fut<'_, RestoreCheck>;
     /// The fork edge to `child`, then the root it inherits cut `from`: the newest retained root when it reaches the cut,
     /// else one flushed through the head, with the parent writing throughout (storage's `fork_root`), and the child's
     /// root over it, written as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`],
@@ -286,12 +285,16 @@ pub trait Storage: Send + Sync {
     /// checked `End` names it as its lost successor (`DomainStorage::admits_cold_root`). A wake refuses
     /// `rtdb.multi/loss-undeclared` otherwise.
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool>;
-    /// Cold restore (step 1c, storage's `restore_cold`): on an opened database with no writer, fold
-    /// `Restored{cap: as_of}` after the `Cold` head's root into a catalog-only root and seal the head to it through
+    fn resolve_restore_time(&self, log: DatabaseLog, head: Versioned<Head>, as_of_micros: i64) -> Fut<'_, TerminalCut>;
+    fn check_restore(
+        &self, log: DatabaseLog, head: Versioned<Head>, to: Option<TerminalCut>, retry_digest: Option<[u8; 32]>,
+    ) -> Fut<'_, Option<RestoreCheck>>;
+    /// Cold restore (step 1c, storage's `restore_cold_cut`): on an opened database with no writer, fold
+    /// `Restored` after the `Cold` head's root into a catalog-only root and seal the head to it through
     /// `log`, one CAS on `expected`, the head version the lifecycle read; another refuses `rtdb/restore-head-moved`.
     /// Answers the recorded restore when the request rewound history; a restore at the head changes nothing.
     fn cold_restore(
-        &self, db: Db, log: DatabaseLog, time_micros: i64, expected: HeadVersion, scope_change: RestoreScopeChange,
+        &self, db: Db, log: DatabaseLog, to: TerminalCut, expected: HeadVersion, scope_change: RestoreScopeChange,
     ) -> Fut<'_, Option<Restore>>;
     /// A parked parent's fork: the edge, then `ForkRoot` over the parent's newest root object, read as of `at`, written
     /// as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`]. Storage refuses

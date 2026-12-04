@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(adapter): rewind to an exact surviving cut` (scope-fixups): built: no. Run `cargo test --locked -p rtdb-host --features hosted --lib restore`, `cargo test --locked -p rtdb-adapter-server --lib restore_tests`, `cargo test --locked -p rtdb-cell --lib a_time_based_restore_act_is_refused`, `cargo test --locked -p rtdb-testkit --lib a_cold_restore`, `cargo test --locked -p rtdb-format --lib format_110_predates_exact_restore_requests`, `cargo test --locked -p rtdb-writer --lib a_parked_database_restores`, `cargo test --locked -p rtdb-writer --lib an_exact_restore_cut` and `cargo test --locked -p rtdb-e2e --test scenarios a_restore_in_place`.
+
 - `fix(adapter): bind drops to the original writer scope` (scope-fixups): built: no. Run `cargo test --locked -p rtdb-host --features hosted --lib drop`, `cargo test --locked -p rtdb-adapter-server --lib legacy_drop`, `cargo test --locked -p rtdb-store --lib registers::dropped` and `cargo test --locked -p rtdb-format --lib format_109_predates_scoped_drop_records`.
 
 - `fix(adapter): report retired pool watch cursors` (scope-fixups): built: no. Run `cargo test --locked -p rtdb-host --features hosted --lib pool_watch`.

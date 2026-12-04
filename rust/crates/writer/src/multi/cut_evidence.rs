@@ -59,6 +59,10 @@ impl WriteView<'_> {
     /// Reads a retained frame's stable digest and original seal.
     /// `None` means the frame committed and its seal is pending.
     pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<([u8; 32], WriterSeal)>> {
+        self.cut_evidence(position, None).await
+    }
+
+    pub(super) async fn cut_evidence(&self, position: u64, parked: Option<&DatabaseLog>) -> Result<Option<([u8; 32], WriterSeal)>> {
         if let Some(kept) = self.kept_cut(position).await? {
             return Ok(Some(kept));
         }
@@ -70,7 +74,11 @@ impl WriteView<'_> {
         let mut committed = at.0.checked_sub(state.floor.0)
             .and_then(|offset| usize::try_from(offset).ok())
             .is_some_and(|offset| offset < state.records.len());
-        if let Some((log, segment)) = self.cut_segment(at).await? {
+        let holding = match (self.cut_segment(at).await?, parked) {
+            (None, Some(log)) => log.segment_holding(at).await.map_err(log_error)?.map(|segment| (log, segment)),
+            (holding, _) => holding,
+        };
+        if let Some((log, segment)) = holding.filter(|(log, segment)| segment.genesis.db == log.db) {
             let batch = Self::original_batch_seal(log, &segment, at).await?;
             if batch.is_some() || !committed {
                 match log.reads.read(&segment, at, 1).await {

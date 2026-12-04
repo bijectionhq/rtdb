@@ -343,7 +343,7 @@ impl Request {
             Self::Drop(request) => request.scope.as_ref().map(|scope| scope.database_id.as_ref()),
             Self::Delete { db, .. } => Some(db.0.as_bytes()),
             Self::Fork(request) => request.parent_cut.as_ref().map(|cut| cut.database_id.as_ref()),
-            Self::Restore(request) => Some(&request.database_id),
+            Self::Restore(request) => request.scope.as_ref().map(|scope| scope.database_id.as_ref()),
             Self::BindSource(request) => Some(&request.database_id),
             Self::UnbindSource(request) => Some(&request.database_id),
             Self::SealTerminal(request) => Some(&request.database_id),
@@ -1030,7 +1030,10 @@ impl LifecycleApi {
 
     async fn restore(&self, caller: &Caller, id: &RetryId, request: &proto::RestoreRequest, planned: Option<Planned>) -> Result<Reply<Done>> {
         let planned = planned.map(Planned::db);
-        let resolved = match self.resolve(caller, &request.database_id).await? {
+        let scope = scope_ref(request.scope.as_ref())?;
+        let to = request.to.as_ref().filter(|to| to.database_id == scope.database_id)
+            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/restore-cut", "Restore requires a cut of the scoped database"))?;
+        let resolved = match self.resolve(caller, &scope.database_id).await? {
             Ok(resolved) => resolved,
             Err(reason) => return Ok(Err(reason)),
         };
@@ -1054,10 +1057,19 @@ impl LifecycleApi {
         };
         let retry_digest = Sha256::new().chain_update(writer_key(id)).chain_update(request.encode_to_vec()).finalize().into();
         let act = Act::Restore {
-            name: resolved.name.clone(), database: Some(resolved.db), retry_digest: Some(retry_digest),
-            as_of_micros: request.to_micros, keep_as: keep_as.clone(), kept,
+            name: resolved.name.clone(), scope: ScopeRef { database_id: resolved.db, writer_epoch: scope.writer_epoch },
+            to: TerminalCut { position: to.position, time_micros: to.time_micros }, retry_digest: Some(retry_digest),
+            keep_as: keep_as.clone(), kept,
         };
-        let acted = self.acts.act(&resolved.pool, Some(resolved.db), &act).await?;
+        let acted = match self.acts.act(&resolved.pool, Some(resolved.db), &act).await {
+            Ok(acted) => acted,
+            Err(error) => return Ok(Err(match error.code.as_str() {
+                rtdb_types::CUT_RETIRED => Reason::CutRetired(proto::refusal::CutRetired { cut: Some(to.clone()) }),
+                rtdb_types::CUT_UNSEALABLE => Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(to.clone()) }),
+                "rtdb.adapter/seal-unavailable" => Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(to.clone()) }),
+                _ => refusal(&error),
+            })),
+        };
         Ok(match self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await? {
             Ok(_) => {
                 if let (Some(keep_as), Some(kept)) = (&keep_as, acted.kept) {
@@ -1755,7 +1767,7 @@ pub fn refusal(error: &Anomaly) -> Reason {
 /// Whether a reply decides the request, so its retry record keeps it.
 fn decided(reply: &Reply<Done>) -> bool {
     !matches!(reply, Err(Reason::Unavailable(_) | Reason::Overloaded(_) | Reason::Redirect(_) | Reason::NotWriter(_)
-        | Reason::Suspended(_) | Reason::WriterQuarantined(_)))
+        | Reason::Suspended(_) | Reason::WriterQuarantined(_) | Reason::SealUnavailable(_)))
 }
 
 fn fork_never_admitted() -> Reason { Reason::ForkNeverAdmitted(Empty {}) }

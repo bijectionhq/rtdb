@@ -370,6 +370,9 @@ async fn a_parked_database_restores_with_one_seal_drops_the_segment_its_parker_l
     let c = writer.head().cut().system_time;
     let cap = writer.head().cut().basis.position();
     writer.writes().transact(&put(2, 2, "undone")).await.unwrap();
+    let earlier = writer.fork_history().resolve_restore_time(Timestamp(c.0 - 1)).await.unwrap();
+    assert!(earlier.position < cap);
+    assert_eq!(earlier.time_micros, None);
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let parked_on = segment(&handle).await;
     let parked_head = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
@@ -385,7 +388,8 @@ async fn a_parked_database_restores_with_one_seal_drops_the_segment_its_parker_l
         retry_digest: Some([7; 32]), predecessor_epoch: parked_head.version.0, successor_epoch: parked_head.version.0 + 1,
         pool: handle.db.pool.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, exact_cut: None,
     };
-    let (sealed, restored) = restorer.forks().restore_cold_with_scope(&handle, c, parked_head.version, Some(scope.clone())).await.unwrap();
+    let target = rtdb_store::directory::registers::terminal::TerminalCut { position: cap, time_micros: Some(c.0) };
+    let (sealed, restored) = restorer.forks().restore_cold_cut(&handle, target, parked_head.version, scope.clone()).await.unwrap();
     assert!(!log.holds_key(parked_on.id), "the restore dropped the parked segment before it re-rooted");
     assert_eq!(restored.cap, c);
     let Head::Cold { through, chain, basis: RootBasis::Reroot { prev, leaves }, .. } = &sealed.value else {
@@ -399,13 +403,20 @@ async fn a_parked_database_restores_with_one_seal_drops_the_segment_its_parker_l
     assert_eq!(rtdb_log::checked_head(&handle, &sealed.value), Ok(()));
     let restored_chain = *chain;
 
-    let replayed = restorer.forks().restore_cold_with_scope(&handle, c, sealed.version, Some(scope)).await.unwrap();
+    let replayed = restorer.forks().restore_cold_cut(&handle, target, sealed.version, scope.clone()).await.unwrap();
     assert_eq!(replayed.0.version, sealed.version);
     let recorded = restorer.fork_history().restore_receipt([7; 32]).unwrap();
     let exact = recorded.scope_change.unwrap().exact_cut.unwrap();
     assert_eq!(recorded.position, cap);
     assert_eq!(exact.frame_digest, original.0);
     assert_eq!(rtdb_types::writer_seal::WriterSeal::decode(&exact.sealed), Some(original.1));
+    let synthetic = rtdb_store::directory::registers::terminal::TerminalCut { position: through.0, time_micros: None };
+    let next_scope = rtdb_fold::meta::RestoreScopeChange {
+        retry_digest: None, predecessor_epoch: sealed.version.0, successor_epoch: sealed.version.0 + 1, ..scope
+    };
+    let refused = restorer.forks().restore_cold_cut(&handle, synthetic, sealed.version, next_scope).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_types::CUT_UNSEALABLE);
+    assert_eq!(handle.head().await.unwrap(), sealed);
 
     let woken = wake(&cell, &handle, sealed).await;
     let genesis = segment(&handle).await.genesis;
@@ -901,6 +912,33 @@ async fn a_fork_below_the_parents_history_floor_is_refused_history_window() {
     assert!(writer.fork_history().restorable_range().await.unwrap().from > cut, "the narrowed window put the floor above the cut");
     let refused = writer.forks().fork_root(CHILD, ForkFrom::AsOf(cut)).await.unwrap_err();
     assert_eq!(refused.code, "rtdb/history-window");
+}
+
+#[tokio::test]
+async fn an_exact_restore_cut_below_the_history_floor_is_retired() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    let first = writer.writes().transact(&put(1, 1, "retired")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    cell.at(1_000_000);
+    writer.writes().transact(&put(2, 2, "current")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    let park = writer.seat_lifecycle().park_cold().await.unwrap();
+    let parked = writer.seat_lifecycle().seal_parked(park).await.unwrap();
+    let scope = rtdb_fold::meta::RestoreScopeChange {
+        retry_digest: None, predecessor_epoch: parked.version.0, successor_epoch: parked.version.0 + 1,
+        pool: handle.db.pool.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, exact_cut: None,
+    };
+    let target = rtdb_store::directory::registers::terminal::TerminalCut {
+        position: first.basis.position(), time_micros: Some(first.system_time.0),
+    };
+    let mut restorer = cell.storage.reader_database(DATABASE).await.unwrap();
+    let refused = restorer.forks().restore_cold_cut(&handle, target, parked.version, scope).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_types::CUT_RETIRED);
+    assert_eq!(handle.head().await.unwrap(), parked);
 }
 
 /// Parks a database holding one flushed row and one more, and returns its sealed head.

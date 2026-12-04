@@ -140,7 +140,7 @@
         "rust/crates/cell/src/lifecycle/restore.rs"
       ],
       "require": {
-        "the cold restore checks suspension against the head it will replace": "let\\s+\\(current,\\s+epoch\\)\\s+=\\s+log\\.head_with_epoch\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+checked\\(&log,\\s+&current\\.value\\)\\?;\\s+self\\.require_unsuspended\\(db\\)\\.await\\?;[\\s\\S]*?Place::Parked\\s+\\{\\s+version,\\s+\\.\\.\\s+\\}\\s+=>\\s+version,[\\s\\S]*?self\\.require_unsuspended\\(db\\)\\.await\\?;[\\s\\S]*?self\\.storage\\.cold_restore\\(db,\\s+log,\\s+as_of_micros,\\s+version,\\s+scope_change\\)\\.await\\?;"
+        "the cold restore checks suspension against the head it will replace": "let\\s+\\(current,\\s+epoch\\)\\s+=\\s+log\\.head_with_epoch\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+checked\\(&log,\\s+&current\\.value\\)\\?;[\\s\\S]*?let\\s+admitted\\s+=\\s+self\\.admission\\(db\\)\\.await\\?\\.require_scope\\(&log\\.db,\\s*epoch,\\s*scope\\.writer_epoch\\);[\\s\\S]*?admitted\\?;[\\s\\S]*?Place::Parked\\s+\\{\\s+version,\\s+\\.\\.\\s+\\}\\s+=>\\s+version,[\\s\\S]*?self\\.require_unsuspended\\(db\\)\\.await\\?;[\\s\\S]*?self\\.storage\\.cold_restore\\(db,\\s+log,\\s+to,\\s+version,\\s+scope_change\\)\\.await\\?;"
       }
     },
     {

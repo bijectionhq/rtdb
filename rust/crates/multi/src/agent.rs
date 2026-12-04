@@ -38,6 +38,7 @@ use rtdb_erasure::{Collector, DisposalProgress, Reclamation};
 use rtdb_tx::external_source::{SourceFactories, SourceStart, unknown_source_kind};
 use rtdb_store::directory::registers::member::{MemberKey, MemberRecord};
 use rtdb_store::directory::registers::dropped::DropRecord;
+use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_store::directory::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::named::SurvivingCut;
 use rtdb_store::directory::registers::ring_position;
@@ -1120,13 +1121,42 @@ impl Storage for NodeStorage {
         })
     }
 
+    fn resolve_restore_time(&self, log: DatabaseLog, head: Versioned<Head>, as_of_micros: i64) -> Fut<'_, TerminalCut> {
+        Box::pin(async move {
+            let agent = self.agent()?;
+            let storage = agent.databases.storage();
+            let buffers = storage.buffers();
+            let database = storage.reader_at_head(log, head, buffers.object_store().as_ref(), None).await?;
+            database.fork_history().resolve_restore_time(Timestamp(as_of_micros)).await
+        })
+    }
+
+    fn check_restore(
+        &self, log: DatabaseLog, head: Versioned<Head>, to: Option<TerminalCut>, retry_digest: Option<[u8; 32]>,
+    ) -> Fut<'_, Option<RestoreCheck>> {
+        Box::pin(async move {
+            if to.is_none() && retry_digest.is_none() { return Ok(None); }
+            let agent = self.agent()?;
+            let storage = agent.databases.storage();
+            let buffers = storage.buffers();
+            let database = storage.reader_at_head(log.clone(), head, buffers.object_store().as_ref(), None).await?;
+            let history = database.fork_history();
+            if let Some(recorded) = retry_digest.and_then(|retry| history.restore_receipt(retry)) {
+                return Ok(Some(RestoreCheck::Recorded(recorded)));
+            }
+            let Some(to) = to else { return Ok(None) };
+            history.exact_restore_cut(&log, to).await?;
+            Ok(Some(if history.at_restore_head(to.position) { RestoreCheck::AtHead } else { RestoreCheck::Rewind }))
+        })
+    }
+
     fn cold_restore(
-        &self, db: Db, log: DatabaseLog, as_of_micros: i64, expected: HeadVersion, scope_change: RestoreScopeChange,
+        &self, db: Db, log: DatabaseLog, to: TerminalCut, expected: HeadVersion, scope_change: RestoreScopeChange,
     ) -> Fut<'_, Option<Restore>> {
         Box::pin(async move {
             let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
             let retry = scope_change.retry_digest;
-            let (after, _) = database.forks().restore_cold_with_scope(&log, Timestamp(as_of_micros), expected, Some(scope_change)).await?;
+            let (after, _) = database.forks().restore_cold_cut(&log, to, expected, scope_change).await?;
             if after.version != expected {
                 return Ok(database.head().meta.lineage().restores().last().cloned());
             }
@@ -1339,20 +1369,6 @@ impl Writer for NodeWriter {
             let parked = self.parked.lock().take().ok_or_else(|| Anomaly::fault("rtdb.multi/park", "seal_parked before park_cold"))?;
             // The lifecycle retires this writer after the park decision.
             self.serving.database().lock().await.seat_lifecycle().seal_parked(parked).await
-        })
-    }
-
-    fn check_restore(&self, as_of_micros: i64, retry_digest: Option<[u8; 32]>) -> Fut<'_, RestoreCheck> {
-        Box::pin(async move {
-            let mut database = self.serving.database().lock().await;
-            if let Some(recorded) = retry_digest.and_then(|retry| database.fork_history().restore_receipt(retry)) {
-                return Ok(RestoreCheck::Recorded(recorded));
-            }
-            Ok(if database.forks().restore_needed(Timestamp(as_of_micros)).await? {
-                RestoreCheck::Rewind
-            } else {
-                RestoreCheck::AtHead
-            })
         })
     }
 

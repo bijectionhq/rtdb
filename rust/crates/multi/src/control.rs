@@ -129,12 +129,21 @@ impl ControlPlane {
             Request::Restore { name, as_of_micros, keep_undone } => {
                 let pool = self.edge.route(&name).await?;
                 let db = self.bound(&pool, &name).await?;
+                let resolved = self.act(&pool, db, &Act::ResolveRestoreTime { name: name.clone(), as_of_micros }).await?;
+                match resolved.outcome.outcome()? {
+                    Outcome::Done => {}
+                    Outcome::Gone => return Ok(Reply::Gone),
+                    other => return Err(unexpected(&other)),
+                }
+                let (scope, to) = resolved.scope.zip(resolved.restore_to)
+                    .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-cut", "The requested time resolved to no cut"))?;
+                if db != Some(scope.r#ref.database_id) { return Ok(Reply::Gone); }
                 if let Some(keep) = &keep_undone {
                     rtdb_types::lineage::validate_deployment_name(keep)?;
                     let tier = self.control.route_record(&name).await?.value.tier;
                     self.control.route_new(keep, &pool, tier).await?;
                 }
-                let acted = self.act(&pool, db, &Act::Restore { name: name.clone(), database: db, retry_digest: None, as_of_micros, keep_as: keep_undone.clone(), kept: None }).await?;
+                let acted = self.act(&pool, db, &Act::Restore { name: name.clone(), scope: scope.r#ref, to, retry_digest: None, keep_as: keep_undone.clone(), kept: None }).await?;
                 if let (Some(keep), Some(kept)) = (&keep_undone, acted.kept) {
                     self.record_birth(&pool, kept, keep).await;
                 }

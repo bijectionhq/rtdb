@@ -35,8 +35,8 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window_secs: Option<u64>,
     },
-    /// Restore `name` in place to `as_of_micros`. With `keep_undone`, the undone head is first kept as a fork bound to
-    /// that name, in the same pool; a taken name refuses before the restore begins.
+    /// Resolve `as_of_micros` to a surviving cut and restore `name` in place.
+    /// With `keep_undone`, the undone head is first kept as a fork bound to that name in the same pool.
     Restore {
         name: String,
         as_of_micros: i64,

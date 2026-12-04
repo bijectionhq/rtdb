@@ -307,19 +307,22 @@ contract DomainCollection {
         -- A snapshot kept longer is a parked fork, an ordinary database (LongTermSnapshotsAreParkedForks).
 
     @invariant RestoreInPlace
-        -- Rewind is a restore to a surviving cut within the same database id and restorable time range.
+        -- Rewind names the database's serving scope and an exact committed, surviving cut within its history window.
+        -- A synthetic position receives CutUnsealable and a cut outside surviving history receives CutRetired.
+        -- The administration path resolves a requested time to a surviving cut before ordering Rewind.
         -- The database keeps its log, vault, keys and descendants.
         -- A restore that undoes history installs a new directory head before it replies.
         -- The reply identifies the predecessor and successor serving scopes and the published root that supplies the surviving cut.
-        -- The restore retains the original frame digest and its Exact seal with the receipt when the cut has that evidence.
+        -- A rewind receipt retains the exact requested position, the original frame digest and its Exact seal, or the genesis anchor at position zero.
         -- A restore at the current cut leaves the serving scope unchanged.
-        -- The writer runs it under its own writer epoch: it flushes and publishes its head, then appends `Restored { cap, position, at, root, kept }`.
+        -- The lifecycle holds the database's turn and parks an awake writer before installing the new directory head.
+        -- The cold re-root folds `Restored { cap, position, at, root, kept }` from the exact published root of the parked head.
         -- With `keep_undone`, the name for a fork that keeps the undone head, the same record pins the head's root for that fork, whose database id is derived from the database, the name and the head it keeps, so a kept fork never exists without the name it is bound to and two restores keeping one name keep two forks.
         -- The writer refuses `rtdb/name-taken` when an earlier restore's kept fork still pinned by the database holds the name; the control plane refuses a name any other database holds when it binds it.
         -- From that record on, the definitions are those set by c, the custody groups created after c are gone unless revoked or released, each group holds exactly the custody placements made at or before c, and every file the catalog admitted before it is read under c as a fork reads its parent's, so every batch after c reads as never written, at the head and in every as-of read between c and the restore.
         -- Erase markers and taint, erase deadlines, notices sent and applied, the history floor, holds and pins all carry through, and an erase between c and the restore stays applied, because a cap never hides an erase.
         -- Every state that removes access carries through as well: custody revocations and releases, so a restore never re-exposes what was withdrawn after c (RevocationsNeverRevert).
-        -- The writer appends `Restored` only from a head it has flushed into the root it published, with the database held, so folding the record never meets live rows.
+        -- Folding `Restored` starts from the published root with every row flushed.
         -- A later erase reaches every file the database holds, those admitted before the restore included, by its legal deadline, and its erase job reaches every descendant, forks taken before the restore included.
         -- A restore cannot be undone; a fork of the head before it can be read, and the `keep_undone` option takes one.
         -- The catalog advances to the record's position, so a root published after it plans from there: compaction rewrites the capped files in the background, a job planned at a catalog position below the record is refused, and history after c that nothing references any more is collected as usual.

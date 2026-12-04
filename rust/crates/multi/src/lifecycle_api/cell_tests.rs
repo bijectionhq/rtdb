@@ -99,7 +99,7 @@ struct Scripted(Answered);
 
 impl Acts for Scripted {
     fn act<'a>(&'a self, _pool: &'a Pool, _db: Option<Db>, _act: &'a Act) -> Fut<'a, Acted> {
-        let acted = Acted { outcome: self.0.clone(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None, bound_at: None, terminal: None, sealed: None, suspension: None, scope: None, fork_time_micros: None };
+        let acted = Acted { outcome: self.0.clone(), kept: None, points: None, restored: None, restore_to: None, cut_time_micros: None, surviving: None, bound_at: None, terminal: None, sealed: None, suspension: None, scope: None, fork_time_micros: None };
         Box::pin(async move { Ok(acted) })
     }
 
@@ -185,6 +185,11 @@ async fn create_installs_exact_grants_and_tenant_deny_before_the_route_resolves(
 }
 
 async fn exact_fork(node: &Node, name: &str, parent: Db, key: u8) -> proto::ForkRequest {
+    node.lifecycle.wake(parent, false).await.unwrap();
+    let segment = head(&node.log, parent).await.value.segment().unwrap();
+    if node.db(parent).reads.query(&segment).await.unwrap().commit.0 == 0 {
+        node.writer_of(parent).append(segment.genesis.base, vec![logkeeper_contract::Record::plain(Bytes::from_static(b"fork point"))]).await.unwrap();
+    }
     let checkpoint = parked_checkpoint(node, parent).await;
     let position = checkpoint.through.0;
     let seal = node.lifecycle.cut_seal(name, position).await.unwrap().expect("parked exact seal");
@@ -324,17 +329,19 @@ async fn each_lifecycle_action_runs_through_the_backend() {
     assert_eq!(registers.names().name(&pool("p"), "orders-copy").await.unwrap().unwrap().value.serving(), Some(child));
 
     let before = head(&local.node.log, orders).await;
-    let restored = backend.restore(proto::RestoreRequest {
-        database_id: created.database_id.clone(), retry_key: retry_key(3), to_micros: 10,
+    let request = proto::RestoreRequest {
         keep_undone: Some(proto::KeepUndone { keep_as: "orders-undone".into() }),
-    }).await.expect("restore");
+        ..scoped_restore(orders, before.version.0, 0, 3)
+    };
+    let restored = backend.restore(request.clone()).await.expect("restore");
     let after = head(&local.node.log, orders).await;
     assert_scope(&restored.predecessor, orders, before.version.0);
     assert_scope(&restored.successor, orders, after.version.0);
     assert_eq!(after.version.0, before.version.0 + 1);
     let mark = restored.restored.as_ref().unwrap();
     let evidence = restored.cut_evidence.as_ref().unwrap();
-    assert_eq!(evidence.surviving_cut.as_ref().unwrap().position, mark.cap.unwrap());
+    assert_eq!(evidence.surviving_cut, request.to);
+    assert_eq!(mark.cap, Some(0));
     assert_eq!(evidence.source_through, before.value.recorded().0);
     assert!(matches!(evidence.exact.as_ref().and_then(|evidence| evidence.anchor.as_ref()),
         Some(proto::read_cut_evidence::Anchor::Genesis(_))));
@@ -357,9 +364,9 @@ async fn a_restore_recovered_after_a_lost_reply_keeps_both_scopes() {
     let db = db_of(&created.database_id);
     local.node.lifecycle.wake(db, false).await.unwrap();
     let before = head(&local.node.log, db).await;
-    let rewind = proto::RestoreRequest {
-        database_id: created.database_id, retry_key: retry_key(2), to_micros: 10, keep_undone: None,
-    };
+    let segment = before.value.segment().unwrap();
+    local.node.writer_of(db).append(segment.genesis.base, vec![logkeeper_contract::Record::plain(Bytes::from_static(b"undone"))]).await.unwrap();
+    let rewind = scoped_restore(db, before.version.0, 0, 2);
     local.fail_after_acting.store(1, Ordering::SeqCst);
     assert_eq!(backend.restore(rewind.clone()).await, Err(Reason::Unavailable(Empty {})));
     let after = head(&local.node.log, db).await;
@@ -373,7 +380,10 @@ async fn a_restore_recovered_after_a_lost_reply_keeps_both_scopes() {
     assert_eq!(backend.restore(rewind.clone()).await.unwrap(), replayed);
     assert_eq!(head(&local.node.log, db).await.version, after.version);
 
-    let unchanged = backend.restore(proto::RestoreRequest { retry_key: retry_key(3), to_micros: 100, ..rewind }).await.unwrap();
+    let synthetic = scoped_restore(db, after.version.0, after.value.recorded().0, 3);
+    assert_eq!(backend.restore(synthetic.clone()).await, Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: synthetic.to })));
+    assert!(matches!(backend.restore(scoped_restore(db, before.version.0, 0, 4)).await, Err(Reason::WriterEpochStale(_))));
+    let unchanged = backend.restore(scoped_restore(db, after.version.0, 0, 5)).await.unwrap();
     assert_eq!(unchanged.predecessor, unchanged.successor);
     assert_scope(&unchanged.successor, db, after.version.0);
     assert!(unchanged.restored.is_none() && unchanged.cut_evidence.is_none());
@@ -647,7 +657,7 @@ async fn a_node_of_pool_q_is_refused_an_operation_on_a_pool_p_database() {
     assert_eq!(other.drop_database(drop.clone()).await, Err(Reason::Forbidden(Empty {})));
     let fork = exact_fork(&local.node, "orders", orders, 3).await;
     assert_eq!(other.fork(fork).await, Err(Reason::Forbidden(Empty {})));
-    let restore = proto::RestoreRequest { database_id: created.database_id.clone(), retry_key: retry_key(4), to_micros: 10, keep_undone: None };
+    let restore = scoped_restore(orders, created.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, 0, 4);
     assert_eq!(other.restore(restore).await, Err(Reason::Forbidden(Empty {})));
     assert_eq!(registers.names().name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(orders), "nothing acted");
     assert!(registers.routes().route(&Cell::new("c"), "copy").await.unwrap().is_none(), "nothing routed");
@@ -899,6 +909,14 @@ fn scoped_drop(db: Db, writer_epoch: u64, key: u8) -> proto::DropRequest {
     }
 }
 
+fn scoped_restore(db: Db, writer_epoch: u64, position: u64, key: u8) -> proto::RestoreRequest {
+    proto::RestoreRequest {
+        scope: Some(proto::ScopeRef { database_id: super::wire(db), writer_epoch }),
+        to: Some(proto::Cut { database_id: super::wire(db), position, time_micros: cut_time_at(position) }),
+        retry_key: retry_key(key), keep_undone: None,
+    }
+}
+
 #[tokio::test]
 async fn outcomes_map_to_the_adapters_refusals() {
     let registers = registers();
@@ -984,7 +1002,7 @@ async fn a_stale_named_entry_after_a_drop_answers_dropped() {
     assert_eq!(registers.named_records().named(&Cell::new("c"), db).await.unwrap().unwrap().value.name, "orders");
     // Dropped outside the API: the hint stays.
     local.node.lifecycle.drop_name("orders").await.expect("drop");
-    let restore = proto::RestoreRequest { database_id: created.database_id.clone(), retry_key: retry_key(2), to_micros: 1, keep_undone: None };
+    let restore = scoped_restore(db, created.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, 0, 2);
     assert_eq!(api.bind("alice").restore(restore).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));
     assert_eq!(api.bind("alice").drop_database(drop_request(db, 3)).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));
 }
@@ -1143,7 +1161,7 @@ impl Acts for TerminalScripted {
     fn act<'a>(&'a self, _pool: &'a Pool, _db: Option<Db>, act: &'a Act) -> Fut<'a, Acted> {
         self.acts.lock().unwrap().push(act.clone());
         let acted = Acted {
-            outcome: Answered::Done, kept: None, points: None, restored: None, cut_time_micros: None, surviving: None,
+            outcome: Answered::Done, kept: None, points: None, restored: None, restore_to: None, cut_time_micros: None, surviving: None,
             bound_at: None, terminal: self.answer, sealed: None, suspension: None, scope: None, fork_time_micros: None,
         };
         Box::pin(async move { Ok(acted) })

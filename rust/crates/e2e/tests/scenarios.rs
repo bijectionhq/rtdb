@@ -262,7 +262,7 @@ async fn a_parked_parents_cut_time_is_its_batch_time_there() {
 // Actions and assertions:
 // 1. Create D (v=1), write (1,"kept"): `Hot { S1 }`, v=2. The policy flush publishes checkpoint c at or before cut
 //    `at`. Write (1,"undone"),(2,"undone").
-// 2. `restore("orders", at)` -> `(Done, None)` with a mark. The restore fences S1 and CASes D's head to
+// 2. Resolve `at` to a cut and restore to it. The restore fences S1 and CASes D's head to
 //    `Cold { through: c.through, basis: Reroot { prev: c, leaves } }` (or `Checkpoint(c)` when no leaves fold) at
 //    v=3; the database id D and its name are unchanged.
 // 3. S1 is dropped only under a checkpoint covering E(S1); until then `keys/e2e/db/<D>/seg/<S1>` survives.
@@ -278,9 +278,12 @@ async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_na
     let at = cut().await;
     node.put(db, &[(1, "undone"), (2, "undone")]).await.unwrap();
 
-    let (outcome, kept, mark) = node.lifecycle().restore("orders", at, None).await.unwrap();
+    let resolved = wire::run(node.lifecycle(), Act::ResolveRestoreTime { name: "orders".into(), as_of_micros: at }).await.unwrap();
+    let scope = resolved.scope.unwrap().r#ref;
+    let to = resolved.restore_to.unwrap();
+    let (outcome, kept, receipt) = node.lifecycle().restore("orders", scope, to, None, None, None).await.unwrap();
     assert_eq!((outcome, kept), (Outcome::Done, None));
-    assert!(mark.is_some(), "the restore changed the database");
+    assert_eq!(receipt.unwrap().restored.unwrap().mark.cap, to.position);
 
     let restored = node.session(db).await.unwrap();
     assert_eq!(restored.docs(None).await.unwrap(), docs(&[(1, "kept")]));
@@ -1085,13 +1088,15 @@ async fn a_restore_in_place_ends_a_sessions_placement() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let db = node.create("orders").await.unwrap();
-    node.put(db, &[(1, "before")]).await.unwrap();
-    let at = cut().await;
+    let (position, time_micros) = node.put_recorded(db, &[(1, "before")]).await.unwrap();
     node.put(db, &[(2, "undone")]).await.unwrap();
     let session = node.session(db).await.unwrap();
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before"), (2, "undone")]));
-    let (outcome, _, mark) = node.lifecycle().restore("orders", at, None).await.unwrap();
-    assert!(outcome == Outcome::Done && mark.is_some(), "the restore changed D");
+    let scope = node.lifecycle().serving_scope(db).await.unwrap().r#ref;
+    let to = rtdb_store::directory::registers::terminal::TerminalCut { position, time_micros: Some(time_micros) };
+    let (outcome, _, receipt) = node.lifecycle().restore("orders", scope, to, None, None, None).await.unwrap();
+    assert_eq!(outcome, Outcome::Done);
+    assert_eq!(receipt.unwrap().restored.unwrap().mark.cap, to.position);
     assert_eq!(written(&node, db).await, docs(&[(1, "before")]));
     placement_ended(&session, "the restore is a new placement").await;
     node.kill().await;

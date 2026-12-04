@@ -43,6 +43,7 @@ use rtdb_cell::edge::{Control, Edge, Next as EdgeNext, writer_digest};
 use rtdb_cell::decide::{LOSS_UNDECLARED, NOT_LOST};
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::lifecycle::{CellLifecycle, Options, Timing};
+use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_cell::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, SourcePoll, Storage, Writer};
 use rtdb_cell::timers::{LocalRequests, Runner};
 use rtdb_cell::Logs;
@@ -342,9 +343,6 @@ impl Writer for FakeWriter {
         })
     }
 
-    fn check_restore(&self, as_of_micros: i64, _retry_digest: Option<[u8; 32]>) -> Fut<'_, RestoreCheck> {
-        ok(if as_of_micros >= 100 { RestoreCheck::AtHead } else { RestoreCheck::Rewind })
-    }
     /// The parent's window is the one its fold holds: the one last set, else the one it was born with.
     /// The parent writes throughout: a flush cuts the root the child inherits.
     fn fork_root(&self, child: Db, _from: ForkAt, window: ChildWindow, _selection: Option<rtdb_cell::seam::ForkSelection>) -> Fut<'_, ForkPoint> {
@@ -559,6 +557,13 @@ impl FakeStorage {
     }
 }
 
+async fn restore_end(log: &DatabaseLog, head: &Head) -> Result<u64> {
+    match head.segment() {
+        Some(segment) => Ok(log.reads.query(&segment).await.map_err(log_error)?.commit.0.max(head.recorded().0)),
+        None => Ok(head.recorded().0),
+    }
+}
+
 impl Storage for FakeStorage {
     fn empty_root(&self, db: Db, window: Duration) -> Fut<'_, Bytes> {
         let window = birth_window(window);
@@ -616,17 +621,45 @@ impl Storage for FakeStorage {
         })
     }
 
+    fn resolve_restore_time(&self, log: DatabaseLog, head: Versioned<Head>, as_of_micros: i64) -> Fut<'_, TerminalCut> {
+        Box::pin(async move {
+            let end = restore_end(&log, &head.value).await?;
+            let position = (as_of_micros.max(0) as u64 / 100).min(end);
+            Ok(TerminalCut { position, time_micros: cut_time_at(position) })
+        })
+    }
+
+    fn check_restore(
+        &self, log: DatabaseLog, head: Versioned<Head>, to: Option<TerminalCut>, retry_digest: Option<[u8; 32]>,
+    ) -> Fut<'_, Option<RestoreCheck>> {
+        Box::pin(async move {
+            let db = Db(log.database());
+            if let Some(recorded) = retry_digest.and_then(|retry| self.restores.lock().get(&(db, retry)).cloned()) {
+                return Ok(Some(RestoreCheck::Recorded(recorded)));
+            }
+            let Some(to) = to else { return Ok(None) };
+            let end = restore_end(&log, &head.value).await?;
+            let rewound = matches!(head.value, Head::Cold { basis: RootBasis::Reroot { .. }, .. });
+            if to.position > end || (rewound && to.position == end) {
+                return Err(Anomaly::new(AnomalyCategory::NotFound, rtdb_types::CUT_UNSEALABLE, "No committed frame at the restore cut"));
+            }
+            let surviving = self.restores.lock().iter().find(|((restored, _), restore)| *restored == db && restore.at == end)
+                .map_or(end, |(_, restore)| restore.position);
+            Ok(Some(if to.position == surviving { RestoreCheck::AtHead } else { RestoreCheck::Rewind }))
+        })
+    }
+
     fn cold_restore(
-        &self, db: Db, log: DatabaseLog, as_of: i64, expected: HeadVersion, scope_change: RestoreScopeChange,
+        &self, db: Db, log: DatabaseLog, to: TerminalCut, expected: HeadVersion, mut scope_change: RestoreScopeChange,
     ) -> Fut<'_, Option<Restore>> {
         Box::pin(async move {
             let retry = scope_change.retry_digest.map(|key| (db, key));
             if let Some(recorded) = retry.and_then(|key| self.restores.lock().get(&key).cloned()) {
                 return Ok(Some(recorded));
             }
-            if as_of >= 100 { return Ok(None); }
             let before = log.head().await.map_err(log_error)?;
             let Head::Cold { through, chain, .. } = before.value else { panic!("restore of a cold head") };
+            if to.position == through.0 { return Ok(None); }
             let at = Lsn(through.0 + 1);
             let leaves = vec![logkeeper_contract::leaf_digest(&Record::masking(Bytes::from_static(b"restore")))];
             let next = Next::Reroot {
@@ -635,8 +668,9 @@ impl Storage for FakeStorage {
             };
             let sealed = log.heads.seal(&log.db, expected, next).await.map_err(write_error)?.into_head();
             assert_eq!(sealed.version.0, scope_change.successor_epoch);
+            scope_change.cut_time_micros = cut_time_at(to.position);
             let restore = Restore {
-                position: 0, cap: rtdb_types::Timestamp(as_of), at: at.0, through: through.0,
+                position: to.position, cap: scope_change.cut_time_micros.map_or(rtdb_types::Timestamp::MIN, rtdb_types::Timestamp), at: at.0, through: through.0,
                 root: root_digest(&root_at(through)), kept: None, scope_change: Some(scope_change),
             };
             if let Some(retry) = retry { self.restores.lock().insert(retry, restore.clone()); }

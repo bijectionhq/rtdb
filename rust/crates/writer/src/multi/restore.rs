@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use logkeeper_contract::{Digest32, Head, HeadVersion, Lsn, Record as LogRecord, RootBasis, Versioned, chain_step, leaf_digest};
 use rtdb_log::DatabaseLog;
+use rtdb_store::directory::registers::terminal::TerminalCut;
 
 use super::{fork::{ForkHistory, Forks}};
 use rtdb_log::db_log::next;
@@ -34,17 +35,6 @@ pub struct Restored {
 }
 
 impl Forks<'_> {
-    pub async fn restore_needed(&mut self, time: Timestamp) -> Result<bool> {
-        self.database.require_admitted(false)?;
-        self.database.refresh().await?;
-        self.database.authority()?;
-        let from = self.database.fork_history().restorable_range().await?.from;
-        if time < from {
-            return Err(rtdb_fold::persisted::history::before_history(from));
-        }
-        Ok(time < self.database.state().transactions.head().meta.head().system_time)
-    }
-
     /// Restores this database in place to system time `time` in its restorable range.
     ///
     /// The writer flushes and publishes its head and then appends `Restored`: from that record on, every batch after
@@ -129,11 +119,17 @@ impl Forks<'_> {
     /// Refuses `rtdb/history-window` below [`ForkHistory::restorable_range`]; at or past the head's own time it
     /// changes nothing and returns the head as it was.
     pub async fn restore_cold(&mut self, log: &DatabaseLog, time: Timestamp, expected: HeadVersion) -> Result<(Versioned<Head>, Restored)> {
-        self.restore_cold_with_scope(log, time, expected, None).await
+        self.restore_cold_at(log, ColdRestoreAt::Time(time), expected, None).await
     }
 
-    pub async fn restore_cold_with_scope(
-        &mut self, log: &DatabaseLog, time: Timestamp, expected: HeadVersion, scope_change: Option<RestoreScopeChange>,
+    pub async fn restore_cold_cut(
+        &mut self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope_change: RestoreScopeChange,
+    ) -> Result<(Versioned<Head>, Restored)> {
+        self.restore_cold_at(log, ColdRestoreAt::Cut(to), expected, Some(scope_change)).await
+    }
+
+    async fn restore_cold_at(
+        &mut self, log: &DatabaseLog, to: ColdRestoreAt, expected: HeadVersion, scope_change: Option<RestoreScopeChange>,
     ) -> Result<(Versioned<Head>, Restored)> {
         Box::pin(async move {
             if self.database.write_state.writer.is_some() {
@@ -164,36 +160,36 @@ impl Forks<'_> {
                 }
                 return Ok((head, Restored { cap: recorded.cap, at: recorded.through, root: recorded.root, kept: None }));
             }
-            let from = self.database.fork_history().restorable_range().await?.from;
-            if time < from {
-                return Err(rtdb_fold::persisted::history::before_history(from));
-            }
+            let current = self.database.state().transactions.head().clone();
+            let history = self.database.fork_history();
+            let (position, time, cut_time, exact_cut, at_head) = match to {
+                ColdRestoreAt::Cut(to) => {
+                    let (time, exact) = history.exact_restore_cut(log, to).await?;
+                    (to.position, time.unwrap_or(Timestamp::MIN), time.map(|time| time.0), exact, history.at_restore_head(to.position))
+                }
+                ColdRestoreAt::Time(time) => {
+                    let from = history.restorable_range().await?.from;
+                    if time < from {
+                        return Err(rtdb_fold::persisted::history::before_history(from));
+                    }
+                    let position = rtdb_fold::persisted::batch_at(&current, &self.database.buffers, time).await?;
+                    (position, time, None, None, time >= current.meta.head().system_time)
+                }
+            };
             let unchanged = Restored { cap: time, at: parked.root_publish.through.0, root: parked.root_publish.root, kept: None };
-            let state = self.database.state();
-            let current = state.transactions.head().clone();
-            if time >= current.meta.head().system_time {
+            if at_head {
                 return Ok((head, unchanged));
             }
-            let at = next(through)?;
-            let position = rtdb_fold::persisted::batch_at(&current, &self.database.buffers, time).await?;
             let scope_change = match scope_change {
                 Some(mut scope) => {
-                    scope.cut_time_micros = self.database.fork_history().restore_cap_time(position).await?.map(|time| time.0);
-                    if position > 0 {
-                        match self.database.write_view().adapter_cut_evidence(position).await {
-                            Ok(Some((frame_digest, sealed))) => {
-                                let sealed = sealed.bytes().ok_or_else(|| Anomaly::fault("rtdb/restore-cut-seal", "The surviving cut's Exact seal is missing"))?;
-                                scope.exact_cut = Some(RestoredCutSeal { frame_digest, sealed });
-                            }
-                            Ok(None) => {}
-                            Err(error) if error.code == rtdb_types::CUT_UNSEALABLE => {}
-                            Err(error) => return Err(error),
-                        }
-                    }
+                    scope.cut_time_micros = cut_time;
+                    scope.exact_cut = exact_cut;
                     Some(scope)
                 }
                 None => None,
             };
+            let at = next(through)?;
+            let state = self.database.state();
             // A re-root leaves no checkpoint naming the parked segment, so one a crashed parker left is dropped here.
             if let Some(checkpoint) = head.value.checkpoint()
                 && let Some(segment) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
@@ -253,7 +249,69 @@ impl Forks<'_> {
     }
 }
 
+enum ColdRestoreAt {
+    Time(Timestamp),
+    Cut(TerminalCut),
+}
+
+fn restore_seal((frame_digest, seal): ([u8; 32], rtdb_types::writer_seal::WriterSeal)) -> Result<RestoredCutSeal> {
+    let sealed = seal.bytes().ok_or_else(|| Anomaly::fault("rtdb/restore-cut-seal", "The surviving cut's Exact seal is missing"))?;
+    Ok(RestoredCutSeal { frame_digest, sealed })
+}
+
 impl ForkHistory<'_> {
+    /// Resolves an administrative TIME to the last surviving batch visible at that time.
+    pub async fn resolve_restore_time(&self, time: Timestamp) -> Result<TerminalCut> {
+        let range = self.restorable_range().await?;
+        if time < range.from {
+            return Err(rtdb_fold::persisted::history::before_history(range.from));
+        }
+        let head = self.database.state().transactions.head();
+        let position = rtdb_fold::persisted::batch_at(head, &self.database.buffers, time).await?;
+        let position = self.surviving_position(position);
+        Ok(TerminalCut { position, time_micros: self.restore_cap_time(position).await?.map(|time| time.0) })
+    }
+
+    fn surviving_position(&self, position: u64) -> u64 {
+        self.database.state().transactions.head().meta.lineage().restores().iter().rev().fold(position, |position, restore| {
+            if restore.position < position && position <= restore.at { restore.position } else { position }
+        })
+    }
+
+    pub fn at_restore_head(&self, position: u64) -> bool {
+        let head = self.database.state().transactions.head();
+        position >= self.surviving_position(head.cut().basis.position())
+    }
+
+    pub async fn exact_restore_cut(&self, log: &DatabaseLog, to: TerminalCut) -> Result<(Option<Timestamp>, Option<RestoredCutSeal>)> {
+        let state = self.database.state();
+        let head = state.transactions.head();
+        let position = to.position;
+        let restores = head.meta.lineage().restores();
+        if position > state.head.0 || restores.iter().any(|restore| restore.at == position && restore.scope_change.is_some()) {
+            return Err(unsealable_restore_cut());
+        }
+        let store_floor = state.store_purge_floor.max(head.meta.store().history_floor());
+        if position < store_floor || restores.iter().any(|restore| restore.position < position && position < restore.at) {
+            return Err(retired_restore_cut());
+        }
+        let time = self.restore_cap_time(position).await?;
+        if time.unwrap_or(Timestamp::MIN) < head.catalog.fold().read_floor() {
+            return Err(retired_restore_cut());
+        }
+        if to.time_micros.is_some_and(|asked| time != Some(Timestamp(asked))) {
+            return Err(unsealable_restore_cut());
+        }
+        let seal = if position == 0 {
+            None
+        } else {
+            let evidence = self.database.write_view().cut_evidence(position, Some(log)).await?
+                .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable", "The committed restore cut's seal is pending"))?;
+            Some(restore_seal(evidence)?)
+        };
+        Ok((time, seal))
+    }
+
     pub fn restore_receipt(&self, retry: [u8; 32]) -> Option<Restore> {
         self.database.state().transactions.head().meta.lineage().restores().iter().rev()
             .find(|restore| restore.scope_change.as_ref().is_some_and(|scope| scope.retry_digest == Some(retry)))
@@ -275,6 +333,14 @@ impl ForkHistory<'_> {
             kept: restore.kept.and_then(|child| Some(KeptFork { child: Uuid::from_bytes(child), name: meta.lineage().kept_name(&child)?.to_owned() })),
         })
     }
+}
+
+fn unsealable_restore_cut() -> Anomaly {
+    Anomaly::new(AnomalyCategory::NotFound, rtdb_types::CUT_UNSEALABLE, "The restore cut identifies no committed frame")
+}
+
+fn retired_restore_cut() -> Anomaly {
+    Anomaly::new(AnomalyCategory::NotFound, rtdb_types::CUT_RETIRED, "The restore cut is outside the surviving history")
 }
 
 /// The leaf digest of the `Restored` record a cold restore folded into a root exact at application position `at`, rebuilt

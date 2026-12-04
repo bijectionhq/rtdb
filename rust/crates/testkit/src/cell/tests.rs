@@ -2181,8 +2181,10 @@ mod suspension {
 
     #[tokio::test]
     async fn a_cold_restore_of_a_suspended_database_is_suspended() {
-        let Suspended { x, .. } = suspended().await;
-        let refused = x.lifecycle.restore("n", 1, None).await.unwrap_err();
+        let Suspended { x, db, .. } = suspended().await;
+        let scope = x.lifecycle.serving_scope(db).await.unwrap().r#ref;
+        let to = TerminalCut { position: 0, time_micros: None };
+        let refused = x.lifecycle.restore("n", scope, to, None, None, None).await.unwrap_err();
         assert_eq!(refused.code, rtdb_types::SUSPENDED);
     }
 
@@ -2199,6 +2201,7 @@ mod suspension {
         let epoch = x.lifecycle.version(db).unwrap().0;
         x.lifecycle.park(db).await.unwrap();
 
+        let scope = x.lifecycle.serving_scope(db).await.unwrap().r#ref;
         let restoring = Arc::clone(&x.lifecycle);
         x_log.after_head(move || Box::pin(async move {
             tokio::select! {
@@ -2209,6 +2212,7 @@ mod suspension {
             let (_, answer) = y.lifecycle.suspend("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![9; 16]).await.unwrap();
             assert!(matches!(answer, Some(SuspensionAnswer::Suspended { .. })));
         }));
-        assert_eq!(x.lifecycle.restore("n", 1, None).await.unwrap_err().code, rtdb_types::SUSPENDED);
+        let to = TerminalCut { position: 0, time_micros: None };
+        assert_eq!(x.lifecycle.restore("n", scope, to, None, None, None).await.unwrap_err().code, rtdb_types::SUSPENDED);
     }
 }

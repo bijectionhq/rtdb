@@ -69,7 +69,11 @@ pub async fn batch_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Ti
     let (mut low, mut high) = (0, current.basis.position());
     while low < high {
         let middle = low + (high - low).div_ceil(2);
-        if resident_batch_time(head, storage, middle).await? <= time { low = middle } else { high = middle - 1 }
+        if resident_recorded_time(head, storage, middle).await?.is_none_or(|recorded| recorded <= time) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
     }
     Ok(low)
 }
