@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(plan): own preparation with statistics` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-plan --test decorrelate`, `cargo test --locked -p rtdb-query --lib cursor::decorrelate_tests` and `cargo test --locked -p rtdb-query --test join_planning`.
+
 - `docs(node): refresh the wiring boundary inventory` (codex-nodeslim): Verified source coverage and the offline graph. Documentation only.
 
 - `refactor(cell): share the placed attachment coordinates` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --test native attachment`, `cargo test --locked -p rtdb-node --lib sql_delivery_continues`, and `cargo check --locked -p rtdb-flight-sql -p rtdb-pgwire -p rtdb-conformance --all-features --tests`.

@@ -36,7 +36,6 @@ pub use shared_plans::{SharedPlan, SharedPlanCacheStats, SharedPlanKey, SharedPl
 pub use settings::{SnapshotAdmission, SnapshotTokenIssuer, SqlSnapshotView};
 mod pages;
 mod analysis;
-mod optimize;
 mod join_statistics;
 mod materialized;
 mod query_cpu;

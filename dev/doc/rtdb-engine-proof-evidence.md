@@ -77,7 +77,7 @@ The Lean model compares counters after a reservation call settles and assumes th
 The runner rejects omitting rollback and admitting a charge without the parent limit. [Memory-admission theorems](../../verification/lean/MemoryAdmission.lean) · [Native regression](https://github.com/bijectionhq/rtdb/blob/4d8dee550d00afb12ac007f9b199717c412a6c5b/rust/crates/types/tests/quantized_budget.rs)
 
 The left join proof takes total predicates that read only the specified input side and return SQL `TRUE`, `FALSE` or unknown.
-It compares ordered lists of row occurrences, preserving multiplicity and null extension. [Outer join theorems](../../verification/lean/OuterJoin.lean) · [Optimizer regression](../../rust/crates/query/src/optimize.rs)
+It compares ordered lists of row occurrences, preserving multiplicity and null extension. [Outer join theorems](../../verification/lean/OuterJoin.lean) · [Optimizer regression](../../rust/crates/plan/tests/decorrelate.rs)
 
 The explicit session model starts with admitted transaction characteristics and takes read-basis capture and DML admission as inputs.
 It represents the read basis by an opaque value and the buffer by the ordered logical operations.

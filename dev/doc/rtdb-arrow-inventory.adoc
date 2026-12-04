@@ -86,14 +86,14 @@ See link:../../rust/crates/query/src/column_table.rs[column tables] and link:../
 Spill runs carry Arrow IPC and can preserve different field layouts in the same semantic page.
 |Sorts compare native keys directly where available and otherwise read the reached key operands.
 Row numbers, ranks and partition boundaries use native scalar state.
-See link:../../rust/crates/query/src/sort/batches.rs[sort] and link:../../rust/crates/query-aggregate/src/window.rs[windows].
+See link:../../rust/crates/query-aggregate/src/sort/batches.rs[sort] and link:../../rust/crates/query-aggregate/src/window.rs[windows].
 
 |Joins, membership and correlation
 |Batch joins and marks gather selected payloads and spill Arrow batches and selections.
 Correlated execution binds its outer positions and retains dependent payload vectors.
 |Generic predicates read the cells on either side that their expression demands.
 Lookup hashes, join positions and match flags remain native state.
-See link:../../rust/crates/query/src/batch_join.rs[joins], link:../../rust/crates/query/src/mark.rs[marks], and link:../../rust/crates/query/src/context.rs[outer bindings].
+See link:../../rust/crates/query-operators/src/batch_join.rs[joins], link:../../rust/crates/query/src/mark.rs[marks], and link:../../rust/crates/query/src/context.rs[outer bindings].
 
 |Grouping, aggregate collections and set operations
 |Grouping, DISTINCT and set operations retain key vectors and payload positions.

@@ -26,6 +26,25 @@ pub struct PreparedQuery { relation: Arc<Relation>, settings: Arc<rtdb_plan::Que
 #[derive(Clone)]
 enum QueryOutput { Rows, Plan(Arc<rtdb_query_operators::ExplainPlan>), Analyze(Schema) }
 
+pub(crate) fn persisted_table(table: &rtdb_types::TableRef) -> bool {
+    !crate::inspection::is_inspection(table) && rtdb_query_operators::system::definition(table).is_none()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whether `prepare` rewrites applies into joins, so that a test can run one plan both ways.
+    static DECORRELATES: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+#[cfg(test)]
+fn decorrelates() -> bool { DECORRELATES.with(std::cell::Cell::get) }
+
+#[cfg(not(test))]
+fn decorrelates() -> bool { true }
+
+#[cfg(test)]
+mod decorrelate_tests;
+
 impl PreparedQuery {
     /// The same plan, its retained bytes charged to `memory` instead.
     /// The copy shares the original's compilations, which stay charged to the budget that held the original plan.
@@ -54,7 +73,7 @@ impl PreparedQuery {
 
     pub fn with_settings(relation: Arc<Relation>, settings: rtdb_plan::QuerySettings) -> Result<Self> {
         relation.validate()?;
-        let relation = crate::optimize::prepare(relation)?;
+        let relation = rtdb_plan::prepare(relation, decorrelates(), persisted_table)?;
         let required_parameter_count = relation.parameter_count().max(settings.parameter_count());
         Ok(Self { relation, settings: Arc::new(settings), output: QueryOutput::Rows, required_parameter_count, _plan_reservation: None, compiled: Arc::new(CompiledQuery::kept_by(None)), join_statistics: None })
     }
@@ -78,9 +97,9 @@ impl PreparedQuery {
         let relation = match catalog {
             Some(catalog) => {
                 let reservation = Arc::get_mut(&mut plan_reservation).expect("Preparing the plan owns its reservation");
-                crate::optimize::prepare_with_statistics(relation, &mut RecordStatistics { catalog, counts: &mut join_statistics, reservation })?
+                rtdb_plan::prepare_with_statistics(relation, decorrelates(), persisted_table, &mut RecordStatistics { catalog, counts: &mut join_statistics, reservation })?
             }
-            None => crate::optimize::prepare(relation)?,
+            None => rtdb_plan::prepare(relation, decorrelates(), persisted_table)?,
         };
         let output = match mode {
             None => QueryOutput::Rows,

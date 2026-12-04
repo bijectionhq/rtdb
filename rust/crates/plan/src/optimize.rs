@@ -11,6 +11,12 @@ pub fn prepare(relation: Arc<Relation>, decorrelates: bool, persisted: fn(&rtdb_
 }
 
 /// The row counts of the tables a plan scans, and the distinct values of their columns, which order its joins.
+pub fn prepare_with_statistics(relation: Arc<Relation>, decorrelates: bool,
+    persisted: fn(&rtdb_types::TableRef) -> bool, statistics: &mut dyn TableStatistics,
+) -> Result<Arc<Relation>> {
+    order_joins(prepare(relation, decorrelates, persisted)?, statistics)
+}
+
 pub trait TableStatistics {
     /// The rows `table` holds, or `None` where nothing is known of it.
     fn row_count(&mut self, table: &QualifiedTable) -> Result<Option<u64>>;

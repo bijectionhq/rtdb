@@ -136,7 +136,7 @@ async fn build_batches_at(
             let mut input = runtime.child(0)?;
             let mut input_execution = execution.child(0);
             let row_number_limit = if output.semantic_pages() { None } else {
-                RowNumberLimit::bind(input.as_ref(), predicate, crate::sort::sort_options(&execution.context.options), crate::optimize::persisted)?
+                RowNumberLimit::bind(input.as_ref(), predicate, crate::sort::sort_options(&execution.context.options), crate::cursor::persisted_table)?
             };
             let mut state = execution.context.memory.reserve(0)?;
             // Each stage below the first is measured as the filter it was fused from.

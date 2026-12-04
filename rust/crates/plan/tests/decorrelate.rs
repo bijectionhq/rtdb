@@ -1,0 +1,387 @@
+use std::sync::Arc;
+
+use rtdb_plan::{
+    AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, ColumnId, Expr, Field, Ids, JoinKind,
+    NamedExpr, QualifiedTable, Relation, RelationNode, Schema, TableStatistics, UnaryOp,
+    decorrelate, prepare_with_statistics,
+};
+use rtdb_types::{LogicalType, Result, ScalarType, Value};
+
+fn prepare(relation: Arc<Relation>) -> Result<Arc<Relation>> {
+    rtdb_plan::prepare(relation, true, |_| true)
+}
+
+fn integer(id: u32, name: &str) -> Field {
+    Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64).maybe() }
+}
+
+fn typed(id: u32, name: &str, data_type: LogicalType) -> Field { Field { data_type, ..integer(id, name) } }
+
+fn int() -> LogicalType { LogicalType::Scalar(ScalarType::I64) }
+
+fn bool_type() -> LogicalType { LogicalType::Scalar(ScalarType::Bool) }
+
+fn literal(value: i64) -> Expr { Expr::Literal(Value::I64(value)) }
+
+fn values(fields: Vec<Field>, rows: &[&[Option<i64>]]) -> Arc<Relation> {
+    let rows = rows.iter().map(|row| row.iter().map(|cell| Expr::Literal(cell.map_or(Value::Null, Value::I64))).collect()).collect();
+    Arc::new(Relation::new(Schema::new(fields).unwrap(), RelationNode::Values { rows }).unwrap())
+}
+
+fn customer_id() -> Field { integer(0, "id") }
+
+fn customer_region() -> Field { integer(1, "region") }
+
+fn order_customer() -> Field { integer(2, "customer") }
+
+fn order_amount() -> Field { integer(3, "amount") }
+
+/// Customers with a duplicate row and nulls in each column.
+fn customers() -> Arc<Relation> {
+    values(vec![customer_id(), customer_region()], &[
+        &[Some(1), Some(10)], &[Some(2), Some(20)], &[Some(2), Some(20)], &[Some(3), None], &[None, Some(10)], &[Some(5), Some(30)],
+    ])
+}
+
+/// Orders with several rows for one customer, rows for no customer, and nulls in each column.
+fn orders() -> Arc<Relation> {
+    values(vec![order_customer(), order_amount()], &[
+        &[Some(1), Some(100)], &[Some(1), Some(150)], &[Some(2), None], &[None, Some(50)], &[Some(4), Some(70)], &[Some(3), Some(30)], &[Some(3), Some(30)],
+    ])
+}
+
+fn parameter(index: usize, field: &Field) -> Expr { Expr::Parameter { index, data_type: field.data_type.clone() } }
+
+fn equals(left: Expr, right: Expr) -> Expr { Expr::binary(BinaryOp::Eq, left, right) }
+
+fn select(input: Arc<Relation>, predicate: Expr) -> Arc<Relation> { Arc::new(input.filter(predicate).unwrap()) }
+
+fn keep(input: Arc<Relation>, fields: &[Field]) -> Arc<Relation> {
+    Arc::new(input.project(fields.iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() }).collect()).unwrap())
+}
+
+fn apply(input: &Arc<Relation>, dependent: Arc<Relation>, arguments: Vec<(usize, Expr)>, kind: ApplyKind, output: Option<Field>) -> Arc<Relation> {
+    let schema = kind.result_schema(input.schema(), dependent.schema(), output.as_ref()).unwrap();
+    Arc::new(Relation::new(schema, RelationNode::Apply { input: Arc::clone(input), dependent, arguments, kind, output }).unwrap())
+}
+
+fn aggregate(input: Arc<Relation>, aggregates: Vec<AggregateExpr>) -> Arc<Relation> {
+    let schema = Schema::new(aggregates.iter().map(|aggregate| aggregate.field.clone()).collect()).unwrap();
+    Arc::new(Relation::new(schema, RelationNode::Aggregate { input, groups: Vec::new(), aggregates }).unwrap())
+}
+
+fn counted(field: Field, function: AggregateFunction, argument: Option<Expr>, filter: Option<Expr>) -> AggregateExpr {
+    AggregateExpr { field, function, argument, distinct: false, filter, order_by: Vec::new() }
+}
+
+/// The orders of the customer bound to parameter 0.
+fn customer_orders() -> Arc<Relation> { select(orders(), equals(order_customer().expression(), parameter(0, &customer_id()))) }
+
+fn by_customer() -> Vec<(usize, Expr)> { vec![(0, customer_id().expression())] }
+
+/// `SELECT c.* FROM c WHERE [NOT] EXISTS (<dependent>)`, with `extra` conjoined to the test.
+fn exists(dependent: Arc<Relation>, arguments: Vec<(usize, Expr)>, negated: bool, extra: Option<Expr>) -> Arc<Relation> {
+    let mark = typed(11, "_sq_11", bool_type());
+    let applied = apply(&customers(), dependent, arguments, ApplyKind::Exists, Some(mark.clone()));
+    let test = if negated { Expr::unary(UnaryOp::Not, mark.expression()) } else { mark.expression() };
+    let predicate = match extra { Some(extra) => Expr::binary(BinaryOp::And, test, extra), None => test };
+    keep(select(applied, predicate), &[customer_id(), customer_region()])
+}
+
+fn one(input: Arc<Relation>) -> Arc<Relation> {
+    Arc::new(input.project(vec![NamedExpr { field: typed(10, "one", int()), expr: literal(1) }]).unwrap())
+}
+
+/// `c.id [NOT] IN (SELECT o.customer FROM o WHERE o.amount > c.region)` as the SQL binder plans a correlated quantified
+/// comparison, selected on where `filtered`, or projected.
+fn quantified(negated: bool, filtered: bool) -> Arc<Relation> {
+    let candidate = integer(14, "candidate");
+    let query = Arc::new(select(orders(), Expr::binary(BinaryOp::Gt, order_amount().expression(), parameter(1, &customer_region())))
+        .project(vec![NamedExpr { field: candidate.clone(), expr: order_customer().expression() }]).unwrap());
+    let comparison = equals(parameter(2, &customer_id()), candidate.expression());
+    let compared = typed(15, "compared", comparison.data_type());
+    let compared_rows = Arc::new(query.project(vec![NamedExpr { field: compared.clone(), expr: comparison }]).unwrap());
+    let (truth, unknown) = (typed(16, "truth", int()), typed(17, "unknown", int()));
+    let counts = aggregate(compared_rows, vec![
+        counted(truth.clone(), AggregateFunction::CountStar, None, Some(Expr::unary(UnaryOp::IsTrue, compared.expression()))),
+        counted(unknown.clone(), AggregateFunction::CountStar, None, Some(Expr::unary(UnaryOp::IsUnknown, compared.expression()))),
+    ]);
+    let case = Expr::Case { branches: vec![
+        (Expr::binary(BinaryOp::Gt, truth.expression(), literal(0)), Expr::Literal(Value::Bool(true))),
+        (Expr::binary(BinaryOp::Gt, unknown.expression(), literal(0)), Expr::Literal(Value::Null)),
+    ], otherwise: Box::new(Expr::Literal(Value::Bool(false))) };
+    let dependent = Arc::new(counts.project(vec![NamedExpr { field: typed(18, "result", bool_type().maybe()), expr: case }]).unwrap());
+    let output = typed(19, "_sq_19", bool_type().maybe());
+    let applied = apply(&customers(), dependent, vec![(1, customer_region().expression()), (2, customer_id().expression())], ApplyKind::Scalar, Some(output.clone()));
+    if !filtered { return applied; }
+    let test = if negated { Expr::unary(UnaryOp::Not, output.expression()) } else { output.expression() };
+    keep(select(applied, test), &[customer_id(), customer_region()])
+}
+
+/// `SELECT c.*, (<dependent>) FROM c`.
+fn scalar(dependent: Arc<Relation>, arguments: Vec<(usize, Expr)>) -> Arc<Relation> {
+    let output = Field { data_type: dependent.schema().fields()[0].data_type.clone().maybe(), ..integer(13, "_sq_13") };
+    apply(&customers(), dependent, arguments, ApplyKind::Scalar, Some(output))
+}
+
+fn grouped(input: Arc<Relation>, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>) -> Arc<Relation> {
+    let schema = Schema::new(groups.iter().map(|group| group.field.clone()).chain(aggregates.iter().map(|aggregate| aggregate.field.clone())).collect()).unwrap();
+    Arc::new(Relation::new(schema, RelationNode::Aggregate { input, groups, aggregates }).unwrap())
+}
+
+fn lookup_key() -> Field { integer(30, "key") }
+
+fn lookup_name() -> Field { integer(31, "name") }
+
+/// A table with at most one row per key, and keys no customer has.
+fn lookup() -> Arc<Relation> {
+    values(vec![lookup_key(), lookup_name()], &[&[Some(1), Some(100)], &[Some(3), None], &[Some(6), Some(600)], &[None, Some(700)]])
+}
+
+/// The lookup row of the customer bound to parameter 0.
+fn customer_lookup() -> Arc<Relation> { select(lookup(), equals(lookup_key().expression(), parameter(0, &customer_id()))) }
+
+fn tags() -> Field { typed(40, "tags", LogicalType::list(int().maybe()).maybe()) }
+
+/// Customers with a list of tags each: several, none, null, and one with a null element; one customer appears twice.
+fn tagged() -> Arc<Relation> {
+    let list = |elements: &[Option<i64>]| Expr::Literal(Value::list(elements.iter().map(|element| element.map_or(Value::Null, Value::I64)).collect()));
+    let rows = vec![
+        vec![literal(1), list(&[Some(10), Some(20)])], vec![literal(2), list(&[])], vec![literal(3), Expr::Literal(Value::Null)],
+        vec![literal(4), list(&[Some(30), None])], vec![literal(4), list(&[Some(30), None])],
+    ];
+    Arc::new(Relation::new(Schema::new(vec![customer_id(), tags()]).unwrap(), RelationNode::Values { rows }).unwrap())
+}
+
+fn tag_column_table(numbered: bool) -> Arc<Relation> {
+    let element = integer(41, "tag");
+    let table = Arc::new(Relation::new(Schema::new(vec![element.clone()]).unwrap(), RelationNode::ColumnTable { expr: parameter(0, &tags()), element }).unwrap());
+    if numbered { Arc::new(table.with_ordinality(typed(42, "n", int()), rtdb_plan::OrdinalityScope::Page).unwrap()) } else { table }
+}
+
+/// `SELECT t.*, u.* FROM t JOIN LATERAL UNNEST(t.tags) [WITH ORDINALITY] AS u ON <selected>`, binding the tags to
+/// parameter 0 and the customer to parameter 1.
+fn unnested(numbered: bool, selected: Option<Expr>) -> Arc<Relation> {
+    let table = tag_column_table(numbered);
+    let table = match selected { Some(predicate) => select(table, predicate), None => table };
+    apply(&tagged(), table, vec![(0, tags().expression()), (1, customer_id().expression())], ApplyKind::Inner, None)
+}
+
+fn owner() -> Field { integer(50, "owner") }
+
+fn owned_tags() -> Field { typed(51, "owned_tags", LogicalType::list(int().maybe()).maybe()) }
+
+fn owned_tag() -> Field { integer(52, "owned_tag") }
+
+/// Tag lists by owner: two lists for one customer, an empty and a null list, a null owner, a list with a null element, and
+/// an owner who is no customer.
+fn tag_lists() -> Arc<Relation> {
+    let list = |elements: &[Option<i64>]| Expr::Literal(Value::list(elements.iter().map(|element| element.map_or(Value::Null, Value::I64)).collect()));
+    let rows = vec![
+        vec![literal(1), list(&[Some(10), Some(20)])], vec![literal(1), list(&[Some(30)])], vec![literal(2), list(&[])],
+        vec![literal(3), Expr::Literal(Value::Null)], vec![Expr::Literal(Value::Null), list(&[Some(40)])],
+        vec![literal(5), list(&[Some(60), None])], vec![literal(9), list(&[Some(90)])],
+    ];
+    Arc::new(Relation::new(Schema::new(vec![owner(), owned_tags()]).unwrap(), RelationNode::Values { rows }).unwrap())
+}
+
+/// The elements of the non-null tag lists of the customer bound to parameter 0, with their positions where `numbered`, and
+/// a row for each empty list where `outer`: the correlated selection is beneath the unnest.
+fn customer_tags(numbered: bool, outer: bool) -> Arc<Relation> {
+    let lists = select(tag_lists(), Expr::binary(BinaryOp::And,
+        equals(owner().expression(), parameter(0, &customer_id())), Expr::unary(UnaryOp::IsNotNull, owned_tags().expression())));
+    let ordinality = numbered.then(|| typed(53, "position", LogicalType::Scalar(ScalarType::I32).maybe()));
+    let fields = lists.schema().fields().iter().cloned().chain([owned_tag()]).chain(ordinality.clone()).collect();
+    Arc::new(Relation::new(Schema::new(fields).unwrap(), RelationNode::Unnest {
+        input: lists, expr: owned_tags().expression(), element: owned_tag(), ordinality, outer,
+    }).unwrap())
+}
+
+fn per_customer() -> Field { typed(25, "per_customer", int()) }
+
+/// `SELECT o.customer, count(*) FROM o WHERE o.customer = ? AND o.amount > 40 GROUP BY o.customer`: the correlated
+/// selection reads only the grouping column, and the uncorrelated one a column the grouping drops.
+fn customer_group() -> Arc<Relation> {
+    let selected = select(orders(), Expr::binary(BinaryOp::And,
+        equals(order_customer().expression(), parameter(0, &customer_id())), Expr::binary(BinaryOp::Gt, order_amount().expression(), literal(40))));
+    grouped(selected, vec![NamedExpr { field: integer(24, "customer_group"), expr: order_customer().expression() }],
+        vec![counted(per_customer(), AggregateFunction::CountStar, None, None)])
+}
+
+fn count_nodes(relation: &Relation, matches: &impl Fn(&RelationNode) -> bool) -> usize {
+    usize::from(matches(relation.node())) + relation.children().into_iter().map(|child| count_nodes(child, matches)).sum::<usize>()
+}
+
+fn applies(relation: &Relation) -> usize {
+    count_nodes(relation, &|node: &RelationNode| {
+        matches!(node, RelationNode::Apply { kind, .. } if *kind != ApplyKind::LeftUnnest)
+            || matches!(node, RelationNode::Mark { arguments, .. } if !arguments.is_empty())
+    })
+}
+
+fn joins(relation: &Relation, kind: JoinKind) -> usize {
+    count_nodes(relation, &|node: &RelationNode| matches!(node, RelationNode::Join { kind: found, .. } if *found == kind))
+}
+
+#[test]
+fn a_selected_exists_becomes_a_semi_join_and_its_negation_an_anti_join() {
+    let semi = prepare(exists(one(customer_orders()), by_customer(), false, None)).unwrap();
+    assert_eq!((applies(&semi), joins(&semi, JoinKind::Semi)), (0, 1), "{semi:?}");
+    let anti = prepare(exists(one(customer_orders()), by_customer(), true, None)).unwrap();
+    assert_eq!((applies(&anti), joins(&anti, JoinKind::Anti)), (0, 1), "{anti:?}");
+}
+
+#[test]
+fn a_volatile_selection_keeps_its_exists_conjunct() {
+    let mark = typed(11, "_sq_11", bool_type());
+    let applied = apply(&customers(), one(customer_orders()), by_customer(), ApplyKind::Exists, Some(mark.clone()));
+    let random = Expr::Call { name: "random".into(), args: Vec::new(), return_type: LogicalType::Scalar(ScalarType::F64) };
+    let predicate = Expr::binary(BinaryOp::And,
+        Expr::binary(BinaryOp::Gt, random, Expr::Literal(Value::F64(0.5))), mark.expression());
+    let prepared = prepare(select(applied, predicate.clone())).unwrap();
+    assert_eq!(joins(&prepared, JoinKind::Semi), 0);
+    assert_eq!(count_nodes(&prepared, &|node| matches!(node, RelationNode::Filter { predicate: kept, .. } if kept == &predicate)), 1);
+}
+
+#[test]
+fn a_selected_quantified_comparison_becomes_a_semi_or_anti_join() {
+    let semi = prepare(quantified(false, true)).unwrap();
+    assert_eq!((applies(&semi), joins(&semi, JoinKind::Semi)), (0, 1), "{semi:?}");
+    let anti = prepare(quantified(true, true)).unwrap();
+    assert_eq!((applies(&anti), joins(&anti, JoinKind::Anti)), (0, 1), "{anti:?}");
+}
+
+#[test]
+fn a_correlated_aggregate_becomes_a_grouped_left_join_over_numbered_input_rows() {
+    let count = typed(12, "count", int());
+    let prepared = prepare(scalar(aggregate(customer_orders(), vec![counted(count, AggregateFunction::CountStar, None, None)]), by_customer())).unwrap();
+    assert_eq!(applies(&prepared), 0, "{prepared:?}");
+    assert_eq!(joins(&prepared, JoinKind::Left), 1, "{prepared:?}");
+    assert_eq!(count_nodes(&prepared, &|node: &RelationNode| matches!(node, RelationNode::Ordinality { scope: rtdb_plan::OrdinalityScope::Relation, .. })), 1);
+    assert_eq!(count_nodes(&prepared, &|node: &RelationNode| matches!(node, RelationNode::Aggregate { groups, .. } if groups.len() == 3)), 1,
+        "grouped by both customer columns and the row number");
+}
+
+#[test]
+fn a_correlated_scalar_value_becomes_a_single_join() {
+    let prepared = prepare(scalar(keep(customer_lookup(), &[lookup_name()]), by_customer())).unwrap();
+    assert_eq!((applies(&prepared), joins(&prepared, JoinKind::Single)), (0, 1), "{prepared:?}");
+}
+
+#[test]
+fn a_correlated_grouped_lateral_becomes_a_grouping_over_numbered_input_rows() {
+    let per_amount = grouped(customer_orders(), vec![NamedExpr { field: integer(21, "amount_group"), expr: order_amount().expression() }],
+        vec![counted(typed(22, "per_amount", int()), AggregateFunction::CountStar, None, None)]);
+    let prepared = prepare(apply(&customers(), per_amount, by_customer(), ApplyKind::Inner, None)).unwrap();
+    assert_eq!(applies(&prepared), 0, "{prepared:?}");
+    assert_eq!(count_nodes(&prepared, &|node: &RelationNode| matches!(node, RelationNode::Aggregate { groups, .. } if groups.len() == 4)), 1,
+        "grouped by both customer columns, the row number and the subquery's own group");
+}
+
+#[test]
+fn a_lateral_list_table_becomes_an_unnest() {
+    let prepared = prepare(unnested(true, None)).unwrap();
+    assert_eq!(applies(&prepared), 0, "{prepared:?}");
+    assert_eq!(count_nodes(&prepared, &|node: &RelationNode| matches!(node, RelationNode::Unnest { ordinality: Some(_), outer: false, .. })), 1, "{prepared:?}");
+}
+
+#[test]
+fn a_correlated_selection_on_a_grouping_column_moves_above_the_grouping() {
+    let prepared = prepare(apply(&customers(), customer_group(), by_customer(), ApplyKind::Left, None)).unwrap();
+    assert_eq!((applies(&prepared), joins(&prepared, JoinKind::Left)), (0, 1), "{prepared:?}");
+    assert_eq!(count_nodes(&prepared, &|node: &RelationNode| matches!(node, RelationNode::Ordinality { .. })), 0, "no row numbers: {prepared:?}");
+}
+
+#[test]
+fn a_correlated_selection_beneath_an_unnest_moves_above_it() {
+    let prepared = prepare(apply(&customers(), customer_tags(true, true), by_customer(), ApplyKind::Left, None)).unwrap();
+    assert_eq!((applies(&prepared), joins(&prepared, JoinKind::Left)), (0, 1), "{prepared:?}");
+    assert_eq!(count_nodes(&prepared, &|node: &RelationNode| matches!(node, RelationNode::Unnest { outer: true, ordinality: Some(_), .. })), 1, "{prepared:?}");
+}
+
+#[test]
+fn an_ungrouped_lateral_aggregate_becomes_a_grouped_left_join_unless_collecting() {
+    let count = aggregate(customer_orders(), vec![counted(typed(12, "count", int()), AggregateFunction::CountStar, None, None)]);
+    let prepared = prepare(apply(&customers(), count, by_customer(), ApplyKind::Inner, None)).unwrap();
+    assert_eq!((applies(&prepared), joins(&prepared, JoinKind::Left)), (0, 1), "{prepared:?}");
+    let collected = aggregate(customer_orders(), vec![
+        counted(typed(12, "amounts", LogicalType::list(int().maybe()).maybe()), AggregateFunction::ArrayAgg, Some(order_amount().expression()), None),
+    ]);
+    let kept = prepare(apply(&customers(), collected, by_customer(), ApplyKind::Inner, None)).unwrap();
+    assert_eq!(applies(&kept), 1, "{kept:?}");
+}
+
+#[test]
+fn a_selected_mark_join_becomes_a_semi_join_and_standalone_exists_a_shared_mark() {
+    let mark = typed(60, "_mark_60", bool_type().maybe());
+    let marked = Arc::new(Relation::new(
+        customers().schema().concat(&Schema::new(vec![mark.clone()]).unwrap()).unwrap(),
+        RelationNode::Mark {
+            input: customers(),
+            dependent: orders(),
+            arguments: Vec::new(),
+            condition: None,
+            comparison: equals(customer_id().expression(), order_customer().expression()),
+            output: mark.clone(),
+        },
+    ).unwrap());
+    let semi = prepare(keep(select(marked, mark.expression()), &[customer_id(), customer_region()])).unwrap();
+    assert_eq!((applies(&semi), joins(&semi, JoinKind::Semi)), (0, 1), "{semi:?}");
+    assert_eq!(count_nodes(&semi, &|node: &RelationNode| matches!(node, RelationNode::Mark { .. })), 0, "{semi:?}");
+
+    let exists_field = typed(61, "_exists_61", bool_type());
+    let projected = prepare(apply(&customers(), one(customer_orders()), by_customer(), ApplyKind::Exists, Some(exists_field))).unwrap();
+    assert_eq!(applies(&projected), 0, "{projected:?}");
+    assert_eq!(count_nodes(&projected, &|node: &RelationNode| matches!(node, RelationNode::Mark { arguments, .. } if arguments.is_empty())), 1, "{projected:?}");
+}
+
+#[test]
+fn an_uncorrelated_aggregate_with_a_correlated_projection_uses_a_single_join_without_ordinality() {
+    let count = typed(12, "count", int());
+    let dependent = Arc::new(aggregate(orders(), vec![counted(count.clone(), AggregateFunction::CountStar, None, None)])
+        .project(vec![NamedExpr { field: integer(66, "shifted"), expr: Expr::binary(BinaryOp::Add, count.expression(), parameter(0, &customer_region())) }]).unwrap());
+    let prepared = prepare(scalar(dependent, vec![(0, customer_region().expression())])).unwrap();
+    assert_eq!((applies(&prepared), joins(&prepared, JoinKind::Single)), (0, 1), "{prepared:?}");
+    assert_eq!(count_nodes(&prepared, &|node: &RelationNode| matches!(node, RelationNode::Ordinality { .. })), 0, "{prepared:?}");
+}
+
+#[test]
+fn a_dependent_plan_with_a_volatile_call_keeps_its_apply() {
+    let random = Expr::Call { name: "random".into(), args: Vec::new(), return_type: LogicalType::Scalar(ScalarType::F64) };
+    let dependent = select(orders(), Expr::binary(BinaryOp::And,
+        equals(order_customer().expression(), parameter(0, &customer_id())), Expr::binary(BinaryOp::Gt, random, Expr::Literal(Value::F64(0.5)))));
+    let prepared = prepare(exists(one(dependent), by_customer(), false, None)).unwrap();
+    assert_eq!(applies(&prepared), 1, "{prepared:?}");
+}
+
+/// Five tables of different sizes, with duplicates and nulls, whose first `count` are crossed and selected on a chain of
+/// equalities, as the SQL binder plans `FROM a, b, ... WHERE ...`.
+#[test]
+fn relations_without_estimates_keep_the_written_order() {
+    struct Unknown;
+    impl TableStatistics for Unknown {
+        fn row_count(&mut self, _: &QualifiedTable) -> Result<Option<u64>> { Ok(None) }
+        fn distinct_values(&mut self, _: &QualifiedTable, _: &str) -> Result<Option<u64>> { Ok(None) }
+    }
+    let [a, b, c] = [0, 1, 2].map(|id| integer(id, &format!("c{id}")));
+    let scan = |field: &Field| {
+        use rtdb_plan::{QualifiedTable, Scan, TableBinding, TemporalFilter};
+        let table = TableBinding { name: QualifiedTable { database: "xtdb".into(), table: rtdb_types::TableRef::new("public", "docs") }, oid: None,
+            columns: [(field.name.clone(), field.data_type.clone())].into_iter().collect() };
+        Arc::new(Relation::scan(Scan { table, columns: vec![field.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
+            clamp_valid_time: false, iids: None, predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() }).unwrap())
+    };
+    let crossed = Arc::new(Relation::join(Arc::new(Relation::join(scan(&a), scan(&b), JoinKind::Cross, None).unwrap()), scan(&c), JoinKind::Cross, None).unwrap());
+    let relation = select(crossed, Expr::binary(BinaryOp::And, equals(a.expression(), b.expression()), equals(b.expression(), c.expression())));
+    assert_eq!(prepare_with_statistics(Arc::clone(&relation), true, |_| true, &mut Unknown).unwrap(), prepare(relation).unwrap());
+}
+
+#[test]
+fn an_error_building_a_rewrite_fails_the_plan_rather_than_keeping_the_apply() {
+    let count = typed(12, "count", int());
+    let relation = scalar(aggregate(customer_orders(), vec![counted(count, AggregateFunction::CountStar, None, None)]), by_customer());
+    let last = values(vec![integer(u32::MAX - 1, "last")], &[&[Some(0)]]);
+    let mut ids = Ids::after(&last).unwrap();
+    let error = rtdb_types::Anomaly::incorrect("xtdb/query-too-large", "Column identifier space is exhausted");
+    assert_eq!(decorrelate(relation, &mut ids).unwrap_err(), error);
+}
