@@ -1,0 +1,70 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/log/src/seat_writer.rs"
+      ],
+      "require": {
+        "only a definite expiry gets a single resend at the same position": "(?s)pub async fn append\\(&self, at: Lsn, records: Vec<Record>\\) -> WriteResult<Appended> \\{\\s*let expired = match self\\.held\\.read\\(\\)\\.await\\.as_ref\\(\\) \\{\\s*None => return Err\\(WriteError::Definite\\(Refusal::Fenced\\)\\),\\s*Some\\(writer\\) => match self\\.observed\\(writer\\.append\\(at, records\\.clone\\(\\)\\)\\.await\\) \\{\\s*Err\\(WriteError::Definite\\(Refusal::Expired\\)\\) => writer\\.segment\\(\\)\\.id,\\s*outcome => return outcome,\\s*\\},\\s*\\};\\s*if self\\.roll\\(expired, None\\)\\.await\\.is_err\\(\\) \\{\\s*return Err\\(WriteError::Definite\\(Refusal::Expired\\)\\);\\s*\\}\\s*match self\\.held\\.read\\(\\)\\.await\\.as_ref\\(\\) \\{\\s*Some\\(writer\\) => self\\.observed\\(writer\\.append\\(at, records\\)\\.await\\),\\s*None => Err\\(WriteError::Definite\\(Refusal::Fenced\\)\\),\\s*\\}\\s*\\}",
+        "roll takes the exclusive capability and reseals before using the fresh segment": "pub async fn roll\\(&self, from: SegmentId, checkpoint: Option<Checkpoint>\\) -> WriteResult<Lsn> \\{\\s*let mut held = self\\.held\\.write\\(\\)\\.await;\\s*let stand = self\\.stand\\(\\);\\s*if stand\\.segment\\.id != from \\{\\s*return Ok\\(stand\\.rolled_end\\(from\\)\\);\\s*\\}\\s*let writer = held\\.take\\(\\)\\.ok_or\\(WriteError::Definite\\(Refusal::Fenced\\)\\)\\?;\\s*match writer\\.reseal\\(checkpoint\\)\\.await \\{\\s*Ok\\(fresh\\) => \\{\\s*let segment = fresh\\.segment\\(\\)\\.clone\\(\\);",
+        "roll uses the latest published tail and installs only the capability reseal returns": "let end = Lsn\\(segment\\.genesis\\.base\\.0\\.saturating_sub\\(1\\)\\);\\s*let mut published = lock\\(&self\\.stand\\);\\s*let mut tail = published\\.tail\\.clone\\(\\);\\s*tail\\.push\\(published\\.segment\\.clone\\(\\)\\);\\s*\\*published = Arc::new\\(Stand::seated\\(segment, tail\\)\\);\\s*drop\\(published\\);\\s*\\*held = Some\\(fresh\\);\\s*Ok\\(end\\)\\s*\\}\\s*Err\\(failed\\) => \\{\\s*\\*held = failed\\.writer;\\s*Err\\(failed\\.error\\)",
+        "forget removes only covered tail segments under the publication lock": "let mut published = lock\\(&self\\.stand\\);\\s*let mut kept = Stand::clone\\(&published\\);\\s*kept\\.tail\\.retain\\(\\|segment\\| !dropped\\.contains\\(&segment\\.id\\)\\);\\s*\\*published = Arc::new\\(kept\\);",
+        "settled waits for the exclusive roll before reading the published stand": "pub async fn settled\\(&self\\) -> Arc<Stand> \\{\\s*let _held = self\\.held\\.read\\(\\)\\.await;\\s*self\\.stand\\(\\)",
+        "a reseal request needs a live capability and a keeper or lifetime trigger": "pub fn needs_reseal\\(&self\\) -> bool \\{\\s*let Ok\\(held\\) = self\\.held\\.try_read\\(\\) else \\{ return false \\};\\s*held\\.as_ref\\(\\)\\.is_some_and\\(\\|writer\\| \\{\\s*writer\\.needs_reseal\\(\\) \\|\\| self\\.stand\\(\\)\\.installed\\.elapsed\\(\\) \\+ roll_lead\\(self\\.lifetime\\) >= self\\.lifetime",
+        "capability observations mark fenced and unknown outcomes on the stand": "if matches!\\(outcome, Err\\(WriteError::Definite\\(Refusal::Fenced\\) \\| WriteError::Unknown\\(_\\)\\)\\) \\{\\s*self\\.stand\\(\\)\\.fence_seen\\.store\\(true, Ordering::Release\\);\\s*\\}\\s*outcome",
+        "in-place admission samples the fence flag and queries the current segment": "let stand = self\\.stand\\(\\);\\s*!stand\\.fence_seen\\.load\\(Ordering::Acquire\\) && reads\\.query\\(&stand\\.segment\\)\\.await\\.is_ok_and\\(\\|query\\| !query\\.fenced\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/db_log.rs"
+      ],
+      "require": {
+        "fresh read waits before deciding that a different hot segment fenced the seat": "(?s)let fresh = seat\\.log\\.reads\\.fresh\\(&seat\\.log\\.db\\)\\.await;.*?let own = match &fresh \\{\\s*Ok\\(Fresh::Hot \\{ segment, \\.\\. \\}\\) if segment\\.id != seat\\.writer\\.stand\\(\\)\\.segment\\.id => seat\\.writer\\.settled\\(\\)\\.await,\\s*_ => seat\\.writer\\.stand\\(\\),\\s*\\};\\s*match fresh \\{\\s*Ok\\(Fresh::Hot \\{ segment, query, \\.\\. \\}\\) if segment\\.id == own\\.segment\\.id",
+        "page reads use the published current segment and its tail": "let stand = seat\\.stand\\(\\);\\s*let floor = stand\\.floor\\(\\);\\s*let segments: Vec<_> = stand\\.newest_first\\(\\)\\.collect\\(\\);\\s*for \\(newer, segment\\) in segments\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*if from < segment\\.genesis\\.base \\{\\s*continue;\\s*\\}\\s*let page = match seat\\.log\\.reads\\.read\\(segment, from, limit\\)\\.await",
+        "a covered drop advances only through full tail segments and forgets the successful drops": "(?s)for \\(segment, next\\) in stand\\.tail\\.iter\\(\\)\\.zip\\(bases\\) \\{\\s*if next\\.0\\.saturating_sub\\(1\\) > coverage\\.through\\.0 \\{\\s*break;\\s*\\}\\s*match seat\\.log\\.maintenance\\.drop_segment\\(segment, coverage\\)\\.await \\{\\s*Err\\(WriteError::Definite\\(Refusal::Needed \\{ \\.\\. \\}\\)\\) => break,\\s*result => result\\.map_err\\(write_error\\)\\?,\\s*\\}\\s*dropped\\.push\\(segment\\.id\\);\\s*\\}\\s*seat\\.writer\\.forget\\(&dropped\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/seat.rs"
+      ],
+      "require": {
+        "database roll passes the current segment and its checkpoint to the seat": "if !seat\\.writer\\.unfenced\\(seat\\.log\\.reads\\.as_ref\\(\\)\\)\\.await \\{\\s*return Ok\\(Roll::Fenced\\);\\s*\\}\\s*let from = seat\\.segment\\(\\)\\.id;\\s*let checkpoint = super::roots::newest_checkpoint_in\\(self\\.store\\.as_ref\\(\\), self\\.options\\.database, from\\)\\.await\\?;\\s*seat\\.writer\\.roll\\(from, checkpoint\\)\\.await",
+        "the seat version comes from a fresh head naming its segment": "let head = seat\\.log\\.head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s*match head\\.value \\{\\s*Head::Hot \\{ segment, \\.\\. \\} if segment == seat\\.segment\\(\\)\\.id => Ok\\(head\\.version\\),\\s*_ => Err\\(super::no_writer\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/fresh.rs"
+      ],
+      "require": {
+        "confirming a different hot cut waits for the roll to settle": "let own = match \\(self\\.db_log\\.seat\\(\\), &cut\\) \\{\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) if \\*segment != seat\\.segment\\(\\)\\.id => Some\\(seat\\.writer\\.settled\\(\\)\\.await\\.segment\\.id\\),\\s*\\(seat, _\\) => seat\\.map\\(\\|seat\\| seat\\.segment\\(\\)\\.id\\),\\s*\\};\\s*match cut \\{\\s*FreshCut::Hot \\{ segment, target, \\.\\. \\} if Some\\(segment\\) == own"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/park.rs"
+      ],
+      "require": {
+        "park seals the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?;\\s*let writer_epoch = WriterEpoch \\{ epoch: rtdb_log::db_log::Epoch\\(version\\.0\\) \\};\\s*match seat\\.log\\.heads\\.seal\\(&seat\\.log\\.db, version, parked\\.root\\.park\\(parked\\.chain\\)\\?\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/adapter_submit.rs"
+      ],
+      "require": {
+        "adapter handoff reports the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?\\.0;\\s*let last_writer = seat\\.segment\\(\\)\\.genesis\\.writer;\\s*self\\.writer_epoch = None;\\s*self\\.withdraw_writer\\(\\);\\s*self\\.seat = Seating::HandedOff;\\s*Ok\\(AdapterHandoff \\{ epoch, cut, version, last_writer \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/fork.rs"
+      ],
+      "require": {
+        "a head fork that rolls uses the rolled end in application coordinates": "let rolled = match self\\.database\\.roll\\(\\)\\.await\\? \\{\\s*super::seat::Roll::InPlace\\(end\\) => Some\\(end\\),\\s*super::seat::Roll::NotDue \\| super::seat::Roll::Fenced => None,\\s*super::seat::Roll::Lost => return Err\\(super::no_writer\\(\\)\\),\\s*\\};\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*self\\.database\\.authority\\(\\)\\?;\\s*let from = match \\(from, rolled\\) \\{\\s*\\(ForkFrom::Head, Some\\(end\\)\\) => ForkFrom::Position\\(self\\.database\\.state\\(\\)\\.coordinates\\.position\\(end\\)\\?\\),\\s*\\(from, _\\) => from,"
+      }
+    }
+  ]
+}

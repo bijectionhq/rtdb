@@ -20,6 +20,7 @@
 | P22 terminal decision, replay, and disposal | `directory/src/registers/terminal.rs` `TerminalRecord` and `TerminalRegisters::drop_terminal`, `log/src/terminal.rs` `TerminalMemo::{encode, decode}` and `recorded`, `db/src/log_ended.rs` `LogEnded::{checked, read}` | `RTDB.Serve.Terminal` and `shells/terminal-disposal.json` |
 | Held access path correspondence | `node/src/node/owned_paths.rs` `OwnedPathReader` covered, lifetime, and historical ordered range reads and release checks | `system_time` correspondence mount and `shells/held-paths.json` |
 | P23 ordered-index chain, structural replay, and erasure gate | `ordered-index/src/pack.rs` `PackSpan::decode`, `chain`, `PackPages::read`, `ordered-index/src/maintenance.rs` frontier, tail, replay and publication, and `ordered-index/src/tree.rs` `decode_opened_page` | `RTDB.Repr.OrderedPack` and `shells/ordered-packs.json` |
+| P24 in-writer roll | `log/src/{seat_writer,db_log}.rs`, `db/src/multi/{seat,fork,fresh,park,adapter_submit}.rs`, and the Logkeeper revision pinned by `rust/Cargo.lock` | `RTDB.Writer.SeatRoll`, `shells/seat-roll.json`, and `dependencies/logkeeper-seat-roll.json` |
 
 P1's trigger uses `CustodyIndex::may_hold`, with P2 covering membership for the original listed and `Any` indexes.
 P16 extends the witness binding so an output must exclude the group through a listing or a plan-backed exclusion.
@@ -112,3 +113,15 @@ Its selection preserves order and visits each selected trie once, using the cata
 Source checks bind the inventory to the advance and read loops, and bind the complete live inventory and all recorded pack retirements to rebuild publication.
 The erase fold makes the incremental guard fail on any input erase.
 The adopted-block row-count area remains valid for its helper, with the structural checks covering live publication and replay.
+
+P24 models the seat's unique optional capability, its published segment and retained tail, and the window while the roll holds the write lock.
+The model projects Logkeeper's definite expiry onto an empty first append and allows an unknown append to be recovered or absent.
+The only local resend follows a definite expiry and uses the original position, so it cannot duplicate a landing.
+The rolled tail takes the stand at the swap, after any covered removal, and includes the recovered predecessor.
+A fresh read encountering the new segment waits for publication before checking it against the stand.
+Park and handoff read the head version naming the seat's segment, and a head fork that rolls uses the new base minus one in the parent's application positions.
+The dependency source checks bind Logkeeper `0fa632e25c6907fef944d5dd0ee02156b9bbc79d` from `Writer::reseal` to the same-version CAS and the successful create-only key write before it.
+Point `LOGKEEPER_SOURCE` at that checkout for the deferred dependency checks and the control that moves the CAS before key preparation.
+Clause 8 remains open.
+The source checks bind the observed fence flag and the initial admission query.
+`a_late_unknown_is_outside_the_admission_sample` exhibits the difference between the sampled flag and a flag raised before the roll takes the capability.

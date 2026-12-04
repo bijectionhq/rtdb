@@ -1,0 +1,46 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "src/log/writer_host.rs"
+      ],
+      "require": {
+        "reseal returns a fresh writer only from the seal of its own head version": "(?s)async fn reseal_handle\\b(?:(?!\\n    \\}).)*?Head::Hot \\{ segment, \\.\\. \\} if \\*segment == handle\\.core\\.segment\\.id => \\{\\s*let mut sent = false;\\s*match self\\s*\\.seal_steps\\(&db, head\\.version, Next::Hot \\{ checkpoint \\}, &mut sent\\)\\s*\\.await\\s*\\{\\s*//[^\\n]*\\n\\s*Ok\\(Sealed::Hot \\{ writer, \\.\\. \\}\\) => Ok\\(writer\\),"
+      }
+    },
+    {
+      "paths": [
+        "src/log/heads/seal.rs"
+      ],
+      "require": {
+        "the hot seal prepares its fresh segment and key before the register CAS": "(?s)if current\\.version != expected \\{.*?\\(law::Transition::Install \\{ base \\}, Next::Hot \\{ checkpoint \\}\\) => \\{(?:(?!self\\.put_head).)*?self\\.prepare\\(db, Lsn\\(base\\), predecessor, masking\\)\\.await\\?;(?:(?!self\\.put_head).)*?self\\.put_head\\(&record, Condition::Matches\\(tag\\)\\)\\.await",
+        "a successful writer install follows the won CAS": "(?s)let won = after\\.install;\\s*if !won \\{.*?if let Some\\(\\(segment, signer, data_key\\)\\) = prepared\\s*&& law::installs\\(true, won\\)\\s*\\{.*?let writer = self\\.install\\(segment, signer, data_key, predecessors\\);"
+      }
+    },
+    {
+      "paths": [
+        "src/log/genesis.rs"
+      ],
+      "require": {
+        "prepare waits for the segment key before it can return ready": "(?s)let key_fut = self\\.inner\\.segment_keys\\.create\\(&db\\.pool, seg_id, &data_key\\);.*?let \\(key_res, replies\\) = tokio::join!\\(key_fut, keepers_fut\\);.*?match law::genesis_step\\(\\s*key_res\\.is_ok\\(\\),\\s*created,\\s*members\\.len\\(\\),\\s*attempt \\+ 1 == GENESIS_ATTEMPTS,\\s*QUORUM,\\s*\\) \\{\\s*law::GenesisStep::Ready => \\{\\s*return Ok\\(\\(SegmentRef::new\\(genesis\\), signer, data_key\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "law/src/segment.rs"
+      ],
+      "require": {
+        "genesis readiness requires the key creation to have succeeded": "if created == members \\|\\| \\(last_attempt && created >= quorum\\) \\{\\s*if key_created \\{\\s*GenesisStep::Ready\\s*\\} else \\{\\s*GenesisStep::KeyFailed",
+        "the CAS law installs only on a win": "CasOutcome::Won => AfterCas \\{\\s*install: true,[^}]*\\},\\s*CasOutcome::Lost => AfterCas \\{\\s*install: false,[^}]*\\},\\s*CasOutcome::Ambiguous => AfterCas \\{\\s*install: false,"
+      }
+    },
+    {
+      "paths": [
+        "keyhome/src/segment.rs"
+      ],
+      "require": {
+        "the segment key write is create only": "self\\.home\\.write\\(&seg_path\\(segment\\), None, &wrapped\\)\\.await\\?;"
+      }
+    }
+  ]
+}

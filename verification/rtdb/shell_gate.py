@@ -17,6 +17,7 @@ import unittest
 from gate import ERRORS, HERE, ROOT
 
 RULES = HERE / "shells"
+LOGKEEPER_ROLL = HERE / "dependencies" / "logkeeper-seat-roll.json"
 
 
 def shell_paths(root, patterns):
@@ -59,11 +60,14 @@ def check_shell(root, manifest):
 
 
 class ShellTests(unittest.TestCase):
-    def check_rejected_replacements(self, shell, law, original, replacements):
-        check = next(check for check in json.loads((RULES / f"{shell}.json").read_text())["checks"]
+    logkeeper_root = None
+
+    def check_rejected_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None):
+        manifest = manifest or RULES / f"{shell}.json"
+        check = next(check for check in json.loads(manifest.read_text())["checks"]
                      if law in check.get("require", {}))
         relative, = check["paths"]
-        source = (ROOT / relative).read_text()
+        source = (source_root / relative).read_text()
         self.assertEqual(source.count(original), 1)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -302,6 +306,66 @@ class ShellTests(unittest.TestCase):
             scope, ("if false {",),
         )
 
+    def test_roll_cannot_install_without_calling_reseal(self):
+        reseal = "match writer.reseal(checkpoint).await {"
+        self.check_rejected_replacements(
+            "seat-roll", "roll takes the exclusive capability and reseals before using the fresh segment",
+            reseal, ("match Ok(writer) {",),
+        )
+
+    def test_roll_cannot_swap_the_capability_under_a_read_lock(self):
+        write = "let mut held = self.held.write().await;"
+        self.check_rejected_replacements(
+            "seat-roll", "roll takes the exclusive capability and reseals before using the fresh segment",
+            write, (write.replace(".write()", ".read()"),),
+        )
+
+    def test_seat_append_cannot_retry_an_unknown_outcome(self):
+        expired = "Err(WriteError::Definite(Refusal::Expired)) => writer.segment().id,"
+        self.check_rejected_replacements(
+            "seat-roll", "only a definite expiry gets a single resend at the same position",
+            expired, (expired.replace(" =>", " | Err(WriteError::Unknown(_)) =>"),),
+        )
+
+    def test_roll_cannot_restore_a_tail_from_before_reseal(self):
+        latest = "let mut tail = published.tail.clone();"
+        self.check_rejected_replacements(
+            "seat-roll", "roll uses the latest published tail and installs only the capability reseal returns",
+            latest, (latest.replace("published", "stand"),),
+        )
+
+    def test_roll_initial_admission_checks_the_fence_signal(self):
+        guard = "if !seat.writer.unfenced(seat.log.reads.as_ref()).await {"
+        self.check_rejected_replacements(
+            "seat-roll", "database roll passes the current segment and its checkpoint to the seat",
+            guard, ("if false {",),
+        )
+
+    def test_roll_marks_an_unknown_or_fenced_result_for_admission(self):
+        observed = "Err(WriteError::Definite(Refusal::Fenced) | WriteError::Unknown(_))"
+        self.check_rejected_replacements(
+            "seat-roll", "capability observations mark fenced and unknown outcomes on the stand",
+            observed, (observed.replace(" | WriteError::Unknown(_)", ""),
+                       observed.replace("WriteError::Definite(Refusal::Fenced) | ", "")),
+        )
+
+    def test_a_rolled_head_fork_cannot_use_the_later_head(self):
+        at_end = "(ForkFrom::Head, Some(end)) => ForkFrom::Position(self.database.state().coordinates.position(end)?),"
+        self.check_rejected_replacements(
+            "seat-roll", "a head fork that rolls uses the rolled end in application coordinates",
+            at_end, ("(ForkFrom::Head, Some(_)) => ForkFrom::Head,",),
+        )
+
+    def test_logkeeper_cannot_prepare_the_key_after_the_cas(self):
+        if self.logkeeper_root is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        prepare = "self.prepare(db, Lsn(base), predecessor, masking).await?;"
+        cas = "self.put_head(&record, Condition::Matches(tag)).await"
+        self.check_rejected_replacements(
+            "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
+            prepare, (f"{cas};\n{prepare}",), source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
+        )
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -329,8 +393,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("shells", nargs="*", help="check the named shells (default: all registered shells)")
     parser.add_argument("--selftest", action="store_true")
+    parser.add_argument("--logkeeper-root", type=Path, help="check the seat-roll rules against the pinned Logkeeper source")
     args = parser.parse_args()
     if args.selftest:
+        ShellTests.logkeeper_root = args.logkeeper_root
         return not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(ShellTests)).wasSuccessful()
     manifests = {path.stem: path for path in RULES.glob("*.json")}
     if missing := set(args.shells) - manifests.keys():
@@ -338,6 +404,8 @@ def main():
     names = sorted(set(args.shells) or manifests)
     try:
         failures = [failure for name in names for failure in check_shell(ROOT, manifests[name])]
+        if args.logkeeper_root is not None:
+            failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_ROLL))
         if failures:
             print("\n".join(failures), file=sys.stderr)
             return 1
