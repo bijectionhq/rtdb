@@ -98,6 +98,10 @@ impl FoldMeta {
 
     pub fn source_cursor(&self) -> Option<&SourceCursor> { self.source_cursor.as_ref() }
 
+    /// The furthest any binding of the source read. A row below it was read before, so it replays through the erase
+    /// filter however the binding that reads it again started, whether from an explicit cursor or from upstream's start.
+    pub fn source_replay_below(&self) -> Option<&SourceCursor> { self.source_replay_below.as_ref() }
+
     pub(super) fn bind_source(&mut self, binding: SourceBinding, cursor: Option<SourceCursor>) -> Result<()> {
         if binding.owner != self.head.basis.database_id() {
             return Err(not_owner());
@@ -105,6 +109,10 @@ impl FoldMeta {
         if self.running_source().is_some() {
             return Err(Anomaly::incorrect("rtdb/source-already-bound", "The database already runs an external source"));
         }
+        let read = [self.source_replay_below.take(), self.source_cursor.take()];
+        self.source_replay_below = read.into_iter().flatten().try_fold(None, |furthest: Option<SourceCursor>, cursor| {
+            Ok::<_, Anomaly>(Some(match furthest { Some(furthest) => furthest.advanced_by(&cursor)?, None => cursor }))
+        })?;
         self.source = Some(SourceBinding { rewound: false, bound_at: self.head.basis.position(), ..binding });
         self.source_cursor = cursor;
         Ok(())
@@ -194,6 +202,20 @@ mod tests {
         let advanced = bound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 5)]) })?
             .apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 2)]) })?;
         assert_eq!(advanced.source_cursor(), Some(&partitions(&[(0, 5)])));
+        Ok(())
+    }
+
+    #[test]
+    fn a_rebind_below_what_was_read_replays_below_the_furthest_cursor_any_binding_reached() -> Result<()> {
+        let bound = meta().apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
+        assert_eq!(bound.source_replay_below(), None, "a first binding replays nothing");
+        let bound_at = bound.source_binding().unwrap().bound_at;
+        let read = bound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 9), (1, 4)]) })?;
+        let mut stopped = read.clone();
+        stopped.source.as_mut().unwrap().rewound = true;
+        let rebound = stopped.apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: Some(partitions(&[(0, 2)])) })?;
+        assert_eq!(rebound.source_cursor(), Some(&partitions(&[(0, 2)])));
+        assert_eq!(rebound.source_replay_below(), Some(&partitions(&[(0, 9), (1, 4)])), "the explicit cursor does not lower it");
         Ok(())
     }
 

@@ -4,15 +4,17 @@
 //! in one record, so a batch is ingested exactly once whatever upstream redelivers: the rows at or above the cursor are
 //! the only ones a record takes, and only once that record is appended does the driver acknowledge upstream.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_index::fold_meta::{SourceBinding, SourceCursor, SourcePosition, source_rebound};
 use rtdb_tx::transact::{Op, Outcome, Receipt, Row, Transact, ValidTime};
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, ErasePredicate, Iid, Result, TableRef};
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use super::{MultiDatabase, Role, no_writer};
+use crate::domain::erase_ledger::{self, PredicateResolver};
 
 /// One upstream change, at its upstream position.
 #[derive(Clone, Debug)]
@@ -84,6 +86,27 @@ pub fn unknown_source_kind(kind: &str) -> Anomaly {
     Anomaly::incorrect("rtdb/source-kind", format!("No source kind {kind} is registered on this node"))
 }
 
+/// One erase of the lineage chain that recorded where the source stood when it ran.
+struct ReplayErase {
+    cursor: SourceCursor,
+    removed: BTreeMap<TableRef, BTreeSet<Iid>>,
+    /// An erase by predicate's table and predicate, while its key is not yet destroyed.
+    predicate: Option<(TableRef, ErasePredicate)>,
+}
+
+impl ReplayErase {
+    /// Whether the put of `id` into `table`, read at `position`, is a row this erase removed. A position the erase's
+    /// cursor cannot order, being of another source kind, counts as read before it, so the filter errs toward keeping
+    /// an erased row erased.
+    fn removes(&self, position: SourcePosition, table: &TableRef, id: &EntityId, iid: Iid) -> bool {
+        if self.cursor.admits(position).unwrap_or(false) {
+            return false;
+        }
+        self.removed.get(table).is_some_and(|iids| iids.contains(&iid))
+            || self.predicate.as_ref().is_some_and(|(erased, predicate)| erased == table && predicate.matches(id))
+    }
+}
+
 fn not_running() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb/source-not-running", "The database runs no external source")
 }
@@ -128,19 +151,63 @@ impl MultiDatabase {
         if current.as_ref() == Some(&advanced) {
             return Ok(Ingested::AlreadyIngested { cursor: advanced });
         }
-        let mut writes = Vec::with_capacity(rows.len());
+        let mut admitted = Vec::with_capacity(rows.len());
         for row in rows {
             if current.as_ref().map_or(Ok(true), |cursor| cursor.admits(row.position))? {
-                writes.push(match row.write {
-                    SourceWrite::Put { table, row } => Op::Put { table, rows: vec![row], if_absent: false },
-                    SourceWrite::Delete { table, id, valid } => Op::Delete { table, ids: vec![id], valid },
-                });
+                let replayed = meta.source_replay_below().map_or(Ok(false), |below| below.admits(row.position).map(|above| !above))?;
+                admitted.push((row, replayed));
             }
+        }
+        let erases = match admitted.iter().any(|(_, replayed)| *replayed) {
+            true => self.replay_erases().await?,
+            false => Vec::new(),
+        };
+        let head = self.head();
+        let mut writes = Vec::with_capacity(admitted.len());
+        for (IngestRow { position, write }, replayed) in admitted {
+            writes.push(match write {
+                SourceWrite::Put { table, row } => {
+                    let iid = head.snapshot.iids(&table).of(&row.id);
+                    if replayed && erases.iter().any(|erase| erase.removes(position, &table, &row.id, iid)) {
+                        continue;
+                    }
+                    Op::Put { table, rows: vec![row], if_absent: false }
+                }
+                SourceWrite::Delete { table, id, valid } => Op::Delete { table, ids: vec![id], valid },
+            });
         }
         let receipt = self.transact(&Transact::source_ingest(bound_at, writes, end)).await?;
         if let Outcome::Refused { error } = &receipt.outcome {
             return Err(error.clone());
         }
         Ok(Ingested::Committed { receipt, cursor: advanced })
+    }
+
+    /// Every erase of the lineage chain's ledgers that recorded a source cursor: what a replay below some of those
+    /// cursors filters by, whichever binding reads it and whatever cursor that binding named.
+    async fn replay_erases(&self) -> Result<Vec<ReplayErase>> {
+        let ancestors = self.head().meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
+        let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
+        let resolver = self.predicate_resolver();
+        let (store, domain) = (self.store.as_ref(), self.options.domain.as_str());
+        let mut erases = Vec::new();
+        for issuer in chain {
+            for position in erase_ledger::listed(store, domain, issuer).await? {
+                let (entry, subjects) = erase_ledger::subjects(store, domain, issuer, position).await?;
+                let Some(cursor) = entry.source_cursor.clone() else { continue };
+                let predicate = match (entry.predicate, &resolver) {
+                    (Some(request), Some(resolver)) => match erase_ledger::sealed_predicate(store, domain, issuer, request).await? {
+                        Some(sealed) => match resolver.open(issuer, request, &sealed).await? {
+                            Some(predicate) => Some((erase_ledger::predicate_table(&entry)?.clone(), predicate)),
+                            None => None,
+                        },
+                        None => None,
+                    },
+                    _ => None,
+                };
+                erases.push(ReplayErase { cursor, removed: subjects.tables, predicate });
+            }
+        }
+        Ok(erases)
     }
 }

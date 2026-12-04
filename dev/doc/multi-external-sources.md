@@ -92,11 +92,13 @@ Ingest can replay upstream below a cursor it once held: after a restore, or when
 Upstream still holds rows the database has erased since.
 Skipping the range would lose the rows in it that were never erased, so ingest filters it instead:
 
-- Each erase ledger entry records the source cursor at the time of the erase.
-- While ingest replays a range below some erase's recorded cursor, it drops each row that erase matches before the row becomes an effect.
+- Each erase ledger entry records the issuer's source cursor at the time of the erase.
+- The fold keeps `source_replay_below`, the furthest cursor any binding of the source read; a bind folds the cursor it replaces into it, so a rebind below it never lowers it, and a fork child inherits it.
+- A row below `source_replay_below` is a replay. Ingest drops a replayed put that some erase of the lineage chain removed and whose position lies below that erase's recorded cursor, before the put becomes an operation.
   A key erase matches by keyed iid.
-  A predicate erase matches by evaluating its predicate, with the predicate-erase lane's evaluator.
-- Above the highest recorded erase cursor, ingest is unfiltered.
+  A predicate erase matches by `ErasePredicate::matches` on the row's id, its predicate opened from the ledger while its key lives; once the key is destroyed, the resolutions recorded for it still match by iid.
+  A position the erase's cursor cannot order, from a source of another kind, counts as below it.
+- A row at or above `source_replay_below` is new, and ingest is unfiltered.
 - A rebind at an explicit cursor below an erase's recorded cursor still replays through this filter: the explicit cursor sets where reading starts, never whether the filter applies.
 
 So a replay resurrects no erased row, and loses no row between erases that was never erased.
@@ -140,5 +142,4 @@ Upstream is acknowledged only below a keeper-acknowledged cursor, so upstream ne
 
 ## Dependencies
 
-The predicate-erase lane (w5-perase) supplies the predicate form and its evaluator, so predicate filtering lands after it, rebased onto it.
-Key-erase filtering does not wait for it.
+The predicate-erase lane (w5-perase) supplies the predicate form and its evaluator (`ErasePredicate::matches`), which the replay filter uses.

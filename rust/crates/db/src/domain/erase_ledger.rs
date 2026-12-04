@@ -10,7 +10,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use bytes::Bytes;
 use rtdb_directory::{Db, MaskingMark, Registers};
 use rtdb_storage::sealing::keyrings::{L_KEY, LeaseClock};
-use rtdb_index::{LineageErasures, footprint::ErasedSubjects};
+use rtdb_index::{LineageErasures, fold_meta::SourceCursor, footprint::ErasedSubjects};
 use rtdb_maintenance::jobs::LedgerMark;
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef, Timestamp, kernel::Pos};
@@ -54,6 +54,10 @@ pub(crate) struct Entry {
     pub(crate) scope: Vec<[u8; 16]>,
     /// For an erase by predicate, the digest of the request's key, which names its sealed predicate.
     pub(crate) predicate: Option<[u8; 32]>,
+    /// The issuer's external source cursor at the erase: an ingest that reads a row below it again drops the row the
+    /// erase matched, so a replay resurrects nothing the erase removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) source_cursor: Option<SourceCursor>,
 }
 
 impl Entry {
@@ -671,7 +675,7 @@ pub(crate) fn predicate_table(entry: &Entry) -> Result<&TableRef> {
 /// issuer's fork family; the pages go first, so that a listed entry is complete. A retry rewrites the same bytes.
 pub(crate) async fn write(
     sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
-    erased: &[(TableRef, Iid)], scope: &[Uuid], predicate: Option<[u8; 32]>,
+    erased: &[(TableRef, Iid)], scope: &[Uuid], predicate: Option<[u8; 32]>, source_cursor: Option<SourceCursor>,
 ) -> Result<()> {
     let mut by_table: BTreeMap<TableRef, Vec<Iid>> = BTreeMap::new();
     for (table, iid) in erased {
@@ -692,7 +696,7 @@ pub(crate) async fn write(
     }
     let mut bytes = Vec::new();
     let scope = scope.iter().map(|database| *database.as_bytes()).collect();
-    ciborium::into_writer(&Entry { tables, t_e, erase_by, scope, predicate }, &mut bytes).map_err(corrupt)?;
+    ciborium::into_writer(&Entry { tables, t_e, erase_by, scope, predicate, source_cursor }, &mut bytes).map_err(corrupt)?;
     sealing.put(&entry_key(domain, issuer, position)?, Bytes::from(bytes)).await?;
     Ok(())
 }

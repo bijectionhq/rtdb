@@ -1179,6 +1179,19 @@ rule IngestCommitsRowsAndCursorTogether {
         AppendRowsAboveCursorWithAdvancedCursor(database, batch)
 }
 
+rule ReplayOverAnEraseResurrectsNothing {
+    -- Each erase ledger entry records its issuer's source cursor, and the fold keeps the furthest cursor any binding of the source read, which a rebind never lowers and a fork child inherits.
+    -- A row below that furthest cursor is a replay: ingest drops a replayed put that an erase of the lineage chain removed, by keyed iid or by its predicate, when the row lies below that erase's recorded cursor, and keeps every other.
+    -- A rebind at an explicit cursor sets where reading starts, never whether the filter applies.
+    -- See: db/src/multi/ingest.rs (replay_erases), db/src/domain/erase_ledger.rs (Entry::source_cursor)
+    when: SourceBatchRead(database, batch)
+
+    requires: BatchReplaysBelowFurthestCursor(database, batch)
+
+    ensures:
+        DropReplayedRowsAnEraseRemoved(database, batch)
+}
+
 rule SourcePollWakesAParkedDatabase {
     -- A writer whose database runs a source arms a `source` timer on each open and before it parks; idle parking waits until the source has committed nothing for the idle period.
     -- Fired on a `Cold` head, the timer reads the binding and cursor from the newest root and asks upstream for its offsets or high-water mark alone, never a payload; it wakes the database if upstream is past the cursor and polls again later otherwise.

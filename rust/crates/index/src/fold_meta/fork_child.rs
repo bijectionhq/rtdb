@@ -52,6 +52,7 @@ impl FoldMeta {
             witnessed_lo: _, // (2): the child's own log witnesses its own now
             source, // (1): its owner stays the parent, so the child runs none of it
             source_cursor, // (1)
+            source_replay_below, // (1)
             changed_catalog: _, // (2)
             limits: _, // (2)
             read_masks: _, // (2)
@@ -100,6 +101,7 @@ impl FoldMeta {
             fork_caps,
             source: source.clone(),
             source_cursor: source_cursor.clone(),
+            source_replay_below: source_replay_below.clone(),
             ..fresh
         };
         meta.advance(Cut { basis: Basis::new(child, at), system_time: head.system_time })
