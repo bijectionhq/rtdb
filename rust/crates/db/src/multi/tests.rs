@@ -1213,6 +1213,22 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
     let built = worker.build(request, &cancellation).await.unwrap().expect("a job planned on the new root builds");
     assert_eq!(writer.accept_job(request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied),
         "a job planned at the restore's record read the files under its cap");
+    let table = |request: &rtdb_maintenance::jobs::JobRequest| match &request.job {
+        rtdb_maintenance::jobs::JobKind::Compaction { table, .. } => table.clone(),
+        other => panic!("only compactions are planned here, not {other:?}"),
+    };
+    let offered: BTreeSet<_> = requests.iter().skip(1).map(table).collect();
+    let mut applied = BTreeSet::new();
+    for _ in 0..32 {
+        let root = writer.job_root().unwrap();
+        let Some(request) = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter().next() else { break };
+        let built = worker.build(&request, &cancellation).await.unwrap().expect("a job planned at the newest root builds");
+        assert_eq!(writer.accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+        applied.insert(table(&request));
+    }
+    assert!(cell.storage.compaction_requests(DATABASE, writer.job_root().unwrap()).await.unwrap().is_empty(),
+        "re-planning at each newer root runs the compaction out");
+    assert!(offered.is_subset(&applied), "each table the restore's root offered a job for after the first is offered again and compacted");
 }
 
 #[tokio::test]

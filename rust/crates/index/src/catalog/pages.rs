@@ -375,14 +375,14 @@ pub struct TableTries {
 }
 
 impl TableTries {
-    /// `own` is the database id of the catalog reading: a file another database id wrote is inherited, and a cap judges
-    /// it by its data-through, the cut its trie key names, since the log position its `Publish` landed at lies above
-    /// the parent root's cut, where the child's own positions also run. A file of its own is judged by its admission.
+    /// `own` is the database id of the catalog reading: a file another database id's catalog admitted is inherited, and a
+    /// cap judges it by its data-through, the cut its trie key names, since the log position its `Publish` landed at lies
+    /// above the parent root's cut, where the child's own positions also run. A file of its own is judged by its admission.
     fn of(table: &TableRef, body: Option<&TableBody>, last_erase: Option<Pos>, own: DatabaseId) -> Self {
         let live = || body.into_iter().flat_map(|body| body.cat.live_files());
         let life = |file: &LiveFile| body.and_then(|body| body.cat.life_of(&file.meta().object.name));
         let admitted = |file: &LiveFile| life(file).map_or(Pos(0), |life| life.admitted);
-        let capped_at = |file: &LiveFile| if file.meta().object.name.database_id == own { admitted(file) } else {
+        let capped_at = |file: &LiveFile| if life(file).is_some_and(|life| life.producer == own) { admitted(file) } else {
             file.descriptor().trie_key.as_deref().and_then(|key| key.parse::<rtdb_format::keys::TrieKey>().ok())
                 .map_or(Pos(0), |key| key.through())
         };
@@ -425,7 +425,7 @@ impl TableTries {
     /// The position each of [`TableTries::files`] was admitted at, in the same order.
     pub fn admitted(&self) -> &[Pos] { &self.admitted }
     /// The position a fork or restore cap judges each of [`TableTries::files`] at, in the same order: an inherited
-    /// file's data-through, or the admission of one this catalog's database id wrote.
+    /// file's data-through, or the admission of one this catalog's database id admitted.
     pub fn capped_at(&self) -> &[Pos] { &self.capped_at }
     /// The table's latest erase, the witness a publication consuming a tainted file names.
     pub fn last_erase(&self) -> Option<Pos> { self.last_erase }
@@ -868,7 +868,7 @@ impl BoundedCatalog {
         match e {
             CatalogEvent::Publish(record) => {
                 let table = self.published_table(record)?;
-                let cat = self.table_cat(table)?.publish(at, record)?;
+                let cat = self.table_cat(table)?.publish(at, self.database_id, record)?;
                 next.put_table(table, cat);
             }
             CatalogEvent::Removed(names) => {
@@ -1634,7 +1634,7 @@ impl TablePage {
 }
 
 #[derive(Serialize, Deserialize)]
-struct WireLife { database_id: Digest, seq: u64, admitted: u64, removed: Option<u64>, first: u64 }
+struct WireLife { database_id: Digest, seq: u64, admitted: u64, removed: Option<u64>, first: u64, producer: Digest }
 
 #[derive(Serialize, Deserialize)]
 struct LeafPage {
@@ -1669,7 +1669,7 @@ impl LeafPage {
             live: leaf.live.values().map(|file| file.descriptor().descriptor_body()).collect(),
             life: leaf.life.iter().map(|(name, life)| WireLife {
                 database_id: name.database_id.0, seq: name.seq, admitted: life.admitted.0, removed: life.removed.map(|pos| pos.0),
-                first: life.first.0,
+                first: life.first.0, producer: life.producer.0,
             }).collect(),
         }
     }
@@ -1683,7 +1683,8 @@ impl LeafPage {
         }
         for life in self.life {
             leaf.life.insert(ObjectName { database_id: DatabaseId(life.database_id), seq: life.seq },
-                Life { admitted: Pos(life.admitted), removed: life.removed.map(Pos), first: Pos(life.first) });
+                Life { admitted: Pos(life.admitted), removed: life.removed.map(Pos), first: Pos(life.first),
+                    producer: DatabaseId(life.producer) });
         }
         Ok(leaf)
     }
@@ -2179,7 +2180,10 @@ mod tests {
         let reopened = BoundedCatalog::install(delta.root().unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(reopened.database_id(), child);
         assert_eq!(reopened.top_digest().unwrap(), next.top_digest().unwrap());
-        assert_eq!(reopened.tries(&table()).await.unwrap().files().len(), 2);
+        let tries = reopened.tries(&table()).await.unwrap();
+        let capped_at: BTreeMap<_, _> = tries.files().iter().map(|file| file.object.name.seq).zip(tries.capped_at().iter().copied()).collect();
+        assert_eq!(capped_at, BTreeMap::from([(100, Pos(100)), (101, Pos(4))]),
+            "the parent's file is judged by its data-through, and the one the child admitted by its admission, whatever its name");
         assert!(reopened.tries(&other).await.unwrap().files().is_empty(), "an untouched table reads the parent's page");
         let reached = BoundedCatalog::reachable_pages(delta.root().unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
         let reached: Vec<_> = futures::TryStreamExt::try_collect::<Vec<_>>(reached).await.unwrap();
