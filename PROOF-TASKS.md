@@ -27,7 +27,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: accept an equal segment at another version; accept a roll to another database; accept a roll to an earlier version.
 
 ## P4 OwedDestroysOutliveNoLineage and destroy ordering
-- status: claimed: codex-rtdb 2026-12-04T15:19:25+01:00
+- status: todo (disposal and masking proof 625d26e509; batched receipts open)
 - question: The disposal fix landed, but `db/src/multi/pipeline.rs:168-169` still treats a plain custody revocation as batchable because `tx/src/transact.rs:225-226` recognizes only erase operations.
   The batch route arms obligations at `:1065-1066` and replies at `:1107` without `owe_committed_revocations`, which the serial route awaits.
   What ensures that a custody revocation acknowledged through this route has a durable owed-destroy record?
