@@ -267,7 +267,6 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | normal | `rtdb-native-api` | `rtdb-fold` | `cut-wiring` | The Control plane database-handle rule puts access to index and catalog state behind the cell-issued handle. |
 | normal | `rtdb-native-api` | `rtdb-keys` | `cut-wiring` | The Control plane database-handle rule puts access to delivery behind the cell-issued handle. |
 | normal | `rtdb-native-api` | `rtdb-tx` | `cut-wiring` | The Control plane database-handle rule puts transaction operations behind the cell-issued handle. |
-| normal | `rtdb-pg-source` | `rtdb-expr` | `cut-query` | Use the shared scalar conversion instead of the evaluator for source timestamps. |
 | normal | `rtdb-pg-source` | `rtdb-fold` | `cut-wiring` | Expose source position and binding through the ingest contract. |
 | normal | `rtdb-pgwire` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | normal | `rtdb-pgwire` | `rtdb-query` | `cut-wiring` | Put binding, parameters and execution behind the session port. |

@@ -7,7 +7,7 @@ publish.workspace = true
 
 [features]
 default = ["ingest"]
-ingest = ["dep:rtdb-fold", "dep:rtdb-expr", "dep:rtdb-tx", "dep:rtdb-keys", "dep:serde"]
+ingest = ["dep:rtdb-fold", "dep:rtdb-tx", "dep:rtdb-keys", "dep:serde"]
 
 [dependencies]
 rtdb-fold = { workspace = true, optional = true }
@@ -19,7 +19,6 @@ rtdb-types.workspace = true
 rtdb-columnar.workspace = true
 parking_lot.workspace = true
 rtdb-format.workspace = true
-rtdb-expr = { workspace = true, optional = true }
 rtdb-pg-codec.workspace = true
 rtdb-tx = { workspace = true, optional = true }
 async-trait.workspace = true

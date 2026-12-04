@@ -54,7 +54,11 @@ fn invalid_valid_time(name: &str) -> Anomaly {
 }
 
 fn valid_time(value: Option<Value>, column: &str) -> Result<Option<Timestamp>> {
-    match value { None | Some(Value::Null) => Ok(None), Some(value @ Value::Timestamp { timezone: Some(_), .. }) => Ok(Some(rtdb_expr::timestamp_micros(&value, "UTC")?)), _ => Err(invalid_valid_time(column)) }
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Timestamp { value, unit, timezone: Some(_) }) => unit.timestamp_micros(value).map(Some),
+        _ => Err(invalid_valid_time(column)),
+    }
 }
 
 #[cfg(test)]
@@ -88,6 +92,22 @@ mod tests {
 
         let open_lower = StructFields::from([("_id".into(), Value::I64(1)), ("_valid_to".into(), utc(20))]);
         assert_eq!(DirectMirror.index(&change(&table, RowKind::Put, &open_lower)).unwrap_err().code, "xtdb.postgres/invalid-explicit-valid-time");
+    }
+
+    #[test]
+    fn a_mirrored_put_floors_zoned_source_ticks_to_microseconds() {
+        let table = TableRef::new("public", "docs");
+        let timestamp = |value| Value::Timestamp {
+            value, unit: TimeUnit::Nanosecond, timezone: Some("America/New_York".into()),
+        };
+        let row = StructFields::from([
+            ("_id".into(), Value::I64(1)),
+            ("_valid_from".into(), timestamp(-1)),
+            ("_valid_to".into(), timestamp(1_999)),
+        ]);
+        let written = DirectMirror.index(&change(&table, RowKind::Put, &row)).unwrap();
+        let [SourceWrite::Put { valid_from, valid_to, .. }] = written.as_slice() else { panic!("one put: {written:?}") };
+        assert_eq!((*valid_from, *valid_to), (Timestamp(-1), Some(Timestamp(1))));
     }
 
     #[test]

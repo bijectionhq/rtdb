@@ -1418,3 +1418,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(pg-codec): use foundation scalar conversions` (query-rest): built: no. Run `cargo test --locked -p rtdb-pg-codec --test wire_values`, `cargo test --locked -p rtdb-expr --test decimal_scales`, and `cargo test --locked -p rtdb-java-date --test jvm_number`.
 
 - `refactor(testkit): assemble placed protocol test nodes` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-flight-sql --test flight rtdb_v1_sql_parameters_search_nearest_and_history`, `cargo test --locked -p rtdb-flight-sql --lib dst`, `cargo test --locked -p rtdb-pgwire --test protocol ordered_index_ddl_and_keyset_queries_use_the_pgwire_entry_point`, and `cargo test --locked -p rtdb-pgwire --lib a_gateway_key_is_installed_without_a_reply`.
+- `refactor(pg-source): use value-owned timestamp conversion` (query-rest): built: no. Run `cargo test --locked -p rtdb-pg-source --lib indexer::tests`.

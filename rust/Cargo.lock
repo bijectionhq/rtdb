@@ -5956,7 +5956,6 @@ dependencies = [
  "prost",
  "prost-types",
  "rtdb-columnar",
- "rtdb-expr",
  "rtdb-fold",
  "rtdb-format",
  "rtdb-keys",
