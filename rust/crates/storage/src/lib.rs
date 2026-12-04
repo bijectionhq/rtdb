@@ -49,3 +49,7 @@ extern crate self as rtdb_storage;
 #[cfg(test)]
 #[path = "../../testkit/src/memory_store.rs"]
 mod memory_store;
+
+#[cfg(test)]
+#[path = "../../testkit/src/keyrings.rs"]
+mod test_keyrings;

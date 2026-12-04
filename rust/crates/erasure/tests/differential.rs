@@ -10,7 +10,7 @@ use rtdb_erasure::ByReachability;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{HeadState, page_reader::visit_full_trie_events};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::{cache::BufferPool, sealing::keyrings::UnitKeyrings};
+use rtdb_storage::{cache::BufferPool};
 use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
 use rtdb_types::{EntityId, Iid, MemoryBudget, StructFields, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
@@ -86,7 +86,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         erase_inflight: rtdb_index::erase_inflight::EraseInflight::DEFAULT,
     };
     let storage = DomainStorage::new(
-        StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), UnitKeyrings::in_memory(), options, Arc::new(ByReachability),
+        StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), rtdb_testkit::keyrings::boot_clock_keyrings(), options, Arc::new(ByReachability),
     ).unwrap();
     let buffers = storage.buffers();
     let logs = LogCell::new(storage.clone(), store.clone());

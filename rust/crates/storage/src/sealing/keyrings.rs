@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use keyhome::{BootClock, Key32, KeyBucket, KeyHome, Keyring, KeyringName, Keyrings, Leaf, LineageSecrets, MemoryKeyBucket, MemoryKms};
+use keyhome::{BootClock, Keyring, KeyringName, Keyrings, Leaf, LineageSecrets};
 pub use keyhome::{L_KEY, LeaseClock, Successor};
 use rtdb_types::kernel::{KeyringId, LineageId, UnitSeal};
 
@@ -72,22 +72,6 @@ impl UnitKeyrings {
             leases: parking_lot::Mutex::default(),
             lineages_known: parking_lot::Mutex::default(),
         }
-    }
-
-    /// Keyrings in a key home held in memory under a KMS held in memory, for tests and single-process tools.
-    pub async fn memory(clock: Arc<dyn LeaseClock>) -> Result<Arc<Self>> {
-        let (primary, secondary): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>) =
-            (Arc::new(MemoryKeyBucket::new("primary")), Arc::new(MemoryKeyBucket::new("secondary")));
-        let home = KeyHome::open("memory", primary, secondary).await
-            .map_err(|error| Error::Task(format!("The memory key home does not open: {error}")))?;
-        let kms = Arc::new(MemoryKms::new(Key32::random().map_err(|error| Error::Task(error.to_string()))?));
-        let lineages = Arc::new(LineageSecrets::with_clock(Arc::new(home), kms, Arc::clone(&clock)));
-        Ok(Arc::new(Self::with_clock(lineages, clock)))
-    }
-
-    /// [`Self::memory`] on the boot clock, for a caller that cannot await: a key home in memory opens without I/O.
-    pub fn in_memory() -> Arc<Self> {
-        futures::executor::block_on(Self::memory(Arc::new(BootClock))).expect("a key home in memory opens")
     }
 
     pub fn lineages(&self) -> &Arc<LineageSecrets> {
@@ -480,29 +464,14 @@ impl super::unit::SealingKeyring for AssignedKeyring {
     }
 }
 
-/// A lease clock a test moves by hand.
-#[derive(Default)]
-pub struct ManualClock(parking_lot::Mutex<Duration>);
-
-impl ManualClock {
-    pub fn advance(&self, by: Duration) {
-        *self.0.lock() += by;
-    }
-}
-
-impl LeaseClock for ManualClock {
-    fn now(&self) -> Duration {
-        *self.0.lock()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use bytes::Bytes;
     use futures::future::BoxFuture;
-    use keyhome::{Precondition, Tag, Versioning};
+    use keyhome::{Key32, KeyBucket, KeyHome, MemoryKeyBucket, MemoryKms, Precondition, Tag, Versioning};
+    use crate::test_keyrings::{ManualClock, memory_keyrings};
     use tokio::sync::Notify;
 
     use super::*;
@@ -635,7 +604,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_retired_keyring_records_no_objects() {
-        let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
+        let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([1; 16]));
         let seal = publication.assign(&ObjectKey::new("~objects/a/0").unwrap()).await.unwrap().seal;
         publication.publish().await.unwrap();
@@ -648,7 +617,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_publication_names_its_objects_in_upload_order_only_once_published() {
-        let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
+        let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([1; 16]));
         let (first, second) = (ObjectKey::new("~objects/a/0").unwrap(), ObjectKey::new("~objects/a/1").unwrap());
         let seal = publication.assign(&first).await.unwrap().seal;
@@ -666,7 +635,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_publication_refuses_its_next_object_once_its_keyring_is_retired() {
-        let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
+        let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([4; 16]));
         let seal = publication.assign(&ObjectKey::new("~objects/a/0").unwrap()).await.unwrap().seal;
         publication.assign(&ObjectKey::new("~objects/a/1").unwrap()).await.unwrap();
@@ -679,7 +648,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_publication_refuses_its_next_object_once_its_lineage_is_destroyed() {
-        let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
+        let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
         let lineage = LineageId([5; 16]);
         let publication = PublicationKeys::new(Arc::clone(&keyrings), lineage);
         publication.assign(&ObjectKey::new("~objects/a/0").unwrap()).await.unwrap();
@@ -690,7 +659,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_publication_that_sealed_nothing_publishes_no_keyring() {
-        let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
+        let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([3; 16]));
         publication.publish().await.unwrap();
         assert_eq!(keyrings.keyrings.read(home(LineageId([3; 16])), &keyring_name(publication.keyring())).await.unwrap(), None);
@@ -698,7 +667,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_erase_records_its_successor_and_puncture_in_one_update_that_a_retry_repeats_harmlessly() {
-        let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
+        let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([5; 16]));
         let object = ObjectKey::new("~objects/c/0").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
@@ -718,7 +687,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_successor_replaces_only_its_own_page_and_a_sparse_puncture_leaves_the_objects_other_pages() {
-        let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
+        let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([7; 16]));
         let object = ObjectKey::new("~objects/d/0").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
@@ -746,7 +715,7 @@ mod tests {
     #[tokio::test]
     async fn fresh_successors_name_a_successor_another_node_recorded_within_the_lease() {
         let clock = Arc::new(ManualClock::default());
-        let reader = UnitKeyrings::memory(clock.clone()).await.unwrap();
+        let reader = memory_keyrings(clock.clone()).await.unwrap();
         let writer = Arc::new(UnitKeyrings::with_clock(Arc::clone(reader.lineages()), clock));
         let publication = PublicationKeys::new(Arc::clone(&reader), LineageId([6; 16]));
         let object = ObjectKey::new("~objects/a/0").unwrap();
@@ -773,7 +742,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_erase_built_over_a_leaf_that_gained_a_successor_since_is_refused_and_writes_nothing() {
-        let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
+        let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
         let object = ObjectKey::new("~objects/e/0").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
@@ -801,7 +770,7 @@ mod tests {
     #[tokio::test]
     async fn an_assignment_seals_under_its_own_lease_until_it_ends_and_then_only_under_a_fresh_read() {
         let clock = Arc::new(ManualClock::default());
-        let keyrings = UnitKeyrings::memory(clock.clone()).await.unwrap();
+        let keyrings = memory_keyrings(clock.clone()).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([6; 16]));
         publication.assign(&ObjectKey::new("~objects/d/0").unwrap()).await.unwrap();
         let object = ObjectKey::new("~objects/d/1").unwrap();
@@ -844,7 +813,7 @@ mod tests {
         use super::super::unit::{self, LeaseEnded};
 
         let clock = Arc::new(ManualClock::default());
-        let keyrings = UnitKeyrings::memory(clock.clone()).await.unwrap();
+        let keyrings = memory_keyrings(clock.clone()).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
         publication.assign(&ObjectKey::new("~objects/f/0").unwrap()).await.unwrap();
         let object = ObjectKey::new("~objects/f/1").unwrap();
@@ -869,7 +838,7 @@ mod tests {
     #[tokio::test]
     async fn an_assignment_whose_lease_ended_after_its_keyring_was_retired_refuses_to_seal() {
         let clock = Arc::new(ManualClock::default());
-        let keyrings = UnitKeyrings::memory(clock.clone()).await.unwrap();
+        let keyrings = memory_keyrings(clock.clone()).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([7; 16]));
         publication.assign(&ObjectKey::new("~objects/e/0").unwrap()).await.unwrap();
         let object = ObjectKey::new("~objects/e/1").unwrap();
@@ -883,7 +852,7 @@ mod tests {
     #[tokio::test]
     async fn a_keyring_is_read_again_once_its_lease_ends() {
         let clock = Arc::new(ManualClock::default());
-        let keyrings = UnitKeyrings::memory(clock.clone()).await.unwrap();
+        let keyrings = memory_keyrings(clock.clone()).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([2; 16]));
         let object = ObjectKey::new("~objects/b/0").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;

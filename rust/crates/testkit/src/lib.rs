@@ -2,6 +2,7 @@
 
 pub mod cell;
 pub mod identity;
+pub mod keyrings;
 pub mod keys;
 pub mod log_cell;
 pub mod memory_store;

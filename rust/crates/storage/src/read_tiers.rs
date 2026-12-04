@@ -119,7 +119,9 @@ mod tests {
         object_store::sha256,
         peer_cache::MAX_PEER_RANGE_BYTES,
         peer_cache::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection},
-        sealing::{keyrings::{ManualClock, UnitKeyrings}, unit::UnitHeader, unit_store::UnitStore},};
+        sealing::{keyrings::UnitKeyrings, unit::UnitHeader, unit_store::UnitStore},
+        test_keyrings::ManualClock,
+    };
 
     const LINEAGE: rtdb_types::kernel::LineageId = rtdb_types::kernel::LineageId([6; 16]);
 
@@ -200,7 +202,7 @@ mod tests {
     impl Domain {
         async fn new() -> Self {
             let clock = Arc::new(ManualClock::default());
-            let keys = UnitKeyrings::memory(clock.clone()).await.unwrap();
+            let keys = crate::test_keyrings::memory_keyrings(clock.clone()).await.unwrap();
             Self { provider: Arc::new(Provider::default()), keys, clock, memory: MemoryBudget::new(1 << 30) }
         }
 

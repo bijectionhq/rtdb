@@ -3821,7 +3821,7 @@ fn owed(obligations: &[crate::Obligation], reason: crate::ObligationReason) -> O
 #[tokio::test]
 async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_keyrings_retirement_on_another() {
     use rtdb_storage::sealing::{
-        keyrings::{L_KEY, ManualClock},
+        keyrings::L_KEY,
         plaintext_cache::{PageLock, PlaintextCache, PlaintextCacheConfig},
         unit_store::UnitStore,
     };
@@ -3837,7 +3837,7 @@ async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_
     node_a.forks().retained_root(None).await.unwrap();
 
     let raw: Arc<dyn rtdb_storage::ObjectStore> = cell.store.clone();
-    let clock = Arc::new(ManualClock::default());
+    let clock = Arc::new(rtdb_testkit::keyrings::ManualClock::default());
     let keyrings = Arc::new(UnitKeyrings::with_clock(Arc::clone(cell.keyrings.lineages()), clock.clone()));
     let config = PlaintextCacheConfig { memory_bytes: 1 << 20, spill: None, swap_encrypted: false };
     let cache = PlaintextCache::enable(&config, rtdb_types::MemoryBudget::new(1 << 20), Arc::new(Granted)).unwrap()

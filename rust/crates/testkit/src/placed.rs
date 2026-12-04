@@ -4,12 +4,12 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_crypt::{LocalKeyService, StorageDomain};
-use crate::log_cell::LogCell;
+use crate::{keyrings::ManualClock, log_cell::LogCell};
 use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_erasure::{ByReachability, Collector};
 use rtdb_index::artefact::ArtefactKind;
 use rtdb_index_catalog::Limits;
-use rtdb_storage::{cache::BufferPool, sealing::keyrings::{L_KEY, ManualClock, UnitKeyrings}};
+use rtdb_storage::{cache::BufferPool, sealing::keyrings::L_KEY};
 use crate::memory_store::MemoryStore;
 use rtdb_storage::{ObjectStore};
 use rtdb_types::{MemoryBudget, Result, Timestamp};
@@ -87,7 +87,7 @@ impl TestCell {
             erase_inflight: rtdb_index::erase_inflight::EraseInflight::DEFAULT,
         };
         let lease = Arc::new(ManualClock::default());
-        let keyrings = futures::executor::block_on(UnitKeyrings::memory(lease.clone())).expect("a key home in memory opens");
+        let keyrings = futures::executor::block_on(crate::keyrings::memory_keyrings(lease.clone())).expect("a key home in memory opens");
         let storage = DomainStorage::new(
             StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), keyrings, options, Arc::new(ByReachability),
         ).unwrap().with_witnesses(time_witnesses).with_masking_marks(rtdb_directory::Registers::new(Arc::new(rtdb_directory::FileStore::in_memory())));

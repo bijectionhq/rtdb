@@ -4,7 +4,8 @@ use logkeeper_contract::Lsn;
 use rtdb_crypt::{LocalKeyService, StorageDomain};
 use rtdb_index_catalog::Limits;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::{sealing::keyrings::{ManualClock, UnitKeyrings}};
+use rtdb_storage::sealing::keyrings::UnitKeyrings;
+use rtdb_testkit::keyrings::ManualClock;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use uuid::Uuid;
 
@@ -76,7 +77,7 @@ pub struct Cell {
 
 /// Keyrings in memory, leased on `clock`.
 fn leased_keyrings(clock: &Arc<ManualClock>) -> Arc<UnitKeyrings> {
-    futures::executor::block_on(UnitKeyrings::memory(clock)).expect("a key home in memory opens")
+    futures::executor::block_on(rtdb_testkit::keyrings::memory_keyrings(clock)).expect("a key home in memory opens")
 }
 
 impl Cell {

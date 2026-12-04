@@ -16,6 +16,7 @@ arrow-schema.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
+keyhome.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-testkit.workspace = true
 parking_lot.workspace = true

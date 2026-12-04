@@ -812,8 +812,7 @@ mod tests {
 
     use super::*;
     use crate::memory_store::MemoryStore;
-    use crate::{ledger::{CasOutcome, Ledger},
-        sealing::keyrings::ManualClock,};
+    use crate::{ledger::{CasOutcome, Ledger}, test_keyrings::ManualClock};
 
     const LINEAGE: LineageId = LineageId([6; 16]);
 
@@ -835,7 +834,7 @@ mod tests {
     async fn store() -> (Arc<MemoryStore>, UnitStore, Arc<ManualClock>) {
         let raw = Arc::new(MemoryStore::default());
         let clock = Arc::new(ManualClock::default());
-        let keys = UnitKeyrings::memory(clock.clone()).await.unwrap();
+        let keys = crate::test_keyrings::memory_keyrings(clock.clone()).await.unwrap();
         (raw.clone(), UnitStore::new(raw, keys), clock)
     }
 
