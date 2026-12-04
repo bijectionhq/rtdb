@@ -16,9 +16,13 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::*;
-use super::derivative_retirement::FactRetirementScan;
-use super::epoch_retirement::{EpochEvidenceSource, EpochRetirement, page::confirms_mounted_epoch_terminal};
-use super::survivor_readiness::confirms_survivor_readiness;
+use rtdb_erasure::custody_retirement::{
+    ClosureSurvivorAttestation, ClosureSurvivorRequest, DerivativeEnrollmentSeal,
+    EpochEvidenceSource, EpochRetirement, EpochRetirementFrame, FactRetirementFrame, FactRetirementScan,
+    InheritedContributor, InheritedFamily, InheritedFamilyPoint, OriginalCarrierObservations, OriginalWriterPoint,
+    PredecessorClosingStore, PredecessorEnrollmentSeal, RetiredEpochSource, RetiredFactCloseRequest,
+    confirms_mounted_epoch_terminal, confirms_survivor_readiness, custody_frame_commitment, same_original_installation,
+};
 use crate::{
     Database, DatabaseCatalog,
 };
@@ -32,42 +36,6 @@ pub struct CustodyProviderInstallation {
     pub authority: CustodyCarrierAuthority,
     pub writer: OriginalWriterPoint,
     pub observations: Arc<dyn OriginalCarrierObservations>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RegisteredCustodyResponse {
-    pub authority: CustodyCarrierAuthority,
-    pub part: CustodyResponsePart,
-    pub expires_at: Timestamp,
-    pub frame_sha256: [u8; 32],
-    pub read_proofs_sha256: Option<[u8; 32]>,
-    pub contributors: CustodyContributors,
-}
-
-impl RegisteredCustodyResponse {
-    fn require_frame(
-        &self,
-        registration: CustodyReleaseRegistration,
-        contributors: &CustodyContributors,
-        frame_sha256: [u8; 32],
-    ) -> Result<()> {
-        if self.authority != registration.authority
-            || self.part != registration.part
-            || self.expires_at != registration.expires_at
-            || self.frame_sha256 != frame_sha256
-            || self.contributors != *contributors
-        {
-            return Err(release_unavailable());
-        }
-        Ok(())
-    }
-}
-
-pub fn custody_frame_commitment(frame: &[u8]) -> [u8; 32] {
-    let mut hash = Sha256::new();
-    hash.update(b"rtdb/v1/custody-response-frame\0");
-    hash.update(frame);
-    hash.finalize().into()
 }
 
 struct InstalledProvider {
@@ -234,8 +202,8 @@ impl MountedFactRetirement<'_, '_> {
         let release = reader.release();
         loop {
             let Some(scan) = &mut self.scan else { return Ok(None) };
-            if scan.exhausted {
-                let all_rebuilt = scan.all_rebuilt;
+            if scan.is_exhausted() {
+                let all_rebuilt = scan.all_rebuilt();
                 let receipt = self.scan.take().and_then(FactRetirementScan::finish);
                 let Some(mut receipt) = receipt else { return Ok(Some(FactRetirementFrame::Pending)) };
                 let (head, after) = reader.while_mounted(release.current_with_writer(authority)).await?;
@@ -247,15 +215,15 @@ impl MountedFactRetirement<'_, '_> {
                 };
                 let exact = self.writer == after && original_matches;
                 if exact && all_rebuilt && let Some(original) = &self.original {
-                    receipt.native_coverage = optional_native_coverage(custody_lookup(release.custody()?, &head, BTreeSet::new(), reader.cancellation, |set| {
+                    receipt.set_native_coverage(optional_native_coverage(custody_lookup(release.custody()?, &head, BTreeSet::new(), reader.cancellation, |set| {
                         original.native_coverage_at_head(&head, set)
-                    }).await);
+                    }).await));
                 }
                 reader.owner.with_live_mount(|| release.require_authority(authority))?;
                 return Ok(Some(if exact { FactRetirementFrame::Retired { receipt } } else { FactRetirementFrame::Pending }));
             }
             let page = reader.while_mounted(async {
-                let observation = installed.observations.fact_close_derivative_retirement_page(&scan.request, reader.cancellation).await?;
+                let observation = installed.observations.fact_close_derivative_retirement_page(scan.request(), reader.cancellation).await?;
                 let head = release.custody()?.current_custody(reader.cancellation).await?;
                 Ok(if writer_matches(release.custody()?, &head, &self.writer, reader.clock.now(), reader.cancellation).await? { observation } else { None })
             }).await?;
@@ -293,7 +261,7 @@ impl MountedEpochRetirement<'_, '_> {
         let release = reader.release();
         let Some(scan) = &mut self.scan else { return Ok(None) };
         if scan.is_complete() {
-            let all_rebuilt = scan.all_rebuilt;
+            let all_rebuilt = scan.all_rebuilt();
             let epoch = self.scan.take().and_then(EpochRetirement::finish);
             let Some(mut epoch) = epoch else { return Ok(Some(EpochRetirementFrame::Pending)) };
             let (head, after) = reader.while_mounted(release.current_with_writer(authority)).await?;
@@ -305,9 +273,9 @@ impl MountedEpochRetirement<'_, '_> {
             };
             let frame = if confirms_mounted_epoch_terminal(self.writer == after, original_matches) {
                 if all_rebuilt && matches!(self.source, EpochEvidenceSource::Live) && let Some(original) = &self.original {
-                    epoch.native_coverage = optional_native_coverage(custody_lookup(release.custody()?, &head, BTreeSet::new(), reader.cancellation, |set| {
+                    epoch.set_native_coverage(optional_native_coverage(custody_lookup(release.custody()?, &head, BTreeSet::new(), reader.cancellation, |set| {
                         original.native_coverage_at_head(&head, set)
-                    }).await);
+                    }).await));
                 }
                 EpochRetirementFrame::Retired { receipt: self.source.receipt(authority.database_id, epoch) }
             } else {
@@ -786,6 +754,7 @@ impl<'mount> MountedResponseRelease<'mount> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_erasure::custody_retirement::RegisteredCustodyResponse;
     use std::num::NonZeroU64;
 
     use super::*;

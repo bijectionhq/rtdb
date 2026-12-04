@@ -100,7 +100,7 @@ pub struct FactDerivativePage {
 }
 
 impl FactDerivativePage {
-    pub(super) fn reserve_retention(&self, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
+    pub fn reserve_retention(&self, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
         memory.reserve(self.keys.capacity().saturating_mul(size_of::<DerivativeKeyDisposition>()))
     }
 }
@@ -115,7 +115,7 @@ pub struct FactDerivativeRetirement {
     generation_count: u64,
     inventory_sha256: [u8; 32],
     disposition_sha256: [u8; 32],
-    pub(super) native_coverage: Option<NativeClosureCoverage>,
+    native_coverage: Option<NativeClosureCoverage>,
 }
 
 #[derive(Serialize)]
@@ -130,19 +130,29 @@ pub enum FactRetirementFrame {
     Pending,
 }
 
-pub(super) struct FactRetirementScan {
-    pub(super) request: FactDerivativePageRequest,
+pub struct FactRetirementScan {
+    request: FactDerivativePageRequest,
     closed_ns: u64,
     hold_cutoff_ns: u64,
     seal: Option<(u64, [u8; 32])>,
     seen: u64,
-    pub(super) exhausted: bool,
-    pub(super) all_rebuilt: bool,
+    exhausted: bool,
+    all_rebuilt: bool,
     inventory: Sha256,
     disposition: Sha256,
 }
 
+impl FactDerivativeRetirement {
+    pub fn set_native_coverage(&mut self, coverage: Option<NativeClosureCoverage>) {
+        self.native_coverage = coverage;
+    }
+}
+
 impl FactRetirementScan {
+    pub fn request(&self) -> &FactDerivativePageRequest { &self.request }
+    pub fn is_exhausted(&self) -> bool { self.exhausted }
+    pub fn all_rebuilt(&self) -> bool { self.all_rebuilt }
+
     fn new(request: FactDerivativePageRequest, closed_ns: u64, hold_cutoff_ns: u64) -> Self {
         let mut inventory = Sha256::new();
         inventory.update(INVENTORY_DOMAIN);
@@ -152,7 +162,7 @@ impl FactRetirementScan {
             inventory, disposition }
     }
 
-    pub(super) fn for_original(original: &OriginalFactClose, authority: CustodyCarrierAuthority, writer: Basis) -> Option<Self> {
+    pub fn for_original(original: &OriginalFactClose, authority: CustodyCarrierAuthority, writer: Basis) -> Option<Self> {
         let close = original.request();
         let closed_ns = u64::try_from(close.first_micros).ok()?.checked_mul(1_000)?;
         let request = FactDerivativePageRequest {
@@ -163,7 +173,7 @@ impl FactRetirementScan {
         request.matches_presenter(authority).then(|| Self::new(request, closed_ns, original.hold_cutoff_ns()))
     }
 
-    pub(super) fn for_retired(
+    pub fn for_retired(
         request: RetiredFactCloseRequest, authority: CustodyCarrierAuthority, writer: Basis,
     ) -> Option<Self> {
         let closed_ns = u64::try_from(request.close.first_micros).ok()?.checked_mul(1_000)?;
@@ -178,7 +188,7 @@ impl FactRetirementScan {
         request.matches_presenter(authority).then(|| Self::new(request, closed_ns, hold_cutoff_ns))
     }
 
-    pub(super) fn advance(&mut self, page: &FactDerivativePage) -> Option<()> {
+    pub fn advance(&mut self, page: &FactDerivativePage) -> Option<()> {
         let seal = (page.generation_count, page.inventory_sha256);
         if self.exhausted || !confirms_retirement_page(page.request == self.request, seal.1 != [0; 32], self.seal.is_none_or(|prior| prior == seal)) {
             return None;
@@ -217,7 +227,7 @@ impl FactRetirementScan {
         Some(())
     }
 
-    pub(super) fn finish(self) -> Option<FactDerivativeRetirement> {
+    pub fn finish(self) -> Option<FactDerivativeRetirement> {
         let (count, sealed) = self.seal?;
         let inventory_sha256: [u8; 32] = self.inventory.finalize().into();
         if !completes_retirement_census(self.exhausted, self.seen, count, inventory_sha256 == sealed) {

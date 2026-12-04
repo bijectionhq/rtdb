@@ -13,10 +13,12 @@ use rtdb_fold::meta::{
 };
 use rtdb_session::serving::ConfirmedCustodyOccurrence;
 use rtdb_node::{Database, serving::custody_release::{
-        ClosureSurvivorAttestation, CustodyProviderInstallation,
-        CustodyProviderMount, CustodyResponseOwner, DerivativeEnrollmentSeal, EpochRetirementFrame, FactRetirementFrame,
-        MountedEpochRetirement, MountedFactRetirement, OriginalReceipt, PredecessorEnrollmentSeal, RetiredEpochSource, RetiredFactCloseRequest,
-    }};
+    CustodyProviderInstallation, CustodyProviderMount, CustodyResponseOwner, MountedEpochRetirement, MountedFactRetirement,
+}};
+use rtdb_erasure::custody_retirement::{
+    ClosureSurvivorAttestation, DerivativeEnrollmentSeal, EpochRetirementFrame, FactRetirementFrame,
+    OriginalReceipt, PredecessorEnrollmentSeal, RetiredEpochSource, RetiredFactCloseRequest,
+};
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_tx::transact::{ClosureRoute, EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalClosureRequest};
 use rtdb_types::{Timestamp, rtdb_v1::Basis};

@@ -39,6 +39,7 @@ rtdb-query.workspace = true
 rtdb-query-scan.workspace = true
 rtdb-tx.workspace = true
 rtdb-resolve.workspace = true
+rtdb-erasure.workspace = true
 rtdb-writer.workspace = true
 rtdb-log.workspace = true
 rtdb-maintenance.workspace = true
@@ -61,7 +62,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 rtdb-host.workspace = true
-rtdb-erasure.workspace = true
 rtdb-store.workspace = true
 rtdb-keys.workspace = true
 rtdb-reclaim = { path = "../reclaim" }

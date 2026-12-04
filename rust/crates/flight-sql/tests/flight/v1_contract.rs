@@ -2985,26 +2985,26 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     running.stop().await;
 }
 
-struct CustodyMountObservations(std::sync::OnceLock<rtdb_node::serving::custody_release::OriginalReceipt>);
+struct CustodyMountObservations(std::sync::OnceLock<rtdb_erasure::custody_retirement::OriginalReceipt>);
 
 #[async_trait]
-impl rtdb_node::serving::custody_release::OriginalCarrierObservations for CustodyMountObservations {
+impl rtdb_erasure::custody_retirement::OriginalCarrierObservations for CustodyMountObservations {
     async fn confirmed_writer(
         &self, _: rtdb_fold::meta::CustodyCarrierAuthority, _: &tokio_util::sync::CancellationToken,
-    ) -> Result<rtdb_node::serving::custody_release::OriginalReceipt> {
+    ) -> Result<rtdb_erasure::custody_retirement::OriginalReceipt> {
         self.0.get().cloned().ok_or_else(|| rtdb_types::Anomaly::unsupported("test/no-writer", "The fixture writer is not confirmed"))
     }
 
     async fn registered_response(
         &self, _: rtdb_fold::meta::CustodyCarrierAuthority, _: rtdb_fold::meta::CustodyResponsePart,
         _: &tokio_util::sync::CancellationToken,
-    ) -> Result<rtdb_node::serving::custody_release::RegisteredCustodyResponse> {
+    ) -> Result<rtdb_erasure::custody_retirement::RegisteredCustodyResponse> {
         Err(rtdb_types::Anomaly::unsupported("test/no-response", "This fixture only mounts the original writer"))
     }
 
     async fn registered_carrier(
         &self, _: rtdb_fold::meta::CustodyReleaseRegistration, _: &tokio_util::sync::CancellationToken,
-    ) -> Result<rtdb_node::serving::custody_release::OriginalCarrierReceipt> {
+    ) -> Result<rtdb_erasure::custody_retirement::OriginalCarrierReceipt> {
         Err(rtdb_types::Anomaly::unsupported("test/no-carrier", "This fixture only mounts the original writer"))
     }
 }
@@ -3012,9 +3012,8 @@ impl rtdb_node::serving::custody_release::OriginalCarrierObservations for Custod
 #[tokio::test]
 async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
     use rtdb_fold::meta::CustodyCarrierAuthority;
-    use rtdb_node::serving::custody_release::{
-        CustodyProviderInstallation, OriginalReceipt, OriginalWriterPoint, original_writer_commitment,
-    };
+    use rtdb_node::serving::custody_release::CustodyProviderInstallation;
+    use rtdb_erasure::custody_retirement::{OriginalReceipt, OriginalWriterPoint, original_writer_commitment};
     use rtdb_types::rtdb_v1::Basis;
 
     let database_id = support::database_id("xtdb");

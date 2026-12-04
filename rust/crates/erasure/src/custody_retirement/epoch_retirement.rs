@@ -212,7 +212,7 @@ pub struct PredecessorEpochDerivativeRetirement {
     pub epoch: EpochDerivativeRetirement,
 }
 
-pub(super) enum EpochEvidenceSource {
+pub enum EpochEvidenceSource {
     Live,
     Retired(RetiredEpochSource),
     Predecessor { scope: Box<PredecessorEpochInventoryRequest>, source: ClosureRoute },
@@ -227,7 +227,7 @@ pub struct EpochDerivativeRetirement {
     routes_sha256: [u8; 32],
     inventory_sha256: [u8; 32],
     disposition_sha256: [u8; 32],
-    pub(super) native_coverage: Option<rtdb_tx::transact::NativeClosureCoverage>,
+    native_coverage: Option<rtdb_tx::transact::NativeClosureCoverage>,
 }
 
 #[derive(Serialize)]
@@ -260,7 +260,7 @@ pub enum EpochRetirementFrame {
 }
 
 impl EpochEvidenceSource {
-    pub(super) fn receipt(&self, presenter: [u8; 16], epoch: EpochDerivativeRetirement) -> EpochRetirementReceipt {
+    pub fn receipt(&self, presenter: [u8; 16], epoch: EpochDerivativeRetirement) -> EpochRetirementReceipt {
         match self {
             Self::Live => EpochRetirementReceipt::Original(epoch),
             Self::Retired(retired) => EpochRetirementReceipt::Retired(RetiredEpochDerivativeRetirement {
@@ -274,7 +274,7 @@ impl EpochEvidenceSource {
     }
 }
 
-pub(super) struct EpochRetirement {
+pub struct EpochRetirement {
     close: EpochCloseRetirementRequest,
     policy: [u8; 32],
     routes: [u8; 32],
@@ -284,11 +284,19 @@ pub(super) struct EpochRetirement {
     active: Option<RouteRetirement>,
     inventory: Sha256,
     disposition: Sha256,
-    pub(super) all_rebuilt: bool,
+    all_rebuilt: bool,
+}
+
+impl EpochDerivativeRetirement {
+    pub fn set_native_coverage(&mut self, coverage: Option<rtdb_tx::transact::NativeClosureCoverage>) {
+        self.native_coverage = coverage;
+    }
 }
 
 impl EpochRetirement {
-    pub(super) fn new(original: &OriginalEpochClose) -> Self {
+    pub fn all_rebuilt(&self) -> bool { self.all_rebuilt }
+
+    pub fn new(original: &OriginalEpochClose) -> Self {
         Self::from_profile(original.request().clone(), original.routes().to_vec(), EpochRetirementProfile {
             policy_sha256: original.policy_sha256(),
             routes_sha256: original.routes_sha256(),
@@ -296,12 +304,12 @@ impl EpochRetirement {
         })
     }
 
-    pub(super) fn for_retired(close: EpochCloseRetirementRequest, routes: Vec<ClosureRoute>) -> Option<Self> {
+    pub fn for_retired(close: EpochCloseRetirementRequest, routes: Vec<ClosureRoute>) -> Option<Self> {
         let profile = close.describe_retirement(&routes)?;
         Some(Self::from_profile(close, routes, profile))
     }
 
-    pub(super) async fn for_predecessor(
+    pub async fn for_predecessor(
         self, closing: PredecessorClosingStore, predecessor: RetiredEpochSource,
         authority: CustodyCarrierAuthority, writer: Basis,
         observations: &dyn OriginalCarrierObservations, cancellation: &CancellationToken,
@@ -363,11 +371,11 @@ impl EpochRetirement {
         Some(())
     }
 
-    pub(super) fn is_complete(&self) -> bool {
+    pub fn is_complete(&self) -> bool {
         completes_epoch_route_roster(self.active.is_some(), self.next_route, self.roster.len())
     }
 
-    pub(super) fn finish(self) -> Option<EpochDerivativeRetirement> {
+    pub fn finish(self) -> Option<EpochDerivativeRetirement> {
         if !self.is_complete() {
             return None;
         }
@@ -381,7 +389,7 @@ impl EpochRetirement {
         })
     }
 
-    pub(super) async fn next_page(
+    pub async fn next_page(
         &mut self, authority: CustodyCarrierAuthority, writer: Basis, observations: &dyn OriginalCarrierObservations,
         source: &EpochEvidenceSource, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Option<EpochRetirementFrame>> {
@@ -524,7 +532,7 @@ impl RouteRetirement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::serving::custody_release::{DerivativeGeneration, DerivativeRetirementMode};
+    use crate::custody_retirement::{DerivativeGeneration, DerivativeRetirementMode};
 
     fn scan() -> RouteRetirement {
         let route = ClosureRoute {

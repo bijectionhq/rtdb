@@ -1,5 +1,6 @@
 use rtdb_writer as erasure_writer;
 
+pub mod custody_retirement;
 pub mod footprint;
 mod passes;
 

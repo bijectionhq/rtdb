@@ -59,10 +59,11 @@ impl Database {
     pub(crate) fn original_custody_carrier_log<'a>(
         &'a self,
         authority: crate::serving::custody_release::CustodyCarrierAuthority,
-        writer: crate::serving::custody_release::OriginalWriterPoint,
-        original: &'a dyn crate::serving::custody_release::OriginalCarrierObservations,
+        writer: rtdb_erasure::custody_retirement::OriginalWriterPoint,
+        original: &'a dyn rtdb_erasure::custody_retirement::OriginalCarrierObservations,
     ) -> Result<crate::serving::custody_release::AttachedCustodyCarrierLog<'a>> {
-        use crate::serving::custody_release::{AttachedCustodyCarrierLog, release_unavailable};
+        use crate::serving::custody_release::AttachedCustodyCarrierLog;
+        use rtdb_erasure::custody_retirement::release_unavailable;
         if self.cancellation.is_cancelled() || !self.serving.features().contains(&"transact") {
             return Err(release_unavailable());
         }

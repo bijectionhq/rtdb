@@ -5305,6 +5305,7 @@ dependencies = [
  "prost",
  "rtdb-adapter-server",
  "rtdb-columnar",
+ "rtdb-erasure",
  "rtdb-expr",
  "rtdb-flight-sql",
  "rtdb-fold",

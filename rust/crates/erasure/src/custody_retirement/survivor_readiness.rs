@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use super::{CustodyCarrierAuthority, epoch_retirement::has_retirement_presenter};
 
 mod admission;
-pub(super) use admission::confirms_survivor_readiness;
+pub use admission::confirms_survivor_readiness;
 use admission::confirms_predecessor_census;
 
 const ENROLLMENT_DOMAIN: &[u8] = b"bijection.owned.closure-local-enrollment.v1\0";
@@ -21,7 +21,7 @@ pub struct DerivativeEnrollmentSeal {
 }
 
 impl DerivativeEnrollmentSeal {
-    pub(super) fn is_canonical(self) -> bool {
+    pub fn is_canonical(self) -> bool {
         let empty: [u8; 32] = Sha256::digest(ENROLLMENT_DOMAIN).into();
         self.sha256 != [0; 32] && ((self.count == 0) == (self.sha256 == empty))
     }
@@ -96,7 +96,7 @@ pub struct ClosureSurvivorAttestation {
 }
 
 impl ClosureSurvivorAttestation {
-    pub(super) fn matches(&self, request: &ClosureSurvivorRequest) -> bool {
+    pub fn matches(&self, request: &ClosureSurvivorRequest) -> bool {
         let exact_predecessors = self.predecessors.as_ref().zip(request.predecessor_enrollment)
             .is_some_and(|(census, enrollment)| census.roster == enrollment.roster
                 && census.generation_count >= enrollment.publications

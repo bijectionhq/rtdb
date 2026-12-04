@@ -12,43 +12,18 @@ use tokio_util::sync::CancellationToken;
 use rtdb_session::serving::{Custody, ServingDriver};
 use rtdb_session::auth::Clock;
 
-mod derivative_retirement;
-mod epoch_retirement;
 mod mounted;
 mod original;
-mod survivor_readiness;
-pub use derivative_retirement::{
-    DerivativeGeneration, DerivativeKeyDisposition, DerivativeRetirementMode, FactDerivativeRetirement,
-    FactDerivativePage, FactDerivativePageRequest, FactRetirementFrame, RetiredFactCloseRequest,
-};
-pub use epoch_retirement::{
-    EpochDerivativeRetirement, EpochDerivativePage, EpochDerivativePageRequest, EpochRetirementFrame, EpochRetirementReceipt,
-    EpochSourceCut, EpochSourceElection, EpochSourceRetirement,
-    PredecessorClosingStore, PredecessorEpochDerivativePageRequest, PredecessorEpochDerivativeRetirement, PredecessorEpochInventory,
-    PredecessorEpochInventoryRequest,
-    RetiredEpochDerivativePageRequest, RetiredEpochDerivativeRetirement, RetiredEpochSource,
-};
+
 pub(crate) use mounted::CustodyProviderSlot;
 pub use mounted::{
     CapturedCustodyRank, CustodyProviderInstallation, CustodyProviderMount,
     CustodyResponseOwner, MountedEpochRetirement, MountedFactRetirement, MountedResponseRelease,
-    RegisteredCustodyResponse,
-    custody_frame_commitment,
 };
-pub use original::{
-    AttachedCustodyCarrierLog, OriginalCarrierObservations, OriginalCarrierReceipt,
-    InheritedContributor, InheritedFamily, InheritedFamilyPoint, OriginalReceipt, OriginalWriterPoint,
-    original_writer_commitment, same_original_installation,
-};
-pub use survivor_readiness::{ClosureSurvivorAttestation, ClosureSurvivorRequest, DerivativeEnrollmentSeal, PredecessorEnrollmentSeal};
+pub use original::AttachedCustodyCarrierLog;
 
+use rtdb_erasure::custody_retirement::{CarrierObservation, release_unavailable};
 pub(crate) use rtdb_fold::meta::{CustodyCarrierAuthority, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CarrierObservation {
-    Live,
-    Disposed { evidence_sha256: [u8; 32] },
-}
 
 /// The installed adapter binds the original source to the exact database attachment and verifies
 /// the original writer, response registration and admitted carrier at a current source barrier.
@@ -391,16 +366,12 @@ fn require_live_group(meta: &FoldMeta, registration: CustodyReleaseRegistration)
     }
 }
 
-pub(crate) fn release_unavailable() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Unavailable,
-        "rtdb/custody-release-authority",
-        "The original response release authority is unavailable",
-    )
-}
-
 #[cfg(test)]
 mod tests {
+    use rtdb_erasure::custody_retirement::{
+        OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint,
+        RegisteredCustodyResponse, original_writer_commitment,
+    };
     use rtdb_store::ObjectStore as _;
     use std::{
         num::NonZeroU64,

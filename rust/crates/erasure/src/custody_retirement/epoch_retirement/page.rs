@@ -88,7 +88,7 @@ pub(crate) fn completes_epoch_route_roster(route_open: bool, complete: usize, to
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_writer && same_close),))]
-pub(crate) fn confirms_mounted_epoch_terminal(same_writer: bool, same_close: bool) -> bool {
+pub fn confirms_mounted_epoch_terminal(same_writer: bool, same_close: bool) -> bool {
     same_writer && same_close
 }
 
