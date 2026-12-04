@@ -1,4 +1,3 @@
-use rtdb_index_catalog::Decision;
 //! The bounded catalog fold (3-storage-engine §2.8): per table, the live files, the lifetime of every file not yet
 //! `Removed`, and scalars in place of the applied-publication and erasure lists.
 
@@ -6,6 +5,7 @@ use std::sync::Arc;
 
 use imbl::OrdMap;
 use rtdb_format::{PublishRecord, log::proto::publication};
+use rtdb_index_catalog::Decision;
 use rtdb_trie::{FileClass, FileMeta};
 use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos}};
 
