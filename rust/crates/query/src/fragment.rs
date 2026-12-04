@@ -168,8 +168,12 @@ pub trait ScanFragmenter: Send + Sync {
         let memory = Arc::clone(memory);
         Ok(Some(Box::pin(async move { FragmentBytes::from_vec(bytes, &memory) })))
     }
+
+    /// Starts caller-owned work. Dropping the returned future abandons the dispatch.
+    fn start(&self, work: FragmentDispatch) -> FragmentDispatch { work }
 }
 
+pub type FragmentDispatch = BoxFuture<'static, Result<Option<FragmentReply>>>;
 pub type FragmentReply = BoxFuture<'static, Result<FragmentBytes>>;
 
 /// Evaluates a delegated scan at the coordinator's exact captured transaction head.

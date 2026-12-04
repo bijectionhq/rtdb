@@ -1119,7 +1119,7 @@ impl Adapter for MultiServing {
 
         self.serve(async {
             let deadline = self.runtime_now() + PLAINTEXT_DELIVERY_WINDOW;
-            let lease = Arc::new(ReadLease::until(deadline, self.clock));
+            let lease = Arc::new(ReadLease::until(deadline.into_std(), self.clock));
             let view = PlaintextView::new(Arc::clone(&self.memory), self.clock);
             let rows = cancellation.run_until_cancelled(view.reading(async {
                 let head = Arc::new(self.current_head().await?);
@@ -1992,7 +1992,7 @@ mod tests {
         let original = context(original, None);
         let unloaded = cut::read(&scope.head, scope.cut, &Reads::Tables(Vec::new())).await.unwrap();
         let retained = context(unloaded, Some(cut::HeadResidency::new(scope, "xtdb")));
-        retained.retain_wire_scope(Instant::now() + Duration::from_secs(2)).await.unwrap();
+        retained.retain_wire_scope((Instant::now() + Duration::from_secs(2)).into_std()).await.unwrap();
         for (sql, expected) in [
             ("SELECT title FROM notes WHERE _id = 1", vec![Value::Utf8("one".into())]),
             ("SELECT title FROM notes WHERE _id = 3", vec![]),

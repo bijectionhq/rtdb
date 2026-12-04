@@ -1,7 +1,6 @@
-use std::{sync::Arc, time::Duration};
+use std::{future::Future, sync::Arc, time::{Duration, Instant}};
 
 use rtdb_types::HostClock;
-use tokio::time::Instant;
 
 use crate::{Error, LeaseCutoff, Result};
 
@@ -33,11 +32,11 @@ struct ProviderCutoff {
 
 impl ProviderCutoff {
     fn remaining(self) -> Duration {
-        self.deadline.saturating_duration_since(Instant::from_std(self.clock.runtime_now()))
+        self.deadline.saturating_duration_since(self.clock.runtime_now())
     }
 
     fn is_live(self) -> bool {
-        Instant::from_std(self.clock.runtime_now()) < self.deadline
+        self.clock.runtime_now() < self.deadline
     }
 }
 
@@ -58,8 +57,15 @@ impl ReadLease {
     /// Converts both cutoffs to a local wakeup for work holding plaintext.
     pub fn local_cutoff(&self, clock: &dyn HostClock) -> Result<Instant> {
         self.check()?;
-        let sampled = Instant::from_std(clock.runtime_now());
+        let sampled = clock.runtime_now();
         sampled.checked_add(self.remaining()).ok_or_else(|| Error::Closed("The read lease cutoff is unrepresentable".into()))
+    }
+
+    pub async fn run_before_cutoff<F: Future>(&self, clock: &dyn HostClock, work: F) -> Result<F::Output> {
+        let cutoff = tokio::time::Instant::from_std(self.local_cutoff(clock)?);
+        tokio::time::timeout_at(cutoff, work).await.map_err(|_| {
+            self.check().err().unwrap_or(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked })
+        })
     }
 
     pub(crate) fn remaining(&self) -> Duration {
@@ -157,14 +163,14 @@ mod tests {
     fn clocked_and_provider_cutoffs_both_survive_nested_admission() {
         let now = Arc::new(AtomicI64::new(8_000_000_000));
         let clocked = lease(8_000_000_010, &now);
-        let provider = Arc::new(ReadLease::until(tokio::time::Instant::now() + Duration::from_secs(60), &rtdb_metrics::ProcessClock));
+        let provider = Arc::new(ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(60)).into_std(), &rtdb_metrics::ProcessClock));
         let combined = provider.earlier(clocked.clone());
         assert!(combined.provider_cutoff().is_some());
         assert!(combined.remaining() <= Duration::from_micros(10));
         now.store(8_000_000_011, Ordering::SeqCst);
         assert!(matches!(combined.check(), Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked })));
         now.store(8_000_000_000, Ordering::SeqCst);
-        let expired_provider = Arc::new(ReadLease::until(tokio::time::Instant::now(), &rtdb_metrics::ProcessClock));
+        let expired_provider = Arc::new(ReadLease::until(tokio::time::Instant::now().into_std(), &rtdb_metrics::ProcessClock));
         let combined = clocked.earlier(expired_provider);
         assert!(combined.remaining().is_zero());
         assert!(matches!(combined.check(), Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider })), "an expired provider lease raises the typed expiry");
@@ -172,11 +178,21 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_provider_lease_expires_on_the_runtime_clock() {
-        let lease = ReadLease::until(tokio::time::Instant::now() + Duration::from_secs(5), &rtdb_metrics::ProcessClock);
+        let lease = ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(5)).into_std(), &rtdb_metrics::ProcessClock);
         assert!(lease.check().is_ok());
         assert_eq!(lease.remaining(), Duration::from_secs(5));
         tokio::time::advance(Duration::from_secs(5)).await;
         assert!(matches!(lease.check(), Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider })));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_provider_cutoff_drops_pending_work_with_typed_expiry() {
+        let clock = &rtdb_metrics::ProcessClock;
+        let cutoff = (tokio::time::Instant::now() + Duration::from_secs(5)).into_std();
+        let lease = ReadLease::until(cutoff, clock);
+        let work = std::future::pending::<()>();
+        let error = lease.run_before_cutoff(clock, work).await.unwrap_err();
+        assert!(matches!(error, Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider }));
     }
 
     #[test]

@@ -60,7 +60,7 @@ mod entity_history;
 pub use entity_history::{HistoryObject, table_point_rows, uncovered_history_iids};
 pub use read_capture::{AdmittedDatabase, ErasureWitness, ReadAdmission};
 pub use context::{CatalogSnapshot, DatabaseSnapshot, OrderedIndexInventory, OrderedIndexStorage, QueryContext, QueryDeliveryGuard, QueryOptions, StatementResidency};
-pub use fragment::{FragmentBytes, FragmentDepth, FragmentReply, FragmentOrigin, ScanFragment, ScanFragmenter, TriePrefix, evaluate_fragment, evaluate_fragment_retained};
+pub use fragment::{FragmentBytes, FragmentDepth, FragmentDispatch, FragmentReply, FragmentOrigin, ScanFragment, ScanFragmenter, TriePrefix, evaluate_fragment, evaluate_fragment_retained};
 pub use cursor::{PreparedQuery, QueryCursor};
 pub use rtdb_storage::sealing::{DeliveryIo, current_delivery_deadline};
 pub use query_cpu::QueryCpu;

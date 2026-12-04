@@ -45,7 +45,7 @@ use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO,
 
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::columnar::{BatchFilter, admitted_predicate_selection}};
 use crate::compiled::{Admission, Predicates};
-use crate::{DatabaseSnapshot, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, fragment::{ScanFragment, ScanFragmenter},  invalid};
+use crate::{DatabaseSnapshot, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, fragment::{FragmentDispatch, ScanFragment, ScanFragmenter},  invalid};
 use rtdb_query_cursor::{OwnedPage, PageBuilder};
 
 const POINT_READ_AHEAD_WORKSPACE: usize = 32 << 10;
@@ -762,28 +762,25 @@ enum Part { Local(PartitionScan), Fragment(Fragment), Resolved(Option<rtdb_query
 struct Fragment { request: Arc<ScanFragment>, fallback: PartitionScan, state: FragmentState }
 enum FragmentState {
     Pending,
-    Dispatched(Dispatch),
+    Dispatched(FragmentDispatch),
     Remote { batches: VecDeque<rtdb_query_columnar::ColumnBatch>, evidence: Option<ProjectionEvidence> },
     Local,
     Failed,
 }
 
-/// A dispatch in flight, abandoned with the scan.
-struct Dispatch(tokio::task::JoinHandle<Result<Option<crate::FragmentReply>>>);
-impl Drop for Dispatch { fn drop(&mut self) { self.0.abort(); } }
-
 impl Fragment {
     fn dispatch(&mut self, fragmenter: &Arc<dyn ScanFragmenter>, memory: &Arc<MemoryBudget>) {
         if !matches!(self.state, FragmentState::Pending) { return; }
-        let (fragmenter, request) = (Arc::clone(fragmenter), Arc::clone(&self.request));
+        let (peer, request) = (Arc::clone(fragmenter), Arc::clone(&self.request));
         let memory = Arc::clone(memory);
-        let work = rtdb_storage::IoRegion::inherit_reading(async move { fragmenter.dispatch_reply(&request, &memory).await });
-        self.state = FragmentState::Dispatched(Dispatch(tokio::spawn(rtdb_columnar::arrow_flow::traced(work))));
+        let work = rtdb_storage::IoRegion::inherit_reading(async move { peer.dispatch_reply(&request, &memory).await });
+        let work = Box::pin(rtdb_columnar::arrow_flow::traced(work));
+        self.state = FragmentState::Dispatched(fragmenter.start(work));
     }
     async fn next_batch(&mut self, memory: &Arc<MemoryBudget>) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         if matches!(self.state, FragmentState::Dispatched(_)) {
-            let FragmentState::Dispatched(mut dispatch) = std::mem::replace(&mut self.state, FragmentState::Failed) else { unreachable!() };
-            self.state = Self::answered(&mut dispatch, memory, self.fallback.evidence.is_some()).await?;
+            let FragmentState::Dispatched(dispatch) = std::mem::replace(&mut self.state, FragmentState::Failed) else { unreachable!() };
+            self.state = Self::answered(dispatch, memory, self.fallback.evidence.is_some()).await?;
         }
         match &mut self.state {
             FragmentState::Remote { batches, .. } => Ok(batches.pop_front()),
@@ -792,10 +789,8 @@ impl Fragment {
             FragmentState::Failed => Err(invalid("fragment-state", "A failed fragment has no further rows")),
         }
     }
-    async fn answered(dispatch: &mut Dispatch, memory: &Arc<MemoryBudget>, observe: bool) -> Result<FragmentState> {
-        let answer = (&mut dispatch.0).await
-            .map_err(|error| Anomaly::fault("rtdb.query/fragment-dispatch", format!("A fragment dispatch did not complete: {error}")))?;
-        let bytes = match answer {
+    async fn answered(dispatch: FragmentDispatch, memory: &Arc<MemoryBudget>, observe: bool) -> Result<FragmentState> {
+        let bytes = match dispatch.await {
             Ok(Some(reply)) => reply.await,
             Ok(None) => return Ok(FragmentState::Local),
             Err(error) => Err(error),

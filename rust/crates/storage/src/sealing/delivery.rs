@@ -413,7 +413,7 @@ pub struct ReleasePermit {
 
 impl ReleasePermit {
     pub fn new(deadline: Instant, hold: impl Send + Sync + 'static, clock: &'static dyn HostClock) -> Self {
-        Self { lease: Arc::new(ReadLease::until(deadline, clock)), hold: Arc::new(hold) }
+        Self { lease: Arc::new(ReadLease::until(deadline.into_std(), clock)), hold: Arc::new(hold) }
     }
 }
 
