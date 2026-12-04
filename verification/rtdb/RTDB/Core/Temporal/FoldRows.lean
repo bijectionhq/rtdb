@@ -31,11 +31,11 @@ private theorem orderedDoesNotErase {prior next : Event Key Value}
 omit [Ord Key] [Std.LawfulEqOrd Key] in
 private theorem liveAppend (previous : List (Event Key Value)) (event : Event Key Value)
     (basis : Basis) (preserves : ∀ prior ∈ previous, erases event prior = false) :
-    liveEvents (previous ++ [event]) basis = liveEvents previous basis ++
-      (if inCut basis event && liveIn (previous.filter (inCut basis)) basis event then [event] else []) := by
-  cases atCut : inCut basis event
-  · simp [liveEvents, atCut]
-  · let retained := previous.filter (inCut basis)
+    liveAdmitted (previous ++ [event]) basis = liveAdmitted previous basis ++
+      (if atAdmission basis event && liveIn (previous.filter (atAdmission basis)) basis event then [event] else []) := by
+  cases atCut : atAdmission basis event
+  · simp [liveAdmitted, atCut]
+  · let retained := previous.filter (atAdmission basis)
     have same : retained.filter (liveIn (retained ++ [event]) basis) =
         retained.filter (liveIn retained basis) := by
       apply List.filter_congr
@@ -45,7 +45,7 @@ private theorem liveAppend (previous : List (Event Key Value)) (event : Event Ke
     have noSelf : erases event event = false := by simp [erases, notEarlierSelf]
     have current : liveIn (retained ++ [event]) basis event = liveIn retained basis event := by
       simp [liveIn, noSelf]
-    simp [liveEvents, atCut, show previous.filter (inCut basis) = retained from rfl, same, List.filter_cons, current]
+    simp [liveAdmitted, atCut, show previous.filter (atAdmission basis) = retained from rfl, same, List.filter_cons, current]
 
 omit [DecidableEq Key] [Std.LawfulEqOrd Key] in
 private theorem scanOrderSorts {prior next : Event Key Value}
@@ -60,9 +60,9 @@ private theorem scanOrderSorts {prior next : Event Key Value}
 omit [Std.LawfulEqOrd Key] in
 private theorem liveOrder {events : List (Event Key Value)} (basis : Basis)
     (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true)) :
-    (liveEvents events basis).mergeSort newestFirst = liveEvents events basis := by
+    (liveAdmitted events basis).mergeSort newestFirst = liveAdmitted events basis := by
   apply List.mergeSort_of_pairwise
-  unfold liveEvents
+  unfold liveAdmitted
   exact ((ordered.imp scanOrderSorts).filter _).filter _
 
 private def newerFor (event : Event Key Value) (later : Event Key Value) : Bool :=
@@ -70,7 +70,7 @@ private def newerFor (event : Event Key Value) (later : Event Key Value) : Bool 
 
 omit [Ord Key] [Std.LawfulEqOrd Key] in
 private theorem allLiveBelong {history : List (Event Key Value)} {event : Event Key Value}
-    (member : event ∈ liveEvents history basis) : event ∈ history :=
+    (member : event ∈ liveAdmitted history basis) : event ∈ history :=
   (List.mem_filter.mp (List.mem_filter.mp member).1).1
 
 private theorem nothingInPriorIsEarlier {prior next : Event Key Value}
@@ -91,22 +91,22 @@ private theorem allPriorAtIidAreNewer {prior next : Event Key Value}
 
 private def selectedAfter [DecidableEq Key] (basis : Basis) (prefixEvents : List (Event Key Value))
     (event : Event Key Value) : Bool :=
-  inCut basis event && liveIn (prefixEvents.filter (inCut basis)) basis event
+  atAdmission basis event && liveIn (prefixEvents.filter (atAdmission basis)) basis event
 
 private theorem rowsAppend (previous : List (Event Key Value)) (event : Event Key Value) (basis : Basis)
     (ordered : (previous ++ [event]).Pairwise (fun prior next => orderedAfter next prior = true)) :
-    rows (previous ++ [event]) basis = rows previous basis ++
+    admittedRows (previous ++ [event]) basis = admittedRows previous basis ++
       (if selectedAfter basis previous event then
-        rowsFor event ((liveEvents previous basis).filter (·.iid == event.iid)) else []) := by
+        rowsFor event ((liveAdmitted previous basis).filter (·.iid == event.iid)) else []) := by
   have priorOrder := (List.pairwise_append.mp ordered).1
   have cross := (List.pairwise_append.mp ordered).2.2
   have earlier : ∀ prior ∈ previous, orderedAfter event prior = true := by
     intro prior member
     exact cross prior member event (by simp)
-  unfold rows
+  unfold admittedRows
   rw [liveOrder basis ordered, liveOrder basis priorOrder]
   rw [liveAppend previous event basis (fun prior member => orderedDoesNotErase (earlier prior member))]
-  let original := liveEvents previous basis
+  let original := liveAdmitted previous basis
   have inputForNew : original.filter (newerFor event) = original.filter (·.iid == event.iid) := by
     apply List.filter_congr
     intro prior member
@@ -161,10 +161,10 @@ private structure CursorCorrect (basis : Basis) (earlier : List (Event Key Value
   last : cursor.map (·.last) = earlier.getLast?
   erasable : ∀ incoming, Ahead earlier incoming →
     ((activeCursor cursor incoming).elim [] (·.erasures)).any (erases · incoming) =
-      (earlier.filter (inCut basis)).any (erases · incoming)
+      (earlier.filter (atAdmission basis)).any (erases · incoming)
   later : ∀ incoming, Ahead earlier incoming →
     (activeCursor cursor incoming).elim [] (·.later) =
-      (liveEvents earlier basis).filter (·.iid == incoming.iid)
+      (liveAdmitted earlier basis).filter (·.iid == incoming.iid)
 
 omit [Std.LawfulEqOrd Key] in
 private theorem emptyCursor (basis : Basis) : CursorCorrect (Key := Key) (Value := Value) basis [] none :=
@@ -213,25 +213,25 @@ private theorem noPastAtNewIid [Std.OrientedOrd Key] {earlier : List (Event Key 
 
 private def eraseActive (basis : Basis) (earlier : List (Event Key Value))
     (event : Event Key Value) : Bool :=
-  inCut basis event && event.op.isErase && !((earlier.filter (inCut basis)).any (erases · event))
+  atAdmission basis event && event.op.isErase && !((earlier.filter (atAdmission basis)).any (erases · event))
 
 omit [Ord Key] [Std.LawfulEqOrd Key] in
 private theorem keepOrIgnoreArrival (basis : Basis) (earlier : List (Event Key Value))
     (event next : Event Key Value) (tracked : List (Event Key Value))
-    (priorErases : tracked.any (erases · next) = (earlier.filter (inCut basis)).any (erases · next)) :
+    (priorErases : tracked.any (erases · next) = (earlier.filter (atAdmission basis)).any (erases · next)) :
     (if eraseActive basis earlier event then event :: tracked else tracked).any (erases · next) =
-      ((earlier ++ [event]).filter (inCut basis)).any (erases · next) := by
-  cases inPrefix : inCut basis event
+      ((earlier ++ [event]).filter (atAdmission basis)).any (erases · next) := by
+  cases inPrefix : atAdmission basis event
   · simp [eraseActive, inPrefix, priorErases]
   · cases kind : event.op.isErase
     · have ordinary : erases event next = false := by
         cases op : event.op <;> simp [op, Operation.isErase] at kind <;>
           simp [erases, op, Operation.erasesAt]
       simp [eraseActive, inPrefix, kind, priorErases, ordinary]
-    · cases covered : (earlier.filter (inCut basis)).any (erases · event)
+    · cases covered : (earlier.filter (atAdmission basis)).any (erases · event)
       · simp [eraseActive, inPrefix, kind, covered, priorErases, Bool.or_comm]
       · have retained_cover (hasEffect : erases event next = true) :
-            (earlier.filter (inCut basis)).any (erases · next) = true := by
+            (earlier.filter (atAdmission basis)).any (erases · next) = true := by
           obtain ⟨prior, member, earlierEffect⟩ := List.any_eq_true.mp covered
           exact List.any_eq_true.mpr ⟨prior, member, erases_trans earlierEffect hasEffect⟩
         cases ever : erases event next
@@ -260,7 +260,7 @@ private theorem afterCursorCorrect [Std.OrientedOrd Key]
       rw [activeSomeSame same, Option.elim_some]
       exact keepOrIgnoreArrival basis earlier event next _ masked
     · have allAway := noPastAtNewIid ahead nextAhead same
-      have noErases : ((earlier ++ [event]).filter (inCut basis)).any (erases · next) = false := by
+      have noErases : ((earlier ++ [event]).filter (atAdmission basis)).any (erases · next) = false := by
         apply List.any_eq_false.mpr
         intro candidate found
         simp [erases, allAway candidate (List.mem_filter.mp found).1]
@@ -273,12 +273,12 @@ private theorem afterCursorCorrect [Std.OrientedOrd Key]
         liveAppend earlier event basis (fun prior member => orderedDoesNotErase (ahead prior member))]
       change (if selectedAfter basis earlier event then ((activeCursor previous event).elim [] (·.later)) ++ [event]
         else (activeCursor previous event).elim [] (·.later)) =
-        ((liveEvents earlier basis) ++ if selectedAfter basis earlier event then [event] else []).filter
+        ((liveAdmitted earlier basis) ++ if selectedAfter basis earlier event then [event] else []).filter
           (·.iid == next.iid)
       rw [previously]
       cases selectedAfter basis earlier event <;> simp [same]
     · have allAway := noPastAtNewIid ahead nextAhead same
-      have noRows : (liveEvents (earlier ++ [event]) basis).filter (·.iid == next.iid) = [] := by
+      have noRows : (liveAdmitted (earlier ++ [event]) basis).filter (·.iid == next.iid) = [] := by
         apply List.filter_eq_nil_iff.mpr
         intro candidate found
         simp [allAway candidate (allLiveBelong found)]
@@ -288,11 +288,10 @@ private theorem afterCursorCorrect [Std.OrientedOrd Key]
 private theorem presentStep [Std.OrientedOrd Key]
     (basis : Basis) (earlier : List (Event Key Value)) (event : Event Key Value)
     (previous : Option (Cursor Key Value)) (meets : Key → Bool)
-    (faithful : CursorCorrect basis earlier previous) (ahead : Ahead earlier event)
-    (basisOrdered : basis.cut ≤ basis.seen) (noErasure : erasureTouches basis meets event = false) :
+    (faithful : CursorCorrect basis earlier previous) (ahead : Ahead earlier event) :
     ∃ next, CursorCorrect basis (earlier ++ [event]) (some next) ∧
       step basis meets previous event = .ok (next, if selectedAfter basis earlier event then
-        rowsFor event ((liveEvents earlier basis).filter (·.iid == event.iid)) else []) := by
+        rowsFor event ((liveAdmitted earlier basis).filter (·.iid == event.iid)) else []) := by
   let erasures := (activeCursor previous event).elim [] (·.erasures)
   let later := (activeCursor previous event).elim [] (·.later)
   let status := admit basis event.time event.op.isErase (erasures.any (erases · event))
@@ -300,31 +299,22 @@ private theorem presentStep [Std.OrientedOrd Key]
     (if eraseActive basis earlier event then event :: erasures else erasures)
     (if selectedAfter basis earlier event then later ++ [event] else later)
   refine ⟨next, afterCursorCorrect basis earlier event previous faithful ahead, ?_⟩
-  have exactMask : erasures.any (erases · event) = (earlier.filter (inCut basis)).any (erases · event) :=
+  have exactMask : erasures.any (erases · event) = (earlier.filter (atAdmission basis)).any (erases · event) :=
     faithful.erasable event ahead
-  have exactLater : later = (liveEvents earlier basis).filter (·.iid == event.iid) := faithful.later event ahead
-  have applies : status = .apply ↔ event.time ≤ basis.cut ∧ erasures.any (erases · event) = false ∧
+  have exactLater : later = (liveAdmitted earlier basis).filter (·.iid == event.iid) := faithful.later event ahead
+  have applies : status = .apply ↔ atAdmission basis event = true ∧ erasures.any (erases · event) = false ∧
       (event.op.isErase = true ∨ event.time < basis.cap) := by
-    change admit basis event.time event.op.isErase (erasures.any (erases · event)) = .apply ↔ _
-    rw [admit_applies]
-    constructor
-    · rintro ⟨_, inside, unmasked, gate⟩
-      exact ⟨inside, unmasked, gate⟩
-    · rintro ⟨inside, unmasked, gate⟩
-      exact ⟨Int.le_trans inside basisOrdered, inside, unmasked, gate⟩
+    change EventAdmission.admit basis event.time event.op.isErase (erasures.any (erases · event)) = .apply ↔ _
+    rw [EventAdmission.admit_applies]
+    cases kind : event.op.isErase <;> simp [atAdmission, inCut, kind, and_assoc, and_left_comm, and_comm]
   have updatesErase : eraseActive basis earlier event = true ↔ status = .apply ∧ event.op.isErase = true := by
     rw [applies]
     cases erase : event.op.isErase <;>
-      simp [eraseActive, inCut, erase, ← exactMask, and_comm]
+      simp [eraseActive, atAdmission, erase, ← exactMask, and_assoc, and_left_comm, and_comm]
   have updatesWrite : selectedAfter basis earlier event = true ↔ status = .apply ∧ event.op.isErase = false := by
     rw [applies]
     cases erase : event.op.isErase <;>
-      simp [selectedAfter, liveIn, gated, inCut, erase, ← exactMask, and_comm]
-  have cannotRefuse (refuses : status = .refuse) : meets event.iid = false := by
-    have refusal := admit_refuses.mp refuses
-    have reason : erasureTouches basis meets event = meets event.iid := by
-      simp [erasureTouches, refusal.1, refusal.2.1, refusal.2.2]
-    exact reason.symm.trans noErasure
+      simp [selectedAfter, liveIn, gated, atAdmission, erase, ← exactMask, and_assoc, and_left_comm, and_comm]
   have result : step basis meets previous event = dispatch meets event erasures later status := by
     simp [step, faithful.admitsOrder ahead, activeCursor, status, erasures, later]
   rw [result]
@@ -333,10 +323,6 @@ private theorem presentStep [Std.OrientedOrd Key]
     have erased : eraseActive basis earlier event = false := by simpa [outcome] using updatesErase
     have written : selectedAfter basis earlier event = false := by simpa [outcome] using updatesWrite
     simp [dispatch, next, erased, written]
-  | refuse =>
-    have erased : eraseActive basis earlier event = false := by simpa [outcome] using updatesErase
-    have written : selectedAfter basis earlier event = false := by simpa [outcome] using updatesWrite
-    simp [dispatch, next, erased, written, cannotRefuse outcome]
   | apply =>
     cases kind : event.op.isErase with
     | false =>
@@ -349,13 +335,12 @@ private theorem presentStep [Std.OrientedOrd Key]
       simp [dispatch, next, erased, written, kind]
 
 private theorem foldFrom_rows [Std.OrientedOrd Key]
-    (basis : Basis) (meets : Key → Bool) (basisOrdered : basis.cut ≤ basis.seen)
+    (basis : Basis) (meets : Key → Bool)
     (upcoming : List (Event Key Value)) (earlier : List (Event Key Value))
     (cursor : Option (Cursor Key Value)) (faithful : CursorCorrect basis earlier cursor)
-    (ordered : (earlier ++ upcoming).Pairwise (fun prior next => orderedAfter next prior = true))
-    (unaffected : upcoming.any (erasureTouches basis meets) = false) :
+    (ordered : (earlier ++ upcoming).Pairwise (fun prior next => orderedAfter next prior = true)) :
     ∃ emitted, foldFrom basis meets cursor upcoming = .ok emitted ∧
-      rows (earlier ++ upcoming) basis = rows earlier basis ++ emitted := by
+      admittedRows (earlier ++ upcoming) basis = admittedRows earlier basis ++ emitted := by
   induction upcoming generalizing earlier cursor with
   | nil => exact ⟨[], rfl, by simp⟩
   | cons event rest ih =>
@@ -368,39 +353,29 @@ private theorem foldFrom_rows [Std.OrientedOrd Key]
       have equal : next = event := List.mem_singleton.mp singleton
       subst next
       exact afterEarlier prior member
-    have noRefusals : erasureTouches basis meets event = false ∧
-        rest.any (erasureTouches basis meets) = false := by
-      simpa using unaffected
     obtain ⟨next, consistent, advanced⟩ :=
-      presentStep basis earlier event cursor meets faithful afterEarlier basisOrdered noRefusals.1
+      presentStep basis earlier event cursor meets faithful afterEarlier
     let processed := earlier ++ [event]
     have extendsOrder : (processed ++ rest).Pairwise (fun prior next => orderedAfter next prior = true) := by
       simpa [processed, List.append_assoc] using ordered
-    obtain ⟨later, folded, agrees⟩ := ih processed (some next) consistent extendsOrder noRefusals.2
+    obtain ⟨later, folded, agrees⟩ := ih processed (some next) consistent extendsOrder
     let current := if selectedAfter basis earlier event then
-      rowsFor event ((liveEvents earlier basis).filter (·.iid == event.iid)) else []
+      rowsFor event ((liveAdmitted earlier basis).filter (·.iid == event.iid)) else []
     refine ⟨current ++ later, ?_, ?_⟩
     · simp [foldFrom, advanced, folded, current]
-    · have prefixRows : rows processed basis = rows earlier basis ++ current :=
+    · have prefixRows : admittedRows processed basis = admittedRows earlier basis ++ current :=
         rowsAppend earlier event basis previousAndEvent
       have sameInput : earlier ++ event :: rest = processed ++ rest := by simp [processed, List.append_assoc]
       rw [sameInput, agrees, prefixRows, List.append_assoc]
 
 theorem fold_eq_rows [Std.OrientedOrd Key] {events : List (Event Key Value)}
-    (basis : Basis) (meets : Key → Bool) (queryWindow : Window) (basisOrdered : basis.cut ≤ basis.seen)
+    (basis : Basis) (meets : Key → Bool) (queryWindow : Window)
     (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true)) :
-    fold events basis meets queryWindow = answer events basis meets queryWindow := by
-  cases touched : events.any (erasureTouches basis meets) with
-  | false =>
-    obtain ⟨emitted, done, agrees⟩ := foldFrom_rows basis meets basisOrdered events [] none
-      (emptyCursor basis) (by simpa using ordered) touched
-    have exactRows : rows events basis = emitted := by simpa [rows, liveEvents] using agrees
-    simp [fold, done, answer, touched, exactRows]
-  | true =>
-    have crossing := (erased_iff (events := events) (basis := basis) (meets := meets)).mpr touched
-    have refuses := (fold_refuses_erase_iff (basis := basis) (meets := meets)
-      (queryWindow := queryWindow) (orderedFrom_of_pairwise ordered)).mpr crossing
-    simp [refuses, answer, touched]
+    fold events basis meets queryWindow = .ok (capturedAnswer events basis queryWindow) := by
+  obtain ⟨emitted, done, agrees⟩ := foldFrom_rows basis meets events [] none
+    (emptyCursor basis) (by simpa using ordered)
+  have exactRows : admittedRows events basis = emitted := by simpa [admittedRows, liveAdmitted] using agrees
+  simp [fold, done, capturedAnswer, exactRows]
 
 inductive ReadFailure where
   | budget
@@ -415,18 +390,18 @@ def completeRead (ready : Except ReadFailure Unit) (resolved : Except Refusal (L
   | .ok () => resolved.mapError Sum.inr
 
 theorem shell_only_refuses [Std.OrientedOrd Key] {events : List (Event Key Value)}
-    (basis : Basis) (meets : Key → Bool) (queryWindow : Window) (basisOrdered : basis.cut ≤ basis.seen)
+    (basis : Basis) (meets : Key → Bool) (queryWindow : Window)
     (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true))
     (ready : Except ReadFailure Unit) :
     completeRead ready (fold events basis meets queryWindow) =
-        (answer events basis meets queryWindow).mapError Sum.inr ∨
+        .ok (capturedAnswer events basis queryWindow) ∨
       ∃ failure, ready = .error failure ∧
         completeRead ready (fold events basis meets queryWindow) = .error (.inl failure) := by
   cases ready with
   | ok completed =>
     cases completed
     left
-    simp only [completeRead, fold_eq_rows basis meets queryWindow basisOrdered ordered]
+    simp only [completeRead, fold_eq_rows basis meets queryWindow ordered, Except.mapError]
   | error failure => exact Or.inr ⟨failure, rfl, rfl⟩
 
 end RTDB.Core.Temporal

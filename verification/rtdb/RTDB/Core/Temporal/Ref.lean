@@ -80,6 +80,29 @@ def liveEvents [DecidableEq Key] (events : List (Event Key Value)) (basis : Basi
   let throughCut := events.filter (inCut basis)
   throughCut.filter (liveIn throughCut basis)
 
+def atAdmission (basis : Basis) (event : Event Key Value) : Bool :=
+  event.time ≤ basis.seen && (event.op.isErase || inCut basis event)
+
+def liveAdmitted [DecidableEq Key] (events : List (Event Key Value)) (basis : Basis) :
+    List (Event Key Value) :=
+  let observed := events.filter (atAdmission basis)
+  observed.filter (liveIn observed basis)
+
+theorem live_admitted_ordinary_iff [DecidableEq Key] (events : List (Event Key Value))
+    (basis : Basis) (event : Event Key Value) (ordinary : event.op.isErase = false) :
+    event ∈ liveAdmitted events basis ↔ event ∈ capturedHistory events basis ∧
+      event.time ≤ basis.seen ∧ event.time ≤ basis.cut ∧ event.time < basis.cap := by
+  have sameErases : (events.filter (atAdmission basis)).any (erases · event) =
+      events.any (admittedMask basis · event) := by
+    rw [List.any_filter]
+    congr 1
+    funext marker
+    cases operation : marker.op <;>
+      simp [atAdmission, admittedMask, erases, operation, Operation.erasesAt, Operation.isErase,
+        Bool.and_assoc, Bool.and_left_comm, Bool.and_comm]
+  simp [liveAdmitted, sameErases, liveIn, atAdmission, gated, ordinary, inCut,
+    captured_non_erase_iff events basis event ordinary, List.any_eq_false, and_assoc, and_left_comm, and_comm]
+
 def newestFirst [Ord Key] (left right : Event Key Value) : Bool :=
   match compare left.iid right.iid with
   | .lt => true
@@ -309,9 +332,15 @@ def rows [DecidableEq Key] [Ord Key] (events : List (Event Key Value)) (basis : 
   live.flatMap fun event =>
     rowsFor event (live.filter fun candidate => candidate.iid == event.iid && event.earlier candidate)
 
+def admittedRows [DecidableEq Key] [Ord Key] (events : List (Event Key Value)) (basis : Basis) :
+    List (Row Key Value) :=
+  let live := (liveAdmitted events basis).mergeSort newestFirst
+  live.flatMap fun event =>
+    rowsFor event (live.filter fun candidate => candidate.iid == event.iid && event.earlier candidate)
+
 def capturedAnswer [DecidableEq Key] [Ord Key] (events : List (Event Key Value)) (basis : Basis)
     (window : Window) : List (Row Key Value) :=
-  (rows (capturedHistory events basis) basis).filterMap (project window)
+  (admittedRows events basis).filterMap (project window)
 
 def Erased (events : List (Event Key Value)) (basis : Basis) (meets : Key → Bool) : Prop :=
   ∃ event ∈ events, event.op.isErase = true ∧ basis.cut < event.time ∧

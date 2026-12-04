@@ -68,8 +68,7 @@ private def render (test : Nat) (range : Bool) (input : Scenario) : Except Strin
   let meets := (· == input.iid)
   let relevant := input.events.filter (fun event => meets event.iid)
   let expected := capturedAnswer relevant input.basis window
-  let captured := capturedHistory relevant input.basis
-  let computed := fold (captured.mergeSort newestFirst) { input.basis with seen := input.basis.cut } meets window
+  let computed := fold (relevant.mergeSort newestFirst) input.basis meets window
   match computed with
   | .error _ => throw s!"temporal fold refused the captured history at case {test}"
   | .ok actual =>

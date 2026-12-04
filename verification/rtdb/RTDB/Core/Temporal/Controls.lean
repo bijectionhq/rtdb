@@ -11,7 +11,7 @@ private def ignoresLaterErase (basis : Basis) (time : Int) (erase : Bool) : Admi
 
 theorem ignoring_later_erase_changes_the_outcome :
     ignoresLaterErase readsThroughCut 20 true = .skip ∧
-      admit readsThroughCut 20 true false = .refuse := by
+      admit readsThroughCut 20 true false = .apply := by
   decide
 
 theorem applying_the_cap_to_erase_resurrects_predecessors :

@@ -1,37 +1,10 @@
 import RTDB.Core.Temporal.Refusal
+import RTDB.Core.Temporal.EventAdmission
 
 namespace RTDB.Core.Temporal
 
-inductive Admission where
-  | skip
-  | apply
-  | refuse
-  deriving DecidableEq, Repr
-
-def admit (basis : Basis) (time : Int) (erase alreadyErased : Bool) : Admission :=
-  if time > basis.seen then .skip
-  else if time > basis.cut && erase then .refuse
-  else if time > basis.cut || alreadyErased || (!erase && time ≥ basis.cap) then .skip
-  else .apply
-
-def admissionRefuses (time : Int) (erase : Bool) (cut seen cap : Int)
-    (alreadyErased : Bool) : Prop :=
-  admit ⟨cut, seen, cap⟩ time erase alreadyErased = .refuse
-
-theorem admit_refuses :
-    admit basis time erase alreadyErased = .refuse ↔
-      erase = true ∧ basis.cut < time ∧ time ≤ basis.seen := by
-  cases erase <;> cases alreadyErased <;>
-    by_cases beyond : basis.seen < time <;> by_cases future : basis.cut < time <;>
-    by_cases cap : basis.cap ≤ time <;> simp [admit, beyond, future, cap] <;> omega
-
-theorem admit_applies :
-    admit basis time erase alreadyErased = .apply ↔
-      time ≤ basis.seen ∧ time ≤ basis.cut ∧ alreadyErased = false ∧
-        (erase = true ∨ time < basis.cap) := by
-  cases erase <;> cases alreadyErased <;>
-    by_cases beyond : basis.seen < time <;> by_cases future : basis.cut < time <;>
-    by_cases cap : basis.cap ≤ time <;> simp [admit, beyond, future, cap] <;> omega
+abbrev Admission := EventAdmission.Admission
+abbrev admit := EventAdmission.admit
 
 structure Cursor (Key Value : Type) where
   last : Event Key Value
@@ -44,13 +17,10 @@ def orderedAfter [Ord Key] (event previous : Event Key Value) : Bool :=
   | .gt => false
   | .eq => event.earlier previous
 
-def dispatch (meets : Key → Bool) (event : Event Key Value)
+def dispatch (_meets : Key → Bool) (event : Event Key Value)
     (erasures later : List (Event Key Value)) : Admission →
     Except Refusal (Cursor Key Value × List (Row Key Value))
   | .skip => .ok (⟨event, erasures, later⟩, [])
-  | .refuse =>
-    if meets event.iid then .error .erasedUnderView
-    else .ok (⟨event, erasures, later⟩, [])
   | .apply =>
     if event.op.isErase then .ok (⟨event, event :: erasures, later⟩, [])
     else .ok (⟨event, erasures, later ++ [event]⟩, rowsFor event later)
@@ -99,8 +69,8 @@ private theorem dispatch_preserves_last
     {event : Event Key Value} {cursor : Cursor Key Value} {rows : List (Row Key Value)}
     (accepted : dispatch meets event erasures later state = .ok (cursor, rows)) :
     cursor.last = event := by
-  cases state <;> cases domain : meets event.iid <;> cases erased : event.op.isErase <;>
-    simp [dispatch, domain, erased] at accepted <;> obtain ⟨rfl, _⟩ := accepted <;> rfl
+  cases state <;> cases erased : event.op.isErase <;>
+    simp [dispatch, erased] at accepted <;> obtain ⟨rfl, _⟩ := accepted <;> rfl
 
 theorem step_preserves_last [Ord Key] [DecidableEq Key]
     {event : Event Key Value} {previous : Option (Cursor Key Value)}
@@ -111,53 +81,37 @@ theorem step_preserves_last [Ord Key] [DecidableEq Key]
   · contradiction
   · exact dispatch_preserves_last accepted
 
-private theorem dispatch_refuses_erase_iff {event : Event Key Value} :
-    dispatch meets event erasures later state = .error .erasedUnderView ↔
-      state = .refuse ∧ meets event.iid = true := by
-  cases state <;> cases domain : meets event.iid <;> cases erased : event.op.isErase <;>
-    simp [dispatch, domain, erased]
+private theorem dispatch_ne_error {event : Event Key Value} (refusal : Refusal) :
+    dispatch meets event erasures later state ≠ .error refusal := by
+  cases state <;> cases erased : event.op.isErase <;> simp [dispatch, erased]
 
-private theorem dispatch_never_unsorted {event : Event Key Value} :
-    dispatch meets event erasures later state ≠ .error .unsorted := by
-  cases state <;> cases domain : meets event.iid <;> cases erased : event.op.isErase <;>
-    simp [dispatch, domain, erased]
+theorem step_ne_erasedUnderView [Ord Key] [DecidableEq Key]
+    {event : Event Key Value} {previous : Option (Cursor Key Value)} :
+    step basis meets previous event ≠ .error .erasedUnderView := by
+  unfold step
+  split
+  · simp
+  · exact dispatch_ne_error _
 
-theorem step_refuses_erase_iff [Ord Key] [DecidableEq Key]
-    {event : Event Key Value} {previous : Option (Cursor Key Value)}
-    (ordered : previous.all (fun cursor => orderedAfter event cursor.last) = true) :
-    step basis meets previous event = .error .erasedUnderView ↔
-      erasureTouches basis meets event = true := by
-  simp [step, ordered, dispatch_refuses_erase_iff, admit_refuses, erasureTouches, and_assoc]
-
-theorem foldFrom_refuses_erase_iff [Ord Key] [DecidableEq Key]
-    {events : List (Event Key Value)} {previous : Option (Cursor Key Value)}
-    (ordered : OrderedFrom (previous.map (·.last)) events) :
-    foldFrom basis meets previous events = .error .erasedUnderView ↔
-      events.any (erasureTouches basis meets) = true := by
+theorem foldFrom_ne_erasedUnderView [Ord Key] [DecidableEq Key]
+    {events : List (Event Key Value)} {previous : Option (Cursor Key Value)} :
+    foldFrom basis meets previous events ≠ .error .erasedUnderView := by
   induction events generalizing previous with
   | nil => simp [foldFrom]
   | cons event rest ih =>
-    obtain ⟨stepOrdered, restOrdered⟩ := ordered
-    have stepOrdered' : previous.all (fun cursor => orderedAfter event cursor.last) = true := by
-      simpa [Option.all_map] using stepOrdered
-    have touch := step_refuses_erase_iff (basis := basis) (meets := meets) stepOrdered'
-    cases stepResult : step basis meets previous event with
+    cases current : step basis meets previous event with
     | error refusal =>
       cases refusal with
-      | erasedUnderView => simp [foldFrom, stepResult, touch.mp stepResult]
-      | unsorted => simp [step, stepOrdered', dispatch_never_unsorted] at stepResult
+      | unsorted => simp [foldFrom, current]
+      | erasedUnderView => exact False.elim (step_ne_erasedUnderView current)
     | ok result =>
       obtain ⟨cursor, rows⟩ := result
-      have last := step_preserves_last stepResult
-      have untouched : erasureTouches basis meets event = false := by
-        cases touched : erasureTouches basis meets event
-        · rfl
-        · have refused := touch.mpr touched
-          rw [stepResult] at refused
-          contradiction
-      have smaller := ih (previous := some cursor) (by simpa [last] using restOrdered)
-      simp only [List.any_cons, untouched, Bool.false_or, ← smaller, foldFrom, stepResult]
-      cases foldFrom basis meets (some cursor) rest <;> simp
+      cases remaining : foldFrom basis meets (some cursor) rest with
+      | ok later => simp [foldFrom, current, remaining]
+      | error refusal =>
+        cases refusal with
+        | unsorted => simp [foldFrom, current, remaining]
+        | erasedUnderView => exact False.elim (ih remaining)
 
 theorem orderedFrom_of_pairwise [Ord Key] {events : List (Event Key Value)}
     (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true)) :
@@ -187,7 +141,7 @@ theorem foldFrom_ne_unsorted [Ord Key] [DecidableEq Key]
     | error refusal =>
       cases refusal with
       | erasedUnderView => simp [foldFrom, stepResult]
-      | unsorted => simp [step, stepOrdered', dispatch_never_unsorted] at stepResult
+      | unsorted => simp [step, stepOrdered', dispatch_ne_error] at stepResult
     | ok result =>
       obtain ⟨cursor, rows⟩ := result
       have last := step_preserves_last stepResult
@@ -198,23 +152,5 @@ theorem foldFrom_ne_unsorted [Ord Key] [DecidableEq Key]
         cases refusal with
         | erasedUnderView => simp [foldFrom, stepResult, outcome]
         | unsorted => exact False.elim (smaller outcome)
-
-theorem fold_refuses_erase_iff [Ord Key] [DecidableEq Key]
-    {events : List (Event Key Value)} {queryWindow : Window}
-    (ordered : OrderedFrom none events) :
-    fold events basis meets queryWindow = .error .erasedUnderView ↔ Erased events basis meets := by
-  have internal := foldFrom_refuses_erase_iff (basis := basis) (meets := meets)
-    (previous := none) (by exact ordered)
-  rw [erased_iff, ← internal]
-  unfold fold
-  cases foldFrom basis meets none events <;> simp
-
-theorem fold_agrees_on_erasure [Ord Key] [DecidableEq Key]
-    {events : List (Event Key Value)} {queryWindow : Window}
-    (ordered : OrderedFrom none events) :
-    fold events basis meets queryWindow = .error .erasedUnderView ↔
-      answer events basis meets queryWindow = .error .erasedUnderView := by
-  rw [fold_refuses_erase_iff ordered, erased_iff]
-  simp [answer]
 
 end RTDB.Core.Temporal

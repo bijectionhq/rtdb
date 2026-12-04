@@ -34,54 +34,17 @@ private theorem foldFrom_acceptance_is_ordered
       | ok later =>
         exact ⟨by simpa [Option.all_map] using ordered, by simpa [last] using ih remaining⟩
 
-private theorem foldFrom_erase_refusal_has_witness
-    {previous : Option (Cursor Key Value)} {events : List (Event Key Value)}
-    (refused : foldFrom basis meets previous events = .error .erasedUnderView) :
-    Erased events basis meets := by
-  induction events generalizing previous with
-  | nil => simp [foldFrom] at refused
-  | cons event rest ih =>
-    simp only [foldFrom] at refused
-    cases stepCheck : step basis meets previous event with
-    | error reason =>
-      simp only [stepCheck, Except.error.injEq] at refused
-      subst reason
-      have ordered := step_requires_order (basis := basis) (meets := meets)
-        (previous := previous) (event := event) (by simp [stepCheck])
-      have touched := (step_refuses_erase_iff ordered).mp stepCheck
-      rw [erased_iff, List.any_cons]
-      simp [touched]
-    | ok result =>
-      obtain ⟨cursor, produced⟩ := result
-      cases remaining : foldFrom basis meets (some cursor) rest with
-      | ok later => simp [stepCheck, remaining] at refused
-      | error reason =>
-        simp only [stepCheck, remaining, Except.error.injEq] at refused
-        subst reason
-        have smaller := erased_iff.mp (ih remaining)
-        rw [erased_iff, List.any_cons]
-        simp [smaller]
-
 theorem fold_unsorted_refuses {events : List (Event Key Value)}
     (outside : ¬ OrderedFrom none events) :
-    fold events basis meets win = .error .unsorted ∨
-      (fold events basis meets win = .error .erasedUnderView ∧ Erased events basis meets) := by
+    fold events basis meets win = .error .unsorted := by
   unfold fold
   cases computed : foldFrom basis meets none events with
   | error reason =>
     cases reason with
-    | unsorted => exact Or.inl rfl
-    | erasedUnderView => exact Or.inr ⟨rfl, foldFrom_erase_refusal_has_witness computed⟩
+    | unsorted => rfl
+    | erasedUnderView => exact False.elim (foldFrom_ne_erasedUnderView computed)
   | ok resultRows =>
     exact False.elim (outside (foldFrom_acceptance_is_ordered (previous := none) computed))
-
-theorem fold_unsorted_without_erasure {events : List (Event Key Value)}
-    (outside : ¬ OrderedFrom none events) (intact : ¬ Erased events basis meets) :
-    fold events basis meets win = .error .unsorted := by
-  rcases fold_unsorted_refuses (basis := basis) (meets := meets) (win := win) outside with
-    ordering | ⟨_, erased⟩
-  · exact ordering
-  · exact False.elim (intact erased)
 
 omit [DecidableEq Key] in
 private theorem orderedAfter_iff {previous event : Event Key Value} :
@@ -130,14 +93,12 @@ theorem orderedFrom_pairwise [Std.TransOrd Key] [Std.LawfulEqOrd Key]
 
 theorem fold_unsorted_pairwise [Std.TransOrd Key] [Std.LawfulEqOrd Key]
     {events : List (Event Key Value)}
-    (unsorted : ¬ events.Pairwise (fun prior next => orderedAfter next prior = true))
-    (intact : ¬ Erased events basis meets) :
+    (unsorted : ¬ events.Pairwise (fun prior next => orderedAfter next prior = true)) :
     fold events basis meets win = .error .unsorted :=
-  fold_unsorted_without_erasure (fun ordered => unsorted (orderedFrom_pairwise.mp ordered)) intact
+  fold_unsorted_refuses (fun ordered => unsorted (orderedFrom_pairwise.mp ordered))
 
 #print axioms orderedFrom_pairwise
 #print axioms fold_unsorted_pairwise
 #print axioms fold_unsorted_refuses
-#print axioms fold_unsorted_without_erasure
 
 end RTDB.Core.Temporal
