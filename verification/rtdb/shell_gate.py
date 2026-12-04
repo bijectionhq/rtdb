@@ -1071,6 +1071,74 @@ class ShellTests(unittest.TestCase):
             ("writer.acknowledged == state.head", "writer.pipeline.in_flight() == 0"),
         )
 
+    def test_suspension_checks_the_wake_read_and_both_write_guards(self):
+        wake = ("let admission = self.admission(db).await?;\n"
+                "            match self.seal_me(db, &current).await? {\n"
+                "                Ok(sealed) => return self.install(db, sealed, current.value, admission).await,")
+        after = ("match self.seal_me(db, &current).await? {\n"
+                 "                Ok(sealed) => {\n"
+                 "                    let admission = self.admission(db).await?;\n"
+                 "                    return self.install(db, sealed, current.value, admission).await;\n"
+                 "                },")
+        self.check_rejected_replacements(
+            "suspension", "wake reads admission after the head and before the seal", wake,
+            (wake.replace("current.value, admission", "current.value, WriterAdmission::Serving { retired_through: 0 }"),
+             after),
+        )
+        admission = "self.database.require_admitted(request.erases_only())?;"
+        self.check_rejected_replacements(
+            "suspension", "transaction admission requires erase only operations", admission,
+            ("", admission.replace("erases_only", "uses_erasure")),
+        )
+        append = ("for write in &writes {\n"
+                  "            self.database.write_view().require_append_admitted(&write.entry.record)?;\n        }")
+        self.check_rejected_replacements(
+            "suspension", "both commit paths enforce the append backstop", append, ("",),
+        )
+        filter_record = "WriterAdmission::Suspended { .. } if commits(record)? => Err(suspended(&admission)),"
+        self.check_rejected_replacements(
+            "suspension", "the append backstop rejects records that commit more than an erase",
+            filter_record, ("",),
+        )
+
+    def test_suspension_requires_verified_parks_and_fresh_resume_epochs(self):
+        for law, original, replacement in (
+            ("verification extends only the previous verified head",
+             "*verified_through == from && through >= from", "through >= from"),
+            ("clearing requires the verified cut and retires the suspended epoch",
+             "*verified_through == resume.resumed.position", "true"),
+            ("clearing requires the verified cut and retires the suspended epoch",
+             "retired_through >= suspension.scope.writer_epoch", "true"),
+            ("the resumed epoch must exceed every retired epoch",
+             "successor_epoch > *retired_through", "successor_epoch >= *retired_through"),
+            ("the verification CAS requires a successful scan and uses the parked cut",
+             "(Some(from), true, Some(record))", "(Some(from), _, Some(record))"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
+
+    def test_suspension_checks_bound_calls_but_allows_erases_and_tallies(self):
+        for law, original, replacement in (
+            ("reads check the writer scope before delivery",
+             "admitted.bound_scope().await?;\n                let read = route.read(admitted, request).await?;",
+             "let read = route.read(admitted, request).await?;"),
+            ("changes check the writer scope before polling",
+             "self.call.bound_scope().await?;\n        self.route.changes(&self.call, request, wait).await",
+             "self.route.changes(&self.call, request, wait).await"),
+            ("erases check the writer scope before dispatch",
+             "self.call.bound_scope().await?;\n        self.route.erase(&self.call, request).await",
+             "self.route.erase(&self.call, request).await"),
+            ("a suspended transaction checks both operation branches",
+             "all(|op| matches!(op, Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. }))",
+             "all(|op| matches!(op, Op::EraseIids { .. } | Op::EraseScope { .. }))"),
+            ("erase tallies may pass but puts are commits",
+             "Effect::StoreSize { .. } | Effect::CountGroup { .. } => false,",
+             "Effect::StoreSize { .. } | Effect::CountGroup { .. } => true,"),
+            ("erase tallies may pass but puts are commits",
+             "Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => true,",
+             "Effect::Put { .. } => false, Effect::Delete { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => true,"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

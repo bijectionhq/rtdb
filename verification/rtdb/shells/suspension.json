@@ -1,0 +1,102 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/directory/src/registers/suspension.rs"
+      ],
+      "require": {
+        "only suspending and suspended block commits": "pub\\s+fn\\s+admission\\(current[\\s\\S]*?Some\\(Self::Suspending\\s+\\{\\s+scope,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+WriterAdmission::Suspended[\\s\\S]*?Some\\(Self::Suspended\\s+\\{\\s+suspension,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+\\{\\s+WriterAdmission::Suspended[\\s\\S]*?None\\s+\\|\\s+Some\\(Self::Resuming\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Self::Resumed\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+WriterAdmission::Serving\\s+\\{\\s+retired_through\\s+\\}",
+        "new suspensions require a live epoch and an available register": "_\\s+if\\s+scope\\.writer_epoch\\s+<=\\s+retired_through\\s+=>\\s+SuspendStep::Retired,[\\s\\S]*?None\\s+\\|\\s+Some\\(Self::Resumed\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+SuspendStep::Decide\\s+\\{\\s+retired_through\\s+\\},",
+        "suspension starts verification at its fence": "if\\s+\\*scope\\s+==\\s+suspension\\.scope\\s+\\&\\&\\s+\\*retry_key\\s+==\\s+suspension\\.retry_key\\s+=>[\\s\\S]*?let\\s+verified_through\\s+=\\s+suspension\\.fence\\.position;[\\s\\S]*?Some\\(Self::Suspended\\s+\\{\\s+suspension,\\s+verified_through,\\s+retired_through:\\s+\\*retired_through\\s+\\}\\)",
+        "verification extends only the previous verified head": "if\\s+\\*verified_through\\s+==\\s+from\\s+\\&\\&\\s+through\\s+>=\\s+from\\s+=>",
+        "clearing requires the verified cut and retires the suspended epoch": "if\\s+\\*suspension\\s+==\\s+resume\\.suspension\\s+\\&\\&\\s+\\*verified_through\\s+==\\s+resume\\.resumed\\.position\\s+\\&\\&\\s+retired_through\\s+>=\\s+suspension\\.scope\\.writer_epoch\\s+\\&\\&\\s+retired_through\\s+>=\\s+\\*before\\s+=>[\\s\\S]*?Some\\(Self::Resuming\\s+\\{\\s+resume,\\s+retired_through\\s+\\}\\)",
+        "the resumed epoch must exceed every retired epoch": "Self::Resuming\\s+\\{\\s+resume,\\s+retired_through\\s+\\}\\s+if\\s+successor_epoch\\s+>\\s+\\*retired_through\\s+=>[\\s\\S]*?Some\\(Self::Resumed\\s+\\{\\s+resume:\\s+resume\\.clone\\(\\),\\s+successor_epoch,\\s+retired_through:\\s+\\*retired_through\\s+\\}\\)",
+        "a matching suspend retry reuses its suspended receipt": "if\\s+suspension\\.scope\\s+==\\s+scope\\s+\\&\\&\\s+suspension\\.retry_key\\s+==\\s+retry_key\\s+=>\\s+\\{[\\s\\S]*?SuspendStep::Answer\\(suspension\\.clone\\(\\)\\)",
+        "a matching resume retry reuses its register decision": "if\\s+resume\\.suspension\\.scope\\s+==\\s+scope\\s+\\&\\&\\s+resume\\.retry_key\\s+==\\s+retry_key\\s+=>\\s+\\{\\s+ResumeStep::Install\\(resume\\.clone\\(\\)\\)\\s+\\}[\\s\\S]*?if\\s+resume\\.suspension\\.scope\\s+==\\s+scope\\s+\\&\\&\\s+resume\\.retry_key\\s+==\\s+retry_key\\s+=>\\s+\\{[\\s\\S]*?ResumeStep::Answer\\s+\\{\\s+resume:\\s+resume\\.clone\\(\\),\\s+successor_epoch:\\s+\\*successor_epoch\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/wake.rs"
+      ],
+      "require": {
+        "wake reads admission after the head and before the seal": "pub\\(super\\)\\s+async\\s+fn\\s+wake_locked[\\s\\S]*?let\\s+Some\\(current\\)\\s+=\\s+self\\.head\\(db\\)\\.await\\?[\\s\\S]*?let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+match\\s+self\\.seal_me\\(db,\\s+\\&current\\)\\.await\\?\\s+\\{\\s+Ok\\(sealed\\)\\s+=>\\s+return\\s+self\\.install\\(db,\\s+sealed,\\s+current\\.value,\\s+admission\\)\\.await,",
+        "teardown passes the admission sampled after withdrawal": "let\\s+Some\\(withdrawn\\)\\s+=\\s+withdrawn\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+let\\s+\\(version,\\s+writer\\)\\s+=\\s+self\\.storage\\.reseal_writer\\(db,\\s+withdrawn,\\s+admission\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/handoff.rs"
+      ],
+      "require": {
+        "handoff reads admission after the pinned head and before the seal": "let\\s+Some\\(current\\)\\s+=\\s+self\\.head\\(db\\)\\.await\\?[\\s\\S]*?if\\s+!decide::handed_off\\(\\&current,\\s+handed,\\s+last_writer\\)[\\s\\S]*?let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+match\\s+self\\.seal_me\\(db,\\s+\\&current\\)\\.await\\?\\s+\\{\\s+Ok\\(sealed\\)\\s+=>\\s+self\\.install\\(db,\\s+sealed,\\s+current\\.value,\\s+admission\\)\\.await,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/multi/src/agent.rs"
+      ],
+      "require": {
+        "the new writer uses its sampled admission": "database\\.seat_lifecycle\\(\\)\\.admit_writes\\(admission\\);\\s+database\\.seat_lifecycle\\(\\)\\.open_writer\\(won\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/suspend.rs"
+      ],
+      "require": {
+        "suspend writes the flag before its park and the receipt afterwards": "put_suspension\\(\\&self\\.options\\.cell,\\s+db,\\s+current\\.as_ref\\(\\)\\.map\\(\\|record\\|\\s+\\&record\\.tag\\),\\s+\\&suspending\\)\\.await\\?[\\s\\S]*?let\\s+parked\\s+=\\s+match\\s+self\\.park_here\\(db\\)\\.await\\?[\\s\\S]*?let\\s+suspended\\s+=\\s+suspending\\.value\\.suspended\\(suspension\\.clone\\(\\)\\)\\.ok_or_else\\(busy\\)\\?;[\\s\\S]*?put_suspension\\(\\&self\\.options\\.cell,\\s+db,\\s+Some\\(\\&suspending\\.tag\\),\\s+\\&suspended\\)\\.await\\?",
+        "resume clears at the verified park before waking": "let\\s+Some\\(next\\)\\s+=\\s+observed\\.value\\.resuming\\(resume,\\s+parked\\.head\\.version\\.0\\)\\s+else[\\s\\S]*?put_suspension\\(\\&self\\.options\\.cell,\\s+db,\\s+Some\\(\\&observed\\.tag\\),\\s+\\&next\\)\\.await\\?[\\s\\S]*?let\\s+successor_epoch\\s+=\\s+match\\s+self\\.version\\(db\\)\\s+\\{[\\s\\S]*?None\\s+=>\\s+match\\s+self\\.wake_locked\\(db,\\s+false\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle.rs"
+      ],
+      "require": {
+        "the park scans from the register cut and treats a read error as failed verification": "Some\\(SuspensionRecord::Suspended\\s+\\{\\s+verified_through,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+Some\\(\\*verified_through\\),[\\s\\S]*?let\\s+due\\s+=\\s+writer\\.park_cold\\(\\)\\.await\\?;[\\s\\S]*?Some\\(from\\)\\s+=>\\s+writer\\.erasures_only_since\\(from\\)\\.await\\.unwrap_or_else\\(\\|error\\|[\\s\\S]*?false\\s+\\}\\),\\s+None\\s+=>\\s+false,",
+        "the verification CAS requires a successful scan and uses the parked cut": "Ok\\(\\(writer\\.seal_parked\\(\\)\\.await\\?,\\s+verified,\\s+settled\\)\\)[\\s\\S]*?let\\s+\\(head,\\s+verified,\\s+settled\\)\\s+=\\s+parked\\?;\\s+let\\s+through\\s+=\\s+head\\.value\\.recorded\\(\\)\\.0;[\\s\\S]*?if\\s+let\\s+\\(Some\\(from\\),\\s+true,\\s+Some\\(record\\)\\)\\s+=\\s+\\(verify_from,\\s+verified,\\s+\\&suspension\\)\\s+\\&\\&\\s+let\\s+Some\\(next\\)\\s+=\\s+record\\.value\\.verified\\(from,\\s+through\\)[\\s\\S]*?put_suspension\\(\\&self\\.options\\.cell,\\s+db,\\s+Some\\(\\&record\\.tag\\),\\s+\\&next\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/suspension.rs"
+      ],
+      "require": {
+        "the retired floor is checked before suspended scope": "if\\s+writer_epoch\\s+<=\\s+admission\\.retired_through\\(\\)\\s+\\{[\\s\\S]*?return\\s+Err\\(Anomaly::gone[\\s\\S]*?match\\s+admission\\s+\\{\\s+WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Err\\(suspended\\(\\&admission\\)\\),",
+        "suspended writers reject requests that do more than erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+!erases_only\\s+=>\\s+Err\\(suspended\\(\\&self\\.seat_state\\.admission\\)\\),",
+        "the append backstop rejects records that commit more than an erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+commits\\(record\\)\\?\\s+=>\\s+Err\\(suspended\\(\\&admission\\)\\),",
+        "the scan rejects pruned records gaps and non erasure": "let\\s+mut\\s+at\\s+=\\s+Lsn\\(after\\.saturating_add\\(1\\)\\);[\\s\\S]*?if\\s+at\\s+<\\s+floor\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}[\\s\\S]*?if\\s+lsn\\s+!=\\s+at\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}[\\s\\S]*?if\\s+commits\\(\\&self\\.database\\.db_log\\.decode\\(lsn,\\s+\\&bytes\\)\\?\\.record\\)\\?\\s+\\{[\\s\\S]*?at\\s+=\\s+Lsn\\(lsn\\.0\\.saturating_add\\(1\\)\\);[\\s\\S]*?if\\s+at\\s+==\\s+before\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}",
+        "the scan classifies resolved writes history windows and restores": "TransactionRecord::Tx\\(tx\\)\\s+=>\\s+tx\\.writes_beyond_erasure\\(\\),[\\s\\S]*?Record::HistoryWindow\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Record::Restored\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+true,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/pipeline.rs"
+      ],
+      "require": {
+        "transaction admission requires erase only operations": "self\\.database\\.require_admitted\\(request\\.erases_only\\(\\)\\)\\?;",
+        "both commit paths enforce the append backstop": "pub\\(super\\)\\s+async\\s+fn\\s+commit_one_reserving\\([\\s\\S]*?self\\.database\\.write_view\\(\\)\\.require_append_admitted\\(\\&write\\.entry\\.record\\)\\?;\\s+let\\s+authority[\\s\\S]*?pub\\(super\\)\\s+async\\s+fn\\s+commit_group\\([\\s\\S]*?for\\s+write\\s+in\\s+\\&writes\\s+\\{\\s+self\\.database\\.write_view\\(\\)\\.require_append_admitted\\(\\&write\\.entry\\.record\\)\\?;\\s+\\}\\s+let\\s+authority"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "a suspended transaction checks both operation branches": "pub\\s+fn\\s+erases_only\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+!self\\.ops\\.is_empty\\(\\)\\s+\\&\\&\\s+self\\.ops\\.iter\\(\\)\\.chain\\(\\&self\\.otherwise\\)\\.all\\(\\|op\\|\\s+matches!\\(op,\\s+Op::Erase\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::EraseIids\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::EraseScope\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)",
+        "erase tallies may pass but puts are commits": "pub\\s+fn\\s+writes_beyond_erasure\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{[\\s\\S]*?Effect::Erase\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseIid\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseScope\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::StoreSize\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::CountGroup\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+false,\\s+Effect::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::Meta\\(_\\)\\s+\\|\\s+Effect::StoreReading\\(_\\)\\s+\\|\\s+Effect::StoreKey\\(_\\)\\s+=>\\s+true,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/flight-sql/src/adapter.rs"
+      ],
+      "require": {
+        "reads check the writer scope before delivery": "admitted\\.bound_scope\\(\\)\\.await\\?;\\s+let\\s+read\\s+=\\s+route\\.read\\(admitted,\\s+request\\)\\.await\\?;",
+        "changes check the writer scope before polling": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.route\\.changes\\(\\&self\\.call,\\s+request,\\s+wait\\)\\.await",
+        "erases check the writer scope before dispatch": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.route\\.erase\\(\\&self\\.call,\\s+request\\)\\.await"
+      }
+    }
+  ]
+}
