@@ -942,12 +942,12 @@ mod handoff_tests {
         let successor: Arc<dyn Log> = Arc::new(shared.as_writer(new_key));
         let db = Db(uuid::Uuid::new_v4());
         let created = old.create(DbId(db.0), Bytes::from_static(b"empty")).await.expect("create");
-        let woken = old.seal(DbId(db.0), created.version, Next::Hot { writer: old_key }).await.expect("wake");
+        let woken = old.seal(DbId(db.0), created.version, Next::Hot { writer: old_key, checkpoint: None }).await.expect("wake");
         // The handoff fenced the old writer's segment and withdrew it; the claim has not landed.
         old.fence(&woken.head.segment().expect("hot")).await.expect("fence");
         assert_eq!(handed_off_writer(old.as_ref(), db, old_key).await.expect("head"), None, "not held: retry");
         // The successor claims the handed-off version.
-        successor.seal(DbId(db.0), woken.version, Next::Hot { writer: new_key }).await.expect("claim");
+        successor.seal(DbId(db.0), woken.version, Next::Hot { writer: new_key, checkpoint: None }).await.expect("claim");
         assert_eq!(handed_off_writer(old.as_ref(), db, old_key).await.expect("head"), Some(new_key), "redirected to the claimant");
     }
 }

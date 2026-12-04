@@ -82,11 +82,13 @@ fn gone_with(cause: GoneCause, pool: Option<&str>, database: Option<Db>) -> Reas
 #[tokio::test]
 async fn each_lifecycle_action_runs_through_the_backend() {
     let registers = registers();
-    let (api, _) = local(&registers);
+    let (api, local) = local(&registers);
     let backend = api.bind("alice");
 
     let created = backend.create(create("orders", 1)).await.expect("create");
     let orders = db_of(&created.database_id);
+    // Parked on a root of its own: a database forks once it has one.
+    super::parked_checkpoint(&local.node, orders).await;
     assert_eq!(registers.name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(orders));
     assert_eq!(registers.named(&Cell::new("c"), orders).await.unwrap().unwrap().value.name, "orders");
     assert_eq!(registers.route(&Cell::new("c"), "orders").await.unwrap().unwrap().value.tier, Tier::Standard, "born at the API's tier");

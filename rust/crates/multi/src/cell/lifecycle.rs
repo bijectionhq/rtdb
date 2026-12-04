@@ -583,12 +583,19 @@ impl CellLifecycle {
             // No head: nothing a checked `End` backs, so nothing to dispose. The runner clears the marker.
             None => return Ok(Outcome::Done),
             Some(Versioned { head: Head::End { .. }, .. }) => {}
-            Some(Versioned { version, head: Head::Hot { writer, .. } }) => {
+            Some(Versioned { head: Head::Hot { writer, .. }, .. }) => {
                 if writer != self.options.me { return Ok(Outcome::Redirect { writer }); }
-                if let Some(held) = self.writer(db) { held.stop().await?; }
-                let sealed = self.own.seal(db_id(db), version, Next::End { root: None, successor: None, lost: false, evidence: None, durable: None }).await;
-                self.release(db).await;
-                ended(sealed)?;
+                if !self.held.lock().contains_key(&db) {
+                    self.wake_locked(db, false).await?;
+                }
+                // Every `End`'s basis is a checkpoint (IDEAL §0.2), so a `Hot` head ends from a root exact at its
+                // recovered end: park first (storage's `park_cold` and `seal_parked`), then end the parked head with
+                // that root, as a pool move does.
+                let parked = self.park_locked(db).await?;
+                let Head::Cold { root, .. } = parked.head else {
+                    return Err(Anomaly::fault("rtdb.multi/drop", "A park installed a head that is not Cold"));
+                };
+                ended(self.own.seal(db_id(db), parked.version, Next::End { root: Some(root), successor: None, lost: false, evidence: None, durable: None }).await)?;
             }
             Some(Versioned { version, head: Head::Cold { root, .. } }) => {
                 // A backstop before the decision: a parked database has no `awake` marker (the park cleared them), so
@@ -973,7 +980,10 @@ impl CellLifecycle {
                     self.release(db).await;
                     Ok(Outcome::Gone)
                 }
-                Err(LogError::NotLost) => Err(not_lost(name, db)),
+                Err(LogError::NotLost) => {
+                    self.fail_over_not_lost(db).await;
+                    Err(not_lost(name, db))
+                }
                 Err(error) => Err(log_error(error)),
             };
         };
@@ -1001,15 +1011,7 @@ impl CellLifecycle {
             // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced.
             Err(LogError::NotLost) => {
                 self.abandon_successor(name, successor, &timer).await;
-                // The same path as a takeover: this node's own writer of the fenced segment goes first, and the head
-                // seals onward to `Hot{me}`. A failure leaves the fenced head to the `fence` timer armed above, which
-                // fails it over, and to the `awake` timer of its writer.
-                self.release(db).await;
-                match self.wake_locked(db, true).await {
-                    Ok(outcome) => tracing::info!(target: "rtdb_multi::cell", %db, ?outcome, "A declared loss reached a quorum; the database failed over"),
-                    Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code,
-                        "A declared loss reached a quorum; its failover failed and its timers retry it"),
-                }
+                self.fail_over_not_lost(db).await;
                 return Err(not_lost(name, db));
             }
             Err(error) => {
@@ -1025,6 +1027,18 @@ impl CellLifecycle {
         }
         self.clear(&timer).await;
         Ok(Outcome::Created { db: successor })
+    }
+
+    /// A declared loss whose fence reached a quorum: nothing was lost, and the segment is fenced. The same path as a
+    /// takeover: this node's own writer of the fenced segment goes first, and the head seals onward to `Hot{me}`. A
+    /// failure leaves the fenced head to the `fence` timer, which fails it over, and to the `awake` timer of its writer.
+    async fn fail_over_not_lost(&self, db: Db) {
+        self.release(db).await;
+        match self.wake_locked(db, true).await {
+            Ok(outcome) => tracing::info!(target: "rtdb_multi::cell", %db, ?outcome, "A declared loss reached a quorum; the database failed over"),
+            Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code,
+                "A declared loss reached a quorum; its failover failed and its timers retry it"),
+        }
     }
 
     /// A declaration's `D′` that no `End` names and no name binds: ended and given its disposal marker, as its `fork`

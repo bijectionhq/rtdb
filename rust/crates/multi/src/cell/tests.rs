@@ -11,18 +11,18 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_directory::{Cell, ConditionalStore, Db, DueKind, DueMarker, Expect, FileStore, MemberRecord, Millis, NameRecord, NodeId, Pool, Registers, Tier, now_ms};
+use rtdb_directory::{Cell, Db, DueKind, DueMarker, Expect, FileStore, MemberRecord, Millis, NameRecord, NodeId, Pool, Registers, Tier, now_ms};
 use rtdb_logkeeper::log::memory::MemoryLog;
 use rtdb_logkeeper::log::{
-    Appended, BoxFuture, DbId, Digest32, EMPTY_CHAIN, FenceCertificate, ForkFrom as LogForkFrom, Fresh, Head, HeadVersion, IdentityVerifier, Log, LogError,
-    LogLimits, LogResult, Lsn, Member, Next, Page, Predecessor, Query, Record, RootBasis, SegmentId, SegmentRef, Versioned, WriterKey,
+    Appended, BoxFuture, Checkpoint, CheckpointEvidence, DbId, DbRef, Digest32, EMPTY_CHAIN, FenceCertificate, Fresh, Head, HeadVersion,
+    IdentityVerifier, Log, LogError, LogLimits, LogResult, Lsn, Member, Next, Page, Predecessor, Query, Record, RootBasis, RootFetch, SegmentId,
+    SegmentRef, Versioned, Witnessed, WriterKey, root_digest,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::edge::{Control, Edge, Next as EdgeNext, writer_digest};
 use super::lifecycle::{CellLifecycle, LOSS_UNDECLARED, LossEvidence, NOT_LOST, Options, Outcome, Timing};
-use super::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Storage, Writer};
-use rtdb_db::ParentRoot;
+use super::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Storage, Writer};
 use super::timers::{LocalRequests, Runner};
 use super::{Logs, db_id, pool_id};
 
@@ -53,6 +53,8 @@ struct FakeWriter {
     witness: Arc<Witness>,
     /// The segments whose writer storage withdrew on its own (an adapter handoff), shared with the storage double.
     withdrawn: Arc<Mutex<Vec<SegmentId>>>,
+    /// Each database's newest flushed checkpoint, shared with the storage double.
+    flushed: Arc<Mutex<HashMap<Db, Durable>>>,
 }
 
 /// Storage's birth-window check: a window of zero or past 35 days is refused before anything is written.
@@ -63,21 +65,24 @@ fn birth_window(window: Duration) -> Result<Duration> {
     Ok(window)
 }
 
-/// A parent root the fake storage ignores, for a test calling storage directly.
-fn any_parent(db: Db) -> ParentRoot {
-    use rtdb_logkeeper::log::{CellId, EMPTY_CHAIN, PoolId, RootBasis, RootPrev, db_ref};
-    ParentRoot {
-        parent: db_ref(CellId::new("cell").unwrap(), PoolId::new("p").unwrap(), db_id(db)),
-        prev: RootPrev { root: [0; 32], through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, leaves: Vec::new() },
-        last_masking: Lsn(0),
-    }
+/// Wakes and parks `db` on `node`: the checkpoint its parked head now carries, its newest durable point.
+async fn parked_checkpoint(node: &Node, db: Db) -> Checkpoint {
+    assert_eq!(node.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    assert_eq!(node.lifecycle.park(db).await.expect("park"), Outcome::Done);
+    head(&node.log, db).await.head.checkpoint().cloned().expect("a park from Hot carries a checkpoint")
 }
 
+/// The root bytes the fakes cut through `through`: a park's and a flush's alike, so a checkpoint's root is known from
+/// its position.
+fn root_at(through: Lsn) -> Bytes { Bytes::from(format!("root@{}", through.0)) }
+
 /// A fork child's root: its resolved window, recorded as its birth window.
-fn born_child(born: &Mutex<HashMap<Db, Duration>>, child: Db, parent: Duration, window: ChildWindow) -> Fut<'static, ForkPoint> {
-    let resolved = birth_window(window.of(parent));
-    if let Ok(resolved) = resolved { born.lock().insert(child, resolved); }
-    Box::pin(async move { resolved.map(|_| ForkPoint { fork_root: Bytes::from_static(b"fork") }) })
+/// Its basis is `Fork` over `parent`, the checkpoint the inherited root carries, capped at its `through`.
+fn born_child(born: &Mutex<HashMap<Db, Duration>>, child: Db, parent: Duration, window: ChildWindow, from: Checkpoint) -> Result<ForkPoint> {
+    let resolved = birth_window(window.of(parent))?;
+    born.lock().insert(child, resolved);
+    let cap = from.through;
+    Ok(ForkPoint { fork_root: Bytes::from_static(b"fork"), basis: RootBasis::Fork { parent: Box::new(from), cap } })
 }
 
 /// The keeper witness of a writer's newest append, waiting for an append to fold it (storage's `witnessed`).
@@ -95,6 +100,20 @@ impl FakeWriter {
             Ok((end, chain, true)) => Ok((end, chain)),
             _ => Err(Anomaly::fault("rtdb/fence-certificate", "The fence's certificate does not hold a quorum")),
         }
+    }
+
+    /// A flush: one record appended after the segment's committed end, and a `Committed` checkpoint over the root cut
+    /// through it, which storage keeps as the database's newest durable point.
+    async fn flush(&self) -> Result<Checkpoint> {
+        let error = super::lifecycle::log_error;
+        let query = self.log.query(&self.segment).await.map_err(error)?;
+        let at = Lsn(query.commit.0.saturating_add(1).max(self.segment.genesis.base.0));
+        let appended = self.log.append(&self.segment, at, vec![Record::plain(Bytes::from_static(b"flush"))]).await.map_err(error)?;
+        let last_masking = self.log.query(&self.segment).await.map_err(error)?.last_masking;
+        let root = root_at(appended.end);
+        let checkpoint = self.log.checkpoint(&self.segment, appended.end, root_digest(&root), last_masking).map_err(error)?;
+        self.flushed.lock().insert(Db(self.db.0), Durable { checkpoint: checkpoint.clone(), root });
+        Ok(checkpoint)
     }
 }
 
@@ -120,7 +139,7 @@ impl Writer for FakeWriter {
     fn seal_parked(&self) -> Fut<'_, Versioned> {
         Box::pin(async move {
             let (through, chain) = *self.end.lock();
-            let root = Bytes::from(format!("root@{}", through.0));
+            let root = root_at(through);
             self.log.seal(self.db, self.version, Next::Cold { root, through, chain, leaves: Vec::new(), last_masking: Lsn(0) }).await
                 .map_err(super::lifecycle::log_error)
         })
@@ -128,14 +147,19 @@ impl Writer for FakeWriter {
 
     fn restore_to(&self, _as_of_micros: i64) -> Fut<'_, Option<RestoreMark>> { ok(Some(RESTORED)) }
     /// The parent's window is the one its fold holds: the one last set, else the one it was born with.
-    fn fork_root(&self, child: Db, _from: ForkAt, window: ChildWindow, _parent: ParentRoot) -> Fut<'_, ForkPoint> {
-        let set = *self.window.lock();
-        let parent = if set.is_zero() {
-            self.born.lock().get(&Db(self.db.0)).copied().unwrap_or(rtdb_db::DEFAULT_HISTORY_WINDOW)
-        } else {
-            set
-        };
-        born_child(&self.born, child, parent, window)
+    /// The parent writes throughout: a flush cuts the root the child inherits.
+    fn fork_root(&self, child: Db, _from: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
+        Box::pin(async move {
+            let set = *self.window.lock();
+            let parent = if set.is_zero() {
+                self.born.lock().get(&Db(self.db.0)).copied().unwrap_or(rtdb_db::DEFAULT_HISTORY_WINDOW)
+            } else {
+                set
+            };
+            birth_window(window.of(parent))?;
+            let from = self.flush().await?;
+            born_child(&self.born, child, parent, window, from)
+        })
     }
     fn set_history_window(&self, window: Duration) -> Fut<'_, ()> {
         *self.window.lock() = window;
@@ -184,6 +208,8 @@ struct FakeStorage {
     withdrawn: Arc<Mutex<Vec<SegmentId>>>,
     /// Each declared loss's successor `D′` a root was cut for.
     successors: Mutex<Vec<Db>>,
+    /// Each database's newest flushed checkpoint, which its writers cut.
+    flushed: Arc<Mutex<HashMap<Db, Durable>>>,
 }
 
 const LOSS: &str = "loss:";
@@ -194,8 +220,38 @@ impl FakeStorage {
         Arc::new(FakeWriter {
             log, db: db_id(db), version: won.version, segment, owed: Arc::clone(&self.owed), end: Mutex::new((Lsn(0), EMPTY_CHAIN)),
             window: Arc::clone(&self.window), born: Arc::clone(&self.born), witness: Arc::clone(&self.witness),
-            withdrawn: Arc::clone(&self.withdrawn),
+            withdrawn: Arc::clone(&self.withdrawn), flushed: Arc::clone(&self.flushed),
         })
+    }
+
+    /// `db`'s newest checkpoint: a writer's flush, the one its head's basis carries (a park or an end), or the one a
+    /// `Hot` head's genesis continues, whichever reaches furthest.
+    async fn newest(&self, db: Db) -> Result<Option<Durable>> {
+        let heads = self.heads.lock().clone();
+        let mut found = self.flushed.lock().get(&db).cloned();
+        let head = match heads {
+            Some(heads) => match heads.head(db_id(db)).await {
+                Ok(read) => Some(read.head),
+                Err(LogError::NotFound) => None,
+                Err(error) => return Err(super::lifecycle::log_error(error)),
+            },
+            None => None,
+        };
+        let carried = match &head {
+            Some(Head::Hot { genesis, .. }) => match &genesis.predecessor {
+                Predecessor::Checkpoint(checkpoint) => Some((**checkpoint).clone()),
+                Predecessor::Segment { checkpoint: Some(checkpoint), .. } => Some((**checkpoint).clone()),
+                _ => None,
+            },
+            Some(head) => head.checkpoint().cloned(),
+            None => None,
+        };
+        if let Some(checkpoint) = carried
+            && found.as_ref().is_none_or(|found| found.checkpoint.through < checkpoint.through)
+        {
+            found = Some(Durable { root: root_at(checkpoint.through), checkpoint });
+        }
+        Ok(found)
     }
 }
 
@@ -212,7 +268,7 @@ impl Storage for FakeStorage {
 
     fn reseal_writer(&self, db: Db, log: Arc<dyn Log>) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)> {
         Box::pin(async move {
-            let won = log.reseal(db_id(db)).await.map_err(super::lifecycle::log_error)?;
+            let won = log.reseal(db_id(db), None).await.map_err(super::lifecycle::log_error)?;
             Ok((won.version, self.writer(db, log, &won)))
         })
     }
@@ -238,14 +294,24 @@ impl Storage for FakeStorage {
 
     fn cold_restore(&self, _db: Db, _log: Arc<dyn Log>, _as_of: i64) -> Fut<'_, Option<RestoreMark>> { ok(Some(RESTORED)) }
 
-    fn cold_fork_root(&self, parent: Db, _from: ParentRoot, child: Db, _at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
-        let parent = self.born.lock().get(&parent).copied().unwrap_or(rtdb_db::DEFAULT_HISTORY_WINDOW);
-        born_child(&self.born, child, parent, window)
+    /// A parked parent forks from its newest checkpoint; one that never flushed has none to fork from.
+    fn cold_fork_root(&self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
+        Box::pin(async move {
+            let parent_window = self.born.lock().get(&parent).copied().unwrap_or(rtdb_db::DEFAULT_HISTORY_WINDOW);
+            birth_window(window.of(parent_window))?;
+            let Some(from) = self.newest(parent).await? else {
+                return Err(Anomaly::unsupported("rtdb/fork-unrooted", format!("{parent} has no root of its own to fork from")));
+            };
+            born_child(&self.born, child, parent_window, window, from.checkpoint)
+        })
     }
 
-    fn loss_successor_root(&self, lost: Db, _from: ParentRoot, successor: Db) -> Fut<'_, ForkPoint> {
+    fn durable(&self, db: Db) -> Fut<'_, Option<Durable>> { Box::pin(self.newest(db)) }
+
+    fn loss_successor_root(&self, lost: Db, durable: Checkpoint, successor: Db) -> Fut<'_, ForkPoint> {
         self.successors.lock().push(successor);
-        ok(ForkPoint { fork_root: Bytes::from(format!("{LOSS}{lost}")) })
+        let cap = durable.through;
+        ok(ForkPoint { fork_root: Bytes::from(format!("{LOSS}{lost}")), basis: RootBasis::Fork { parent: Box::new(durable), cap } })
     }
 
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
@@ -287,15 +353,11 @@ struct Hooked {
     inner: Arc<dyn Log>,
     before_seal: Mutex<Option<Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>>>,
     forge: Mutex<Option<Forge>>,
-    /// How many `seal_floor` calls reached this log.
-    floors: std::sync::atomic::AtomicUsize,
-    /// What every `seal_floor` answers instead of the inner log's.
-    floor_error: Mutex<Option<LogError>>,
 }
 
 impl Hooked {
     fn new(inner: Arc<dyn Log>) -> Arc<Self> { Arc::new(Self {
-            inner, before_seal: Mutex::new(None), forge: Mutex::new(None), floors: Default::default(), floor_error: Mutex::new(None),
+            inner, before_seal: Mutex::new(None), forge: Mutex::new(None),
         }) }
 
     fn before_seal(&self, hook: impl FnOnce() -> BoxFuture<'static, ()> + Send + 'static) { *self.before_seal.lock() = Some(Box::new(hook)); }
@@ -303,11 +365,19 @@ impl Hooked {
     fn forge(&self, forge: impl Fn(Head) -> Head + Send + Sync + 'static) { *self.forge.lock() = Some(Arc::new(forge)); }
 }
 
+/// The fence certificate a `Cold` or `End` head's `Sealed` checkpoint carries, if any.
+fn sealed_certificate(head: &mut Head) -> Option<&mut FenceCertificate> {
+    let (Head::Cold { basis: RootBasis::Checkpoint(checkpoint), .. } | Head::End { basis: RootBasis::Checkpoint(checkpoint), .. }) = head
+    else { return None };
+    match &mut checkpoint.evidence {
+        CheckpointEvidence::Sealed { fence_certificate, .. } => Some(fence_certificate),
+        CheckpointEvidence::Committed { .. } => None,
+    }
+}
+
 /// A `Cold` or `End` whose basis certificate's first reply no longer verifies under its member's CA-bound identity.
 fn forged_signature(mut head: Head) -> Head {
-    if let Head::Cold { basis: RootBasis::Segment { certificate, .. }, .. }
-    | Head::End { basis: RootBasis::Segment { certificate, .. }, .. } = &mut head
-    {
+    if let Some(certificate) = sealed_certificate(&mut head) {
         certificate.replies[0].signature.signature[0] ^= 1;
     }
     head
@@ -315,9 +385,7 @@ fn forged_signature(mut head: Head) -> Head {
 
 /// A `Cold` or `End` whose basis certificate keeps one reply: a minority, which only a declared loss may record.
 fn forged_minority(mut head: Head) -> Head {
-    if let Head::Cold { basis: RootBasis::Segment { certificate, .. }, .. }
-    | Head::End { basis: RootBasis::Segment { certificate, .. }, .. } = &mut head
-    {
+    if let Some(certificate) = sealed_certificate(&mut head) {
         certificate.replies.truncate(1);
     }
     head
@@ -339,13 +407,8 @@ impl Log for Hooked {
         self.inner.adopt(db, root, through, chain, basis, last_masking, after)
     }
     fn verifier(&self) -> &dyn IdentityVerifier { self.inner.verifier() }
-    fn seal_floor(&self, db: DbId) -> BoxFuture<'_, LogResult<()>> {
-        self.floors.fetch_add(1, Ordering::SeqCst);
-        match self.floor_error.lock().clone() {
-            Some(error) => Box::pin(async move { Err(error) }),
-            None => self.inner.seal_floor(db),
-        }
-    }
+    fn set_root_fetch(&self, roots: Arc<dyn RootFetch>) { self.inner.set_root_fetch(roots) }
+    fn db_ref(&self, db: DbId) -> DbRef { self.inner.db_ref(db) }
 
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> {
         let hook = self.before_seal.lock().take();
@@ -355,10 +418,9 @@ impl Log for Hooked {
         })
     }
 
-    fn reseal(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.reseal(db) }
+    fn reseal(&self, db: DbId, checkpoint: Option<Checkpoint>) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.reseal(db, checkpoint) }
     fn limits(&self) -> Option<LogLimits> { self.inner.limits() }
     fn needs_reseal(&self, segment: SegmentId) -> bool { self.inner.needs_reseal(segment) }
-    fn oldest_epoch_held(&self, segment: SegmentId) -> Option<u32> { self.inner.oldest_epoch_held(segment) }
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {
         self.inner.append(segment, at, records)
     }
@@ -374,8 +436,13 @@ impl Log for Hooked {
         self.inner.read(segment, from, max)
     }
     fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<FenceCertificate>> { self.inner.fence(segment) }
-    fn trim<'a>(&'a self, segment: &'a SegmentRef, through: Lsn) -> BoxFuture<'a, LogResult<()>> { self.inner.trim(segment, through) }
-    fn drop_segment<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<()>> { self.inner.drop_segment(segment) }
+    fn checkpoint(&self, segment: &SegmentRef, through: Lsn, root: Digest32, last_masking: Lsn) -> LogResult<Checkpoint> {
+        self.inner.checkpoint(segment, through, root, last_masking)
+    }
+    fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a Checkpoint) -> BoxFuture<'a, LogResult<()>> {
+        self.inner.drop_segment(segment, coverage)
+    }
+    fn witness(&self, nonce: [u8; 32]) -> BoxFuture<'_, LogResult<Witnessed>> { self.inner.witness(nonce) }
 }
 
 struct Pools(HashMap<Pool, Arc<dyn Log>>);
@@ -639,7 +706,7 @@ async fn moved_out_and_forged(forge: fn(Head) -> Head) -> (Registers, Control, D
     let db = created(&x, "n").await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     assert_eq!(x.lifecycle.move_out("n", &b).await.expect("move out"), Outcome::Elsewhere { pool: b.clone() });
-    let Head::End { basis: RootBasis::Segment { .. }, .. } = head(&x.log, db).await.head else { panic!("A's End carries no certificate to forge") };
+    let Head::End { basis: RootBasis::Checkpoint(_), .. } = head(&x.log, db).await.head else { panic!("A's End carries no certificate to forge") };
     forged_a.forge(forge);
     forged_a3.forge(forge);
     let log_a: Arc<dyn Log> = Arc::new(log_a.as_writer(key(4)));
@@ -676,7 +743,7 @@ async fn a_moved_end_on_a_minority_certificate_that_declares_no_loss_is_refused(
     let (registers, control, db, x, y, _, log_a) = moved_out_and_forged(forged_minority).await;
     let forged = forged_minority(head(&log_a, db).await.head);
     assert!(matches!(forged, Head::End { lost: false, .. }));
-    assert!(forged.check_basis(log_a.verifier()).is_err(), "a one-reply certificate on an End that declares no loss");
+    assert!(forged.check_basis(&log_a.db_ref(db_id(db)), log_a.verifier(), None).is_err(), "a one-reply certificate on an End that declares no loss");
     assert_eq!(control.pool_move("n", &x.lifecycle, &y.lifecycle).await.unwrap_err().code, "rtdb/fence-certificate");
     assert!(matches!(y.log.head(db_id(db)).await, Err(LogError::NotFound)), "B adopted nothing");
     assert!(registers.name(&pool("b"), "n").await.expect("name").is_none());
@@ -697,7 +764,7 @@ async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done);
     let parked = head(&x.log, db).await;
-    assert!(matches!(parked.head, Head::Cold { basis: RootBasis::Segment { .. }, .. }), "a park from Hot records its certificate");
+    assert!(matches!(parked.head, Head::Cold { basis: RootBasis::Checkpoint(_), .. }), "a park from Hot records its certificate");
     forged.forge(forged_signature);
 
     assert_eq!(y.lifecycle.wake(db, false).await.unwrap_err().code, "rtdb/fence-certificate");
@@ -732,7 +799,7 @@ async fn a_dispose_timer_reading_an_end_on_a_minority_certificate_disposes_nothi
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     assert_eq!(x.lifecycle.end(db).await.expect("end"), Outcome::Done);
     let ended = head(&x.log, db).await;
-    assert!(matches!(ended.head, Head::End { basis: RootBasis::Segment { .. }, lost: false, .. }), "an end from Hot records its certificate");
+    assert!(matches!(ended.head, Head::End { basis: RootBasis::Checkpoint(_), lost: false, .. }), "an end from Hot records its certificate");
     forged.forge(forged_minority);
     let runner = |node: &Node, me: &str| Runner {
         registers: registers.clone(), pool: p.clone(), me: super::rank::uncached(me), log: Arc::clone(&node.log),
@@ -786,7 +853,7 @@ async fn a_dispose_timer_disposes_only_a_checked_end_of_a_drop() {
     // The drop at the writer seals End and leaves one marker, armed after the seal.
     assert_eq!(x.lifecycle.drop_name("n").await.expect("drop at x"), Outcome::Done);
     let ended = head(&x.log, db).await;
-    assert!(matches!(ended.head, Head::End { basis: RootBasis::Segment { .. }, successor: None, lost: false, .. }));
+    assert!(matches!(ended.head, Head::End { basis: RootBasis::Checkpoint(_), successor: None, lost: false, .. }));
     let armed = markers(&registers, &p, db, DueKind::Dispose).await;
     assert_eq!(armed.len(), 1, "the marker armed after the seal replaces the one before it");
 
@@ -873,7 +940,7 @@ async fn a_drop_that_crashed_between_its_seal_and_its_marker_is_disposed_through
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     // The drop's seal, with no marker after it (the one before it was cleared by a runner that read Hot).
     let current = head(&x.log, db).await;
-    x.log.seal(db_id(db), current.version, Next::End { root: None, successor: None, lost: false, evidence: None }).await.expect("seal");
+    x.log.seal(db_id(db), current.version, Next::End { root: Some(root_at(Lsn(0))), successor: None, lost: false, evidence: None, durable: None }).await.expect("seal");
     assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty());
 
     let awake = markers(&registers, &p, db, DueKind::Awake).await;
@@ -933,81 +1000,6 @@ async fn an_awake_marker_on_a_cold_head_settles_without_waking_it() {
     assert!(x.lifecycle.writing().is_empty());
     assert!(markers(&registers, &p, db, DueKind::Awake).await.is_empty(), "the marker settled");
     assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty());
-}
-
-/// An `awake` marker that finds the head parked signs its sealed floor once (`seal_floor`), for a writer that died
-/// between its park CAS and signing its own floor. A refusal never fails the timer: it settles, and only `Unavailable`
-/// re-arms it for the next window, a bounded number of times.
-#[tokio::test]
-async fn an_awake_marker_on_a_cold_head_signs_its_floor_once_and_survives_a_refusal() {
-    let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let p = pool("p");
-    let hooked = Hooked::new(Arc::new(MemoryLog::default().as_writer(key(1))));
-    let x = node(&registers, &storage, vec![(p.clone(), Arc::clone(&hooked) as Arc<dyn Log>)], "x", key(1));
-    let runner = runner_of(&registers, &storage, &p, &x, "x");
-    let db = created(&x, "n").await;
-    let fire = |at: Millis| {
-        let marker = super::timers::awake_marker(&p, db, at, Duration::from_secs(300));
-        let (registers, runner) = (registers.clone(), &runner);
-        async move {
-            registers.arm(&marker, "x").await.expect("arm");
-            runner.fire(&marker, marker.at).await
-        }
-    };
-
-    fire(now_ms()).await.expect("fire");
-    assert_eq!(hooked.floors.load(Ordering::SeqCst), 1, "the floor was signed exactly once");
-    assert!(markers(&registers, &p, db, DueKind::Awake).await.is_empty(), "the marker settled");
-
-    // A refusal other than Unavailable: logged and counted, and the marker settles all the same.
-    *hooked.floor_error.lock() = Some(LogError::Corrupted);
-    let failures = super::timers::seal_floor_failures();
-    fire(now_ms() + 3_600_000).await.expect("a refused floor does not fail the timer");
-    assert_eq!(hooked.floors.load(Ordering::SeqCst), 2);
-    assert!(super::timers::seal_floor_failures() > failures, "the failure is counted");
-    assert!(markers(&registers, &p, db, DueKind::Awake).await.is_empty(), "nothing re-armed");
-
-    // Unavailable: the timer still succeeds, and one marker covers the next window.
-    *hooked.floor_error.lock() = Some(LogError::Unavailable);
-    fire(now_ms() + 7_200_000).await.expect("an unavailable log does not fail the timer");
-    let later = markers(&registers, &p, db, DueKind::Awake).await;
-    assert_eq!(later.len(), 1, "re-armed once for the next window");
-    assert_eq!(registers.marker_name(&later[0]).await.expect("name").as_deref(), Some("seal-floor:1"));
-    assert!(x.lifecycle.writing().is_empty(), "nothing woke it");
-}
-
-#[tokio::test]
-async fn a_pin_expiry_collects_by_witnessed_time_without_waking_or_writing() {
-    let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let p = pool("p");
-    let shared = MemoryLog::default();
-    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
-    let runner = runner_of(&registers, &storage, &p, &x, "x");
-    let db = created(&x, "n").await;
-    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
-    assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done);
-    let parked = head(&x.log, db).await;
-    assert!(matches!(parked.head, Head::Cold { basis: RootBasis::Segment { .. }, .. }), "parked on a sealed segment");
-    let expires: Millis = 1_000_000;
-    let expiry = DueMarker::of_db(p.clone(), expires, DueKind::PinExpiry, db);
-    registers.arm(&expiry, "x").await.expect("arm");
-
-    // The keepers' clocks stand 100 ms short of the expiry, whatever this node's clock says.
-    shared.set_time((expires - 100) * 1_000);
-    runner.fire(&expiry, expires + 60_000).await.expect("a pin not yet expired by witnessed time");
-    assert!(storage.collected.lock().is_empty(), "nothing is collected before the witness passes the expiry");
-    let later = markers(&registers, &p, db, DueKind::PinExpiry).await;
-    assert_eq!(later.len(), 1, "re-armed once");
-    assert_eq!(later[0].at, expires + 60_000 + 101, "at the witness's gap to the expiry");
-
-    shared.set_time((expires + 1) * 1_000);
-    runner.fire(&later[0], later[0].at).await.expect("pin expiry");
-    assert_eq!(*storage.collected.lock(), vec![db], "one collection pass, which may take the pinned root");
-    assert_eq!(head(&x.log, db).await, parked, "nothing woke it or wrote to its head");
-    assert!(x.lifecycle.writing().is_empty(), "no writer opened");
-    assert!(markers(&registers, &p, db, DueKind::PinExpiry).await.is_empty(), "the marker settled and nothing re-armed it");
 }
 
 /// A dropped database storage already tombstoned: a sweep reading its `End` arms nothing.
@@ -1097,6 +1089,8 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
     let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
     let o = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(3))) as Arc<dyn Log>)], "o", key(3));
     let db = created(&x, "n").await;
+    // Flushed once: its newest checkpoint, the parked root a later wake continues, is what survives the loss.
+    let durable = parked_checkpoint(&x, db).await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     let before = head(&o.log, db).await;
     let Head::Hot { genesis, .. } = &before.head else { panic!("awake") };
@@ -1106,7 +1100,7 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
     let evidence = || LossEvidence { keepers: genesis.members[..2].iter().map(|member| member.keeper.0).collect(), ..evidence() };
 
     let orphan = Db(uuid::Uuid::new_v4());
-    let point = storage.loss_successor_root(db, any_parent(db), orphan).await.expect("successor root");
+    let point = storage.loss_successor_root(db, durable.clone(), orphan).await.expect("successor root");
     o.log.create(db_id(orphan), point.fork_root).await.expect("create");
     assert_eq!(head(&o.log, db).await, before, "the refused declaration sealed nothing");
     assert_eq!(o.lifecycle.wake(orphan, false).await.unwrap_err().code, LOSS_UNDECLARED);
@@ -1115,12 +1109,13 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
     let Outcome::Created { db: successor } = o.lifecycle.declare_lost("n", &evidence()).await.expect("declare") else { panic!("no successor") };
     let Head::End { successor: Some((_, named)), lost: true, .. } = head(&o.log, db).await.head else { panic!("D did not end lost") };
     assert_eq!(named, db_id(successor), "the head records the successor link");
-    let Head::Cold { basis: RootBasis::Fork { parent, from: LogForkFrom::Root(prev), cap }, through, .. } = head(&o.log, successor).await.head else {
+    let Head::Cold { basis: RootBasis::Fork { parent, cap }, through, .. } = head(&o.log, successor).await.head else {
         panic!("D′ is adopted on a Fork basis")
     };
-    let Predecessor::Root { digest, through: continued, .. } = &genesis.predecessor else { panic!("D was woken from a root") };
-    assert_eq!((parent.db.0, prev.root, through), (db.0.as_u128(), *digest, *continued), "D′ names the root D's awake head continues");
-    assert_eq!(cap, *continued);
+    let Predecessor::Checkpoint(continued) = &genesis.predecessor else { panic!("D was woken from its parked checkpoint") };
+    assert_eq!(*parent, durable, "D′ forks from D's newest checkpoint");
+    assert_eq!(**continued, durable, "the one D's awake head continues");
+    assert_eq!((cap, through), (durable.through, durable.through));
     assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
     // The lost head carries the minority's certificate, which every reader accepts for a declared loss: it answers
     // Gone (the name binds the successor), not Elsewhere in its own pool.
@@ -1142,6 +1137,7 @@ async fn a_declared_loss_with_a_reachable_quorum_fails_over_and_disposes_of_its_
     let o = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(3))) as Arc<dyn Log>)], "o", key(3));
     let runner = runner_of(&registers, &storage, &p, &o, "o");
     let db = created(&x, "n").await;
+    parked_checkpoint(&x, db).await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     let Head::Hot { genesis, .. } = head(&o.log, db).await.head else { panic!("awake") };
     // The writer died; the operator wrongly believes the keepers did too.
@@ -1219,6 +1215,8 @@ async fn a_fork_whose_edge_close_failed_has_it_closed_by_its_fork_edge_timer() {
     let shared = MemoryLog::default();
     let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
     let parent = created(&x, "n").await;
+    // Parked on a root of its own: a database forks once it has one.
+    parked_checkpoint(&x, parent).await;
 
     storage.refuse_close.store(true, Ordering::SeqCst);
     let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_db::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
@@ -1240,7 +1238,7 @@ async fn a_fork_whose_edge_close_failed_has_it_closed_by_its_fork_edge_timer() {
 }
 
 #[tokio::test]
-async fn an_awake_parent_forks_without_parking_and_its_child_names_the_root_the_parent_continues() {
+async fn an_awake_parent_forks_without_parking_and_its_child_names_the_checkpoint_the_parent_flushed() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
@@ -1250,19 +1248,17 @@ async fn an_awake_parent_forks_without_parking_and_its_child_names_the_root_the_
     assert_eq!(x.lifecycle.wake(parent, false).await.expect("wake"), Outcome::Writing { db: parent });
     let awake = head(&x.log, parent).await;
     let Head::Hot { genesis, .. } = &awake.head else { panic!("awake") };
-    let Predecessor::Root { digest, through, chain, .. } = &genesis.predecessor else { panic!("woken from a root") };
 
     let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_db::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
     assert_eq!(head(&x.log, parent).await, awake, "the parent kept its segment: nothing parked it");
     assert_eq!(x.lifecycle.writing(), vec![parent]);
     let born = head(&x.log, child).await;
-    let Head::Cold { basis: RootBasis::Fork { parent: named, from: LogForkFrom::Root(prev), cap }, through: cut, .. } = &born.head else { panic!("on a Fork basis") };
-    assert_eq!(named.db.0, parent.0.as_u128());
-    assert_eq!((prev.root, prev.through, prev.chain), (*digest, *through, *chain),
-        "the basis names the root the parent's head continues");
-    assert!(prev.leaves.is_empty());
-    assert_eq!(cap, through);
-    assert_eq!(cut, through, "the child's log continues from that root");
+    let Head::Cold { basis: RootBasis::Fork { parent: named, cap }, through: cut, .. } = &born.head else { panic!("on a Fork basis") };
+    assert_eq!(named.db.db.0, parent.0.as_u128());
+    let CheckpointEvidence::Committed { genesis: flushed, .. } = &named.evidence else { panic!("a flush's checkpoint") };
+    assert_eq!(flushed.id(), genesis.id(), "cut by the parent's own writer on the segment it keeps writing");
+    assert_eq!(*cap, named.through);
+    assert_eq!(cut, cap, "the child's log continues from that checkpoint");
     assert_eq!(born.version, HeadVersion(1));
 }
 
@@ -1274,6 +1270,8 @@ async fn a_fork_that_closes_its_own_edge_clears_its_fork_edge_timer() {
     let shared = MemoryLog::default();
     let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
     let parent = created(&x, "n").await;
+    // Parked on a root of its own: a database forks once it has one.
+    parked_checkpoint(&x, parent).await;
 
     let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_db::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
     assert_eq!(*storage.closed_edges.lock(), vec![(parent, child)]);
@@ -1389,6 +1387,7 @@ async fn a_fork_inherits_the_parents_window_capped_by_the_childs_tier() {
     control.route_new("n", &p, Tier::Standard).await.expect("route");
     let Outcome::Created { db: parent } = x.lifecycle.create_windowed("n", Some(3 * DAY)).await.expect("create") else { panic!("not created") };
     assert_eq!(storage.born.lock().get(&parent), Some(&(3 * DAY)));
+    parked_checkpoint(&x, parent).await;
 
     control.route_new("s", &p, Tier::Standard).await.expect("route");
     let Outcome::Created { db: standard } = x.lifecycle.fork_windowed("n", "s", None, None).await.expect("fork") else { panic!("no child") };
@@ -1688,9 +1687,10 @@ async fn may_serve_refuses_a_loss_successor_its_parents_head_does_not_name() {
     let p = pool("p");
     let o = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(3))) as Arc<dyn Log>)], "o", key(3));
     let lost = created(&o, "n").await;
+    let durable = parked_checkpoint(&o, lost).await;
     for parent in [lost, Db(uuid::Uuid::new_v4())] {
         let successor = Db(uuid::Uuid::new_v4());
-        let point = storage.loss_successor_root(parent, any_parent(parent), successor).await.expect("successor root");
+        let point = storage.loss_successor_root(parent, durable.clone(), successor).await.expect("successor root");
         o.log.create(db_id(successor), point.fork_root.clone()).await.expect("create");
         assert!(!storage.may_serve(successor, &point.fork_root).await.expect("may serve"), "a parent with no lost End, or no head");
         assert_eq!(o.lifecycle.wake(successor, false).await.unwrap_err().code, LOSS_UNDECLARED);
@@ -1730,7 +1730,7 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> rtdb_logkeeper::log::lo
         out.extend_from_slice(&u16::try_from(text.len()).unwrap().to_be_bytes());
         out.extend_from_slice(text.as_bytes());
     }
-    let mut out = b"logkeeper/keeper-hint/v4\0".to_vec();
+    let mut out = b"logkeeper/keeper-hint/v5\0".to_vec();
     out.extend_from_slice(&keeper.to_be_bytes());
     text(&mut out, zone);
     text(&mut out, &format!("10.0.0.{keeper}:5448"));
@@ -1739,17 +1739,11 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> rtdb_logkeeper::log::lo
     out.push(0); // serving
     out.extend_from_slice(&expires_at_ms.to_be_bytes());
     out.extend_from_slice(&10u64.to_be_bytes()); // free
-    out.extend_from_slice(&0u32.to_be_bytes()); // day
-    out.extend_from_slice(&0u16.to_be_bytes()); // no epochs
-    out.extend_from_slice(&0u32.to_be_bytes()); // born
-    out.extend_from_slice(&0u32.to_be_bytes()); // since
-    out.extend_from_slice(&1u64.to_be_bytes()); // the keeper's WAL id
-    out.extend_from_slice(&0u32.to_be_bytes()); // forgotten
-    rtdb_logkeeper::log::logkeeper::KeeperHint::decode(&out).expect("a v4 keeper hint")
+    rtdb_logkeeper::log::logkeeper::KeeperHint::decode(&out).expect("a v5 keeper hint")
 }
 
 #[tokio::test]
-async fn a_node_reads_the_keepers_from_their_own_hints_and_skips_the_forget_objects() {
+async fn a_node_reads_the_keepers_from_their_own_hints_and_skips_other_objects() {
     let registers = registers();
     let store = registers.store();
     let far = u64::try_from(rtdb_directory::now_ms()).unwrap() + 60_000;
@@ -1762,7 +1756,7 @@ async fn a_node_reads_the_keepers_from_their_own_hints_and_skips_the_forget_obje
     store.put("keeper/other/a/00/x", hint(9, "a", far).bytes(), rtdb_directory::Expect::Absent).await.unwrap();
     let mut read = super::keeper_hints(store.as_ref(), "cell").await.unwrap();
     read.sort_by_key(|hint| hint.keeper.0);
-    assert_eq!(read, hints.to_vec(), "every hint of the cell, expired or not, and no forget object or other cell's hint");
+    assert_eq!(read, hints.to_vec(), "every hint of the cell, expired or not, and no other object or other cell's hint");
     let eligible = read.iter().filter(|hint| hint.eligible(far - 30_000)).count();
     assert_eq!(eligible, 3, "an expired hint takes no new segment");
 }
@@ -1789,7 +1783,7 @@ async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificate
     assert_eq!(log.limits(), Some(LIMITS));
     let db = db_id(Db(uuid::Uuid::from_u128(7)));
     let born = log.create(db, Bytes::from_static(b"empty")).await.unwrap();
-    let won = log.seal(db, born.version, Next::Hot { writer: writer_key }).await.unwrap();
+    let won = log.seal(db, born.version, Next::Hot { writer: writer_key, checkpoint: None }).await.unwrap();
     assert!(matches!(won.head, Head::Hot { writer, .. } if writer == writer_key));
     let segment = won.head.segment().unwrap();
     log.append(&segment, Lsn(1), vec![Record::plain(Bytes::from_static(b"a"))]).await.unwrap();
@@ -1797,42 +1791,32 @@ async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificate
 
 #[tokio::test]
 async fn the_pool_log_uses_the_shared_parent_root_cache_for_fork_adoption() {
-    use rtdb_logkeeper::log::{CellId, ForkFrom, RootPrev, db_ref, root_digest};
-
     let (logs, writer) = keeper_logs().await;
-    let pool = pool("pool");
-    let log = logs.of(&pool).unwrap();
+    let log = logs.of(&pool("pool")).unwrap();
     let roots = logs.parent_roots().unwrap();
-    let parent_db = DbId(uuid::Uuid::from_u128(7));
-    let parent = db_ref(CellId::new("cell").unwrap(), pool_id(&pool).unwrap(), parent_db);
+    let parent = DbId(uuid::Uuid::from_u128(7));
     let child = DbId(uuid::Uuid::from_u128(8));
+    // The parent writes one record and parks on the checkpoint its fence certifies.
+    let born = log.create(parent, Bytes::from_static(b"empty")).await.unwrap();
+    let woken = log.seal(parent, born.version, Next::Hot { writer, checkpoint: None }).await.unwrap();
+    let segment = woken.head.segment().unwrap();
+    log.append(&segment, Lsn(1), vec![Record::plain(Bytes::from_static(b"a"))]).await.unwrap();
+    let (end, chain, _) = log.fence(&segment).await.unwrap().check(&segment, log.verifier()).unwrap();
     let root = Bytes::from_static(b"parent root");
-    let parked = log.create(parent_db, root.clone()).await.unwrap();
-    let basis = RootBasis::Fork {
-        parent: parent.clone(),
-        from: ForkFrom::Root(Box::new(RootPrev {
-            root: root_digest(&root),
-            through: Lsn(0),
-            chain: EMPTY_CHAIN,
-            basis: RootBasis::Empty,
-            leaves: Vec::new(),
-        })),
-        cap: Lsn(0),
-    };
-    let adopt = || {
-        log.adopt(
-            child, Bytes::from_static(b"child root"), Lsn(0), EMPTY_CHAIN,
-            basis.clone(), Lsn(0), HeadVersion(0),
-        )
-    };
+    let parked = log.seal(parent, woken.version, Next::Cold { root, through: end, chain, leaves: Vec::new(), last_masking: Lsn(0) })
+        .await.unwrap();
+    let checkpoint = parked.head.checkpoint().cloned().expect("a park from Hot carries a checkpoint");
+    let basis = RootBasis::Fork { parent: Box::new(checkpoint.clone()), cap: checkpoint.through };
+    let (through, chain, last_masking) = rtdb_logkeeper::log::fork_child(&checkpoint, checkpoint.through);
+    let adopt = || log.adopt(child, Bytes::from_static(b"child root"), through, chain, basis.clone(), last_masking, HeadVersion(0));
 
-    assert_eq!(adopt().await.unwrap_err(), LogError::RootUnavailable);
+    assert_eq!(adopt().await.unwrap_err(), LogError::RootUnavailable, "the parent's root is fetched to check the basis");
     assert_eq!(log.head(child).await.unwrap_err(), LogError::NotFound);
-    roots.remember(parent, &parked.head, log.verifier());
+    roots.remember(log.db_ref(parent), &parked.head, log.verifier());
 
     let born = adopt().await.unwrap();
-    let woken = log.seal(child, born.version, Next::Hot { writer }).await.unwrap();
-    assert_eq!(woken.head.segment().unwrap().genesis.base, Lsn(1));
+    let woken = log.seal(child, born.version, Next::Hot { writer, checkpoint: None }).await.unwrap();
+    assert_eq!(woken.head.segment().unwrap().genesis.base, Lsn(through.0 + 1));
 }
 
 #[tokio::test]
