@@ -324,7 +324,7 @@ fn stage_over(
                 if let Some(label) = meta.table(table).and_then(|definition| definition.visibility.as_ref()?.label(cells)) {
                     labels.push(label.to_vec());
                 }
-                if adapter_batch {
+                if adapter_batch || *table == store_table() {
                     buffer.put_byte_key(table.clone(), cells.clone(), *valid)?;
                 } else {
                     buffer.put(table.clone(), cells.clone(), *valid)?;

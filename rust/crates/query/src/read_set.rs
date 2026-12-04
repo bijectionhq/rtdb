@@ -163,7 +163,9 @@ fn miss() -> Anomaly { Anomaly::fault("rtdb/read-set-miss", "The resolve read a 
 pub async fn prefetch(
     head: &HeadState, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, at: Cut, admission: &mut Admission,
 ) -> Result<ReadSet> {
-    let named: BTreeSet<TableRef> = keys.iter().map(ReadKey::table).collect();
+    let mut named: BTreeSet<TableRef> = keys.iter().map(ReadKey::table).collect();
+    // A store range nominates its keys from the key index.
+    if keys.iter().any(|key| matches!(key, ReadKey::Range { table, .. } if *table == store_table())) { named.insert(store_keys_table()); }
     let missing = head.unresident(&named);
     let resident;
     let head = if missing.is_empty() { head } else {

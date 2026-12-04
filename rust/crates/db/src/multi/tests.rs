@@ -3874,3 +3874,48 @@ async fn a_repeated_feed_hold_returns_its_original_cut_and_another_cursor_under_
         "replay folds the record's position into the pin",
     );
 }
+
+/// Claims `writer`'s store writer and writes each of `keys` through it, one store append each.
+async fn put_store_keys(writer: &mut MultiDatabase, keys: &[&[u8]]) {
+    use rtdb_index::store::StoreWriterFence;
+    use rtdb_tx::transact::{Guard, StoreAppend, StoreWrite};
+    let database_id = writer.database_id();
+    let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
+    let claim = [3; 16];
+    let generation = writer.transact(&Transact::claim_store_writer(database_id, fence, claim)).await.unwrap().basis.position();
+    for (n, key) in keys.iter().enumerate() {
+        let append = StoreAppend {
+            writes: vec![StoreWrite { key: key.to_vec(), value: Some(b"kept".to_vec()), key_stamp: None, value_stamp: None }],
+            bounds: vec![], derives: vec![], window: Window::default(), alternative: None,
+        };
+        let store = Transact {
+            guards: vec![Guard::StoreWriterGeneration { database_id, fence, generation, claim }],
+            ..request(100 + u8::try_from(n).unwrap(), Op::Store(append))
+        };
+        let receipt = writer.transact(&store).await.unwrap();
+        assert!(matches!(receipt.outcome, rtdb_tx::transact::Outcome::Then), "{receipt:?}");
+    }
+}
+
+/// The store keys `db`'s head lists across the whole key space.
+async fn store_keys_listed(db: &MultiDatabase) -> Vec<Vec<u8>> {
+    use rtdb_index::{catalog::{Limits, UnpublishedBudget}, store::{StoreReads as _, store_table}};
+    let head = db.head();
+    let key = rtdb_query::ReadKey::Range { table: store_table(), lo: Vec::new(), hi: Vec::new() };
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
+    let reads = rtdb_query::prefetch(&head, &db.buffers, &std::collections::BTreeSet::from([key]), head.cut(), &mut admission).await.unwrap();
+    reads.range(&store_table(), &[], &[]).unwrap().iter().map(|(key, _)| key.clone()).collect()
+}
+
+#[tokio::test]
+async fn a_store_append_under_a_claimed_writer_is_staged_and_its_keys_read_back() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    put_store_keys(&mut writer, &[b"one", b"two"]).await;
+    assert_eq!(store_keys_listed(&writer).await, vec![b"one".to_vec(), b"two".to_vec()]);
+    writer.retained_root(None).await.unwrap();
+    assert_eq!(store_keys_listed(&writer).await, vec![b"one".to_vec(), b"two".to_vec()], "the writer reads its flushed key index");
+    assert_eq!(store_keys_listed(&cell.reader(DATABASE).await).await, vec![b"one".to_vec(), b"two".to_vec()]);
+}
