@@ -983,12 +983,28 @@ impl DomainStorage {
             self.units.erase(ring, &edits).await?;
         }
         uploads.name_all().await?;
-        let now = (self.options.clock)();
-        let deadline = Timestamp(erase_by.0.saturating_sub(i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX)));
-        if outcome.punctured > 0 && now > deadline {
-            outcome.late = Some(now);
+        if outcome.punctured > 0 {
+            let deadline = Timestamp(erase_by.0.saturating_sub(i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX)));
+            outcome.late = self.landed_late(erased, deadline).await;
         }
         Ok(outcome)
+    }
+
+    /// A keeper-witnessed lower bound on now, over a fresh challenge after the punctures landed, where it is past
+    /// `deadline`. With no witness the lateness goes unjudged rather than judged on the node's clock.
+    async fn landed_late(&self, erased: &Erased<'_>, deadline: Timestamp) -> Option<Timestamp> {
+        let witnessed = match self.collection_witnesses.as_ref().or(self.time_witnesses.as_ref()) {
+            Some(witnesses) => crate::signed_time::fresh(witnesses.as_ref()).await,
+            None => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unwitnessed", "No keeper witness is wired")),
+        };
+        match witnessed {
+            Ok(witnessed) => (witnessed.lower > deadline).then_some(witnessed.lower),
+            Err(error) => {
+                tracing::error!(metric = "rtdb_erasure_puncture_unjudged", issuer = %erased.issuer, position = erased.position,
+                    code = %error.code, "No keeper witness judges whether an erase's punctures landed by erase_by - L_KEY");
+                None
+            }
+        }
     }
 
     /// Punctures each sketch page a current root of the subtree names that may hold an erased value, where no root

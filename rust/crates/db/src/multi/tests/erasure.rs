@@ -46,6 +46,32 @@ async fn an_erase_reaches_the_issuer_and_a_fork_childs_inherited_and_own_version
         "as of before that version, neither the inherited nor the child's own erased version is read");
 }
 
+/// The erase's `erase_by − L_KEY`, by which its punctures land.
+async fn puncture_deadline(cell: &Cell) -> i64 {
+    let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let erase_by = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap().0.erase_by;
+    erase_by.0 - i64::try_from(rtdb_storage::sealing::keyrings::L_KEY.as_micros()).unwrap()
+}
+
+#[tokio::test]
+async fn a_puncture_is_late_by_keeper_witnessed_time_and_never_by_the_nodes_clock() {
+    let (cell, _parent, _child) = erased_in_a_family().await;
+    let deadline = puncture_deadline(&cell).await;
+    cell.time.store(deadline + 1_000_000, Ordering::SeqCst);
+    cell.time_witnesses.sign(&[(deadline - 10, deadline - 5)]);
+    let outcomes = cell.storage.run_erasures(DATABASE).await.expect("a node clock past the deadline raises nothing");
+    let outcome = outcomes.values().next().expect("the erase has a ledger entry");
+    assert!(outcome.punctured > 0 && outcome.late.is_none(), "{outcome:?}");
+
+    let (cell, _parent, _child) = erased_in_a_family().await;
+    let deadline = puncture_deadline(&cell).await;
+    assert!(cell.time.load(Ordering::SeqCst) < deadline, "the node's clock stands before the deadline");
+    cell.time_witnesses.sign(&[(deadline + 5, deadline + 10)]);
+    let refused = cell.storage.run_erasures(DATABASE).await.expect_err("the keepers' time past the deadline raises it");
+    assert_eq!(refused.code, crate::domain::ERASURE_INCIDENT);
+    assert!(refused.message.as_deref().is_some_and(|message| message.contains("PunctureLate")), "{refused:?}");
+}
+
 #[tokio::test]
 async fn a_descendant_keeps_the_issuers_erase_deadline_across_coverage_passes() {
     let (cell, parent, mut child) = erased_in_a_family().await;
