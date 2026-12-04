@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
-use rtdb_reclaim::{HistoryFloor, Refusal, check_history_floor};
+use rtdb_cell::history::{ReadFloorRefusal, check_read_floor};
 use rtdb_types::{
     TableRef, Timestamp,
-    kernel::{Digest, Hold, HoldId, HoldTarget, Pos, Time},
+    kernel::{Digest, HistoryFloor, Hold, HoldId, HoldTarget, Pos, Time},
 };
 use tonic::Status;
 
@@ -73,19 +73,19 @@ pub fn admit_read_floor(
                 .ok_or_else(incomplete_history)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    check_history_floor(
+    check_read_floor(
         floors,
         &tables,
         cut.position,
         cut.time_micros.map(Timestamp),
     )
     .map_err(|error| match error {
-        Refusal::BelowFloor { floor } => refusal::Reason::BasisRetired(refusal::BasisRetired {
+        ReadFloorRefusal::Retired { floor } => refusal::Reason::BasisRetired(refusal::BasisRetired {
             cause: refusal::RetiredCause::Floor.into(),
             floor: Some(floor),
             guard_index: None,
         }),
-        _ => incomplete_history(),
+        ReadFloorRefusal::Unknown => incomplete_history(),
     })
 }
 

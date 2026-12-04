@@ -37,6 +37,7 @@ pub mod due;
 pub mod edge;
 pub mod format_gate;
 pub mod fresh;
+pub mod history;
 pub mod lifecycle;
 mod local_catalog;
 pub use local_catalog::{LocalAttachment, LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, OpenDatabases, PlacementAt, PlacementToken, Reopen};

@@ -7,7 +7,7 @@ use rtdb_reclaim::erase::{
     TerminalReadback, arm_disposal, authorize_disposal, confirm_disposal, disposal_inventory,
 };
 use rtdb_reclaim::*;
-use rtdb_types::kernel::{Cut, Intake, KeyName, ObjectName, Pos};
+use rtdb_types::kernel::{Cut, HistoryFloor, Intake, KeyName, ObjectName, Pos};
 
 const DATABASE: DatabaseId = DatabaseId([10; 32]);
 const PRODUCER: DatabaseId = DatabaseId([11; 32]);

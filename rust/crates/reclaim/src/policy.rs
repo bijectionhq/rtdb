@@ -1,6 +1,6 @@
 use std::{borrow::Cow, collections::BTreeMap};
 
-use rtdb_types::{TableRef, kernel::Time};
+use rtdb_types::{TableRef, kernel::{HistoryFloor, Time}};
 
 use crate::{DatabaseId, Owner, Position, Reason, Refusal, State};
 
@@ -42,12 +42,6 @@ pub fn expire_feed_holds<'a>(state: &'a State, history: &dyn FeedHoldHistory) ->
         }
     }
     projected
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct HistoryFloor {
-    pub position: Position,
-    pub system_time: Time,
 }
 
 /// Checks every table the read can touch against its floors in the same applied database.

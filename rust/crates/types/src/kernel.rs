@@ -11,6 +11,12 @@ pub type Time = Timestamp;
 pub type Digest = [u8; 32];
 pub type HoldId = u64;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HistoryFloor {
+    pub position: u64,
+    pub system_time: Time,
+}
+
 /// The deepest fork chain a database may sit at the end of (SPEC r4 §8 limit 18): a fork past it is refused.
 pub const MAX_FORK_DEPTH: u32 = 8;
 

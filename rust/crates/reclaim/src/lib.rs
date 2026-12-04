@@ -30,7 +30,7 @@ pub use name::{
     Cuts, Digest, Epoch, DatabaseId, Name, Owner, Position, Reason, Refusal, RootId,
     SourcePosition, Src, Target,
 };
-pub use policy::{FeedHoldHistory, HistoryFloor, check_history_floor, expire_feed_holds};
+pub use policy::{FeedHoldHistory, check_history_floor, expire_feed_holds};
 pub use process::{Age, Dropped, IoPermit, LocalId, Proposal, RootError, RootTable};
 pub use state::{AllocationRecord, AllocationStatus, Installed, Root, State, install};
 pub use step::{

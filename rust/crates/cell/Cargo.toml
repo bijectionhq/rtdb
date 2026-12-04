@@ -10,6 +10,7 @@ description = "RTDB cell: names, routes, members, timers and the database lifecy
 [dependencies]
 rtdb-observe.workspace = true
 rtdb-fold.workspace = true
+rtdb-reclaim = { path = "../reclaim" }
 rtdb-keys.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
