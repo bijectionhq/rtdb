@@ -2127,7 +2127,7 @@ mod tests {
         let mut writer = ArrowFileWriter::new(create_file(&reference).unwrap(), expected.schema_ref()).unwrap();
         writer.write_event_page(&expected, &memory).unwrap();
         writer.finish().unwrap();
-        let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, StatsSeed::for_tests());
+        let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, StatsSeed::for_tests()).sketching();
         metadata.write_leaf(&expected).unwrap();
         let (metadata, _) = metadata.finish().unwrap();
 
@@ -2193,7 +2193,7 @@ mod tests {
 
             let reference = directory.join("rebuilt.arrow");
             let mut writer = ArrowFileWriter::new(create_file(&reference).unwrap(), &schema).unwrap();
-            let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, StatsSeed::for_tests());
+            let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, StatsSeed::for_tests()).sketching();
             let mut leaves = Vec::new();
             for events in events.chunks(page_size) {
                 let batch = rtdb_format::data::copy_event_batch_with_recency(events, fields.clone(), None, false).unwrap();
