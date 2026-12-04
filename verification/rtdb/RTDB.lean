@@ -23,6 +23,7 @@ import RTDB.Multi.Activation
 import RTDB.Serve.DropDeadline
 import RTDB.Serve.Lease
 import RTDB.Serve.Placement
+import RTDB.Serve.SealEvidence
 import RTDB.Liveness.Default
 import RTDB.Read.Ack
 import RTDB.Read.Changes

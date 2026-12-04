@@ -349,6 +349,30 @@ class ShellTests(unittest.TestCase):
             self.assertEqual(len(failures), 1)
             self.assertIn("forbidden a direct prefix sweep in the release function", failures[0])
 
+    def test_exact_seal_cannot_cover_a_different_cut_or_omit_its_kind(self):
+        bound = "Some(seal) if exact => seal.last.0 == covers,"
+        kind = "sealed.is_some_and(|sealed| sealed.kind() == proto::SealKind::Exact && !sealed.genesis.is_empty())"
+        self.check_rejected_replacements(
+            "seal-evidence", "the exact seal ends at the requested cut and the covering seal reaches at least it",
+            bound, (bound.replace("==", ">="),),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", "an exact request requires an inline genesis with an exact seal",
+            kind, (kind.replace("is_some_and", "is_none_or"), kind.replace("proto::SealKind::Exact", "proto::SealKind::Covering")),
+        )
+
+    def test_roll_cannot_accept_an_unverified_or_differently_bound_final_seal(self):
+        verify = "Some(seal) => verify(predecessor, seal)?.end(),"
+        matches = "match reached == (BatchEnd { segment: *id, last: *end, chain: *chain }) {"
+        self.check_rejected_replacements(
+            "seal-evidence", "a roll must match the verified predecessor end and its chain digest",
+            verify, ("Some(seal) => BatchEnd { segment: *id, last: seal.last, chain: seal.chain },",),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", "a roll must match the verified predecessor end and its chain digest",
+            matches, ("match reached.last == *end {",),
+        )
+
     def test_feed_rejects_a_page_from_another_head(self):
         read = "                        let mut page = change_page(self.change_source(&head), &request).await?;"
         self.check_rejected_replacements(

@@ -32,6 +32,7 @@
 | P25 replay, recovered writer admission and receipt identity after classic removal | `db/src/{head,replay}.rs`, `db/src/multi/{seat,flush,pipeline}.rs`, `index/src/catalog/pages/{root,read}.rs`, and `log/src/db_log/replay_order.rs` | `RTDB.Recovery.MultiBindings`, `shells/multi-replay.json`, and the restored `fold` area |
 | P26 ordinary Store order, exact replay and held effects | `tx/src/transact/{store_resolve,candidate,state,db_writer}.rs`, `index/src/{store,visibility}.rs`, `db/src/replay.rs`, and `node/src/serving.rs` | The ordinary Store selection, bound, stamp and held Lean source projections and `verification/lean/ordered_effect_composition.py` |
 | P27 loss witnesses and final-retirement reachability | `db/src/{log_ended,domain/collection,domain/root_registry}.rs` and `multi/src/agent.rs` | `RTDB.Erase.LostRoots` and `shells/lost-roots.json` |
+| P29 roll linkage and exact or covering evidence | `adapter/src/{seal_evidence,validate,flight}.rs` | `RTDB.Serve.SealEvidence` and `shells/seal-evidence.json` |
 | P30 recorded drop deadline and disposal judgement when the record can be read | `cell/src/{lifecycle/drop,lifecycle/create,timers}.rs`, `directory/src/registers/dropped.rs`, `multi/src/{lifecycle_api,agent}.rs`, and `db/src/domain/{collector,erasure}.rs` | `RTDB.Serve.DropDeadline` and `shells/drop-deadline.json` |
 | P31 funded clocks and durable range progression | `tx/src/{resolver,system_time,decision_clock,funded_control}.rs`, `node/src/node/{funded_mutation_clock,durable_range}.rs`, `query/src/{owned_range,owned_range_order}.rs`, and `temporal/src/event_step.rs` | `system_time`, `temporal_admission`, and `shells/funded-clock-range.json` |
 
@@ -149,7 +150,8 @@ The only local resend follows a definite expiry and uses the original position, 
 The rolled tail takes the stand at the swap, after any covered removal, and includes the recovered predecessor.
 A fresh read encountering the new segment waits for publication before checking it against the stand.
 Park and handoff read the head version naming the seat's segment, and a head fork that rolls uses the new base minus one in the parent's application positions.
-The dependency source checks bind Logkeeper `c6d2447fa928010262fa0293fb41d41b6c2e4d0d` from `Writer::reseal` to the same-version CAS and the successful create-only key write before it.
+The dependency source checks bind Logkeeper from `Writer::reseal` to the same-version CAS and the successful create-only key write before it.
+The bound files are identical between the original proof pin `c6d2447fa928010262fa0293fb41d41b6c2e4d0d` and the SCALE-v1.1 pin `9646818f07878dd3661e6adc3778ae069a04d858`.
 The key record carries the expected head version and lives under the database prefix.
 Point `LOGKEEPER_SOURCE` at that checkout for the deferred dependency checks and the control that moves the CAS before key preparation.
 Clause 8's local gate reads the fence flag while holding the capability exclusively, after append and checkpoint calls have returned.
@@ -215,3 +217,6 @@ The incident checks cover the owed set the pass returns. Whether that set contai
 P27 binds the checked `LostEnd` and the successor's own live registration before any release edit.
 The final retirement waits for the lost database's current roots and protects objects other lineage members still reach, using the same refreshed root inventory for orphan collection.
 The origin filter for owed custody destroys and resumption after a marker-before-deregistration failure remain open.
+
+P29 binds reply admission to the requested seal kind and the exact or covering cut, and a roll to the predecessor's verified final seal or empty genesis.
+The signed predecessor link and the consistency of reseal paths remain open.

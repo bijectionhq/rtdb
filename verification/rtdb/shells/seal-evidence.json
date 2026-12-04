@@ -1,0 +1,31 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/adapter/src/validate.rs"
+      ],
+      "require": {
+        "the exact seal ends at the requested cut and the covering seal reaches at least it": "let\\s+exact\\s+=\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Exact;\\s+let\\s+valid\\s+=\\s+match\\s+seal\\s+\\{\\s+Some\\(seal\\)\\s+if\\s+exact\\s+=>\\s+seal\\.last\\.0\\s+==\\s+covers,\\s+Some\\(seal\\)\\s+=>\\s+seal\\.last\\.0\\s+>=\\s+covers,\\s+None\\s+=>\\s+!exact\\s+\\&\\&\\s+genesis\\.predecessor_end\\(\\)\\.0\\s+>=\\s+covers,\\s+\\};",
+        "an exact request requires an inline genesis with an exact seal": "let\\s+valid\\s+=\\s+match\\s+asked\\s+\\{\\s+proto::SealKind::Exact\\s+=>\\s+sealed\\.is_some_and\\(\\|sealed\\|\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Exact\\s+\\&\\&\\s+!sealed\\.genesis\\.is_empty\\(\\)\\),\\s+proto::SealKind::Covering\\s+=>\\s+sealed\\.is_none_or\\(\\|sealed\\|\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Covering\\),\\s+\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter/src/seal_evidence.rs"
+      ],
+      "require": {
+        "a verified predecessor seal is signed under its genesis and at or above its base": "if\\s+!seal\\.verifies_batch\\(\\&genesis\\.header\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(SealRefused::BadSignature\\);\\s+\\}\\s+if\\s+seal\\.last\\s+<\\s+genesis\\.base\\s+\\{\\s+return\\s+Err\\(SealRefused::BelowBase\\);\\s+\\}\\s+Ok\\(VerifiedSeal\\s+\\{\\s+segment:\\s+genesis\\.id\\(\\),\\s+seal:\\s+\\*seal\\s+\\}\\)",
+        "a roll must match the verified predecessor end and its chain digest": "if\\s+\\*id\\s+!=\\s+predecessor\\.id\\(\\)\\s+\\|\\|\\s+successor\\.base\\.0\\.checked_sub\\(1\\)\\s+!=\\s+Some\\(end\\.0\\)\\s+\\{\\s+return\\s+Err\\(SealRefused::OtherSegment\\);\\s+\\}\\s+let\\s+reached\\s+=\\s+match\\s+seal\\s+\\{\\s+Some\\(seal\\)\\s+=>\\s+verify\\(predecessor,\\s+seal\\)\\?\\.end\\(\\),\\s+None\\s+=>\\s+BatchEnd::genesis\\(predecessor\\),\\s+\\};\\s+match\\s+reached\\s+==\\s+\\(BatchEnd\\s+\\{\\s+segment:\\s+\\*id,\\s+last:\\s+\\*end,\\s+chain:\\s+\\*chain\\s+\\}\\)\\s+\\{\\s+true\\s+=>\\s+Ok\\(reached\\),\\s+false\\s+=>\\s+Err\\(SealRefused::Discontinuous\\),\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter/src/flight.rs"
+      ],
+      "require": {
+        "submit validates the requested seal kind": "validate::seal_kind\\(applied\\.sealed\\.as_ref\\(\\),\\s+seal_kind\\)\\?;",
+        "read validates the requested seal kind": "validate::seal_kind\\(evidence\\.and_then\\(\\|evidence\\|\\s+evidence\\.sealed\\.as_ref\\(\\)\\),\\s+seal_kind\\)\\?;"
+      }
+    }
+  ]
+}
