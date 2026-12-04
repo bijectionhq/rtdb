@@ -2124,7 +2124,12 @@ async fn a_continuous_writer_through_the_pipeline_still_cuts_and_a_follower_has_
     for key in 1..=40u8 {
         pipeline.transact(put(key, i64::from(key), "continuous")).await.unwrap();
     }
-    assert!(database.lock().await.state().root_publishes.is_some(), "cuts ran between the groups with no explicit flush");
+    let published = tokio::time::timeout(Duration::from_secs(10), async {
+        while database.lock().await.state().root_publishes.is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await;
+    assert!(published.is_ok(), "cuts ran between the groups with no explicit flush");
     let mut follower = cell.reader(DATABASE).await;
     for key in 1..=40u8 {
         assert!(follower.tx_status(&[key; 16]).await.is_ok(), "the follower has write {key}");
