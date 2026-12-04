@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(writer): start the write worker on demand` (idle-constants): built: no. Run `cargo test --locked -p rtdb-writer --lib a_read_only_attachment_starts_no_pipeline_worker`, `cargo test --locked -p rtdb-writer --lib concurrent_store_leases_and_watch_turns` and `cargo test --locked -p rtdb-writer --lib a_continuous_writer_through_the_pipeline`.
+- `fix(lineage): page fork child membership` (lineage-caps): built: no. Run `cargo test --locked -p rtdb-keys storage::crypt::lineage::tests` and `cargo check --locked -p rtdb-erasure -p rtdb-writer`.
 
 - `refactor(cell): update the local catalog incrementally` (idle-constants): built: no. Run `cargo test --locked -p rtdb-node --test native every_reader_of_one_catalog_version` and `cargo check --locked -p rtdb-ffi`.
 

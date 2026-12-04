@@ -260,3 +260,9 @@ Redirects can resolve a writer through its exact member alias while a new versio
 Name and route keys use `name/<pool>/v2/<hh>/<name>` and `route/<cell>/v2/<hh>/<name>`, with the first SHA-256 byte of the name as `hh`.
 A name page resumes in hashed-key order from the last name's exact key.
 The cutover requires old rows to be rewritten with the new key and envelope before an existing cell starts serving under the new format.
+
+## Paged lineage children
+
+Each child's birth is immutable and is recorded before the parent's `lineage/<db>/children/<child>` entry is published.
+Disposal appends a marker so an old birth retry cannot put a disposed child back in the live view.
+A point lookup reads the one child's entry, and provider enumeration uses pages under one database's prefix.

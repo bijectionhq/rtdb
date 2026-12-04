@@ -76,7 +76,7 @@ fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtd
 async fn protected_roots(store: &dyn ObjectStore, db: Uuid) -> Result<BTreeSet<(u64, Digest)>> {
     let mut protected = BTreeSet::new();
     let lineage = rtdb_keys::storage::crypt::lineage::lineage(store, db).await?;
-    let mut children = lineage.children.clone();
+    let mut children = lineage::children(store, db).await?;
     if let Some(registry) = read_registry(store, db).await? {
         protected.extend(registry.walked().copied());
         children.extend(registry.pins.iter().map(|pin| pin.child));

@@ -483,6 +483,17 @@ impl rtdb_store::ObjectStore for RemoteStore {
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
         self.io.read_async(self.objects.clone(), directory.cloned(), |objects, directory| async move { objects.list(directory.as_ref()).await }).await
     }
+    async fn list_page(&self, directory: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> Result<Vec<StoredObject>> {
+        if !self.cell || self.version_namespace.is_none() {
+            return Ok(self.list(Some(directory)).await?.into_iter()
+                .filter(|object| after.is_none_or(|after| &object.key > after)).take(limit).collect());
+        }
+        let args = (directory.clone(), after.cloned());
+        self.io.read_async(self.objects.clone(), args, move |objects, (directory, after)| async move {
+            objects.list_bounded(Some(&directory), after.as_ref(), limit).await
+        }).await
+    }
+
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
         if self.cell {
             return Err(Error::Remote { key: key.to_string(), message: "Cell storage requires provider retirement authority".into() });
@@ -1106,18 +1117,26 @@ impl RemoteObjects {
     }
 
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
+        self.list_bounded(directory, None, usize::MAX).await
+    }
+
+    async fn list_bounded(&self, directory: Option<&ObjectKey>, after: Option<&ObjectKey>, limit: usize) -> Result<Vec<StoredObject>> {
         let namespace = self.prefix.as_ref().map(|key| provider_path(key.as_str())).transpose()?;
         let path = directory.map(|key| self.path(key)).transpose()?.or_else(|| namespace.clone());
         let prefix = namespace.map(|path| format!("{path}/"));
-        let mut stream = self.client.list(path.as_ref());
+        let mut stream = match after {
+            Some(after) => self.client.list_with_offset(path.as_ref(), &self.path(after)?),
+            None => self.client.list(path.as_ref()),
+        };
         let mut result = Vec::new();
-        while let Some(metadata) = stream.try_next().await.map_err(|error| {
+        while result.len() < limit {
+            let Some(metadata) = stream.try_next().await.map_err(|error| {
             let key = directory.map(ToString::to_string).unwrap_or_default();
             match error {
                 error @ object_store::Error::PermissionDenied { .. } => Error::PermissionDenied { key, message: error.to_string() },
                 error => Error::Remote { key, message: error.to_string() },
             }
-        })? {
+        })? else { break };
             let relative = match &prefix {
                 Some(prefix) => {
                     let Some(relative) = metadata.location.as_ref().strip_prefix(prefix) else { continue };

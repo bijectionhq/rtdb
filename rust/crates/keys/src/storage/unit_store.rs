@@ -638,6 +638,10 @@ impl rtdb_store::ObjectStore for UnitStore {
         self.inner.list(directory).await
     }
 
+    async fn list_page(&self, directory: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> Result<Vec<StoredObject>> {
+        self.inner.list_page(directory, after, limit).await
+    }
+
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
         KeyFamily::of(key)?;
         if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }

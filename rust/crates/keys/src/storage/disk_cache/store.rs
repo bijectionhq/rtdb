@@ -160,6 +160,12 @@ impl rtdb_store::ObjectStore for CachedStore {
         Ok(written)
     }
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { let _scope = self.io.admit_read(self.cache.clone(), (self.namespace.clone(), directory.cloned()))?; let _operation = self.cache.operations.admit()?; self.cache.cancellation.run_until_cancelled(self.remote.list(directory)).await.ok_or_else(cache_closed)? }
+    async fn list_page(&self, directory: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> Result<Vec<StoredObject>> {
+        let _scope = self.io.admit_read(self.cache.clone(), (self.namespace.clone(), Some(directory.clone())))?;
+        let _operation = self.cache.operations.admit()?;
+        self.cache.cancellation.run_until_cancelled(self.remote.list_page(directory, after, limit)).await.ok_or_else(cache_closed)?
+    }
+
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;

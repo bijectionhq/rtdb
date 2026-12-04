@@ -2564,7 +2564,7 @@ async fn a_disposed_childs_tombstone_stays_while_its_parents_registry_pins_it_an
 
     Collector::over(cell.passes.storage()).dispose(cell.end(CHILD).await).await.unwrap();
     assert_eq!(Reclamation::over(cell.passes.storage()).collect_disposed(CHILD).await.unwrap(), rtdb_erasure::DisposalProgress::Gone);
-    assert!(!rtdb_keys::storage::crypt::lineage::lineage(cell.store.as_ref(), DATABASE).await.unwrap().children.contains(&CHILD), "the child has left the lineage");
+    assert!(!rtdb_keys::storage::crypt::lineage::has_child(cell.store.as_ref(), DATABASE, CHILD).await.unwrap(), "the child has left the lineage");
     assert!(cell.storage.disposed(CHILD).await.unwrap(), "the parent's registered pin still reads the child's tombstone");
 
     parent.erasure_work().reclaim_keys().await.unwrap();
@@ -4229,20 +4229,6 @@ async fn the_audit_names_an_object_nothing_accounts_for_as_a_stray_and_deletes_n
     assert!(audit.unreadable.is_empty());
     assert_eq!(audit.strays, vec![stray.clone()], "only the untagged object no root reaches is a stray");
     assert!(cell.store.read_object(&stray, ObjectRead::Whole).await.is_ok(), "the audit deletes nothing");
-}
-
-#[tokio::test]
-async fn a_fork_past_the_fanout_is_refused_and_leaves_the_child_unrecorded() {
-    let cell = Cell::new();
-    let store = cell.store.as_ref();
-    for n in 0..rtdb_keys::storage::crypt::lineage::MAX_FORK_FANOUT as u128 {
-        rtdb_keys::storage::crypt::lineage::record_child(store, DATABASE, Uuid::from_u128(0x1_0000 + n), rtdb_keys::storage::crypt::lineage::Birth::Fork { at: 0, as_of: None }).await.unwrap();
-    }
-    let extra = Uuid::from_u128(0x2_0000);
-    assert!(rtdb_keys::storage::crypt::lineage::record_child(store, DATABASE, extra, rtdb_keys::storage::crypt::lineage::Birth::Fork { at: 0, as_of: None }).await.is_err());
-    rtdb_keys::storage::crypt::lineage::record_child(store, SIBLING, extra, rtdb_keys::storage::crypt::lineage::Birth::Fork { at: 0, as_of: None }).await.expect("the refused child was left with no parent");
-    rtdb_keys::storage::crypt::lineage::record_child(store, DATABASE, Uuid::from_u128(0x1_0000), rtdb_keys::storage::crypt::lineage::Birth::Fork { at: 0, as_of: None }).await
-        .expect("a recorded child's retry is not a new child");
 }
 
 #[tokio::test]

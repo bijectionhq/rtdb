@@ -296,7 +296,7 @@ impl AdapterErase<'_> {
 
 impl AdapterErase<'_> {
     async fn has_fork_child(&self) -> Result<bool> {
-        Ok(!rtdb_keys::storage::crypt::lineage::lineage(self.site.store.as_ref(), self.site.database).await?.children.is_empty())
+        Ok(!rtdb_keys::storage::crypt::lineage::children(self.site.store.as_ref(), self.site.database).await?.is_empty())
     }
 }
 

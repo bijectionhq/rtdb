@@ -1,5 +1,5 @@
 {
- "format_version": 123,
+ "format_version": 124,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -925,7 +925,6 @@
    "rtdb/fork-depth",
    "rtdb/fork-depth-mismatch",
    "rtdb/fork-edge-missing",
-   "rtdb/fork-fanout",
    "rtdb/fork-parent",
    "rtdb/fork-parent-conflict",
    "rtdb/fork-past-pin",

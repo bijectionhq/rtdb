@@ -592,6 +592,7 @@ The register of formats:
 | 121 | Named deadline slots and retry receipts use versioned registers, and the head-change feed carries versioned Due entries. Timer index keys can carry a generation suffix. Readers refuse unknown deadline record and event formats. |
 | 122 | Birth registers use format 3 with immutable feed keys. Logkeeper format 16 binds the key in every head, segment genesis and checkpoint header. Ordered pool feed state uses format 2, and the adapter accepts range cursors. Readers refuse older birth, genesis and feed encodings. |
 | 123 | Name and route registers use format 2 under versioned, SHA-256-sharded keys. Membership snapshots have conditional version reads. Readers refuse old route and name envelopes. |
+| 124 | Lineage manifests use format 3, with child membership in individually keyed, append-only index entries and disposal markers. Format 2 manifests with embedded children are refused. |
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 3) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 
@@ -670,8 +671,9 @@ A writer records, before each `RootPublish`, what the root retires relative to t
 `retired` holds the catalog pages, published objects and unit keys the predecessor reaches and the root does not, and the predecessor's top page; `added` holds the pages, published objects, top page and root object the root brings.
 A record is computed from the writer's committed catalog, so it is true whether or not its `RootPublish` lands.
 
-The lineage manifest `lineage/<db>` records the database's `parent` and `children` beside its fork edges, written by `put_birth_root` before a child's birth root.
-A pass over `db` reads its lineage up to the top ancestor and down through every descendant, ended ones included, refusing past `MAX_FORK_DEPTH` (8) or `MAX_FORK_FANOUT` (256) children of one database rather than read an unbounded family.
+The lineage manifest `lineage/<db>/manifest` records the database's parent and open fork edges.
+Before a fork publishes its birth root, it records the child's birth and appends `lineage/<db>/children/<child>` to the parent's paged index.
+A pass over `db` reads its lineage up to the top ancestor and down through every descendant, ended ones included, refusing past `MAX_FORK_DEPTH` (8) rather than read an unbounded family.
 Each member's current roots are its registered and pinned roots, the roots its open fork edges pin, and its newest root object, or for a child not yet rooted the parent's root its `ForkRoot` names.
 
 A pass over `db`:

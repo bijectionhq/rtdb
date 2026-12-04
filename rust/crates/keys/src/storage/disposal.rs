@@ -70,7 +70,7 @@ pub async fn disposed(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
 /// disposal, comes back for it.
 pub async fn forget_left_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
     let observed = DisposalTombstone::read(store, child).await?;
-    if observed.is_empty() || lineage::lineage(store, parent).await?.children.contains(&child)
+    if observed.is_empty() || lineage::has_child(store, parent, child).await?
         || lineage::exists(store, child).await? || lineage_secrets::has_birth(store, child).await?
     {
         return Ok(());

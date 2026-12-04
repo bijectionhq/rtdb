@@ -115,17 +115,15 @@ entity RootObject {
 enum ForkBirth { fork | declared_loss }
 
 entity LineageManifest {
-    -- One per database, `lineage/<database>`: the parent it was forked from and how it was born of it, every fork child born of it, and its open fork edges.
-    -- A child is recorded on both sides, its own first, before its birth `ForkRoot` is written, and stays a child after its edge closes, until its disposal has finished.
-    -- A child whose own manifest records it born of its parent as `DeclaredLoss` is the declared-loss successor of the parent whose manifest lists it.
-    -- That pair of manifests, both written before the successor exists, both naming it, and both kept while it exists, is the only loss link storage reads; erasure, compaction's erase scope and reads take their loss chains from it, and no `lost/` object exists.
-    -- A database holds at most `MAX_FORK_FANOUT` (256) children: recording one more is refused by the compare-and-swap that would add it, and the child's side is withdrawn.
+    -- One per database, `lineage/<database>/manifest`: its birth and its open fork edges.
+    -- Before writing the birth root, record the child's birth in its own manifest and append its key under the parent's paged `lineage/<database>/children/<child>` index.
+    -- A child's disposal appends a marker under the parent that excludes the child from the index's live view.
+    -- A declared-loss link is visible through the parent's loss index once the general child index also names the successor and the successor's manifest confirms the birth.
     -- A disposed database's manifest stays while it has a child; the last child's disposal removes it.
     -- See: crypt/src/lineage.rs, fold/src/placed_roots.rs (put_birth_root)
     database: Bytes
     parent: Bytes?
     born_as: ForkBirth?
-    children: Set<Bytes>
     edges: Set<ForkEdge>
 }
 

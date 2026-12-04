@@ -694,6 +694,10 @@ impl rtdb_store::ObjectStore for EncryptingStore {
             .map(|stored| self.plain(stored))
             .collect()
     }
+    async fn list_page(&self, directory: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> rtdb_types::store::Result<Vec<StoredObject>> {
+        self.inner.list_page(directory, after, limit).await?.into_iter().map(|stored| self.plain(stored)).collect()
+    }
+
     async fn delete(&self, key: &ObjectKey) -> rtdb_types::store::Result<()> {
         self.inner.delete(key).await
     }

@@ -312,13 +312,11 @@ impl<'a> Family<'a> {
     pub(crate) async fn refresh_members(&mut self, tree: Vec<(Uuid, lineage::Lineage)>) -> Result<()> {
         let store = self.reclamation.storage.store().as_ref();
         let (mut roots, mut disposed_members) = (BTreeSet::new(), BTreeSet::new());
-        let parents: BTreeMap<_, _> = tree.iter().flat_map(|(parent, lineage)|
-            lineage.children.iter().map(move |child| (*child, *parent))).collect();
         let mut members = BTreeSet::new();
         for (member, lineage) in tree {
             let is_disposed = disposed(store, member).await?;
-            if let Some(parent) = parents.get(&member)
-                && !lineage::lineage(store, *parent).await?.children.contains(&member)
+            if let Some(parent) = lineage.parent()
+                && !lineage::has_child(store, parent, member).await?
             {
                 continue;
             }
@@ -447,7 +445,7 @@ impl Reclamation<'_> {
         }
         if released(store, db).await? {
             let lineage = lineage::lineage(store, db).await?;
-            if lineage.children.is_empty() && lineage.edges.is_empty() {
+            if lineage::children(store, db).await?.is_empty() && lineage.edges.is_empty() {
                 DisposalTombstone::write(store, db, lineage.parent()).await?;
                 return Ok(self.dispose_pass(db).await?.0);
             }
@@ -987,7 +985,7 @@ impl Reclamation<'_> {
         // A descendant reads `db_id`'s erase ledger by reference and follows the successors that name its patches; every
         // descendant hangs under a fork child that the lineage manifest still lists.
         let lineage = rtdb_keys::storage::crypt::lineage::lineage(store, db_id).await?;
-        let ledger_kept = !lineage.children.is_empty() || !lineage.edges.is_empty();
+        let ledger_kept = !lineage::children(store, db_id).await?.is_empty() || !lineage.edges.is_empty();
         if !ledger_kept {
             prefixes.extend(super::erase_progress::prefixes(self.storage.domain_name(), db_id));
             prefixes.push(super::erasure::patch_prefix(self.storage.domain_name(), db_id));
@@ -1061,7 +1059,7 @@ impl Reclamation<'_> {
         let tombstones = DisposalTombstone::read(store, db_id).await?;
         let Some(tombstone) = tombstones.first() else { return Ok((0, DisposalProgress::Gone)) };
         let lineage = lineage::lineage(store, db_id).await?;
-        if !lineage.children.is_empty() || !lineage.edges.is_empty() {
+        if !lineage::children(store, db_id).await?.is_empty() || !lineage.edges.is_empty() {
             return Ok((0, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
         }
         let parent = tombstone.parent();
@@ -1081,7 +1079,7 @@ impl Reclamation<'_> {
         let mut deleted = 0;
         if let Some(parent) = parent && (released(store, parent).await? || disposed(store, parent).await?) {
             deleted += Box::pin(self.collect_after_head(parent, true)).await?.deleted;
-            if lineage::lineage(store, parent).await?.children.is_empty()
+            if lineage::children(store, parent).await?.is_empty()
                 && (released(store, parent).await? || disposed(store, parent).await?)
             {
                 return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));

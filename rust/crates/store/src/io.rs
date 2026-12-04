@@ -55,6 +55,11 @@ pub trait ObjectStore: Send + Sync {
     /// Returns the object names reported under a directory, ordered lexicographically.
     /// A listing may observe concurrent writes or deletions while enumerating the names.
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>>;
+    /// Lists at most `limit` keys strictly after `after` within `directory`, in key order.
+    async fn list_page(&self, directory: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> Result<Vec<StoredObject>> {
+        Ok(self.list(Some(directory)).await?.into_iter()
+            .filter(|object| after.is_none_or(|after| &object.key > after)).take(limit).collect())
+    }
     async fn delete(&self, key: &ObjectKey) -> Result<()>;
 
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> {
