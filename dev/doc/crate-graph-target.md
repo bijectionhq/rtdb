@@ -312,8 +312,8 @@ Mutable binder state is scoped to the preparation call.
 `rtdb-index-io` also writes derived files and submits their publication or retirement.
 The passive derived-catalog port supplies the input objects and the files a rebuild replaces.
 
-The passive publication port and its decision belong to `rtdb-index-catalog`.
-Builders submit derived publications through that port to the writer that owns the catalog.
+The catalog decision belongs to `rtdb-index-catalog`.
+Builders submit derived publications through the passive port in `rtdb-index-artefact` to the writer that owns the catalog.
 
 `rtdb-index-artefact` owns the passive artefact definitions, jobs, input descriptions and staged-file measurements.
 The build contract takes those values when it prepares an artefact against a captured catalog.

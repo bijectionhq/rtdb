@@ -5639,7 +5639,9 @@ dependencies = [
 name = "rtdb-index-artefact"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "rtdb-format",
+ "rtdb-index-catalog",
  "rtdb-types",
  "sha2 0.10.9",
 ]
@@ -5648,7 +5650,6 @@ dependencies = [
 name = "rtdb-index-catalog"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "imbl",
  "rtdb-fold",
  "rtdb-index-mask",

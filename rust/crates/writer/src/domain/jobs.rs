@@ -47,7 +47,7 @@ impl SnapshotSource for AtRoot {
 struct Captured { record: Mutex<Option<PublishRecord>>, stop: CancellationToken }
 
 #[async_trait::async_trait]
-impl rtdb_index_catalog::DerivedPublisher for Captured {
+impl rtdb_index_artefact::DerivedPublisher for Captured {
     async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
         let mut captured = self.record.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if captured.is_some() {

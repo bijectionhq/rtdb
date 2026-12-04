@@ -1,5 +1,4 @@
-use rtdb_format::PublishRecord;
-use rtdb_types::{Result, TableRef, kernel::{ObjectName, Pos}};
+use rtdb_types::{TableRef, kernel::{ObjectName, Pos}};
 
 /// The outcome of deciding a publication against a table's catalog.
 /// Every variant other than `Applied` leaves the catalog unchanged.
@@ -31,13 +30,4 @@ pub enum Decision {
     Unregistered(TableRef),
     /// A publication names an oid the registry gives no table.
     UnregisteredOid(u32),
-}
-
-/// Where a builder of derived files submits the publication recording them: the leader's writer in replication's default
-/// mode, the database's writer in Multi.
-/// Resolves once the catalog has folded the publication, with its decision; `AlreadyApplied` and `InputNotLive` are
-/// outcomes rather than errors, and on `InputNotLive` the builder retries on the file that superseded the trie.
-#[async_trait::async_trait]
-pub trait DerivedPublisher: Send + Sync {
-    async fn publish_derived(&self, record: PublishRecord) -> Result<Decision>;
 }

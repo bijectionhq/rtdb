@@ -32,7 +32,7 @@ async fn retire_derived(publisher: &dyn ArtefactPublisher, entry: &rtdb_types::c
 /// A job whose input was superseded meanwhile is no longer wanted: the next look plans it on the trie that replaced it.
 /// Nor is one over data an erase has since tainted: the next look plans it on the erasure rewrite's output.
 async fn build_published(job: &ArtefactJob, builder: &dyn ArtefactBuilder, store: &dyn ObjectStore,
-    snapshots: &dyn SnapshotSource, publisher: &dyn rtdb_index_catalog::DerivedPublisher, cancellation: &CancellationToken,
+    snapshots: &dyn SnapshotSource, publisher: &dyn rtdb_index_artefact::DerivedPublisher, cancellation: &CancellationToken,
 ) -> Result<()> {
     let snapshot = snapshots.snapshot();
     let base = snapshot.head()?.catalog.at();

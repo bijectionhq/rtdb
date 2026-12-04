@@ -448,7 +448,7 @@ pub struct PlannedPublisher<'a> {
 }
 
 #[async_trait::async_trait]
-impl rtdb_index_catalog::DerivedPublisher for PlannedPublisher<'_> {
+impl rtdb_index_artefact::DerivedPublisher for PlannedPublisher<'_> {
     async fn publish_derived(&self, record: PublishRecord) -> Result<CatalogDecision> {
         self.pipeline.publish_job(record, self.planned.clone()).await
     }
