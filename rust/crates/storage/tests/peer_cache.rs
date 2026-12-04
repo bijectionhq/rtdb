@@ -154,7 +154,7 @@ async fn a_miss_is_served_by_the_ranked_peer_without_a_provider_read() {
     third.scan(&key, &bytes, &memory).await;
     let zone = vec![(THIS, address(1)), (NodeId(2), address(2)), (NodeId(3), address(3))];
     let candidates = [(NodeId(2).to_string(), address(2)), (NodeId(3).to_string(), address(3))];
-    let preferred = rtdb_affinity::rank("db/tables/docs/data/file.arrow", &candidates, |(node, _)| node.as_str())[0].1;
+    let preferred = rtdb_types::affinity::rank("db/tables/docs/data/file.arrow", &candidates, |(node, _)| node.as_str())[0].1;
     let connector = Arc::new(InProcess {
         caches: HashMap::from([(address(2), Arc::clone(&second.cache)), (address(3), Arc::clone(&third.cache))]),
         ..InProcess::default()

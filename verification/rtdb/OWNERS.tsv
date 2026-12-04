@@ -46,7 +46,6 @@ rust/Cargo.toml	r-w0-infra
 rust/crates/access/**	eg-w8-access
 rust/crates/adapter-server/**	r-w11-adapter
 rust/crates/adapter/**	r-w11-adapter
-rust/crates/affinity/**	r-w2-replication
 rust/crates/auth/**	r-w2-replication
 rust/crates/azure/**	r-w2-replication
 rust/crates/binder/**	eg-w8-access
@@ -197,6 +196,8 @@ rust/crates/tx/src/transact/custody_*	r-w7-erase
 rust/crates/tx/src/transact/erase_apply.rs	r-w7-erase
 rust/crates/types/**	r-w1-core
 rust/crates/types/src/lineage.rs	eg-multi-holder
+rust/crates/types/src/affinity.rs	r-w2-replication
+rust/crates/types/tests/fixtures/affinity-vectors.json	r-w2-replication
 rust/crates/types/src/interval_step.rs	r-w4-temporal
 rust/crates/types/src/position.rs	r-w2-replication
 rust/crates/types/src/time.rs	r-w4-temporal

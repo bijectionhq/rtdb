@@ -408,7 +408,7 @@ What RTDB already provides, and what the endgame keeps from it:
 | `Subscription` | follower path of `ReplicationDriver` | Reused for log-fed read replicas created on demand |
 | Snapshot read tier | `QueryBasis` and snapshot caps in `node/src/node.rs` | Any member serves reads at a basis at or below the checkpoint |
 | `Session`, `Capability`, gateway | `node/src/session.rs`, `pgwire/src/connection.rs`, `flight-sql` | Session state moves to the gateway; nodes expose a statement RPC |
-| Affinity | none in RTDB; Bijection's `crates/affinity` | New crate `affinity`, ported with its shared test vectors |
+| Affinity | none in RTDB; Bijection's affinity library | `rtdb-types::affinity`, ported with its shared test vectors |
 | Fair cache, quotas | `storage/src/cache.rs`, `base/src/memory.rs` (`MemoryBudget`) | Node-wide fair eviction, per-deployment floors, tail budget, token buckets |
 | Quarantine | none | Activation crash counting in the controller |
 | Lineage, fork, deletion | storage epoch (`StorageEpoch`) for restores | New lineage records, fork checkpoints, deletion proofs |
@@ -854,7 +854,7 @@ Moves are invisible to clients only if the gateway owns connections and session 
    After a writer change, a client opens a new authenticated Flight SQL session to reach the new writer.
    The native `rtdb standalone` launcher exposes Store and supported administration actions on its TLS loopback Flight listener.
    The protocol 3 readiness record includes `store_flight_port` only when that listener is enabled.
-3. **Crate `affinity`**, ported from Bijection's `crates/affinity` with its score vectors, and routing by it (`RouteRead`), with per-key in-flight bounds and pressure.
+3. **Crate `affinity`**, ported from Bijection's affinity library with its score vectors, and routing by it (`RouteRead`), with per-key in-flight bounds and pressure.
    Each pgwire gateway admits at most 4,096 connections overall and 256 for one deployment name by default.
    Set these limits with `--max-connections` and `--max-connections-per-deployment`.
    The overall limit includes connections that have not completed startup.

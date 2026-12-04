@@ -13,7 +13,6 @@ remote = ["dep:object_store", "dep:percent-encoding"]
 percent-encoding = { version = "2.3", optional = true }
 object_store = { workspace = true, optional = true }
 rtdb-observe.workspace = true
-rtdb-affinity.workspace = true
 rtdb-metrics.workspace = true
 rtdb-keys.workspace = true
 rtdb-store.workspace = true

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-FSL-1.1-Apache-2.0
 //! Cache-affinity routing policy shared by every pool.
 //!
 //! A router sends work for one key to the worker whose caches are most likely
@@ -5,7 +6,7 @@
 //! pool uses the same three pieces:
 //!
 //! - [`score`]: a specified rendezvous (highest random weight) hash of a key
-//!   and a worker identity. Its bytes are fixed by `fixtures/vectors.json`,
+//!   and a worker identity. Its bytes are fixed by `tests/fixtures/affinity-vectors.json`,
 //!   which the Go controller mirror checks too, so prewarm hints and dispatch
 //!   agree across languages and toolchains.
 //! - [`rank`] and [`warm_set`]: every worker in preference order, and its first
@@ -28,7 +29,7 @@
 //! one worker value per member, per-(key, worker) in-flight counts and a rank
 //! memo keyed by the membership epoch.
 //!
-//! This crate is pure policy: no transport, clock, membership source or
+//! This module is pure policy: no transport, clock, membership source or
 //! metrics. Writer placement is not affinity: [`score`] may rank the kernel
 //! members that may claim an unplaced namespace, but the catalog record and
 //! its placement epoch are the authority, never this order.
@@ -282,7 +283,7 @@ mod tests {
             score: String,
         }
         let vectors: Vec<Vector> =
-            serde_json::from_str(include_str!("../fixtures/vectors.json")).unwrap();
+            serde_json::from_str(include_str!("../tests/fixtures/affinity-vectors.json")).unwrap();
         assert!(!vectors.is_empty());
         for vector in vectors {
             let hex: String = score(&vector.deployment, &vector.worker)

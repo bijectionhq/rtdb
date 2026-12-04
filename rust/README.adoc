@@ -58,6 +58,8 @@ link:crates/query-sort/README.adoc[rtdb-query-sort] — Stable batch ordering, p
 
 link:crates/query-system/README.adoc[rtdb-query-system] — System-table definitions, catalog bindings and funded Arrow page construction.
 
+`rtdb-types` also owns passive lineage values and rendezvous ranking shared by the cell and cache.
+
 Semantic types, event headers, temporal ceilings, schemas, immutable tries, metadata, and wire codecs are passive objects.
 Temporal calculators and batch builders are single-writer transients that publish only completed values.
 An owning batch or cache lease retains the allocation and its memory charge until the last view is released.

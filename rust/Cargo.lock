@@ -5026,15 +5026,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-affinity"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2 0.10.9",
-]
-
-[[package]]
 name = "rtdb-auth"
 version = "0.1.0"
 dependencies = [
@@ -5099,7 +5090,6 @@ dependencies = [
  "logkeeper-proto",
  "logkeeper-testkit",
  "parking_lot",
- "rtdb-affinity",
  "rtdb-crypt",
  "rtdb-identity",
  "rtdb-index",
@@ -6895,7 +6885,6 @@ dependencies = [
  "parking_lot",
  "percent-encoding",
  "ring",
- "rtdb-affinity",
  "rtdb-columnar",
  "rtdb-keys",
  "rtdb-metrics",

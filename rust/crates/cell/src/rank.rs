@@ -24,7 +24,7 @@ pub struct Candidate {
 /// Orders ring candidates for `key` by rendezvous score over their rank ids, after the hard filters. Pure.
 pub fn order(key: &str, candidates: Vec<Candidate>, now: Millis, format: Option<FormatVersion>) -> Vec<Candidate> {
     let eligible: Vec<Candidate> = candidates.into_iter().filter(|candidate| candidate.record.is_candidate(now, format)).collect();
-    let ranked = rtdb_affinity::rank(key, &eligible, |candidate| candidate.record.rank_id(&candidate.key.node));
+    let ranked = rtdb_types::affinity::rank(key, &eligible, |candidate| candidate.record.rank_id(&candidate.key.node));
     ranked.into_iter().cloned().collect()
 }
 

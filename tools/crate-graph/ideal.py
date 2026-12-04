@@ -19,7 +19,6 @@ MAP = {
     # crate: (band, sub, what it is)
     'rtdb-types': ('base', 0, 'foundation identities, errors, time, values and allocation budgets'),
     'rtdb-text': ('base', 0, 'tokenizer shared by search index and residual check'),
-    'rtdb-affinity': ('base', 0, 'rendezvous ranking primitive used by the peer cache and the cell'),
     'rtdb-columnar': ('base', 1, 'Arrow columns, memory budget'),
     'rtdb-temporal': ('base', 1, 'bitemporal history resolution'),
     'rtdb-identity': ('base', 1, 'node certificates; the log authenticates with them, so they sit above log'),
