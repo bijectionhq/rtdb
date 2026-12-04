@@ -43,6 +43,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(tx): the resolver drops the classic receipt-clock startup` (codex-tx-dead): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-resolve --tests` and `cargo test --locked -p rtdb-resolve --test resolution` with `recovery_refuses_a_result_without_a_receipt_clock` and `supplied_time_retries_use_the_receipt_before_assigning_a_new_time` separately.
 - `tidy(tx): the Rust resolver drops its classic skip wrapper` (codex-tx-dead): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-resolve --tests` and `cargo test --locked -p rtdb-resolve --test resolution` with `transaction_trace_counts_sql_operations_and_reports_zero_for_a_source_abort`, `ingestion_metrics_count_operation_aborts` and `source_abort_stages_only_its_aborted_row_and_smooths_time` separately.
 - `tidy(resolve): preserve open transaction teardown order` (codex-opentx): built: no. Run `cargo check --locked -p rtdb-resolve --tests` and `cargo test --locked -p rtdb-resolve --lib transaction_resolution_registers_no_catalog_with_storage`.
 - `refactor(resolve): give direct document writes their own passive part` (codex-opentx): built: no. Run `cargo check --locked -p rtdb-resolve --tests`, `cargo test --locked -p rtdb-resolve --test resolution create_only_insert_checks_staged_intervals_and_replays_atomic_outcomes` and `cargo test --locked -p rtdb-resolve --test resolution arrow_replay_insert_batches_keep_replica_bytes_and_first_failure`.

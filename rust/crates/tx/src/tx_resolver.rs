@@ -78,8 +78,6 @@ impl TxResolver {
         }
     }
 
-    pub fn receipt_clock_ready(&self) -> bool { self.observed_receipt_time().is_some() }
-
     pub fn preserve_receipt_clock(&mut self, previous: &Self) {
         if let (Some(head), Some(prior)) = (&mut self.resolved_head, &previous.resolved_head)
             && head.key == prior.key
@@ -88,15 +86,6 @@ impl TxResolver {
         }
     }
 
-    pub async fn initialize_receipt_clock(&mut self, applied: Read) -> Result<()> {
-        if let Some(head) = &mut self.resolved_head && head.receipt_time.is_none() {
-            if applied.tx_basis() != Some(head.key) {
-                return Err(Anomaly::fault("rtdb.tx/receipt-predecessor", "The receipt clock requires the exact applied predecessor"));
-            }
-            head.receipt_time = Some(self.resolve.head_receipt_time(applied, head.key).await?);
-        }
-        Ok(())
-    }
     pub fn source_position(&self) -> SourcePosition { self.source_position }
     pub fn external_token(&self) -> Option<&[u8]> { self.external_token.as_deref() }
     pub fn staged_rows(&self) -> Result<u64> { self.queue.iter().try_fold(0u64, |rows, tx| rows.checked_add(tx.writes().row_count()?).ok_or_else(overflow)) }

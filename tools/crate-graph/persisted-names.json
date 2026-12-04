@@ -742,7 +742,6 @@
    "rtdb.tx/private-replay-duplicate",
    "rtdb.tx/private-replay-marker",
    "rtdb.tx/private-replay-outcome",
-   "rtdb.tx/receipt-predecessor",
    "rtdb.tx/receipt-row",
    "rtdb.tx/removed-operation",
    "rtdb.tx/resolved-basis",
