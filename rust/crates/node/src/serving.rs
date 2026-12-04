@@ -402,6 +402,29 @@ pub(crate) fn append_change_rows(
 }
 
 /// The image `history` (newest first) shows at `valid_at`: the newest event covering it, if a put.
+/// Test infrastructure: the rows of `ids` in `table` that `view` reads, each at its cut's system time, fetched through
+/// `files`, and how many rows of `table` the view reads in all. Rows, count and cut come from the one view, so a caller
+/// reporting them reports one read.
+#[cfg(feature = "testing")]
+pub async fn visible_rows(
+    view: &QueryView, files: &Arc<BufferPool>, table: &TableRef, ids: &[EntityId],
+) -> Result<(Vec<(EntityId, Arc<StructFields<Value>>)>, u64)> {
+    let iids = view.snapshot.snapshot().iids(table);
+    let points = ids.iter().map(|id| (id.clone(), iids.of(id))).collect::<Vec<_>>();
+    let count = ReadKey::Count { table: table.clone(), range: rtdb_query::CountRange::Present { columns: vec!["_id".into()], valid_at: None } };
+    let keys = points.iter().map(|(_, iid)| ReadKey::Point { table: table.clone(), iid: *iid })
+        .chain(std::iter::once(count.clone())).collect::<BTreeSet<_>>();
+    let reads = reads::read(view.snapshot.head(), files, &keys, view.cut, 64 << 20).await?;
+    let mut rows = Vec::new();
+    for (id, iid) in points {
+        if let Some(image) = image_at(reads.point(table, iid)?, view.cut.system_time) {
+            rows.push((id, image));
+        }
+    }
+    let total = reads.count(&count).ok_or_else(|| Anomaly::fault("rtdb/read-set-miss", "The count was not prefetched"))?;
+    Ok((rows, total))
+}
+
 pub(crate) fn image_at(history: &[StoredEvent], valid_at: Timestamp) -> Option<Arc<StructFields<Value>>> {
     match &history.iter().find(|event| event.valid_time.contains(valid_at))?.operation {
         StoredOperation::Put(cells) => Some(Arc::new(cells.clone())),

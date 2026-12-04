@@ -34,7 +34,8 @@ use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_storage::MemoryStore;
 use rtdb_storage::sealing::keyrings::UnitKeyrings;
 use rtdb_tx::transact::{Cell as TxCell, Op, Row, Transact, Window};
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Timestamp, Value};
+use rtdb_node::serving::{QuerySource, cut::Reads};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::At};
 use signed_logkeeper::stream::log::port::PortError;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -57,7 +58,6 @@ use tokio_util::sync::CancellationToken;
 // - Witnessed time: `Cell::advance_witness(by)` moves every keeper's clock, `Cell::witness(pool)` asks the keepers
 //   (`LogApi::witness`), and `Node::pin_expiry()` fires the pool's PinExpiry timers once.
 // Stubbed (`todo!()`):
-// - `Node::fresh_cut`: waits on `Fresh.cut()`, which storage's §0 lane adds to the fresh read's result.
 // - `Node::checkpoint`: no forced flush is reachable without a db accessor (the writer seam has none).
 
 pub const CELL: &str = "cell";
@@ -558,9 +558,22 @@ impl Node {
         todo!("a forced flush: no flush is reachable from the harness without a db accessor (the writer seam has none)")
     }
 
-    /// The commit the last fresh read on `db` answered at.
-    pub async fn fresh_cut(&self, _db: Db) -> Result<Lsn> {
-        todo!("the fresh read's cut: waits on `Fresh.cut()`, which storage's §0 lane adds to the fresh read's result")
+    /// One fresh read of `docs` on this node, through the reader rule: the cut it answered at, `_id → v` of the rows
+    /// `ids` names, and how many rows `docs` holds, all as of that cut and from the one view. A node that cannot
+    /// confirm it covers every commit refuses (`NOT_HELD`).
+    pub async fn fresh_read(&self, db: Db, ids: &[i64]) -> Result<(Lsn, BTreeMap<i64, String>, u64)> {
+        let database = self.server.node().catalog().database(&catalog_name(LineageDbId(db.0)))?;
+        let driver = database.serving_driver().ok_or_else(|| Anomaly::fault("rtdb.e2e/no-driver", "A placed database serves through a driver"))?;
+        let files = driver.files().ok_or_else(|| Anomaly::fault("rtdb.e2e/no-files", "A placed database reads through its own pool"))?;
+        let source = QuerySource::new(At::Linearizable, Reads::Tables(vec![docs()]));
+        let view = driver.query(source, false, self.server.node().now(), &CancellationToken::new()).await?;
+        let ids = ids.iter().copied().map(EntityId::Integer).collect::<Vec<_>>();
+        let (rows, total) = rtdb_node::serving::visible_rows(&view, &files, &docs(), &ids).await?;
+        let rows = rows.into_iter().map(|(id, row)| match (id, row.get("v")) {
+            (EntityId::Integer(id), Some(Value::Utf8(v))) => Ok((id, v.clone())),
+            (id, _) => Err(Anomaly::fault("rtdb.e2e/row", format!("{id:?}: {row:?}"))),
+        }).collect::<Result<_>>()?;
+        Ok((Lsn(view.cut.basis.position()), rows, total))
     }
 
     /// Fires every PinExpiry timer of this node's pool once, whatever time the node's clock says: the timer itself

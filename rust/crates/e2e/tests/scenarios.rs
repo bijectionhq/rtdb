@@ -189,7 +189,6 @@ async fn a_parks_drop_verifies_its_checkpoint_against_the_stored_root_and_erases
 //    in the same interval.
 // Must NOT happen: C sees row 2 or 3; C shares a K_S with P; the fork CASes P's head; C paced on its own lineage.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "waits on the writer's policy flush (WP3/db): a served database cuts no root after acknowledged writes (the domain store holds only its birth root however long it waits, with flush_max_age zero), so no retained root at or before a past cut exists and the act refuses rtdb/basis-retired"]
 async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_writes() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -226,7 +225,6 @@ async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_w
 //    back with it.
 // Must NOT happen: a new database id; a rebind of the name "orders"; the undone rows visible after step 2.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "waits on the writer's policy flush (WP3/db): a served database cuts no root after acknowledged writes (the domain store holds only its birth root however long it waits, with flush_max_age zero), so no retained root at or before a past cut exists and the act refuses rtdb/basis-retired"]
 async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_name() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -531,7 +529,6 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
 // Must NOT happen: a wake (no `Hot` head, no new K_S); a write (no version moves on a timer step); a collection judged
 //    by the node clock; a second collection of the same family.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "waits on db: the family's fork at the founder's head refuses rtdb/multi-replay (write outcome unknown) on main at cd60464612 (rtdb/basis-retired, the writer's flush cut, at 3791d26095); the founder's park then waits on db park (rtdb/writer-fenced)"]
 async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_time_without_waking_or_writing() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -737,16 +734,50 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
 // Actions and assertions:
 // 1. A creates D, writes rows 1..n: `Hot { S1, writer: A }`, v=2. C's fresh read on A returns commit k_1 and rows
 //    through k_1.
-// 2. Kill A after one more acknowledged write (commit k_2 > k_1), before any read observes it.
+// 2. Kill A after one more acknowledged write, whose fresh read on A returns commit k_2 > k_1.
 // 3. After MEMBER_TTL + 2q, B fails D over (`Hot { S2, writer: B }`, v=3).
 // 4. C's fresh read on B returns commit >= k_2 and every acknowledged row; each later fresh read returns a commit
 //    no lower than the previous one.
-// 5. A fresh read invoked during the failover answers only from a quorum response received after it was invoked, all
-//    unfenced, with `commit >= target`; otherwise it waits or refuses, it never answers stale.
+// 5. A fresh read invoked on B during the failover refuses (B does not serve D yet, or `NOT_HELD`), or answers at a
+//    commit >= k_2, from a quorum response received after it was invoked, all unfenced, with `commit >= target`; it
+//    never answers stale.
 // Must NOT happen: a fresh read on B lower than one already returned on A; an answer from a fenced keeper.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "waits on the fresh read's cut: `Fresh.cut()`, which storage's §0 lane adds (`Node::fresh_cut` is `todo!()`)"]
 async fn fresh_reads_never_go_backwards_across_a_failover() {
-    todo!()
+    const IDS: [i64; 4] = [1, 2, 3, 4];
+    let cell = Cell::new();
+    let first = cell.start_node().await.unwrap();
+    let second = cell.start_node().await.unwrap();
+    let db = first.create("orders").await.unwrap();
+    first.put(db, &[(1, "one"), (2, "two")]).await.unwrap();
+    let (k1, rows, total) = first.fresh_read(db, &IDS).await.unwrap();
+    assert_eq!((rows, total), (docs(&[(1, "one"), (2, "two")]), 2));
+
+    first.put(db, &[(3, "unread")]).await.unwrap();
+    let (k2, _, total) = first.fresh_read(db, &IDS).await.unwrap();
+    assert!(k2 > k1 && total == 3, "the acknowledged write commits past the first read: {k2:?} > {k1:?}");
+    first.kill().await;
+
+    match second.fresh_read(db, &IDS).await {
+        Ok((during, ..)) => assert!(during >= k2, "a fresh read during the failover never answers stale: {during:?} >= {k2:?}"),
+        Err(refused) => assert!(
+            [rtdb_node::NOT_HELD, "xtdb/unknown-db"].contains(&refused.code.as_ref()),
+            "a node that does not serve D, or cannot confirm its head, refuses: {refused:?}",
+        ),
+    }
+    tokio::time::sleep(MEMBER_TTL + Q * 2).await;
+
+    second.session(db).await.unwrap();
+    let (mut last, rows, total) = second.fresh_read(db, &IDS).await.unwrap();
+    assert!(last >= k2, "the first fresh read after the failover is no lower than one already returned: {last:?} >= {k2:?}");
+    assert_eq!((rows, total), (docs(&[(1, "one"), (2, "two"), (3, "unread")]), 3));
+    second.put(db, &[(4, "after failover")]).await.unwrap();
+    for _ in 0..3 {
+        let (now, ..) = second.fresh_read(db, &IDS).await.unwrap();
+        assert!(now >= last, "each later fresh read is no lower than the previous one: {now:?} >= {last:?}");
+        last = now;
+    }
+    assert!(last > k2, "the write after the failover moves the cut");
+    second.kill().await;
 }
 

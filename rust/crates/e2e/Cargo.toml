@@ -23,7 +23,7 @@ rtdb-logkeeper = { path = "../logkeeper", features = ["testing"] }
 signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "3d972be31dc0c08fab178f73e1fb0657a4686d34", features = ["testing"] }
 rtdb-lineage.workspace = true
 rtdb-multi.workspace = true
-rtdb-node = { workspace = true, features = ["multi"] }
+rtdb-node = { workspace = true, features = ["multi", "testing"] }
 rtdb-server = { workspace = true, features = ["multi"] }
 rtdb-storage.workspace = true
 rtdb-tx.workspace = true
