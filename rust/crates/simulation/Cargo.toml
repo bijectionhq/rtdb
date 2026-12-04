@@ -11,14 +11,24 @@ description = "Deterministic inputs and effect delivery for RTDB cell tests"
 path = "src/cell.rs"
 
 [features]
-dst = ["dep:bytes", "dep:rtdb-logkeeper", "dep:serde_json", "tokio/test-util"]
+dst = [
+    "dep:bytes",
+    "dep:rtdb-logkeeper",
+    "dep:serde_json",
+    "dep:signed-logkeeper",
+    "tokio/test-util",
+]
 
 [dependencies]
 bytes = { workspace = true, optional = true }
 rtdb-logkeeper = { path = "../logkeeper", features = ["dst"], optional = true }
 rtdb-types = { path = "../types", default-features = false }
 serde_json = { workspace = true, optional = true }
+signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "06678a901957e2f762e3f56547fe21ac05350863", features = ["stream"], optional = true }
 tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

@@ -21,6 +21,10 @@ mod tape;
 mod registers;
 
 #[cfg(feature = "dst")]
+#[path = "cell/durable_keepers.rs"]
+mod durable_keepers;
+
+#[cfg(feature = "dst")]
 #[test]
 fn cell_copies_match_the_segment_and_record_at_each_acknowledged_position() {
     use bytes::Bytes;

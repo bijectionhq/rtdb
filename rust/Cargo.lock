@@ -5963,9 +5963,11 @@ name = "rtdb-simulation"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "logkeeper",
  "rtdb-logkeeper",
  "rtdb-types",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 
