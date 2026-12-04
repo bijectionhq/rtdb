@@ -1886,6 +1886,19 @@ impl TransactionBuffer {
 
     pub fn put(&mut self, table: TableRef, document: StructFields<Value>, valid_time: Interval) -> Result<()> {
         let id = document.get("_id").ok_or_else(|| invalid("Put document has no _id"))?.entity_id()?;
+        self.put_with_id(table, document, valid_time, id)
+    }
+
+    /// Stages a resolved ordered byte-table put under its original binary key.
+    pub fn put_byte_key(&mut self, table: TableRef, document: StructFields<Value>, valid_time: Interval) -> Result<()> {
+        let Some(Value::Binary(key)) = document.get("_id") else {
+            return Err(invalid("An ordered byte-table put requires a binary _id"));
+        };
+        let id = EntityId::Binary(key.clone());
+        self.put_with_id(table, document, valid_time, id)
+    }
+
+    fn put_with_id(&mut self, table: TableRef, document: StructFields<Value>, valid_time: Interval, id: EntityId) -> Result<()> {
         let iid = self.iids(&table).of(&id);
         self.append(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Put(document), recency: None })
     }

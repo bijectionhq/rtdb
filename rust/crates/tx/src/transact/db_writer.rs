@@ -279,7 +279,7 @@ pub(crate) struct Staged {
 /// takes its oid from the whole staged write, the system tables staging adds included, so such a record is staged
 /// over an estimate first and again over the oids its write gives when the estimate missed.
 pub(crate) fn stage(
-    base: &HeadState, cut: Cut, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>,
+    base: &HeadState, cut: Cut, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_batch: bool,
 ) -> Result<Staged> {
     let catalog = base.snapshot.table_catalog();
     let addressed: BTreeSet<&TableRef> = effects.iter().filter_map(|effect| match effect {
@@ -288,15 +288,15 @@ pub(crate) fn stage(
     }).collect();
     let renewed = renewed_tables(&base.meta, effects);
     if renewed.is_empty() && addressed.iter().all(|table| catalog.entry(table).is_some()) {
-        return stage_over(base, catalog, cut, effects, receipt, memory);
+        return stage_over(base, catalog, cut, effects, receipt, memory, adapter_batch);
     }
     let oids = |catalog: &TableCatalog| addressed.iter().map(|table| catalog.entry(table).map(|entry| entry.oid)).collect::<Vec<_>>();
     let estimate = catalog.with_renewed_oids(&renewed)?
         .with_entries_for(effects.iter().filter_map(Effect::written_table).chain(addressed.iter().copied()).cloned())?;
-    let staged = stage_over(base, &estimate, cut, effects, receipt.clone(), memory)?;
+    let staged = stage_over(base, &estimate, cut, effects, receipt.clone(), memory, adapter_batch)?;
     let written = staged.write.register_tables(catalog)?;
     if oids(&estimate) == oids(&written) { return Ok(staged); }
-    let restaged = stage_over(base, &written, cut, effects, receipt, memory)?;
+    let restaged = stage_over(base, &written, cut, effects, receipt, memory, adapter_batch)?;
     if oids(&restaged.write.register_tables(catalog)?) != oids(&written) {
         return Err(Anomaly::fault("rtdb.tx/unstable-oids", "Restaging a record changed the tables its write registers"));
     }
@@ -304,7 +304,7 @@ pub(crate) fn stage(
 }
 
 fn stage_over(
-    base: &HeadState, catalog: &TableCatalog, cut: Cut, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>,
+    base: &HeadState, catalog: &TableCatalog, cut: Cut, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_batch: bool,
 ) -> Result<Staged> {
     let addresses = rtdb_index::fold_meta::Addresses::new(catalog, base.snapshot.lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot.clone(), tx_key(cut)?, Arc::clone(memory))?;
@@ -322,7 +322,11 @@ fn stage_over(
                 if let Some(label) = meta.table(table).and_then(|definition| definition.visibility.as_ref()?.label(cells)) {
                     labels.push(label.to_vec());
                 }
-                buffer.put(table.clone(), cells.clone(), *valid)?;
+                if adapter_batch {
+                    buffer.put_byte_key(table.clone(), cells.clone(), *valid)?;
+                } else {
+                    buffer.put(table.clone(), cells.clone(), *valid)?;
+                }
             }
             Effect::Delete { table, id, valid } => buffer.delete(table.clone(), id, *valid)?,
             Effect::Erase { table, id } => {

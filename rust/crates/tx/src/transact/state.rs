@@ -396,7 +396,7 @@ impl TransactState {
         let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
         let stored = StoredReceipt::of(receipt.clone(), tx);
         let row = stored.row(tx.receipt_namespace)?;
-        let Staged { write, meta } = stage(&self.head, cut, &with_store_reading(&receipt, &effects), Some(row), &self.memory)?;
+        let Staged { write, meta } = stage(&self.head, cut, &with_store_reading(&receipt, &effects), Some(row), &self.memory, tx.adapter_frame.is_some())?;
         let (taints, owed) = taints(&self.head, &meta, &effects, cut.basis.position())?;
         self.head = HeadState {
             snapshot: self.head.snapshot.with_applied(&write)?,
@@ -619,7 +619,7 @@ pub(super) fn resolve(
         super::decide::Decision::Append { position, tx, cut } => {
             let stored = StoredReceipt::of(tx.receipt.clone(), &tx);
             let row = stored.row(tx.receipt_namespace)?;
-            let Staged { write, meta } = stage(head, cut, &with_store_reading(&tx.receipt, &tx.effects), Some(row), memory)?;
+            let Staged { write, meta } = stage(head, cut, &with_store_reading(&tx.receipt, &tx.effects), Some(row), memory, tx.adapter_frame.is_some())?;
             let record = TransactionRecord::Tx(tx);
             Ok(Resolved::Decided(PreparedAppend { position, record, meta, cut }, write))
         }

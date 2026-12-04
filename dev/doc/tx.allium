@@ -2333,6 +2333,7 @@ open question "Which Flight SQL sessions may use a transaction or prepared-state
     -- Authenticated callers are session-specific, while anonymous sessions share one Caller.
 
 -- Adapter submission uses the confirmed predecessor for receipts, guard evidence, and row values.
+-- Staging and replay use the original binary identity of each adapter byte-table put.
 -- A retained comparable receipt replays its recorded outcome when the submitted body matches.
 -- A retained redacted receipt refuses with its original position.
 -- Each unchanged guard checks its own table and half-open byte range for touches after its basis through the predecessor.

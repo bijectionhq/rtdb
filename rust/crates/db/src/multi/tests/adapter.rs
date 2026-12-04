@@ -50,6 +50,7 @@ async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_rece
     let (mut writer, epoch) = writer_with_history(&cell).await;
 
     let first = submission(&writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    cell.at(first.requested.0);
     let applied = submit(&mut writer, epoch, first.clone()).await;
     assert!(matches!(applied.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })), "{applied:?}");
     assert_eq!(applied.system_time, first.requested, "the batch is stored at exactly its requested time");
