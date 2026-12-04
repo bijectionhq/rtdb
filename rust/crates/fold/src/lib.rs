@@ -22,6 +22,8 @@ pub mod digest;
 pub mod erase_mask;
 pub mod history;
 pub mod install;
+#[path = "catalog/publish_step.rs"]
+pub mod publish_step;
 pub mod root_metadata;
 pub mod sketch;
 pub mod store_writer;

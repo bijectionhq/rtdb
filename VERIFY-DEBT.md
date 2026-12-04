@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(fold): own the proved catalog publication decisions` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-pages --lib publish` and the Verus `catalog_publish` area with its mutation controls.
+
 - `refactor(storage): own authenticated unit I/O` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-storage --lib unit_store; cargo check --locked -p rtdb-erasure -p rtdb-host -p rtdb-writer --all-features --tests.
 - `fix(build): session declares Arrow selection` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node --all-features --tests` and `cargo test --locked -p rtdb-session --lib execute_forwards`.
 

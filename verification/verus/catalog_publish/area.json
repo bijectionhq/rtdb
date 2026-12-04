@@ -2,18 +2,18 @@
   "summary": "The catalog guards cannot skip a live-index interval, absorb an erase beyond a rewrite, or close markers ahead of the flushed history floor. Object lifetimes exclude the removal cut. Custody rewrites clear taint only with witnessed exclusions and preserve taint they carry.",
   "flags": ["--no-external-by-default", "--verify-module", "publish_step", "--verify-module", "laws", "--rlimit", "40"],
   "required_functions": {
-    "proof::publish_step::attaches_tail": "rust/crates/index/src/catalog/publish_step.rs",
-    "proof::publish_step::erase_since_plan": "rust/crates/index/src/catalog/publish_step.rs",
-    "proof::publish_step::erase_witness_covers_input": "rust/crates/index/src/catalog/publish_step.rs",
-    "proof::publish_step::accepts_erase_position": "rust/crates/index/src/catalog/publish_step.rs",
-    "proof::publish_step::can_close_below": "rust/crates/index/src/catalog/publish_step.rs",
-    "proof::publish_step::covers_cut": "rust/crates/index/src/catalog/publish_step.rs",
-    "proof::publish_step::input_available": "rust/crates/index/src/catalog/publish_step.rs",
-    "proof::publish_step::revocation_taints_input": "rust/crates/index/src/catalog/publish_step.rs",
-    "proof::publish_step::revocation_witness_covers_input": "rust/crates/index/src/catalog/publish_step.rs",
-    "proof::publish_step::output_excludes_revoked_group": "rust/crates/index/src/catalog/publish_step.rs",
-    "proof::publish_step::revocation_carried": "rust/crates/index/src/catalog/publish_step.rs",
-    "proof::publish_step::exclusion_backed_by_plan": "rust/crates/index/src/catalog/publish_step.rs",
+    "proof::publish_step::attaches_tail": "rust/crates/fold/src/catalog/publish_step.rs",
+    "proof::publish_step::erase_since_plan": "rust/crates/fold/src/catalog/publish_step.rs",
+    "proof::publish_step::erase_witness_covers_input": "rust/crates/fold/src/catalog/publish_step.rs",
+    "proof::publish_step::accepts_erase_position": "rust/crates/fold/src/catalog/publish_step.rs",
+    "proof::publish_step::can_close_below": "rust/crates/fold/src/catalog/publish_step.rs",
+    "proof::publish_step::covers_cut": "rust/crates/fold/src/catalog/publish_step.rs",
+    "proof::publish_step::input_available": "rust/crates/fold/src/catalog/publish_step.rs",
+    "proof::publish_step::revocation_taints_input": "rust/crates/fold/src/catalog/publish_step.rs",
+    "proof::publish_step::revocation_witness_covers_input": "rust/crates/fold/src/catalog/publish_step.rs",
+    "proof::publish_step::output_excludes_revoked_group": "rust/crates/fold/src/catalog/publish_step.rs",
+    "proof::publish_step::revocation_carried": "rust/crates/fold/src/catalog/publish_step.rs",
+    "proof::publish_step::exclusion_backed_by_plan": "rust/crates/fold/src/catalog/publish_step.rs",
     "proof::laws::a_tail_cannot_skip_unflushed_rows": "verification/verus/catalog_publish/laws.rs",
     "proof::laws::a_recorded_rewrite_can_cover_only_earlier_erases": "verification/verus/catalog_publish/laws.rs",
     "proof::laws::a_floor_needs_a_full_flushed_prefix": "verification/verus/catalog_publish/laws.rs",
@@ -30,12 +30,12 @@
     "rewinds_the_catalog_on_erase": {
       "defect": "An erase can be folded before the current catalog position.",
       "mutate": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "find": "    catalog <= applying && applying == erase\n}",
         "replace": "    applying == erase\n}"
       }],
       "expect": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "function": "accepts_erase_position",
         "category": "postcondition not satisfied"
       }]
@@ -43,12 +43,12 @@
     "copies_tainted_input_without_mask": {
       "defect": "A replacement of a file admitted before erasure needs no rewrite witness.",
       "mutate": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "find": "pub fn erase_witness_covers_input(admitted: u64, erase: u64, witness: Option<u64>) -> bool {\n    erase <= admitted || witness == Some(erase)",
         "replace": "pub fn erase_witness_covers_input(admitted: u64, erase: u64, witness: Option<u64>) -> bool {\n    true"
       }],
       "expect": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "function": "erase_witness_covers_input",
         "category": "postcondition not satisfied"
       }]
@@ -56,12 +56,12 @@
     "accept_input_at_one_cut": {
       "defect": "An input live at either cut suffices for publication.",
       "mutate": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "find": "pub fn input_available(live: bool, covers_base: bool) -> bool {\n    live && covers_base",
         "replace": "pub fn input_available(live: bool, covers_base: bool) -> bool {\n    live || covers_base"
       }],
       "expect": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "function": "input_available",
         "category": "postcondition not satisfied"
       }]
@@ -69,12 +69,12 @@
     "tail_skips_unflushed_rows": {
       "defect": "A tail can start after the previous flushed watermark.",
       "mutate": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "find": "    lower == flushed && lower < upper && upper < at\n}",
         "replace": "    lower >= flushed && lower < upper && upper < at\n}"
       }],
       "expect": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "function": "attaches_tail",
         "category": "postcondition not satisfied"
       }]
@@ -82,12 +82,12 @@
     "skip_later_erase": {
       "defect": "Any rewrite witness exempts every later erase from the stale-plan check.",
       "mutate": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "find": "Some(covered) => covered < erase,",
         "replace": "Some(_) => false,"
       }],
       "expect": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "function": "erase_since_plan",
         "category": "postcondition not satisfied"
       }]
@@ -95,12 +95,12 @@
     "include_removal_point": {
       "defect": "A root at the exact removal cut keeps a superseded input reachable.",
       "mutate": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "find": "Some(closed) => cut < closed,",
         "replace": "Some(closed) => cut <= closed,"
       }],
       "expect": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "function": "covers_cut",
         "category": "postcondition not satisfied"
       }]
@@ -108,12 +108,12 @@
     "taint_by_admission_alone": {
       "defect": "The old table-level selection taints earlier files whose custody indexes exclude the group.",
       "mutate": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "find": "    may_hold && admitted < revoked\n}",
         "replace": "    admitted < revoked\n}"
       }],
       "expect": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "function": "revocation_taints_input",
         "category": "postcondition not satisfied"
       }]
@@ -121,12 +121,12 @@
     "drop_files_that_may_hold_the_group": {
       "defect": "The selector drops both unlisted and explicitly listed files that may hold the revoked group.",
       "mutate": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "find": "    may_hold && admitted < revoked\n}",
         "replace": "    !may_hold && admitted < revoked\n}"
       }],
       "expect": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "function": "revocation_taints_input",
         "category": "postcondition not satisfied"
       }]
@@ -134,12 +134,12 @@
     "clear_taint_on_a_listing_output": {
       "defect": "The rewrite clears a revocation's taint while an output still lists the group.",
       "mutate": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "find": "    revoked <= base && !output_lists_group\n}",
         "replace": "    revoked <= base\n}"
       }],
       "expect": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "function": "revocation_witness_covers_input",
         "category": "postcondition not satisfied"
       }]
@@ -147,12 +147,12 @@
     "treat_unlisted_as_excluding_the_group": {
       "defect": "An unlisted output which may hold the group clears its revocation.",
       "mutate": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "find": "    !may_hold && (listed || plan_filtered)\n}",
         "replace": "    listed && !may_hold || !listed\n}"
       }],
       "expect": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "function": "output_excludes_revoked_group",
         "category": "postcondition not satisfied"
       }]
@@ -160,20 +160,20 @@
     "trust_unbacked_exclusions": {
       "defect": "An unlisted output's exclusion is accepted even when the plan did not filter the group.",
       "mutate": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "find": "    !may_hold && (listed || plan_filtered)\n}",
         "replace": "    !may_hold\n}"
       }, {
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "find": "    !excluded || plan_filtered\n}",
         "replace": "    true\n}"
       }],
       "expect": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "function": "output_excludes_revoked_group",
         "category": "postcondition not satisfied"
       }, {
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "function": "exclusion_backed_by_plan",
         "category": "postcondition not satisfied"
       }]
@@ -181,12 +181,12 @@
     "carry_even_when_plan_filtered_group": {
       "defect": "A full filter carries even a revocation that the plan explicitly filtered.",
       "mutate": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "find": "    revoked <= base && filter_full && !plan_filtered\n}",
         "replace": "    revoked <= base && filter_full\n}"
       }],
       "expect": [{
-        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "file": "rust/crates/fold/src/catalog/publish_step.rs",
         "function": "revocation_carried",
         "category": "postcondition not satisfied"
       }]

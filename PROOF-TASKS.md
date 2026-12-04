@@ -674,9 +674,10 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Catalog publication decisions after the paged catalog split
 
-- status: open
-- Move `rust/crates/index/src/catalog/publish_step.rs` to `rust/crates/index-pages/src/publish_step.rs` and remove its path attribute in `rust/crates/index-pages/src/lib.rs`.
-- In `verification/verus/catalog_publish/{proof.rs,area.json}` and `verification/rtdb/link/{specs.json,areas/catalog_publish/controls.json}`, replace `rust/crates/index/src/catalog/publish_step.rs` with `rust/crates/index-pages/src/publish_step.rs`.
+- status: landing
+- The catalog publication decisions now compile in `rtdb-fold` from `rust/crates/fold/src/catalog/publish_step.rs`.
+- The paged catalog calls the Fold decision functions through `rtdb_fold::publish_step`.
+- The existing verification bindings and their mutation controls follow the new source paths.
 
 ## Captured snapshot source after the index split
 

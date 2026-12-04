@@ -46,7 +46,7 @@ use rtdb_fold::table_catalog::Decision;
 
 use super::Revocation;
 use super::publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, TableCat, TableRetirement};
-use super::publish_step::{accepts_erase_position, covers_cut};
+use rtdb_fold::publish_step::{accepts_erase_position, covers_cut};
 use rtdb_fold::table_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 
 pub mod read;

@@ -1258,3 +1258,4 @@ verification/verus/temporal_admission/**	r-w4-temporal
 verification/verus/tiered_publication/**	r-w5-compaction
 verification/verus/trie_leaf_load/**	r-w5-compaction
 verification/verus/trie_leaf_merge/**	r-w5-compaction
+rust/crates/fold/src/catalog/publish_step.rs	r-w5-compaction

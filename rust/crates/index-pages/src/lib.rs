@@ -1,7 +1,5 @@
 mod pages;
 mod publish;
-#[path = "../../index/src/catalog/publish_step.rs"]
-mod publish_step;
 mod successors;
 mod taint;
 

@@ -681,7 +681,7 @@ rule RevokeCustodyGroup {
     -- A file is judged by its admission, or by the position its publication carried (rule DecideRevokedInput).
     -- It steps no table's `last_erase`, so it taints no file for the erasure rewrite.
     -- The table records it while any live file it taints remains, and drops it once none does.
-    -- See: index/src/catalog/publish_step.rs (revocation_taints_input)
+    -- See: fold/src/catalog/publish_step.rs (revocation_taints_input)
     when: RevokeCustodyGroup(group, at)
 
     ensures:
@@ -697,7 +697,7 @@ rule DecideRevokedInput {
     -- Any other publication consuming a tainted input is refused as a tainted input, a copy and one planned before the revocation included.
     -- A publication with an output excluding a group its filter set does not name is refused, whatever its inputs.
     -- A derived publication adding to a trie a revocation taints is refused.
-    -- See: index/src/catalog/publish_step.rs (output_excludes_revoked_group, revocation_witness_covers_input, revocation_carried, exclusion_backed_by_plan)
+    -- See: fold/src/catalog/publish_step.rs (output_excludes_revoked_group, revocation_witness_covers_input, revocation_carried, exclusion_backed_by_plan)
     when: DecideRevokedInput(table, publication, trie, revocation)
     requires: trie.revoked_by(revocation)
 

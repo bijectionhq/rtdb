@@ -87,7 +87,7 @@ impl Revocation {
 
     /// Whether this revocation taints a file admitted at `admitted` whose descriptor is `file`.
     pub fn taints(&self, admitted: Pos, file: &rtdb_format::log::proto::publication::File) -> bool {
-        super::publish_step::revocation_taints_input(admitted.0, self.at.0,
+        rtdb_fold::publish_step::revocation_taints_input(admitted.0, self.at.0,
             rtdb_format::CustodyIndex::of_file(file).may_hold(&self.group))
     }
 

@@ -9,7 +9,7 @@ use rtdb_fold::table_catalog::Decision;
 use rtdb_trie::{FileClass, FileMeta};
 use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos}};
 
-use super::publish_step::{
+use rtdb_fold::publish_step::{
     attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, exclusion_backed_by_plan,
     input_available, output_excludes_revoked_group, revocation_carried, revocation_witness_covers_input,
 };
