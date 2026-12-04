@@ -38,6 +38,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(format): assign sequential Arrow union type ids directly` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-format --tests`, `cargo test --locked -p rtdb-format --test page_events page_events_encode_to_the_bytes_their_decoded_events_encode_to` and `cargo test --locked -p rtdb-format --test metadata metadata_roundtrip_retains_iid_and_recency_branch_order`.
 - `build(format): register the Verus cfg with Cargo` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-format --tests` and `cargo test --locked -p rtdb-format --test term_sequence`.
 - `tidy(search): remove unused native search readiness` (codex-dead): built: no. Run `cargo check --locked -p rtdb-search -p rtdb-node --tests`, `cargo test --locked -p rtdb-search --test visibility visibility_native_nearest_does_not_refuse_an_admitted_erasure` and `cargo test --locked -p rtdb-node --test search a_ranked_snapshot_combines_a_tree_and_an_older_search_format`.
 

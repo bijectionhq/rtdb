@@ -934,7 +934,7 @@ fn metadata_schema(columns: Field, recency_branches: bool) -> SchemaRef {
     legs.push(Field::new("leaf", DataType::Struct(vec![
         Field::new("data-page-idx", DataType::Int32, false), columns,
     ].into()), false));
-    let fields = UnionFields::new(0..legs.len() as i8, legs);
+    let fields = UnionFields::from_fields(legs);
     Arc::new(Schema::new(vec![Field::new("nodes", DataType::Union(fields, UnionMode::Dense), false)]))
 }
 

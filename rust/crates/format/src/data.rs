@@ -1497,7 +1497,7 @@ fn operation_fields(put: Option<DataType>, put_leg: PutLeg, redacted: bool) -> U
         fields.insert(index, Field::new("put", put, false));
     }
     if redacted { fields.push(Field::new("redacted", DataType::Null, true)); }
-    UnionFields::new(0..fields.len() as i8, fields)
+    UnionFields::from_fields(fields)
 }
 
 fn event_time_type() -> DataType {
