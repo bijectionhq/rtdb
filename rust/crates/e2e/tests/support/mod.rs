@@ -18,7 +18,8 @@ use std::time::{Duration, SystemTime};
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_index::placed_roots::{ColdImage};
-use rtdb_writer::{DomainOptions, DomainStorage, KeyHomeLineageSecrets, MultiDatabase};
+use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
+use rtdb_crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::{ByReachability, Collector};
 use rtdb_tx::external_source::SourceFactories;
 use rtdb_directory::{ConditionalStore, Db, Expect, FileStore, Millis, Pool, Put, Registers};

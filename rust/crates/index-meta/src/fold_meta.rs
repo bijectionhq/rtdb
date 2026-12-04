@@ -409,9 +409,6 @@ fn is_zero(micros: &u64) -> bool { *micros == 0 }
 
 fn is_first_depth(depth: &u32) -> bool { *depth == 0 }
 
-/// The deepest fork chain a database may sit at the end of (SPEC r4 §8 limit 18): a fork past it is refused.
-pub const MAX_FORK_DEPTH: u32 = 8;
-
 /// A fork at a cut below its basis root: the events of every file the catalog admitted at or before `at`, the root's
 /// position, are visible only at or below `system_time`, the cut's, which `position` names in the parent's log.
 /// A file the database id admitted later is its own and uncapped; its compaction applies the cap while reading the

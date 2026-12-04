@@ -17,7 +17,6 @@ use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, AnomalyCategory, LineageSecret, LineageSecrets, Result};
 use uuid::Uuid;
 
-use rtdb_index::placed_roots::ColdRoot;
 
 fn record(database: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::birth_record(database)?)
@@ -27,7 +26,7 @@ fn record_key(database: Uuid) -> Result<ObjectKey> {
     Ok(record(database)?.key().clone())
 }
 
-pub(super) async fn has_birth(store: &dyn ObjectStore, database: Uuid) -> Result<bool> {
+pub async fn has_birth(store: &dyn ObjectStore, database: Uuid) -> Result<bool> {
     match store.head_fresh(&record_key(database)?).await {
         Ok(_) => Ok(true),
         Err(StorageError::MissingObject(_)) => Ok(false),
@@ -35,21 +34,7 @@ pub(super) async fn has_birth(store: &dyn ObjectStore, database: Uuid) -> Result
     }
 }
 
-/// Records `database`'s place in its fork family from the root it is born on, before that root or its head is
-/// written: a fork child's parent, or `database` itself for one created empty. A repeat is a completed retry.
-pub(crate) async fn record_birth(store: &dyn ObjectStore, database: Uuid, root: &ColdRoot) -> Result<()> {
-    let parent = match root {
-        ColdRoot::Empty { lost: None, .. } => database,
-        ColdRoot::Empty { lost: Some(lost), .. } => *lost,
-        ColdRoot::Fork(fork) => fork.parent,
-        ColdRoot::Root(_) => {
-            return Err(Anomaly::incorrect("rtdb/birth-record", "A database is born only on an empty root or a fork root"));
-        }
-    };
-    write_birth(store, database, parent).await
-}
-
-pub(crate) async fn write_birth(store: &dyn ObjectStore, database: Uuid, parent: Uuid) -> Result<()> {
+pub async fn write_birth(store: &dyn ObjectStore, database: Uuid, parent: Uuid) -> Result<()> {
     match record(database)?.write(store, Bytes::copy_from_slice(parent.as_bytes())).await {
         Ok(_) => Ok(()),
         Err(StorageError::ConflictingObject(_)) => Err(Anomaly::fault("rtdb/birth-record",
@@ -85,7 +70,7 @@ pub async fn lineage_of(store: &dyn ObjectStore, database: Uuid) -> Result<Uuid>
         format!("{database} has no birth record, so its fork family and lineage secret are unknown"));
     let mut at = database;
     // Each record steps one fork shallower, so a longer chain is a corrupt one.
-    for _ in 0..=rtdb_index_meta::MAX_FORK_DEPTH {
+    for _ in 0..=rtdb_types::kernel::MAX_FORK_DEPTH {
         let parent = birth_parent(store, at).await?.ok_or_else(unresolved)?;
         if parent == at {
             return Ok(at);
@@ -122,17 +107,8 @@ impl KeyHomeLineageSecrets {
         self.0.keys.delete(keyhome::LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
     }
 
-    /// Destroys the key `owed` names, for every member of its family, once `masked` shows its origin's masking mark
-    /// names the revocation that owes it; refuses before that, since a reader meeting the missing key would find nothing
-    /// explaining it. Repeatable.
-    pub async fn destroy_custody(&self, owed: &super::custody_due::Owed, masked: &super::erase_ledger::MaskedThrough) -> Result<()> {
-        let destroy = owed.destroy;
-        if !masked.covers(destroy.origin, owed.revocation) {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/custody-destroy-unmasked", format!(
-                "The revocation at {} by {} is not yet named by its masking mark; its key's destroy waits", owed.revocation, destroy.origin)));
-        }
-        self.0.keys.revoke_custody(keyhome::LineageId(destroy.lineage.into_bytes()), destroy.origin.into_bytes(), destroy.group).await
-            .map_err(custody_error)
+    pub async fn revoke_custody(&self, lineage: Uuid, origin: Uuid, group: [u8; 16]) -> Result<()> {
+        self.0.keys.revoke_custody(keyhome::LineageId(lineage.into_bytes()), origin.into_bytes(), group).await.map_err(custody_error)
     }
 
     /// Records `database` as the founder of its own fork family, for a database born with no birth root: the native
@@ -146,7 +122,7 @@ impl KeyHomeLineageSecrets {
 impl KeyHomeLineageSecrets {
     /// `database`'s custody group keys, held in the key home under its fork family's lineage, so every fork of the
     /// family reads the groups it inherits through the one key.
-    pub fn custody_keys(&self, database: Uuid) -> Arc<dyn rtdb_crypt::CustodyKeys> {
+    pub fn custody_keys(&self, database: Uuid) -> Arc<dyn crate::CustodyKeys> {
         Arc::new(FamilyCustody { families: Arc::clone(&self.0), database })
     }
 }
@@ -167,13 +143,13 @@ fn custody_error(error: keyhome::Error) -> Anomaly {
     }
 }
 
-impl rtdb_crypt::CustodyKeys for FamilyCustody {
+impl crate::CustodyKeys for FamilyCustody {
     fn create(&self, origin: Uuid, group: [u8; 16]) -> Boxed<'_, ()> {
         Box::pin(async move {
             let lineage = keyhome::LineageId(self.families.founder(self.database).await?.into_bytes());
             match self.families.keys.create_custody(lineage, origin.into_bytes(), group).await {
                 Ok(()) => Ok(()),
-                Err(keyhome::Error::Punctured) => Err(rtdb_crypt::erased_under_view()),
+                Err(keyhome::Error::Punctured) => Err(crate::erased_under_view()),
                 Err(error) => Err(custody_error(error)),
             }
         })
@@ -254,7 +230,6 @@ mod tests {
     use rtdb_types::{EntityId, LineageKeys, TableRef};
 
     use super::*;
-    use rtdb_index::placed_roots::{ForkCut, ForkRoot};
 
     const ROOT: Uuid = Uuid::from_u128(1);
     const CHILD: Uuid = Uuid::from_u128(2);
@@ -265,13 +240,6 @@ mod tests {
         let (a, b): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
         let home = Arc::new(KeyHome::open("d", a, b).await.unwrap());
         KeyHomeLineageSecrets::new(store, Arc::new(KeyHomeSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]))))))
-    }
-
-    fn fork_of(parent: Uuid, depth: u32) -> ColdRoot {
-        ColdRoot::Fork(ForkRoot {
-            parent, at: 1, root: [7; 32], cut: ForkCut::Head, depth,
-            window: rtdb_index_meta::DEFAULT_HISTORY_WINDOW,
-        })
     }
 
     async fn secret(secrets: &KeyHomeLineageSecrets, database: Uuid) -> Result<[u8; 32]> {
@@ -285,9 +253,9 @@ mod tests {
     #[tokio::test]
     async fn every_descendant_of_a_founder_derives_its_secret_and_its_iids() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        record_birth(store.as_ref(), ROOT, &ColdRoot::Empty { window: rtdb_index_meta::DEFAULT_HISTORY_WINDOW, lost: None }).await.unwrap();
-        record_birth(store.as_ref(), CHILD, &fork_of(ROOT, 1)).await.unwrap();
-        record_birth(store.as_ref(), GRANDCHILD, &fork_of(CHILD, 2)).await.unwrap();
+        write_birth(store.as_ref(), ROOT, ROOT).await.unwrap();
+        write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
+        write_birth(store.as_ref(), GRANDCHILD, CHILD).await.unwrap();
         let secrets = secrets(store).await;
         let founder = secret(&secrets, ROOT).await.unwrap();
         assert_eq!(secret(&secrets, CHILD).await.unwrap(), founder);
@@ -298,8 +266,8 @@ mod tests {
     #[tokio::test]
     async fn two_founders_derive_different_secrets() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        record_birth(store.as_ref(), ROOT, &ColdRoot::Empty { window: rtdb_index_meta::DEFAULT_HISTORY_WINDOW, lost: None }).await.unwrap();
-        record_birth(store.as_ref(), OTHER, &ColdRoot::Empty { window: rtdb_index_meta::DEFAULT_HISTORY_WINDOW, lost: None }).await.unwrap();
+        write_birth(store.as_ref(), ROOT, ROOT).await.unwrap();
+        write_birth(store.as_ref(), OTHER, OTHER).await.unwrap();
         let secrets = secrets(store).await;
         assert_ne!(secret(&secrets, OTHER).await.unwrap(), secret(&secrets, ROOT).await.unwrap());
         assert_ne!(iid(&secrets, OTHER).await, iid(&secrets, ROOT).await);
@@ -308,7 +276,7 @@ mod tests {
     #[tokio::test]
     async fn a_database_without_a_birth_record_refuses() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        record_birth(store.as_ref(), CHILD, &fork_of(ROOT, 1)).await.unwrap();
+        write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
         let secrets = secrets(store).await;
         for database in [OTHER, CHILD] {
             assert_eq!(secret(&secrets, database).await.unwrap_err().code, "rtdb/lineage-unresolved");
@@ -322,17 +290,17 @@ mod tests {
         assert_eq!(secret(&secrets, OTHER).await.unwrap_err().code, "rtdb/lineage-unresolved");
         secrets.found(OTHER).await.unwrap();
         secrets.found(OTHER).await.unwrap();
-        record_birth(store.as_ref(), ROOT, &ColdRoot::Empty { window: rtdb_index_meta::DEFAULT_HISTORY_WINDOW, lost: None }).await.unwrap();
+        write_birth(store.as_ref(), ROOT, ROOT).await.unwrap();
         assert_ne!(secret(&secrets, OTHER).await.unwrap(), secret(&secrets, ROOT).await.unwrap());
-        record_birth(store.as_ref(), CHILD, &fork_of(ROOT, 1)).await.unwrap();
+        write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
         assert_eq!(secrets.found(CHILD).await.unwrap_err().code, "rtdb/birth-record");
     }
 
     #[tokio::test]
     async fn a_database_is_born_into_one_family() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        record_birth(store.as_ref(), CHILD, &fork_of(ROOT, 1)).await.unwrap();
-        record_birth(store.as_ref(), CHILD, &fork_of(ROOT, 1)).await.unwrap();
-        assert_eq!(record_birth(store.as_ref(), CHILD, &ColdRoot::Empty { window: rtdb_index_meta::DEFAULT_HISTORY_WINDOW, lost: None }).await.unwrap_err().code, "rtdb/birth-record");
+        write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
+        write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
+        assert_eq!(write_birth(store.as_ref(), CHILD, CHILD).await.unwrap_err().code, "rtdb/birth-record");
     }
 }

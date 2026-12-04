@@ -62,7 +62,7 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
     let root @ (ColdRoot::Fork(_) | ColdRoot::Empty { .. }) = cold.decode()? else {
         return Err(Anomaly::incorrect("rtdb/birth-root", "Only a birth root, a fork child's or an empty database's, is written before its head"));
     };
-    crate::domain::record_birth(store, child, &root).await?;
+    record_birth(store, child, &root).await?;
     match (root.lost(), &root) {
         (Some(lost), _) => crate::domain::record_child(store, lost, child, crate::domain::Birth::DeclaredLoss).await?,
         (None, ColdRoot::Fork(fork)) => {
@@ -95,4 +95,18 @@ pub async fn put_unflushed_loss_successor(store: &dyn ObjectStore, lost: Uuid, s
     put_birth_root(store, successor, &cold).await?;
     let basis = cold.basis.clone();
     Ok((cold, basis))
+}
+
+/// Records `database`'s place in its fork family from the root it is born on, before that root or its head is
+/// written: a fork child's parent, or `database` itself for one created empty. A repeat is a completed retry.
+async fn record_birth(store: &dyn ObjectStore, database: Uuid, root: &ColdRoot) -> Result<()> {
+    let parent = match root {
+        ColdRoot::Empty { lost: None, .. } => database,
+        ColdRoot::Empty { lost: Some(lost), .. } => *lost,
+        ColdRoot::Fork(fork) => fork.parent,
+        ColdRoot::Root(_) => {
+            return Err(Anomaly::incorrect("rtdb/birth-record", "A database is born only on an empty root or a fork root"));
+        }
+    };
+    rtdb_crypt::lineage_secrets::write_birth(store, database, parent).await
 }

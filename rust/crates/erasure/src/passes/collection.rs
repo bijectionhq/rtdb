@@ -37,8 +37,9 @@ use rtdb_log::{DatabaseLog, WitnessSource as _};
 use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
-use crate::erasure_writer::domain::{DisposalTombstone, disposed, forget_left_child, forget_tombstones, lineage, lineage_secrets};
+use crate::erasure_writer::domain::{DisposalTombstone, disposed, forget_left_child, forget_tombstones, lineage};
 use rtdb_storage::versioned::delete_missing_ok;
+use rtdb_crypt::lineage_secrets;
 use rtdb_index::catalog::roots::FollowedSuccessors;
 use crate::erasure_writer::domain::{loss_released, released};
 
@@ -190,7 +191,7 @@ impl<'a> Reclamation<'a> {
     /// revocation the mark does not name yet stays owed. Returns the destroys it executed.
     /// A database with no birth record left, or never one, belongs to no family that could owe one.
     pub(crate) async fn discharge_custody_destroys(&self, db_id: Uuid) -> Result<Vec<crate::erasure_writer::domain::custody_due::OwedDestroy>> {
-        match crate::erasure_writer::domain::lineage_secrets::lineage_of(self.storage.store().as_ref(), db_id).await {
+        match rtdb_crypt::lineage_secrets::lineage_of(self.storage.store().as_ref(), db_id).await {
             Ok(lineage) => self.discharge_family_destroys(lineage).await,
             Err(error) if error.code == "rtdb/lineage-unresolved" => Ok(Vec::new()),
             Err(error) => Err(error),
@@ -204,7 +205,7 @@ impl<'a> Reclamation<'a> {
     /// revocations its own ledger, manifest and birth record explain; the last disposal of the family, which takes the
     /// lineage key with it, waits on every one.
     async fn discharge_before_disposal(&self, db_id: Uuid) -> Result<()> {
-        match crate::erasure_writer::domain::lineage_secrets::lineage_of(self.storage.store().as_ref(), db_id).await {
+        match rtdb_crypt::lineage_secrets::lineage_of(self.storage.store().as_ref(), db_id).await {
             Ok(lineage) => {
                 self.discharge_family_destroys(lineage).await?;
                 let origin = if self.ends_its_family(db_id).await? { None } else { Some(db_id) };
@@ -253,7 +254,7 @@ impl<'a> Reclamation<'a> {
                     crate::erasure_writer::domain::erase_ledger::MaskedThrough::of(self.storage.collection_masking_marks(), store, self.storage.domain_name(), origin).await?),
             };
             if !through.covers(origin, owed.revocation) { continue; }
-            self.storage.families().destroy_custody(&owed, &through).await?;
+            self.storage.destroy_custody(&owed, &through).await?;
             self.storage.units().forget_custody(origin.into_bytes(), owed.destroy.group);
             crate::erasure_writer::domain::custody_due::discharged(store, owed.destroy).await?;
             discharged.push(owed.destroy);

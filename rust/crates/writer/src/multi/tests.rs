@@ -3017,7 +3017,7 @@ async fn an_ended_founder_owing_a_stuck_destroy(deadline: Timestamp) -> (Cell, r
     writer.writes().transact(&put(1, 1, "kept")).await.unwrap();
     drop(writer);
     cell.storage.owe_custody_destroy(DATABASE, DATABASE, [6; 16], u64::MAX, deadline).await.unwrap();
-    let lineage = crate::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap();
+    let lineage = rtdb_crypt::lineage_secrets::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap();
     let ended = cell.end(DATABASE).await;
     (cell, ended, crate::domain::custody_due::OwedDestroy { lineage, origin: DATABASE, group: [6; 16] })
 }
@@ -3035,7 +3035,7 @@ async fn a_childs_disposal_does_not_wait_on_its_parents_owed_destroy_and_the_fou
     cell.writer(CHILD, 1).await.park().await.unwrap();
     drop(parent);
     cell.storage.owe_custody_destroy(DATABASE, DATABASE, [6; 16], u64::MAX, Timestamp(i64::MAX)).await.unwrap();
-    let lineage = crate::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap();
+    let lineage = rtdb_crypt::lineage_secrets::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap();
 
     Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.expect("the child's disposal waits on no destroy it did not originate");
     let mut progress = Reclamation::over(&cell.storage).collect_disposed(CHILD).await.unwrap();
@@ -3073,7 +3073,7 @@ async fn a_disposal_whose_family_owes_a_destroy_deletes_nothing_and_defers() {
     assert_eq!(refused.code, crate::erasure_test::erasure::DISPOSAL_AWAITS_DESTROY);
     let after = stored_keys(&cell).await;
     assert!(before.is_subset(&after), "nothing was deleted: {:?}", before.difference(&after).collect::<Vec<_>>());
-    crate::lineage_of(cell.store.as_ref(), DATABASE).await.expect("the birth record that finds the lineage key stays");
+    rtdb_crypt::lineage_secrets::lineage_of(cell.store.as_ref(), DATABASE).await.expect("the birth record that finds the lineage key stays");
     assert_eq!(owed_destroys(&cell).await.len(), 1);
 }
 
@@ -3134,7 +3134,7 @@ async fn a_disposal_deferred_on_an_owed_destroy_completes_once_the_destroy_is_di
         progress = Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap();
     }
     assert_eq!(progress, crate::erasure_test::collection::DisposalProgress::Gone);
-    assert_eq!(crate::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap_err().code, "rtdb/lineage-unresolved");
+    assert_eq!(rtdb_crypt::lineage_secrets::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap_err().code, "rtdb/lineage-unresolved");
 }
 
 /// `lost`'s `End` naming `successor` as its declared-loss successor, as a checked head reads it.
@@ -3217,7 +3217,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
 
     reclamation.release_lost(witness).await.unwrap();
     assert!(crate::domain::released(store, DATABASE).await.unwrap());
-    assert_eq!(crate::lineage_of(store, CHILD).await.unwrap(), DATABASE);
+    assert_eq!(rtdb_crypt::lineage_secrets::lineage_of(store, CHILD).await.unwrap(), DATABASE);
     assert_eq!(reclamation.lost_predecessor(CHILD).await.unwrap(), Some(DATABASE));
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2);
     assert!(crate::domain::receipt_seals::seal(store, "test", DATABASE, at, b"key").await.unwrap().is_some());
@@ -3227,7 +3227,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     assert!(database_id_objects(&cell, DATABASE).await.is_empty());
     assert!(listed(&cell, &format!("lineage/{}", DATABASE.simple())).await.is_empty());
     assert!(crate::domain::receipt_seals::seal(store, "test", DATABASE, at, b"key").await.unwrap().is_none());
-    assert_eq!(crate::lineage_of(store, DATABASE).await.unwrap_err().code, "rtdb/lineage-unresolved");
+    assert_eq!(rtdb_crypt::lineage_secrets::lineage_of(store, DATABASE).await.unwrap_err().code, "rtdb/lineage-unresolved");
     assert!(!crate::domain::released(store, DATABASE).await.unwrap());
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
     assert_eq!(reclamation.release_lost(witness).await.unwrap(), Collected::default());

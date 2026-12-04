@@ -282,13 +282,13 @@ impl Admission {
         }
     }
 
-    /// The fork family `db` paces as, the founder storage's [`rtdb_writer::lineage_of`] resolves from its birth records,
+    /// The fork family `db` paces as, the founder storage's [`rtdb_crypt::lineage_secrets::lineage_of`] resolves from its birth records,
     /// cached once found: forks of one family share one unwrap pace, as they share one lineage key. A database whose
     /// family is unresolved now (no birth record, or a chain storage cannot read) paces as its own; its open still
     /// resolves the lineage and refuses there if it must.
     pub async fn family(&self, store: &dyn ObjectStore, db: Uuid) -> Lineage {
         if let Some(family) = self.families.lock().get(&db) { return *family; }
-        let Ok(founder) = rtdb_writer::lineage_of(store, db).await else { return Lineage(db) };
+        let Ok(founder) = rtdb_crypt::lineage_secrets::lineage_of(store, db).await else { return Lineage(db) };
         let family = Lineage(founder);
         let mut families = self.families.lock();
         if families.len() >= MAX_FAMILIES { families.clear(); }

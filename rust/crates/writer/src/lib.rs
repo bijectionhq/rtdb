@@ -5,8 +5,8 @@ mod multi;
 mod replay;
 
 pub use domain::{
-    ChildBirth, Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, JobPacing, KeyHomeLineageSecrets,
-    WorkerDirectory, child_birth, lineage_of,
+    ChildBirth, Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, JobPacing,
+    WorkerDirectory, child_birth,
 };
 pub use multi::{
     AppliedWatch, FORMAT_GATE_CLOSED, FormatGate, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, EraseSite, MultiDatabase, MultiOptions, Obligation, ObligationReason, ObligationSet, ObligationSink, Owing, Parked, PlannedPublisher, ReclaimedKeys, Role, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WritePipeline,

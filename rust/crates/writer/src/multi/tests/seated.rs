@@ -528,7 +528,7 @@ async fn a_chain_of_eight_cold_forks_is_born_the_ninth_is_refused_and_each_depth
     let mut sealed = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
 
     let mut parent = DATABASE;
-    for depth in 1..=rtdb_index_meta::MAX_FORK_DEPTH {
+    for depth in 1..=rtdb_types::kernel::MAX_FORK_DEPTH {
         let child = Uuid::from_u128(0x1000 + u128::from(depth));
         let (forked, born) = fork_parked(&cell, &handle, parent, child).await;
         assert_eq!(forked.depth().unwrap(), depth);
@@ -1363,7 +1363,7 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
     let successor_log = handle.sibling(successor);
     successor_log.heads.create(&successor_log.db, cold.root.clone()).await.unwrap();
     assert_eq!(cell.storage.loss_links([DATABASE]).await.unwrap(), [(DATABASE, successor)].into(), "the successor is born of the loss");
-    assert_eq!(crate::lineage_of(cell.store.as_ref(), successor).await.unwrap(), DATABASE, "it joins the lost database's family");
+    assert_eq!(rtdb_crypt::lineage_secrets::lineage_of(cell.store.as_ref(), successor).await.unwrap(), DATABASE, "it joins the lost database's family");
 }
 
 /// Reseals `writer` onto fresh members, as a roll or a lost member does, and opens the next writer on the `Won`.

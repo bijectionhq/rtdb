@@ -19,6 +19,7 @@ use rtdb_log::db_log::DbLog;
 
 use crate::{MultiDatabase, MultiOptions};
 use rtdb_index::catalog::roots::FollowedSuccessors;
+use rtdb_crypt::lineage_secrets::{self, KeyHomeLineageSecrets};
 use rtdb_index::catalog::Successors;
 
 pub mod custody_due;
@@ -27,7 +28,6 @@ pub mod erase_ledger;
 pub mod erase_predicate;
 mod jobs;
 pub mod lineage;
-pub mod lineage_secrets;
 pub mod root_registry;
 pub mod receipt_seals;
 pub mod tags;
@@ -35,8 +35,6 @@ pub(crate) use tags::WriterUploadTag;
 use rtdb_storage::versioned;
 
 pub use lineage::{ChildBirth, MAX_FORK_FANOUT, child_birth};
-pub use lineage_secrets::{KeyHomeLineageSecrets, lineage_of};
-pub(crate) use lineage_secrets::record_birth;
 pub(crate) use lineage::{Birth, close_edge, lineage as lineage_manifest, open_edge, record_child, root_edge};
 #[cfg(test)]
 pub(crate) use lineage::{edge_key, edges as fork_edges};
@@ -310,6 +308,18 @@ impl DomainStorage {
     }
 
     pub fn families(&self) -> &KeyHomeLineageSecrets { &self.families }
+
+    /// Destroys the key `owed` names, for every member of its family, once `masked` shows its origin's masking mark
+    /// names the revocation that owes it; refuses before that, since a reader meeting the missing key would find nothing
+    /// explaining it. Repeatable.
+    pub async fn destroy_custody(&self, owed: &custody_due::Owed, masked: &erase_ledger::MaskedThrough) -> Result<()> {
+        let destroy = owed.destroy;
+        if !masked.covers(destroy.origin, owed.revocation) {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/custody-destroy-unmasked", format!(
+                "The revocation at {} by {} is not yet named by its masking mark; its key's destroy waits", owed.revocation, destroy.origin)));
+        }
+        self.families.revoke_custody(destroy.lineage, destroy.origin, destroy.group).await
+    }
 
     async fn open(&self, db_id: Uuid) -> Result<MultiDatabase> {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;

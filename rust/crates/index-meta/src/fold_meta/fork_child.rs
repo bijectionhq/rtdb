@@ -65,7 +65,7 @@ impl FoldMeta {
             limits: _, // (2)
             read_masks: _, // (2)
         } = parent;
-        let fork_depth = fork_depth.checked_add(1).filter(|depth| *depth <= super::MAX_FORK_DEPTH).ok_or_else(fork_too_deep)?;
+        let fork_depth = fork_depth.checked_add(1).filter(|depth| *depth <= rtdb_types::kernel::MAX_FORK_DEPTH).ok_or_else(fork_too_deep)?;
         if head.basis.position() > at {
             return Err(Anomaly::fault("rtdb/fork-past-pin", "The pinned root's fold metadata runs past the pinned position"));
         }
@@ -110,9 +110,9 @@ impl FoldMeta {
     }
 }
 
-/// A fork past [`super::MAX_FORK_DEPTH`].
+/// A fork past [`rtdb_types::kernel::MAX_FORK_DEPTH`].
 pub fn fork_too_deep() -> Anomaly {
-    Anomaly::incorrect("rtdb/fork-depth", format!("A database at fork depth {} is not forked again", super::MAX_FORK_DEPTH))
+    Anomaly::incorrect("rtdb/fork-depth", format!("A database at fork depth {} is not forked again", rtdb_types::kernel::MAX_FORK_DEPTH))
 }
 
 #[cfg(test)]
@@ -231,7 +231,7 @@ mod tests {
     #[test]
     fn a_fork_child_is_one_deeper_than_its_parent_and_the_ninth_fork_is_refused() -> Result<()> {
         let mut meta = parent()?;
-        for depth in 1..=crate::fold_meta::MAX_FORK_DEPTH {
+        for depth in 1..=rtdb_types::kernel::MAX_FORK_DEPTH {
             meta = FoldMeta::fork_child(&meta, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
             assert_eq!(meta.lineage().fork_depth(), depth);
         }

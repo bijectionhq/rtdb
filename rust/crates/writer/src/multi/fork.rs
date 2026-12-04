@@ -357,7 +357,7 @@ impl Forks<'_> {
 
     /// The edge to `child` naming `root`, then `root` installed and the point cut `from` over it.
     async fn fork_over(&mut self, root: RootRef, child: Uuid, from: ForkFrom) -> Result<ForkPoint> {
-        let depth = root.depth.checked_add(1).filter(|depth| *depth <= rtdb_index_meta::MAX_FORK_DEPTH)
+        let depth = root.depth.checked_add(1).filter(|depth| *depth <= rtdb_types::kernel::MAX_FORK_DEPTH)
             .ok_or_else(rtdb_index_meta::fork_too_deep)?;
         let point = (root.root_publish.through.0, root.root_publish.root);
         crate::domain::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, Some(point)).await?;
@@ -389,7 +389,7 @@ impl Forks<'_> {
 
 /// How many forks deep a child of a database whose fold is `meta` is.
 fn child_depth(meta: &rtdb_index_meta::FoldMeta) -> Result<u32> {
-    meta.lineage().fork_depth().checked_add(1).filter(|depth| *depth <= rtdb_index_meta::MAX_FORK_DEPTH)
+    meta.lineage().fork_depth().checked_add(1).filter(|depth| *depth <= rtdb_types::kernel::MAX_FORK_DEPTH)
         .ok_or_else(rtdb_index_meta::fork_too_deep)
 }
 
