@@ -30,14 +30,16 @@ Upstream Logkeeper's write-free witness binds the challenge, cell, keeper and zo
 A later keeper revision preserves its last signed sample across restart, clamps backward readings and refuses a forward jump above its allowed step. [Write-free keeper witness](https://github.com/bijectionhq/logkeeper/commit/06678a901957e2f762e3f56547fe21ac05350863) · [Monotone signed samples](https://github.com/bijectionhq/logkeeper/commit/c212294ed8855b0dfb1604a9e20619a288404e55)
 Format 50 directs previously armed pin-expiry markers to collection for parked databases.
 The RTDB log now exposes `Log::witness` on its own cell and pool. [Witness adapter](https://github.com/bijectionhq/rtdb/commit/640c2d1bb7907cd967c54600fa06aafd58d61d29)
-The timer still needs to take a fresh witness and re-arm an early marker.
-The useful lower bound subtracts clock uncertainty from the signed minimum. The signed maximum plus that uncertainty bounds the invocation from above. [Format 50 timer](https://github.com/bijectionhq/rtdb/commit/1bcb7de265a391b495d544d8f687b50c491df64c) · [Keeper witness bounds](../../verification/rtdb/RTDB/System/Assumptions/RecordedTime.lean)
+The compatibility timer now checks the fresh witness for its cell and nonce, starts collection when the signed minimum passes the expiry and re-arms an earlier marker. [Pin-expiry witness](https://github.com/bijectionhq/rtdb/commit/6f3fd10f8e23e5be2277a9013b03ff5565eeb092)
+The safe lower bound subtracts clock uncertainty from the signed minimum. The signed maximum plus that uncertainty bounds the invocation from above.
+The release case needs to apply the corrected lower bound, carry it into the collector and retain the marker until that collector can establish expiry. [Keeper witness bounds](../../verification/rtdb/RTDB/System/Assumptions/RecordedTime.lean)
 
 **Handoff and park.** The departing writer fences its segment and withdraws.
 The adapter reply identifies the departing writer, its recorded applied cut and the successor head version.
 The target compares the old writer and exact predecessor version before claiming the successor.
 If another transition has moved the head, the target follows the current head.
 Parking seals an authenticated `Cold` root at the recovered end. [Departure](../../rust/crates/db/src/multi/adapter_submit.rs) · [Park](../../rust/crates/db/src/multi/park.rs)
+Closing a hot database for disposal first parks it and then seals its terminal head with the checked root. [Terminal head transition](https://github.com/bijectionhq/rtdb/commit/6d165ea926c42ebb28812e6152ef361c9cb0c455)
 
 **Activation and lineage.** A created database starts at a `Cold` head.
 A lossless cross-pool move continues after the exact predecessor `End` version and preserves its certified root and chain.
