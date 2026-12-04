@@ -83,7 +83,9 @@ pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.as_str()) }
 /// eligible hints, and the transport dials the address each hint names. A stale hint costs a failed genesis, never
 /// safety.
 pub struct LogkeeperLogs {
-    tier: LogTier,
+    tier: Arc<LogTier>,
+    /// Every pool log's `RootFetch`: the domain's root objects once its residences give it their store
+    /// (`DomainStorage::with_parent_roots`), and a database's current head for a root not yet written as an object.
     parent_roots: Arc<ParentRoots>,
     transport: Arc<dyn Transport>,
     discovery: Arc<HintDiscovery>,
@@ -93,6 +95,9 @@ pub struct LogkeeperLogs {
 
 /// How often a node re-reads the keeper hints.
 pub const KEEPER_HINTS_EVERY: Duration = Duration::from_secs(10);
+
+/// How long a root fetch waits on a read of a database's current head.
+const ROOT_HEAD_BOUND: Duration = Duration::from_secs(5);
 
 /// Keys listed per page of the keeper hints.
 const HINT_PAGE: usize = 1_000;
@@ -175,9 +180,21 @@ impl LogkeeperLogs {
             segment_keys,
         )
         .map_err(tier_error)?;
+        let tier = Arc::new(tier);
+        let parent_roots = match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => {
+                let heads = Arc::downgrade(&tier);
+                let logs: rtdb_db::ParentLogs = Arc::new(move |db| {
+                    let log = heads.upgrade()?.log(&db.pool).ok()?;
+                    Some(log as Arc<dyn Log>)
+                });
+                ParentRoots::reading(runtime, logs, ROOT_HEAD_BOUND)
+            }
+            Err(_) => ParentRoots::cached(),
+        };
         Ok(Arc::new(Self {
             tier,
-            parent_roots: Arc::new(ParentRoots::cached()),
+            parent_roots: Arc::new(parent_roots),
             transport,
             discovery,
             hints: Arc::clone(registers.store()),

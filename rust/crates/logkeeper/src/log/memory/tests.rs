@@ -47,11 +47,13 @@ impl RootFetch for Roots {
     }
 }
 
-/// `db`, awake, with `records` appended in one batch and a flush root `root` checkpointed at their end.
-async fn flushed(log: &MemoryLog, roots: &Roots, db: DbId, records: Vec<Record>, root: &'static [u8])
+/// `db`, awake, with `records` appended in one batch and a flush root `root` checkpointed at their end, and the log
+/// fetching roots from `roots`.
+async fn flushed(log: &MemoryLog, roots: &Arc<Roots>, db: DbId, records: Vec<Record>, root: &'static [u8])
     -> (MemoryLogHandle, SegmentRef, HeadVersion, Checkpoint)
 {
     let (handle, segment, version) = awake_db(log, ONE, db).await;
+    handle.set_root_fetch(Arc::clone(roots) as Arc<dyn RootFetch>);
     let appended = handle.append(&segment, Lsn(1), records).await.unwrap();
     let checkpoint = handle.checkpoint(&segment, appended.end, root_digest(root), Lsn(0)).unwrap();
     roots.put(db, root, appended.end, appended.chain, RootBasis::Checkpoint(Box::new(checkpoint.clone())));
@@ -61,10 +63,10 @@ async fn flushed(log: &MemoryLog, roots: &Roots, db: DbId, records: Vec<Record>,
 #[tokio::test]
 async fn a_flush_roots_checkpoint_verifies_against_its_root() {
     let log = MemoryLog::default();
-    let roots = Roots::default();
+    let roots = Arc::new(Roots::default());
     let (handle, segment, _, checkpoint) = flushed(&log, &roots, db(), [record(b"a"), record(b"b")].concat(), b"root").await;
     assert_eq!((checkpoint.through, checkpoint.db.clone()), (Lsn(2), scoped(db())));
-    let fetched = checkpoint.verify(handle.verifier(), &roots).expect("a committed checkpoint verifies");
+    let fetched = checkpoint.verify(handle.verifier(), roots.as_ref()).expect("a committed checkpoint verifies");
     assert_eq!(fetched.bytes, Bytes::from_static(b"root"));
     assert!(checkpoint.verify(handle.verifier(), &super::super::NoRoots).is_err(), "a root that cannot be fetched fails closed");
     assert_eq!(handle.checkpoint(&segment, Lsn(1), root_digest(b"root"), Lsn(0)), Err(LogError::NotFound),
@@ -75,11 +77,10 @@ async fn a_flush_roots_checkpoint_verifies_against_its_root() {
 #[tokio::test]
 async fn a_fork_child_at_its_cap_reads_the_parent_there_and_starts_a_fresh_chain() {
     let log = MemoryLog::default();
-    let roots = Roots::default();
+    let roots = Arc::new(Roots::default());
     let parent = DbId(uuid::Uuid::from_u128(99));
     let records = [record(b"a"), record(b"b"), record(b"c")].concat();
     let (handle, _, _, checkpoint) = flushed(&log, &roots, parent, records, b"parent").await;
-    handle.set_root_fetch(Arc::new(roots));
 
     let cap = Lsn(2);
     let (through, chain, last_masking) = fork_child(&checkpoint, cap);
@@ -121,7 +122,7 @@ async fn a_declared_loss_of_a_never_flushed_database_lands_on_its_birth_basis() 
 #[tokio::test]
 async fn a_declared_loss_of_a_never_flushed_fork_child_lands_on_its_fork() {
     let log = MemoryLog::default();
-    let roots = Roots::default();
+    let roots = Arc::new(Roots::default());
     let parent = DbId(uuid::Uuid::from_u128(99));
     let (handle, _, _, checkpoint) = flushed(&log, &roots, parent, record(b"a"), b"parent").await;
     let (through, chain, last_masking) = fork_child(&checkpoint, Lsn(1));
@@ -141,7 +142,7 @@ async fn a_declared_loss_of_a_never_flushed_fork_child_lands_on_its_fork() {
 #[tokio::test]
 async fn a_reseal_carries_the_predecessors_newest_checkpoint() {
     let log = MemoryLog::default();
-    let roots = Roots::default();
+    let roots = Arc::new(Roots::default());
     let (writer, first, _, checkpoint) = flushed(&log, &roots, db(), record(b"a"), b"root").await;
     writer.append(&first, Lsn(2), record(b"b")).await.unwrap();
     log.lose_member(first.id);
@@ -159,7 +160,7 @@ async fn a_reseal_carries_the_predecessors_newest_checkpoint() {
 #[tokio::test]
 async fn a_segment_drops_only_under_a_checkpoint_through_its_end_and_its_key_goes_with_it() {
     let log = MemoryLog::default();
-    let roots = Roots::default();
+    let roots = Arc::new(Roots::default());
     let (writer, first, _, early) = flushed(&log, &roots, db(), record(b"a"), b"early").await;
     writer.append(&first, Lsn(2), record(b"b")).await.unwrap();
     assert_eq!(writer.drop_segment(&first, &early).await, Err(LogError::NotFenced));
@@ -170,6 +171,10 @@ async fn a_segment_drops_only_under_a_checkpoint_through_its_end_and_its_key_goe
     assert_eq!(writer.drop_segment(&second, &early).await, Err(LogError::NotFenced), "the head's own segment");
     let end = writer.append(&second, Lsn(3), record(b"c")).await.unwrap().end;
     let covering = writer.checkpoint(&second, end, root_digest(b"late"), Lsn(0)).unwrap();
+    assert_eq!(writer.drop_segment(&first, &covering).await, Err(LogError::RootUnavailable),
+        "a drop fetches the root its coverage names, and keeps K_S when it cannot");
+    assert!(log.holds_key(first.id));
+    roots.put(db(), b"late", end, covering.chain, RootBasis::Checkpoint(Box::new(covering.clone())));
     writer.drop_segment(&first, &covering).await.unwrap();
     assert!(!log.holds_key(first.id), "a dropped segment's K_S is deleted");
     assert_eq!(writer.read(&first, Lsn(1), 10).await, Err(LogError::Punctured));
@@ -179,7 +184,9 @@ async fn a_segment_drops_only_under_a_checkpoint_through_its_end_and_its_key_goe
 #[tokio::test]
 async fn a_park_names_exactly_the_recovered_end_and_its_basis_is_the_fences_checkpoint() {
     let log = MemoryLog::default();
+    let roots = Arc::new(Roots::default());
     let (writer, segment, version) = awake(&log, ONE).await;
+    writer.set_root_fetch(Arc::clone(&roots) as Arc<dyn RootFetch>);
     let appended = writer.append(&segment, Lsn(1), record(b"a")).await.unwrap();
     let minority = Record::masking(Bytes::from_static(b"b"));
     log.accept_on_minority(segment.id, minority.clone());
@@ -199,6 +206,10 @@ async fn a_park_names_exactly_the_recovered_end_and_its_basis_is_the_fences_chec
     assert!(matches!(checkpoint.evidence, super::super::CheckpointEvidence::Sealed { .. }));
     assert_eq!(writer.check_head(db(), &parked.head), Ok(()));
 
+    let parked_basis = RootBasis::Checkpoint(checkpoint.clone());
+    assert_eq!(writer.seal(db(), parked.version, reroot(3, chain_step(&chain, &record(b"restored")[0]), vec![leaf_digest(&record(b"restored")[0])])).await,
+        Err(LogError::RootUnavailable), "a seal over a parked head fetches the root its checkpoint names");
+    roots.put(db(), b"r", Lsn(2), chain, parked_basis);
     let leaves = vec![leaf_digest(&record(b"restored")[0])];
     let extended = chain_step(&chain, &record(b"restored")[0]);
     assert_eq!(writer.seal(db(), parked.version, cold(3, extended)).await, Err(LogError::InvalidBasis),

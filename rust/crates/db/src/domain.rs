@@ -97,7 +97,7 @@ pub struct DomainStorage {
     format_gate: Option<Arc<dyn crate::FormatGate>>,
     /// Replaces each database's keeper-witnessed interval as the time timed and funded writes are decided on.
     time_witnesses: Option<Arc<dyn crate::WitnessSource>>,
-    /// Fork parents' roots, remembered as forks are cut and fork children open, for Logkeeper's `RootFetch`.
+    /// The domain's root objects, read from its store and remembered as fork children open, for Logkeeper's `RootFetch`.
     parent_roots: Arc<crate::multi::parent_roots::ParentRoots>,
 }
 
@@ -122,9 +122,11 @@ impl DomainStorage {
         };
         let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes));
+        let parent_roots = Arc::new(crate::multi::parent_roots::ParentRoots::cached());
+        parent_roots.read_objects(Arc::clone(&store));
         Ok(Self {
             domain, store, keys, options, families, units, buffers, obligation_sink: None, format_gate: None,
-            time_witnesses: None, parent_roots: Arc::new(crate::multi::parent_roots::ParentRoots::cached()),
+            time_witnesses: None, parent_roots,
         })
     }
 
@@ -146,12 +148,14 @@ impl DomainStorage {
     }
 
     /// The same domain, remembering fork parents' roots in `roots`, which a node shares with the `RootFetch` it
-    /// verifies history proofs with.
+    /// verifies history proofs with, and which reads root objects from this domain's store from now on.
     pub fn with_parent_roots(self, roots: Arc<crate::multi::parent_roots::ParentRoots>) -> Self {
+        roots.read_objects(Arc::clone(&self.store));
         Self { parent_roots: roots, ..self }
     }
 
-    /// Fork parents' roots the domain's residences remembered.
+    /// The domain's roots, as Logkeeper's `RootFetch` reads them: from the domain's store, and those its residences
+    /// remembered.
     pub fn parent_roots(&self) -> Arc<crate::multi::parent_roots::ParentRoots> {
         Arc::clone(&self.parent_roots)
     }

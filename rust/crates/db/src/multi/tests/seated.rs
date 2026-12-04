@@ -13,9 +13,10 @@ const KEY: WriterKey = WriterKey([1; 32]);
 
 fn db() -> DbId { DbId(DATABASE) }
 
-/// A database born `Cold { empty }` in `log`.
+/// A database born `Cold { empty }` in `log`, which fetches the roots its checkpoints name from `cell`'s root objects.
 async fn born(cell: &Cell, log: &MemoryLog) -> (MemoryLogHandle, Versioned) {
     let handle = log.as_writer(KEY);
+    handle.set_root_fetch(cell.storage.parent_roots());
     let empty = ColdImage::empty(crate::DEFAULT_HISTORY_WINDOW).unwrap();
     crate::multi::roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty).await.unwrap();
     let head = handle.create(db(), empty.root).await.unwrap();

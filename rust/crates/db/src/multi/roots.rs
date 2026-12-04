@@ -406,6 +406,11 @@ fn roots_prefix(db: Uuid) -> String {
     format!("db/{db}/roots")
 }
 
+/// The prefix every root object of `db` is named under.
+pub(crate) fn roots_prefix_key(db: Uuid) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(roots_prefix(db))?)
+}
+
 /// The root object's name: `through` in twenty decimal digits, so names sort as positions do.
 pub(crate) fn root_key(db: Uuid, through: Lsn) -> Result<ObjectKey> {
     Ok(ObjectKey::new(format!("{}/{:020}", roots_prefix(db), through.0))?)

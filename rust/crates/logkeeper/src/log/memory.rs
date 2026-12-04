@@ -21,7 +21,7 @@ use logkeeper_contract::next::log::identity::TestIdentities;
 use super::{
     Appended, BoxFuture, CellId, Checkpoint, D_SEG, DbId, DbRef, Digest32, DurablePoint, EMPTY_CHAIN, FenceCertificate,
     Fresh, Head, HeadVersion, IdentityVerifier, Key32, KeeperId, LOG_FORMAT, MAX_SEGMENT_RECORDS, Log, LogError, LogLimits, LogResult, Lsn,
-    Member, Next, NodeId, Page, PoolId, Predecessor, Query, Record, RootBasis, RootFetch, SegmentGenesis, SegmentId,
+    Member, Next, NoRoots, NodeId, Page, PoolId, Predecessor, Query, Record, RootBasis, RootFetch, SegmentGenesis, SegmentId,
     SegmentRef, SignedFenced, SignedWitness, Signer, TimeWitness, Versioned, Witnessed, WriterKey, chain_base, chain_step, check_drop, logkeeper,
     open_record_payload, roll_due, root_digest, seal_record_payload,
 };
@@ -152,11 +152,17 @@ struct State {
     /// Appends each writer may still commit before the keepers stop answering it, for a test that kills a writer
     /// between two of its appends.
     append_budget: HashMap<WriterKey, usize>,
-    /// What a checkpoint's root is fetched through; without one, checkpoints are checked on their evidence alone.
+    /// What a checkpoint's root is fetched through, as Logkeeper's log client fetches it; without one, every check of a
+    /// checkpoint fails closed with `RootUnavailable`, as the client's does.
     roots: Option<Arc<dyn RootFetch>>,
 }
 
 impl State {
+    /// What every checkpoint this log checks has its root fetched through.
+    fn roots(&self) -> Arc<dyn RootFetch> {
+        self.roots.clone().unwrap_or_else(|| Arc::new(NoRoots))
+    }
+
     fn segment(&self, segment: &SegmentRef) -> LogResult<&Segment> {
         self.segments.get(&segment.id).ok_or(LogError::NotFound)
     }
@@ -355,12 +361,13 @@ pub fn scoped(db: DbId) -> DbRef {
     }
 }
 
-/// A checkpoint a handover or a declared loss names: of `db`, at or below `end`, and its evidence checks.
-fn handover(checkpoint: &Checkpoint, db: &DbRef, end: u64, verifier: &dyn IdentityVerifier) -> LogResult<()> {
+/// A checkpoint a handover or a declared loss names: of `db`, at or below `end`, its evidence checks and its root is
+/// fetched through `roots` ([`Checkpoint::verify`]).
+fn handover(checkpoint: &Checkpoint, db: &DbRef, end: u64, verifier: &dyn IdentityVerifier, roots: &dyn RootFetch) -> LogResult<()> {
     if checkpoint.db != *db || checkpoint.through.0 > end {
         return Err(LogError::InvalidBasis);
     }
-    checkpoint.verify_evidence(verifier).map_err(|error| logkeeper::error(error.into()))
+    checkpoint.verify(verifier, roots).map(|_| ()).map_err(|error| logkeeper::error(error.into()))
 }
 
 impl MemoryLogHandle {
@@ -377,7 +384,8 @@ impl MemoryLogHandle {
             if state.heads.contains_key(&db) {
                 return Err(LogError::Exists);
             }
-            basis.check(&scoped(db), through, &chain, last_masking, Some(&root), verifier.as_ref(), state.roots.as_deref())
+            let roots = state.roots();
+            basis.check(&scoped(db), through, &chain, last_masking, Some(&root), verifier.as_ref(), Some(roots.as_ref()))
                 .map_err(logkeeper::error)?;
             let head = Versioned {
                 version: HeadVersion(after.0.checked_add(1).ok_or(LogError::Corrupted)?),
@@ -393,6 +401,8 @@ impl MemoryLogHandle {
         let verifier: &dyn IdentityVerifier = identities.as_ref();
         let scope = scoped(db);
         self.log.locked(|state| {
+            let roots = state.roots();
+            let roots = roots.as_ref();
             let current = state.heads.get(&db).cloned().ok_or(LogError::NotFound)?;
             if current.version != expected {
                 return Err(LogError::Moved { current: Box::new(current) });
@@ -409,7 +419,10 @@ impl MemoryLogHandle {
             }
             let head = match (current.head.clone(), next) {
                 (Head::End { .. }, _) => return Err(LogError::Ended),
-                (Head::Cold { root, through, chain, basis, last_masking }, next) => match next {
+                (cold @ Head::Cold { .. }, next) => {
+                    cold.check_basis(&scope, verifier, Some(roots))?;
+                    let Head::Cold { root, through, chain, basis, last_masking } = cold else { unreachable!("matched Cold") };
+                    match next {
                     Next::Hot { writer, checkpoint } => {
                         if checkpoint.is_some() {
                             return Err(LogError::InvalidBasis);
@@ -433,7 +446,8 @@ impl MemoryLogHandle {
                     Next::End { root: next_root, successor, .. } => Head::End {
                         end: through, root: Some(next_root.unwrap_or(root)), chain, basis, successor, lost: false, last_masking,
                     },
-                },
+                    }
+                }
                 (Head::Hot { segment, genesis, .. }, next) => {
                     state.may_fence(segment, self.key)?;
                     let sealed = SegmentRef::new(genesis.clone());
@@ -447,7 +461,7 @@ impl MemoryLogHandle {
                             }
                             let durable = match durable {
                                 Some(checkpoint) => {
-                                    handover(checkpoint, &scope, u64::MAX, verifier)?;
+                                    handover(checkpoint, &scope, u64::MAX, verifier, roots)?;
                                     DurablePoint::Checkpoint(Box::new(checkpoint.clone()))
                                 }
                                 None => state.birth(&genesis)?,
@@ -458,7 +472,7 @@ impl MemoryLogHandle {
                                 DurablePoint::Checkpoint(checkpoint) => (checkpoint.through, checkpoint.chain, checkpoint.last_masking),
                             };
                             let basis = RootBasis::Lost { durable, evidence: evidence.clone() };
-                            basis.check(&scope, end, &chain, last_masking, root.as_deref(), verifier, state.roots.as_deref())
+                            basis.check(&scope, end, &chain, last_masking, root.as_deref(), verifier, Some(roots))
                                 .map_err(logkeeper::error)?;
                             let head = Head::End {
                                 end, root: root.clone(), chain, basis, successor: successor.clone(), lost: true, last_masking,
@@ -474,7 +488,7 @@ impl MemoryLogHandle {
                     match next {
                         Next::Hot { writer, checkpoint } => {
                             if let Some(checkpoint) = &checkpoint {
-                                handover(checkpoint, &scope, end, verifier)?;
+                                handover(checkpoint, &scope, end, verifier, roots)?;
                             }
                             let predecessor = Predecessor::Segment {
                                 id: segment, base: genesis.base, end: Lsn(end), members: genesis.members.clone(), chain,
@@ -728,18 +742,7 @@ impl Log for MemoryLogHandle {
             if named {
                 return Err(LogError::Needed { through: end });
             }
-            match &state.roots {
-                Some(roots) => check_drop(segment, end, coverage, verifier.as_ref(), roots.as_ref()).map_err(logkeeper::error)?,
-                None => {
-                    if coverage.db != segment.genesis.db {
-                        return Err(LogError::InvalidBasis);
-                    }
-                    if !super::drop_admitted(coverage, end) {
-                        return Err(LogError::Needed { through: end });
-                    }
-                    coverage.verify_evidence(verifier.as_ref()).map_err(|error| logkeeper::error(error.into()))?;
-                }
-            }
+            check_drop(segment, end, coverage, verifier.as_ref(), state.roots().as_ref()).map_err(logkeeper::error)?;
             state.keys.insert(segment.id, None);
             if let Some(held) = state.segments.get_mut(&segment.id) {
                 held.records.clear();

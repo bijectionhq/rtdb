@@ -38,9 +38,12 @@ pub struct LogCell {
 }
 
 impl LogCell {
-    /// `store` is the store `storage` was opened over, which holds every database's root objects.
+    /// `store` is the store `storage` was opened over, which holds every database's root objects. The register fetches
+    /// the roots its checkpoints name from `storage`'s root objects, as a node's log does.
     pub fn new(storage: DomainStorage, store: Arc<dyn ObjectStore>) -> Self {
-        Self { log: MemoryLog::default(), storage, store }
+        let log = MemoryLog::default();
+        log.as_writer(Self::key(OBSERVER)).set_root_fetch(storage.parent_roots());
+        Self { log, storage, store }
     }
 
     /// The register itself, for its fault hooks (`accept_on_minority`, `silence`, `lose_member`, `lose_quorum`), its

@@ -1,14 +1,20 @@
 //! Root objects, served to Logkeeper's `Checkpoint::verify` as its `RootFetch` (IDEAL §0.2), and installed on the log at
 //! connect ([`rtdb_logkeeper::log::Log::set_root_fetch`]).
 //!
-//! Logkeeper's verifier calls `fetch_root` synchronously, from inside a checkpoint check.
-//! Roots are immutable, so each is cached under its database and digest: the cache is filled with the root object a fork
-//! inherits when the fork is created, and with the one a fork child's basis names when it opens.
-//! A root the cache misses is looked for at the parent's current head, by a read on the runtime bounded by `bound`;
-//! a parent that has moved past that root, or a read that does not finish in time, fetches nothing.
-//! That read blocks the calling thread while a task on the runtime answers it, so a verifier that may miss calls
-//! `fetch_root` from `spawn_blocking` on a multi-thread runtime, or from a thread outside any runtime: on a
-//! current-thread runtime the task could not run until the caller gave its thread back, and the miss fetches nothing.
+//! Logkeeper's verifier calls `fetch_root` synchronously, from inside a checkpoint check: a drop's coverage, a fork's or
+//! a move's adopted basis, a handover or declared-loss checkpoint, and the basis of every parked head a seal moves.
+//! A root is read from the domain's object store, where every root object is kept under its database and position
+//! ([`super::roots::root_key`]): the database's root objects are read newest first until one has the digest asked for.
+//! The store is the one the domain's residences write through ([`ParentRoots::read_objects`]); before it is given, and
+//! when no root object has the digest, the fetch fails closed.
+//! Roots are immutable, so each fetched is cached under its database and digest, as are the root object a fork child's
+//! basis names when it opens and any root remembered from a head.
+//! A root neither the cache nor the store holds is looked for at the database's current head, by a read on the runtime
+//! bounded by `bound`: a park whose root object is not yet written names its root there. A head that has moved past
+//! that root, or a read that does not finish in time, fetches nothing.
+//! That head read blocks the calling thread while a task on the runtime answers it, so on a current-thread runtime it
+//! fetches nothing. A store read runs on a thread of its own through the caller's runtime, bounded by [`STORE_BOUND`];
+//! on a current-thread runtime it finishes only when the store needs no I/O driver, as a memory store does.
 
 
 use std::{
@@ -17,18 +23,25 @@ use std::{
     time::Duration,
 };
 
+use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_logkeeper::log::{DbId, DbRef, Digest32, FetchedRoot, Head, IdentityVerifier, Log, RootFetch, root_digest};
+use rtdb_types::Result;
 
-use super::roots::ColdImage;
+use super::roots::{ColdImage, RootObject};
 use tokio::runtime::RuntimeFlavor;
 use uuid::Uuid;
 
 /// The `Log` a parent's head is read through, for the pool `DbRef` names, or `None` for a pool this node cannot reach.
 pub type ParentLogs = Arc<dyn Fn(&DbRef) -> Option<Arc<dyn Log>> + Send + Sync>;
 
+/// How long a fetch waits on the store's reads of one database's root objects.
+pub const STORE_BOUND: Duration = Duration::from_secs(10);
+
 pub struct ParentRoots {
     cached: Mutex<HashMap<(DbRef, Digest32), FetchedRoot>>,
     read: Option<Read>,
+    /// The domain's object store, which root objects are read from once it is given.
+    objects: Mutex<Option<Arc<dyn ObjectStore>>>,
 }
 
 struct Read {
@@ -38,14 +51,20 @@ struct Read {
 }
 
 impl ParentRoots {
-    /// Serves only what is remembered.
+    /// Serves what is remembered, and the root objects of the store [`ParentRoots::read_objects`] gives it.
     pub fn cached() -> Self {
-        Self { cached: Mutex::new(HashMap::new()), read: None }
+        Self { cached: Mutex::new(HashMap::new()), read: None, objects: Mutex::new(None) }
     }
 
-    /// Also reads a missed root from the parent's current head on `runtime`, waiting at most `bound`.
+    /// Also reads a root that neither the cache nor the store holds from its database's current head on `runtime`,
+    /// waiting at most `bound`.
     pub fn reading(runtime: tokio::runtime::Handle, logs: ParentLogs, bound: Duration) -> Self {
-        Self { cached: Mutex::new(HashMap::new()), read: Some(Read { runtime, logs, bound }) }
+        Self { read: Some(Read { runtime, logs, bound }), ..Self::cached() }
+    }
+
+    /// Reads root objects from `store`, the domain's object store as its residences write through it.
+    pub fn read_objects(&self, store: Arc<dyn ObjectStore>) {
+        *self.objects.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(store);
     }
 
     /// Remembers `head`'s root as `db`'s when `head` is `Cold` and its basis admits its `through` and chain.
@@ -66,6 +85,29 @@ impl ParentRoots {
 
     fn insert(&self, parent: DbRef, digest: Digest32, root: FetchedRoot) {
         self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert((parent, digest), root);
+    }
+
+    /// `db`'s root object whose root bytes digest to `digest`, from the store, on a thread of its own.
+    fn stored(&self, db: &DbRef, digest: &Digest32) -> Option<FetchedRoot> {
+        let store = self.objects.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()?;
+        let runtime = tokio::runtime::Handle::try_current().ok()?;
+        let (db, digest) = (db.clone(), *digest);
+        let (sent, received) = mpsc::sync_channel(1);
+        std::thread::Builder::new().name("rtdb-root-fetch".into()).spawn(move || {
+            let found = runtime.block_on(stored(store.as_ref(), &db, &digest));
+            let _ = sent.send(found);
+        }).ok()?;
+        match received.recv_timeout(STORE_BOUND) {
+            Ok(Ok(found)) => found,
+            Ok(Err(error)) => {
+                tracing::warn!(target: "rtdb_db::parent_roots", code = %error.code, "A root object was not read");
+                None
+            }
+            Err(_) => {
+                tracing::warn!(target: "rtdb_db::parent_roots", "A root object read did not finish in time");
+                None
+            }
+        }
     }
 
     fn read(&self, parent: &DbRef, digest: &Digest32) -> Option<FetchedRoot> {
@@ -94,10 +136,32 @@ impl RootFetch for ParentRoots {
         if let Some(root) = self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&key) {
             return Some(root.clone());
         }
-        let root = self.read(parent, digest)?;
+        let root = self.stored(parent, digest).or_else(|| self.read(parent, digest))?;
         self.insert(key.0, key.1, root.clone());
         Some(root)
     }
+}
+
+/// `db`'s root object whose root bytes digest to `digest`, its objects read newest first.
+async fn stored(store: &dyn ObjectStore, db: &DbRef, digest: &Digest32) -> Result<Option<FetchedRoot>> {
+    let id = Uuid::from_u128(db.db.0);
+    let mut keys: Vec<ObjectKey> = store.list(Some(&super::roots::roots_prefix_key(id)?)).await?.into_iter()
+        .map(|object| object.key).collect();
+    keys.sort_by(|a, b| b.as_str().cmp(a.as_str()));
+    for key in keys {
+        let image = match store.get(&key).await {
+            Ok(bytes) => RootObject::decode(&bytes)?.image()?,
+            // Collected since the listing.
+            Err(rtdb_storage::Error::MissingObject(_)) => continue,
+            Err(error) => return Err(error.into()),
+        };
+        if root_digest(&image.root) == *digest {
+            return Ok(Some(FetchedRoot {
+                bytes: image.root.clone(), db: db.clone(), through: image.through, chain: image.chain(), basis: image.basis,
+            }));
+        }
+    }
+    Ok(None)
 }
 
 fn fetched(parent: &DbRef, head: &Head, verifier: &dyn IdentityVerifier) -> Option<(Digest32, FetchedRoot)> {
@@ -154,6 +218,24 @@ mod tests {
         let started = std::time::Instant::now();
         assert!(roots.fetch_root(&parent(), &root_digest(b"root")).is_none());
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn a_root_object_in_the_store_is_fetched_by_its_digest_and_none_before_the_store_is_given() {
+        let store: Arc<dyn rtdb_store::ObjectStore> = Arc::new(rtdb_store::MemoryStore::default());
+        let image = ColdImage::empty(crate::DEFAULT_HISTORY_WINDOW).unwrap();
+        let db = Uuid::from_u128(7);
+        crate::multi::roots::put_birth_root(store.as_ref(), db, &image).await.unwrap();
+        let roots = ParentRoots::cached();
+        assert!(roots.fetch_root(&parent(), &root_digest(&image.root)).is_none(), "no store, no root");
+
+        roots.read_objects(store);
+        let fetched = roots.fetch_root(&parent(), &root_digest(&image.root)).expect("read from the store on a current-thread runtime");
+        assert_eq!((fetched.bytes, fetched.db, fetched.through, fetched.chain, fetched.basis),
+            (image.root.clone(), parent(), image.through, image.chain(), RootBasis::Empty));
+        assert!(roots.fetch_root(&parent(), &root_digest(b"other")).is_none(), "no root object has that digest");
+        assert!(roots.fetch_root(&scoped(DbId(Uuid::from_u128(8))), &root_digest(&image.root)).is_none(),
+            "another database's root objects are its own");
     }
 
     #[test]
