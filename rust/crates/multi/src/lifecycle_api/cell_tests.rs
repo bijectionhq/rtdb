@@ -1167,6 +1167,28 @@ async fn an_operators_drop_records_the_deadline_its_disposal_pages_against() {
 }
 
 #[tokio::test]
+async fn a_collected_drop_record_stays_gone_when_the_ended_database_is_dropped_again() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let db = db_of(&LEDGER);
+    let pool = pool("p");
+    let request = delete_deployment("ledger");
+    api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
+    let original = api.delete_deployment(&Caller::Control, &request).await.expect("delete");
+    registers.drops().forget_drop(&pool, db).await.unwrap();
+
+    assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Ok(original));
+    api.expire_due(SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
+    let retry = proto::DropRequest { database_id: super::wire(db), retry_key: super::admin_key(b"delete/id", db.0.as_bytes()) };
+    let id = RetryId::new(super::ADMIN_PRINCIPAL, &retry.retry_key);
+    api.begin(&id, &super::Request::Drop(retry).digest(), None).await.unwrap();
+    assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Err(rtdb_adapter::gone(GoneCause::Dropped)));
+    local.node.lifecycle.end(db).await.unwrap();
+    local.node.lifecycle.end_unbound(db, None).await.unwrap();
+    assert_eq!(registers.drops().dropped(&pool, db).await.unwrap(), None);
+}
+
+#[tokio::test]
 async fn a_timers_end_of_an_unbound_database_records_the_deadline_its_disposal_pages_against() {
     let registers = registers();
     let (api, local) = local(&registers);

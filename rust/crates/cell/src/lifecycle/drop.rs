@@ -50,10 +50,12 @@ impl CellLifecycle {
             // A `seal_terminal` decision's `End` is disposed of only after its drop: its terminal register moves
             // `Sealed → Dropped` here, which `LogEnded::read` then admits. A drop's own `End` needs nothing more.
             Place::Ended { moved: None } if matches!(&current.value, Head::End { cause: logkeeper_contract::EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()) => {
-                self.record_drop(db).await?;
-                self.registers.terminals().drop_terminal(&self.options.cell, db).await?;
+                let terminals = self.registers.terminals();
+                if terminals.terminal_dropped(&self.options.cell, db).await?.is_none() {
+                    self.record_drop(db).await?;
+                    terminals.drop_terminal(&self.options.cell, db).await?;
+                }
             }
-            Place::Ended { moved: None } => { self.record_drop(db).await?; }
             Place::Ended { .. } => {}
             Place::Writer(writer) => return Ok(Outcome::Redirect { writer }),
             Place::Here => {

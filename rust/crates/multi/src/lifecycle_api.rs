@@ -742,7 +742,9 @@ impl LifecycleApi {
                 forget_fork_decision(self.registers(), self.cell(), db).await?;
                 if again && cause == GoneCause::Dropped as i32 {
                     let Some(pool) = self.routed_pool(db).await? else { return Ok(Err(unavailable())) };
-                    return Ok(Ok(self.dropped(&pool, db).await?));
+                    if let Some(dropped) = self.dropped(&pool, db).await? {
+                        return Ok(Ok(dropped));
+                    }
                 }
                 return Ok(Err(Reason::Gone(Gone { cause, rescope })));
             }
@@ -752,18 +754,20 @@ impl LifecycleApi {
         Ok(match self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await? {
             Ok(_) => {
                 forget_fork_decision(self.registers(), self.cell(), resolved.db).await?;
-                Ok(self.dropped(&resolved.pool, resolved.db).await?)
+                Ok(self.dropped(&resolved.pool, resolved.db).await?.ok_or_else(|| {
+                    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/drop-unrecorded",
+                        format!("{}'s drop records no deadline yet; retry", resolved.db))
+                })?)
             }
             Err(reason) => Err(reason),
         })
     }
 
-    /// The `Dropped` for `db`'s drop in `pool`, with the deadline its drop act recorded there.
-    async fn dropped(&self, pool: &Pool, db: Db) -> Result<Done> {
-        let record = self.registers().drops().dropped(pool, db).await?.ok_or_else(|| {
-            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/drop-unrecorded", format!("{db}'s drop records no deadline yet; retry"))
-        })?;
-        Ok(Done::Dropped(proto::Dropped { database_id: wire(db), unreadable_by_micros: record.unreadable_by_micros }))
+    /// Reads the drop's reply from its deadline record while the record is retained.
+    async fn dropped(&self, pool: &Pool, db: Db) -> Result<Option<Done>> {
+        Ok(self.registers().drops().dropped(pool, db).await?.map(|record| {
+            Done::Dropped(proto::Dropped { database_id: wire(db), unreadable_by_micros: record.unreadable_by_micros })
+        }))
     }
 
     /// The pool the name `db`'s `named/` record names routes to.

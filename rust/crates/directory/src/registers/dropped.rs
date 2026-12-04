@@ -1,6 +1,6 @@
 //! `dropped/<pool>/<db>`: the legal deadline of a database's drop, written create-only by the pool's node whose act
 //! decides the drop, before its seal, whatever asked for the drop. The first recorded drop is the earliest and stands;
-//! the database's disposal pages against it, and the lifecycle API answers it.
+//! the database's disposal pages against it, and the lifecycle API answers it until the disposal timer collects it.
 
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +41,11 @@ impl DropRegisters<'_> {
             Put::Conflict => read::<DropRecord>(self.store, &key).await?.map(|recorded| recorded.value)
                 .ok_or_else(|| crate::outcome_unknown("A recorded drop vanished; retry")),
         }
+    }
+
+    /// The pool's disposal timer forgets this record once the disposal and the retention window are complete.
+    pub async fn forget_drop(&self, pool: &Pool, db: Db) -> Result<()> {
+        self.store.delete(&Self::drop_key(pool, db)?).await
     }
 }
 

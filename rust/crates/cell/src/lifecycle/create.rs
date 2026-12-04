@@ -156,7 +156,6 @@ impl CellLifecycle {
                 Ok(Outcome::Gone)
             }
             Unbound::Disposal => {
-                self.record_drop(db).await?;
                 self.arm(&disposal_marker(&self.options.pool, db), None).await?;
                 Ok(Outcome::Done)
             }

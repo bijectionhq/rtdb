@@ -9,7 +9,7 @@
 #                                                                       role deletes it only by break-glass
 #                                                                       (`allow_domain_rebind`)
 #   due/<pool>/<hh>/<due_at>/...    create-only timer markers           that pool's nodes; create-only, then delete
-#   dropped/<pool>/<db>             a drop's legal deadline             that pool's nodes; create-only
+#   dropped/<pool>/<db>             a drop's legal deadline             that pool's nodes; create-only, then delete
 #   route/<cell>/<name>             name → pool                         the `control` role only; create-only or if-match
 #   named/<cell>/<db>               db → {name, lost_successor}         the `control` role only; create-only or if-match
 #   retry/<cell>/<hh>/<p>/<key>     lifecycle retry-key record          the `control` role only; create, if-match, delete
@@ -84,7 +84,7 @@ locals {
       )
       create = concat([for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"], local.multi_node_cas_prefixes, local.multi_node_create_only_prefixes)
       swap   = concat([for kind in ["head", "name", "member", "alias"] : "${kind}/${unit.pool}/"], local.multi_node_cas_prefixes)
-      delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/"]
+      delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/", "dropped/${unit.pool}/"]
       } : unit.role == "worker" ? {
       read   = ["member/${unit.pool}/"]
       create = ["member/${unit.pool}/"]

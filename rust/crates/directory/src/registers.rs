@@ -9,7 +9,7 @@
 //! | `alias/<pool>/<kind>/<id>` | `MemberAlias`, a pointer to a node's member key | that node | CAS and delete on drain |
 //! | `domain/<pool>/domain` | [`PoolDomainRecord`](pool_domain::PoolDomainRecord): the storage domain the pool's nodes serve | a node of that pool | create-only, never changed |
 //! | `due/<pool>/<hh>/<at>/<kind>/<id>` | [`DueMarker`](due::DueMarker): a timer | a node of that pool | create only; delete once done |
-//! | `dropped/<pool>/<db>` | [`DropRecord`](dropped::DropRecord): the drop's legal erasure deadline | the node that drops it | create-only |
+//! | `dropped/<pool>/<db>` | [`DropRecord`](dropped::DropRecord): the drop's legal erasure deadline | the pool's nodes | create-only, then delete |
 //! | `named/<cell>/<db>` | [`NamedRecord`](named::NamedRecord): the name a database was born under, and its declared-loss successor | the control plane | create-only, then CAS |
 //! | `retry/<cell>/<hh>/<principal>/<key>` | [`RetryRecord`](retry::RetryRecord): one lifecycle request under its retry key | the control plane | create-only, then one CAS; delete on expiry unless kept |
 //! | `due/<cell>/retry/<hh>/<at>/<principal>.<key>` | [`RetryTimer`](retry::RetryTimer): a retry record's expiry | the control plane | create only, before the record; delete once done |

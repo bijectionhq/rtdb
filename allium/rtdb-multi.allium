@@ -1425,7 +1425,7 @@ rule DeploymentAdministrationIsTheLifecycleApi {
     -- A drop or delete is authorised against the pool whose `name/` record binds the id, the `named/` hint only locating that record.
     -- Past the retry record, the name that binds the chosen id answers the create, as a retried create of a planned id is answered.
     -- A delete drops the database the name binds, or answers the drop of the one its `Dropped` record names, under a retry record keyed by that database.
-    -- A drop answers its legal deadline as the database's drop recorded it (DroppedDatabaseIsPagedBeforeItsDeadline), so the proof and the paging read one record.
+    -- A drop answers its recorded legal deadline while the deadline record or a recorded retry reply remains, and a drop of the ended database answers `Gone` after both have expired.
     -- A workload grant may create the deployment it names and nothing else: a delete or a drop needs the host's deployment administration grant, even of a deployment the workload created.
     -- See: proto/rtdb.admin.v1.proto, flight-sql/src/admin.rs, multi/src/lifecycle_api.rs (create_deployment, delete_deployment, LifecycleRelay)
     when: DeploymentAdministered(name, verb)
@@ -1448,6 +1448,19 @@ rule DroppedDatabaseIsPagedBeforeItsDeadline {
 
     ensures:
         PagedWithinTheMarginOfTheDeadline(database)
+}
+
+rule CollectDropDeadline {
+    -- The disposal timer keeps the drop's deadline register until disposal is complete and the keepers' lower bound on time is past the recorded deadline plus the lifecycle retry window.
+    -- A timer waiting for the retry window polls without paging for unfinished disposal.
+    -- The retained End head settles later drop attempts without recreating the deadline record.
+    when: DisposalTimerFired(database)
+
+    requires: DisposalComplete(database)
+    requires: witnessed_now.lower > drop_deadline(database) + lifecycle_retry_window
+
+    ensures:
+        delete DropDeadlineRecord(database)
 }
 
 rule NoCommitAfterASuspensionReceipt {

@@ -357,7 +357,8 @@ rule TombstoneCollection {
     -- Once it has gone the id has no tombstone, no root object and no release: `Collector::dispose` and `collect_disposed` answer it done, a `collect` pass finds nothing, and an erase pass over it as issuer is done.
     -- Only a caller that knows the id was born reads that as finished: a disposal holds the `LogEnded` its checked drop `End` built, and an erase issuer has a ledger.
     -- The `End` head stays in the log, whose contract deletes no head, so a create that claims the id still answers `Gone` from it (rtdb-multi.allium: DeploymentAdministrationIsTheLifecycleApi).
-    -- So what a finished disposal leaves per database id is its `End` head, its drop's `dropped/` record and the key home's `lineage/<l>/destroyed` marker of a founder, each holding ids, positions and deadlines only.
+    -- A finished disposal leaves the `End` head and, for a founder, the key home's `lineage/<l>/destroyed` marker.
+    -- A drop's `dropped/` record stays through its legal deadline plus the lifecycle retry window (rtdb-multi.allium: CollectDropDeadline).
     -- See: db/src/domain.rs (forget_left_child, forget_tombstone), erasure/src/passes/collection.rs (Disposal, forget_ended, finish_disposal), db/src/multi/fork.rs (release_forks)
     when: DatabaseLeftLineage(database)
 

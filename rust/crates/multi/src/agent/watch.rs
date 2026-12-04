@@ -26,6 +26,50 @@ use super::Agent;
 use super::deadlines::{Left, MIN_TICK, next_visit};
 use rtdb_cell::peer::LineageDbId;
 
+#[cfg(test)]
+mod drop_record_tests {
+    use std::sync::Arc;
+
+    use rtdb_directory::{Db, FileStore, Pool, Registers, registers::dropped::DropRecord};
+    use rtdb_log::{SignedTime, WitnessSource};
+    use rtdb_types::{Anomaly, Result, Timestamp};
+
+    use crate::agent::{DISPOSAL_RETRY_MS, collect_drop_record};
+    use crate::lifecycle_api::RETRY_FOR;
+
+    struct Witness(Option<Timestamp>);
+
+    #[async_trait::async_trait]
+    impl WitnessSource for Witness {
+        async fn time_witness(&self, challenge: [u8; 32]) -> Result<SignedTime> {
+            let lower = self.0.ok_or_else(|| Anomaly::fault("rtdb.test/unwitnessed", "The clock is unavailable"))?;
+            Ok(SignedTime { challenge, lower, upper: Timestamp(lower.0 + 1_000) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_drop_record_waits_for_the_witnessed_deadline_plus_the_retry_window() {
+        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let pool = Pool::new("p");
+        let db = Db(uuid::Uuid::from_u128(1));
+        let record = DropRecord { unreadable_by_micros: 10_000 };
+        let drops = registers.drops();
+        drops.record_drop(&pool, db, &record).await.unwrap();
+
+        let retain_through = record.unreadable_by_micros + i64::try_from(RETRY_FOR.as_micros()).unwrap();
+        let next = retain_through / 1_000 + 1;
+        assert_eq!(collect_drop_record(&registers, &pool, db, next - 1, &Witness(None)).await.unwrap(), Some(next));
+        assert!(collect_drop_record(&registers, &pool, db, next, &Witness(None)).await.is_err());
+        assert_eq!(collect_drop_record(&registers, &pool, db, next, &Witness(Some(Timestamp(retain_through)))).await.unwrap(),
+            Some(next + DISPOSAL_RETRY_MS));
+        assert_eq!(drops.dropped(&pool, db).await.unwrap(), Some(record));
+
+        assert_eq!(collect_drop_record(&registers, &pool, db, next, &Witness(Some(Timestamp(retain_through + 1)))).await.unwrap(), None);
+        assert_eq!(drops.dropped(&pool, db).await.unwrap(), None);
+        assert_eq!(collect_drop_record(&registers, &pool, db, next, &Witness(None)).await.unwrap(), None);
+    }
+}
+
 impl Agent {
     /// The writer tick, an Active Object: it chooses between cancellation, the earliest deadline and a database
     /// scheduled ahead of it ([`Agent::visit_soon`]), and visits the databases due.
