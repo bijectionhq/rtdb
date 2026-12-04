@@ -285,10 +285,14 @@ impl ResolvedTransact {
             } else {
                 fields.window.before == self.before
             };
-            if fields.key != self.receipt.key
-                || !window_matches
-                || self.admitted_at > self.receipt.system_time
-            {
+            let time_matches = match &self.adapter_frame {
+                Some(bytes) => {
+                    let frame = crate::adapter::SubmitFrame::decode(bytes)?;
+                    frame.observed() == self.admitted_at && frame.head().time == Some(self.receipt.system_time)
+                }
+                None => self.admitted_at <= self.receipt.system_time,
+            };
+            if fields.key != self.receipt.key || !window_matches || !time_matches {
                 return Err(invalid_record());
             }
         }

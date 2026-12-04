@@ -433,7 +433,7 @@ mod tests {
     /// The record `resolve_adapter` writes for `submit()` at genesis, with its row effect given rather than staged.
     fn record() -> ResolvedTransact {
         let request = Transact::adapter(PRINCIPAL, submit());
-        let Ok(Resolution::Append(batch)) = adapter::resolve(&Genesis, PRINCIPAL, &submit(), Timestamp(100), 0) else {
+        let Ok(Resolution::Append(batch)) = adapter::resolve(&Genesis, PRINCIPAL, &submit(), Timestamp(120), 0) else {
             panic!("a fresh put appends");
         };
         let frame = batch.encode_frame().unwrap();
@@ -444,7 +444,7 @@ mod tests {
                 key: request.key.clone(), basis: Basis::new(DATABASE, 1), system_time: batch.time(), outcome: Outcome::Then,
                 replayed: false, erasure: None, decision_clock: None, store_reading: None, adapter: Some(evidence),
             },
-            effects: vec![put_effect(b"k")], before: None, receipt_namespace: None, admitted_at: Timestamp(100),
+            effects: vec![put_effect(b"k")], before: None, receipt_namespace: None, admitted_at: Timestamp(120),
             workload: None, workload_digest: None, request: Some(request.canonical_request().unwrap()), timed_store: None,
             adapter_frame: Some(frame),
         }
@@ -484,6 +484,8 @@ mod tests {
         let encoded = TransactionRecord::Tx(record()).encode().unwrap();
         let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&encoded).unwrap() else { panic!("a transaction record") };
         assert_eq!(decoded.adapter_frame, record().adapter_frame);
+        assert_eq!(decoded.admitted_at, Timestamp(120));
+        assert_eq!(decoded.receipt.system_time, Timestamp(100));
         assert_eq!(decoded.receipt.adapter, record().receipt.adapter, "replay restores the receipt from the frame");
         check_record(&decoded, genesis()).unwrap();
 
