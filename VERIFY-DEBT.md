@@ -14,3 +14,15 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `66a664fca3` seal_terminal proto: no serving side yet; TERM-v1 adds the service and its tests.
 - `test(e2e): a disposed D′'s tombstones hold no name or label` (phase3): run `RUST_MIN_STACK=16777216 cargo test --locked -p rtdb-e2e --test scenarios after_search_a_fork`; the decode expects D′'s root cut to be `ForkCut::DeclaredLoss { lost: parent }`.
+
+## Regressions
+
+- flight-sql Store Append returns Internal "Source reader did not advance" (`replication/src/driver/intake.rs`, the `position <= leader.resolver()?.source_position()` checks at the interactive-attachment and physical arms).
+  Failing test: `cargo test --locked -p rtdb-flight-sql --test flight store_watch_returns_the_first_touch_and_resumes_across_disjoint_writes` (v1_contract.rs:92, red on main at 4537029fbc).
+  Bisect, stopped: last good `69b5ee82a3` (2026-12-03 13:15), first known bad `cdc67305f1` (2026-12-04 06:13), 2233 commits apart; most commits in between do not compile, and some fail the test differently and were skipped.
+  Hypothesis: a source-log position change in that window, either `4b1ed0be39` (the provider's retained replay cursor), `c30746b1dc` (local logs reopened with a retained base) or `02f40e6ec3` (uncommitted trim removed from the log port), makes the source reader hand back a position the resolver has already applied, so a plain append after the first reads as not advancing.
+  Next step: bisect the replication and storage log commits in that window first; fix with the test red.
+- Disposal pacing and the node clock: checked, no violation found.
+  `options.clock` in `db/src/domain/collection.rs` only sets when a Dispose marker fires again (`next_disposal_pass`).
+  Pin expiry and condemned-past-deadline are judged by the keeper witness (`witnessed_lower`, collection.rs:446 and :928), and reachability judges every other deletion.
+  Not yet tested: a skewed node clock cannot delete early; the final pass may add an e2e case beside `a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_reads` (d521f1580b).
