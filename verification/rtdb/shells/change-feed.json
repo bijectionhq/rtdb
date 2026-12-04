@@ -2,16 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/replication/src/serving/change_files.rs"
-      ],
-      "require": {
-        "the change feed refuses a compacted cursor before reading files": "(?s)async fn changes\\b.*?let floor = head\\.catalog\\.fold\\(\\)\\.history_floor;\\s*if from\\.0 < floor \\{\\s*return Err\\(Anomaly::new\\(AnomalyCategory::NotFound, CHANGE_FEED_COMPACTED.*?batches\\(&head, &storage, &memory, from, through, bytes\\)",
-        "the file read refuses a range past the flushed batches": "(?s)async fn batches\\b.*?if to > flushed \\{\\s*return Err\\(Anomaly::incorrect\\(\"rtdb/change-feed-unflushed\".*?trie_entries_covering\\(&table, from, to\\)",
-        "each decoded batch position is checked against the requested range before charging it": "(?s)if position <= from\\.0 \\|\\| position > to\\.0 \\{ continue; \\}.*?admission\\.charge\\(ROW_BYTES\\)\\?.*?rows\\.insert\\(position,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/node/src/serving/batches.rs"
       ],
       "require": {

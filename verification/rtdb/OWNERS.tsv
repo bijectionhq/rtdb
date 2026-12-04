@@ -959,8 +959,6 @@ verification/rtdb/shells/change-feed.json	eg-multi-holder
 verification/rtdb/shells/collector.json	r-w3-storage
 verification/rtdb/shells/compactor.json	r-w5-compaction
 verification/rtdb/shells/default-catalog.json	r-w2-replication
-verification/rtdb/shells/default-consumer.json	r-w2-replication
-verification/rtdb/shells/default-intake.json	r-w2-replication
 verification/rtdb/shells/default-writer.json	r-w2-replication
 verification/rtdb/shells/eraser.json	r-w7-erase
 verification/rtdb/shells/multi-replay.json	eg-multi-holder

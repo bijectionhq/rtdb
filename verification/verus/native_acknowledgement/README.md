@@ -1,7 +1,7 @@
 # R12 · Native acknowledgement
 
 Verus loads [the shipped decisions](../../../rust/crates/replication/src/readback_identity.rs) directly through [the fold harness](../fold/proof.rs).
-The [fold area manifest](../fold/area.json) runs the production module and the independent [transaction completion laws](../fold/transaction_completion.rs).
+The [fold area harness](../fold/proof.rs) runs the production module and the independent [transaction completion laws](../fold/transaction_completion.rs).
 Each control weakens both a shipped function and its contract, so the verifier has to reject the defect at the named law.
 
 ## Correspondence to Lean

@@ -200,7 +200,7 @@ That staged transaction supplies the applied rows, catalog operation, result and
 Lean checks that publishing requires both a confirmed append and the corresponding staged head.
 Its frame agreement theorem assumes the compared frames do not collide under the fingerprint.
 The four controls remove the sequence, record kind, fingerprint, or queue-head requirement.
-Verus checks the exact production pending-sequence predicate and rejects defaulting an absent sequence to zero or treating a later sequence as equal. [Lean model](../../verification/lean/ReadBackIdentity.lean) · [Verus study](../../verification/verus/readback_identity/area.json)
+Verus checks the exact production pending-sequence predicate and rejects defaulting an absent sequence to zero or treating a later sequence as equal. [Lean model](../../verification/lean/ReadBackIdentity.lean) · [Verus study](../../verification/verus/readback_identity/proof.rs)
 
 The legacy queue model derived the pending head from FIFO durability and delivery within one term.
 The resolver laws prove that publishing consumes the confirmed staged head and that discarding staging preserves the applied prefix.

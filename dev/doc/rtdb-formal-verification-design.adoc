@@ -1387,7 +1387,6 @@ BIJECTION_LOCAL_EXECUTION=owner-authorized VERUS_Z3_PATH=/path/to/z3 \
   "$HOME/code/lk-kernel-wave/heavy.sh" python3 verification/run.py \
   --lean /path/to/lean --verus /path/to/verus \
   --java /path/to/java --tlc /path/to/tla2tools.jar \
-  --rust-boundary \
   --evidence /path/to/new-evidence-directory
 ----
 

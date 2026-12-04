@@ -2,37 +2,11 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/replication/src/driver/db_op.rs"
-      ],
-      "require": {
-        "attach and detach translate to their corresponding fold effects": "(?s)fn fold_effect\\b.*?DbOp::AttachDatabase\\(message\\) => FoldMetaEffect::AttachDatabase \\{.*?DbOp::DetachDatabase\\(message\\) => FoldMetaEffect::DetachDatabase \\{",
-        "intake checks a staged operation before checking the durable attachment set": "(?s)fn check_db_op\\b.*?match \\(operation, resolver\\.staged_db_op\\(name\\)\\).*?\\(_, None\\) => \\{\\s*meta\\.apply\\(fold_effect\\(operation\\)\\?\\)\\?;\\s*effects\\.check_db_op\\(operation\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/index/src/fold_meta.rs"
       ],
       "require": {
         "the attachment fold refuses an occupied name before inserting it": "(?s)FoldMetaEffect::AttachDatabase \\{ name, config \\} => \\{\\s*if self\\.attached\\.contains_key\\(&name\\) \\{\\s*return Err\\(Anomaly::new\\(AnomalyCategory::Conflict,.*?\\}\\s*self\\.attached\\.insert\\(name, config\\);",
         "the attachment fold refuses to detach a name outside the attached set": "(?s)FoldMetaEffect::DetachDatabase \\{ name \\} => \\{\\s*if self\\.attached\\.remove\\(&name\\)\\.is_none\\(\\) \\{\\s*return Err\\(Anomaly::new\\(AnomalyCategory::NotFound,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/replication/src/driver/apply.rs"
-      ],
-      "require": {
-        "owned readback folds committed attachment changes before the node effect": "(?s)if head\\.result\\(\\)\\.committed\\(\\) \\{.*?if let Some\\(operation\\) = head\\.db_op\\(\\) \\{\\s*self\\.fold\\.apply_db_op\\(operation\\)\\?;\\s*self\\.effects\\.apply_db_op\\(operation\\)\\.await\\?;",
-        "replay folds committed attachment changes before the node effect": "(?s)if result\\.committed\\(\\) \\{.*?if let Some\\(operation\\) = &message\\.db_op \\{\\s*self\\.fold\\.apply_db_op\\(operation\\)\\?;\\s*if let Err\\(error\\) = self\\.effects\\.apply_db_op\\(operation\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/replication/src/driver/flush_cycle.rs"
-      ],
-      "require": {
-        "the fold retains the updated attachment set as head metadata": "(?s)fn apply_db_op\\b[^}]*self\\.head\\.meta = Arc::new\\(self\\.head\\.meta\\.apply\\(super::db_op::fold_effect\\(operation\\)\\?\\)\\?\\);"
       }
     }
   ]

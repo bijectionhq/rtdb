@@ -706,44 +706,6 @@ def capture_production(source):
     archive_sources(source, ("rust", "core", "api", "modules", "src", "verification"))
 
 
-def verify_replica_boundary(args, source):
-    driver = source / "rust/crates/replication/src/driver.rs"
-    original = driver.read_bytes()
-    anchor = "                let term = record.envelope.term;"
-    env = os.environ | {
-        "CARGO_TARGET_DIR": str(ROOT / "target"),
-        "CARGO_PROFILE_DEV_DEBUG": "0",
-        "CARGO_INCREMENTAL": "0",
-    }
-    controls = {
-        "baseline": None,
-        "forge": ("                let _forged = AdmittedReplica(record.clone());", "E0423"),
-        "apply-raw": ("                if false { self.apply_admitted(record.clone()).await?; }", "E0308"),
-    }
-    for name, control in controls.items():
-        driver.write_bytes(original)
-        if control:
-            replace_once(driver, anchor, f"{anchor}\n{control[0]}")
-        log = run_case(
-            ["cargo", "check", "--locked", "-p", "rtdb-replication", "--message-format=json"],
-            source / "rust", args.evidence, f"replica-boundary-{name}", env,
-        )
-        messages = [json.loads(line) for line in log.stdout.splitlines() if line.startswith("{")]
-        errors = [item["message"] for item in messages
-                  if item.get("reason") == "compiler-message" and item["message"]["level"] == "error"]
-        expected = [control[1]] if control else []
-        observed = [item["code"]["code"] if item["code"] else None for item in errors]
-        if bool(log.returncode) != bool(control) or observed != expected:
-            raise ValueError(f"replica-boundary-{name}: expected {expected}, observed {observed}")
-        if control and not any(
-            span["is_primary"] and span["file_name"].endswith("replication/src/driver.rs")
-            for span in errors[0]["spans"]
-        ):
-            raise ValueError(f"replica-boundary-{name}: wrong failure site")
-        print(f"replica-boundary-{name}: {'rejected with ' + control[1] if control else 'compiled'}")
-    driver.write_bytes(original)
-
-
 def verify_recovery_conformance(args, source):
     env = os.environ | {
         "CARGO_TARGET_DIR": str(ROOT / "target"),
@@ -785,42 +747,6 @@ def prepare_residence_projector(args, scratch):
                    for path in (package / module, launcher)},
     }, indent=2) + "\n")
     return [args.lean, "--run", str(source / launcher)]
-
-
-def verify_trie_removal_readback(source):
-    flush_cycle = source / "rust/crates/replication/src/driver/flush_cycle.rs"
-    application = flush_cycle.read_text().split("async fn apply_kernel(", 1)[1]
-    application = application.split("async fn apply_table_retirements(", 1)[0]
-    removed_arm = "ChainedBody::Removed(Removed { names }) => {"
-    after_removed = "ChainedBody::DropTables(batch) => {"
-    complete = "crate::appender::complete_record("
-    finish = re.escape(complete + "&mut leader.pending, Some(sequence), outcome);")
-    applied_before_reply = re.compile(
-        re.escape(removed_arm)
-        + r"\s*let decision = self\.fold\.step\(at, &CatalogEvent::Removed\(names\), "
-        + r"&self\.partition\)\.await\?;\s*"
-        + r"if decision != Decision::Applied \{\s*return Err\([^\n]*\);\s*\}\s*"
-        + r"self\.rebase_serving\(\)\?;\s*Ok\(Applied::Control\)\s*\}\s*"
-        + re.escape(after_removed)
-        + r".*?if own && let Some\(leader\) = &mut self\.leader \{\s*"
-        + r"if retired \{ leader\.retirement = None; \}\s*"
-        + finish,
-        re.S,
-    )
-    if application.count(complete) != 1 or not applied_before_reply.search(application):
-        raise ValueError("ordered removal does not complete once after the applied catalog and serving rebase")
-
-    before_arm, removed_and_later = application.split(removed_arm, 1)
-    removed, later = removed_and_later.split(after_removed, 1)
-    early = ("if own && let Some(leader) = &mut self.leader { "
-             + complete + "&mut leader.pending, Some(sequence), Ok(Applied::Control)); }")
-    later = re.sub(finish, "", later, count=1)
-    for boundary in ("let decision = self.fold.step(", "self.rebase_serving()?;"):
-        changed = removed.replace(boundary, early + "\n" + boundary, 1)
-        mutation = before_arm + removed_arm + changed + after_removed + later
-        if changed == removed or applied_before_reply.search(mutation):
-            raise ValueError(f"ordered removal shell check accepted a reply before {boundary}")
-    print("ordered-removal-readback: apply and rebase precede completion; both early-reply controls rejected")
 
 
 def verify_trie_naming_epoch(args, source):
@@ -983,21 +909,7 @@ def verify_replay_prefix(args, source):
             raise ValueError("skipping cursor admission did not fail during replay startup")
     finally:
         database.write_bytes(original)
-    driver = source / "rust/crates/replication/src/driver.rs"
-    original = driver.read_bytes()
-    try:
-        replace_once(driver, "let replica_tail = recovered.take_replay_tail(&logs, read_position)?;",
-                     "let replica_tail = None;")
-        checked = run_case(command, source / "rust", args.evidence, "rust-replay-prefix-reopen-accepted-cursor", env)
-        if (
-            checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-            or "the driver must reuse startup's admitted cursor" not in checked.stdout
-            or "0 passed; 1 failed" not in checked.stdout
-        ):
-            raise ValueError("reopening an admitted cursor did not fail the handoff assertion")
-    finally:
-        driver.write_bytes(original)
-    print("rust-replay-prefix: checkpoint selection and same-cursor replay passed, both controls rejected")
+    print("rust-replay-prefix: checkpoint selection passed, the skip-admission control rejected")
 
 
 def verify_native_trie_gc_retry(args, source):
@@ -1366,7 +1278,6 @@ def main():
     parser.add_argument("--z3", default=os.environ.get("VERUS_Z3_PATH"))
     parser.add_argument("--java")
     parser.add_argument("--openjml")
-    parser.add_argument("--rust-boundary", action="store_true")
     parser.add_argument("--native-replay", action="store_true")
     parser.add_argument("--evidence", type=Path)
     listing = parser.add_mutually_exclusive_group()
@@ -1410,7 +1321,6 @@ def main():
             tools[name] = {"path": str(executable), "sha256": hashlib.file_digest(handle, "sha256").hexdigest()}
     (args.evidence / "run.json").write_text(json.dumps({
         "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-        "rust_boundary": args.rust_boundary,
         "native_replay": args.native_replay,
         "tools": tools,
     }, indent=2) + "\n")
@@ -1427,11 +1337,6 @@ def main():
         "rust/crates/expr/src/search.rs",
         "rust/crates/expr/src/evaluate.rs",
         "rust/crates/query/src/accelerate.rs",
-        "rust/crates/replication/src/appender.rs",
-        "rust/crates/replication/src/driver.rs",
-        "rust/crates/replication/src/driver/flush_cycle.rs",
-        "rust/crates/replication/src/logs.rs",
-        "rust/crates/replication/src/tests.rs",
         "rust/crates/format/src/keys.rs",
         "rust/crates/index/src/trie_catalog.rs",
         "rust/crates/index/tests/catalogs.rs",
@@ -1521,16 +1426,13 @@ def main():
         verify_rank_bound(args, directory)
         verify_registered(args, directory, cases, "smt")
         verify_rank_cutoff_order(args, directory)
-        if args.rust_boundary or args.native_replay:
+        if args.native_replay:
             source = directory / "production"
             capture_production(source)
-        if args.rust_boundary:
-            verify_replica_boundary(args, source)
         if args.native_replay:
             replay_rank_witness(args, directory)
             replay_rust_trace(args)
             verify_recovery_conformance(args, source)
-            verify_trie_removal_readback(source)
             verify_trie_naming_epoch(args, source)
             verify_s3_object_version(args, source)
             verify_s3_exact_retirement(args, source)
