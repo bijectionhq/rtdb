@@ -2,6 +2,8 @@ mod acknowledged;
 pub mod flush_cut;
 pub mod domain;
 mod multi;
+mod source_ingest;
+pub use source_ingest::{IngestActivity, run_source_ingest};
 mod work_gate;
 pub use work_gate::WriterWorkGate;
 

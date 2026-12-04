@@ -70,7 +70,7 @@
     },
     {
       "paths": [
-        "rust/crates/node/src/multi_serving/source_ingest.rs"
+        "rust/crates/writer/src/source_ingest.rs"
       ],
       "require": {
         "a reopened driver uses the running binding and its folded cursor": "(?s)let Some\\(\\(binding, start\\)\\) = SourceStart::running\\(&database\\.lock\\(\\)\\.await\\.head\\(\\)\\.meta\\) else \\{ return \\};.*?driver\\.run\\(start, Arc::clone\\(&port\\), cancellation\\.child_token\\(\\)\\)\\.await"

@@ -35,8 +35,7 @@ use rtdb_session::cut::{self, QuerySource};
 use crate::{Database, DatabaseCatalog};
 
 mod derived;
-mod source_ingest;
-use source_ingest::IngestActivity;
+use rtdb_writer::{IngestActivity, run_source_ingest};
 mod view_cache;
 use rtdb_writer::WriterWorkGate;
 
@@ -775,7 +774,7 @@ impl MultiServing {
         kinds.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
         let running = RunningSource { cancellation: CancellationToken::new(), activity: IngestActivity::new(Arc::clone(&self.writes), self.clock) };
         let port = Arc::clone(&running.activity) as Arc<dyn IngestPort>;
-        tokio::spawn(source_ingest::run(
+        tokio::spawn(run_source_ingest(
             Uuid::from_bytes(self.database_id), kinds.clone(), Arc::clone(&self.database), port, running.cancellation.clone(),
         ));
         if let Some(previous) = self.source.lock().expect("source lock").replace(running) {

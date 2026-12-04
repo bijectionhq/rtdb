@@ -1364,7 +1364,7 @@ rule SourcePollWakesAParkedDatabase {
 
 rule SourceRunsOnlyOnItsOwnersWriter {
     -- The writer starts its source with its job loop and stops it before it parks or shuts down; a fork child inherits the parent's binding and cursor but not ownership, so it runs none, and a restore leaves the binding rewound until it is bound again.
-    -- See: node/src/multi_serving.rs (run_source), node/src/multi_serving/source_ingest.rs
+    -- See: node/src/multi_serving.rs (run_source), writer/src/source_ingest.rs
     when: WriterOpens(database)
 
     requires: SourceRunsOn(database)

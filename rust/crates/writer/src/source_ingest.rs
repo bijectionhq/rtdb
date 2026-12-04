@@ -4,7 +4,7 @@
 use std::{sync::Arc, time::{Duration, Instant}};
 
 use async_trait::async_trait;
-use rtdb_writer::{MultiDatabase, WritePipeline};
+use crate::{MultiDatabase, WritePipeline};
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceFactories, SourceStart, unknown_source_kind};
 use rtdb_index_meta::SourceCursor;
 use rtdb_types::Result;
@@ -14,17 +14,17 @@ use uuid::Uuid;
 
 /// The writer's ingest port as one running source sees it, which remembers when it last committed a batch: a database
 /// whose source still commits is not idle, so it parks only once upstream has gone quiet.
-pub(super) struct IngestActivity {
+pub struct IngestActivity {
     clock: &'static dyn rtdb_types::HostClock,
     writes: Arc<WritePipeline>,
     committed: std::sync::Mutex<Option<Instant>>,
 }
 
 impl IngestActivity {
-    pub(super) fn new(writes: Arc<WritePipeline>, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> { Arc::new(Self { writes, clock, committed: Default::default() }) }
+    pub fn new(writes: Arc<WritePipeline>, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> { Arc::new(Self { writes, clock, committed: Default::default() }) }
 
     /// Whether no batch committed in the last `after`.
-    pub(super) fn quiet_for(&self, after: Duration) -> bool {
+    pub fn quiet_for(&self, after: Duration) -> bool {
         self.committed.lock().expect("ingest activity lock").is_none_or(|at| self.clock.runtime_now().saturating_duration_since(at) >= after)
     }
 }
@@ -50,7 +50,7 @@ const RETRY_AT_MOST: Duration = Duration::from_secs(60);
 /// Runs the database's source until `cancellation` fires or it runs none. A driver that fails or returns is reopened,
 /// after a backoff, under whichever binding then runs and from its cursor, so what it had read and not ingested is
 /// read again, and a rebind, whether a lifecycle command's or a driver's restart, takes the new binding's settings.
-pub(super) async fn run(
+pub async fn run_source_ingest(
     db_id: Uuid, kinds: SourceFactories, database: Arc<Mutex<MultiDatabase>>, port: Arc<dyn IngestPort>,
     cancellation: CancellationToken,
 ) {
