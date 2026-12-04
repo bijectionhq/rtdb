@@ -23,6 +23,7 @@ Recovery checks that order before requesting custody and matches the act, cutoff
 The live adapter gate still needs to show that Apply, held Read and replay agree on the authorization position, its recorded time and the digest of the original RTDB frame.
 The independent inclusion check must verify the sealed keeper record and establish its authenticated opening at that same cut.
 A `Conflict` receipt additionally binds the definite guard refusal to the original Admit, act, effect MAC and guarded basis, with a later receipt commit for that act in the same database. [Bijection refusal decision](https://github.com/bijectionhq/bijection/commit/df3114644902a7f5dc18bb5cfad5a2b4663f2c61)
+Funded recovery checks an authenticated loss against the original database and exact positions of the affected authorization or effect receipt. A restore affects positions strictly between the cap and marker, and declared loss affects positions above the surviving head. [Bijection loss scope](https://github.com/bijectionhq/bijection/commit/8f3b77b3b2f3d08a01c9fe2d2e31f6345612a9fd)
 The holder's new Submit frame encodes the principal, retry key, fingerprint and original decision together.
 Its applied receipt pairs that decision with its original cut and the outer frame digest from authenticated read-back.
 The Flight data route binds a journal and tenure epoch, then resolves the submission as one adapter operation in the ordered transaction pipeline.
@@ -30,9 +31,9 @@ The live route still needs to reproduce both an applied effect and a refusal aft
 Submit receipt expiry uses the folded keeper-witnessed lower bound and the configured database retention subject to the current history window.
 The configured retention defaults to one day.
 The retry gate needs to preserve an expired verdict across a history-window widening, with both a retained receipt and a receipt already outside readable history. [Receipt expiry](https://github.com/bijectionhq/rtdb/commit/c8da9200fc) · [Database retention option](https://github.com/bijectionhq/rtdb/commit/29d85957976b31ef6ad1b69bb6a0aaa2730c32d2)
-The current RTDB descriptor adds distinct `HoldConflict` and `NameTaken` refusals.
-Bijection's vendored descriptor at `90e606cddde` predates those fields.
-The release gate needs the corresponding client pin and agreement on the typed refusals. [RTDB descriptor](../rust/proto/rtdb.adapter.v1.proto) · [Bijection descriptor](https://github.com/bijectionhq/bijection/blob/90e606cdddee25b9e2bdf89946fe13b56595bf79/crates/rtdb/vendor/rtdb/rtdb.adapter.v1.proto)
+Bijection's vendored descriptor at `6aeb86607e5` is byte-identical to RTDB's published descriptor at `dcbe2daa0e`.
+The client decodes `HoldConflict` as a key conflict and preserves the name in the `NameTaken` refusal.
+The live release gate still needs to exercise the typed refusals through Flight. [RTDB descriptor](../rust/proto/rtdb.adapter.v1.proto) · [Bijection refusal pin](https://github.com/bijectionhq/bijection/commit/6aeb86607e537662bc65d282b6fc372fe4653300)
 
 ## Ground rules
 

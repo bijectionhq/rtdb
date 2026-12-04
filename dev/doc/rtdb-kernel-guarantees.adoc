@@ -62,9 +62,12 @@ If the loss declaration reaches a keeper quorum, Multi replies with `rtdb.multi/
 The release gate includes a genuinely lost current segment whose keeper roster overlaps a sealed predecessor. link:https://github.com/bijectionhq/rtdb/commit/dc43d0ba5516fe44550ac546f7a99424ae59895a[Reachable-quorum loss refusal]
 The loss successor stays parked until its predecessor's checked `End` names it.
 The paired lineage manifests record which database it succeeds and retain that link after the successor's birth root is collected. link:https://github.com/bijectionhq/rtdb/commit/590b60a9a839cc5815c637ffa7085652b2e49e00[Loss successor identity]
-Format 50 can build the declared-loss successor only from a durable checkpoint.
-With no durable checkpoint, a successful loss declaration records a terminal head with no successor and returns `Gone`.
-The release gate has to verify both terminal outcomes and show that the successor uses the newest eligible durable cut. link:https://github.com/bijectionhq/rtdb/commit/1bcb7de265a391b495d544d8f687b50c491df64c[Checkpoint-based loss path]
+Multi selects the newest eligible checkpoint and otherwise uses the database's stored birth basis.
+An empty birth prepares an empty successor, and a fork birth prepares a successor with the original inherited checkpoint and cap.
+A database with no recoverable birth root can still end without a successor and report `Gone`. link:https://github.com/bijectionhq/rtdb/commit/f23546080c8b1843555a46ec38177d1c1c23f5ec[Checkpoint and birth-basis selection]
+The release gate must show that all three successor paths use the exact surviving cut and verify the lost database's `End` before service.
+It must also recover a committed loss after a lost seal reply while preserving the successor named by that `End`.
+Logkeeper's own fault campaign exercises the two never-flushed birth forms without a named RTDB successor. link:https://github.com/bijectionhq/logkeeper/blob/f598fd5b7f7c0a12616c63607ac6f2fcc3716624/docs/endgame/MEASUREMENTS.md[Keeper-only loss controls]
 In default mode the evidence is a verified checkpoint or backup.
 When the default replica log starts from a retained suffix, recovery takes the preceding cursor and exact first retained offset from the same provider observation.
 A trimmed replay checks its first publication against that offset, including a local file whose record offsets are spaced by byte length. link:../../verification/rtdb/evidence/W2-retained-replay-and-conformance-landed.md[Retained replay tests]
@@ -251,6 +254,8 @@ The keeper-backed adapter gate covers checked flush roots, a capped fork, minori
 The parent-root fetcher indexes immutable roots by database and digest, and its fallback can fetch a matching current Cold head.
 The earlier pool-cache fixture verifies missing-root refusal and adoption and wake under one process cache. link:../../verification/rtdb/evidence/EG-W1-2b-agent-root-mount.md[Pool cache baseline]
 The release case needs to open the pinned root after the parent advances and a new process starts with an empty cache. link:../../rust/crates/db/src/multi/parent_roots.rs[Parent-root fetcher]
+The held-cut helper checks the Fold cursor's database identity and original delivered frame digest.
+Its focused test rejects a valid frame from another log at the same position. link:../../verification/rtdb/evidence/W11-held-cut-journal-identity.md[Held-cut identity checks]
 The live adapter must bind the proof's ciphertext to its authenticated opening at the same admitted cut before returning the original RTDB frame digest.
 The release cases need both an inherited frame after a parent advance and a valid frame below the caller's floor that refuses `HistoryWindow`. link:../../rust/crates/adapter/src/held.rs[Held-cut binding]
 A confirmed park can drop the old segment under its covering checkpoint.

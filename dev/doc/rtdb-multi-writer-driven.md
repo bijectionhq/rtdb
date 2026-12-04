@@ -51,7 +51,9 @@ Closing a hot database for disposal first parks it and then seals its terminal h
 
 **Activation and lineage.** A created database starts at a `Cold` head.
 A lossless cross-pool move continues after the exact predecessor `End` version and preserves its certified root and chain.
-A declared-loss successor records its loss birth against the checked terminal predecessor.
+A declared-loss successor records its birth in the lost database's lineage and prepares from the newest eligible checkpoint or from the original birth basis.
+The empty form creates an empty database, and the fork form carries the same inherited checkpoint and cap. [Loss basis and successor construction](https://github.com/bijectionhq/rtdb/commit/f23546080c8b1843555a46ec38177d1c1c23f5ec)
+The release case needs to check the actual lost predecessor when the fork basis names a different database, and to retain its exact successor across an uncertain terminal seal.
 Sharing forks adopt a checked `Fork` basis with the inherited root's checkpoint and its covered position as the cap.
 The child starts its chain at that cap and uses the same positions for its log and fold.
 A cold root without a checked checkpoint refuses adoption.
