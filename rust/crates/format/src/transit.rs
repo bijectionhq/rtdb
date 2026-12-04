@@ -246,7 +246,7 @@ pub fn visit_json_sequence_with<B: TransitReadBuilder>(
     mut reader: impl BufRead + Seek, io_error: fn(io::Error) -> Anomaly, builder: &mut B, mut visit: impl FnMut(B::Value),
 ) -> Result<()> {
     let start = reader.stream_position().map_err(io_error)?;
-    let decoded = (|| {
+    let decoded = (|| -> Result<Option<serde_json::Error>> {
         for packed in serde_json::Deserializer::from_reader(&mut reader).into_iter::<JsonPacked>() {
             match packed {
                 Ok(packed) => visit(unpack_value(packed.0, false, &mut ReadCache::new(), 0, builder)?),

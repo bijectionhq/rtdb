@@ -58,7 +58,7 @@ fn cell(value: &Value, depth: usize) -> Result<T> {
         Value::Struct(values) => document(values, depth)?,
         Value::Map { entries, .. } => T::Map(entries.iter().map(|(key, value)| Ok((next(key)?, next(value)?))).collect::<Result<_>>()?),
         Value::TimestampTzRange { lower, upper } => {
-            let bound = |value, absent| {
+            let bound = |value, absent| -> Result<T> {
                 if value == absent { return Ok(T::Null); }
                 Ok(tagged_text("time/zoned-date-time", timestamp_text(value, TimeUnit::Microsecond, Some("UTC"), TimestampText::Iso)?))
             };
