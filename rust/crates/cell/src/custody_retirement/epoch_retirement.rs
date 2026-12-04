@@ -135,6 +135,12 @@ pub struct RetiredEpochDerivativePageRequest {
     pub page: EpochDerivativePageRequest,
 }
 
+impl RetiredEpochDerivativePageRequest {
+    pub fn matches_presenter(&self, authority: CustodyCarrierAuthority) -> bool {
+        self.page.matches_presenter(authority) && self.retired.describes(authority.database_id, &self.page.close)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "store", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PredecessorClosingStore {
