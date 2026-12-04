@@ -2407,14 +2407,14 @@ async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_low
 }
 
 #[tokio::test]
-async fn a_history_window_survives_failover_and_trim_and_a_follower_reads_it() {
+async fn a_history_window_survives_failover_from_a_root_and_a_follower_reads_it() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut first = cell.writer(DATABASE, 1).await;
-    assert_eq!(first.history_window(), Duration::ZERO);
+    assert_eq!(first.history_window(), crate::DEFAULT_HISTORY_WINDOW, "a database is born with its window");
     let refused = first.set_history_window(crate::MAX_HISTORY_WINDOW + Duration::from_micros(1)).await.unwrap_err();
     assert_eq!(refused.code, "rtdb.multi/history-window");
-    assert_eq!(first.history_window(), Duration::ZERO, "a refused window appends nothing");
+    assert_eq!(first.history_window(), crate::DEFAULT_HISTORY_WINDOW, "a refused window appends nothing");
 
     let window = Duration::from_secs(60 * 60);
     first.set_history_window(window).await.unwrap();
@@ -2424,7 +2424,7 @@ async fn a_history_window_survives_failover_and_trim_and_a_follower_reads_it() {
         first.transact(&put(key, i64::from(key), "after")).await.unwrap();
         first.flush().await.unwrap().unwrap();
     }
-    assert!(first.retained_floor().is_some_and(|floor| floor > set_at), "the window's record is trimmed");
+    assert!(first.state().newest_root().is_some_and(|root| root.at > set_at), "a root covers the window's record");
     assert_eq!(cell.reader(DATABASE).await.history_window(), window, "a follower reads the writer's window");
 
     let mut second = cell.writer(DATABASE, 2).await;
