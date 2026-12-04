@@ -13,7 +13,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: keep the old per-table-by-admission-position taint as the proved baseline (body `admitted < revoked`, must fail); drop an `Any` or listed file (`!may_hold && admitted < revoked`, must fail); clear on a listing output (`revoked <= base`, must fail).
 
 ## P2 CustodyIndexNeverASubset
-- status: claimed: codex-rtdb 2026-12-04T13:06:05+0100
+- status: written f52f0e043c
 - files: `rust/crates/format/src/custody_index.rs`, `MetadataBuilder` (format), the catalog join in `rust/crates/index/src/catalog/pages.rs` (`e7e5096913`)
 - obligation: a file's `CustodyIndex` lists every custody group its rows name, or is `Any`; past 64 groups it is `Any`; a missing index reads as `Any`; a table's index is the join of its live files' indexes.
 - maps-to: `dev/doc/trie-cat.allium` `CustodyIndexNeverASubset`, rule `RecordCustodyIndex`
