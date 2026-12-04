@@ -211,17 +211,6 @@ impl Service {
         Ok(SelectedQuery { view, storage: None, follower: None })
     }
 
-    async fn ranked_view(&self, call: &Call, driver: &dyn ServingDriver, source: QuerySource,
-        target: &ranked_ivf::Target, now: Timestamp,
-    ) -> Result<(QueryView, ranked_ivf::Catalog), Status> {
-        #[cfg(feature = "multi")]
-        if self.follower().is_some() {
-            return Err(error::follower(ranked_ivf::unsupported()));
-        }
-        let ranked = driver.ranked_ivf().ok_or_else(|| error::anomaly(ranked_ivf::unsupported()))?;
-        ranked.query_ranked_ivf(source, target, now, &call.cancellation).await.map_err(error::anomaly)
-    }
-
     pub(super) async fn v1_query(
         &self,
         call: Call,
@@ -619,16 +608,19 @@ impl Service {
         ) {
             return Err(error::unsupported(super::RANKED_ARTEFACT_READINESS));
         }
-        if request.ranked_ivf.is_some() {
-            if !request.require_clear_rank_input
-                || driver.is_none_or(|driver| driver.ranked_ivf().is_none())
-            {
+        let ranked_reader = if request.ranked_ivf.is_some() {
+            if !request.require_clear_rank_input {
                 return Err(error::unsupported(super::RANKED_IVF));
             }
+            let ranked = driver.and_then(|driver| driver.ranked_ivf())
+                .ok_or_else(|| error::unsupported(super::RANKED_IVF))?;
             if !request.sql.is_empty() || request.params_ipc.is_some() || request.page.is_some() || request.verify_ranked_artefacts {
                 return Err(error::incorrect("Ranked IVF supplies its own query body and returns a single bounded window"));
             }
-        }
+            Some(ranked)
+        } else {
+            None
+        };
         if request.observe_receiver_clock {
             return Err(error::unsupported(super::RECEIVER_CLOCK));
         }
@@ -688,7 +680,9 @@ impl Service {
                 request_hash
             }
         };
-        let ranked_ivf = request.ranked_ivf.take().map(read_ranked_ivf).transpose()?;
+        let ranked_ivf = request.ranked_ivf.take().zip(ranked_reader)
+            .map(|(request, reader)| read_ranked_ivf(request).map(|request| (request, reader)))
+            .transpose()?;
         let (limit, after) = match &request.page {
             Some(page) if (1..=MAX_PAGE_ROWS).contains(&page.limit) => {
                 (u64::from(page.limit), page.after.as_slice())
@@ -725,8 +719,13 @@ impl Service {
             let now = self.0.node.now();
             let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
             let (query_source, clock, offset) = applied_source(selection, continuation, now, sql_reads(call, &request))?;
-            let SelectedQuery { view, storage, follower } = if let Some(ranked) = &ranked_ivf {
-                let (view, catalog) = self.ranked_view(call, driver, query_source, &ranked.target, now).await?;
+            let SelectedQuery { view, storage, follower } = if let Some((ranked, reader)) = &ranked_ivf {
+                #[cfg(feature = "multi")]
+                if self.follower().is_some() {
+                    return Err(error::follower(ranked_ivf::unsupported()));
+                }
+                let (view, catalog) = reader.query_ranked_ivf(query_source, &ranked.target, now, &call.cancellation)
+                    .await.map_err(error::anomaly)?;
                 ranked_catalog = Some(catalog);
                 SelectedQuery { view, storage: None, follower: None }
             } else {
@@ -816,7 +815,7 @@ impl Service {
         ) {
             return Err(error::unsupported(super::CLEAR_RANK_INPUT));
         }
-        let (cursor, footprint, ranked_result) = if let Some(ranked) = ranked_ivf {
+        let (cursor, footprint, ranked_result) = if let Some((ranked, _)) = ranked_ivf {
             let generation = ranked.target.generation;
             let (cursor, count, approximate) = ranked_catalog.ok_or_else(|| error::unsupported(super::RANKED_IVF))?
                 .execute(context, ranked).await.map_err(error::anomaly)?;
