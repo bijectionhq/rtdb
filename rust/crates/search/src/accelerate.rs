@@ -854,15 +854,14 @@ pub async fn owned_ranked(
 pub async fn owned_ranked_with_overlay(
     context: Arc<QueryContext>, rank: OwnedRankQuery<'_>, overlay: Option<crate::HeldTextCorpus>,
 ) -> Result<OwnedSearchPage> {
-    let OwnedRankQuery { owner, partitions, text, offset, limit, valid_at } = rank;
-    owned_ranked_overlay_batch(context, owner, partitions, text, offset, limit, valid_at, overlay).await?.into_page()
+    owned_ranked_overlay_batch(context, rank, overlay).await?.into_page()
 }
 
 /// Rank the admitted archive and overlay into verified Arrow hit columns.
 pub async fn owned_ranked_overlay_batch(
-    context: Arc<QueryContext>, owner: &str, partitions: &[(OwnedRelation, OwnedRelation)], text: &str,
-    offset: usize, limit: usize, valid_at: Option<Timestamp>, overlay: Option<crate::HeldTextCorpus>,
+    context: Arc<QueryContext>, rank: OwnedRankQuery<'_>, overlay: Option<crate::HeldTextCorpus>,
 ) -> Result<OwnedSearchBatch> {
+    let OwnedRankQuery { owner, partitions, text, offset, limit, valid_at } = rank;
     if offset > 4096 || !(1..=128).contains(&limit) || !(1..=32).contains(&partitions.len()) || text.len() > 4096 {
         return Err(Anomaly::incorrect("rtdb.owned/search-limit", "Owned search exceeds its result, partition, or query bound"));
     }
@@ -873,7 +872,6 @@ pub async fn owned_ranked_overlay_batch(
     let analyzer = crate::owned_search_analyzer(Arc::clone(&context), owner, partitions).await?;
     let query = Query::analyzed(analyzer, text);
     if let Some(overlay) = &overlay { overlay.require_query(&query)?; }
-    let rank = OwnedRankQuery { owner, partitions, text, offset, limit, valid_at };
     for (relation, _) in partitions {
         if crate::rank_family::needs_rank_family(&context, owner, relation).await? {
             return rank_owned_exact(&context, rank, analyzer, overlay).await;

@@ -85,7 +85,10 @@ impl OwnedPathReader<'_> {
         offset: usize, limit: usize, observe: bool, valid: Option<Timestamp>, overlay: Option<rtdb_search::HeldTextCorpus>,
     ) -> Result<(rtdb_search::OwnedSearchBatch, Vec<OwnedRangeWitness>)> {
         self.held.admit_read().await?;
-        let work = rtdb_search::owned_ranked_overlay_batch(self.held.guard_context(Arc::clone(&self.held.context), partitions.iter().map(|(relation, _)| relation))?, &self.held.owner, partitions, query, offset, limit, valid, overlay);
+        let rank = rtdb_search::OwnedRankQuery { owner: &self.held.owner, partitions, text: query, offset, limit, valid_at: valid };
+        let work = rtdb_search::owned_ranked_overlay_batch(
+            self.held.guard_context(Arc::clone(&self.held.context), partitions.iter().map(|(relation, _)| relation))?, rank, overlay,
+        );
         let hits = self.held.context.reading(work).await?;
         let mut witnesses = Vec::with_capacity(partitions.len());
         if observe {
