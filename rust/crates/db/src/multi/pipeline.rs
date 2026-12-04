@@ -99,6 +99,12 @@ enum Command {
     },
     Flush(Reply<Option<LogPosition>>),
     Park(Reply<Parked>),
+    AdapterSubmit {
+        epoch: u64,
+        principal: [u8; 32],
+        submit: Box<rtdb_tx::adapter::Submit>,
+        reply: Reply<Receipt>,
+    },
     TimedStore(Box<super::TimedStoreAppend>, Reply<super::TimedStoreReceipt>),
     PublishDerived(Box<Derived>, Reply<CatalogDecision>),
     ReleaseHold { id: [u8; 16], reply: Reply<bool> },
@@ -129,6 +135,7 @@ impl Command {
             }
             Self::Flush(reply) => { reject!(reply); }
             Self::Park(reply) => { reject!(reply); }
+            Self::AdapterSubmit { reply, .. } => { reject!(reply); }
             Self::TimedStore(_, reply) => { reject!(reply); }
             Self::PublishDerived(_, reply) => { reject!(reply); }
             Self::ReleaseHold { reply, .. } => { reject!(reply); }
@@ -243,6 +250,13 @@ impl WritePipeline {
     /// Parks the database between ordered writes (`MultiDatabase::park`).
     pub async fn park(&self) -> Result<Parked> {
         self.request(Command::Park).await
+    }
+
+    /// Resolves an adapter submission on the writer even if the caller drops the reply.
+    pub async fn adapter_submit(
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit,
+    ) -> Result<Receipt> {
+        self.request(|reply| Command::AdapterSubmit { epoch, principal, submit: Box::new(submit), reply }).await
     }
 
     /// Orders a Kernel authorization and its timed Store effect between writes, admitted by signed time.
@@ -725,6 +739,12 @@ async fn run(
             }
             Command::Park(reply) => {
                 let result = Box::pin(async { database.lock().await.park().await }).await;
+                let _ = reply.send(result);
+            }
+            Command::AdapterSubmit { epoch, principal, submit, reply } => {
+                let result = Box::pin(async {
+                    database.lock().await.adapter_submit(epoch, principal, *submit).await
+                }).await;
                 let _ = reply.send(result);
             }
             Command::TimedStore(request, reply) => {

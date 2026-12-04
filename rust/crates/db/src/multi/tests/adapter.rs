@@ -71,6 +71,29 @@ async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_rece
 }
 
 #[tokio::test]
+async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
+    use futures::FutureExt;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (writer, epoch) = writer_with_history(&cell).await;
+    let first = submission(&writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    cell.at(first.requested.0);
+
+    let database = Arc::new(tokio::sync::Mutex::new(writer));
+    let pipeline = crate::WritePipeline::start(Arc::clone(&database));
+    {
+        let _writer = database.lock().await;
+        assert!(pipeline.adapter_submit(epoch, PRINCIPAL, first.clone()).now_or_never().is_none());
+    }
+
+    let retried = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone()).await.unwrap();
+    assert!(retried.replayed, "the dropped reply did not stop the original append");
+    assert_eq!(retried.system_time, first.requested);
+    assert!(matches!(retried.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })));
+}
+
+#[tokio::test]
 async fn a_submission_after_a_beacon_uses_the_next_log_position() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

@@ -2146,6 +2146,7 @@ surface ConnectionLifecycle {
 -- A request for a database whose name is now bound to another refuses Gone with cause REBOUND, rescoped to the database the name now names.
 -- Gone means the database was dropped, moved to another pool, declared lost or rebound; an in-place restore keeps the database id and is never Gone.
 -- One adapter submit session resolves batches in submission order.
+-- An enqueued submission remains owned by the writer after its reply transport closes.
 -- An admitted submit exchange fixes its database, writer log and epoch for its lifetime.
 -- A handoff reply at a cut fences every already opened submit exchange from applying a batch above that cut.
 -- Each batch carries its guards and requested history time into the same ordered resolution as its effects.

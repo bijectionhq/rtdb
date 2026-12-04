@@ -818,9 +818,12 @@ impl ServingDriver for MultiServing {
     }
 
     async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, _cancellation: &CancellationToken,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, cancellation: &CancellationToken,
     ) -> Result<rtdb_tx::transact::Receipt> {
-        self.serve(async { self.database.lock().await.adapter_submit(epoch, principal, submit).await }).await
+        self.serve(async {
+            cancellation.run_until_cancelled(self.writes.adapter_submit(epoch, principal, submit))
+                .await.ok_or_else(interrupted)?
+        }).await
     }
 
     async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterHandoff> {
