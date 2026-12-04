@@ -438,7 +438,9 @@ No prover runs until the final pass: a written task names its checker command in
   The current mount is retained until that review.
 
 ## P34 Rebind folded delta admission to its input
-- status: todo
+- status: written
+- claimed: codex-rtdb 2026-12-04T17:32:25+01:00
+- proof: The mounted production input still rejects a delta beyond the base, a substituted base and an unrelated original.
 - files: `rust/crates/tx/src/transact/address_close/presence_fold/admission.rs` (`FoldedDeltaAdmission`, `admits_folded_delta`), `verification/verus/erase_kernel/proof.rs`, `verification/verus/erase_kernel/area.json`.
 - obligation: Construct `FoldedDeltaAdmission` with the original field values in `a_folded_delta_must_still_belong_to_the_original_base_chain` and retain the `presence_removal_trusts_a_replaced_fold_base` mutation control.
 - maps-to: `dev/doc/rtdb-v1.allium` `StoreAddressClose`.

@@ -199,10 +199,22 @@ fn a_presence_fold_needs_exact_membership_and_exact_total() {
 }
 
 fn a_folded_delta_must_still_belong_to_the_original_base_chain() {
-    let exact = presence_fold::admits_folded_delta(true, true, true, true, 1, 2, 3, 4);
-    let after_base = presence_fold::admits_folded_delta(true, true, true, true, 1, 2, 5, 4);
-    let replaced = presence_fold::admits_folded_delta(true, true, true, false, 1, 2, 3, 4);
-    let other_original = presence_fold::admits_folded_delta(false, true, true, true, 1, 2, 3, 4);
+    use presence_fold::{FoldedDeltaAdmission, admits_folded_delta};
+
+    let input = FoldedDeltaAdmission {
+        original: true,
+        exact_membership: true,
+        folded_through: true,
+        exact_base: true,
+        publication: 1,
+        first: 2,
+        folded: 3,
+        base: 4,
+    };
+    let after_base = admits_folded_delta(FoldedDeltaAdmission { folded: 5, ..input });
+    let replaced = admits_folded_delta(FoldedDeltaAdmission { exact_base: false, ..input });
+    let other_original = admits_folded_delta(FoldedDeltaAdmission { original: false, ..input });
+    let exact = admits_folded_delta(input);
     assert(exact && !after_base && !replaced && !other_original);
 }
 
