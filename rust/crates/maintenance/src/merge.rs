@@ -1391,7 +1391,7 @@ mod tests {
         let remote = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         remote.put(&key, bytes).await?;
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
-        let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path().join("cache"), 16 << 20, MemoryBudget::new(16 << 20), &rtdb_metrics::ProcessClock)?;
+        let cache = rtdb_cache::disk_cache::DiskCache::open(directory.path().join("cache"), 16 << 20, MemoryBudget::new(16 << 20), &rtdb_metrics::ProcessClock)?;
         let store = cache.scope(ObjectKey::new("db")?, remote)?;
         let memory = MemoryBudget::new(32 << 20);
         let window_bytes = INPUT_WINDOW_BYTES as usize;
@@ -1451,7 +1451,7 @@ mod tests {
         let remote = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         remote.put(&key, bytes.clone()).await.unwrap();
         let directory = tempfile::tempdir().unwrap();
-        let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path().join("cache"), 64 << 20, MemoryBudget::new(64 << 20), &rtdb_metrics::ProcessClock).unwrap();
+        let cache = rtdb_cache::disk_cache::DiskCache::open(directory.path().join("cache"), 64 << 20, MemoryBudget::new(64 << 20), &rtdb_metrics::ProcessClock).unwrap();
         let store = cache.scope(ObjectKey::new("db")?, remote).unwrap();
         assert!(store.reserved_reads().keeps_scan_ranges(&key));
         let memory = MemoryBudget::new(64 << 20);

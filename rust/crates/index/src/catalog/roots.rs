@@ -8,7 +8,7 @@ use rtdb_index_catalog::{Limits, UnpublishedBudget};
 use rtdb_index_live::LiveIndex;
 use rtdb_index_meta::{FoldMeta, Cut};
 use crate::read_set::{ReadKey, prefetch};
-use rtdb_storage::cache::BufferPool;
+use rtdb_cache::cache::BufferPool;
 use rtdb_temporal::time_map::batches_table;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{

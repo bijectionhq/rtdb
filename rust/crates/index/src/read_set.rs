@@ -5,7 +5,7 @@ use crate::{Snapshot, StoredEvent, StoredOperation, head::HeadState};
 use rtdb_index_meta::{store_rows::StoreReads, store_rows::store_keys_table, store_rows::store_table};
 use rtdb_index_catalog::Admission;
 use rtdb_index_meta::Cut;
-use rtdb_storage::cache::BufferPool;
+use rtdb_cache::cache::BufferPool;
 use rtdb_temporal::time_map::{self, TimeLookup, batch_iid, batches_table, receipt_id, receipts_table};
 use rtdb_types::{
     Anomaly, AnomalyKind, EntityId, ErasePredicate, Iid, MemoryBudget, MemoryReservation, OverloadCause, Result, StructFields, TableRef,

@@ -3,7 +3,7 @@
 
 use rtdb_index_catalog::Admission;
 use rtdb_index::read_set::prefetch;
-use rtdb_storage::cache::BufferPool;
+use rtdb_cache::cache::BufferPool;
 
 use super::db_writer::{ReceiptRow, Reads};
 use super::*;

@@ -238,7 +238,7 @@ impl QueryContext {
 
     /// This context with its default database read through `read` instead, at `system_time`.
     pub fn with_wire_snapshot_store(
-        mut self: Arc<Self>, read: rtdb_index::read::Read, storage: Option<Arc<rtdb_storage::cache::BufferPool>>,
+        mut self: Arc<Self>, read: rtdb_index::read::Read, storage: Option<Arc<rtdb_cache::cache::BufferPool>>,
         system_time: Timestamp, current_time: Instant,
     ) -> Result<Arc<Self>> {
         let context = Arc::make_mut(&mut self);
@@ -427,7 +427,7 @@ mod tests {
     use rtdb_index::{PartitionState, TransactionBuffer};
     use rtdb_testkit::snapshot::over_bare_snapshot;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_storage::{cache::BufferPool};
+    use rtdb_cache::cache::BufferPool;
     use rtdb_types::{Interval, MemoryBudget, StructFields, TableRef};
 
     #[test]

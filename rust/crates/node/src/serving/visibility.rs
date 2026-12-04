@@ -5,7 +5,7 @@ use rtdb_index::head::HeadState;
 use rtdb_index_meta::store_rows::StoreReads;
 use rtdb_index_meta::{ScopedHold, Visibility, Cut};
 use rtdb_query::LabelFilter;
-use rtdb_storage::cache::BufferPool;
+use rtdb_cache::cache::BufferPool;
 use rtdb_tx::transact::ScopedTransact;
 use rtdb_types::{Anomaly, MemoryBudget, TableRef, rtdb_v1::LabelScope};
 

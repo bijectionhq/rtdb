@@ -4,7 +4,7 @@ use rtdb_index::{StoredOperation, read::Read, read_set::CountRange, read_set::Re
 use rtdb_index_meta::store_rows::StoreReads;
 use rtdb_index_catalog::{Limits, UnpublishedBudget};
 use rtdb_index_meta::Cut;
-use rtdb_storage::cache::BufferPool;
+use rtdb_cache::cache::BufferPool;
 use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Value};
 
 /// The selected rows and total row count at one captured cut.

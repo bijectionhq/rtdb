@@ -2,7 +2,7 @@ use super::*;
 use std::collections::BTreeMap;
 use rtdb_columnar::MemoryBudget;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::{cache::BufferPool};
+use rtdb_cache::cache::BufferPool;
 use rtdb_types::{Anomaly,ObjectSort,Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};

@@ -14,7 +14,7 @@ use super::{
 
 async fn checkpoint_file_bytes(
     context: &QueryContext,
-    storage: &Arc<rtdb_storage::cache::BufferPool>,
+    storage: &Arc<rtdb_cache::cache::BufferPool>,
     snapshot: &rtdb_index::Snapshot,
     definition: &super::Definition,
 ) -> Result<Option<(i64, i64)>> {

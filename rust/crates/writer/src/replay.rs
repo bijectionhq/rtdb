@@ -7,7 +7,7 @@ use rtdb_index_meta::store_rows::store_table;
 use rtdb_index_catalog::{Limits, UnpublishedBudget};
 use rtdb_index_meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore};
 use rtdb_index::read_set::{ReadKey, prefetch};
-use rtdb_storage::cache::BufferPool;
+use rtdb_cache::cache::BufferPool;
 use logkeeper_contract::Lsn;
 use rtdb_log::DbLogError;
 use rtdb_log::db_log::Epoch;

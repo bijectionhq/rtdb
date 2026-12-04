@@ -1093,7 +1093,8 @@ mod tests {
     use rtdb_index_catalog::{TableCatalog, TableMeta};
     use rtdb_index::table_history::{HistoryVisitor, TableHistorySource};
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_storage::{LocalStore, ObjectStore, cache::BufferPool};
+    use rtdb_storage::{LocalStore, ObjectStore};
+    use rtdb_cache::cache::BufferPool;
     use rtdb_types::{CatalogCut, LogicalType, ReplicaPosition, ScalarType, StorageEpoch, StorageVersion, StructFields, Value, kernel::DatabaseId};
 
     const REPLAY_THROUGH: ReplicaPosition = ReplicaPosition(17);
@@ -1544,7 +1545,8 @@ mod tests {
     use object_store::{ClientOptions, StaticCredentialProvider, aws::AmazonS3Builder, azure::MicrosoftAzureBuilder,
         client::{HttpClient, HttpConnector, HttpError, HttpRequest, HttpResponse, HttpService},
         gcp::{GcpCredential, GoogleCloudStorageBuilder}};
-    use rtdb_storage::{disk_cache::DiskCache, remote::RemoteStore};
+    use rtdb_cache::disk_cache::DiskCache;
+    use rtdb_storage::remote::RemoteStore;
 
     #[derive(Clone, Copy, Debug)]
     struct NoProviderRequests;

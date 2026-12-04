@@ -239,7 +239,7 @@ pub struct MultiOptions {
     /// The node budget the flush, the prefetched read sets and the page cache charge.
     pub memory: Arc<MemoryBudget>,
     /// The node budget the database's buffer pool, over `units`, shares with every other database's.
-    pub buffer_budget: Arc<rtdb_storage::cache::CacheBudget>,
+    pub buffer_budget: Arc<rtdb_cache::cache::CacheBudget>,
     /// Replaces the keeper-witnessed interval timed and funded writes are decided on, for a simulation that drives
     /// time itself.
     pub time_witnesses: Option<Arc<dyn rtdb_log::WitnessSource>>,
@@ -380,7 +380,7 @@ pub struct MultiDatabase {
     /// `options.units`, as an object store.
     store: Arc<dyn ObjectStore>,
     /// The pool prefetch, queries and serving read the database's files through, over `store`.
-    buffers: Arc<rtdb_storage::cache::BufferPool>,
+    buffers: Arc<rtdb_cache::cache::BufferPool>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     seat_state: seat::SeatState,
     custody: custody::Custody,
@@ -419,7 +419,7 @@ impl MultiDatabase {
             return Err(Anomaly::incorrect("rtdb/invalid-clock-drift", "The clock drift bound is negative"));
         }
         let store = options.units.store();
-        let buffers = Arc::new(rtdb_storage::cache::BufferPool::with_budget(Arc::clone(&store), Arc::clone(&options.buffer_budget)));
+        let buffers = Arc::new(rtdb_cache::cache::BufferPool::with_budget(Arc::clone(&store), Arc::clone(&options.buffer_budget)));
         let token_keys = Arc::new(StoredTokenKeys::new(
             Arc::clone(&store), options.database.simple().to_string(), options.token_key_service.domain(), 1,
         ));
@@ -515,7 +515,7 @@ impl MultiDatabase {
     }
 
     /// The pool serving reads the database's files through, confined to its fork family.
-    pub fn buffers(&self) -> Arc<rtdb_storage::cache::BufferPool> {
+    pub fn buffers(&self) -> Arc<rtdb_cache::cache::BufferPool> {
         Arc::clone(&self.buffers)
     }
 

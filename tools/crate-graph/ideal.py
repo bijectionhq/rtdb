@@ -39,6 +39,7 @@ MAP = {
     'rtdb-azure': ('process', 0, 'Azure backend'),
     'rtdb-page-patch': ('keys', 0, 'page-preserving redaction and rebuilt summaries'),
     'rtdb-keys': ('keys', 0, 'lineage keyrings and unit ciphers'),
+    'rtdb-cache': ('keys', 2, 'buffer pool and ciphertext disk and peer read adapters'),
     'rtdb-unit-store': ('keys', 2, 'opens and publishes sealed units over the object store'),
     'rtdb-crypt': ('keys', 2, 'key generations, envelopes, custody, tokens'),
     'rtdb-fold': ('fold', 0, 'pure fold decisions'),

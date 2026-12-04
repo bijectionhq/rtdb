@@ -26,7 +26,7 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use rtdb_store::{Error, ObjectKey, Result};
-use crate::{IoRegion, ObjectStore, ReadPriority, ReadReservation, RetainedBytes};
+use rtdb_storage::{IoRegion, ObjectStore, ReadPriority, ReadReservation, RetainedBytes};
 use index::{Index, Piece, ReadSource, Stored};
 use crate::peer_cache::PeerFetch;
 use region::Region;
@@ -180,7 +180,7 @@ struct CacheRead<'a> {
     size: u64,
     range: Range<u64>,
     reservation: ReadReservation,
-    admission: crate::io_region::IoAdmission,
+    admission: rtdb_storage::io_region::IoAdmission,
     /// Whether `size` is the published length rather than one the cache probed.
     known_length: bool,
     version: Option<&'a rtdb_types::PhysicalObjectVersion>,
@@ -582,7 +582,7 @@ impl DiskCache {
                     Ok(Some(bytes)) => Some((within.start, bytes)),
                     unreadable => {
                         let reason = match unreadable { Err(error) => error.to_string(), _ => "a block no longer matches its checksum".into() };
-                        tracing::warn!("Disk cache dropped bytes {first}.. of {key_owned}: {reason}");
+                        tracing::warn!(target: "rtdb_cache::disk_cache", "Disk cache dropped bytes {first}.. of {key_owned}: {reason}");
                         shared.index.lock().discard_stored(&key_owned, first, &stored.region);
                         None
                     }
@@ -650,7 +650,7 @@ impl DiskCache {
         version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<Vec<RetainedBytes>> {
         if !ranged {
             let length = usize::try_from(size).map_err(|error| Error::Task(error.to_string()))?;
-            let reservation = crate::cache::reserve_read(length, remote.reserved_reads().whole_object_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
+            let reservation = rtdb_storage::object_store::reserve_read(length, remote.reserved_reads().whole_object_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
             let object = match version {
                 Some(version) => self.transfer(remote, length, remote.reserved_reads().get_reserved_versioned_scan_range(remote_key, version, size, 0..size, reservation)).await?,
                 None => self.transfer(remote, length, remote.reserved_reads().get_reserved_object(remote_key, reservation)).await?,
@@ -662,7 +662,7 @@ impl DiskCache {
         for range in fetch {
             let range = range.clone();
             let length = (range.end - range.start) as usize;
-            let reservation = crate::cache::reserve_read(length, remote.reserved_reads().scan_range_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
+            let reservation = rtdb_storage::object_store::reserve_read(length, remote.reserved_reads().scan_range_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
             responses.push(self.fetch_range(remote, remote_key, size, range, reservation, version).await?);
             self.fetched(length as u64);
         }
@@ -718,7 +718,7 @@ impl DiskCache {
 fn cache_closed() -> Error { Error::Closed("disk cache is closed".into()) }
 
 fn sync(directory: &Path) -> Result<()> {
-    crate::sync_directory(directory, crate::AppleSync::default()).map_err(|error| Error::io(directory, error))
+    rtdb_storage::sync_directory(directory, rtdb_storage::AppleSync::default()).map_err(|error| Error::io(directory, error))
 }
 
 /// Whether `hands`, keyed by their byte offset, cover the requested range.

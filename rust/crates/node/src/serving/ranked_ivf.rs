@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_index_meta::RankedIndexDeclaration;
 use rtdb_plan::Catalog as _;
 use rtdb_query::{QueryContext, QueryCursor};
-use rtdb_storage::cache::BufferPool;
+use rtdb_cache::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, rtdb_v1::RANKED_IVF};
 
 #[derive(Clone, PartialEq, Eq)]

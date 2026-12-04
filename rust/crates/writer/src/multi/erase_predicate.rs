@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_crypt::{CustodyKeys, CustodyVault};
 use rtdb_index::head::HeadState;
 use rtdb_index_catalog::{Limits, UnpublishedBudget};
-use rtdb_storage::cache::BufferPool;
+use rtdb_cache::cache::BufferPool;
 use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef};
 use uuid::Uuid;
 

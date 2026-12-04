@@ -76,7 +76,7 @@ mod tests {
     use rtdb_query_cursor::{OwnedRow, PageBuilder};
     use std::{collections::{BTreeMap,VecDeque},sync::atomic::{AtomicBool,AtomicUsize,Ordering}};
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_storage::{cache::BufferPool};
+    use rtdb_cache::cache::BufferPool;
     use rtdb_types::{Anomaly,Timestamp,Value};
     use tokio_util::sync::CancellationToken;
     use crate::{CatalogSnapshot,DatabaseSnapshot,QueryOptions};

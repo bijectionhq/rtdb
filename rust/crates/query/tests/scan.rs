@@ -12,7 +12,8 @@ use rtdb_plan::{BinaryOp, Catalog, ColumnId, Expr, Field, QualifiedTable, Relati
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::ObjectKey;
-use rtdb_storage::{ObjectStore, cache::BufferPool};
+use rtdb_storage::ObjectStore;
+use rtdb_cache::cache::BufferPool;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{kernel::Pos, EntityId, Iid, Interval, LogicalType, Result, ScalarType, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value};
 use tokio_util::sync::CancellationToken;

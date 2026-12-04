@@ -22,7 +22,7 @@ use rtdb_crypt::tokens::{PageToken, TokenIssuer};
 use rtdb_index::erase_inflight::InflightBasis;
 use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, serving::{CustodyScan, QuerySource, QueryView, ScopedLabels, cut::Reads, ServingDriver, ServingScope, ranked_ivf, restart::{READ_RESTARTS, after_delivery, restarts_code, restarts_exhausted}}};
 use rtdb_query::{QueryContext, QueryCursor};
-use rtdb_storage::cache::BufferPool;
+use rtdb_cache::cache::BufferPool;
 use rtdb_index_meta::CustodyGroupId;
 use rtdb_types::{LogicalType, TableRef, Timestamp, Value, rtdb_v1::{At, Basis, ClaimEvidence, ClaimFootprint, LabelScope}};
 use sha2::{Digest, Sha256};

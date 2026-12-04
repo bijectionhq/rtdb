@@ -101,13 +101,13 @@ struct ProviderLane {
 }
 
 #[derive(Clone)]
-pub(crate) struct IoAdmission {
+pub struct IoAdmission {
     lifetimes: Vec<Arc<dyn Send + Sync>>,
     tokens: Vec<TaskTrackerToken>,
     lease: Option<Arc<ReadLease>>,
 }
 impl IoAdmission {
-    pub(crate) fn and(mut self, other: Self) -> Self {
+    pub fn and(mut self, other: Self) -> Self {
         self.tokens.extend(other.tokens);
         self.lifetimes.extend(other.lifetimes);
         self.lease = match (self.lease, other.lease) {
@@ -219,7 +219,7 @@ impl IoRegion {
     }
 
     #[cfg(feature = "remote")]
-    pub(crate) fn has_provider_admission(&self) -> bool { self.lane.is_some() }
+    pub fn has_provider_admission(&self) -> bool { self.lane.is_some() }
 
     fn region(parent: Option<Arc<IoRegion>>, lifetime: Option<Arc<dyn Send + Sync>>, lane: Option<ProviderLane>) -> Arc<Self> {
         Arc::new(Self {
@@ -242,7 +242,7 @@ impl IoRegion {
     pub fn publication_log(&self) -> Option<&dyn crate::remote::PublicationLog> {
         self.publication_log.as_deref()
     }
-    pub(crate) fn admit(&self) -> Result<IoAdmission> {
+    pub fn admit(&self) -> Result<IoAdmission> {
         let closed = self.closed.lock();
         if *closed { return Err(Error::Closed("I/O region is closed".into())); }
         let lease = if self.parent.is_none() { Self::current_read_lease() } else { None };
@@ -290,8 +290,8 @@ impl IoRegion {
         }
         Ok(operation)
     }
-    pub(crate) fn close(&self) { let mut closed = self.closed.lock(); *closed = true; self.tasks.close(); }
-    pub(crate) async fn wait(&self) { self.tasks.wait().await; }
+    pub fn close(&self) { let mut closed = self.closed.lock(); *closed = true; self.tasks.close(); }
+    pub async fn wait(&self) { self.tasks.wait().await; }
     /// Rejects new work and joins every admitted operation, including tasks whose callers were cancelled.
     /// The owner awaits this before shutting down the Tokio runtime; dropping an I/O future only drops its waiter.
     pub async fn close_and_wait(&self) { self.close(); self.wait().await; }
@@ -339,7 +339,7 @@ impl IoRegion {
         match lease { Some(lease) => lease.classify(result), None => result }
     }
 
-    pub(crate) fn admit_read<O, A>(&self, owner: Arc<O>, target: A) -> Result<IoAdmission>
+    pub fn admit_read<O, A>(&self, owner: Arc<O>, target: A) -> Result<IoAdmission>
     where
         O: Send + Sync + ?Sized + 'static,
         A: Send + Sync + 'static,
@@ -349,7 +349,7 @@ impl IoRegion {
         Ok(operation)
     }
 
-    pub(crate) async fn cancelling_reads<F: std::future::Future>(cancellation: CancellationToken, work: F) -> F::Output {
+    pub async fn cancelling_reads<F: std::future::Future>(cancellation: CancellationToken, work: F) -> F::Output {
         READ_CANCELLATION.scope(cancellation, work).await
     }
 
@@ -398,7 +398,7 @@ impl IoRegion {
         let operation = self.admit_scheduled(bytes).await?;
         Self::run_admitted(operation, work).await
     }
-    pub(crate) async fn run_admitted<T: Send + 'static>(operation: IoAdmission, work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    pub async fn run_admitted<T: Send + 'static>(operation: IoAdmission, work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
         let lease = operation.lease.clone();
         let result = Self::run_admitted_unclassified(operation, work).await;
         match lease { Some(lease) => lease.classify(result), None => result }
@@ -413,7 +413,7 @@ impl IoRegion {
         receiver.await.map_err(|error| Error::Task(error.to_string()))?
     }
     #[cfg(any(feature = "remote", test))]
-    pub(crate) async fn run_async<T: Send + 'static>(&self, work: impl std::future::Future<Output = Result<T>> + Send + 'static) -> Result<T> {
+    pub async fn run_async<T: Send + 'static>(&self, work: impl std::future::Future<Output = Result<T>> + Send + 'static) -> Result<T> {
         self.run_async_sized(0, work).await
     }
 
@@ -421,7 +421,7 @@ impl IoRegion {
     pub(crate) async fn run_async_sized<T: Send + 'static>(&self, bytes: u64, work: impl std::future::Future<Output = Result<T>> + Send + 'static) -> Result<T> {
         Self::run_async_admitted(self.admit_scheduled(bytes).await?, work).await
     }
-    pub(crate) async fn run_async_admitted<T: Send + 'static>(operation: IoAdmission, work: impl std::future::Future<Output = Result<T>> + Send + 'static) -> Result<T> {
+    pub async fn run_async_admitted<T: Send + 'static>(operation: IoAdmission, work: impl std::future::Future<Output = Result<T>> + Send + 'static) -> Result<T> {
         let lease = operation.lease.clone();
         let result = Self::run_async_admitted_unclassified(operation, work).await;
         match lease { Some(lease) => lease.classify(result), None => result }

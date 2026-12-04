@@ -382,7 +382,7 @@ mod reply_tests {
     use crate::nearest::MAX_NEAREST_K;
 
     fn context() -> Result<Arc<QueryContext>> {
-        let database = DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(
+        let database = DatabaseSnapshot::without_partitions(Arc::new(rtdb_cache::cache::BufferPool::new(
                 Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
                 1 << 20,
             )));

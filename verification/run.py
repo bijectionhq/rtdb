@@ -1371,7 +1371,7 @@ def main():
         "rust/crates/log/src/lib.rs",
         "rust/crates/log/src/db_log.rs",
         "rust/crates/kafka/src/lib.rs",
-        "rust/crates/storage/src/cache.rs",
+        "rust/crates/cache/src/cache.rs",
         "rust/crates/pg-source/src/driver.rs",
         "rust/crates/pg-source/src/stream.rs",
         "rust/crates/pg-source/src/token.rs",

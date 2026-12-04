@@ -80,7 +80,7 @@ pub mod refusals {
 pub struct ArtefactDatabase {
     pub name: String,
     pub store: Arc<dyn rtdb_storage::ObjectStore>,
-    pub storage: Arc<rtdb_storage::cache::BufferPool>,
+    pub storage: Arc<rtdb_cache::cache::BufferPool>,
     pub memory: Arc<rtdb_columnar::MemoryBudget>,
     pub history: Option<Arc<dyn crate::table_history::TableHistorySource>>,
     pub clock: Arc<dyn Fn() -> rtdb_types::Timestamp + Send + Sync>,

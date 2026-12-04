@@ -39,6 +39,12 @@ pub struct ObjectReadAllocation {
     pub scratch_bytes: usize,
 }
 
+pub fn reserve_read(length: usize, allocation: ObjectReadAllocation, reserve: impl Fn(usize) -> Result<Arc<rtdb_types::MemoryReservation>>) -> Result<ReadReservation> {
+    let retained = reserve(allocation.retained_bytes)?;
+    let scratch = (allocation.scratch_bytes > 0).then(|| reserve(allocation.scratch_bytes)).transpose()?;
+    Ok(ReadReservation::funded(length, retained, scratch))
+}
+
 pub struct ReadReservation {
     length: usize,
     retention: Arc<dyn Send + Sync>,
@@ -172,7 +178,7 @@ impl ReadReservation {
     }
 
     /// Like `finish`, for bytes that hold a charge of their own: the result keeps both.
-    pub(crate) fn finish_sharing(self, bytes: RetainedBytes) -> Result<RetainedBytes> {
+    pub fn finish_sharing(self, bytes: RetainedBytes) -> Result<RetainedBytes> {
         if bytes.len() != self.length { return Err(Error::Task("reserved read returned a different byte count".into())); }
         Ok(RetainedBytes { bytes: bytes.bytes, _retention: Arc::new((self.retention, bytes._retention)) })
     }
@@ -192,10 +198,10 @@ impl RetainedBytes {
     pub fn len(&self) -> usize { self.bytes.len() }
     pub fn is_empty(&self) -> bool { self.bytes.is_empty() }
     /// Another handle on the same bytes, which keeps their charge while either lives.
-    pub(crate) fn share(&self) -> Self { Self { bytes: self.bytes.clone(), _retention: Arc::clone(&self._retention) } }
+    pub fn share(&self) -> Self { Self { bytes: self.bytes.clone(), _retention: Arc::clone(&self._retention) } }
     /// Part of the bytes, keeping the charge of all of them.
-    pub(crate) fn slice(&self, range: Range<usize>) -> Self { Self { bytes: self.bytes.slice(range), _retention: Arc::clone(&self._retention) } }
-    pub(crate) fn discard_prefix(mut self, bytes: usize) -> Self {
+    pub fn slice(&self, range: Range<usize>) -> Self { Self { bytes: self.bytes.slice(range), _retention: Arc::clone(&self._retention) } }
+    pub fn discard_prefix(mut self, bytes: usize) -> Self {
         self.bytes = self.bytes.slice(bytes..);
         self
     }
@@ -1493,7 +1499,7 @@ mod mapping_tests {
     async fn removing_an_object_releases_its_mapping() {
         let location = tempfile::tempdir().unwrap();
         let store = Arc::new(LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap());
-        let pool = crate::cache::BufferPool::new(store.clone(), 1 << 20);
+        let pool = rtdb_cache::cache::BufferPool::new(store.clone(), 1 << 20);
         let (kept, removed) = (ObjectKey::new("tables/t/data/kept.arrow").unwrap(), ObjectKey::new("tables/t/data/removed.arrow").unwrap());
         for key in [&kept, &removed] {
             store.put(key, Bytes::from_static(b"page bytes")).await.unwrap();

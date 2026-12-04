@@ -16,7 +16,7 @@ use rtdb_format::data::{PutText, PutTextColumn};
 use rtdb_index::Snapshot;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_store::ObjectKey;
-use rtdb_storage::cache::BufferPool;
+use rtdb_cache::cache::BufferPool;
 use rtdb_types::Instant;
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;

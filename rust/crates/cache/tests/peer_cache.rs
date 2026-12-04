@@ -7,10 +7,11 @@ use parking_lot::Mutex;
 use rtdb_types::MemoryBudget;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::{Error, ExpectedObject, FrameRange, ObjectKey, ObjectRead, Result, StoredObject};
-use rtdb_storage::{ObjectStore, cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
+use rtdb_storage::ObjectStore;
+use rtdb_cache::{cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
 use rtdb_storage::ReservedReads;
 use rtdb_storage::object_store::{ScanFetch, ScanSink};
-use rtdb_storage::peer_cache::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection};
+use rtdb_cache::peer_cache::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection};
 
 /// A provider that counts every read it answers.
 #[derive(Default)]

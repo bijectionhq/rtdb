@@ -7,7 +7,7 @@ use rtdb_index::{PartitionState};
 use rtdb_testkit::snapshot::over_bare_snapshot;
 use rtdb_query::QueryOptions;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::{cache::BufferPool};
+use rtdb_cache::cache::BufferPool;
 use rtdb_resolve::{ResolveContext, SqlResolve, installed_receipt_time, prepare_submission};
 use rtdb_tx::*;
 use rtdb_testkit::replica::{ReplayedTransaction, decode_replica};

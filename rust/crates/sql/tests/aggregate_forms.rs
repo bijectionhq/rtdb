@@ -6,7 +6,7 @@ use rtdb_plan::{ExplainMode, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions, prepare};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::{cache::BufferPool};
+use rtdb_cache::cache::BufferPool;
 use rtdb_types::{Interval, Result, TableRef, Timestamp, TransactionKey, TxId, Value};
 use tokio_util::sync::CancellationToken;
 

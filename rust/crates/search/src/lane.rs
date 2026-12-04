@@ -15,7 +15,8 @@ use rtdb_index::artefact::ArtefactBuilder;
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_store::ObjectKey;
-use rtdb_storage::{ObjectStore, cache::BufferPool};
+use rtdb_storage::ObjectStore;
+use rtdb_cache::cache::BufferPool;
 use rtdb_types::{Anomaly, EventOp, Result, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
 

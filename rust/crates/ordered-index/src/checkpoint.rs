@@ -293,7 +293,8 @@ mod tests {
     use bytes::Bytes;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_store::ObjectKey;
-    use rtdb_storage::{ObjectStore, cache::BufferPool};
+    use rtdb_storage::ObjectStore;
+    use rtdb_cache::cache::BufferPool;
     use rtdb_types::{Iid, Interval, Timestamp};
 
     use crate::{

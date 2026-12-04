@@ -139,7 +139,7 @@ impl Region {
     pub fn remove(&self) -> bool {
         match fs::remove_file(&self.path) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                tracing::warn!("Disk cache kept an evicted region at {}: {error}", self.path.display());
+                tracing::warn!(target: "rtdb_cache::disk_cache::region", "Disk cache kept an evicted region at {}: {error}", self.path.display());
                 false
             }
             _ => true,
@@ -225,7 +225,7 @@ impl Region {
 
 fn remove(path: &Path) {
     let removed = if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir()) { fs::remove_dir_all(path) } else { fs::remove_file(path) };
-    if let Err(error) = removed { tracing::warn!("Disk cache kept a stray file at {}: {error}", path.display()); }
+    if let Err(error) = removed { tracing::warn!(target: "rtdb_cache::disk_cache::region", "Disk cache kept a stray file at {}: {error}", path.display()); }
 }
 
 #[cfg(test)]

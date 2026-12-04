@@ -343,7 +343,8 @@ mod tests {
     #[tokio::test]
     async fn no_page_key_names_a_term_or_a_digest_a_guess_at_its_rows_reproduces() {
         use rtdb_testkit::memory_store::MemoryStore;
-        use rtdb_storage::{ObjectStore, cache::BufferPool};
+        use rtdb_storage::ObjectStore;
+        use rtdb_cache::cache::BufferPool;
 
         let memory = MemoryBudget::new(8 << 20);
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());

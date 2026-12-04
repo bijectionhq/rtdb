@@ -1,7 +1,8 @@
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_storage::{ObjectStore, cache::BufferPool};
+use rtdb_storage::ObjectStore;
+use rtdb_cache::cache::BufferPool;
 use rtdb_resolve::{ResolveContext, SqlResolve};
 use rtdb_tx::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};

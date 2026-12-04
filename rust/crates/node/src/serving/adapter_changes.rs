@@ -19,7 +19,7 @@ use rtdb_index_meta::store_rows::StoreReads;
 use rtdb_index_meta::{FeedRestore, RestoreCoverage};
 use rtdb_index_mask::EraseMark;
 use rtdb_index::read_set::ReadKey;
-use rtdb_storage::cache::BufferPool;
+use rtdb_cache::cache::BufferPool;
 use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, rtdb_v1::{Basis, LabelScope}};
 

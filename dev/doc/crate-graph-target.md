@@ -201,6 +201,11 @@ The latter monitors assignment while the one publication acquires and renews its
 `rtdb-unit-store` is the passive keys-band adapter for unit reads and writes through an object store.
 Its plaintext cache retains opened bytes and their charges under the read owner.
 
+### Cache adapters
+
+`rtdb-cache` owns the passive buffer pool and peer client and the disk cache monitor, which coalesces fetches of the same bytes.
+The runtime cache adapter sits with unit I/O in the keys band while it forwards the composed store capabilities.
+
 ## God objects and the primitives that replace them
 
 Measured at `813756eeed` by counting inherent methods, trait methods, struct fields and parameters outside test modules.

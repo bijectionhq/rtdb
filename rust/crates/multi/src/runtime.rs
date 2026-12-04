@@ -32,11 +32,11 @@ pub struct ServerHandle {
     addresses: ListenerAddresses,
     primary_pgwire: Option<rtdb_pgwire::ServerHandle>,
     cancellation: CancellationToken,
-    disk_cache: Option<Arc<rtdb_storage::disk_cache::DiskCache>>,
+    disk_cache: Option<Arc<rtdb_cache::disk_cache::DiskCache>>,
 }
 impl ServerHandle {
     pub fn node(&self) -> &Node { &self.node }
-    pub fn disk_cache(&self) -> Option<&Arc<rtdb_storage::disk_cache::DiskCache>> { self.disk_cache.as_ref() }
+    pub fn disk_cache(&self) -> Option<&Arc<rtdb_cache::disk_cache::DiskCache>> { self.disk_cache.as_ref() }
     pub async fn mount_original_custody_provider(
         &self, database: &str, installation: rtdb_node::serving::custody_release::CustodyProviderInstallation,
     ) -> Result<rtdb_node::serving::custody_release::CustodyProviderMount> {
@@ -131,7 +131,7 @@ impl ServerDriver {
         let cancellation = CancellationToken::new();
         let listeners = async {
         registrations.push(metrics.register_provider(node.metrics_provider()?)?);
-        registrations.push(rtdb_storage::cache_metrics::register_refused_retries(&metrics)?);
+        registrations.push(rtdb_storage::sealing_metrics::register_refused_retries(&metrics)?);
         let mut addresses = ListenerAddresses::default();
         let mut pgwire = Vec::new();
         if let Some(settings) = &config.server {

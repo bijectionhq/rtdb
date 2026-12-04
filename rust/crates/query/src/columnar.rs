@@ -520,7 +520,7 @@ mod tests {
         use arrow_array::{RecordBatch, types::Int64Type};
 
         let memory = MemoryBudget::new(1 << 20);
-        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20))))].into(), false).unwrap();
+        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_cache::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20))))].into(), false).unwrap();
         let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(),
             &tokio_util::sync::CancellationToken::new()).unwrap();
         let baseline = memory.used_bytes();
@@ -574,7 +574,7 @@ mod tests {
     #[test]
     fn numeric_list_batch_unnest_keeps_null_and_active_fixed_and_variable_children() {
         let memory = MemoryBudget::new(1 << 20);
-        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20))))].into(), false).unwrap();
+        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_cache::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20))))].into(), false).unwrap();
         let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(),
             &tokio_util::sync::CancellationToken::new()).unwrap();
         let baseline = memory.used_bytes();
@@ -622,7 +622,7 @@ mod tests {
             arrow(Arc::new(StringArray::from(vec![payload.as_str(), "small"])), ScalarType::Utf8),
         ], 2, source.reserve(0).unwrap()).unwrap();
         let memory = MemoryBudget::new(1 << 18);
-        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)));
+        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_cache::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)));
         let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
         let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(), &tokio_util::sync::CancellationToken::new()).unwrap();
         let execution = crate::context::Execution { context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
@@ -638,7 +638,7 @@ mod tests {
     async fn cosine_cases_keep_double_bits_and_null_only_types_within_the_page_charge() {
         let len = 4096;
         let memory = MemoryBudget::new(1 << 24);
-        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20))))].into(), false).unwrap();
+        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_cache::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20))))].into(), false).unwrap();
         let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(), &tokio_util::sync::CancellationToken::new()).unwrap();
         let execution = crate::context::Execution { context: Arc::clone(&context), parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
             outer: crate::context::OuterRows::empty(&memory).unwrap(), bindings: None, analysis: None };
@@ -683,7 +683,7 @@ mod tests {
     async fn fixed_width_cases_preserve_bits_nulls_and_branch_demand() {
         let len = 192;
         let memory = MemoryBudget::new(1 << 24);
-        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20))))].into(), false).unwrap();
+        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_cache::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20))))].into(), false).unwrap();
         let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(),
             &tokio_util::sync::CancellationToken::new()).unwrap();
         let execution = crate::context::Execution {
@@ -979,7 +979,7 @@ mod tests {
             id: ColumnId(0), name: "doc".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty,
         }]).unwrap();
         let memory = MemoryBudget::new(1 << 18);
-        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)));
+        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_cache::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)));
         let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
         let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(),
             &tokio_util::sync::CancellationToken::new()).unwrap();
@@ -1025,7 +1025,7 @@ mod tests {
     }
 
     fn record_projection_execution(memory: &Arc<MemoryBudget>) -> crate::context::Execution {
-        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)));
+        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_cache::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)));
         let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
         let context = crate::QueryContext::new(catalog, Arc::clone(memory), Timestamp(0), "UTC", Default::default(),
             &tokio_util::sync::CancellationToken::new()).unwrap();
@@ -1321,7 +1321,7 @@ mod tests {
     }
 
     fn session_execution(memory: &Arc<MemoryBudget>, timezone: &str, at: i64) -> crate::context::Execution {
-        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)));
+        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_cache::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)));
         let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
         let context = crate::QueryContext::new(catalog, Arc::clone(memory), Timestamp(at), timezone, Default::default(),
             &tokio_util::sync::CancellationToken::new()).unwrap();
@@ -6703,7 +6703,7 @@ mod integer_comparison_tests {
         let array: arrow_array::ArrayRef = Arc::new(arrow_array::Int64Array::from(vec![Some(1), None, Some(5), Some(9)]));
         let batch = ColumnBatch::settled(vec![Column::Arrow { field, array, logical: Some(ty.clone()) }], 4, memory.reserve(0).unwrap()).unwrap();
         let schema = Schema::new(vec![rtdb_plan::Field { id: ColumnId(0), name: "n".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty }]).unwrap();
-        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)));
+        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_cache::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)));
         let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
         let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(),
             &tokio_util::sync::CancellationToken::new()).unwrap();
@@ -6776,7 +6776,7 @@ fn size_error() -> rtdb_types::Anomaly { invalid("column-size", "Column page exc
 #[test]
 fn batch_validation_checks_later_cells_and_only_the_selected_source_positions() {
     let memory = MemoryBudget::new(1 << 20);
-    let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)));
+    let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_cache::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)));
     let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
     let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(),
         &tokio_util::sync::CancellationToken::new()).unwrap();

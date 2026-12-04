@@ -107,11 +107,11 @@ impl PeerFetch {
             }
             Ok(Ok(_)) => None,
             Ok(Err(error)) => {
-                tracing::debug!(%peer, %error, "A peer cache request failed; reading the provider");
+                tracing::debug!(target: "rtdb_cache::peer_cache", %peer, %error, "A peer cache request failed; reading the provider");
                 None
             }
             Err(_) => {
-                tracing::debug!(%peer, "A peer cache request timed out; reading the provider");
+                tracing::debug!(target: "rtdb_cache::peer_cache", %peer, "A peer cache request timed out; reading the provider");
                 None
             }
         }
@@ -131,11 +131,11 @@ impl PeerFetch {
             Ok(Ok(Some(bytes))) if bytes.len() == length => Some(PeerBytes { bytes, _charge: charge }),
             Ok(Ok(_)) => None,
             Ok(Err(error)) => {
-                tracing::debug!(%peer, %error, "A peer cache request failed; reading the provider");
+                tracing::debug!(target: "rtdb_cache::peer_cache", %peer, %error, "A peer cache request failed; reading the provider");
                 None
             }
             Err(_) => {
-                tracing::debug!(%peer, "A peer cache request timed out; reading the provider");
+                tracing::debug!(target: "rtdb_cache::peer_cache", %peer, "A peer cache request timed out; reading the provider");
                 None
             }
         }

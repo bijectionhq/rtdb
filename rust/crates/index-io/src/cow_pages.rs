@@ -4,7 +4,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_format::cow_tree::{PageDigest, PageStore, RootRef, page_key};
 use rtdb_store::ObjectKey;
-use rtdb_storage::{ObjectStore, cache::BufferPool};
+use rtdb_storage::ObjectStore;
+use rtdb_cache::cache::BufferPool;
 use rtdb_types::{Anomaly, Result};
 
 pub struct ObjectPageStore {

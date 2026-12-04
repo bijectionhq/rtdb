@@ -9,7 +9,7 @@ use rtdb_index_meta::Visibility;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, LabelFilter, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::PrepareOptions;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::{cache::BufferPool};
+use rtdb_cache::cache::BufferPool;
 use rtdb_types::{
     EntityId, Interval, Result, StructFields, TableRef, Timestamp, TransactionKey, TxId, Value,
     rtdb_v1::LabelScope,

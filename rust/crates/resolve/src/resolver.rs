@@ -12,7 +12,7 @@ use rtdb_format::transit::{self, TransitValue as T};
 use rtdb_index::{TransactionBuffer, read::Read};
 use rtdb_index_live::StagedWrite;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
-use rtdb_storage::cache::BufferPool;
+use rtdb_cache::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, Interval, LogicalType, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
 use rtdb_format::PlacedAttempt;
 use tokio_util::sync::CancellationToken;

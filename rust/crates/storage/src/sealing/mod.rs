@@ -18,8 +18,8 @@ use bytes::Bytes;
 use rtdb_types::Result;
 
 use rtdb_store::{Error, ObjectKey, ObjectObservation, ObjectRead, ObservedRead, StoredObject};
-use crate::{ObjectReadAllocation, ObjectStore, ReadReservation, RetainedBytes, cache::reserve_read, object_store::{ScanRange, ScanRead}};
-use crate::cache_metrics::refused_retries;
+use crate::{ObjectReadAllocation, ObjectStore, ReadReservation, RetainedBytes, object_store::{ScanRange, ScanRead, reserve_read}};
+use crate::sealing_metrics::refused_retries;
 use rtdb_keys::Cipher;
 use object::FramedObject;
 

@@ -12,7 +12,7 @@ use async_lock::OnceCell;
 use parking_lot::Mutex;
 use futures::{StreamExt, TryStreamExt};
 use rtdb_store::ObjectKey;
-use rtdb_storage::cache::BufferPool;
+use rtdb_cache::cache::BufferPool;
 use rtdb_types::{MemoryBudget, MemoryReservation, Result};
 use rtdb_types::AnomalyKind;
 

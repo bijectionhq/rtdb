@@ -12,7 +12,7 @@ use super::fetch::{Completion, Fetch};
 use super::index::{Index, ReadSource};
 use super::writer::Command;
 use rtdb_store::{Error, FrameRange, ObjectKey, Result};
-use crate::{IoClass, IoRegion, ObjectStore, ReadPriority, ReadReservation, RetainedBytes, io_region::IoAdmission, object_store::ScanFetch};
+use rtdb_storage::{IoClass, IoRegion, ObjectStore, ReadPriority, ReadReservation, RetainedBytes, io_region::IoAdmission, object_store::ScanFetch};
 
 #[derive(Default)]
 pub(super) struct FetchCost {
@@ -325,7 +325,7 @@ impl DiskCache {
             }));
         }
         let allowance = object.remote.reserved_reads().scan_range_allocation(&object.remote_key, length)?;
-        let reservation = crate::cache::reserve_read(length, allowance, |bytes| self.reserve(bytes))?;
+        let reservation = rtdb_storage::object_store::reserve_read(length, allowance, |bytes| self.reserve(bytes))?;
         let started = self.clock.steady_now();
         let request = ScanFetch {
             key: object.remote_key.clone(), length: object.length, version: object.version.clone(), range, ends, reservation,
@@ -355,7 +355,7 @@ impl DiskCache {
         let bytes = ReadReservation::new(length, self.reserve(length)?).finish(answer.bytes.clone())?;
         drop(answer);
         if verifier.accept_whole(range, ends, &bytes)? { return Ok(true); }
-        tracing::warn!("A zone peer answered {} bytes {}..{} that differ from their published digests; reading the provider",
+        tracing::warn!(target: "rtdb_cache::disk_cache::ranges", "A zone peer answered {} bytes {}..{} that differ from their published digests; reading the provider",
             object.key, range.start, range.end);
         Ok(false)
     }
