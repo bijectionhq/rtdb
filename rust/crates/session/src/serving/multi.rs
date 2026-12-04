@@ -9,8 +9,10 @@ use crate::{StoreChangedKeys, StoreChanges};
 use crate::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer, change_page};
 use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_writer::{MultiDatabase, ReclaimedKeys, Role};
-use rtdb_cell::{database_handle::DatabaseHandle, read_progress::InflightBasis};
+use rtdb_cell::{
+    database_handle::{AttachmentHealth, DatabaseControl, DatabaseHandle}, read_progress::InflightBasis,
+    work_gate::WriterWorkGate,
+};
 #[cfg(test)]
 use rtdb_fold::meta::erase_inflight::ERASED_SINCE_BASIS;
 use rtdb_fold::head::HeadState;
@@ -25,18 +27,16 @@ use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
     rtdb_v1::{At, Basis, ClaimEvidence},
 };
-use tokio::{sync::Mutex, time::Instant};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 
-use crate::serving::{AttachmentHealth, Custody, Health, Lifecycle, ServingDriver, StoreSurface, TimedStore};
+use crate::serving::{ Custody, Health, Lifecycle, ServingDriver, StoreSurface, TimedStore};
 use rtdb_cell::history::StoreReadTurn;
-use rtdb_cell::{read_progress::{self, AppliedProgress, MirrorEvidence}, timed_store::{TimedStoreReceipt, TimedStoreRequest}};
+use rtdb_cell::{read_progress::{AppliedProgress, MirrorEvidence}, timed_store::{TimedStoreReceipt, TimedStoreRequest}};
 use rtdb_cell::AdapterLifecycle;
-use crate::{Adapter, CustodyScan, FollowerStoreDelivery, MultiFollowerProgress, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_plain_follower, require_unlabelled_store};
+use crate::{Adapter, CustodyScan, FollowerStoreDelivery, MultiFollowerProgress, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_unlabelled_store};
 
 use crate::FreshViewCoalescer;
-use rtdb_writer::WriterWorkGate;
 
 pub struct MultiServing {
     clock: &'static dyn rtdb_types::HostClock,
@@ -75,8 +75,7 @@ impl MultiFollower {
                 let head = self.follower_head().await?;
                 let selected = cut::resolve(&head, &self.serving.storage, at).await?;
                 let page = crate::store_page(&head, &self.serving.storage, selected, &read).await?;
-                self.serving.handle.kernel().lock().await
-                    .check_follower_store_basis(&self.owner, page.cut.basis, std::slice::from_ref(&read.range)).await?;
+                self.serving.handle.check_follower_store_basis(&self.owner, page.cut.basis, std::slice::from_ref(&read.range)).await?;
                 let delivery = FollowerStoreDelivery::new(page.cut.basis, &self.owner);
                 Ok((page, delivery))
             }).await.ok_or_else(interrupted)?
@@ -93,9 +92,7 @@ impl MultiFollower {
     }
 
     async fn follower_head(&self) -> Result<HeadState> {
-        let head = self.serving.handle.kernel().lock().await.follower_head(&self.owner)?;
-        require_plain_follower(&head.meta)?;
-        Ok(head)
+        self.serving.handle.follower_head(&self.owner).await
     }
 
     pub async fn check_store_delivery(
@@ -110,7 +107,7 @@ impl MultiFollower {
                 if head.cut().basis.database_id() != delivery.basis().database_id() {
                     return Err(interrupted());
                 }
-                self.serving.handle.kernel().lock().await.check_follower_store_basis(&self.owner, delivery.basis(), ranges).await
+                self.serving.handle.check_follower_store_basis(&self.owner, delivery.basis(), ranges).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -142,9 +139,7 @@ impl MultiFollower {
         self.serving.serve(async {
             if !observe { return Ok(None); }
             cancellation.run_until_cancelled(async {
-                let mut database = self.serving.handle.kernel().lock().await;
-                database.follower_head(&self.owner)?;
-                let (writer_head, writer_head_position) = database.follower_writer_head(&self.owner).await?;
+                let (writer_head, writer_head_position) = self.serving.handle.follower_progress(&self.owner).await?;
                 Ok(Some(MultiFollowerProgress::selected(cut, writer_head, writer_head_position)?))
             }).await.ok_or_else(interrupted)?
         }).await
@@ -273,10 +268,7 @@ impl MultiServing {
 
     pub async fn assign_follower(self: &Arc<Self>) -> Result<MultiFollower> {
         let owner = Arc::new(());
-        let mut database = self.handle.kernel().lock().await;
-        database.assign_follower(&owner).await?;
-        let head = database.follower_head(&owner)?;
-        require_plain_follower(&head.meta)?;
+        self.handle.assign_follower(&owner).await?;
         Ok(MultiFollower { serving: Arc::clone(self), owner })
     }
 
@@ -300,27 +292,26 @@ impl MultiServing {
     }
 
     /// The writer this serves; the control plane drives its writer epoch through it.
-    pub fn database(&self) -> &Arc<Mutex<MultiDatabase>> { self.handle.kernel() }
+    pub fn database(&self) -> &DatabaseControl { self.handle.control() }
 
     pub fn handle(&self) -> &DatabaseHandle { &self.handle }
 
     fn runtime_now(&self) -> Instant { self.clock.runtime_now().into() }
 
     /// Serves `database`, reading its files through the database's own pool, confined to its fork family.
-    pub fn new(database: MultiDatabase, memory: Arc<MemoryBudget>) -> Self {
-        let clock = database.runtime_clock();
-        let buffers = database.buffers();
-        let database_id = database.database_id();
-        let tokens = database.token_authority();
-        let mut features = database.write_view().write_features().to_vec();
+    pub fn new(handle: DatabaseHandle, memory: Arc<MemoryBudget>) -> Self {
+        let clock = handle.runtime_clock();
+        let buffers = handle.buffers();
+        let database_id = handle.database_id();
+        let tokens = handle.token_authority();
+        let mut features = handle.write_features().to_vec();
         features.extend([
             "query", "query.track", "query.page", rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS,
             "query.linearizable", "changes", "changes.progress-only", "transact", "tx-status",
             "sql.history", "sql.search", "sql.search-table", "sql.nearest-table", "sql.cosine-distance",
             rtdb_types::rtdb_v1::CLEAR_RANK_INPUT,
         ]);
-        let exact_mirror = database.exact_mirror();
-        let handle = DatabaseHandle::open(database);
+        let exact_mirror = handle.exact_mirror();
         Self {
             clock,
             database_id,
@@ -639,7 +630,7 @@ impl ServingDriver for MultiServing {
     async fn check_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<()> {
         cancellation.run_until_cancelled(async {
             let head = self.current_head().await?;
-            read_progress::check_erased_since(self.handle.kernel(), &head, basis).await
+            self.handle.check_erased_since(&head, basis).await
         }).await.ok_or_else(interrupted)?
     }
 
@@ -664,19 +655,11 @@ impl ServingDriver for MultiServing {
 #[async_trait]
 impl Health for MultiServing {
     fn status(&self) -> AttachmentHealth {
-        let Ok(database) = self.handle.kernel().try_lock() else { return AttachmentHealth::Busy };
-        if let Some(failure) = database.failure() { return AttachmentHealth::Failed(failure.clone()) }
-        match database.role() {
-            Role::Writer(epoch) => AttachmentHealth::Writing { writer_epoch: epoch.0, unflushed_bytes: database.write_view().unflushed_bytes() },
-            Role::Follower => AttachmentHealth::Following,
-        }
+        self.handle.status()
     }
 
     async fn finish_block(&self) -> Result<bool> {
-        self.serve(async {
-            if !self.is_writer().await { return Ok(false) }
-            Ok(self.handle.write_pipeline().flush().await?.is_some())
-        }).await
+        self.serve(self.handle.finish_block()).await
     }
 }
 
@@ -878,7 +861,7 @@ impl AdapterReader for MultiServing {
 
     async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()> {
         cancellation.run_until_cancelled(async {
-            let mut applied = self.handle.kernel().lock().await.watch_applied();
+            let mut applied = self.handle.watch_applied().await;
             loop {
                 applied.mark_seen();
                 if self.current_head().await?.cut().basis.position() > observed { return Ok(()); }
@@ -977,10 +960,10 @@ impl Lifecycle for MultiServing {
         )).await.ok_or_else(interrupted)?
     }
 
-    async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<ReclaimedKeys> {
+    async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<Vec<CustodyGroupId>> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.handle.kernel().lock().await.erasure_work().reclaim_keys().await
+                self.handle.reclaim_keys().await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1128,7 +1111,7 @@ impl RowVisibility for MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let deadline = self.runtime_now() + Duration::from_secs(30);
-                let mut applied = self.handle.kernel().lock().await.watch_applied();
+                let mut applied = self.handle.watch_applied().await;
                 loop {
                     applied.mark_seen();
                     let head = self.current_head().await?;
@@ -1303,9 +1286,9 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let cancellation = CancellationToken::new();
-        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         writer.transact(write(1, "one", None), &cancellation).await.unwrap();
-        let scratch = MultiServing::new(cell.reader(id).await, Arc::clone(&cell.memory));
+        let scratch = MultiServing::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
 
         scratch.handle().build_derived(&[], &cancellation).await.unwrap();
         assert_eq!(scratch.transact(write(2, "two", None), &cancellation).await.unwrap_err().code, "rtdb/no-writer");
@@ -1326,7 +1309,7 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
-        let scratch = MultiServing::new(cell.reader(id).await, Arc::clone(&cell.memory));
+        let scratch = MultiServing::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
         let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
             .with_safe_default_protocol_versions().unwrap().with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth();
         let dispatcher = Arc::new(JobDispatcher::new(cell.storage().clone(), Arc::new(NoWorkers), Arc::new(tls)));
@@ -1355,8 +1338,8 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let memory = Arc::clone(&cell.memory);
-        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&memory));
-        let follower = Arc::new(MultiServing::new(cell.reader(id).await, Arc::clone(&memory)));
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&memory));
+        let follower = Arc::new(MultiServing::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&memory)));
         let cancellation = CancellationToken::new();
         let database_id = writer.database_id();
         let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
@@ -1480,7 +1463,7 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
-        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let routes = close_two_routes(&writer).await;
         assert!(owes_closure(&writer).await);
 
@@ -1496,14 +1479,14 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
-        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let routes = close_two_routes(&writer).await;
 
         let parked = writer.handle().park().await.unwrap();
         let due: Vec<_> = parked.obligations.obligations.iter().map(|obligation| obligation.reason).collect();
         assert!(due.contains(&rtdb_store::directory::obligations::ObligationReason::Closure), "{due:?}");
 
-        let woken = MultiServing::new(cell.writer(id, 2).await, Arc::clone(&cell.memory));
+        let woken = MultiServing::new(DatabaseHandle::open(cell.writer(id, 2).await), Arc::clone(&cell.memory));
         assert!(owes_closure(&woken).await);
         assert!(scan_until_idle(&woken).await > 0);
         for route in routes {
@@ -1523,8 +1506,8 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let memory = Arc::clone(&cell.memory);
-        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&memory));
-        let follower = Arc::new(MultiServing::new(cell.reader(id).await, Arc::clone(&memory)));
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&memory));
+        let follower = Arc::new(MultiServing::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&memory)));
         let cancellation = CancellationToken::new();
         let store_write = |request_key, key: &[u8], value: &[u8]| Transact {
             custody_request_digest: None,
@@ -1677,7 +1660,7 @@ mod tests {
         let first = writer.writes().transact(&initial).await.unwrap();
         let notes = || Reads::Tables(vec![TableRef::new("public", "notes")]);
         let original = cut::read(&writer.head(), writer.head().cut(), &notes()).await.unwrap();
-        let follower = Arc::new(MultiServing::new(cell.reader(id).await, Arc::clone(&memory)));
+        let follower = Arc::new(MultiServing::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&memory)));
         let reader = follower.assign_follower().await.unwrap();
         let second = writer.writes().transact(&write(2, "two", Some(Timestamp(20)))).await.unwrap();
         let cancellation = CancellationToken::new();
@@ -1746,7 +1729,7 @@ mod tests {
         let id = Uuid::from_u128(1);
         let buffers = Arc::clone(&cell.buffers);
         cell.create(id).await;
-        let driver = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let driver = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
         let first = driver
             .transact(write(1, "one", None), &cancel)
@@ -1842,7 +1825,7 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
-        let driver = Arc::new(MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory)));
+        let driver = Arc::new(MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory)));
         let cancel = CancellationToken::new();
         let first = driver.transact(write(1, "one", None), &cancel).await.unwrap();
         let wait = Duration::from_secs(30);
@@ -1872,7 +1855,7 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
-        let driver = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let driver = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         assert!(driver.features().contains(&TRANSACT_REQUIRES));
         let cancel = CancellationToken::new();
         let mut declared = write(1, "declaration", None);
@@ -1959,13 +1942,13 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
-        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let AttachmentHealth::Writing { unflushed_bytes: before, .. } = writer.status() else { panic!("{:?}", writer.status()) };
         writer.transact(write(1, "one", None), &CancellationToken::new()).await.unwrap();
         let AttachmentHealth::Writing { writer_epoch, unflushed_bytes } = writer.status() else { panic!("{:?}", writer.status()) };
         assert_eq!(Some(writer_epoch), writer.local_writer_epoch().await);
         assert!(unflushed_bytes > before, "a write is unflushed until a cut covers it");
-        let reader = MultiServing::new(cell.reader(id).await, Arc::clone(&cell.memory));
+        let reader = MultiServing::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
         assert_eq!(reader.status(), AttachmentHealth::Following);
         assert!(!reader.finish_block().await.unwrap(), "a follower has no flush to run");
     }
@@ -1989,7 +1972,7 @@ mod tests {
         });
         let id = Uuid::from_u128(1);
         cell.create(id).await;
-        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         (cell, clock, writer)
     }
 
@@ -2265,7 +2248,7 @@ mod tests {
         );
         let id = Uuid::from_u128(1);
         cell.create(id).await;
-        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
         writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap();
         let streaming = writer.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
@@ -2294,7 +2277,7 @@ mod tests {
         );
         let id = Uuid::from_u128(1);
         cell.create(id).await;
-        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
         writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap();
         let opened = writer.query(linearizable(), false, Timestamp(10), &cancellation).await.unwrap().snapshot;
@@ -2321,7 +2304,7 @@ mod tests {
         );
         let id = Uuid::from_u128(1);
         cell.create(id).await;
-        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
         writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap();
         let streaming = writer.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
@@ -2329,7 +2312,7 @@ mod tests {
         let t_e = writer.transact(erase_note(2, 1), &cancellation).await.unwrap().system_time;
 
         let raised = cell.with_erase_inflight(EraseInflight::new(EraseInflight::MAX, ERASE_REWRITE_BOUND).unwrap());
-        let failed_over = MultiServing::new(raised.writer(id, 2).await, Arc::clone(&cell.memory));
+        let failed_over = MultiServing::new(DatabaseHandle::open(raised.writer(id, 2).await), Arc::clone(&cell.memory));
         let recorded = EraseInflight::DEFAULT.deadline(t_e);
         witnessed.store(recorded.0, Ordering::Relaxed);
         failed_over.check_erased_since(&basis, &cancellation).await.expect("work within the recorded bound is served");
@@ -2380,7 +2363,7 @@ mod tests {
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-        let child = MultiServing::new(cell.writer(child_id, 1).await, Arc::clone(&cell.memory));
+        let child = MultiServing::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         let own = child.transact(note(3, 3, "own"), &cancellation).await.unwrap().basis;
 
@@ -2409,7 +2392,7 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
         cell.create(parent_id).await;
-        let parent = MultiServing::new(cell.writer(parent_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
+        let parent = MultiServing::new(DatabaseHandle::open(cell.writer(parent_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
         let group = [5; 16];
         parent.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
@@ -2419,7 +2402,7 @@ mod tests {
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-        let child = MultiServing::new(cell.writer(child_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
+        let child = MultiServing::new(DatabaseHandle::open(cell.writer(child_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let mut protected = note(3, 1, "revoked");
         let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
         rows[0].custody_group = Some(group);
@@ -2452,7 +2435,7 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
         cell.create(parent_id).await;
-        let parent = MultiServing::new(cell.writer(parent_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
+        let parent = MultiServing::new(DatabaseHandle::open(cell.writer(parent_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
         let group = [5; 16];
         parent.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
@@ -2462,7 +2445,7 @@ mod tests {
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-        let child = MultiServing::new(cell.writer(child_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
+        let child = MultiServing::new(DatabaseHandle::open(cell.writer(child_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let mut protected = note(3, 1, "revoked");
         let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
         rows[0].custody_group = Some(group);
@@ -2486,7 +2469,7 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
         cell.create(parent_id).await;
-        let parent = MultiServing::new(cell.writer(parent_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
+        let parent = MultiServing::new(DatabaseHandle::open(cell.writer(parent_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
         let group = [5; 16];
         parent.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
@@ -2504,7 +2487,7 @@ mod tests {
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-        let child = MultiServing::new(cell.writer(child_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
+        let child = MultiServing::new(DatabaseHandle::open(cell.writer(child_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let own = child.transact(note(5, 3, "own"), &cancellation).await.unwrap().basis;
 
         for reply in both_heads(&child, At::Exactly(own)).await {
@@ -2520,7 +2503,7 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
-        let writer = MultiServing::new(cell.writer(id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
         let group = [5; 16];
         writer.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
@@ -2552,7 +2535,7 @@ mod tests {
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-        let child = MultiServing::new(cell.writer(child_id, 1).await, Arc::clone(&cell.memory));
+        let child = MultiServing::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         child.transact(note(2, 1, "pii"), &cancellation).await.unwrap();
         let pii = Value::Utf8("pii".into());
@@ -2575,7 +2558,7 @@ mod tests {
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-        let child = MultiServing::new(cell.writer(child_id, 1).await, Arc::clone(&cell.memory));
+        let child = MultiServing::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         let written = child.transact(note(2, 1, "pii"), &cancellation).await.unwrap().basis;
         let mirrored = child.mirrored_head(At::Exactly(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
@@ -2602,7 +2585,7 @@ mod tests {
         let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
         cell.create(parent_id).await;
         let parent = cell.writer(parent_id, 1).await;
-        let parent = MultiServing::new(if custody { parent.with_row_custody().unwrap() } else { parent }, Arc::clone(&cell.memory));
+        let parent = MultiServing::new(DatabaseHandle::open(if custody { parent.with_row_custody().unwrap() } else { parent }), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
         let group = [5; 16];
         if custody {
@@ -2616,7 +2599,7 @@ mod tests {
         parent.database().lock().await.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = cell.writer(child_id, 1).await;
-        let child = MultiServing::new(if custody { child.with_row_custody().unwrap() } else { child }, Arc::clone(&cell.memory));
+        let child = MultiServing::new(DatabaseHandle::open(if custody { child.with_row_custody().unwrap() } else { child }), Arc::clone(&cell.memory));
         if custody {
             let mut protected = note(3, 1, "revoked");
             let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
@@ -2734,7 +2717,7 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let cancellation = CancellationToken::new();
-        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap();
         writer.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
         writer.database().lock().await.forks().retained_root(None).await.unwrap();
@@ -2780,7 +2763,7 @@ mod tests {
         let written = database.writes().transact(&write(2, "one", None)).await.unwrap();
         let inventory_sha256 = database.head().meta.custody_inventory(group).unwrap().sha256;
         database.writes().transact(&single(3, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-        let writer = MultiServing::new(database, Arc::clone(&cell.memory));
+        let writer = MultiServing::new(DatabaseHandle::open(database), Arc::clone(&cell.memory));
 
         for reply in both_heads(&writer, At::Exactly(written.basis)).await {
             assert!(!reply.meta.custody().group_live(group).unwrap());
@@ -2799,7 +2782,7 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
-        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
         let declared = single(1, Op::Declare {
             table: TableRef::new("public", "notes"), change: Declaration::Visibility(Visibility { column: "label".into() }),
@@ -2830,7 +2813,7 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
-        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let written = writer.transact(note(1, 1, "one"), &CancellationToken::new()).await.unwrap().basis;
         let successor = cell.writer(id, 2).await;
         (cell, writer, successor, written)
@@ -2902,7 +2885,7 @@ mod tests {
 
     /// Node 1 writes `id`, then node 2 takes it over and writes too: the deposed writer and its successor.
     async fn deposed_writer(cell: &TestCell, id: Uuid) -> (MultiServing, MultiServing, Basis) {
-        let serving = |database| MultiServing::new(database, Arc::clone(&cell.memory));
+        let serving = |database| MultiServing::new(DatabaseHandle::open(database), Arc::clone(&cell.memory));
         cell.create(id).await;
         let cancellation = CancellationToken::new();
         let db_writer = serving(cell.writer(id, 1).await);
@@ -2930,8 +2913,8 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(9);
         cell.create(id).await;
-        let writer = Arc::new(MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory)));
-        let reader = MultiServing::new(cell.reader(id).await, Arc::clone(&cell.memory)).with_write_route(Arc::new(PeerRoute(Arc::clone(&writer))));
+        let writer = Arc::new(MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory)));
+        let reader = MultiServing::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory)).with_write_route(Arc::new(PeerRoute(Arc::clone(&writer))));
         let cancellation = CancellationToken::new();
         let fingerprinted = |title: &str, fingerprint: [u8; 32]| Transact { custody_request_digest: Some(fingerprint), ..note(3, 1, title) };
         let decided = reader.transact(fingerprinted("first", [5; 32]), &cancellation).await.unwrap();
@@ -2976,7 +2959,7 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(100)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
-        let driver = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let driver = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let ranges = vec![crate::AdapterRange {
             table: TableRef::new("public", "bytes"), start: Vec::new(), end: None, after: None, reverse: false, limit: None,
         }];
@@ -3023,7 +3006,7 @@ mod tests {
                 assert!(writer.flush_writer().flush().await.unwrap().is_some(), "a write past the flush age is flushed");
             }
         }
-        let driver = MultiServing::new(writer, Arc::clone(&cell.memory));
+        let driver = MultiServing::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
         (cell, driver)
     }
 
@@ -3150,7 +3133,7 @@ mod tests {
         let marker = restored.value.recorded().0;
         assert!(marker > cold.value.recorded().0);
 
-        let reader = MultiServing::new(cell.reader(id).await, Arc::clone(&cell.memory));
+        let reader = MultiServing::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
         let refused = reader.adapter_read(vec![], Some(marker), Exact, &cancel).await.err().unwrap();
         assert_eq!(refused.code, rtdb_types::CUT_UNSEALABLE);
@@ -3175,7 +3158,7 @@ mod tests {
         let mut writer = cell.writer(id, 1).await;
         writer.set_history_window(Duration::from_micros(1)).await.unwrap();
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-        let driver = MultiServing::new(writer, Arc::clone(&cell.memory));
+        let driver = MultiServing::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
         let table = TableRef::new("public", "bytes");
         let principal = [4; 32];
@@ -3220,7 +3203,7 @@ mod tests {
 
         let mut writer = cell.writer(id, 2).await;
         let next_epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-        let reopened = MultiServing::new(writer, Arc::clone(&cell.memory));
+        let reopened = MultiServing::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
         let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial, true, None, &cancel).await.unwrap();
         assert!(replay.replayed);
         assert_eq!((replay.basis, replay.adapter), (first.basis, first.adapter.clone()));
@@ -3275,7 +3258,7 @@ mod tests {
         let second = put(&mut writer, &clock, epoch, 2, b"two").await;
         writer.flush_writer().flush().await.unwrap();
 
-        let driver = MultiServing::new(writer, Arc::clone(&cell.memory));
+        let driver = MultiServing::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
         let request = |after, scope| AdapterChangesRequest { table: table.clone(), ranges: vec![], after, through: None, scope };
         let AdapterChanges::Touches { touches, through, .. } = driver.adapter_changes(request(0, None), &cancel).await.unwrap() else {
@@ -3356,7 +3339,7 @@ mod tests {
         let erase = Op::Erase { table: table.clone(), ids: vec![EntityId::Binary(b"erased".to_vec())], permit_digest: None };
         let erased = writer.writes().transact(&single(3, erase)).await.unwrap().basis.position();
 
-        let driver = &MultiServing::new(writer, Arc::clone(&cell.memory));
+        let driver = &MultiServing::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
         let cancel = &CancellationToken::new();
         let changes = |ranges| async move {
             let request = AdapterChangesRequest { table: TableRef::new("public", "bytes"), ranges, after: written, through: None, scope: None };

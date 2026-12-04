@@ -58,7 +58,7 @@ impl Running {
             Arc::new(move || clock.tick())
         });
         cell.create(DATABASE).await;
-        let multi = Arc::new(MultiServing::new(cell.writer(DATABASE, 1).await, Arc::clone(&cell.memory)).with_writer_gate());
+        let multi = Arc::new(MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)).with_writer_gate());
 
         let node_clock: Arc<dyn Clock> = Arc::new(clock.clone());
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), Arc::new(NoHttp)).await.unwrap();

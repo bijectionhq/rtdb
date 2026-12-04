@@ -145,7 +145,7 @@ impl Fixture {
         let multi = self.cell.logs().writer_on(self.database, node, log.clone()).await?;
         let db_writer = Writer { placement, epoch: multi.seat_status().head_version().context("an opened writer seals a head version")?.0 };
         let multi = Arc::new(
-            MultiServing::new(multi, Arc::clone(&self.cell.memory))
+            MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(multi), Arc::clone(&self.cell.memory))
                 .with_writer_gate(),
         );
         let mount = Mount::start(self.database, db_writer, log, multi, self.deployment_admin.clone(), self.clock.clone(), self.io.clone())

@@ -49,7 +49,6 @@ rtdb-plan.workspace = true
 rtdb-query.workspace = true
 rtdb-tx.workspace = true
 rtdb-types.workspace = true
-rtdb-writer.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
@@ -58,6 +57,9 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-writer.workspace = true
+bytes.workspace = true
+rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rtdb-log.workspace = true
 tempfile.workspace = true
 rtdb-store.workspace = true

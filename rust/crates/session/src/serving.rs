@@ -8,7 +8,7 @@ use rtdb_fold::head::HeadState;
 use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
 use rtdb_fold::store::{sizes::StorageSizes};
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
-use rtdb_cell::AdapterLifecycle;
+use rtdb_cell::{AdapterLifecycle, database_handle::AttachmentHealth};
 use crate::{Adapter, Feed, StoreWatch, StoreWatchResult, Workload, Writer};
 use crate::{StoreChangedKeys, StoreChanges};
 use rtdb_keys::storage::cache::BufferPool;
@@ -65,7 +65,7 @@ pub trait Lifecycle: AdapterLifecycle {
     ) -> Result<()>;
 
     /// Runs one key reclamation pass: destroys, in the key home, the keys of the custody groups the database revoked.
-        async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<rtdb_writer::ReclaimedKeys>;
+        async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<Vec<CustodyGroupId>>;
 }
 
 /// The refusal of a purge floor by an attachment without the Lifecycle capability.
@@ -183,19 +183,6 @@ pub trait Custody: Send + Sync {
 /// The custody capability of `driver`, refused where the attachment has no ordered custody catalog.
 pub fn custody(driver: &dyn ServingDriver) -> Result<&dyn Custody> {
     driver.custody().ok_or_else(|| Anomaly::unsupported("rtdb/custody-release", "The attachment has no ordered custody catalog"))
-}
-
-/// What an attachment's database reports to the node's health checks.
-#[derive(Clone, Debug, PartialEq)]
-pub enum AttachmentHealth {
-    /// This node writes the database under `writer_epoch`, with `unflushed_bytes` not yet in a flushed root.
-    Writing { writer_epoch: u64, unflushed_bytes: u64 },
-    /// This node only reads the database.
-    Following,
-    /// Work that holds the database, such as a flush upload, is in progress.
-    Busy,
-    /// The database refuses to catch up again.
-    Failed(Anomaly),
 }
 
 /// The attachment's liveness, flush lag and failure, and the flush an operator asks for.

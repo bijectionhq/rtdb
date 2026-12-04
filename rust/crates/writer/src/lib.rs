@@ -5,8 +5,6 @@ mod multi;
 pub mod parent_roots;
 mod source_ingest;
 pub use source_ingest::{IngestActivity, run_source_ingest};
-mod work_gate;
-pub use work_gate::WriterWorkGate;
 
 pub use domain::{
     Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, JobPacing,

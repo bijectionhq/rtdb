@@ -1,14 +1,15 @@
 mod adapter;
+mod read;
 mod store;
 mod writes;
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_fold::HeadState;
-use rtdb_keys::storage::crypt::tokens::TokenAuthority;
+use rtdb_fold::{HeadState, exact_mirror::ExactQuorumMirror};
+use rtdb_keys::storage::{cache::BufferPool, crypt::tokens::TokenAuthority};
 use rtdb_tx::{
     external_source::{IngestPort, SourceFactories, SourceStart, unknown_source_kind},
-    transact::{Outcome, ROW_CUSTODY, Receipt},
+    transact::{Outcome, Receipt},
 };
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, HostClock, Result, source::{SourceBinding, SourceCursor}};
 use rtdb_writer::{
@@ -22,35 +23,76 @@ use crate::read_progress::AppliedProgress;
 
 /// A local database's monitor. The log-confirmed head and write pipeline refer to the same placement.
 pub struct DatabaseHandle {
-    database: Arc<Mutex<MultiDatabase>>,
+    database: DatabaseControl,
     database_id: [u8; 16],
     clock: &'static dyn HostClock,
     tokens: TokenAuthority,
-    row_custody: bool,
+    features: &'static [&'static str],
+    buffers: Arc<BufferPool>,
+    exact_mirror: ExactQuorumMirror,
     jobs: std::sync::Mutex<Option<CancellationToken>>,
     source: std::sync::Mutex<Option<RunningSource>>,
     writes: Arc<WritePipeline>,
 }
+
+/// What an attachment's database reports to the node's health checks.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AttachmentHealth {
+    /// This node writes the database under `writer_epoch`, with `unflushed_bytes` not yet in a flushed root.
+    Writing { writer_epoch: u64, unflushed_bytes: u64 },
+    /// This node only reads the database.
+    Following,
+    /// Work that holds the database, such as a flush upload, is in progress.
+    Busy,
+    /// The database refuses to catch up again.
+    Failed(Anomaly),
+}
+
+/// The process root uses this placement owner to drive the writer seat and its workers.
+pub struct DatabaseControl(Arc<Mutex<MultiDatabase>>);
 
 impl DatabaseHandle {
     pub fn open(database: MultiDatabase) -> Self {
         let database_id = database.database_id();
         let clock = database.runtime_clock();
         let tokens = database.token_authority();
-        let row_custody = database.write_view().write_features().contains(&ROW_CUSTODY);
+        let features = database.write_view().write_features();
+        let buffers = database.buffers();
+        let exact_mirror = database.exact_mirror();
         let database = Arc::new(Mutex::new(database));
         let writes = Arc::new(WritePipeline::start(Arc::clone(&database)));
         Self {
-            database, writes, database_id, clock, tokens, row_custody, jobs: Default::default(), source: Default::default(),
+            database: DatabaseControl(database), writes, database_id, clock, tokens, features, buffers, exact_mirror,
+            jobs: Default::default(), source: Default::default(),
         }
     }
 
-    pub fn kernel(&self) -> &Arc<Mutex<MultiDatabase>> {
-        &self.database
+    pub fn database_id(&self) -> [u8; 16] { self.database_id }
+    pub fn runtime_clock(&self) -> &'static dyn HostClock { self.clock }
+    pub fn buffers(&self) -> Arc<BufferPool> { Arc::clone(&self.buffers) }
+    pub fn token_authority(&self) -> TokenAuthority { self.tokens.clone() }
+    pub fn write_features(&self) -> &'static [&'static str] { self.features }
+    pub fn exact_mirror(&self) -> ExactQuorumMirror { self.exact_mirror.clone() }
+    pub fn control(&self) -> &DatabaseControl { &self.database }
+
+    pub fn status(&self) -> AttachmentHealth {
+        let Ok(database) = self.database.try_lock() else { return AttachmentHealth::Busy };
+        if let Some(failure) = database.failure() { return AttachmentHealth::Failed(failure.clone()); }
+        match database.role() {
+            Role::Writer(epoch) => AttachmentHealth::Writing {
+                writer_epoch: epoch.0, unflushed_bytes: database.write_view().unflushed_bytes(),
+            },
+            Role::Follower => AttachmentHealth::Following,
+        }
     }
 
-    pub fn write_pipeline(&self) -> &Arc<WritePipeline> {
-        &self.writes
+    pub async fn finish_block(&self) -> Result<bool> {
+        if !self.is_writer().await { return Ok(false); }
+        Ok(self.writes.flush().await?.is_some())
+    }
+
+    pub async fn reclaim_keys(&self) -> Result<Vec<rtdb_types::custody_release::CustodyGroupId>> {
+        self.database.lock().await.erasure_work().reclaim_keys().await.map(|reclaimed| reclaimed.custody_groups)
     }
 
     /// The writer's log-confirmed head, or the database's uncapped replay head while following.
@@ -142,7 +184,7 @@ impl DatabaseHandle {
         let running = RunningSource { cancellation: CancellationToken::new(), activity: IngestActivity::new(Arc::clone(&self.writes), self.clock) };
         let port = Arc::clone(&running.activity) as Arc<dyn IngestPort>;
         tokio::spawn(run_source_ingest(
-            Uuid::from_bytes(self.database_id), kinds.clone(), Arc::clone(&self.database), port, running.cancellation.clone(),
+            Uuid::from_bytes(self.database_id), kinds.clone(), Arc::clone(&self.database.0), port, running.cancellation.clone(),
         ));
         if let Some(previous) = self.source.lock().expect("source lock").replace(running) {
             previous.cancellation.cancel();
@@ -251,5 +293,10 @@ async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
     let handle = DatabaseHandle::open(writer);
     assert_eq!(handle.local_writer_epoch().await, Some(expected_epoch));
     assert_eq!(handle.written_stream().await, Some(expected_stream));
+    {
+        let _owned_writer = handle.control().lock().await;
+        assert_eq!(handle.status(), AttachmentHealth::Busy);
+    }
+    assert!(matches!(handle.status(), AttachmentHealth::Writing { writer_epoch, .. } if writer_epoch == expected_epoch));
     assert_eq!(handle.linearizable_head().await.unwrap().cut().basis.database_id(), *id.as_bytes());
 }

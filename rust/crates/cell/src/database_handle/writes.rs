@@ -1,4 +1,4 @@
-use rtdb_tx::transact::{Receipt, ScopedTransact, Transact, prepare_custody, workload};
+use rtdb_tx::transact::{ROW_CUSTODY, Receipt, ScopedTransact, Transact, prepare_custody, workload};
 use rtdb_types::{
     Result, Timestamp, kernel::LabelScope, rtdb_v1::Basis, store::writer::StoreWriterHandoff,
 };
@@ -8,7 +8,7 @@ use crate::store_writer::StoreWriterSettlement;
 
 impl DatabaseHandle {
     pub async fn transact(&self, mut request: Transact) -> Result<Receipt> {
-        if request.uses_custody() && self.row_custody {
+        if request.uses_custody() && self.features.contains(&ROW_CUSTODY) {
             let head = self.current_head().await?;
             let vault = self.tokens.custody_vault().with_origins(head.meta.custody().origins());
             prepare_custody(&mut request, &vault).await?;

@@ -181,7 +181,7 @@ impl Placed {
         };
         let epoch = self.epochs.fetch_add(1, Ordering::Relaxed);
         let writer_node = if epoch % 2 == 1 { 1 } else { 2 };
-        let serving = Arc::new(MultiServing::new(self.cell.writer(db_id, writer_node).await, Arc::clone(&self.cell.memory)));
+        let serving = Arc::new(MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(self.cell.writer(db_id, writer_node).await), Arc::clone(&self.cell.memory)));
         let permit = self.node.try_reserve_placed_open().unwrap().expect("a placed open slot is free");
         let placement = PlacementAt { database: db_id, version: u64::try_from(epoch).unwrap(), segment: 0 };
         let database = self.node.attach_multi(name.into(), Arc::clone(&serving), placement, permit).await.unwrap();

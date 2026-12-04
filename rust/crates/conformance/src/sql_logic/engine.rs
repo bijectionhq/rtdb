@@ -60,7 +60,7 @@ impl Running {
             Arc::new(move || clock.now())
         });
         cell.create(DATABASE).await;
-        let serving = Arc::new(MultiServing::new(cell.writer(DATABASE, 1).await, Arc::clone(&cell.memory)).with_writer_gate());
+        let serving = Arc::new(MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)).with_writer_gate());
         let options = NodeOptions { default_timezone: timezone.into(), ..NodeOptions::default() };
         let services = NodeServices { clock: clock.clone(),
             ..rtdb_host::node_assembly::local_services(Arc::new(Identity), Arc::new(RuntimeCatalog), Arc::new(RuntimeCatalog), &rtdb_metrics::ProcessClock) };

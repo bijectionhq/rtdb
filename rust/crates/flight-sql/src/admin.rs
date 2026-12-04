@@ -58,7 +58,7 @@ impl Service {
                         "rtdb/key-reclamation", "The attachment revokes no custody keys",
                     )))?;
                 let reclaimed = lifecycle.reclaim_keys(&call.cancellation).await.map_err(error::anomaly)?;
-                Ok(reclaimed_keys(deployment, reclaimed.custody_groups))
+                Ok(reclaimed_keys(deployment, reclaimed))
             }).await
     }
 }

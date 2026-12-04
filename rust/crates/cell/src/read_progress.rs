@@ -89,7 +89,7 @@ impl Missed {
 }
 
 /// Checks outstanding in-flight erasures against fresh signed keeper time.
-pub async fn check_erased_since(
+pub(crate) async fn check_erased_since(
     database: &Mutex<MultiDatabase>, head: &HeadState, basis: &InflightBasis,
 ) -> Result<()> {
     let (deadline, witnesses) = {

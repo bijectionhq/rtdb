@@ -20,7 +20,7 @@ impl rtdb_observe::CatalogMetrics for Placed {
 
 /// Attaches a reader of `db_id` to `node` as `name`, as the head CAS to `version` installing `segment` placed it.
 async fn attach(node: &Node, cell: &TestCell, name: &str, db_id: Uuid, version: u64, segment: u128) -> Arc<Database> {
-    let serving = Arc::new(MultiServing::new(cell.reader(db_id).await, Arc::clone(&cell.memory)));
+    let serving = Arc::new(MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.reader(db_id).await), Arc::clone(&cell.memory)));
     let permit = node.try_reserve_placed_open().unwrap().unwrap();
     let placement = rtdb_cell::PlacementAt { database: db_id, version, segment };
     node.attach_multi(name.into(), serving, placement, permit).await.unwrap()

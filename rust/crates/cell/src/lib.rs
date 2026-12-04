@@ -57,6 +57,7 @@ pub mod rank;
 pub mod seam;
 pub mod timers;
 pub mod wire;
+pub mod work_gate;
 pub mod zone_peers;
 
 #[cfg(test)]

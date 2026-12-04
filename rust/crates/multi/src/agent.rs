@@ -672,7 +672,7 @@ impl Agent {
             return Err(loss_undeclared(db));
         }
         let access = self.tenant_access(db).await?;
-        let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory())).with_tenant_access(access));
+        let serving = Arc::new(MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(database), Arc::clone(self.node.memory())).with_tenant_access(access));
         let placement = PlacementAt { database: db_id.0, version: version.0, segment };
         self.node.attach_multi(catalog_name(db_id), Arc::clone(&serving), placement, permit).await?;
         let jobs = Arc::new(Notify::new());

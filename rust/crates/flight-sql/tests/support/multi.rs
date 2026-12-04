@@ -133,7 +133,7 @@ impl Running {
     async fn place(&self, name: &str, id: Uuid) {
         let version = self.attachments.fetch_add(1, Ordering::Relaxed);
         let node = u8::try_from(version).expect("fewer than 256 attachments");
-        let serving = Arc::new(MultiServing::new(self.cell.writer(id, node).await, Arc::clone(&self.cell.memory)).with_writer_gate());
+        let serving = Arc::new(MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(self.cell.writer(id, node).await), Arc::clone(&self.cell.memory)).with_writer_gate());
         let permit = self.node.try_reserve_placed_open().unwrap().expect("a placed open slot");
         let placement = PlacementAt { database: id, version, segment: u128::from(version) };
         self.node.attach_multi(name.to_owned(), Arc::clone(&serving), placement, permit).await.unwrap();

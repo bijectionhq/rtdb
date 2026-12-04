@@ -1,7 +1,6 @@
 use std::{future::Future, sync::{Arc, Weak}};
 
 use rtdb_types::applied_cut::Cut;
-use rtdb_fold::meta::{FoldMeta};
 use rtdb_types::store::read::{StorePage, StoreRead};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::{At, Basis}};
 
@@ -73,11 +72,4 @@ where
         pages.push(page);
     }
     Ok((pages, delivery))
-}
-
-pub fn require_plain_follower(meta: &FoldMeta) -> Result<()> {
-    if meta.custody().has_groups() || meta.definitions().has_visibility_history() {
-        return Err(Anomaly::unsupported("rtdb/follower-plain", "The follower requires a plain Multi database"));
-    }
-    Ok(())
 }

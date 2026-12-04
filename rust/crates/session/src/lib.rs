@@ -107,7 +107,7 @@ mod store_read;
 pub use store_read::{changed_store_keys, closure_sensitive_store_ranges, require_store_closure_ready, require_unlabelled_store, store_page, store_size_snapshot, store_touches};
 
 mod follower_read;
-pub use follower_read::{FollowerStoreDelivery, MultiFollowerProgress, read_follower_store_batch, require_plain_follower};
+pub use follower_read::{FollowerStoreDelivery, MultiFollowerProgress, read_follower_store_batch};
 
 mod store_watch;
 pub use store_watch::{StoreTouches, StoreWatch, StoreWatchResult};
