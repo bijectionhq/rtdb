@@ -114,20 +114,6 @@ impl AsRef<[u8]> for RetainedStoreReply {
     fn as_ref(&self) -> &[u8] { &self.bytes }
 }
 
-#[cfg(feature = "multi")]
-fn include_delivery(
-    admitted: &mut Option<rtdb_node::FollowerStoreDelivery>,
-    read: rtdb_node::FollowerStoreDelivery,
-) -> Result<(), Status> {
-    match admitted {
-        Some(admitted) => admitted.include(read).map_err(error::follower),
-        None => {
-            *admitted = Some(read);
-            Ok(())
-        },
-    }
-}
-
 struct StoreRanges<'a> {
     service: &'a Service,
     surface: &'a dyn StoreSurface,
@@ -195,7 +181,7 @@ impl ::store::source::RangeSource for StoreRanges<'_> {
             #[cfg(feature = "multi")]
             if let Some(delivery) = batch.delivery {
                 let mut admitted = self.delivery.lock().map_err(|_| Status::internal("Rank delivery state is unavailable"))?;
-                include_delivery(&mut admitted, delivery)?;
+                rtdb_node::FollowerStoreDelivery::include_in(&mut admitted, delivery).map_err(error::follower)?;
             }
             let at = ::store::Version(batch.basis.position());
             let pages = batch.pages.into_iter().map(|page| ::store::source::RangePage {
@@ -339,23 +325,10 @@ impl Service {
         let expected_pages = reads.len();
         #[cfg(feature = "multi")]
         let (pages, delivery, hold) = if let Some(follower) = self.follower() {
-            let mut page_at = at;
-            let mut pages = Vec::with_capacity(expected_pages);
-            let mut delivery = None;
-            for read in reads {
-                let (page, received) = follower.reader.read_store(read, page_at, now, cancellation).await.map_err(error::follower)?;
-                include_delivery(&mut delivery, received)?;
-                page_at = At::Exactly(page.cut.basis);
-                pages.push(page);
-            }
+            let (pages, delivery) = follower.reader.read_store_batch(reads, at, now, cancellation).await.map_err(error::follower)?;
             (pages, delivery, None)
         } else {
-            let hold = match retained {
-                Some(turn) => Some(turn),
-                None => surface.enter_local_store_read(at, cancellation).await.map_err(error::anomaly)?,
-            };
-            let at = hold.as_ref().map_or(at, |hold| At::Exactly(hold.basis()));
-            let pages = surface.read_store_batch(reads, at, now, cancellation).await.map_err(error::anomaly)?;
+            let (pages, hold) = surface.read_store_batch_in_turn(reads, at, now, retained, cancellation).await.map_err(error::anomaly)?;
             (pages, None, hold)
         };
         #[cfg(not(feature = "multi"))]

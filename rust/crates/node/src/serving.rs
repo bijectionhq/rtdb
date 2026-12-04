@@ -569,6 +569,20 @@ pub trait StoreSurface: Send + Sync {
         Ok(pages)
     }
 
+    #[cfg(feature = "multi")]
+    async fn read_store_batch_in_turn(
+        &self, reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send),
+        at: At, now: Timestamp, retained: Option<StoreReadTurn>, cancellation: &CancellationToken,
+    ) -> Result<(Vec<StorePage>, Option<StoreReadTurn>)> {
+        let hold = match retained {
+            Some(turn) => Some(turn),
+            None => self.enter_local_store_read(at, cancellation).await?,
+        };
+        let at = hold.as_ref().map_or(at, |hold| At::Exactly(hold.basis()));
+        let pages = self.read_store_batch(reads, at, now, cancellation).await?;
+        Ok((pages, hold))
+    }
+
     /// Revalidate a materialized Store reply before release.
     async fn check_local_store_basis(
         &self, _basis: Basis, _ranges: &[KeyRange], _cancellation: &CancellationToken,

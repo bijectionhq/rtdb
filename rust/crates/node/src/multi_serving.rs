@@ -156,6 +156,16 @@ impl FollowerStoreDelivery {
         self.basis = self.basis.min(other.basis);
         Ok(())
     }
+
+    pub fn include_in(admitted: &mut Option<Self>, read: Self) -> Result<()> {
+        match admitted {
+            Some(admitted) => admitted.include(read),
+            None => {
+                *admitted = Some(read);
+                Ok(())
+            },
+        }
+    }
 }
 
 pub struct MultiFollowerProgress {
@@ -185,6 +195,22 @@ impl MultiFollower {
                 Ok((page, delivery))
             }).await.ok_or_else(interrupted)?
         }).await
+    }
+
+    pub async fn read_store_batch(
+        &self, reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send),
+        at: At, now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<(Vec<StorePage>, Option<FollowerStoreDelivery>)> {
+        let mut page_at = at;
+        let mut pages = Vec::with_capacity(reads.len());
+        let mut delivery = None;
+        for read in reads {
+            let (page, received) = self.read_store(read, page_at, now, cancellation).await?;
+            FollowerStoreDelivery::include_in(&mut delivery, received)?;
+            page_at = At::Exactly(page.cut.basis);
+            pages.push(page);
+        }
+        Ok((pages, delivery))
     }
 
     async fn follower_head(&self) -> Result<HeadState> {
