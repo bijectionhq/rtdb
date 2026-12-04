@@ -5949,8 +5949,6 @@ dependencies = [
  "rtdb-expr",
  "rtdb-format",
  "rtdb-index",
- "rtdb-metrics",
- "rtdb-observe",
  "rtdb-pg-codec",
  "rtdb-storage",
  "rtdb-trie",
