@@ -390,7 +390,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: the area's existing controls; a binding that accepts a frame claiming the retired control record (re-adding `has_control` as `true` at the caller) must fail `a_chained_frame_carrying_the_retired_database_control_record_is_refused`.
 
 ## P29 Head evidence: the seal chain's continuity and its equivocation evidence
-- status: todo (signed path, custody authentication and competing terminal recovery written; original request recovery open)
+- status: written
 - claimed: codex-rtdb 2026-12-04T17:10:11+01:00
 - proof: the exact reply binds the batch's half-open span, a verified honest chain extends a leaf history, and divergent span paths expose a conflicting pair.
   The shell binds the first predecessor, authenticated segment identity, genuine reseals and the keeper path's link checks.
@@ -411,6 +411,9 @@ No prover runs until the final pass: a written task names its checker command in
   `Begin::Resume` enters the ordinary sealed arm, which discards the boolean from `keep_seal`. At a positive cut with a missing exact seal it can still publish `Sealed` after recovering a prior `End`.
   An empty or fence-only first seal can also have no batch evidence by design.
 - answered: (c7, 2026-12-04) Both ordered paths use `settle_sealed`; cut zero needs genesis only, a missing Exact seal at a positive cut leaves `Deciding` and uses bounded lifecycle retries, and a fence-only empty continuation refuses definitely until Logkeeper supports a successor-signed continuation seal.
+- proof: Both paths share the verified evidence check and settle only the requested cut.
+  Genesis alone suffices at zero.
+  An empty fence-only continuation at a positive cut produces the definite refusal, while other missing positive-cut evidence leaves the decision pending.
 - proof follow-up: In `verification/rtdb/shell_gate.py::test_terminal_recovery_checks_exact_kept_evidence`, replace the `guard` assignment and its first mutation tuple with `guard = "if at != Lsn(0) && !keep_seal(registers, cell, log, decision, parked).await? {"` and `("terminal settlement requires exact evidence except for an empty log", guard, guard.replace("!keep_seal(registers, cell, log, decision, parked).await?", "false"))`.
   Add a mutation to the same test for `("the original decider checks the cut and uses the shared settlement", "settle_sealed(registers, cell, log, &deciding, &decision, parked).await?;", "settle(registers, cell, db, &deciding, deciding.value.sealed()).await?;")`.
 - answered: a reseal at the same end must carry the original batch's `previous` (Logkeeper `law::reseal_admission`, `BatchSeal::reseals`, 4e8d9684..f446d21a). Keepers refuse `Equivocated{held}`, but can't once the original is trimmed, so every RTDB client-side chain verifier (`rtdb_adapter::seal_evidence`, the NodeHeads `seals_after` walk) applies `BatchSeal::reseals`; a reseal with a different `previous` is equivocation. The clause quantifies over histories whose reseals keep their `previous`. The fix lands with the HEADS-v1 re-pin.

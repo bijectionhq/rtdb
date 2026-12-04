@@ -116,6 +116,7 @@
       "require": {
         "the original decider checks the cut and uses the shared settlement": "\\n\\s*Answer::Sealed\\s+\\{\\s*end\\s*\\}\\s+if\\s+end\\s*==\\s*at\\s*=>\\s*\\{\\s*settle_sealed\\(registers,\\s*cell,\\s*log,\\s*&deciding,\\s*&decision,\\s*parked\\)\\.await\\?;\\s*Ok\\(TerminalReply::Sealed\\(decision\\)\\)",
         "terminal recovery keeps exact evidence before settling another decision": "Some\\(Answer::Sealed\\s+\\{\\s*end\\s*\\}\\)\\s+if\\s+end\\s*==\\s*at\\s*=>\\s*\\{\\s*settle_sealed\\(registers,\\s*cell,\\s*log,\\s*&deciding,\\s*&other,\\s*parked\\)\\.await\\?;\\s*Ok\\(TerminalReply::Terminal\\(other\\)\\)",
+        "positive empty fence continuations return a definite refusal": "if\\s+head\\.value\\.checkpoint\\(\\)\\.is_some_and\\(\\|checkpoint\\|\\s*checkpoint\\.through\\s*==\\s*at\\s*&&\\s*matches!\\(&checkpoint\\.evidence,\\s*CheckpointEvidence::Sealed\\s*\\{\\s*genesis,\\s*\\.\\.\\s*\\}\\s*if\\s+at\\s*<\\s*genesis\\.base\\)\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Conflict,\\s*TERMINAL_UNSEALED_FENCE_ONLY,\\s*\\\"[^\\\"]+\\\"\\)\\);\\s*\\}",
         "terminal settlement requires exact evidence except for an empty log": "async fn settle_sealed\\([\\s\\S]*?let\\s+at\\s*=\\s*Lsn\\(decision\\.expected\\.position\\);\\s*if\\s+at\\s*!=\\s*Lsn\\(0\\)\\s*&&\\s*!keep_seal\\(registers,\\s*cell,\\s*log,\\s*decision,\\s*parked\\)\\.await\\?\\s*\\{[\\s\\S]*?return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Unavailable,\\s*TERMINAL_UNSEALED,\\s*\"[^\"]+\"\\)\\);\\s*\\}\\s*settle\\(registers,\\s*cell,\\s*Db\\(log\\.database\\(\\)\\),\\s*deciding,\\s*deciding\\.value\\.sealed\\(\\)\\)\\.await",
         "only a fence at an empty continuation's cut makes missing exact evidence definite": "checkpoint\\.through\\s*==\\s*at\\s*&&\\s*matches!\\(&checkpoint\\.evidence,\\s*CheckpointEvidence::Sealed\\s*\\{\\s*genesis,\\s*\\.\\.\\s*\\}\\s*if\\s*at\\s*<\\s*genesis\\.base\\)\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Conflict,\\s*TERMINAL_UNSEALED_FENCE_ONLY,\\s*\"[^\"]+\"\\)\\);",
         "the kept seal is verified and covers the terminal decision's cut": "let\\s+at\\s*=\\s*Lsn\\(decision\\.expected\\.position\\);\\s*let\\s+exact\\s*=\\s*\\|writer:\\s*&WriterSeal\\|\\s*writer\\.seal\\.is_some_and\\(\\|seal\\|\\s*seal\\.holds\\(at\\)\\s*&&\\s*seal\\.span_valid\\(writer\\.genesis\\.base\\)\\s*&&\\s*seal\\.verifies_batch\\(&writer\\.genesis\\.header\\(\\)\\)\\);",
@@ -136,6 +137,22 @@
       ],
       "require": {
         "disposal sweeps the database kept seal prefix": "rtdb_keys::storage::receipt_seals::prefix\\(self\\.storage\\.domain_name\\(\\),\\s+db_id\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/multi/src/control.rs"
+      ],
+      "require": {
+        "only a missing exact seal retries through lifecycle routing": "fn\\s+retryable\\(refusal:\\s*&Anomaly\\)\\s*->\\s*bool\\s*\\{\\s*matches!\\(refusal\\.code\\.as_str\\(\\),\\s*\\\"rtdb\\.multi/stopping\\\"\\s*\\|\\s*\\\"rtdb\\.multi/peer-io\\\"\\s*\\|\\s*\\\"rtdb\\.multi/peer-unreachable\\\"\\s*\\|\\s*rtdb_types::TERMINAL_UNSEALED\\)\\s*\\|\\|\\s*refusal\\.code\\.as_str\\(\\)\\s*==\\s*rtdb_types::NOT_HELD\\s*\\|\\|\\s*refusal\\.code\\.starts_with\\(\\\"rtdb\\.overload\\\"\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/anomaly.rs"
+      ],
+      "require": {
+        "the wire preserves the fence-only refusal": "TERMINAL_UNSEALED_FENCE_ONLY\\s*=>\\s*Some\\(Reason::TerminalUnsealedFenceOnly\\(Empty\\s*\\{\\s*\\}\\)\\),"
       }
     }
   ]

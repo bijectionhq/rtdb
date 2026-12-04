@@ -539,12 +539,25 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_terminal_recovery_checks_exact_kept_evidence(self):
-        guard = "if !keep_seal(registers, cell, log, &other, parked).await? {"
+        guard = "if at != Lsn(0) && !keep_seal(registers, cell, log, decision, parked).await? {"
         checks = (
-            ("terminal recovery keeps exact evidence before settling another decision", guard,
-             guard.replace("!keep_seal(registers, cell, log, &other, parked).await?", "false")),
+            ("terminal settlement requires exact evidence except for an empty log", guard,
+             guard.replace("!keep_seal(registers, cell, log, decision, parked).await?", "false")),
+            ("terminal settlement requires exact evidence except for an empty log", guard,
+             guard.replace("at != Lsn(0) && ", "")),
+            ("the original decider checks the cut and uses the shared settlement",
+             "settle_sealed(registers, cell, log, &deciding, &decision, parked).await?;",
+             "settle(registers, cell, db, &deciding, deciding.value.sealed()).await?;"),
             ("terminal recovery keeps exact evidence before settling another decision",
              "Some(Answer::Sealed { end }) if end == at => {", "Some(Answer::Sealed { .. }) => {"),
+            ("positive empty fence continuations return a definite refusal",
+             "CheckpointEvidence::Sealed { genesis, .. } if at < genesis.base",
+             "CheckpointEvidence::Sealed { .. }"),
+            ("only a missing exact seal retries through lifecycle routing",
+             "| rtdb_types::TERMINAL_UNSEALED)", "| rtdb_types::TERMINAL_UNSEALED_FENCE_ONLY)"),
+            ("the wire preserves the fence-only refusal",
+             "TERMINAL_UNSEALED_FENCE_ONLY => Some(Reason::TerminalUnsealedFenceOnly(Empty {})),",
+             "TERMINAL_UNSEALED_FENCE_ONLY => Some(Reason::Unavailable(Empty {})),"),
             ("the kept seal is verified and covers the terminal decision's cut",
              " && seal.verifies_batch(&writer.genesis.header())", ""),
             ("terminal recovery uses a competing seal only after checking the stored winner",

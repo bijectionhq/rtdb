@@ -47,7 +47,7 @@
 | P29 roll linkage and exact or covering evidence | `adapter/src/{seal_evidence,validate,flight}.rs` | `RTDB.Serve.SealEvidence` and `shells/seal-evidence.json` |
 | P29 signed path and equivocation | `adapter/src/seal_evidence.rs` `BatchEnd::reaches` and `VerifiedSeal::equivocates_with`, `multi/src/heads.rs` `keeper_seals`, and the pinned Logkeeper `BatchSeal` contract | `RTDB.Serve.SealEvidence` path extension and equivocation laws and `shells/seal-evidence.json` |
 | P29 kept seals and full-hour expiry | `writer/src/multi/adapter_submit.rs`, `keys/src/storage/receipt_seals.rs`, `erasure/src/passes/{adapter_erase,erase_progress,collection}.rs`, `cell/src/lifecycle.rs`, and `adapter/src/flight.rs` | `RTDB.Serve.SealEvidence` kept-reply and expiry laws and `shells/seal-evidence.json` |
-| P29 competing terminal recovery | `cell/src/lifecycle/terminal/order.rs` `settle_other` and `keep_seal`, `cell/src/lifecycle/terminal.rs`, `directory/src/registers/terminal.rs` | `RTDB.Serve.SealEvidence` recovery laws and `shells/seal-evidence.json` |
+| P29 original and competing terminal recovery | `cell/src/lifecycle/terminal/order.rs` `settle_sealed`, `multi/src/control.rs`, and `adapter-server/src/protocol/anomaly.rs` | `RTDB.Serve.SealEvidence` recovery laws and `shells/seal-evidence.json` |
 | P30 recorded drop deadline and disposal judgement, including an unreadable register | `cell/src/{lifecycle/drop,lifecycle/create,timers}.rs`, `directory/src/registers/dropped.rs`, `multi/src/{lifecycle_api,agent}.rs`, and `erasure/src/passes/{collector,erasure}.rs` | `RTDB.Serve.DropDeadline` and `shells/drop-deadline.json` |
 | P31 funded clocks and placed session claims | `tx/src/{system_time,decision_clock,transact/decide,transact/funding,transact/funding/appointment}.rs`, `node/src/sql_write.rs` and `temporal/src/event_step.rs` | `system_time`, `temporal_admission`, `RTDB.Writer.SessionClaim`, `shells/funded-clock-range.json` and the placed-writer replay mutation |
 | P32 durable retirement ordering and finished disposal | `writer/src/domain.rs`, `erasure/src/passes/{collector,collection,erasure/plan}.rs` and `cell/src/{lifecycle/create,decide}.rs` | `RTDB.Erase.DisposalTombstone` and `shells/disposal-tombstone.json` |
@@ -248,8 +248,8 @@ A checked drop authorizes the release of the predecessor that names that success
 
 P29 binds reply admission to the requested seal kind and the exact or covering cut, and a roll to the predecessor's verified final seal or empty genesis.
 The signed path checks the predecessor end and chain, and reseals preserve their signed span.
-A competing terminal order settles an ended decision only with a kept seal whose batch holds that decision's cut and verifies under its genesis.
-The original request's ordered retry still ignores an unavailable seal.
+Both terminal order paths settle the original cut using genesis at zero or a kept batch seal that holds the positive cut and verifies under its genesis.
+An empty fence-only continuation at a positive cut produces a definite refusal, while a missing exact seal at another positive cut leaves the order pending.
 
 P22 binds the fork witness to both lineage manifests and the exact coordinates written before the birth root.
 The parked path checks the recorded time, including absence, and the successor before ordering the terminal decision.

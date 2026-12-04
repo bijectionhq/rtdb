@@ -254,43 +254,66 @@ def keptExact (verifiedUnderGenesis : Evidence → Prop) (cut : Nat) (kept : Opt
 inductive TerminalRecovery where
   | deciding
   | sealed
+  | fenceOnly
   deriving DecidableEq
+
+def emptyFenceAt (cut : Nat) (fencedCheckpoint : Option (Nat × Nat)) : Prop :=
+  ∃ base, fencedCheckpoint = some (cut, base) ∧ cut < base
 
 open Classical in
 noncomputable def recoverTerminal (verifiedUnderGenesis : Evidence → Prop) (cut : Nat)
-    (replayedEnd : Option Nat) (kept : Option Evidence) : TerminalRecovery :=
-  if replayedEnd = some cut ∧ keptExact verifiedUnderGenesis cut kept then .sealed else .deciding
+    (replayedEnd : Option Nat) (kept : Option Evidence)
+    (fencedCheckpoint : Option (Nat × Nat)) : TerminalRecovery :=
+  if replayedEnd = some cut then
+    if cut = 0 ∨ keptExact verifiedUnderGenesis cut kept then .sealed
+    else if emptyFenceAt cut fencedCheckpoint then .fenceOnly else .deciding
+  else .deciding
 
-theorem terminal_recovery_seals_only_with_exact_kept_evidence
+theorem terminal_recovery_requires_the_original_end_and_exact_evidence_at_a_positive_cut
     (verifiedUnderGenesis : Evidence → Prop) (cut : Nat) (replayedEnd : Option Nat)
-    (kept : Option Evidence) :
-    recoverTerminal verifiedUnderGenesis cut replayedEnd kept = .sealed ↔
-      replayedEnd = some cut ∧ keptExact verifiedUnderGenesis cut kept := by
+    (kept : Option Evidence) (fencedCheckpoint : Option (Nat × Nat)) :
+    recoverTerminal verifiedUnderGenesis cut replayedEnd kept fencedCheckpoint = .sealed ↔
+      replayedEnd = some cut ∧ (cut = 0 ∨ keptExact verifiedUnderGenesis cut kept) := by
   classical
-  by_cases ready : replayedEnd = some cut ∧ keptExact verifiedUnderGenesis cut kept
-  · simp [recoverTerminal, ready]
-  · simp [recoverTerminal, ready]
+  by_cases atEnd : replayedEnd = some cut <;>
+    by_cases ready : cut = 0 ∨ keptExact verifiedUnderGenesis cut kept <;>
+    by_cases fence : emptyFenceAt cut fencedCheckpoint <;>
+    simp [recoverTerminal, atEnd, ready, fence]
 
-theorem terminal_recovery_without_a_kept_seal_stays_deciding
-    (verifiedUnderGenesis : Evidence → Prop) (cut : Nat) :
-    recoverTerminal verifiedUnderGenesis cut (some cut) none = .deciding := by
+theorem terminal_recovery_of_an_empty_log_needs_no_batch
+    (verifiedUnderGenesis : Evidence → Prop) :
+    recoverTerminal verifiedUnderGenesis 0 (some 0) none none = .sealed := by
   classical
-  simp [recoverTerminal, keptExact]
+  simp [recoverTerminal]
+
+theorem terminal_recovery_without_a_kept_seal_retries_an_ordinary_positive_cut
+    (verifiedUnderGenesis : Evidence → Prop) (cut : Nat) (positive : cut ≠ 0) :
+    recoverTerminal verifiedUnderGenesis cut (some cut) none none = .deciding := by
+  classical
+  simp [recoverTerminal, positive, keptExact, emptyFenceAt]
+
+theorem terminal_recovery_definitely_refuses_a_positive_fence_only_cut
+    (verifiedUnderGenesis : Evidence → Prop) (cut base : Nat) (positive : cut ≠ 0)
+    (empty : cut < base) :
+    recoverTerminal verifiedUnderGenesis cut (some cut) none (some (cut, base)) = .fenceOnly := by
+  classical
+  have fence : emptyFenceAt cut (some (cut, base)) := ⟨base, rfl, empty⟩
+  simp [recoverTerminal, positive, keptExact, fence]
 
 theorem terminal_recovery_at_another_end_stays_deciding
     (verifiedUnderGenesis : Evidence → Prop) (cut other : Nat) (kept : Option Evidence)
     (differentEnd : other ≠ cut) :
-    recoverTerminal verifiedUnderGenesis cut (some other) kept = .deciding := by
+    recoverTerminal verifiedUnderGenesis cut (some other) kept none = .deciding := by
   classical
   simp [recoverTerminal, differentEnd]
 
-theorem terminal_recovery_with_a_bad_signature_stays_deciding
+theorem terminal_recovery_with_a_bad_signature_at_an_ordinary_positive_cut_stays_deciding
     (verifiedUnderGenesis : Evidence → Prop) (seal : Evidence) (cut : Nat)
-    (bad : ¬ verifiedUnderGenesis seal) :
-    recoverTerminal verifiedUnderGenesis cut (some cut) (some seal) = .deciding := by
+    (positive : cut ≠ 0) (bad : ¬ verifiedUnderGenesis seal) :
+    recoverTerminal verifiedUnderGenesis cut (some cut) (some seal) none = .deciding := by
   classical
   have unfit := a_custody_seal_with_a_bad_signature_is_refused verifiedUnderGenesis seal cut bad
-  simp [recoverTerminal, keptExact, unfit]
+  simp [recoverTerminal, positive, keptExact, unfit, emptyFenceAt]
 
 def hourMicros : Nat := 3600000000
 
