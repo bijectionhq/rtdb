@@ -76,14 +76,22 @@ impl Captured {
 }
 
 impl DomainStorage {
-    /// The catalog `root` of `db_id` names, or `None` once collection has removed it.
+    /// The catalog `root` of `db_id` names, reading its files through the successors `db_id` follows, as its writer's
+    /// head does, or `None` once collection has removed it.
     async fn root_catalog(&self, db_id: Uuid, root: JobRoot) -> Result<Option<Arc<BoundedCatalog>>> {
         if disposed(self.store.as_ref(), db_id).await? { return Ok(None); }
         let name = root_name(crate::head::database_id(db_id), Pos(root.through));
         let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
         let names = self.object_names(db_id).await?;
         match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, &self.store, names, cache).await {
-            Ok(catalog) => Ok(Some(Arc::new(catalog))),
+            Ok(catalog) => {
+                let (store, keys) = (Arc::clone(&self.store), Arc::clone(self.units.keys()));
+                let successors = match catalog.fold_meta()? {
+                    Some(meta) => super::LineageSuccessors::of(store, keys, db_id, &meta),
+                    None => super::LineageSuccessors::resolved(store, keys, db_id, &[]),
+                };
+                Ok(Some(Arc::new(catalog.with_successors(Arc::new(successors)))))
+            }
             Err(error) if error.category == AnomalyCategory::NotFound => Ok(None),
             Err(error) => Err(error),
         }

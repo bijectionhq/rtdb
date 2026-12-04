@@ -199,6 +199,7 @@ async fn a_patch_is_collected_once_no_reachable_file_names_it() {
     assert!(patches(&cell, DATABASE).await > 0, "a successor of a reachable file keeps its patch");
 
     cell.storage.dispose(CHILD).await.unwrap();
+    parent.reclaim_keys().await.expect("the pass that releases the disposed child's fork pin");
     drain(&cell, DATABASE, &mut parent, 10).await;
     parent.retained_root(None).await.unwrap();
     for step in 1..4 {
