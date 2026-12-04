@@ -167,6 +167,9 @@ flowchart TB
   The scan task plan and queue are passive, caller-owned transients.
 - `rtdb-query-system` owns system-table definitions, catalog bindings, allocation bounds and Arrow page construction.
   Definitions and bindings are passive values, and page builders are caller-owned transients.
+- `rtdb-query` assembles physical scans over index snapshots and drives prepared queries and cursors.
+  The scan driver opens pages and coordinates visibility, projections and extensions.
+  Moving the driver with its `rtdb-index` dependency into `rtdb-query-scan` adds an edge to the current longest path.
 
 ## God objects and the primitives that replace them
 

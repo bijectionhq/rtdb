@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `docs(query): record the executor boundary and verification filters` (codex-split-query): documentation only. The comparison filter is recorded with its extraction below.
+
 - `refactor(query): move stable ordering kernels into the operators crate` (codex-split-query): built: no. Run `cargo test --locked -p rtdb-query-operators timsort`, `cargo test --locked -p rtdb-query-operators select_prefix`, `cargo test --locked -p rtdb-query-operators legacy_sort`, and `cargo test --locked -p rtdb-query sort`.
 
 - `refactor(query): move calendar and period kernels into the functions crate` (codex-split-query): built: no. Run `cargo test --locked -p rtdb-query calendar_tests` and `cargo test --locked -p rtdb-query periods_tests`.
@@ -147,7 +149,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(writer): move flush publication into the writer crate` (codex-dbsplit): built: no. Run `cargo check --locked -p rtdb-writer -p rtdb-db -p rtdb-node --tests`, `cargo test --locked -p rtdb-writer --lib flush_cut::tests`, `cargo test --locked -p rtdb-db --lib a_flush_cut_publishes_the_live_rows_and_a_fresh_database_opens_from_its_root` and `cargo test --locked -p rtdb-node --lib serving::batches::tests`.
 - `test(cell): move the shared memory cell fixture to testkit` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-testkit -p rtdb-cell -p rtdb-multi --tests`, `cargo test --locked -p rtdb-testkit --lib cell::tests`, `cargo test --locked -p rtdb-cell --lib test_logkeeper`, and `cargo test --locked -p rtdb-multi --lib cell_tests`.
-- `refactor(query): extract typed predicate comparisons` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-functions --tests` and `cargo test --locked -p rtdb-query --lib columnar::functions`.
+- `refactor(query): extract typed predicate comparisons` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-functions --tests` and `cargo test --locked -p rtdb-query-functions --lib comparison::tests`.
 
 - `refactor(query): extract funded rows and cursor contracts` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-cursor --tests` and `cargo test --locked -p rtdb-query --lib pages::tests`.
 - `build(log): pin Logkeeper with the equivocation recovery bound` (codex-equiv-recover): built: no. Run `cargo check --locked -p rtdb-db -p rtdb-cell -p rtdb-multi --tests`.
@@ -175,7 +177,6 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(query): extract scan page planning and merge keys` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query --tests` and `cargo test --locked -p rtdb-query-scan`.
 
-- `refactor(query): extract scan page planning and merge keys` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query --tests` and `cargo test --locked -p rtdb-query-scan`.
 - `test(simulation): move the effect scheduler out of logkeeper wiring` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-logkeeper -p rtdb-simulation -p rtdb-flight-sql --features rtdb-flight-sql/multi --tests`, `cargo test --locked -p rtdb-simulation --lib scheduler`, and `cargo test --locked -p rtdb-flight-sql --features multi --lib dst`.
 
 - `refactor(directory): sample register time at its callers` (codex-purity-low). Built: no. Run `cargo check --locked -p rtdb-cell -p rtdb-edge -p rtdb-multi --all-targets`, `cargo test --locked -p rtdb-identity register_time_truncates_to_milliseconds_and_clamps_at_the_epoch` and `cargo test --locked -p rtdb-cell a_cached_read_falls_due_on_the_runtime_clock`.
