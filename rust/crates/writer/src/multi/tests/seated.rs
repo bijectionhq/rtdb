@@ -214,6 +214,23 @@ async fn a_park_right_after_a_roll_cuts_a_root_to_cover_the_rolled_segment_and_d
     park_after_a_roll(false).await;
 }
 
+#[tokio::test]
+async fn an_exact_cut_below_the_replay_tail_uses_the_retained_predecessor() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    let receipt = first.writes().transact(&put(1, 1, "on the predecessor")).await.unwrap();
+    let at = receipt.basis.position();
+    let original = first.write_view().adapter_cut_evidence(at).await.unwrap().unwrap();
+    let predecessor = segment(&handle).await;
+    let (successor, _) = resealed(&cell, &log, &handle, first).await;
+    successor.db_log.seat().unwrap().writer.forget(&[predecessor.id]);
+    assert!(handle.reads.read(&predecessor, Lsn(at), 1).await.is_ok());
+
+    assert_eq!(successor.write_view().adapter_cut_evidence(at).await.unwrap(), Some(original));
+}
+
 /// A crash between the Cold seal and the parker's drop of the segment it sealed: the woken writer finds that segment
 /// from its genesis's checkpoint and drops it, at its next flush or park.
 #[tokio::test]

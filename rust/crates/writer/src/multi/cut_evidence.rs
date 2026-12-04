@@ -50,9 +50,18 @@ impl WriteView<'_> {
         if let Some(kept) = self.kept_cut(position).await? {
             return Ok(Some(kept));
         }
-        let Some(seal) = self.original_cut_seal(position).await? else { return Ok(None) };
-        let digest = self.adapter_frame_digest(position).await?;
-        Ok(Some((digest, seal)))
+        let Some((log, segment, batch)) = self.original_cut(position).await? else { return self.kept_cut(position).await };
+        let at = Lsn(position);
+        match log.reads.read(&segment, at, 1).await {
+            Ok(page) => {
+                let Some((found, frame)) = page.records.into_iter().next() else { return Err(invalid_evidence()) };
+                if found != at { return Err(invalid_evidence()); }
+                let digest = self.frame_digest(at, &frame.bytes)?;
+                Ok(Some((digest, WriterSeal { genesis: segment.genesis, seal: Some(batch) })))
+            }
+            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => self.kept_cut(position).await,
+            Err(error) => Err(log_error(error)),
+        }
     }
 
     pub(super) async fn kept_cut(&self, position: u64) -> Result<Option<([u8; 32], WriterSeal)>> {
@@ -65,18 +74,27 @@ impl WriteView<'_> {
 
     /// The seal originally stored with the append. A re-sign can change the signed commit watermark.
     pub(super) async fn original_cut_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
-        let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
+        match self.original_cut(position).await? {
+            Some((_, segment, seal)) => Ok(Some(WriterSeal { genesis: segment.genesis, seal: Some(seal) })),
+            None => Ok(self.kept_cut(position).await?.map(|(_, seal)| seal)),
+        }
+    }
+
+    async fn original_cut(&self, position: u64) -> Result<Option<(&DatabaseLog, SegmentRef, BatchSeal)>> {
         let at = Lsn(position);
         if at > self.database.state().head {
             return Ok(None);
         }
+        let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
         let stand = seat.stand();
-        let Some(segment) = stand.newest_first().find(|segment| at >= segment.genesis.base) else { return Ok(None) };
-        match seat.log.reads.seal_holding(segment, at).await {
-            Ok(seal) => Ok(Some(WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) })),
-            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => {
-                Ok(self.kept_cut(position).await?.map(|(_, seal)| seal))
-            }
+        let segment = match stand.newest_first().find(|segment| at >= segment.genesis.base) {
+            Some(segment) => Some(segment.clone()),
+            None => seat.log.segment_holding(at).await.map_err(log_error)?,
+        };
+        let Some(segment) = segment.filter(|segment| segment.genesis.db == seat.log.db) else { return Ok(None) };
+        match seat.log.reads.seal_holding(&segment, at).await {
+            Ok(seal) => Ok(Some((&seat.log, segment, seal))),
+            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(None),
             Err(error) => Err(log_error(error)),
         }
     }

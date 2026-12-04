@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `test(adapter): read under the original scope after a roll` (wave3-scope): built: no. Run `cargo test --locked -p rtdb-e2e --test scenarios a_session_reads_on_across_a_roll_on_its_node`.
+- `fix(adapter): find exact evidence below the replay tail` (wave3-evidence): Built: no. Run `cargo test --locked -p rtdb-writer --lib an_exact_cut_below_the_replay_tail`.
 
 - `refactor(session): own placed read admission` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --test native capture`, `cargo test --locked -p rtdb-node --lib sql_delivery_continues`, and `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --tests`.
 

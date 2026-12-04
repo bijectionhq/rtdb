@@ -163,6 +163,16 @@ impl DatabaseLog {
     /// either. `None` once no keeper holds that batch: its segment was dropped or trimmed below `at`, or `at` is above the
     /// committed history or below its first segment.
     pub async fn seal_holding(&self, at: Lsn) -> ReadResult<Option<(SegmentGenesis, BatchSeal)>> {
+        let Some(segment) = self.segment_holding(at).await? else { return Ok(None) };
+        match self.reads.seal_holding(&segment, at).await {
+            Ok(seal) => Ok(Some((segment.genesis, seal))),
+            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(None),
+            Err(refusal) => Err(refusal),
+        }
+    }
+
+    /// The segment responsible for `at` on the current predecessor chain, including below the replay tail.
+    pub async fn segment_holding(&self, at: Lsn) -> ReadResult<Option<SegmentRef>> {
         let gone = |refusal: &Refusal| matches!(refusal, Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. });
         let mut segment = match self.head().await?.value {
             Head::Hot { genesis, .. } => SegmentRef::new(genesis),
@@ -185,11 +195,7 @@ impl DatabaseLog {
                 Err(refusal) => return Err(refusal),
             };
         }
-        match self.reads.seal_holding(&segment, at).await {
-            Ok(seal) => Ok(Some((segment.genesis, seal))),
-            Err(refusal) if gone(&refusal) => Ok(None),
-            Err(refusal) => Err(refusal),
-        }
+        Ok(Some(segment))
     }
 
     /// Checks a head of this database as read ([`Head::check_basis`]), each checkpoint's evidence under the verifier.
