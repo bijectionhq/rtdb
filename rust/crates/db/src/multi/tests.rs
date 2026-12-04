@@ -3643,8 +3643,7 @@ async fn each_root_cut_records_what_it_retires_until_a_pass_carries_it_out() {
     assert!(before >= 2, "a record per root cut");
     cell.storage.collect_db(DATABASE).await.unwrap();
     let after = pending(cell.storage.audit(DATABASE).await.unwrap());
-    assert!(after < before, "a pass deletes the records it carried out");
-    assert!(after >= 1, "the newest root's record waits while the root before it is current");
+    assert_eq!(after, 0, "only the newest root is current, so a pass carries out every record");
 }
 
 #[tokio::test]
