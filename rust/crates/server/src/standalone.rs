@@ -124,12 +124,13 @@ impl Target {
     }
 
     fn resources(
-        &self, keys: Arc<dyn KeyService>, apple_sync: AppleSync,
+        &self, keys: Arc<dyn KeyService>, lineages: Arc<dyn rtdb_types::LineageSecrets>, apple_sync: AppleSync,
     ) -> NativeResources {
         NativeResources::default()
             .with_single_log()
             .with_apple_sync(apple_sync)
             .with_key_service(Arc::clone(&keys))
+            .with_lineage_secrets(lineages)
             .with_native_serving_authority(
                 self.name.clone(),
                 NativeServingAuthority {
@@ -199,7 +200,8 @@ pub async fn initialize_with_sync(
 
     let replica_lineage = initialize_log(&target.state.join(LOGS).join(REPLICA), apple_sync).await?;
     let keys = open_keys(&target.state).await?;
-    let resources = target.resources(Arc::clone(&keys), apple_sync);
+    let lineages = standalone_lineages(&target, true).await?;
+    let resources = target.resources(Arc::clone(&keys), lineages, apple_sync);
     let (handle, driver) =
         ServerDriver::open_installed(config, allocation_limit_bytes, resources, None).await?;
     let witness = async {
@@ -330,10 +332,11 @@ pub async fn serve_with_sync(
     };
     config.server = Some(PgwireSettings::default());
     config.flight_sql = Some(flight);
+    let lineages = standalone_lineages(target, false).await?;
     let (handle, driver) = ServerDriver::open_installed(
         config,
         allocation_limit_bytes,
-        target.resources(keys, apple_sync),
+        target.resources(keys, lineages, apple_sync),
         Some(tls),
     )
     .await?;
@@ -516,6 +519,59 @@ fn verify_single_log(path: &Path, lineage: Uuid, apple_sync: AppleSync) -> Resul
         }
         Err(error) => Err(error.into()),
     }
+}
+
+struct StandaloneLineages(Arc<keyhome::LineageSecrets>);
+
+impl rtdb_types::LineageSecrets for StandaloneLineages {
+    fn of(&self, database: [u8; 16]) -> Arc<dyn rtdb_types::LineageSecret> {
+        Arc::new(StandaloneLineage { home: Arc::clone(&self.0), id: keyhome::LineageId(database) })
+    }
+}
+
+struct StandaloneLineage {
+    home: Arc<keyhome::LineageSecrets>,
+    id: keyhome::LineageId,
+}
+
+impl rtdb_types::LineageSecret for StandaloneLineage {
+    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<[u8; 32]>> + Send + '_>> {
+        Box::pin(async move {
+            let key = self.home.lineage_secret(self.id).await.map_err(lineage_error)?;
+            Ok(*key.as_bytes())
+        })
+    }
+}
+
+fn lineage_error(error: keyhome::Error) -> Anomaly {
+    invalid(format!("Standalone lineage key home: {error}"))
+}
+
+async fn standalone_lineages(target: &Target, initialize: bool) -> Result<Arc<dyn rtdb_types::LineageSecrets>> {
+    let path = target.state.join(KEYS).join("lineage");
+    let kms_path = path.join("kms.key");
+    let kms: Arc<dyn keyhome::Kms> = if initialize {
+        let mut directory = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            directory.mode(0o700);
+        }
+        directory.create(&path).map_err(io_error)?;
+        Arc::new(keyhome::FileKms::open(&kms_path).map_err(lineage_error)?)
+    } else {
+        private_directory(&path)?;
+        let bytes = Zeroizing::new(read_bounded(private_input(&kms_path)?, 32)?);
+        let key = bytes.as_slice().try_into().map_err(|_| invalid("Invalid standalone lineage KMS key length"))?;
+        Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new(key)))
+    };
+    let home = keyhome::KeyHome::open("standalone", Arc::new(keyhome::FileKeyBucket::new("primary", path.join("primary"))),
+        Arc::new(keyhome::FileKeyBucket::new("secondary", path.join("secondary")))).await.map_err(lineage_error)?;
+    let lineages = Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms));
+    if initialize {
+        lineages.create(keyhome::LineageId(target.id.into_bytes())).await.map_err(lineage_error)?;
+    }
+    Ok(Arc::new(StandaloneLineages(lineages)))
 }
 
 /// Standalone has no `domainStorage`: its token and checkpoint generations live on the filesystem key medium beside its

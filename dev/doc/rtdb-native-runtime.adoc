@@ -76,7 +76,7 @@ For standalone and development use, `keyService: {files: <path>}` puts both medi
 That medium is durable on its one disk only, with no replica and no irreversible destruction.
 A hosted node (`rtdb-multi`) refuses to start, with `rtdb.server/hosted-key-home`, unless `keyService` names the key buckets and `kmsKeyArn`: AWS KMS is its only key home, and neither `files` nor a missing `domainStorage`, which would leave it on a file or in-memory KMS, is accepted.
 The key home wraps its keys under `kmsKeyArn` with the encryption context `{"domain": <domain>, "keyhome-context": <hex>}`, so an IAM policy can scope a role to one domain with `kms:EncryptionContext:domain`.
-A standalone installation keeps its token and checkpoint keys on it, in the `keys` directory of its state.
+A standalone installation keeps its token, checkpoint and database lineage keys on local disk, in the `keys` directory of its state.
 AWS credentials, and the region of the object `bucket`, come from the default AWS configuration chain.
 Collection runs per database and walks the retained roots of its lineage before deleting retired objects.
 An ended writer's stray uploads become eligible when no retained root or unrooted publication needs them.

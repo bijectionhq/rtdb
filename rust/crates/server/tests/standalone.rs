@@ -125,18 +125,18 @@ fn standalone_reopens_the_exact_private_authority_and_drains_on_parent_eof() {
 
     let fixture =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/test/resources/xtdb/pgwire");
-    for _ in 0..2 {
-        let session = private_dir();
-        private_file(
-            &session.path().join("certificate.pem"),
-            &fs::read(fixture.join("xtdb.example.com.crt")).unwrap(),
-        );
-        private_file(
-            &session.path().join("key.pem"),
-            &fs::read(fixture.join("xtdb.example.com.key")).unwrap(),
-        );
-        private_file(&session.path().join("password"), PASSWORD.as_bytes());
+    let session = private_dir();
+    private_file(
+        &session.path().join("certificate.pem"),
+        &fs::read(fixture.join("xtdb.example.com.crt")).unwrap(),
+    );
+    private_file(
+        &session.path().join("key.pem"),
+        &fs::read(fixture.join("xtdb.example.com.key")).unwrap(),
+    );
+    private_file(&session.path().join("password"), PASSWORD.as_bytes());
 
+    for _ in 0..2 {
         let mut child = Process(launch(state.path(), session.path(), UUID).spawn().unwrap());
         let ready_file = session.path().join("ready.json");
         let ready = child.ready(&ready_file);
@@ -156,7 +156,15 @@ fn standalone_reopens_the_exact_private_authority_and_drains_on_parent_eof() {
         assert_eq!(fs::read(&marker).unwrap(), installed);
     }
 
-    let session = private_dir();
+    let key = state.path().join("keys/lineage/kms.key");
+    let original = key.with_file_name("kms.original");
+    fs::rename(&key, &original).unwrap();
+    let mut refused = Process(launch(state.path(), session.path(), UUID).spawn().unwrap());
+    assert!(!refused.exit().success());
+    assert!(!key.exists());
+    assert!(!session.path().join("ready.json").exists());
+    fs::rename(original, key).unwrap();
+
     let other = "01234567-89ab-4def-8000-000000000002";
     let rejected = launch(state.path(), session.path(), other)
         .output()
