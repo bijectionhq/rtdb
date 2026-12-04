@@ -50,6 +50,7 @@ impl Forks<'_> {
     /// when rows remain above the flushed head, `rtdb/name-taken` (Conflict) when an earlier restore's kept fork still
     /// pinned here holds the name, and `rtdb/fold-meta-full` (Busy) when the fork-pin budget is full.
     pub async fn restore_to(&mut self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
+        self.database.require_admitted(false)?;
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;

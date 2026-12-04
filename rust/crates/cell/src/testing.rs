@@ -14,6 +14,7 @@ use rtdb_directory::registers::member::MemberRecord;
 use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::Tier;
+use rtdb_directory::registers::suspension::WriterAdmission;
 use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, DurablePoint, EMPTY_CHAIN, FenceCertificate,
     FetchedRoot, Fresh, Head, HeadVersion, Heads, IdentityVerifier, KeyDigest, Lsn, Maintenance, Member, Next, NodeId as LogNode,
@@ -29,7 +30,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use crate::edge::{Control, Edge, Next as EdgeNext, writer_digest};
 use crate::decide::{LOSS_UNDECLARED, LossEvidence, NOT_LOST, Outcome};
 use crate::lifecycle::{CellLifecycle, Options, Timing};
-use crate::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, SourceDeclaration, SourcePoll, Storage, Writer};
+use crate::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, SettledHead, SourceDeclaration, SourcePoll, Storage, Writer};
 use crate::timers::{LocalRequests, Runner};
 use crate::{Logs, pool_id};
 
@@ -77,6 +78,8 @@ struct FakeWriter {
     writer: KeyDigest,
     /// Set while every park fails, as one whose node stops between its source bind and its park.
     refuse_park: Arc<AtomicBool>,
+    /// Set while a park's read of the writer's records finds one that commits more than an erase.
+    breach: Arc<AtomicBool>,
 }
 
 /// A source the writer double bound: what the database's fold would hold.
@@ -353,6 +356,29 @@ impl Writer for FakeWriter {
     fn witness_beacon_due(&self, _beta: Duration) -> bool { false }
     fn witness_beacon(&self) -> Fut<'_, ()> { ok(()) }
     fn close(&self) -> Fut<'_, ()> { ok(()) }
+    fn erasures_only_since(&self, after: u64) -> Fut<'_, bool> {
+        if self.breach.load(Ordering::SeqCst) {
+            return Box::pin(async move {
+                Err(Anomaly::fault("rtdb/suspension-breached", format!("A record above {after} commits more than an erase")))
+            });
+        }
+        ok(true)
+    }
+    /// The seal of the batch holding the end its park recovered, from the capability while it holds it, else from the
+    /// keepers.
+    fn settled_head(&self) -> Fut<'_, Option<SettledHead>> {
+        Box::pin(async move {
+            let at = self.end.lock().0;
+            if at.0 == 0 { return Ok(None) }
+            let segment = self.segment();
+            let held = self.capability.lock().await.as_ref().and_then(|writer| writer.committed_seal_holding(at).ok());
+            let seal = match held {
+                Some(seal) => Some(seal),
+                None => self.log.reads.seal_holding(&segment, at).await.ok(),
+            };
+            Ok(Some(SettledHead { position: at.0, frame: [at.0 as u8; 32], sealed: seal.map(|seal| rtdb_db::WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }) }))
+        })
+    }
 }
 
 #[derive(Default)]
@@ -389,6 +415,10 @@ pub struct FakeStorage {
     pub source_fold: Arc<Mutex<SourceFold>>,
     /// Set while every writer's park fails.
     pub refuse_park: Arc<AtomicBool>,
+    /// Set while every suspended park finds a record that commits more than an erase.
+    pub breach: Arc<AtomicBool>,
+    /// What the writer each database last opened admits, as the wake read its suspension register.
+    pub admissions: Mutex<HashMap<Db, WriterAdmission>>,
 }
 
 const LOSS: &str = "loss:";
@@ -401,7 +431,7 @@ impl FakeStorage {
             window: Arc::clone(&self.window), born: Arc::clone(&self.born),
             withdrawn: Arc::clone(&self.withdrawn), flushed: Arc::clone(&self.flushed), objects: Arc::clone(&self.objects),
             roots: Arc::clone(&self.roots),
-            source_fold: Arc::clone(&self.source_fold), refuse_park: Arc::clone(&self.refuse_park),
+            source_fold: Arc::clone(&self.source_fold), refuse_park: Arc::clone(&self.refuse_park), breach: Arc::clone(&self.breach),
             writer: match &won.value { Head::Hot { writer, .. } => *writer, _ => unreachable!("opened on a head that is not Hot") },
         })
     }
@@ -449,13 +479,15 @@ impl Storage for FakeStorage {
     }
 
     fn open_writer(
-        &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, _previous: Head,
+        &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, _previous: Head, admission: WriterAdmission,
     ) -> Fut<'_, Arc<dyn Writer>> {
+        self.admissions.lock().insert(db, admission);
         ok(self.writer(db, log, &won, writer))
     }
 
     /// The capability reseals itself, handing over no checkpoint; a fresh writer opens on the head it installed.
-    fn reseal_writer(&self, db: Db, withdrawn: Withdrawn) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)> {
+    fn reseal_writer(&self, db: Db, withdrawn: Withdrawn, admission: WriterAdmission) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)> {
+        self.admissions.lock().insert(db, admission);
         Box::pin(async move {
             let Withdrawn { log, writer } = withdrawn;
             let writer = writer.reseal(None).await.map_err(|failed| write_error(failed.error))?;

@@ -124,3 +124,26 @@ fn only_a_store_record_writes_receiver_owned_address_state() {
     assert_eq!(state::check_store_binding(&meta, &tx).unwrap_err().code, invalid_record().code,
         "an ordinary record cannot answer in the scan namespace");
 }
+
+#[test]
+fn only_an_erase_passes_a_suspension_and_only_erase_effects_leave_it_unbroken() {
+    let request = |ops: Vec<Op>, otherwise: Vec<Op>| Transact {
+        key: vec![5; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), ops, otherwise, requires: Vec::new(),
+        custody_request_digest: None, request_memory: None,
+    };
+    let erase = || Op::Erase { table: store_table(), ids: vec![EntityId::Binary(vec![1])], permit_digest: None };
+    let scope = || Op::EraseScope { table: store_table(), permit_digest: None };
+    let delete = || Op::Delete { table: store_table(), ids: vec![EntityId::Binary(vec![1])], valid: None };
+    assert!(request(vec![erase()], Vec::new()).erases_only());
+    assert!(request(vec![scope()], vec![erase()]).erases_only());
+    assert!(!request(vec![erase(), delete()], Vec::new()).erases_only(), "an erase beside a delete commits the delete");
+    assert!(!request(vec![erase()], vec![delete()]).erases_only(), "the other branch may commit");
+    assert!(!request(Vec::new(), Vec::new()).erases_only());
+
+    let (mut tx, _) = store_record();
+    assert!(!tx.writes_beyond_erasure(), "a record with no effect commits nothing");
+    tx.effects = vec![Effect::Erase { table: store_table(), id: EntityId::Binary(vec![1]) }, Effect::EraseScope { table: store_table() }];
+    assert!(!tx.writes_beyond_erasure());
+    tx.effects.push(Effect::StoreKey(vec![1]));
+    assert!(tx.writes_beyond_erasure());
+}

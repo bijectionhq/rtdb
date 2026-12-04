@@ -71,6 +71,7 @@ prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
+rtdb-directory.workspace = true
 rtdb-flight-sql = { path = ".", features = ["multi"] }
 rtdb-index = { workspace = true, features = ["test-support"] }
 rtdb-node = { workspace = true, features = ["testing"] }

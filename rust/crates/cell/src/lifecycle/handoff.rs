@@ -63,8 +63,9 @@ impl CellLifecycle {
         if !decide::handed_off(&current, handed, last_writer) {
             return self.wake_locked(db, false).await;
         }
+        let admission = self.admission(db).await?;
         match self.seal_me(db, &current).await? {
-            Ok(sealed) => self.install(db, sealed, current.value).await,
+            Ok(sealed) => self.install(db, sealed, current.value, admission).await,
             Err(error) if decide::handoff_follows(&error) => self.wake_locked(db, false).await,
             Err(error) => Err(log_error(error)),
         }

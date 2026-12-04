@@ -23,7 +23,9 @@ use rtdb_directory::{Cell, Db, Millis, NodeId, Pool, Put, Registers, Tagged};
 use rtdb_directory::registers::due::{DueKind, DueMarker};
 use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_directory::registers::route::Tier;
+use rtdb_directory::registers::suspension::{SuspensionRecord, WriterAdmission};
 use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
+use rtdb_db::WriterSeal;
 use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -38,14 +40,24 @@ use rtdb_directory::now_ms;
 
 mod create;
 pub use create::Planned;
+pub use suspend::SUSPENSION_UNVERIFIED;
 mod drop;
 mod fork;
 mod handoff;
 mod park;
 mod pool_move;
 mod restore;
+mod suspend;
 mod terminal;
 mod wake;
+
+/// A park as the suspension register reads it: the parked head, the exact seal of its cut, and the digest of the frame
+/// there, `None` at position zero.
+struct ParkedAt {
+    head: Versioned<Head>,
+    sealed: Option<WriterSeal>,
+    frame: Option<[u8; 32]>,
+}
 
 /// How long a create or fork may take before its timer ends what it left, and how far ahead an awake cover fires.
 #[derive(Clone, Copy, Debug)]
@@ -95,6 +107,7 @@ impl CellLifecycle {
     }
 
     pub fn pool(&self) -> &Pool { &self.options.pool }
+    pub fn cell(&self) -> &Cell { &self.options.cell }
     pub fn me(&self) -> KeyDigest { self.options.me }
     pub fn registers(&self) -> &Registers { &self.registers }
     pub fn log(&self) -> &PoolLog { &self.own }
@@ -259,14 +272,21 @@ impl CellLifecycle {
     /// `Hot{me}` with no writer, which the next request self-seals, or the `awake` timer fails over.
     ///
     /// The capability the seal returned goes to storage, which alone appends with it; dropping it on a refusal
-    /// zeroizes its keys without fencing the segment.
-    async fn install(&self, db: Db, sealed: Sealed, previous: Head) -> Result<Outcome> {
+    /// zeroizes its keys without fencing the segment. The writer admits what `admission`, the suspension register read
+    /// before the seal, lets it.
+    async fn install(&self, db: Db, sealed: Sealed, previous: Head, admission: WriterAdmission) -> Result<Outcome> {
         let Sealed::Hot { head: won, writer } = sealed else {
             return Err(Anomaly::fault("rtdb.multi/wake", "A wake installed a head that is not Hot"));
         };
         let version = won.version;
-        let writer = self.storage.open_writer(db, self.db_log(db), won, writer, previous).await?;
+        let writer = self.storage.open_writer(db, self.db_log(db), won, writer, previous, admission).await?;
         self.adopt_writer(db, version, writer).await
+    }
+
+    /// What a writer of `db` sealed now admits: read before every seal to `Hot{me}`, so a database suspended before the
+    /// seal is installed with a writer that commits nothing but an erase, however its writer changed since.
+    async fn admission(&self, db: Db) -> Result<WriterAdmission> {
+        self.registers.suspensions().admission(&self.options.cell, db).await
     }
 
     /// Re-arms every obligation `writer`'s fold holds, then records it as this node's writer of `db` at `version`. A
@@ -291,25 +311,71 @@ impl CellLifecycle {
     /// stays `Hot{me}` and the next request or the `awake` timer seals it onward). Once the `Cold` head is confirmed,
     /// the parker drops the segment the `Hot` head named ([`CellLifecycle::drop_parked_segment`]).
     async fn park_locked(&self, db: Db) -> Result<Versioned<Head>> {
+        self.park_settled(db).await.map(|parked| parked.head)
+    }
+
+    /// [`Self::park_locked`], answering what the suspension register needs of the park as well: the exact seal of the
+    /// parked head's cut and its frame digest, read before the segment is dropped. A park of a writer opened under a
+    /// decided suspension reads every record the writer's log holds since the head the last park verified, and moves the
+    /// register's verified head to the parked one only when each commits nothing but an erase; otherwise it leaves it,
+    /// and the resume refuses.
+    async fn park_settled(&self, db: Db) -> Result<ParkedAt> {
         let Some(writer) = self.writer(db) else {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/park", format!("{db}: this node does not write it")));
         };
         // The segment this park leaves behind: the one the `Hot{me}` head names as the park begins.
         let segment = self.db_log(db).head().await.ok().and_then(|read| decide::parked_segment(&read.value, self.options.me));
+        let suspension = self.registers.suspensions().suspension(&self.options.cell, db).await?;
+        let verify_from = match suspension.as_ref().map(|record| &record.value) {
+            Some(SuspensionRecord::Suspended { verified_through, .. }) => Some(*verified_through),
+            _ => None,
+        };
         let parked = async {
             let due = writer.park_cold().await?;
             // Timers before the decision: once Cold, nothing runs for the database but its timers.
             arm_owed(&self.registers, &self.options.pool, db, &due, self.options.node.as_str()).await?;
-            writer.seal_parked().await
+            let verified = match verify_from {
+                Some(from) => writer.erasures_only_since(from).await.unwrap_or_else(|error| {
+                    tracing::error!(target: "rtdb_multi::cell", %db, code = %error.code, "A suspended writer's records are not all erases");
+                    false
+                }),
+                None => false,
+            };
+            // What a receipt reads of the park is never the park's to fail on.
+            let settled = writer.settled_head().await.unwrap_or_else(|error| {
+                tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code, "A park settled with no frame or seal read");
+                None
+            });
+            Ok((writer.seal_parked().await?, verified, settled))
         }.await;
         self.drop_writer(db).await;
-        if let (Ok(parked), Some(segment)) = (&parked, &segment) {
-            if let Some(seal) = sealed_at_park(segment, &parked.value) {
-                self.keep_parked_seal(db, &seal).await?;
+        let (head, verified, settled) = parked?;
+        let through = head.value.recorded().0;
+        let settled = settled.filter(|settled| settled.position == through);
+        let at_park = segment.as_ref().and_then(|segment| sealed_at_park(segment, &head.value));
+        let sealed = settled.as_ref().and_then(|settled| settled.sealed.clone()).or_else(|| at_park.clone());
+        if let Some(segment) = &segment {
+            if let Some(seal) = &at_park {
+                self.keep_parked_seal(db, seal).await?;
             }
-            self.drop_parked_segment(segment, parked).await?;
+            self.drop_parked_segment(segment, &head).await?;
         }
-        parked
+        let sealed = match sealed {
+            Some(sealed) => Some(sealed),
+            None if through == 0 => None,
+            None => self.parked_seal_at(db, &head.value, Lsn(through)).await.unwrap_or_else(|error| {
+                tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code, "A park kept no exact seal of its head");
+                None
+            }),
+        };
+        // A write that lost the CAS leaves the verified head where it was: the next park reads again, or the resume refuses.
+        if let (Some(from), true, Some(record)) = (verify_from, verified, &suspension)
+            && let Some(next) = record.value.verified(from, through)
+            && let Err(error) = self.registers.suspensions().put_suspension(&self.options.cell, db, Some(&record.tag), &next).await
+        {
+            tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A suspended park's verification was not recorded");
+        }
+        Ok(ParkedAt { head, sealed, frame: settled.map(|settled| settled.frame) })
     }
 
     /// Keeps `seal`, the writer's seal at the end a park recovered with the genesis of the segment the park is about to

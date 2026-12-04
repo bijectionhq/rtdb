@@ -1848,6 +1848,7 @@ impl Writes<'_> {
         reserve: u64,
     ) -> Result<(Timestamp, Vec<Receipt>)> {
         Box::pin(async move {
+        self.database.write_view().require_append_admitted(&write.entry.record)?;
         let authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
         let Appended { upper, accepted } = authority
             .append(vec![write], reserve)
@@ -1864,6 +1865,9 @@ impl Writes<'_> {
     /// Appends one ordered group of control records and applies it on read-back.
     pub(super) async fn commit_group(&mut self, writer_epoch: WriterEpoch, writes: Vec<Append>) -> Result<Vec<Receipt>> {
         Box::pin(async move {
+        for write in &writes {
+            self.database.write_view().require_append_admitted(&write.entry.record)?;
+        }
         let authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
         let Appended { accepted, .. } = authority
             .append(writes, 0)
@@ -1928,6 +1932,7 @@ impl WriteView<'_> {
     /// Admission (§2.1): runs before time assignment, any prefetch and any append, and refuses with no effect.
     /// The returned reservation is held until the batch applies, so a committed batch never fails for memory.
     pub(super) fn admit(&self, request: &Transact) -> Result<Admission> {
+        self.database.require_admitted(request.erases_only())?;
         if self.database.seat_state.seating.parking() {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking",
                 "The database is parking and admits no new batch"));

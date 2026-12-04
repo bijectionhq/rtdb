@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use rtdb_directory::registers::suspension::{Resume, ServingScope, Suspension};
 use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision};
 use rtdb_directory::{Db, Pool};
 use rtdb_directory::registers::named::SurvivingCut;
@@ -102,6 +103,37 @@ pub enum Act {
     /// TERM-v1: decide `decision` on the database's terminal register and seal its head terminally with it; with
     /// `replay`, change nothing and answer the decision that stands ([`CellLifecycle::seal_terminal`]).
     SealTerminal { name: String, decision: TerminalDecision, replay: bool },
+    /// Suspend the database under `writer_epoch` on its suspension register and park it ([`CellLifecycle::suspend`]).
+    Suspend { name: String, writer_epoch: u64, retry_key: Vec<u8> },
+    /// Clear the suspension of the database under `writer_epoch` and admit a new writer epoch ([`CellLifecycle::resume`]).
+    Resume { name: String, writer_epoch: u64, retry_key: Vec<u8> },
+}
+
+/// A suspend's or a resume's answer, as [`Acted::suspension`] carries it to the control process.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "suspension", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SuspensionAnswer {
+    /// This suspension stands.
+    Suspended { suspension: Suspension },
+    /// This resume stands, under `successor_epoch`.
+    Resumed { resume: Resume, successor_epoch: u64 },
+    /// Nothing was decided.
+    Refused { refusal: SuspensionRefusal },
+}
+
+/// Why a suspend or a resume decided nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "refusal", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SuspensionRefusal {
+    /// Another suspension stands, or is being decided while `fence` is absent.
+    Suspended { scope: ServingScope, fence: Option<TerminalCut> },
+    /// The scope's epoch is not the database's writer epoch, nor one it ran under before it parked; `epoch` is the
+    /// writer epoch this node holds, when it holds one.
+    Fenced { epoch: Option<u64> },
+    /// A resume retired the scope's epoch.
+    Retired,
+    /// Nothing suspends the scope.
+    Nothing,
 }
 
 /// A terminal seal's answer, as [`Acted::terminal`] carries it to the control process.
@@ -141,7 +173,7 @@ impl Act {
             Self::Create { name, .. } | Self::Drop { name } | Self::Restore { name, .. } | Self::MoveOut { name, .. }
             | Self::AdoptMoved { name, .. } | Self::MarkMoved { name, .. } | Self::DeclareLost { name, .. }
             | Self::SetHistoryWindow { name, .. } | Self::RestorePoints { name } | Self::BindSource { name, .. }
-            | Self::UnbindSource { name, .. } | Self::SealTerminal { name, .. } => name,
+            | Self::UnbindSource { name, .. } | Self::SealTerminal { name, .. } | Self::Suspend { name, .. } | Self::Resume { name, .. } => name,
             Self::Fork { parent, .. } => parent,
         }
     }
@@ -187,6 +219,9 @@ pub struct Acted {
     /// its cut with its segment genesis (`rtdb_db::WriterSeal::bytes`), where one was had.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed: Option<Vec<u8>>,
+    /// For a suspend or a resume that reached its register, the answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suspension: Option<SuspensionAnswer>,
 }
 
 impl From<Outcome> for Answered {
@@ -239,7 +274,7 @@ pub fn parse_keeper(text: &str) -> Result<u128> {
 pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
     let plain = |outcome: Outcome| Acted {
         outcome: outcome.into(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None, bound_at: None,
-        terminal: None, sealed: None,
+        terminal: None, sealed: None, suspension: None,
     };
     Ok(match act {
         Act::Create { name, window_secs, db, source, claimed } => {
@@ -300,6 +335,14 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             };
             Acted { terminal, sealed, ..plain(outcome) }
         }
+        Act::Suspend { name, writer_epoch, retry_key } => {
+            let (outcome, suspension) = lifecycle.suspend(&name, writer_epoch, retry_key).await?;
+            Acted { suspension, ..plain(outcome) }
+        }
+        Act::Resume { name, writer_epoch, retry_key } => {
+            let (outcome, suspension) = lifecycle.resume(&name, writer_epoch, retry_key).await?;
+            Acted { suspension, ..plain(outcome) }
+        }
     })
 }
 
@@ -344,7 +387,7 @@ mod tests {
         ] {
             let acted = Acted { terminal: Some(answer), sealed: Some(vec![4; 8]), ..Acted {
                 outcome: Answered::Done, kept: None, points: None, restored: None, cut_time_micros: None, surviving: None,
-                bound_at: None, terminal: None, sealed: None,
+                bound_at: None, terminal: None, sealed: None, suspension: None,
             } };
             assert_eq!(serde_json::from_str::<Acted>(&serde_json::to_string(&acted).unwrap()).unwrap(), acted);
         }

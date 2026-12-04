@@ -2,12 +2,12 @@
 
 use rtdb_types::{
     ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE,
-    OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, UNKNOWN_TABLE,
+    OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, UNKNOWN_TABLE,
 };
 
 use crate::proto::{
-    Empty,
-    refusal::{Fenced, GoneCause, OutOfWindow, OverloadDimension, Overloaded, Reason, Unsupported},
+    Cut, Empty, ServingScope,
+    refusal::{Fenced, GoneCause, OutOfWindow, OverloadDimension, Overloaded, Reason, Suspended, Unsupported},
 };
 
 impl From<OverloadCause> for OverloadDimension {
@@ -57,6 +57,8 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         ADAPTER_FENCED => Some(Reason::Fenced(Fenced {
             epoch: error.context.get("epoch").and_then(|epoch| epoch.as_u64()),
         })),
+        // A refusal relayed by its code alone names no scope.
+        SUSPENDED => Some(suspended(error).unwrap_or_else(|| Reason::Suspended(Suspended::default()))),
         UNKNOWN_TABLE => Some(Reason::UnknownTable(Empty {})),
         NOT_ERASABLE => Some(Reason::NotErasable(Empty {})),
         INVALID_PREDICATE => Some(Reason::InvalidPredicate(Empty {})),
@@ -73,6 +75,22 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         })),
         _ => None,
     }
+}
+
+/// `Suspended{scope, fence_cut}` from the context [`Anomaly::suspended`] gives it; `None` when the context names no
+/// database or epoch.
+fn suspended(error: &Anomaly) -> Option<Reason> {
+    let hex = error.context.get("database")?.as_str()?;
+    let database: Vec<u8> = (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok()).collect::<Option<_>>()?;
+    if database.len() != 16 { return None; }
+    let database_id = bytes::Bytes::from(database);
+    let writer_epoch = error.context.get("writer-epoch")?.as_u64()?;
+    let fence_cut = error.context.get("fence-position").and_then(|position| position.as_u64()).map(|position| Cut {
+        database_id: database_id.clone(),
+        position,
+        time_micros: error.context.get("fence-time").and_then(|time| time.as_i64()),
+    });
+    Some(Reason::Suspended(Suspended { scope: Some(ServingScope { database_id, writer_epoch }), fence_cut }))
 }
 
 #[cfg(test)]
@@ -102,6 +120,22 @@ mod tests {
             anomaly_refusal(&missing),
             Some(Reason::IncompleteHistory(Empty {}))
         );
+    }
+
+    #[test]
+    fn a_suspended_anomaly_names_its_scope_and_its_fence_once_decided() {
+        let database = [7; 16];
+        let decided = Anomaly::suspended(database, 9, Some((40, Some(4_000))));
+        assert_eq!(anomaly_refusal(&decided), Some(Reason::Suspended(Suspended {
+            scope: Some(ServingScope { database_id: bytes::Bytes::copy_from_slice(&database), writer_epoch: 9 }),
+            fence_cut: Some(Cut { database_id: bytes::Bytes::copy_from_slice(&database), position: 40, time_micros: Some(4_000) }),
+        })));
+        let deciding = Anomaly::suspended(database, 9, None);
+        let Some(Reason::Suspended(suspended)) = anomaly_refusal(&deciding) else { panic!("a suspension being decided is Suspended") };
+        assert_eq!(suspended.fence_cut, None, "no fence before the suspension is decided");
+        let unfenced_genesis = Anomaly::suspended(database, 9, Some((0, None)));
+        let Some(Reason::Suspended(at_zero)) = anomaly_refusal(&unfenced_genesis) else { panic!("Suspended") };
+        assert_eq!(at_zero.fence_cut.map(|cut| (cut.position, cut.time_micros)), Some((0, None)));
     }
 
     #[test]

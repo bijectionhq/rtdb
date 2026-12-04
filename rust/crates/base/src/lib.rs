@@ -11,7 +11,7 @@ mod epoch_timestamp;
 
 pub use error::{
     Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, GONE, HISTORY_WINDOW, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, NOT_HELD, OverloadCause,
-    PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result, UNKNOWN_TABLE, ADAPTER_FENCED,
+    PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result, SUSPENDED, UNKNOWN_TABLE, ADAPTER_FENCED,
 };
 pub use allocation::AllocationScope;
 pub use memory::{MemoryBudget, MemoryReservation};

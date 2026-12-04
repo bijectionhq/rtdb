@@ -83,6 +83,11 @@ pub const GONE: &str = "rtdb/gone";
 /// writer epoch, when this database holds one.
 pub const ADAPTER_FENCED: &str = "rtdb.adapter/fenced";
 
+/// The database is suspended: it admits no commit, and no call bound to a writer epoch, until a resume. The context
+/// names the suspended scope (`database` in hex, `writer-epoch`) and, once the suspension is decided, its fence cut
+/// (`fence-position`, `fence-time`).
+pub const SUSPENDED: &str = "rtdb/suspended";
+
 /// The table is not defined in the database.
 pub const UNKNOWN_TABLE: &str = "rtdb/unknown-table";
 
@@ -304,6 +309,21 @@ impl Anomaly {
     /// The named database or database id no longer exists here; the caller re-resolves the name.
     pub fn gone(message: impl Into<String>) -> Self {
         Self::new(AnomalyCategory::NotFound, GONE, message)
+    }
+
+    /// The database `database` is suspended under `writer_epoch`, fenced at `fence` (position and recorded time) once
+    /// the suspension is decided.
+    pub fn suspended(database: [u8; 16], writer_epoch: u64, fence: Option<(u64, Option<i64>)>) -> Self {
+        let hex: String = database.iter().map(|byte| format!("{byte:02x}")).collect();
+        let suspended = Self::new(AnomalyCategory::Conflict, SUSPENDED, "The database is suspended until a resume")
+            .with_context("database", hex.into())
+            .with_context("writer-epoch", writer_epoch.into());
+        match fence {
+            Some((position, time)) => suspended
+                .with_context("fence-position", position.into())
+                .with_context("fence-time", time.map_or(Value::Null, Value::from)),
+            None => suspended,
+        }
     }
 
     pub fn is_gone(&self) -> bool {

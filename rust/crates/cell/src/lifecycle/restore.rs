@@ -24,6 +24,7 @@ impl CellLifecycle {
             Ok(bound) => bound,
             Err(outcome) => return Ok((outcome, None, None)),
         };
+        self.require_unsuspended(db).await?;
         // Step 0: keep the undone head as a fork, name included.
         let kept = match keep_as {
             // The kept fork's route carries the restored name's tier (the control process writes it so), and its window

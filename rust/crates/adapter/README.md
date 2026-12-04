@@ -15,7 +15,8 @@ Counters occupy a separate signed i64 column.
 | `handoff` | FenceWriter, ClaimWriter, HandoffWriter, and ReadWriterHandoff | 1 per handoff, including the adopted cut |
 | `erase` | Erase as a submit mutation | 1 per erase |
 | `heads` | none | 1 per batch of up to 1024 databases, waking none |
-| `create`, `drop`, `fork`, `restore`, `bind_source`, `unbind_source` | none | 1 per lifecycle action |
+| `create`, `drop`, `fork`, `restore`, `bind_source`, `unbind_source`, `suspend`, `resume` | none | 1 per lifecycle action |
+| `read_suspension` | none | 1 per scope, waking none |
 
 Every request names its database by its 16-byte database id; the server never infers it from the connection's name or SNI.
 A request built for a database that reaches a name now bound to another is refused `Gone{REBOUND}`, rescoped to the database the name now names.
@@ -90,12 +91,27 @@ A predicate that names no row of a database with a fork child still records an e
 If the range scan exceeds the 64 MiB read budget, it returns `Overloaded{UnpublishedBytes}`.
 The engine rejects reuse of a retry key with a different table or selector.
 
-The lifecycle actions `create`, `drop`, `fork`, `restore`, `bind_source` and `unbind_source` are each idempotent under a retry key, and are served by the control plane rather than a database route.
+The lifecycle actions `create`, `drop`, `fork`, `restore`, `bind_source`, `unbind_source`, `suspend` and `resume` are each idempotent under a retry key, and are served by the control plane rather than a database route, as `read_suspension` is.
 A create, fork or kept restore whose name another database holds or is moving refuses `NameTaken` with the name; `Forbidden` is kept for authorization.
 `create` makes a parked database with its history window, `fork` makes a child at a cut, and `restore` goes back in place, keeping the undone head as a fork when `keep_undone` names one.
 A create's `SourceSpec` is bound by the new database's writer before its name binds, so the create exists bound to its source or not at all.
 `drop` answers `Dropped` with its legal deadline `unreadable_by_micros`, which the database's first drop recorded: the keepers' witnessed time it was admitted plus the 30-day legal erasure bound, the same on every retry.
 `bind_source` binds the database's external source, at an explicit cursor or from upstream's start, replacing the one it runs, and `unbind_source` stops it; both run on the database's writer, waking it.
+
+`suspend` is hard: once its receipt is sent, nothing commits to the database until a `resume`, under any writer epoch on any node.
+It names a `ServingScope`, the database and the writer epoch a submit's binding and a handoff carry, which is the database's writer epoch or one it ran under before it parked; a later one refuses `Fenced`.
+It records the suspension on the database's suspension register before it parks the database, and every wake reads that register before it seals the database `Hot`, so a writer opened while the database is suspended, under an epoch above the suspended one, commits nothing but an erase.
+The `SuspensionReceipt` fixes the parked head as `fence_cut`, with its frame digest and the exact seal of the batch holding it, genesis inlined, which verifies with nothing else.
+A retry under the same retry key answers the same receipt; another suspend while one stands refuses `Suspended{scope, fence_cut}`.
+While suspended, every write from any route refuses `Suspended`: a submit, a session's SQL write, a Store append, a source's ingest, a history window change, a bind or unbind of its source, a restore and a handoff.
+A call that names a writer epoch in the `x-rtdb-writer-epoch` header is bound to it, and while suspended it refuses `Suspended` whatever it asks, reads and changes included, since what a suspended server reads can still be its output.
+A call that names none acts under the database's own authority: reads, changes, holds, `heads` and `read_suspension` are served, since they commit nothing.
+An erase that names no writer epoch is admitted while suspended, so a legal erasure is never blocked: it commits under the erase authority, carries its own exact seal, and is the only thing that moves the head past `fence_cut`.
+An erase that names the suspended epoch is that server's output and refuses `Suspended`.
+`resume` parks the database again, checks that every record from `fence_cut` to that head was read by the writer that appended it and is an erase, and refuses with a fault otherwise, leaving the suspension standing.
+It then clears the suspension and wakes the database under a new writer epoch at that head, which may lie past `fence_cut` by erases alone.
+The `ResumptionReceipt` names the suspension it cleared, the successor scope, and `resumed_cut` with its own exact seal, so a verifier holding both seals checks that everything between them is an erase.
+Every epoch the database ran under up to the resume is retired: a call naming one refuses `Gone`.
 A `SourceSpec` names its credential in the storage domain's key home and never carries a secret.
 Ranked reads use a read of ranked index rows.
 Budget reads belong to RTDB's budget surface.

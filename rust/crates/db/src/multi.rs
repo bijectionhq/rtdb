@@ -57,6 +57,7 @@ pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
 pub mod test_support;
 pub(crate) mod pipeline;
 mod store_floor;
+pub mod suspension;
 pub(crate) mod store_hold;
 mod timed_store;
 pub use flush::Parked;
@@ -477,6 +478,7 @@ impl MultiDatabase {
     /// Has compaction keep the versions superseded within the last `window` of system time in this database's
     /// current files, from the record this appends on; refuses a window past [`MAX_HISTORY_WINDOW`].
     pub async fn set_history_window(&mut self, window: Duration) -> Result<()> {
+        self.require_admitted(false)?;
         let writer_epoch = self.authority()?;
         let micros = u64::try_from(window.as_micros()).unwrap_or(u64::MAX);
         let effect = FoldMetaEffect::SetHistoryWindow { micros };

@@ -55,6 +55,9 @@ pub enum Verb {
     SealTerminal,
     BindSource,
     UnbindSource,
+    Suspend,
+    ReadSuspension,
+    Resume,
 }
 
 impl Verb {
@@ -88,13 +91,17 @@ impl Verb {
             b"rtdb.adapter.v1.seal_terminal" => Some(Self::SealTerminal),
             b"rtdb.adapter.v1.bind_source" => Some(Self::BindSource),
             b"rtdb.adapter.v1.unbind_source" => Some(Self::UnbindSource),
+            b"rtdb.adapter.v1.suspend" => Some(Self::Suspend),
+            b"rtdb.adapter.v1.read_suspension" => Some(Self::ReadSuspension),
+            b"rtdb.adapter.v1.resume" => Some(Self::Resume),
             _ => None,
         }
     }
 
     /// Served by the control plane through `lifecycle_exchange`, not by a database route.
     pub fn is_lifecycle(self) -> bool {
-        matches!(self, Self::Create | Self::Drop | Self::Fork | Self::Restore | Self::SealTerminal | Self::BindSource | Self::UnbindSource)
+        matches!(self, Self::Create | Self::Drop | Self::Fork | Self::Restore | Self::SealTerminal | Self::BindSource | Self::UnbindSource
+            | Self::Suspend | Self::ReadSuspension | Self::Resume)
     }
 }
 
@@ -263,6 +270,12 @@ pub trait LifecycleBackend: Send + Sync + 'static {
     async fn bind_source(&self, request: proto::BindSourceRequest) -> Outcome<proto::SourceBound>;
     /// Stop the database's external source.
     async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Outcome<proto::SourceUnbound>;
+    /// Park the database and record that it admits no commit until a resume, keyed by its serving scope.
+    async fn suspend(&self, request: proto::SuspendRequest) -> Outcome<proto::SuspensionReceipt>;
+    /// The scope's suspension as recorded, waking nothing: `Ok(None)` when nothing suspends it.
+    async fn read_suspension(&self, request: proto::ReadSuspensionRequest) -> Outcome<Option<proto::SuspensionReceipt>>;
+    /// Clear the scope's suspension and admit a new writer epoch at the current head.
+    async fn resume(&self, request: proto::ResumeRequest) -> Outcome<proto::ResumptionReceipt>;
 }
 
 #[async_trait::async_trait]
@@ -276,6 +289,11 @@ impl LifecycleBackend for Box<dyn LifecycleBackend> {
     }
     async fn bind_source(&self, request: proto::BindSourceRequest) -> Outcome<proto::SourceBound> { (**self).bind_source(request).await }
     async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Outcome<proto::SourceUnbound> { (**self).unbind_source(request).await }
+    async fn suspend(&self, request: proto::SuspendRequest) -> Outcome<proto::SuspensionReceipt> { (**self).suspend(request).await }
+    async fn read_suspension(&self, request: proto::ReadSuspensionRequest) -> Outcome<Option<proto::SuspensionReceipt>> {
+        (**self).read_suspension(request).await
+    }
+    async fn resume(&self, request: proto::ResumeRequest) -> Outcome<proto::ResumptionReceipt> { (**self).resume(request).await }
 }
 
 /// The batched head read, served with no database route: each database is authorized and answered on its own, and none
@@ -685,7 +703,8 @@ async fn unary(
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
         Verb::Heads => unreachable!("heads are served by heads_exchange"),
-        Verb::Create | Verb::Drop | Verb::Fork | Verb::Restore | Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource => {
+        Verb::Create | Verb::Drop | Verb::Fork | Verb::Restore | Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource
+        | Verb::Suspend | Verb::ReadSuspension | Verb::Resume => {
             unreachable!("lifecycle commands are served by lifecycle_exchange")
         }
     }
@@ -1030,6 +1049,49 @@ async fn lifecycle(
                 Rows::empty(),
                 options,
             )
+        }
+        Verb::Suspend => {
+            use proto::suspend_reply::Result as Answer;
+            let request: proto::SuspendRequest = decode_control(frame)?;
+            validate::suspend(&request)?;
+            let asked = request.clone();
+            let result = match backend.suspend(request).await {
+                Ok(receipt) => {
+                    validate::suspension_receipt(&receipt, asked.scope.as_ref(), Some(asked.retry_key.as_ref()))?;
+                    Answer::Suspended(receipt)
+                }
+                Err(reason) => Answer::Refusal(refusal(reason)),
+            };
+            encode_frame(proto::SuspendReply { result: Some(result) }, Rows::empty(), options)
+        }
+        Verb::ReadSuspension => {
+            use proto::read_suspension_reply::State;
+            let request: proto::ReadSuspensionRequest = decode_control(frame)?;
+            validate::read_suspension(&request)?;
+            let scope = request.scope.clone();
+            let state = match backend.read_suspension(request).await {
+                Ok(Some(receipt)) => {
+                    validate::suspension_receipt(&receipt, scope.as_ref(), None)?;
+                    State::Suspended(receipt)
+                }
+                Ok(None) => State::Running(scope.unwrap_or_default()),
+                Err(reason) => State::Refusal(refusal(reason)),
+            };
+            encode_frame(proto::ReadSuspensionReply { state: Some(state) }, Rows::empty(), options)
+        }
+        Verb::Resume => {
+            use proto::resume_reply::Result as Answer;
+            let request: proto::ResumeRequest = decode_control(frame)?;
+            validate::resume(&request)?;
+            let asked = request.clone();
+            let result = match backend.resume(request).await {
+                Ok(receipt) => {
+                    validate::resumption_receipt(&receipt, &asked)?;
+                    Answer::Resumed(receipt)
+                }
+                Err(reason) => Answer::Refusal(refusal(reason)),
+            };
+            encode_frame(proto::ResumeReply { result: Some(result) }, Rows::empty(), options)
         }
         _ => unreachable!("lifecycle_exchange admits only lifecycle commands"),
     }

@@ -1,0 +1,324 @@
+//! `suspension/<cell>/<db>`: the hard suspension of one database's serving scope, and its resume.
+//!
+//! A CAS register every node of the database's pool reads before it seals the database `Hot`, written by the node that
+//! suspends or resumes it:
+//! - `Suspending` is written before the suspend parks the database, so a writer opened from then on admits no commit;
+//! - `Suspending → Suspended` once the park fixed the fence cut and its exact seal;
+//! - `Suspended → Suspended` as each park of a writer opened under the suspension reads its records and finds nothing
+//!   committed but erases, moving `verified_through` to the parked head;
+//! - `Suspended → Resuming` once the resume parked the database at a head every record below which was so read,
+//!   retiring every writer epoch the database ran under;
+//! - `Resuming → Resumed` once a writer epoch above the retired ones holds the database;
+//! - `Resumed → Suspending` for the next suspension, which keeps the retired epochs.
+
+use serde::{Deserialize, Serialize};
+
+use super::{Db, Tagged, cas, component, read};
+use super::terminal::TerminalCut;
+use crate::Cell;
+use crate::store::{ConditionalStore, Put, Tag};
+use rtdb_types::Result;
+
+/// One database served under one writer epoch: the head version the writer's seal installed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServingScope {
+    pub db: Db,
+    pub writer_epoch: u64,
+}
+
+/// A decided suspension: what every answer to it carries.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Suspension {
+    pub scope: ServingScope,
+    pub retry_key: Vec<u8>,
+    /// The head the suspension's park fixed.
+    pub fence: TerminalCut,
+    /// The digest of the frame at the fence, `None` at position zero.
+    pub frame_digest: Option<[u8; 32]>,
+    /// The exact seal of the batch holding the fence, with its segment genesis (`rtdb_db::WriterSeal::bytes`); `None` at
+    /// position zero.
+    pub sealed: Option<Vec<u8>>,
+}
+
+/// A resume as decided, before and after its successor epoch holds the database.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Resume {
+    pub suspension: Suspension,
+    pub retry_key: Vec<u8>,
+    /// The head the resume's park fixed: the fence, or the head the erases admitted meanwhile moved it to.
+    pub resumed: TerminalCut,
+    /// The exact seal of the batch holding `resumed`, as `Suspension::sealed`.
+    pub sealed: Option<Vec<u8>>,
+}
+
+/// The value of `suspension/<cell>/<db>`. Each variant carries `retired_through`: every writer epoch at or below it was
+/// retired by a resume, and a call naming one is `Gone`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SuspensionRecord {
+    Suspending { scope: ServingScope, retry_key: Vec<u8>, retired_through: u64 },
+    Suspended { suspension: Suspension, verified_through: u64, retired_through: u64 },
+    Resuming { resume: Resume, retired_through: u64 },
+    Resumed { resume: Resume, successor_epoch: u64, retired_through: u64 },
+}
+
+/// What a writer opened under the register as it stands admits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriterAdmission {
+    /// Every write, and every call naming an epoch above `retired_through`.
+    Serving { retired_through: u64 },
+    /// No commit but an erase, and no call naming a writer epoch. `fence` is absent while the suspension is decided.
+    Suspended { scope: ServingScope, fence: Option<TerminalCut>, retired_through: u64 },
+}
+
+impl WriterAdmission {
+    pub fn retired_through(&self) -> u64 {
+        match self {
+            Self::Serving { retired_through } | Self::Suspended { retired_through, .. } => *retired_through,
+        }
+    }
+}
+
+/// What a suspend may do against the register as it stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SuspendStep {
+    /// Write `Suspending` over what was observed, keeping `retired_through`, then park.
+    Decide { retired_through: u64 },
+    /// This suspend is being decided: park and decide it.
+    Carry,
+    /// This suspend is decided: answer its receipt.
+    Answer(Suspension),
+    /// Another suspension stands or is being decided.
+    Suspended { scope: ServingScope, fence: Option<TerminalCut> },
+    /// A resume is being decided: retry.
+    Busy,
+    /// A resume retired the scope's epoch.
+    Retired,
+}
+
+/// What a resume may do against the register as it stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ResumeStep {
+    /// Park the database, check every record since `verified_through` was read, and clear the suspension.
+    Clear { suspension: Suspension, verified_through: u64 },
+    /// This resume cleared the suspension: install the successor epoch and record it.
+    Install(Resume),
+    /// This resume is decided: answer it.
+    Answer { resume: Resume, successor_epoch: u64 },
+    /// Nothing suspends the scope.
+    Nothing,
+    /// Another scope is suspended.
+    Suspended { scope: ServingScope, fence: Option<TerminalCut> },
+    /// A suspend is being decided: retry.
+    Busy,
+    /// A resume under another retry key retired the scope's epoch.
+    Retired,
+}
+
+impl SuspensionRecord {
+    pub fn retired_through(&self) -> u64 {
+        match self {
+            Self::Suspending { retired_through, .. } | Self::Suspended { retired_through, .. } | Self::Resuming { retired_through, .. }
+            | Self::Resumed { retired_through, .. } => *retired_through,
+        }
+    }
+
+    /// What a writer opened now admits: nothing but erases from `Suspending` until `Resuming`.
+    pub fn admission(current: Option<&SuspensionRecord>) -> WriterAdmission {
+        let retired_through = current.map_or(0, SuspensionRecord::retired_through);
+        match current {
+            Some(Self::Suspending { scope, .. }) => WriterAdmission::Suspended { scope: *scope, fence: None, retired_through },
+            Some(Self::Suspended { suspension, .. }) => {
+                WriterAdmission::Suspended { scope: suspension.scope, fence: Some(suspension.fence), retired_through }
+            }
+            None | Some(Self::Resuming { .. } | Self::Resumed { .. }) => WriterAdmission::Serving { retired_through },
+        }
+    }
+
+    pub fn suspend_step(current: Option<&SuspensionRecord>, scope: ServingScope, retry_key: &[u8]) -> SuspendStep {
+        let retired_through = current.map_or(0, SuspensionRecord::retired_through);
+        match current {
+            Some(Self::Suspended { suspension, .. }) if suspension.scope == scope && suspension.retry_key == retry_key => {
+                SuspendStep::Answer(suspension.clone())
+            }
+            _ if scope.writer_epoch <= retired_through => SuspendStep::Retired,
+            None | Some(Self::Resumed { .. }) => SuspendStep::Decide { retired_through },
+            Some(Self::Suspending { scope: suspending, retry_key: key, .. }) if *suspending == scope && key == retry_key => SuspendStep::Carry,
+            Some(Self::Suspending { scope: suspending, .. }) => SuspendStep::Suspended { scope: *suspending, fence: None },
+            Some(Self::Suspended { suspension, .. }) => SuspendStep::Suspended { scope: suspension.scope, fence: Some(suspension.fence) },
+            Some(Self::Resuming { .. }) => SuspendStep::Busy,
+        }
+    }
+
+    pub fn resume_step(current: Option<&SuspensionRecord>, scope: ServingScope, retry_key: &[u8]) -> ResumeStep {
+        let retired_through = current.map_or(0, SuspensionRecord::retired_through);
+        match current {
+            Some(Self::Suspended { suspension, verified_through, .. }) if suspension.scope == scope => {
+                ResumeStep::Clear { suspension: suspension.clone(), verified_through: *verified_through }
+            }
+            Some(Self::Suspended { suspension, .. }) => ResumeStep::Suspended { scope: suspension.scope, fence: Some(suspension.fence) },
+            Some(Self::Suspending { scope: suspending, .. }) if *suspending == scope => ResumeStep::Busy,
+            Some(Self::Suspending { scope: suspending, .. }) => ResumeStep::Suspended { scope: *suspending, fence: None },
+            Some(Self::Resuming { resume, .. }) if resume.suspension.scope == scope && resume.retry_key == retry_key => {
+                ResumeStep::Install(resume.clone())
+            }
+            Some(Self::Resumed { resume, successor_epoch, .. }) if resume.suspension.scope == scope && resume.retry_key == retry_key => {
+                ResumeStep::Answer { resume: resume.clone(), successor_epoch: *successor_epoch }
+            }
+            _ if scope.writer_epoch <= retired_through => ResumeStep::Retired,
+            Some(Self::Resuming { .. }) => ResumeStep::Busy,
+            None | Some(Self::Resumed { .. }) => ResumeStep::Nothing,
+        }
+    }
+
+    /// `Suspending → Suspended` with the suspension its park decided; `None` from any other state or another scope.
+    pub fn suspended(&self, suspension: Suspension) -> Option<SuspensionRecord> {
+        match self {
+            Self::Suspending { scope, retry_key, retired_through } if *scope == suspension.scope && *retry_key == suspension.retry_key => {
+                let verified_through = suspension.fence.position;
+                Some(Self::Suspended { suspension, verified_through, retired_through: *retired_through })
+            }
+            _ => None,
+        }
+    }
+
+    /// `Suspended → Suspended` with every record through `through` read and found to commit nothing but erases, by a park
+    /// that opened at `from`, the head the last one verified; `None` from any other state, or a park that opened elsewhere.
+    pub fn verified(&self, from: u64, through: u64) -> Option<SuspensionRecord> {
+        match self {
+            Self::Suspended { suspension, verified_through, retired_through } if *verified_through == from && through >= from => {
+                Some(Self::Suspended { suspension: suspension.clone(), verified_through: through, retired_through: *retired_through })
+            }
+            _ => None,
+        }
+    }
+
+    /// `Suspended → Resuming`, at a parked head `resume.resumed` every record up to which was verified, retiring every
+    /// epoch through `retired_through`; `None` from any other state, at another head, or retiring fewer epochs than the
+    /// suspended one.
+    pub fn resuming(&self, resume: Resume, retired_through: u64) -> Option<SuspensionRecord> {
+        match self {
+            Self::Suspended { suspension, verified_through, retired_through: before }
+                if *suspension == resume.suspension && *verified_through == resume.resumed.position
+                    && retired_through >= suspension.scope.writer_epoch && retired_through >= *before =>
+            {
+                Some(Self::Resuming { resume, retired_through })
+            }
+            _ => None,
+        }
+    }
+
+    /// `Resuming → Resumed` under `successor_epoch`, which lies above every retired epoch; `None` otherwise.
+    pub fn resumed(&self, successor_epoch: u64) -> Option<SuspensionRecord> {
+        match self {
+            Self::Resuming { resume, retired_through } if successor_epoch > *retired_through => {
+                Some(Self::Resumed { resume: resume.clone(), successor_epoch, retired_through: *retired_through })
+            }
+            _ => None,
+        }
+    }
+}
+
+pub struct SuspensionRegisters<'a> {
+    pub(super) store: &'a dyn ConditionalStore,
+}
+
+impl SuspensionRegisters<'_> {
+    pub fn suspension_key(cell: &Cell, db: Db) -> Result<String> {
+        component("cell", cell.as_str())?;
+        Ok(format!("suspension/{cell}/{db}"))
+    }
+
+    pub async fn suspension(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<SuspensionRecord>>> {
+        read(self.store, &Self::suspension_key(cell, db)?).await
+    }
+
+    /// What a writer of `db` opened now admits.
+    pub async fn admission(&self, cell: &Cell, db: Db) -> Result<WriterAdmission> {
+        Ok(SuspensionRecord::admission(self.suspension(cell, db).await?.as_ref().map(|record| &record.value)))
+    }
+
+    /// The CAS on `suspension/<cell>/<db>` (absent `observed`: create-only).
+    pub async fn put_suspension(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &SuspensionRecord) -> Result<Put> {
+        cas(self.store, &Self::suspension_key(cell, db)?, observed, record).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scope(writer_epoch: u64) -> ServingScope { ServingScope { db: Db(uuid::Uuid::from_u128(1)), writer_epoch } }
+
+    fn suspension(writer_epoch: u64, key: u8, fence: u64) -> Suspension {
+        Suspension {
+            scope: scope(writer_epoch), retry_key: vec![key; 16], fence: TerminalCut { position: fence, time_micros: Some(fence as i64) },
+            frame_digest: Some([3; 32]), sealed: Some(vec![4; 8]),
+        }
+    }
+
+    fn resume(of: Suspension, at: u64) -> Resume {
+        Resume { suspension: of, retry_key: vec![8; 16], resumed: TerminalCut { position: at, time_micros: Some(at as i64) }, sealed: Some(vec![5; 8]) }
+    }
+
+    #[test]
+    fn a_suspension_admits_no_commit_from_its_first_write_until_the_resume_clears_it() {
+        assert_eq!(SuspensionRecord::admission(None), WriterAdmission::Serving { retired_through: 0 });
+        let suspending = SuspensionRecord::Suspending { scope: scope(4), retry_key: vec![9; 16], retired_through: 0 };
+        assert_eq!(SuspensionRecord::admission(Some(&suspending)),
+            WriterAdmission::Suspended { scope: scope(4), fence: None, retired_through: 0 }, "a writer opened mid-suspend admits no commit");
+        let suspended = suspending.suspended(suspension(4, 9, 7)).unwrap();
+        assert!(matches!(SuspensionRecord::admission(Some(&suspended)), WriterAdmission::Suspended { fence: Some(_), .. }));
+        let verified = suspended.verified(7, 9).unwrap();
+        assert_eq!(suspended.verified(8, 9), None, "a park that opened above the verified head leaves a gap");
+        assert_eq!(verified.resuming(resume(suspension(4, 9, 7), 7), 6), None, "the resume parks at the verified head");
+        let resuming = verified.resuming(resume(suspension(4, 9, 7), 9), 6).unwrap();
+        assert_eq!(SuspensionRecord::admission(Some(&resuming)), WriterAdmission::Serving { retired_through: 6 });
+        assert_eq!(resuming.resumed(6), None, "the successor epoch is above every retired one");
+        let resumed = resuming.resumed(7).unwrap();
+        assert_eq!(SuspensionRecord::admission(Some(&resumed)), WriterAdmission::Serving { retired_through: 6 });
+        assert_eq!(verified.resuming(resume(suspension(4, 9, 7), 9), 3), None, "the suspended epoch itself is retired");
+    }
+
+    #[test]
+    fn a_retried_suspend_or_resume_answers_its_own_decision_and_any_other_is_refused() {
+        let suspending = SuspensionRecord::Suspending { scope: scope(4), retry_key: vec![9; 16], retired_through: 0 };
+        assert_eq!(SuspensionRecord::suspend_step(None, scope(4), &[9; 16]), SuspendStep::Decide { retired_through: 0 });
+        assert_eq!(SuspensionRecord::suspend_step(Some(&suspending), scope(4), &[9; 16]), SuspendStep::Carry);
+        assert_eq!(SuspensionRecord::suspend_step(Some(&suspending), scope(4), &[1; 16]),
+            SuspendStep::Suspended { scope: scope(4), fence: None });
+        let suspended = suspending.suspended(suspension(4, 9, 7)).unwrap();
+        assert_eq!(SuspensionRecord::suspend_step(Some(&suspended), scope(4), &[9; 16]), SuspendStep::Answer(suspension(4, 9, 7)));
+        assert!(matches!(SuspensionRecord::suspend_step(Some(&suspended), scope(4), &[1; 16]), SuspendStep::Suspended { fence: Some(_), .. }));
+        assert_eq!(SuspensionRecord::resume_step(Some(&suspending), scope(4), &[8; 16]), ResumeStep::Busy);
+        assert_eq!(SuspensionRecord::resume_step(None, scope(4), &[8; 16]), ResumeStep::Nothing);
+        assert!(matches!(SuspensionRecord::resume_step(Some(&suspended), scope(4), &[8; 16]), ResumeStep::Clear { verified_through: 7, .. }));
+        let resuming = suspended.resuming(resume(suspension(4, 9, 7), 7), 6).unwrap();
+        assert!(matches!(SuspensionRecord::resume_step(Some(&resuming), scope(4), &[8; 16]), ResumeStep::Install(_)));
+        assert_eq!(SuspensionRecord::resume_step(Some(&resuming), scope(4), &[1; 16]), ResumeStep::Retired);
+        assert_eq!(SuspensionRecord::suspend_step(Some(&resuming), scope(7), &[1; 16]), SuspendStep::Busy);
+        let resumed = resuming.resumed(7).unwrap();
+        assert_eq!(SuspensionRecord::resume_step(Some(&resumed), scope(4), &[8; 16]),
+            ResumeStep::Answer { resume: resume(suspension(4, 9, 7), 7), successor_epoch: 7 });
+        assert_eq!(SuspensionRecord::resume_step(Some(&resumed), scope(4), &[1; 16]), ResumeStep::Retired);
+        assert_eq!(SuspensionRecord::suspend_step(Some(&resumed), scope(4), &[9; 16]), SuspendStep::Retired, "the old epoch is retired");
+        assert_eq!(SuspensionRecord::suspend_step(Some(&resumed), scope(7), &[2; 16]), SuspendStep::Decide { retired_through: 6 });
+        assert_eq!(SuspensionRecord::resume_step(Some(&resumed), scope(7), &[2; 16]), ResumeStep::Nothing);
+    }
+
+    #[test]
+    fn a_suspension_record_round_trips_and_another_register_format_is_refused() {
+        let suspended = SuspensionRecord::Suspended { suspension: suspension(4, 9, 7), verified_through: 7, retired_through: 2 };
+        for record in [
+            SuspensionRecord::Suspending { scope: scope(4), retry_key: vec![9; 16], retired_through: 2 },
+            suspended.clone(),
+            SuspensionRecord::Resuming { resume: resume(suspension(4, 9, 7), 7), retired_through: 6 },
+            SuspensionRecord::Resumed { resume: resume(suspension(4, 9, 7), 7), successor_epoch: 7, retired_through: 6 },
+        ] {
+            assert_eq!(super::super::decode::<SuspensionRecord>(&super::super::encode(&record).unwrap()).unwrap(), record);
+        }
+        let mut envelope: serde_json::Value = serde_json::from_slice(&super::super::encode(&suspended).unwrap()).unwrap();
+        envelope["format"] = (super::super::FORMAT + 1).into();
+        let refused = super::super::decode::<SuspensionRecord>(&serde_json::to_vec(&envelope).unwrap()).unwrap_err();
+        assert_eq!(refused.code, "rtdb.directory/format-unsupported");
+    }
+}

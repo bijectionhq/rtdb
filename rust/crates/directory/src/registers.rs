@@ -12,6 +12,7 @@
 //! | `retry/<cell>/<hh>/<principal>/<key>` | [`RetryRecord`](retry::RetryRecord): one lifecycle request under its retry key | the control plane | create-only, then one CAS; delete on expiry unless kept |
 //! | `due/<cell>/retry/<hh>/<at>/<principal>.<key>` | [`RetryTimer`](retry::RetryTimer): a retry record's expiry | the control plane | create only, before the record; delete once done |
 //! | `parked-seal/<cell>/<db>` | [`ParkedSeal`](parked_seal::ParkedSeal): the exact seal at the newest parked end, with its genesis | the node that parks it | CAS, before it drops the segment |
+//! | `suspension/<cell>/<db>` | [`SuspensionRecord`](suspension::SuspensionRecord): a database's hard suspension and its resume, which every wake reads before it seals `Hot` | the node that suspends, parks or resumes the database | create-only, then CAS |
 //!
 //! Layout as SPEC revision 4 (`docs/endgame/SPEC-r4-authority.md` in Logkeeper) §5.1. The pool leads every pool-written
 //! prefix so IAM confines a pool's nodes to `name/<pool>/`, `member/<pool>/` and `due/<pool>/` (§5.2).
@@ -41,6 +42,7 @@ pub mod named;
 pub mod due;
 pub mod retry;
 pub mod terminal;
+pub mod suspension;
 pub mod dropped;
 pub mod parked_seal;
 
@@ -170,6 +172,10 @@ impl Registers {
 
     pub fn terminals(&self) -> terminal::TerminalRegisters<'_> {
         terminal::TerminalRegisters { store: self.store.as_ref() }
+    }
+
+    pub fn suspensions(&self) -> suspension::SuspensionRegisters<'_> {
+        suspension::SuspensionRegisters { store: self.store.as_ref() }
     }
 
     pub fn drops(&self) -> dropped::DropRegisters<'_> {

@@ -237,11 +237,16 @@ pub(super) struct SeatState {
     /// The head register a reader queries once the control plane hands it over.
     pub(super) fresh: Option<super::FreshProbe>,
     pub(super) assigned_follower: std::sync::Weak<()>,
+    /// What the writer this database opens admits under its suspension register ([`super::suspension`]).
+    pub(super) admission: rtdb_directory::registers::suspension::WriterAdmission,
 }
 
 impl SeatState {
     pub(super) fn unseated() -> Self {
-        Self { epoch: None, seating: Seating::Unseated, fresh: None, assigned_follower: std::sync::Weak::new() }
+        Self {
+            epoch: None, seating: Seating::Unseated, fresh: None, assigned_follower: std::sync::Weak::new(),
+            admission: rtdb_directory::registers::suspension::WriterAdmission::Serving { retired_through: 0 },
+        }
     }
 }
 

@@ -1,5 +1,5 @@
 //! The adapter's lifecycle actions (`rtdb.adapter.v1.create`, `drop`, `fork`, `restore`, `seal_terminal`, `bind_source`,
-//! `unbind_source`) on
+//! `unbind_source`, `suspend`, `read_suspension`, `resume`) on
 //! the control process, as `rtdb_adapter::LifecycleBackend`.
 //!
 //! **Where it runs.** The control process ([`LifecycleApi`], answering `peer::Request::Lifecycle`). It alone may write
@@ -20,8 +20,15 @@
 //! | bind_source | resolve the id | `BindSource{retry_key, source, cursor?}` on the writer | `SourceBound{bound_at}` |
 //! | unbind_source | resolve the id | `UnbindSource{retry_key}` on the writer | `SourceUnbound` |
 //! | seal_terminal | resolve the id; the decision from the request | `SealTerminal{decision, replay}` on a node of the pool | `TerminalSealed`, or `HeadMoved`, `NotForkedAt`, `Terminal`, `NoDecision` |
+//! | suspend | resolve the scope's id | `Suspend{writer_epoch, retry_key}` on a node of the pool | `SuspensionReceipt`, or `Suspended`, `Fenced`, `Gone` |
+//! | read_suspension | resolve the scope's id | none: the suspension register, read here | the receipt, the scope as asked when nothing suspends it, or `Suspended`, `Gone` |
+//! | resume | resolve the scope's id | `Resume{writer_epoch, retry_key}` on a node of the pool | `ResumptionReceipt`, or `Suspended`, `NoDecision`, `Gone` |
 //! | `rtdb.admin.v1` CreateDeployment | refuse an id another name binds | as create, born under the request's id | `Created{db}` |
 //! | `rtdb.admin.v1` DeleteDeployment | resolve the name, bound or dropped | as drop | `Dropped{db, unreadable_by}` |
+//!
+//! A suspend and a resume are keyed by the client's retry key twice over: their retry record here, and the suspension
+//! register, which answers a retry under the same key and scope with the decision it holds (`CellLifecycle::suspend`).
+//! A refusal `Suspended` leaves the key holding no decision, since the suspension it names may be resumed.
 //!
 //! A create's `SourceSpec` rides its `Create` act: the new database's writer binds it before the name binds, so the
 //! create exists bound or not at all ([`CellLifecycle::create_as`](rtdb_cell::lifecycle::CellLifecycle::create_as)).
@@ -91,7 +98,8 @@ use rtdb_cell::decide::{CLAIMED_ID_TAKEN, LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcom
 use rtdb_cell::lifecycle::{Planned, millis};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::seam::SourceDeclaration;
-use rtdb_cell::wire::{Act, Acted, LossStep, TerminalAnswer};
+use rtdb_cell::wire::{Act, Acted, LossStep, SuspensionAnswer, SuspensionRefusal, TerminalAnswer};
+use rtdb_directory::registers::suspension::{Resume, Suspension, SuspensionRecord};
 use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision};
 use rtdb_cell::peer::{self, Answer, Dialer, LifecycleCall, NodeRef, Verb};
 
@@ -192,6 +200,9 @@ pub enum Request {
     BindSource(proto::BindSourceRequest),
     UnbindSource(proto::UnbindSourceRequest),
     SealTerminal(proto::SealTerminalRequest),
+    Suspend(proto::SuspendRequest),
+    ReadSuspension(proto::ReadSuspensionRequest),
+    Resume(proto::ResumeRequest),
 }
 
 /// What a lifecycle request did.
@@ -204,6 +215,10 @@ pub enum Done {
     SourceBound(proto::SourceBound),
     SourceUnbound(proto::SourceUnbound),
     TerminalSealed(proto::TerminalSealed),
+    Suspended(proto::SuspensionReceipt),
+    /// A suspension read: the receipt, or `None` when nothing suspends the scope.
+    SuspensionRead(Option<proto::SuspensionReceipt>),
+    Resumed(proto::ResumptionReceipt),
 }
 
 impl Request {
@@ -216,6 +231,9 @@ impl Request {
             Self::BindSource(_) => Verb::BindSource,
             Self::UnbindSource(_) => Verb::UnbindSource,
             Self::SealTerminal(_) => Verb::SealTerminal,
+            Self::Suspend(_) => Verb::Suspend,
+            Self::ReadSuspension(_) => Verb::ReadSuspension,
+            Self::Resume(_) => Verb::Resume,
         }
     }
 
@@ -227,7 +245,8 @@ impl Request {
                 Err(_) => Err(Reason::Unsupported(Unsupported { feature: "mode".into() })),
             },
             // A seal_terminal's mode is the terminal register's to answer ([`LifecycleApi::seal_terminal`]).
-            Self::Create(_) | Self::Drop(_) | Self::Restore(_) | Self::BindSource(_) | Self::UnbindSource(_) | Self::SealTerminal(_) => Ok(false),
+            Self::Create(_) | Self::Drop(_) | Self::Restore(_) | Self::BindSource(_) | Self::UnbindSource(_) | Self::SealTerminal(_)
+            | Self::Suspend(_) | Self::ReadSuspension(_) | Self::Resume(_) => Ok(false),
         }
     }
 
@@ -240,6 +259,9 @@ impl Request {
             Self::BindSource(request) => &request.retry_key,
             Self::UnbindSource(request) => &request.retry_key,
             Self::SealTerminal(request) => &request.retry_key,
+            Self::Suspend(request) => &request.retry_key,
+            Self::ReadSuspension(_) => &[],
+            Self::Resume(request) => &request.retry_key,
         }
     }
 
@@ -252,6 +274,9 @@ impl Request {
             Self::BindSource(request) => request.encode_to_vec(),
             Self::UnbindSource(request) => request.encode_to_vec(),
             Self::SealTerminal(request) => request.encode_to_vec(),
+            Self::Suspend(request) => request.encode_to_vec(),
+            Self::ReadSuspension(request) => request.encode_to_vec(),
+            Self::Resume(request) => request.encode_to_vec(),
         }
     }
 
@@ -265,6 +290,9 @@ impl Request {
             Verb::BindSource => Self::BindSource(proto::BindSourceRequest::decode(bytes).map_err(invalid)?),
             Verb::UnbindSource => Self::UnbindSource(proto::UnbindSourceRequest::decode(bytes).map_err(invalid)?),
             Verb::SealTerminal => Self::SealTerminal(proto::SealTerminalRequest::decode(bytes).map_err(invalid)?),
+            Verb::Suspend => Self::Suspend(proto::SuspendRequest::decode(bytes).map_err(invalid)?),
+            Verb::ReadSuspension => Self::ReadSuspension(proto::ReadSuspensionRequest::decode(bytes).map_err(invalid)?),
+            Verb::Resume => Self::Resume(proto::ResumeRequest::decode(bytes).map_err(invalid)?),
             Verb::CreateDeployment | Verb::DeleteDeployment => {
                 return Err(Anomaly::incorrect("rtdb.multi/lifecycle-request", "An admin verb carries an rtdb.admin.v1 request"));
             }
@@ -288,6 +316,9 @@ impl Request {
                 request.retry_key = Bytes::new();
                 request.mode = proto::LifecycleMode::Order.into();
             }
+            Self::Suspend(request) => request.retry_key = Bytes::new(),
+            Self::ReadSuspension(_) => {}
+            Self::Resume(request) => request.retry_key = Bytes::new(),
         }
         let mut hash = Sha256::new();
         hash.update(b"rtdb.multi.lifecycle-request.v1");
@@ -300,7 +331,8 @@ impl Request {
     fn plans(&self) -> bool {
         match self {
             Self::Create(_) | Self::Fork(_) => true,
-            Self::Drop(_) | Self::BindSource(_) | Self::UnbindSource(_) | Self::SealTerminal(_) => false,
+            Self::Drop(_) | Self::BindSource(_) | Self::UnbindSource(_) | Self::SealTerminal(_) | Self::Suspend(_) | Self::ReadSuspension(_)
+            | Self::Resume(_) => false,
             Self::Restore(request) => request.keep_undone.is_some(),
         }
     }
@@ -359,6 +391,29 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
                 Err(reason) => proto::seal_terminal_reply::Outcome::Refusal(refusal(reason)),
             }),
         }.encode_to_vec(),
+        Verb::Suspend => proto::SuspendReply {
+            result: Some(match reply {
+                Ok(Done::Suspended(receipt)) => proto::suspend_reply::Result::Suspended(receipt.clone()),
+                Ok(_) => proto::suspend_reply::Result::Refusal(refusal(&unavailable())),
+                Err(reason) => proto::suspend_reply::Result::Refusal(refusal(reason)),
+            }),
+        }.encode_to_vec(),
+        // The adapter answers `running` with the scope its request asked.
+        Verb::ReadSuspension => proto::ReadSuspensionReply {
+            state: Some(match reply {
+                Ok(Done::SuspensionRead(Some(receipt))) => proto::read_suspension_reply::State::Suspended(receipt.clone()),
+                Ok(Done::SuspensionRead(None)) => proto::read_suspension_reply::State::Running(proto::ServingScope::default()),
+                Ok(_) => proto::read_suspension_reply::State::Refusal(refusal(&unavailable())),
+                Err(reason) => proto::read_suspension_reply::State::Refusal(refusal(reason)),
+            }),
+        }.encode_to_vec(),
+        Verb::Resume => proto::ResumeReply {
+            result: Some(match reply {
+                Ok(Done::Resumed(receipt)) => proto::resume_reply::Result::Resumed(receipt.clone()),
+                Ok(_) => proto::resume_reply::Result::Refusal(refusal(&unavailable())),
+                Err(reason) => proto::resume_reply::Result::Refusal(refusal(reason)),
+            }),
+        }.encode_to_vec(),
     }
 }
 
@@ -393,6 +448,19 @@ pub fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
         Verb::SealTerminal => match proto::SealTerminalReply::decode(bytes).ok()?.outcome? {
             proto::seal_terminal_reply::Outcome::Sealed(sealed) => Ok(Done::TerminalSealed(sealed)),
             proto::seal_terminal_reply::Outcome::Refusal(refusal) => reason(refusal),
+        },
+        Verb::Suspend => match proto::SuspendReply::decode(bytes).ok()?.result? {
+            proto::suspend_reply::Result::Suspended(receipt) => Ok(Done::Suspended(receipt)),
+            proto::suspend_reply::Result::Refusal(refusal) => reason(refusal),
+        },
+        Verb::ReadSuspension => match proto::ReadSuspensionReply::decode(bytes).ok()?.state? {
+            proto::read_suspension_reply::State::Suspended(receipt) => Ok(Done::SuspensionRead(Some(receipt))),
+            proto::read_suspension_reply::State::Running(_) => Ok(Done::SuspensionRead(None)),
+            proto::read_suspension_reply::State::Refusal(refusal) => reason(refusal),
+        },
+        Verb::Resume => match proto::ResumeReply::decode(bytes).ok()?.result? {
+            proto::resume_reply::Result::Resumed(receipt) => Ok(Done::Resumed(receipt)),
+            proto::resume_reply::Result::Refusal(refusal) => reason(refusal),
         },
     })
 }
@@ -497,6 +565,9 @@ impl LifecycleApi {
         // A terminal seal's decision is the terminal register's, keyed by the decision itself: it keeps no retry record.
         if let Request::SealTerminal(request) = &request {
             return self.seal_terminal(caller, request).await.map(Done::TerminalSealed);
+        }
+        if let Request::ReadSuspension(request) = &request {
+            return self.read_suspension(caller, request).await.map(Done::SuspensionRead);
         }
         let id = RetryId::new(&caller.principal(principal), request.retry_key());
         if request.replays()? { return self.replay(&id, &request).await; }
@@ -625,6 +696,9 @@ impl LifecycleApi {
             Request::BindSource(request) => self.bind_source(caller, id, request).await,
             Request::UnbindSource(request) => self.unbind_source(caller, id, request).await,
             Request::SealTerminal(request) => Ok(self.seal_terminal(caller, request).await.map(Done::TerminalSealed)),
+            Request::Suspend(request) => self.suspend(caller, request).await,
+            Request::ReadSuspension(request) => Ok(self.read_suspension(caller, request).await.map(Done::SuspensionRead)),
+            Request::Resume(request) => self.resume(caller, request).await,
         }
     }
 
@@ -841,6 +915,69 @@ impl LifecycleApi {
         }
     }
 
+    /// `rtdb.adapter.v1.suspend`: the database's node suspends it on its suspension register and parks it
+    /// ([`rtdb_cell::lifecycle::CellLifecycle::suspend`]).
+    async fn suspend(&self, caller: &Caller, request: &proto::SuspendRequest) -> Result<Reply<Done>> {
+        let scope = serving_scope(request.scope.as_ref())?;
+        let resolved = match self.resolve(caller, &scope.database_id).await? {
+            Ok(resolved) => resolved,
+            Err(reason) => return Ok(Err(reason)),
+        };
+        let act = Act::Suspend { name: resolved.name.clone(), writer_epoch: scope.writer_epoch, retry_key: request.retry_key.to_vec() };
+        let acted = self.acts.act(&resolved.pool, Some(resolved.db), &act).await?;
+        Ok(match acted.suspension {
+            Some(SuspensionAnswer::Suspended { suspension }) => Ok(Done::Suspended(suspension_receipt(&suspension)?)),
+            Some(SuspensionAnswer::Refused { refusal }) => Err(suspension_refusal(&refusal)),
+            Some(SuspensionAnswer::Resumed { .. }) => Err(unavailable()),
+            None => self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await?.and(Err(unavailable())),
+        })
+    }
+
+    /// `rtdb.adapter.v1.resume`: the database's node clears its suspension and wakes it under a new writer epoch
+    /// ([`rtdb_cell::lifecycle::CellLifecycle::resume`]).
+    async fn resume(&self, caller: &Caller, request: &proto::ResumeRequest) -> Result<Reply<Done>> {
+        let scope = serving_scope(request.scope.as_ref())?;
+        let resolved = match self.resolve(caller, &scope.database_id).await? {
+            Ok(resolved) => resolved,
+            Err(reason) => return Ok(Err(reason)),
+        };
+        let act = Act::Resume { name: resolved.name.clone(), writer_epoch: scope.writer_epoch, retry_key: request.retry_key.to_vec() };
+        let acted = self.acts.act(&resolved.pool, Some(resolved.db), &act).await?;
+        Ok(match acted.suspension {
+            Some(SuspensionAnswer::Resumed { resume, successor_epoch }) => Ok(Done::Resumed(resumption_receipt(&resume, successor_epoch)?)),
+            Some(SuspensionAnswer::Refused { refusal }) => Err(suspension_refusal(&refusal)),
+            Some(SuspensionAnswer::Suspended { .. }) => Err(unavailable()),
+            None => self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await?.and(Err(unavailable())),
+        })
+    }
+
+    /// `rtdb.adapter.v1.read_suspension`: the suspension register, read here, waking nothing.
+    async fn read_suspension(&self, caller: &Caller, request: &proto::ReadSuspensionRequest) -> Reply<Option<proto::SuspensionReceipt>> {
+        let scope = serving_scope(request.scope.as_ref()).map_err(|error| refusal(&error))?;
+        let resolved = match self.resolve(caller, &scope.database_id).await {
+            Ok(Ok(resolved)) => resolved,
+            Ok(Err(reason)) => return Err(reason),
+            Err(error) => return Err(refusal(&error)),
+        };
+        let record = self.registers().suspensions().suspension(self.cell(), resolved.db).await.map_err(|error| refusal(&error))?;
+        let record = record.map(|record| record.value);
+        let epoch = scope.writer_epoch;
+        match &record {
+            Some(SuspensionRecord::Suspended { suspension, .. }) if suspension.scope.writer_epoch == epoch => {
+                suspension_receipt(suspension).map(Some).map_err(|error| refusal(&error))
+            }
+            Some(record) if epoch <= record.retired_through() => Err(gone(GoneCause::Unspecified)),
+            Some(SuspensionRecord::Suspending { scope, .. }) if scope.writer_epoch == epoch => Err(unavailable()),
+            Some(SuspensionRecord::Suspending { scope, .. }) => {
+                Err(suspension_refusal(&SuspensionRefusal::Suspended { scope: *scope, fence: None }))
+            }
+            Some(SuspensionRecord::Suspended { suspension, .. }) => {
+                Err(suspension_refusal(&SuspensionRefusal::Suspended { scope: suspension.scope, fence: Some(suspension.fence) }))
+            }
+            None | Some(SuspensionRecord::Resuming { .. } | SuspensionRecord::Resumed { .. }) => Ok(None),
+        }
+    }
+
     /// The name, pool and tier an adapter database id names, if the name still binds it; else the `Gone` to answer.
     /// A database of a pool `caller` may not act for is `Forbidden`, whether or not the name still binds it.
     async fn resolve(&self, caller: &Caller, database_id: &[u8]) -> Result<std::result::Result<Resolved, Reason>> {
@@ -955,6 +1092,27 @@ impl LifecycleBackend for ControlLifecycle {
     async fn seal_terminal(&self, request: proto::SealTerminalRequest) -> Reply<proto::TerminalSealed> {
         match self.api.serve(&self.caller, &self.principal, Request::SealTerminal(request)).await? {
             Done::TerminalSealed(sealed) => Ok(sealed),
+            _ => Err(unavailable()),
+        }
+    }
+
+    async fn suspend(&self, request: proto::SuspendRequest) -> Reply<proto::SuspensionReceipt> {
+        match self.api.serve(&self.caller, &self.principal, Request::Suspend(request)).await? {
+            Done::Suspended(receipt) => Ok(receipt),
+            _ => Err(unavailable()),
+        }
+    }
+
+    async fn read_suspension(&self, request: proto::ReadSuspensionRequest) -> Reply<Option<proto::SuspensionReceipt>> {
+        match self.api.serve(&self.caller, &self.principal, Request::ReadSuspension(request)).await? {
+            Done::SuspensionRead(read) => Ok(read),
+            _ => Err(unavailable()),
+        }
+    }
+
+    async fn resume(&self, request: proto::ResumeRequest) -> Reply<proto::ResumptionReceipt> {
+        match self.api.serve(&self.caller, &self.principal, Request::Resume(request)).await? {
+            Done::Resumed(receipt) => Ok(receipt),
             _ => Err(unavailable()),
         }
     }
@@ -1094,6 +1252,18 @@ impl LifecycleBackend for BoundRelay {
 
     async fn seal_terminal(&self, request: proto::SealTerminalRequest) -> Reply<proto::TerminalSealed> {
         match self.call(Request::SealTerminal(request)).await? { Done::TerminalSealed(sealed) => Ok(sealed), _ => Err(unavailable()) }
+    }
+
+    async fn suspend(&self, request: proto::SuspendRequest) -> Reply<proto::SuspensionReceipt> {
+        match self.call(Request::Suspend(request)).await? { Done::Suspended(receipt) => Ok(receipt), _ => Err(unavailable()) }
+    }
+
+    async fn read_suspension(&self, request: proto::ReadSuspensionRequest) -> Reply<Option<proto::SuspensionReceipt>> {
+        match self.call(Request::ReadSuspension(request)).await? { Done::SuspensionRead(read) => Ok(read), _ => Err(unavailable()) }
+    }
+
+    async fn resume(&self, request: proto::ResumeRequest) -> Reply<proto::ResumptionReceipt> {
+        match self.call(Request::Resume(request)).await? { Done::Resumed(receipt) => Ok(receipt), _ => Err(unavailable()) }
     }
 }
 
@@ -1272,7 +1442,7 @@ pub fn refusal(error: &Anomaly) -> Reason {
 
 /// Whether a reply decides the request, so its retry record keeps it.
 fn decided(reply: &Reply<Done>) -> bool {
-    !matches!(reply, Err(Reason::Unavailable(_) | Reason::Overloaded(_) | Reason::Redirect(_) | Reason::NotWriter(_)))
+    !matches!(reply, Err(Reason::Unavailable(_) | Reason::Overloaded(_) | Reason::Redirect(_) | Reason::NotWriter(_) | Reason::Suspended(_)))
 }
 
 fn unavailable() -> Reason { Reason::Unavailable(Empty {}) }
@@ -1374,6 +1544,58 @@ fn custody_seal(sealed: Option<&[u8]>) -> Result<Option<proto::SealEvidence>> {
     Ok(Some(rtdb_adapter::seal_evidence::seal_evidence(&seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact)))
 }
 
+/// The scope a suspension request names: a 16-byte database id and its writer epoch.
+fn serving_scope(scope: Option<&proto::ServingScope>) -> Result<&proto::ServingScope> {
+    scope.filter(|scope| scope.database_id.len() == 16)
+        .ok_or_else(|| Anomaly::incorrect("rtdb.multi/serving-scope", "A suspension request names its database and writer epoch"))
+}
+
+fn suspended_cut(db: Db, cut: &TerminalCut) -> proto::Cut {
+    proto::Cut { database_id: wire(db), position: cut.position, time_micros: cut.time_micros }
+}
+
+/// The receipt a suspension's every answer carries: its scope and key, its fence cut with the frame digest there (the
+/// genesis anchor at position zero), and the exact seal of the fence kept with it.
+fn suspension_receipt(suspension: &Suspension) -> Result<proto::SuspensionReceipt> {
+    use proto::read_cut_evidence::{Anchor, Record};
+    let sealed = custody_seal(suspension.sealed.as_deref())?;
+    let anchor = match (suspension.fence.position, suspension.frame_digest) {
+        (0, _) => Some(Anchor::Genesis(Empty {})),
+        (_, Some(digest)) => Some(Anchor::Record(Record { frame_digest: Bytes::copy_from_slice(&digest) })),
+        (_, None) => None,
+    };
+    Ok(proto::SuspensionReceipt {
+        scope: Some(proto::ServingScope { database_id: wire(suspension.scope.db), writer_epoch: suspension.scope.writer_epoch }),
+        retry_key: Bytes::copy_from_slice(&suspension.retry_key),
+        fence_cut: Some(suspended_cut(suspension.scope.db, &suspension.fence)),
+        cut_evidence: anchor.map(|anchor| proto::ReadCutEvidence { anchor: Some(anchor), sealed: sealed.clone() }),
+        sealed,
+    })
+}
+
+fn resumption_receipt(resume: &Resume, successor_epoch: u64) -> Result<proto::ResumptionReceipt> {
+    let db = resume.suspension.scope.db;
+    Ok(proto::ResumptionReceipt {
+        suspension: Some(suspension_receipt(&resume.suspension)?),
+        successor: Some(proto::ServingScope { database_id: wire(db), writer_epoch: successor_epoch }),
+        retry_key: Bytes::copy_from_slice(&resume.retry_key),
+        resumed_cut: Some(suspended_cut(db, &resume.resumed)),
+        sealed: custody_seal(resume.sealed.as_deref())?,
+    })
+}
+
+fn suspension_refusal(refusal: &SuspensionRefusal) -> Reason {
+    match refusal {
+        SuspensionRefusal::Suspended { scope, fence } => Reason::Suspended(proto::refusal::Suspended {
+            scope: Some(proto::ServingScope { database_id: wire(scope.db), writer_epoch: scope.writer_epoch }),
+            fence_cut: fence.map(|fence| suspended_cut(scope.db, &fence)),
+        }),
+        SuspensionRefusal::Fenced { epoch } => Reason::Fenced(proto::refusal::Fenced { epoch: *epoch }),
+        SuspensionRefusal::Retired => gone(GoneCause::Unspecified),
+        SuspensionRefusal::Nothing => Reason::NoDecision(Empty {}),
+    }
+}
+
 fn unhex(text: &str) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(2) { return None; }
     (0..text.len()).step_by(2).map(|at| u8::from_str_radix(text.get(at..at + 2)?, 16).ok()).collect()
@@ -1394,6 +1616,48 @@ mod tests {
         assert_eq!(decode_reply(Verb::Drop, &encode_reply(Verb::Drop, &refused)), Some(refused));
         assert_eq!(unhex(&hex(&[0, 255, 16])), Some(vec![0, 255, 16]));
         assert_eq!(unhex("0"), None);
+    }
+
+    fn suspension(fence: u64) -> Suspension {
+        Suspension {
+            scope: rtdb_directory::registers::suspension::ServingScope { db: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 },
+            retry_key: vec![9; 16], fence: TerminalCut { position: fence, time_micros: (fence > 0).then_some(fence as i64) },
+            frame_digest: (fence > 0).then_some([3; 32]), sealed: None,
+        }
+    }
+
+    #[test]
+    fn a_suspension_receipt_anchors_its_fence_and_round_trips_with_its_resumption() {
+        let receipt = suspension_receipt(&suspension(0)).unwrap();
+        assert!(matches!(receipt.cut_evidence.as_ref().and_then(|evidence| evidence.anchor.as_ref()),
+            Some(proto::read_cut_evidence::Anchor::Genesis(_))), "no frame holds position zero");
+        let receipt = suspension_receipt(&suspension(7)).unwrap();
+        assert_eq!(receipt.fence_cut.as_ref().map(|cut| (cut.position, cut.time_micros)), Some((7, Some(7))));
+        assert!(matches!(receipt.cut_evidence.as_ref().and_then(|evidence| evidence.anchor.as_ref()),
+            Some(proto::read_cut_evidence::Anchor::Record(record)) if record.frame_digest.as_ref() == [3; 32]));
+        let suspended: Reply<Done> = Ok(Done::Suspended(receipt.clone()));
+        assert_eq!(decode_reply(Verb::Suspend, &encode_reply(Verb::Suspend, &suspended)), Some(suspended));
+        let resume = Resume { suspension: suspension(7), retry_key: vec![8; 16], resumed: TerminalCut { position: 9, time_micros: Some(9) }, sealed: None };
+        let resumed = resumption_receipt(&resume, 11).unwrap();
+        assert_eq!(resumed.successor.as_ref().map(|scope| scope.writer_epoch), Some(11));
+        assert_eq!(resumed.suspension, Some(receipt.clone()), "a resumption carries the suspension it cleared");
+        let resumed: Reply<Done> = Ok(Done::Resumed(resumed));
+        assert_eq!(decode_reply(Verb::Resume, &encode_reply(Verb::Resume, &resumed)), Some(resumed));
+        for read in [Ok(Done::SuspensionRead(None)), Ok(Done::SuspensionRead(Some(receipt)))] {
+            assert_eq!(decode_reply(Verb::ReadSuspension, &encode_reply(Verb::ReadSuspension, &read)), Some(read));
+        }
+    }
+
+    #[test]
+    fn a_suspension_refusal_is_suspended_fenced_gone_or_no_decision_and_suspended_is_never_recorded() {
+        let scope = rtdb_directory::registers::suspension::ServingScope { db: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 };
+        let Reason::Suspended(standing) = suspension_refusal(&SuspensionRefusal::Suspended { scope, fence: Some(TerminalCut { position: 7, time_micros: None }) })
+        else { panic!("Suspended") };
+        assert_eq!(standing.fence_cut.map(|cut| cut.position), Some(7));
+        assert_eq!(suspension_refusal(&SuspensionRefusal::Fenced { epoch: Some(5) }), Reason::Fenced(proto::refusal::Fenced { epoch: Some(5) }));
+        assert!(matches!(suspension_refusal(&SuspensionRefusal::Retired), Reason::Gone(_)));
+        assert_eq!(suspension_refusal(&SuspensionRefusal::Nothing), Reason::NoDecision(Empty {}));
+        assert!(!decided(&Err(Reason::Suspended(standing))), "a resume may lift the suspension a refusal names");
     }
 
     #[test]

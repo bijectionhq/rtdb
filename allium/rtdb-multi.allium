@@ -1442,6 +1442,30 @@ rule DroppedDatabaseIsPagedBeforeItsDeadline {
         PagedWithinTheMarginOfTheDeadline(database)
 }
 
+rule NoCommitAfterASuspensionReceipt {
+    -- A suspension is hard: from its receipt until the resume that clears it, nothing commits to the database under any writer epoch on any node, but an erase under the erase authority.
+    -- A serving scope is one database under one writer epoch, the head version the writer's `Hot` seal installed, which only grows.
+    -- The suspend writes `Suspending` on the database's suspension register `suspension/<cell>/<db>` before anything else, then parks the database, and records `Suspended` with the receipt: the parked head as the fence cut, its frame digest, and the exact seal of the batch holding it with the segment genesis inlined.
+    -- Every wake, failover, handoff seal and teardown reseal reads that register after the head and before its seal to `Hot`, and installs a writer that commits nothing but an erase from `Suspending` until the resume; a seal that wins at the head it read followed every suspension written before that read, and the suspend parks any writer sealed before its own write, so no writer that admits a commit is awake once the receipt is sent.
+    -- Such a writer's epoch is above the suspended one, so no seal is ever under the suspended epoch.
+    -- Authority scopes what a suspended database serves: a call bound to a writer epoch, by its `x-rtdb-writer-epoch` header, is refused `Suspended` whatever it asks, reads and changes included, since what a suspended server reads can still be its output.
+    -- A call bound to no writer epoch acts under the database's own authority: its reads, changes, holds and the suspension and head reads are served, since none commits.
+    -- An erase bound to no writer epoch is the erase authority's and is admitted, so a legal erasure is never blocked; it carries its own exact seal, and is the only commit that moves the head past the fence cut.
+    -- An erase bound to the suspended epoch is that server's output and is refused `Suspended`.
+    -- Every other write from any route, a submit, a session write, a Store append, a source's ingest, a history window, a source binding, a restore and a handoff, is refused `Suspended` at its admission and again at its append.
+    -- Each park of a writer opened under the suspension reads every record its log holds from the head the register last verified to the parked head, and moves the verified head to the parked one only when each commits nothing but an erase.
+    -- A resume parks the database again and clears the suspension only when the verified head is that parked head; otherwise it refuses with a fault and the suspension stands.
+    -- It retires every writer epoch through the parked head's version, then wakes the database under the next, whose receipt names the resumed head and its own exact seal, so a verifier holding both seals checks that only erases lie between them.
+    -- A call naming a retired epoch is `Gone`.
+    -- A suspend and a resume each answer a retry under the same retry key and scope with the same receipt.
+    -- See: directory/src/registers/suspension.rs, cell/src/lifecycle/suspend.rs, cell/src/lifecycle.rs (park_settled), db/src/multi/suspension.rs, flight-sql/src/adapter.rs (bound_scope), PROOF-TASKS.md P35
+    when: CommitAdmitted(database, record)
+
+    requires: not SuspendedSinceReceipt(database) or ErasesOnlyUnderTheEraseAuthority(record)
+
+    ensures: CommittedAboveTheFenceOnlyByErases(database)
+}
+
 rule SourceCredentialIsDereferencedFromTheKeyHome {
     -- A binding's credential reference names an entry of its storage domain's key home, kept in the home's two buckets beside its own objects: a data key wrapped by the home's KMS and the credential sealed under it, both bound to the domain and the name.
     -- The entry belongs to the domain, not to a lineage, since a create names its source's credential before the database exists.

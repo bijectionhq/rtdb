@@ -672,6 +672,72 @@ pub(super) fn restore(request: &proto::RestoreRequest) -> Result<(), Status> {
     )
 }
 
+fn scope(scope: Option<&proto::ServingScope>) -> Result<&proto::ServingScope, Status> {
+    let scope = scope.ok_or_else(|| Status::invalid_argument("adapter suspension requests name their serving scope"))?;
+    database(&scope.database_id)?;
+    Ok(scope)
+}
+
+pub(super) fn suspend(request: &proto::SuspendRequest) -> Result<(), Status> {
+    scope(request.scope.as_ref())?;
+    retry_key(&request.retry_key)
+}
+
+pub(super) fn read_suspension(request: &proto::ReadSuspensionRequest) -> Result<(), Status> {
+    scope(request.scope.as_ref()).map(drop)
+}
+
+pub(super) fn resume(request: &proto::ResumeRequest) -> Result<(), Status> {
+    scope(request.scope.as_ref())?;
+    retry_key(&request.retry_key)
+}
+
+/// A receipt answers the scope asked, under the retry key asked when one was, and fixes its fence cut in the scope's
+/// database with an exact seal that verifies with nothing else: its genesis inlined, signed under that genesis's segment
+/// key, of the batch holding the cut. Only a fence at position zero, which no batch holds, carries none.
+pub(super) fn suspension_receipt(
+    receipt: &proto::SuspensionReceipt, asked: Option<&proto::ServingScope>, retry_key: Option<&[u8]>,
+) -> Result<(), Status> {
+    if receipt.scope.as_ref() != asked || retry_key.is_some_and(|key| key != &receipt.retry_key[..]) {
+        return Err(Status::internal("adapter suspend answered another scope or retry key"));
+    }
+    let database: &[u8] = asked.map_or(&[], |scope| &scope.database_id[..]);
+    outcome_cut(receipt.fence_cut.as_ref(), database)?;
+    let fence = receipt.fence_cut.as_ref().map_or(0, |cut| cut.position);
+    standalone_seal(receipt.sealed.as_ref(), fence)
+}
+
+/// A resumption answers the suspension of the scope asked, under the retry key asked, with a successor epoch above the
+/// suspended one at a head at or after the fence cut, sealed exactly as the fence is.
+pub(super) fn resumption_receipt(receipt: &proto::ResumptionReceipt, asked: &proto::ResumeRequest) -> Result<(), Status> {
+    let suspension = receipt.suspension.as_ref().ok_or_else(|| Status::internal("adapter resume names no suspension"))?;
+    suspension_receipt(suspension, asked.scope.as_ref(), None)?;
+    let (Some(scope), Some(successor)) = (asked.scope.as_ref(), receipt.successor.as_ref()) else {
+        return Err(Status::internal("adapter resume names no successor scope"));
+    };
+    let fence = suspension.fence_cut.as_ref().map_or(0, |cut| cut.position);
+    if receipt.retry_key != asked.retry_key || successor.database_id != scope.database_id || successor.writer_epoch <= scope.writer_epoch
+        || receipt.resumed_cut.as_ref().is_none_or(|cut| cut.position < fence)
+    {
+        return Err(Status::internal("adapter resume answered another scope, key or cut"));
+    }
+    outcome_cut(receipt.resumed_cut.as_ref(), &scope.database_id)?;
+    standalone_seal(receipt.sealed.as_ref(), receipt.resumed_cut.as_ref().map_or(0, |cut| cut.position))
+}
+
+/// An exact seal of the batch holding `at` that verifies on its own: present above position zero, its genesis inlined,
+/// its signature checked under that genesis.
+fn standalone_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Result<(), Status> {
+    let invalid = || Status::internal("adapter receipt seal is not an exact seal of its cut");
+    let Some(sealed) = sealed else {
+        return if at == 0 { Ok(()) } else { Err(invalid()) };
+    };
+    seal_kind(Some(sealed), proto::SealKind::Exact)?;
+    let (genesis, seal) = crate::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
+    let verified = crate::seal_evidence::verify(&genesis, &seal.ok_or_else(invalid)?).map_err(|_| invalid())?;
+    if verified.holds(logkeeper_contract::Lsn(at)) { Ok(()) } else { Err(invalid()) }
+}
+
 pub(super) fn bind_source(request: &proto::BindSourceRequest) -> Result<(), Status> {
     database(&request.database_id)?;
     retry_key(&request.retry_key)?;
@@ -766,7 +832,7 @@ mod seal_terminal_tests {
     #[test]
     fn a_terminal_seal_and_a_fork_carry_an_exact_seal_of_the_batch_holding_their_cut_that_verifies_alone() {
         use crate::seal_evidence::{self, tests::{genesis, seal}};
-        use logkeeper_contract::{Lsn, Predecessor, Signer, chain_base, chain_link};
+        use logkeeper_contract::{Predecessor, Signer, chain_base, chain_link};
 
         let writer = Signer::generate();
         let segment = genesis(&writer, 1, Predecessor::Empty);
@@ -805,5 +871,88 @@ mod seal_terminal_tests {
         assert!(forked(&reply(3, exact.clone()), &parent, 3).is_ok());
         assert!(forked(&reply(3, other_batch), &parent, 3).is_err(), "the seal is of the batch holding the fork's cut");
         assert!(forked(&reply(5, exact), &parent, 5).is_ok(), "a cut at the batch's end is held by it");
+    }
+}
+
+#[cfg(test)]
+mod suspension_tests {
+    use logkeeper_contract::{Predecessor, Signer, chain_base, chain_link};
+
+    use super::*;
+    use crate::seal_evidence::{seal_evidence, tests::{genesis, seal}};
+
+    const DATABASE: [u8; 16] = [1; 16];
+
+    fn scope(writer_epoch: u64) -> proto::ServingScope {
+        proto::ServingScope { database_id: DATABASE.to_vec().into(), writer_epoch }
+    }
+
+    fn cut(position: u64) -> proto::Cut {
+        proto::Cut { database_id: DATABASE.to_vec().into(), position, time_micros: (position > 0).then_some(position as i64 * 100) }
+    }
+
+    /// The exact seal a park's committed checkpoint carries: the batch `(previous_last, last]`, genesis inlined.
+    fn exact(writer: &Signer, previous_last: u64, last: u64) -> proto::SealEvidence {
+        let segment = genesis(writer, 1, Predecessor::Empty);
+        let start = chain_base(segment.id());
+        let before = (1..=previous_last).fold(start, |chain, leaf| chain_link(&chain, &[leaf as u8; 32]));
+        let after = (previous_last + 1..=last).fold(before, |chain, leaf| chain_link(&chain, &[leaf as u8; 32]));
+        seal_evidence(&segment, Some(&seal(writer, &segment, previous_last, last, before, after, last)), proto::SealKind::Exact)
+    }
+
+    fn receipt(fence: u64, sealed: Option<proto::SealEvidence>) -> proto::SuspensionReceipt {
+        proto::SuspensionReceipt {
+            scope: Some(scope(4)), retry_key: vec![9; 16].into(), fence_cut: Some(cut(fence)), cut_evidence: None, sealed,
+        }
+    }
+
+    #[test]
+    fn a_suspension_receipts_exact_seal_verifies_standalone() {
+        let writer = Signer::generate();
+        let key = vec![9; 16];
+        assert!(suspension_receipt(&receipt(7, Some(exact(&writer, 3, 7))), Some(&scope(4)), Some(key.as_slice())).is_ok());
+        assert!(suspension_receipt(&receipt(5, Some(exact(&writer, 3, 7))), Some(&scope(4)), Some(key.as_slice())).is_ok(),
+            "a fence inside the batch is held by its seal");
+        assert!(suspension_receipt(&receipt(8, Some(exact(&writer, 3, 7))), Some(&scope(4)), Some(key.as_slice())).is_err(),
+            "a seal of a batch below the fence does not fix it");
+        let mut forged = exact(&writer, 3, 7);
+        forged.genesis = seal_evidence(&genesis(&Signer::generate(), 1, Predecessor::Empty), None, proto::SealKind::Exact).genesis;
+        assert!(suspension_receipt(&receipt(7, Some(forged)), Some(&scope(4)), Some(key.as_slice())).is_err(),
+            "a seal under another segment key does not verify");
+        let mut covering = exact(&writer, 3, 7);
+        covering.kind = proto::SealKind::Covering as i32;
+        assert!(suspension_receipt(&receipt(7, Some(covering)), Some(&scope(4)), Some(key.as_slice())).is_err());
+        let mut bare = exact(&writer, 3, 7);
+        bare.genesis = bytes::Bytes::new();
+        assert!(suspension_receipt(&receipt(7, Some(bare)), Some(&scope(4)), Some(key.as_slice())).is_err(), "an exact seal inlines its genesis");
+        assert!(suspension_receipt(&receipt(7, None), Some(&scope(4)), Some(key.as_slice())).is_err(), "a fence above zero is sealed");
+        assert!(suspension_receipt(&receipt(0, None), Some(&scope(4)), Some(key.as_slice())).is_ok(), "no batch holds position zero");
+        assert!(suspension_receipt(&receipt(7, Some(exact(&writer, 3, 7))), Some(&scope(5)), Some(key.as_slice())).is_err());
+        assert!(suspension_receipt(&receipt(7, Some(exact(&writer, 3, 7))), Some(&scope(4)), Some([8; 16].as_slice())).is_err());
+    }
+
+    #[test]
+    fn a_resumption_names_a_later_epoch_at_or_past_the_fence_with_its_own_exact_seal() {
+        let writer = Signer::generate();
+        let asked = proto::ResumeRequest { scope: Some(scope(4)), retry_key: vec![8; 16].into() };
+        let resumed = |successor: u64, at: u64, sealed| proto::ResumptionReceipt {
+            suspension: Some(receipt(7, Some(exact(&writer, 3, 7)))),
+            successor: Some(scope(successor)), retry_key: asked.retry_key.clone(), resumed_cut: Some(cut(at)), sealed,
+        };
+        assert!(resumption_receipt(&resumed(6, 7, Some(exact(&writer, 3, 7))), &asked).is_ok());
+        assert!(resumption_receipt(&resumed(6, 9, Some(exact(&writer, 7, 9))), &asked).is_ok(), "erases moved the head past the fence");
+        assert!(resumption_receipt(&resumed(4, 7, Some(exact(&writer, 3, 7))), &asked).is_err(), "the suspended epoch is retired");
+        assert!(resumption_receipt(&resumed(6, 6, Some(exact(&writer, 3, 7))), &asked).is_err(), "a head below the fence");
+        assert!(resumption_receipt(&resumed(6, 9, None), &asked).is_err(), "the resumed head is sealed exactly");
+        assert!(resumption_receipt(&resumed(6, 9, Some(exact(&writer, 3, 7))), &asked).is_err(), "a seal of the fence is not one of the resumed head");
+    }
+
+    #[test]
+    fn suspension_requests_name_a_scope_and_a_retry_key() {
+        assert!(suspend(&proto::SuspendRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into() }).is_ok());
+        assert!(suspend(&proto::SuspendRequest { scope: None, retry_key: vec![9; 16].into() }).is_err());
+        assert!(suspend(&proto::SuspendRequest { scope: Some(scope(4)), retry_key: vec![9; 4].into() }).is_err());
+        assert!(read_suspension(&proto::ReadSuspensionRequest { scope: Some(proto::ServingScope { database_id: vec![1; 3].into(), writer_epoch: 4 }) }).is_err());
+        assert!(resume(&proto::ResumeRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into() }).is_ok());
     }
 }

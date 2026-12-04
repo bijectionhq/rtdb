@@ -462,6 +462,9 @@ impl rtdb_adapter::LifecycleBackend for BoundLifecycle {
     async fn seal_terminal(&self, _: proto::SealTerminalRequest) -> Outcome<proto::TerminalSealed> { unreachable!() }
     async fn bind_source(&self, _: proto::BindSourceRequest) -> Outcome<proto::SourceBound> { unreachable!() }
     async fn unbind_source(&self, _: proto::UnbindSourceRequest) -> Outcome<proto::SourceUnbound> { unreachable!() }
+    async fn suspend(&self, _: proto::SuspendRequest) -> Outcome<proto::SuspensionReceipt> { unreachable!() }
+    async fn read_suspension(&self, _: proto::ReadSuspensionRequest) -> Outcome<Option<proto::SuspensionReceipt>> { unreachable!() }
+    async fn resume(&self, _: proto::ResumeRequest) -> Outcome<proto::ResumptionReceipt> { unreachable!() }
 }
 
 #[tokio::test]
@@ -656,6 +659,68 @@ mod erase {
         }
         check("after the erase job").await;
 
+        running.stop().await;
+    }
+
+    #[tokio::test]
+    async fn while_suspended_a_call_naming_the_writer_epoch_is_suspended_and_an_erase_under_the_erase_authority_is_recorded() {
+        use rtdb_directory::Db;
+        use rtdb_directory::registers::suspension::{ServingScope, WriterAdmission};
+        use rtdb_directory::registers::terminal::TerminalCut;
+
+        let running = Running::start_with_options(
+            Some("secret"),
+            FlightConfig { adapter_erase: Some(Arc::new(NodeErase)), ..Default::default() },
+            &[],
+            None,
+            NodeOptions::default(),
+        ).await;
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        cell.create(DATABASE).await;
+        let serving = Arc::new(MultiServing::new(cell.writer(DATABASE, 1).await, Arc::clone(&cell.memory)));
+        let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
+        running.node.attach_multi(
+            "tenant".into(),
+            Arc::clone(&serving),
+            ApplicationPlacement { installation: DATABASE, directory_epoch: 1, segment: 1 },
+            permit,
+        ).await.unwrap();
+        let ids = [1, 2].map(EntityId::Integer);
+        let written = serving.database().lock().await.writes().transact(&request(1, vec![put("ints", &ids), erasable("ints")])).await.unwrap();
+        let fence = written.basis.position();
+        serving.database().lock().await.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
+            scope: ServingScope { db: Db(DATABASE), writer_epoch: 1 },
+            fence: Some(TerminalCut { position: fence, time_micros: None }),
+            retired_through: 0,
+        });
+        let keys = |id: i64| erase_request::Selector::Keys(proto::EraseKeys {
+            keys: vec![], ids: vec![proto::EraseId { id: Some(erase_id::Id::Integer(id)) }],
+        });
+
+        let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+        let mut bound = client.request(stream::iter(adapter_request("rtdb.adapter.v1.erase", [erase(9, "ints", keys(1))])));
+        bound.metadata_mut().insert(rtdb_adapter::WRITER_EPOCH_HEADER, "1".parse().unwrap());
+        let response: Vec<_> = client.client.do_exchange(bound).await.unwrap().into_inner().try_collect().await.unwrap();
+        let [_, reply] = response.as_slice() else { panic!("expected the schema and one Erase reply") };
+        match proto::EraseReply::decode(reply.app_metadata.clone()).unwrap().outcome.unwrap() {
+            erase_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Suspended(suspended)), .. }) => {
+                assert_eq!(suspended.scope.map(|scope| scope.writer_epoch), Some(1));
+                assert_eq!(suspended.fence_cut.map(|cut| cut.position), Some(fence));
+            }
+            other => panic!("an erase the suspended serving epoch sends is its output, and is refused: {other:?}"),
+        }
+
+        match send(&mut client, erase(10, "ints", keys(1))).await {
+            erase_reply::Outcome::Recorded(recorded) => {
+                assert!(recorded.cut.as_ref().is_some_and(|cut| cut.position > fence), "the erase moves the head past the fence");
+                let sealed = recorded.evidence.as_ref().and_then(|evidence| evidence.sealed.as_ref());
+                assert!(sealed.is_some_and(|sealed| sealed.kind() == proto::SealKind::Exact && !sealed.genesis.is_empty()),
+                    "an erase while suspended carries its own exact seal: {recorded:?}");
+            }
+            refused => panic!("an erase under the erase authority is never blocked by a suspension: {refused:?}"),
+        }
+        let (read, _) = visible(&running, "ints", At::Latest, &ids).await;
+        assert_eq!(read, vec![ids[1].clone()], "a read that names no writer epoch is served while suspended");
         running.stop().await;
     }
 }

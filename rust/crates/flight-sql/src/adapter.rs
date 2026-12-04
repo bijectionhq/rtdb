@@ -8,7 +8,7 @@ use prost::Message;
 use rtdb_adapter::{
     ChangePoll, ChangeResponse, ChangeWait, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, FeedValue, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, Rows,
     SubmitBackend, SubmitResult, Verb, WriterBinding, anomaly_refusal, changes_exchange, erase_exchange, handoff_exchange, heads_exchange, hold_exchange,
-    lifecycle_exchange, lower_data_submit,
+    lifecycle_exchange, lower_data_submit, WRITER_EPOCH_HEADER,
     feed_history::{Effect, GroupAdmission, KeyRange, Poll, Retained},
     proto::{self, ChangesRequest, EraseRecorded, EraseRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     read_exchange, receipt_submit, select_changes, submit_exchange,
@@ -29,6 +29,15 @@ use crate::{
     service::{Call, Output, Service},
     wire,
 };
+
+/// The writer epoch a call names in [`WRITER_EPOCH_HEADER`], once and in decimal; `None` when it names none.
+pub(crate) fn writer_epoch_header(metadata: &tonic::metadata::MetadataMap) -> Result<Option<u64>, Status> {
+    let mut named = metadata.get_all(WRITER_EPOCH_HEADER).iter();
+    let Some(epoch) = named.next() else { return Ok(None) };
+    let invalid = || Status::invalid_argument("x-rtdb-writer-epoch names one writer epoch in decimal");
+    if named.next().is_some() { return Err(invalid()); }
+    epoch.to_str().ok().and_then(|epoch| epoch.parse::<u64>().ok()).map(Some).ok_or_else(invalid)
+}
 
 /// The database a call's attachment serves: the id requests must name.
 fn attached_database(call: &AdapterCall) -> Option<DatabaseId> {
@@ -396,6 +405,7 @@ struct AdmittedHold {
 #[async_trait::async_trait]
 impl HoldBackend for AdmittedHold {
     async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut> {
+        self.call.bound_scope().await?;
         self.route.hold(&self.call, request).await
     }
 }
@@ -408,6 +418,7 @@ struct AdmittedErase {
 #[async_trait::async_trait]
 impl EraseBackend for AdmittedErase {
     async fn erase(&self, request: EraseRequest) -> Outcome<EraseRecorded> {
+        self.call.bound_scope().await?;
         self.route.erase(&self.call, request).await
     }
 }
@@ -664,6 +675,7 @@ struct AdmittedChanges {
 #[async_trait::async_trait]
 impl ChangesBackend for AdmittedChanges {
     async fn changes(&self, request: &ChangesRequest, wait: ChangeWait) -> Outcome<ChangePoll> {
+        self.call.bound_scope().await?;
         self.route.changes(&self.call, request, wait).await
     }
 
@@ -680,6 +692,7 @@ struct AdmittedHandoff {
 #[async_trait::async_trait]
 impl HandoffBackend for AdmittedHandoff {
     async fn handoff(&self, request: HandoffRequest) -> Outcome<(Epoch, proto::Handoff)> {
+        self.call.bound_scope().await?;
         self.route.handoff(&self.call, request).await
     }
 }
@@ -728,9 +741,20 @@ pub struct AdapterCall {
     pub database: Arc<Database>,
     pub principal: Arc<Principal>,
     pub cancellation: CancellationToken,
+    /// The writer epoch the call is bound to ([`WRITER_EPOCH_HEADER`]); `None` for a call under the database's own
+    /// authority.
+    pub writer_epoch: Option<u64>,
 }
 
 impl AdapterCall {
+    /// Admits the call's writer epoch, when it names one: `Gone` for an epoch a resume retired, `Suspended` for any while
+    /// the database is suspended.
+    async fn bound_scope(&self) -> Outcome<()> {
+        let Some(epoch) = self.writer_epoch else { return Ok(()) };
+        self.adapter("rtdb/adapter-scope", "This attachment has no adapter writer")?
+            .adapter_scope(epoch).await.map_err(|error| refusal_of(&error))
+    }
+
     fn lifecycle(&self, feature: &'static str, message: &'static str) -> Outcome<&dyn Lifecycle> {
         self.database.serving_driver().lifecycle()
             .ok_or_else(|| refusal_of(&Anomaly::unsupported(feature, message)))
@@ -783,6 +807,7 @@ impl Service {
     pub(crate) async fn adapter_exchange(
         &self,
         mut call: Call,
+        writer_epoch: Option<u64>,
         mut requests: Streaming<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
         if !call.session.caller.verified_credential {
@@ -858,6 +883,7 @@ impl Service {
             database,
             principal,
             cancellation: call.cancellation.clone(),
+            writer_epoch,
         };
         let memory = call.memory().clone();
         let requests: Output<FlightData> =
@@ -907,6 +933,7 @@ impl Service {
         let mut frames = read_exchange(
             bound,
             move |request| async move {
+                admitted.bound_scope().await?;
                 let read = route.read(admitted, request).await?;
                 let _ = published_delivery.set(read.delivery);
                 Ok(read.chunks)
@@ -966,7 +993,16 @@ impl Service {
         let database = admitted.database.clone();
         let binding = call
             .cancellation
-            .run_until_cancelled(route.bind_writer(&admitted))
+            .run_until_cancelled(async {
+                admitted.bound_scope().await?;
+                let binding = route.bind_writer(&admitted).await?;
+                match admitted.writer_epoch {
+                    Some(epoch) if epoch != binding.epoch.0 => {
+                        Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced { epoch: Some(binding.epoch.0) }))
+                    }
+                    _ => Ok(binding),
+                }
+            })
             .await
             .ok_or_else(cancelled)?;
         let backend = AdmittedSubmit {

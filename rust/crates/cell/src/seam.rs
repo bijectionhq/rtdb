@@ -14,9 +14,19 @@ use rtdb_db::{ChildBirth, CredentialRef, Roll, SourceCursor, Withdrawn};
 use rtdb_directory::{Db, Millis};
 use rtdb_directory::registers::due::DueKind;
 use rtdb_directory::registers::named::SurvivingCut;
+use rtdb_directory::registers::suspension::WriterAdmission;
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, Lsn, RootBasis, Versioned, Writer as LogWriter};
 use rtdb_log::DatabaseLog;
 use serde::{Deserialize, Serialize};
+
+/// What a park settled at, read before its seal drops the segment: the head's position, the digest of its frame, and the
+/// exact seal of the batch holding it, with its segment genesis, where the writer or the keepers still hold one.
+#[derive(Clone, Debug)]
+pub struct SettledHead {
+    pub position: u64,
+    pub frame: [u8; 32],
+    pub sealed: Option<rtdb_db::WriterSeal>,
+}
 
 /// Where a parked database's external source stands, as its `source` timer polls it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -222,6 +232,13 @@ pub trait Writer: Send + Sync {
     fn witness_beacon(&self) -> Fut<'_, ()>;
     /// Closes the writer; it appends nothing more. Called after any seal that ends this node's writing.
     fn close(&self) -> Fut<'_, ()>;
+    /// Between [`Writer::park_cold`] and [`Writer::seal_parked`]: whether every record the writer's log holds in
+    /// `(after, head]` commits nothing but an erase (storage's `WriteView::erasures_only_since`); `false` where the log no
+    /// longer holds one. Refuses `rtdb/suspension-breached` at a record that commits more.
+    fn erasures_only_since(&self, after: u64) -> Fut<'_, bool>;
+    /// Between [`Writer::park_cold`] and [`Writer::seal_parked`]: what the park settled at (storage's
+    /// `WriteView::{settled_frame, exact_seal}`); `None` at position zero.
+    fn settled_head(&self) -> Fut<'_, Option<SettledHead>>;
 }
 
 /// Storage's side of every lifecycle event that has no writer.
@@ -235,13 +252,14 @@ pub trait Storage: Send + Sync {
     /// segment `won` names; storage refuses one that does not, dropping it.
     /// Storage builds `Won{log, writer, version, root, tail}` from these: on a wake `root` is `previous`'s, on a
     /// failover or move the newest root object and the fenced segments above it.
-    fn open_writer(&self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head)
+    /// The writer admits what `admission`, the database's suspension register read before the seal, lets it.
+    fn open_writer(&self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, admission: WriterAdmission)
         -> Fut<'_, Arc<dyn Writer>>;
     /// The self-seal's storage half, over the capability the lifecycle withdrew from the old writer
     /// ([`Writer::withdraw`]): storage's `Withdrawn::reseal(store)` seals the head, which names this node's segment,
     /// onto fresh members with this node as writer, consuming the capability, and a fresh writer opens on the returned
-    /// `Won` (`open_writer`). Returns the head version the reseal installed and the new writer.
-    fn reseal_writer(&self, db: Db, withdrawn: Withdrawn) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)>;
+    /// `Won` (`open_writer`) under `admission`. Returns the head version the reseal installed and the new writer.
+    fn reseal_writer(&self, db: Db, withdrawn: Withdrawn, admission: WriterAdmission) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)>;
     /// Whether `db`, whose `Cold` head root is `root`, may serve: a declared-loss successor (the parent its fold
     /// names, storage's `MultiDatabase::lost_parent`, here read from its `ForkRoot`) serves only once the parent's
     /// checked `End` names it as its lost successor (`DomainStorage::admits_cold_root`). A wake refuses

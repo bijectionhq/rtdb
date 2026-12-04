@@ -1198,6 +1198,10 @@ impl Adapter for MultiServing {
                 .await.ok_or_else(interrupted)?
         }).await
     }
+
+    async fn adapter_scope(&self, writer_epoch: u64) -> Result<()> {
+        self.database.lock().await.require_scope(writer_epoch)
+    }
 }
 
 #[async_trait]

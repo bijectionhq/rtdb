@@ -11,6 +11,10 @@ use super::CellLifecycle;
 impl CellLifecycle {
     /// Wake (`Cold → Hot{me}`), or, with `failover`, take over from a writer silent for `q` (`Hot → Hot{me}`).
     ///
+    /// Each attempt reads the database's suspension register after the head and before its seal: a seal that wins at
+    /// the version read was not preceded by any other, so a suspension written before it is in what this read found,
+    /// and the writer installed admits no commit while the database is suspended, under an epoch above the suspended one.
+    ///
     /// The `awake` timer is created before the CAS (timer before decision): if this node dies after winning, the timer
     /// finds the database `Hot` with a silent writer and fails it over. A losing CAS leaves only that timer, which
     /// finds another writer or a parked head and settles.
@@ -38,8 +42,9 @@ impl CellLifecycle {
             {
                 return Err(loss_undeclared(db));
             }
+            let admission = self.admission(db).await?;
             match self.seal_me(db, &current).await? {
-                Ok(sealed) => return self.install(db, sealed, current.value).await,
+                Ok(sealed) => return self.install(db, sealed, current.value, admission).await,
                 Err(error) => match decide::wake_refused(&error, &place, self.options.me) {
                     WakeRefused::Again => continue,
                     WakeRefused::Answer(outcome) => return Ok(outcome),
@@ -118,7 +123,8 @@ impl CellLifecycle {
         // No capability to reseal with (an adapter handoff took it, or an earlier withdrawal): the head stays `Hot{me}`
         // with no writer here, which the next request seals onward through a wake, or the `awake` timer fails over.
         let Some(withdrawn) = withdrawn? else { return Ok(false) };
-        let (version, writer) = self.storage.reseal_writer(db, withdrawn).await?;
+        let admission = self.admission(db).await?;
+        let (version, writer) = self.storage.reseal_writer(db, withdrawn, admission).await?;
         self.adopt_writer(db, version, writer).await?;
         Ok(true)
     }

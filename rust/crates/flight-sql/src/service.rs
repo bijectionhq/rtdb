@@ -835,8 +835,9 @@ impl FlightService for Service {
             && !self.0.config.store_only
         {
             let call = rtdb_types::boxed(|| self.call_with_kind(&request, 0, CallKind::Adapter)).await?;
+            let writer_epoch = crate::adapter::writer_epoch_header(request.metadata()).map_err(|error| call.error(error))?;
             return rtdb_types::boxed(|| {
-                self.adapter_exchange(call, request.into_inner())
+                self.adapter_exchange(call, writer_epoch, request.into_inner())
             }).await;
         }
         let call = self.call(&request, 0).await?;

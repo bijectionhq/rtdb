@@ -1978,3 +1978,131 @@ async fn a_terminal_seal_of_an_awake_database_parks_it_and_checks_the_exact_head
     let (_, sealed) = x.lifecycle.seal_terminal("n", decision, false).await.expect("seal_terminal");
     assert_eq!(sealed, Some(TerminalAnswer::Sealed(decision)));
 }
+
+// -------------------------------------------------------------------------------------------------
+// Hard suspension
+
+mod suspension {
+    use rtdb_directory::registers::suspension::{ServingScope, SuspensionRecord, WriterAdmission};
+
+    use super::*;
+    use crate::lifecycle::SUSPENSION_UNVERIFIED;
+    use crate::wire::{SuspensionAnswer, SuspensionRefusal};
+
+    struct Suspended {
+        storage: Arc<FakeStorage>,
+        registers: Registers,
+        x: Node,
+        y: Node,
+        db: Db,
+        epoch: u64,
+        answer: SuspensionAnswer,
+    }
+
+    /// `n` on two nodes of one pool, written by `x` under `epoch` and suspended there.
+    async fn suspended() -> Suspended {
+        let registers = registers();
+        let storage = Arc::new(FakeStorage::default());
+        let p = pool("p");
+        let shared = SharedLog::default();
+        let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
+        let y = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(2)))], "y", key(2));
+        let db = created(&x, "n").await;
+        assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+        let epoch = x.lifecycle.version(db).expect("x writes it").0;
+        let (outcome, answer) = x.lifecycle.suspend("n", epoch, vec![9; 16]).await.expect("suspend");
+        assert_eq!(outcome, Outcome::Done);
+        Suspended { storage, registers, x, y, db, epoch, answer: answer.expect("the suspend reached its register") }
+    }
+
+    #[tokio::test]
+    async fn a_suspend_parks_the_database_and_a_wake_on_another_node_installs_no_serving_writer() {
+        let Suspended { storage, x, y, db, epoch, answer, .. } = suspended().await;
+        let SuspensionAnswer::Suspended { suspension } = answer else { panic!("{answer:?}") };
+        assert_eq!(suspension.scope, ServingScope { db, writer_epoch: epoch });
+        assert!(matches!(head(&x.log, db).await.value, Head::Cold { .. }), "the suspension parked the database");
+        assert!(x.lifecycle.writing().is_empty());
+
+        assert_eq!(y.lifecycle.wake(db, false).await.expect("y wakes"), Outcome::Writing { db });
+        assert!(y.lifecycle.version(db).expect("y writes it").0 > epoch, "no seal is ever under the suspended epoch");
+        assert_eq!(storage.admissions.lock().get(&db).copied(), Some(WriterAdmission::Suspended {
+            scope: suspension.scope, fence: Some(suspension.fence), retired_through: 0,
+        }), "the writer the wake installed commits nothing but an erase");
+    }
+
+    #[tokio::test]
+    async fn a_retried_suspend_answers_the_same_receipt_and_any_other_is_refused() {
+        let Suspended { x, db, epoch, answer, .. } = suspended().await;
+        let (_, again) = x.lifecycle.suspend("n", epoch, vec![9; 16]).await.expect("suspend again");
+        assert_eq!(again, Some(answer.clone()), "a retry under the same key answers the same receipt");
+        let SuspensionAnswer::Suspended { suspension } = answer else { panic!("Suspended") };
+        let (_, other) = x.lifecycle.suspend("n", epoch, vec![1; 16]).await.expect("suspend under another key");
+        assert_eq!(other, Some(SuspensionAnswer::Refused {
+            refusal: SuspensionRefusal::Suspended { scope: ServingScope { db, writer_epoch: epoch }, fence: Some(suspension.fence) },
+        }));
+    }
+
+    #[tokio::test]
+    async fn a_suspend_naming_an_epoch_the_database_has_not_run_under_is_fenced() {
+        let registers = registers();
+        let storage = Arc::new(FakeStorage::default());
+        let x = node(&registers, &storage, vec![(pool("p"), SharedLog::default().as_writer(key(1)))], "x", key(1));
+        let db = created(&x, "n").await;
+        assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+        let epoch = x.lifecycle.version(db).expect("x writes it").0;
+        let (_, fenced) = x.lifecycle.suspend("n", epoch + 1, vec![9; 16]).await.expect("suspend");
+        assert_eq!(fenced, Some(SuspensionAnswer::Refused { refusal: SuspensionRefusal::Fenced { epoch: Some(epoch) } }));
+        assert_eq!(registers.suspensions().suspension(x.lifecycle.cell(), db).await.unwrap(), None, "nothing was recorded");
+        assert_eq!(x.lifecycle.writing(), vec![db], "nor parked");
+    }
+
+    #[tokio::test]
+    async fn a_resume_admits_a_new_epoch_at_the_head_and_retires_the_old_one() {
+        let Suspended { storage, x, db, epoch, .. } = suspended().await;
+        let (_, resumed) = x.lifecycle.resume("n", epoch, vec![8; 16]).await.expect("resume");
+        let Some(SuspensionAnswer::Resumed { resume, successor_epoch }) = resumed.clone() else { panic!("{resumed:?}") };
+        assert!(successor_epoch > epoch);
+        assert_eq!(resume.resumed.position, resume.suspension.fence.position, "nothing moved the head while suspended");
+        assert_eq!(x.lifecycle.version(db).map(|version| version.0), Some(successor_epoch), "the resume wakes the database under it");
+        assert!(matches!(storage.admissions.lock().get(&db), Some(WriterAdmission::Serving { retired_through }) if *retired_through >= epoch));
+
+        let (_, again) = x.lifecycle.resume("n", epoch, vec![8; 16]).await.expect("resume again");
+        assert_eq!(again, resumed, "a retry under the same key answers the same receipt");
+        let (_, other) = x.lifecycle.resume("n", epoch, vec![7; 16]).await.expect("resume under another key");
+        assert_eq!(other, Some(SuspensionAnswer::Refused { refusal: SuspensionRefusal::Retired }));
+        let (_, old) = x.lifecycle.suspend("n", epoch, vec![6; 16]).await.expect("suspend the old epoch");
+        assert_eq!(old, Some(SuspensionAnswer::Refused { refusal: SuspensionRefusal::Retired }), "the old epoch is gone");
+        let (_, next) = x.lifecycle.suspend("n", successor_epoch, vec![5; 16]).await.expect("suspend the new epoch");
+        assert!(matches!(next, Some(SuspensionAnswer::Suspended { .. })));
+    }
+
+    #[tokio::test]
+    async fn a_resume_after_writes_under_the_suspension_answers_the_head_they_moved_to_once_each_is_verified() {
+        let Suspended { x, db, epoch, .. } = suspended().await;
+        assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+        forked(&x, "n", "s").await;
+        let (_, resumed) = x.lifecycle.resume("n", epoch, vec![8; 16]).await.expect("resume");
+        let Some(SuspensionAnswer::Resumed { resume, .. }) = resumed else { panic!("{resumed:?}") };
+        assert!(resume.resumed.position > resume.suspension.fence.position, "the head moved past the fence");
+        assert!(resume.sealed.is_some(), "the resumed head carries its exact seal");
+    }
+
+    #[tokio::test]
+    async fn a_resume_refuses_while_a_record_under_the_suspension_is_not_a_verified_erase() {
+        let Suspended { storage, registers, x, db, epoch, .. } = suspended().await;
+        assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+        forked(&x, "n", "s").await;
+        storage.breach.store(true, Ordering::SeqCst);
+        let refused = x.lifecycle.resume("n", epoch, vec![8; 16]).await.unwrap_err();
+        assert_eq!(refused.code, SUSPENSION_UNVERIFIED);
+        let standing = registers.suspensions().suspension(x.lifecycle.cell(), db).await.unwrap().expect("recorded");
+        assert!(matches!(standing.value, SuspensionRecord::Suspended { .. }), "the suspension stands");
+    }
+
+    #[tokio::test]
+    async fn a_cold_restore_of_a_suspended_database_is_suspended() {
+        let Suspended { x, .. } = suspended().await;
+        let refused = x.lifecycle.restore("n", 1, None).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_types::SUSPENDED);
+    }
+}

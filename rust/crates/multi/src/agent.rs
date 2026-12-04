@@ -32,6 +32,7 @@ use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_directory::registers::member::{MemberKey, MemberRecord};
 use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_directory::registers::ring_position;
+use rtdb_directory::registers::suspension::WriterAdmission;
 use rtdb_identity::{NodeIdentity, Standing};
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Predecessor, Refusal, Versioned, Writer as LogWriter};
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
@@ -46,7 +47,7 @@ use rtdb_cell::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
 use rtdb_cell::edge::writer_digest;
 use rtdb_cell::decide::{Outcome, loss_undeclared};
 use rtdb_cell::lifecycle::{CellLifecycle, Options as CellOptions, Timing, checked};
-use rtdb_cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, SourceDeclaration, SourcePoll, Storage, Writer};
+use rtdb_cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, SettledHead, SourceDeclaration, SourcePoll, Storage, Writer};
 use rtdb_cell::wire::parse_writer;
 use rtdb_cell::timers::{LocalRequests, Runner, TimerSink};
 use admission::{Activation, Admission, AdmissionOptions, Admitted, Load, store_prefix};
@@ -543,7 +544,9 @@ impl Agent {
     /// `writer` is the capability the CAS's seal returned (`Sealed::Hot`): the only one that appends to the segment `won`
     /// names. Any refusal here drops it, which zeroizes its keys; the head stays `Hot{me}` with no writer, which the
     /// next request self-seals or the `awake` timer fails over.
-    async fn open(&self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head) -> Result<Arc<dyn Writer>> {
+    async fn open(
+        &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, admission: WriterAdmission,
+    ) -> Result<Arc<dyn Writer>> {
         let Some(segment) = won.value.segment() else {
             return Err(Anomaly::fault("rtdb.multi/open", "A writer opens only on a Hot head"));
         };
@@ -578,13 +581,13 @@ impl Agent {
             }
             Head::End { .. } => return Err(Anomaly::fault("rtdb.multi/open", "An ended head has no writer to open")),
         };
-        self.open_won(db, won).await
+        self.open_won(db, won, admission).await
     }
 
     /// Opens a fresh writer of `db` on `won` and attaches it to the serving node. A declared-loss successor whose
     /// parent's checked `End` does not name it is refused `rtdb.multi/loss-undeclared` (the fold's marker outlives its
     /// `ForkRoot`, so this holds after the successor cut roots of its own).
-    async fn open_won(&self, db: Db, won: Won) -> Result<Arc<dyn Writer>> {
+    async fn open_won(&self, db: Db, won: Won, admission: WriterAdmission) -> Result<Arc<dyn Writer>> {
         let db_id = LineageDbId(db.0);
         let version = won.version;
         let segment = won.segment().id.0;
@@ -596,6 +599,7 @@ impl Agent {
         })?;
         let mut database = self.databases.writer_database(db_id).await?;
         database.seat_lifecycle().read_fresh(self.fresh.of(db));
+        database.seat_lifecycle().admit_writes(admission);
         database.seat_lifecycle().open_writer(won).await?;
         if !self.loss_declared(db, database.lost_parent()).await? {
             return Err(loss_undeclared(db));
@@ -606,7 +610,10 @@ impl Agent {
         let jobs = Arc::new(Notify::new());
         let planned = serving.database().lock().await.flush_read().job_root().map(|root| (root.through, root.digest));
         self.run_jobs(db_id, &serving, Arc::clone(&jobs)).await;
-        self.run_source(db_id, &serving).await;
+        // A suspended writer commits no ingested batch: its source starts with the writer a resume opens.
+        if matches!(admission, WriterAdmission::Serving { .. }) {
+            self.run_source(db_id, &serving).await;
+        }
         let appends = self.watch_appends(db_id, serving.watch_applied().await);
         let now = tokio::time::Instant::now();
         self.holdings.lock().insert(db_id, Tenancy {
@@ -892,9 +899,9 @@ impl Storage for NodeStorage {
     }
 
     fn open_writer(
-        &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head,
+        &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, admission: WriterAdmission,
     ) -> Fut<'_, Arc<dyn Writer>> {
-        Box::pin(async move { self.agent()?.open(db, log, won, writer, previous).await })
+        Box::pin(async move { self.agent()?.open(db, log, won, writer, previous, admission).await })
     }
 
     /// The self-seal of the writer `withdrawn` took out of its database ([`Writer::withdraw`]): its capability seals
@@ -902,7 +909,7 @@ impl Storage for NodeStorage {
     /// Logkeeper refused before it sent any fence, the capability comes back and the old segment is still writable:
     /// the writer reopens on it and the next tick reseals again. Otherwise the reseal's refusal stands, the capability is
     /// gone, and the head stays `Hot{me}` with no writer here, which the next request or the `awake` timer seals onward.
-    fn reseal_writer(&self, db: Db, withdrawn: Withdrawn) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)> {
+    fn reseal_writer(&self, db: Db, withdrawn: Withdrawn, admission: WriterAdmission) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)> {
         Box::pin(async move {
             let agent = self.agent()?;
             let buffers = agent.databases.storage().buffers();
@@ -917,7 +924,7 @@ impl Storage for NodeStorage {
                 Err(ResealRefused { anomaly, withdrawn: None }) => return Err(anomaly),
             };
             let version = won.version;
-            Ok((version, agent.open_won(db, won).await?))
+            Ok((version, agent.open_won(db, won, admission).await?))
         })
     }
 
@@ -1237,6 +1244,19 @@ impl Writer for NodeWriter {
         Box::pin(async move {
             self.agent()?.retire(self.db_id).await;
             Ok(())
+        })
+    }
+
+    fn erasures_only_since(&self, after: u64) -> Fut<'_, bool> {
+        Box::pin(async move { self.serving.database().lock().await.write_view().erasures_only_since(after).await })
+    }
+
+    fn settled_head(&self) -> Fut<'_, Option<SettledHead>> {
+        Box::pin(async move {
+            let database = self.serving.database().lock().await;
+            let Some((position, frame)) = database.write_view().settled_frame().await? else { return Ok(None) };
+            let sealed = database.write_view().exact_seal(position).await?;
+            Ok(Some(SettledHead { position, frame, sealed }))
         })
     }
 }
