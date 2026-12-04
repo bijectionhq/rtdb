@@ -8,12 +8,8 @@
 //! RTDB-only: where the default database has a placed-receipt codec, the token is sealed instead, binding it to the
 //! issuing principal, history and storage generation. An XTDB node refuses a sealed token as an invalid basis.
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
-
 use rtdb_query::QueryContext;
 use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, Result, TimeBasis};
-use rtdb_types::Instant;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
@@ -30,29 +26,10 @@ struct SealedBasis {
     times: TimeBasis,
 }
 
-fn capture(view: &rtdb_query::SqlSnapshotView, include_empty: bool) -> Result<TimeBasis> {
-    if let Some(basis) = &view.token_basis {
-        for name in view.catalog.database_names() {
-            if view.catalog.database(name)?.partitions().iter().any(rtdb_fold::snapshot::Snapshot::has_overlays) { return Err(overlaid()); }
-        }
-        return Ok(basis.clone());
-    }
-    let mut databases = BTreeMap::new();
-    for name in view.catalog.database_names() {
-        let mut times = Vec::new();
-        for snapshot in view.catalog.database(name)?.partitions() {
-            if snapshot.has_overlays() { return Err(overlaid()); }
-            times.push(snapshot.system_time_cap().or(snapshot.tx_basis().map(|head| head.system_time)).map(Instant::from));
-        }
-        if include_empty || times.iter().any(Option::is_some) { databases.insert(name.to_owned(), times); }
-    }
-    Ok(TimeBasis { databases })
-}
-
 fn encode(view: &rtdb_query::SqlSnapshotView, owner: Option<&str>, codec: Option<&dyn crate::placed_receipts::PlacedReceiptCodec>, include_empty: bool) -> Result<String> {
-    let times = capture(view, include_empty)?;
+    let times = view.portable_times(include_empty)?;
     let Some(codec) = codec else { return Ok(rtdb_format::basis::encode_time_basis(&times)); };
-    let cut = view.catalog.database(view.database())?.partitions().first().and_then(|snapshot| snapshot.catalog_cut());
+    let cut = view.portable_catalog_cut()?;
     let sealed = SealedBasis { owner: owner.map(str::to_owned), history: codec.scope().history_fingerprint(), cut, times };
     Ok(format!("{SEALED_PREFIX}{}", codec.seal_snapshot(&serde_json::to_vec(&sealed).map_err(|error| invalid_basis(error.to_string()))?)?))
 }
@@ -74,13 +51,11 @@ fn invalid_basis(detail: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect("xtdb.basis/invalid-basis", format!("Invalid basis: {detail}"))
 }
 
-fn overlaid() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unsupported, "rtdb/snapshot-token-overlay", "A SQL snapshot token cannot name a read with world overlays")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{collections::BTreeMap, sync::Arc};
+    use rtdb_types::Instant;
     use rtdb_fold::PartitionState;
     use rtdb_fold::live::TransactionBuffer;
     use rtdb_fold::snapshot::Snapshot;
@@ -116,7 +91,10 @@ mod tests {
             let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(), &CancellationToken::new())?;
             let databases = times.map(|times| BTreeMap::from([("xtdb".into(), times.to_vec())])).unwrap_or_default();
             let view = SqlSnapshotView::at_times(&context, &TimeBasis { databases })?;
-            Ok(view.catalog.database("xtdb")?.partitions()[0].clone())
+            let snapshot = view.catalog.database("xtdb")?.partitions()[0].clone();
+            assert_eq!(view.portable_times(true)?.databases["xtdb"], vec![snapshot.system_time_cap().map(Instant::from)]);
+            assert_eq!(view.portable_catalog_cut()?, snapshot.catalog_cut());
+            Ok(snapshot)
         };
         let partition = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let apply = |key| {

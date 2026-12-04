@@ -1,5 +1,4 @@
 # Known violations of dev/doc/crate-graph-target.md.
 # KIND SRC DST # LANE REASON
 # Remove the row here and in the target when the violation is fixed.
-normal rtdb-session rtdb-fold # cut-wiring The Control plane database-handle rule puts read-view capture behind the cell-issued handle.
 normal rtdb-session rtdb-tx # cut-wiring The Control plane database-handle rule puts transaction submission and observation behind the cell-issued handle.

@@ -29,6 +29,30 @@ pub struct SqlSnapshotView {
 impl SqlSnapshotView {
     pub fn database(&self) -> &str { &self.catalog.default_database }
 
+    /// The catalog times a SQL snapshot token can carry.
+    pub fn portable_times(&self, include_empty: bool) -> Result<TimeBasis> {
+        if let Some(basis) = &self.token_basis {
+            for name in self.catalog.database_names() {
+                if self.catalog.database(name)?.partitions().iter().any(rtdb_fold::snapshot::Snapshot::has_overlays) { return Err(overlaid()); }
+            }
+            return Ok(basis.clone());
+        }
+        let mut databases = BTreeMap::new();
+        for name in self.catalog.database_names() {
+            let mut times = Vec::new();
+            for snapshot in self.catalog.database(name)?.partitions() {
+                if snapshot.has_overlays() { return Err(overlaid()); }
+                times.push(snapshot.system_time_cap().or(snapshot.tx_basis().map(|head| head.system_time)).map(Instant::from));
+            }
+            if include_empty || times.iter().any(Option::is_some) { databases.insert(name.to_owned(), times); }
+        }
+        Ok(TimeBasis { databases })
+    }
+
+    pub fn portable_catalog_cut(&self) -> Result<Option<rtdb_types::CatalogCut>> {
+        Ok(self.catalog.database(self.database())?.partitions().first().and_then(|snapshot| snapshot.catalog_cut()))
+    }
+
     pub fn retained_bytes(&self) -> Result<usize> {
         let bytes = self.token_basis.as_ref().map(basis_bound).transpose()?.unwrap_or_default();
         self.timezone.capacity().checked_add(catalog_bound(&self.catalog)?)
@@ -88,6 +112,10 @@ pub(crate) struct ReadBasis {
     pub token: Option<String>,
     admitted_token: Option<String>,
     _reservation: Arc<MemoryReservation>,
+}
+
+fn overlaid() -> Anomaly {
+    Anomaly::new(rtdb_types::AnomalyCategory::Unsupported, "rtdb/snapshot-token-overlay", "A SQL snapshot token cannot name a read with world overlays")
 }
 
 fn size_error() -> Anomaly { invalid("settings-size", "Query setting metadata exceeds addressable memory") }
