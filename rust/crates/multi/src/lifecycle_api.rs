@@ -34,7 +34,8 @@
 //! credential in the key home and carries no secret.
 //!
 //! `named/<cell>/<db>` carries a birth name and, for reserved databases, its tenant access.
-//! Readers confirm the current binding in `name/<pool>/<name>`.
+//! An attached fork takes its name and grants from `fork-attachment/<pool>/<db>` in its reservation pool.
+//! Readers confirm the current binding in `name/<pool>/v2/<hh>/<name>`.
 //! A restore that undoes nothing (at or past the head's time) succeeds with no marker.
 //!
 //! **The admin verbs.** `rtdb.admin.v1` names a deployment, not a database id, and its caller keeps no retry key, so the
@@ -77,7 +78,7 @@ use rtdb_adapter_server::protocol::{LifecycleBackend, Outcome as Reply, Suspensi
 use rtdb_store::directory::{Cell, Db, Millis, Pool, Put, Registers, Tagged};
 use rtdb_identity::Clock as _;
 use rtdb_store::directory::registers::retry::{ForkRetry, RetryId, RetryRecord, RetryTimer};
-use rtdb_store::directory::registers::named::{LossRecord, LossStage, NamedRecord, Provisioned};
+use rtdb_store::directory::registers::named::{ForkAttachment, LossRecord, LossStage, NamedRecord, Provisioned};
 use rtdb_types::tenant_access::TenantAccess;
 use rtdb_store::directory::registers::name::NameRecord;
 use rtdb_store::directory::registers::route::Tier;
@@ -644,8 +645,8 @@ impl LifecycleApi {
         // A terminal seal's decision is the terminal register's, keyed by the decision itself: it keeps no retry record.
         if let Some(subject) = request.subject()
             && let Ok(db) = chosen_id(subject)
-            && let Some(provisioned) = self.registers().named_records().named(self.cell(), db).await
-                .map_err(|error| refusal(&error))?.and_then(|named| named.value.provisioned)
+            && let Some(provisioned) = self.registers().named_records().binding(self.cell(), db).await
+                .map_err(|error| refusal(&error))?.and_then(|named| named.provisioned)
         {
             if provisioned.access == TenantAccess::Hidden {
                 return Err(gone(GoneCause::Unspecified));
@@ -852,17 +853,9 @@ impl LifecycleApi {
             {
                 return Ok(Err(Reason::Forbidden(Empty {})));
             }
-            let records = self.registers().named_records();
-            let feed_key = rtdb_types::feed_key::at_birth(&request.feed_key, db.0);
-            let birth = NamedRecord { feed_key: feed_key.clone(), ..NamedRecord::new(&request.name) };
-            if records.put_named(self.cell(), db, None, &birth).await? == Put::Conflict
-                && records.named(self.cell(), db).await?.is_none_or(|record| record.value.feed_key != feed_key)
-            {
-                return Ok(Err(Reason::KeyConflict(Empty {})));
-            }
             Act::Create { name: request.name.clone(), tier: self.options.tier, window_secs, db: Some(db), source, claimed }
         } else {
-            let access = granted(&request.grants)?;
+            let access = TenantAccess::Granted { principals: grant_principals(&request.grants)? };
             let provisioned = Provisioned {
                 owner: id.clone(), request: digest.to_owned(), pool: pool.clone(), tier: self.options.tier,
                 history: history.0, access, is_fork: false,
@@ -933,8 +926,8 @@ impl LifecycleApi {
 
     /// The pool the name `db`'s `named/` record names routes to.
     async fn routed_pool(&self, db: Db) -> Result<Option<Pool>> {
-        let Some(named) = self.registers().named_records().named(self.cell(), db).await? else { return Ok(None) };
-        Ok(self.registers().routes().route(self.cell(), &named.value.name).await?.map(|route| route.value.pool))
+        let Some(named) = self.registers().named_records().binding(self.cell(), db).await? else { return Ok(None) };
+        Ok(self.registers().routes().route(self.cell(), &named.name).await?.map(|route| route.value.pool))
     }
 
     async fn reserve(&self, db: Db, name: &str, requested_key: &[u8], provisioned: Provisioned) -> Result<()> {
@@ -956,7 +949,7 @@ impl LifecycleApi {
             };
         }
         let value = NamedRecord { provisioned: Some(provisioned.clone()), feed_key: feed_key.clone(), ..NamedRecord::new(name) };
-        match records.put_named(self.cell(), db, None, &value).await? {
+        match records.create_named(self.cell(), db, &value).await? {
             Put::Applied(_) => Ok(()),
             Put::Conflict => {
                 if records.named(self.cell(), db).await?.is_some_and(|current| current.value.feed_key == feed_key && current.value.provisioned.as_ref() == Some(&provisioned)) {
@@ -1001,31 +994,34 @@ impl LifecycleApi {
     async fn attach(&self, caller: &Caller, id: &RetryId, request: &proto::AttachRequest) -> Result<Reply<Done>> {
         let db = chosen_id(&request.child_database_id)?;
         rtdb_types::lineage::validate_deployment_name(&request.name)?;
-        let access = granted(&request.grants)?;
+        let attachment = ForkAttachment { name: request.name.clone(), principals: grant_principals(&request.grants)? };
         let records = self.registers().named_records();
-        let Some(mut observed) = records.named(self.cell(), db).await? else { return Ok(Err(fork_never_admitted())); };
-        let Some(provisioned) = observed.value.provisioned.as_mut() else { return Ok(Err(fork_never_admitted())); };
+        let Some(provisioned) = records.named(self.cell(), db).await?.and_then(|named| named.value.provisioned) else {
+            return Ok(Err(fork_never_admitted()));
+        };
         if &provisioned.owner != id || !provisioned.is_fork || !caller.admits(&provisioned.pool) {
             return Ok(Err(Reason::Forbidden(Empty {})));
         }
-        let pool = provisioned.pool.clone();
+        let pool = provisioned.pool;
         let tier = provisioned.tier;
         let history = provisioned.history;
-        if provisioned.access == TenantAccess::Hidden {
-            let admitted = self.fork_retry(id).await?
-                .filter(|record| record.value.fork.as_ref().is_some_and(|fork| !fork.expired))
-                .and_then(|record| record.value.outcome)
-                .and_then(|outcome| decode_reply(Verb::Fork, &unhex(&outcome)?));
-            if !matches!(admitted, Some(Ok(Done::Forked(forked))) if forked.database_id == request.child_database_id) {
-                return Ok(Err(fork_never_admitted()));
+        match records.fork_attachment(&pool, db).await? {
+            Some(existing) if existing != attachment => return Ok(Err(Reason::KeyConflict(Empty {}))),
+            Some(_) => {}
+            None => {
+                let admitted = self.fork_retry(id).await?
+                    .filter(|record| record.value.fork.as_ref().is_some_and(|fork| !fork.expired))
+                    .and_then(|record| record.value.outcome)
+                    .and_then(|outcome| decode_reply(Verb::Fork, &unhex(&outcome)?));
+                if !matches!(admitted, Some(Ok(Done::Forked(forked))) if forked.database_id == request.child_database_id) {
+                    return Ok(Err(fork_never_admitted()));
+                }
+                if records.create_fork_attachment(&pool, db, &attachment).await? == Put::Conflict
+                    && records.fork_attachment(&pool, db).await?.as_ref() != Some(&attachment)
+                {
+                    return Ok(Err(Reason::KeyConflict(Empty {})));
+                }
             }
-            provisioned.access = access;
-            observed.value.name.clone_from(&request.name);
-            if matches!(records.put_named(self.cell(), db, Some(&observed.tag), &observed.value).await?, Put::Conflict) {
-                return Ok(Err(unavailable()));
-            }
-        } else if provisioned.access != access || observed.value.name != request.name {
-            return Ok(Err(Reason::KeyConflict(Empty {})));
         }
         let act = Act::AttachFork { name: request.name.clone(), db, tier };
         let acted = self.acts.act(&pool, Some(db), &act).await?;
@@ -1058,9 +1054,14 @@ impl LifecycleApi {
                     provisioned.owner = id.clone();
                     provisioned.history = kept.0;
                     provisioned.is_fork = false;
-                    update_named(self.registers(), self.cell(), kept, keep_as, |record| {
-                        record.provisioned = Some(provisioned.clone());
-                    }).await?;
+                    let birth = NamedRecord { provisioned: Some(provisioned), ..NamedRecord::new(keep_as) };
+                    let records = self.registers().named_records();
+                    if records.create_named(self.cell(), kept, &birth).await? == Put::Conflict
+                        && records.named(self.cell(), kept).await?.is_none_or(|record|
+                            record.value.name != birth.name || record.value.provisioned != birth.provisioned)
+                    {
+                        return Ok(Err(Reason::KeyConflict(Empty {})));
+                    }
                 }
                 Some(kept)
             }
@@ -1338,15 +1339,15 @@ impl LifecycleApi {
     async fn resolve(&self, caller: &Caller, database_id: &[u8]) -> Result<std::result::Result<Resolved, Reason>> {
         let db = Db(uuid::Uuid::from_slice(database_id)
             .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
-        let Some(named) = self.registers().named_records().named(self.cell(), db).await? else { return Ok(Err(gone(GoneCause::Unspecified))) };
-        let name = named.value.name.clone();
+        let Some(named) = self.registers().named_records().binding(self.cell(), db).await? else { return Ok(Err(gone(GoneCause::Unspecified))) };
+        let name = named.name.clone();
         let Some(route) = self.registers().routes().route(self.cell(), &name).await? else { return Ok(Err(gone(GoneCause::Dropped))) };
         if !caller.admits(&route.value.pool) { return Ok(Err(Reason::Forbidden(Empty {}))) }
         let state = self.registers().names().name(&route.value.pool, &name).await?.map(|observed| observed.value);
         if state.as_ref().and_then(NameRecord::serving) != Some(db) {
-            return Ok(Err(gone_for(Some((db, &named.value)), state)));
+            return Ok(Err(gone_for(Some((db, &named)), state)));
         }
-        Ok(Ok(Resolved { db, name, pool: route.value.pool, tier: route.value.tier, named: named.value }))
+        Ok(Ok(Resolved { db, name, pool: route.value.pool, tier: route.value.tier, named }))
     }
 
     /// An act's outcome as the adapter answers it: the database it made, if any, or the refusal. `subject` is the
@@ -1616,23 +1617,20 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
     }
 }
 
-/// Records the hint `named/<cell>/<db> = name`, only once `name/<pool>/<name>` binds `db`: a name that does not bind
-/// it writes nothing. A record naming another name is stale (the database was never bound there) and is repaired.
+/// Records a birth hint once the name binds the database. A reserved fork uses its pool's attachment instead.
 pub(crate) async fn name_database(registers: &Registers, cell: &Cell, pool: &Pool, db: Db, name: &str) -> Result<()> {
     if registers.names().name(pool, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
         tracing::debug!(target: "rtdb_multi::lifecycle", %db, name, "The name does not bind the database; named/ is not written");
         return Ok(());
     }
-    for _ in 0..4 {
-        let observed = registers.named_records().named(cell, db).await?;
-        if observed.as_ref().is_some_and(|observed| observed.value.name == name) { return Ok(()); }
-        let mut record = observed.as_ref().map_or_else(|| NamedRecord::new(name), |record| record.value.clone());
-        record.name = name.to_owned();
-        if let Put::Applied(_) = registers.named_records().put_named(cell, db, observed.as_ref().map(|observed| &observed.tag), &record).await? {
-            return Ok(());
-        }
+    let records = registers.named_records();
+    let mut existing = records.binding(cell, db).await?;
+    if existing.is_none() {
+        if let Put::Applied(_) = records.create_named(cell, db, &NamedRecord::new(name)).await? { return Ok(()); }
+        existing = records.binding(cell, db).await?;
     }
-    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/named", format!("{db}'s named record kept changing; retry")))
+    if existing.is_some_and(|record| record.name == name) { return Ok(()); }
+    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/named", format!("{db}'s birth record disagrees with {name}'s binding")))
 }
 
 pub(crate) async fn drop_named(registers: &Registers, acts: &dyn Acts, pool: &Pool, name: &str) -> Result<Outcome> {
@@ -1687,7 +1685,7 @@ pub(crate) async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn 
         .ok_or_else(|| Anomaly::fault("rtdb.multi/loss-prefix", "A prepared loss answered no surviving prefix"))?;
     let loss = LossRecord { successor, surviving, stage: LossStage::Pending };
     update_named(registers, cell, db, name, |record| record.loss = Some(loss)).await?;
-    let access = registers.named_records().named(cell, db).await?.and_then(|named| named.value.provisioned)
+    let access = registers.named_records().binding(cell, db).await?.and_then(|named| named.provisioned)
         .map(|mut provisioned| {
             provisioned.is_fork = false;
             provisioned
@@ -1727,7 +1725,12 @@ async fn update_named(registers: &Registers, cell: &Cell, db: Db, name: &str, ch
         let mut record = observed.as_ref().map_or_else(|| NamedRecord::new(name), |observed| observed.value.clone());
         change(&mut record);
         if observed.as_ref().is_some_and(|observed| observed.value == record) { return Ok(()); }
-        if let Put::Applied(_) = registers.named_records().put_named(cell, db, observed.as_ref().map(|observed| &observed.tag), &record).await? {
+        let records = registers.named_records();
+        let written = match observed {
+            Some(observed) => records.replace_named(cell, db, &observed.tag, &record).await?,
+            None => records.create_named(cell, db, &record).await?,
+        };
+        if let Put::Applied(_) = written {
             return Ok(());
         }
     }
@@ -1795,11 +1798,11 @@ fn decided(reply: &Reply<Done>) -> bool {
 
 fn fork_never_admitted() -> Reason { Reason::ForkNeverAdmitted(Empty {}) }
 
-fn granted(principals: &[String]) -> Result<TenantAccess> {
+fn grant_principals(principals: &[String]) -> Result<std::collections::BTreeSet<String>> {
     if principals.len() > 64 || principals.iter().any(|id| id.is_empty() || id.len() > 256 || id.chars().any(char::is_control) || id == "*") {
         return Err(Anomaly::incorrect("rtdb.multi/provisioning-grants", "Provisioning grants name up to 64 exact principal IDs"));
     }
-    Ok(TenantAccess::Granted { principals: principals.iter().cloned().collect() })
+    Ok(principals.iter().cloned().collect())
 }
 
 fn fork_filter(request: &proto::ForkRequest) -> Result<Option<rtdb_types::lineage::ForkFilter>> {

@@ -178,7 +178,7 @@ pub trait PoolSide: Send + Sync {
     fn pool(&self) -> &Pool;
     /// In `A`: flush as a park does, then `End{root, successor: to}`.
     fn move_out<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome>;
-    /// In `B`: adopt the head, bind the name and move the route.
+    /// In `B`: adopt the head and bind the name.
     fn adopt_moved<'a>(&'a self, name: &'a str, from: &'a Pool, db: Db) -> Fut<'a, Outcome>;
     /// In `A`, after the route moved: `Bound{db} → Moved{to}`.
     fn mark_moved<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome>;
@@ -190,7 +190,7 @@ impl PoolSide for CellLifecycle {
     fn move_out<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> { Box::pin(CellLifecycle::move_out(self, name, to)) }
 
     fn adopt_moved<'a>(&'a self, name: &'a str, from: &'a Pool, db: Db) -> Fut<'a, Outcome> {
-        Box::pin(CellLifecycle::adopt_routed(self, name, from, db))
+        Box::pin(CellLifecycle::adopt_moved(self, name, from, db))
     }
 
     fn mark_moved<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> { Box::pin(CellLifecycle::mark_moved(self, name, to)) }
@@ -236,33 +236,6 @@ pub struct Control {
 }
 
 impl Control {
-    /// Routes a new name to `pool`. Create-only, so two creates of one name race on `route/` too. A route left by a
-    /// name dropped in its previous pool can be CASed to `pool`. An unfinished create retains its claim in that pool.
-    ///
-    /// The route carries `tier`; a retry with the same pool and tier finds its own route and goes on. A route to the
-    /// same pool with another tier is rewritten only while the name binds nothing there.
-    pub async fn route_new(&self, name: &str, pool: &Pool, tier: Tier) -> Result<()> {
-        let taken = |why: &str| Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", format!("{name} {why}"))
-            .with_context("name", name.to_string().into());
-        let wanted = RouteRecord::new(pool.clone(), tier);
-        let observed = self.registers.routes().route(&self.cell, name).await?;
-        if let Some(route) = &observed {
-            if route.value == wanted { return Ok(()); }
-            match self.registers.names().name(&route.value.pool, name).await?.map(|observed| observed.value) {
-                Some(NameRecord::Bound { .. } | NameRecord::Moved { .. }) if route.value.pool == *pool => {
-                    return Err(taken(format!("is bound in {pool} as {}", route.value.tier).as_str()));
-                }
-                Some(NameRecord::Bound { .. } | NameRecord::Moved { .. }) => return Err(taken("routes to another pool")),
-                None if route.value.pool != *pool => return Err(taken("is being bound in another pool")),
-                Some(NameRecord::Dropped { .. }) | None => {}
-            }
-        }
-        match self.registers.routes().put_route(&self.cell, name, observed.as_ref().map(|route| &route.tag), &wanted).await? {
-            Put::Applied(_) => Ok(()),
-            Put::Conflict => Err(taken("was routed concurrently")),
-        }
-    }
-
     /// The operator's route write: `route → pool`, only once `pool`'s name binds a database. Repairs a route a crashed
     /// pool move or create left behind; never points the edge at a pool that does not serve the name.
     pub async fn route_to(&self, name: &str, pool: &Pool) -> Result<()> {
@@ -280,9 +253,9 @@ impl Control {
     }
 
     /// Pool move step 5: `route A → B`, only once `B`'s name binds the database (step 4 done).
-    pub async fn move_route(&self, name: &str, from: &Pool, to: &Pool) -> Result<()> {
-        if self.registers.names().name(to, name).await?.and_then(|observed| observed.value.serving()).is_none() {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/move", format!("{name} is not bound in {to} yet")));
+    async fn move_route(&self, name: &str, from: &Pool, to: &Pool, db: Db) -> Result<()> {
+        if self.registers.names().name(to, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/move", format!("{name} does not bind {db} in {to}")));
         }
         let Some(route) = self.registers.routes().route(&self.cell, name).await? else {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/unknown-name", format!("{name} has no route")));
@@ -348,6 +321,7 @@ impl Control {
         if b.adopt_moved(name, a.pool(), db).await? != Outcome::Done {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/move", format!("{name}: the destination did not adopt the database")));
         }
+        self.move_route(name, a.pool(), b.pool(), db).await?;
         a.mark_moved(name, b.pool()).await?;
         Ok(())
     }

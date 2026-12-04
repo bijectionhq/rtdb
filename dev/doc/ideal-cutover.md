@@ -277,9 +277,15 @@ The cutover requires old rows to be rewritten with the new key and envelope befo
 
 
 A lifecycle request stays in the receiving node's pool and follows a writer redirect within that pool.
-The node binding the name creates or compare-and-sets the sharded route row.
-The destination node updates a pool move's route after adopting the head and binding the name.
-Operators retain route repair, tier changes, and coordination of cross-pool moves and declared loss.
+The node claims an unused route with `If-None-Match: *` and reuses an existing route only for the same pool and tier.
+The pool's name register records a drop and any later in-pool rebind while the route retains its pool and tier.
+Control updates the route in a pool move after the destination adopts the head and binds the name.
+The operator role also owns route repair, deletion, tier changes and declared-loss updates to birth records.
+Attaching a reserved fork creates `fork-attachment/<pool>/<db>` with its deployment name and tenant grants in its reservation pool.
+
+Name squatting is an accepted residual risk.
+A compromised node can claim unused names pointing to its own pool, and those claims are visible as route rows.
+The bucket policy protects existing route and birth rows from pool-node replacements and deletes.
 
 Each pool node expires the retry prefixes it ranks first for in its membership version.
 If the bounded candidate window has no eligible node, the next eligible node clockwise in that version owns the prefix.

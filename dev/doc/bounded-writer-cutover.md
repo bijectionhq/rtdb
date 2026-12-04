@@ -604,6 +604,12 @@ The register of formats:
 | 133 | A sharing fork records a format-1 reverse birth-root reference before writing its birth root. Readers refuse references of other formats. |
 | 134 | The format-2 pool grant root register includes the built-in due root and its activation version. Each generation's independently wrapped signing key lives in the pool's key home. Readers refuse format-1 root snapshots and version-zero due tickets. |
 | 135 | Segment evidence pack format 2 preserves a fork’s original first frame and its singleton batch seal. Readers refuse format 1. |
+| 136 | Birth registers use envelope format 4 and attached forks publish their name and tenant grants under `fork-attachment/<pool>/<db>` in envelope format 1. Readers refuse format 3 birth records and unknown attachment formats. |
+
+For the format 136 cutover, stop the old writers before rewriting birth records or enabling the create-only node policy.
+Rewrite `named/` records with envelope format 4, preserving feed keys and declared-loss links.
+For each previously attached fork, write its deployed name and exact grants under its original reservation pool, then restore its birth name to its database id and its reservation access to `Hidden`.
+Retain the existing route and pool-name rows.
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 3) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

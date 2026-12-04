@@ -546,9 +546,9 @@ impl Agent {
     async fn tenant_access(&self, db: Db) -> Result<Option<rtdb_types::tenant_access::TenantAccess>> {
         use rtdb_store::directory::registers::name::NameRecord;
         use rtdb_types::tenant_access::TenantAccess;
-        let Some(named) = self.registers.named_records().named(self.cell.cell(), db).await? else { return Ok(None); };
-        let Some(provisioned) = named.value.provisioned else { return Ok(None); };
-        let bound = self.registers.names().name(&self.pool, &named.value.name).await?
+        let Some(named) = self.registers.named_records().binding(self.cell.cell(), db).await? else { return Ok(None); };
+        let Some(provisioned) = named.provisioned else { return Ok(None); };
+        let bound = self.registers.names().name(&self.pool, &named.name).await?
             .and_then(|name| NameRecord::serving(&name.value)) == Some(db);
         Ok(Some(if bound { provisioned.access } else { TenantAccess::Hidden }))
     }

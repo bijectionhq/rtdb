@@ -1,5 +1,7 @@
 //! Birth names carry the database name and declared-loss lineage.
 
+use std::collections::BTreeSet;
+
 use rtdb_types::{Result, tenant_access::TenantAccess};
 use serde::{Deserialize, Serialize};
 
@@ -9,12 +11,11 @@ use crate::directory::{Cell, Pool};
 use super::route::Tier;
 use crate::directory::store::{ConditionalStore, Put, Tag};
 
-const NAMED_FORMAT: u32 = 3;
+const NAMED_FORMAT: u32 = 4;
+const FORK_ATTACHMENT_FORMAT: u32 = 1;
 
-/// `named/<cell>/<db>`: the name a database was born under, written by the control plane when it plans a create or a
-/// fork, and when a restore's kept fork or a declared loss's successor is born. A hint, like a route (T9): the
-/// adapter's lifecycle API names databases by id, and resolves the id through this record to a name whose
-/// `name/<pool>/<name>` it then reads; only that name record says whether the name still binds the database.
+/// `named/<cell>/<db>`: a database's birth name and reservation, and the operator's declarations of loss.
+/// Readers resolve the name through the route and confirm its binding in the pool's name register.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NamedRecord {
@@ -46,6 +47,14 @@ pub struct Provisioned {
     pub history: uuid::Uuid,
     pub access: TenantAccess,
     pub is_fork: bool,
+}
+
+/// A reserved fork's first attachment in the pool named in its reservation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForkAttachment {
+    pub name: String,
+    pub principals: BTreeSet<String>,
 }
 
 /// A declared loss: the successor that continues the history, and the prefix the lost database and the successor
@@ -88,18 +97,53 @@ impl NamedRegisters<'_> {
         Ok(format!("named/{cell}/{db}"))
     }
 
-    /// The name `db` was born under, as the control plane recorded it.
+    /// The birth record before applying any fork attachment.
     pub async fn named(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<NamedRecord>>> {
         read_at(self.store, &Self::named_key(cell, db)?, NAMED_FORMAT).await
     }
 
+    pub async fn binding(&self, cell: &Cell, db: Db) -> Result<Option<NamedRecord>> {
+        let Some(mut named) = self.named(cell, db).await?.map(|named| named.value) else { return Ok(None) };
+        if let Some(reservation) = named.provisioned.as_mut()
+            && reservation.is_fork && reservation.access == TenantAccess::Hidden
+            && let Some(attached) = self.fork_attachment(&reservation.pool, db).await?
+        {
+            named.name = attached.name;
+            reservation.access = TenantAccess::Granted { principals: attached.principals };
+        }
+        Ok(Some(named))
+    }
+
+    fn fork_attachment_key(pool: &Pool, db: Db) -> Result<String> {
+        component("pool", pool.as_str())?;
+        Ok(format!("fork-attachment/{pool}/{db}"))
+    }
+
+    pub async fn fork_attachment(&self, pool: &Pool, db: Db) -> Result<Option<ForkAttachment>> {
+        Ok(read_at(self.store, &Self::fork_attachment_key(pool, db)?, FORK_ATTACHMENT_FORMAT).await?
+            .map(|record| record.value))
+    }
+
+    pub async fn create_fork_attachment(&self, pool: &Pool, db: Db, attachment: &ForkAttachment) -> Result<Put> {
+        component("name", &attachment.name)?;
+        cas_at(self.store, &Self::fork_attachment_key(pool, db)?, None, attachment, FORK_ATTACHMENT_FORMAT).await
+    }
+
     pub async fn admits(&self, cell: &Cell, db: Db, principal: Option<&str>) -> Result<bool> {
-        Ok(self.named(cell, db).await?.and_then(|named| named.value.provisioned)
+        Ok(self.binding(cell, db).await?.and_then(|named| named.provisioned)
             .is_none_or(|provisioned| provisioned.access.admits(principal)))
     }
 
-    /// The control plane's CAS on `named/<cell>/<db>` (absent `observed`: create-only).
-    pub async fn put_named(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &NamedRecord) -> Result<Put> {
+    pub async fn create_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<Put> {
+        self.put_named(cell, db, None, record).await
+    }
+
+    /// The operator replaces a birth record to record or resolve a declared loss.
+    pub async fn replace_named(&self, cell: &Cell, db: Db, observed: &Tag, record: &NamedRecord) -> Result<Put> {
+        self.put_named(cell, db, Some(observed), record).await
+    }
+
+    async fn put_named(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &NamedRecord) -> Result<Put> {
         component("name", &record.name)?;
         let key = Self::named_key(cell, db)?;
         let mut record = record.clone();
@@ -119,7 +163,7 @@ impl NamedRegisters<'_> {
         cas_at(self.store, &key, observed, &record, NAMED_FORMAT).await
     }
 
-    /// Deletes `db`'s `named/` record: a loss successor whose declaration was refused, which no name ever bound.
+    /// The operator deletes a refused loss successor's record after the node ends it.
     pub async fn forget_named(&self, cell: &Cell, db: Db) -> Result<()> {
         self.store.delete(&Self::named_key(cell, db)?).await
     }
@@ -131,9 +175,16 @@ mod tests {
     use super::super::tests::{db, registers};
 
     #[test]
-    fn the_birth_record_before_feed_keys_is_refused() {
-        let old = br#"{"format":2,"value":{"name":"orders"}}"#;
+    fn a_birth_record_from_before_pool_scoped_attachments_is_refused() {
+        let old = br#"{"format":3,"value":{"name":"orders","feed_key":[1]}}"#;
         assert_eq!(super::super::decode_at::<NamedRecord>(NAMED_FORMAT, old).unwrap_err().code, "rtdb.directory/format-unsupported");
+    }
+
+    #[test]
+    fn a_fork_attachment_of_an_unknown_format_is_refused() {
+        let future = br#"{"format":2,"value":{"name":"orders","principals":["ada"]}}"#;
+        assert_eq!(super::super::decode_at::<ForkAttachment>(FORK_ATTACHMENT_FORMAT, future).unwrap_err().code,
+            "rtdb.directory/format-unsupported");
     }
 
     #[tokio::test]
@@ -142,23 +193,23 @@ mod tests {
         let cell = Cell::new("c");
         let records = registers.named_records();
         let db = db(1);
-        records.put_named(&cell, db, None, &NamedRecord::new("orders")).await.unwrap();
+        records.create_named(&cell, db, &NamedRecord::new("orders")).await.unwrap();
         let mut observed = records.named(&cell, db).await.unwrap().unwrap();
         assert_eq!(observed.value.feed_key, db.0.as_bytes());
         observed.value.feed_key = vec![3];
-        assert_eq!(records.put_named(&cell, db, Some(&observed.tag), &observed.value).await.unwrap_err().code, "rtdb.multi/feed-key");
+        assert_eq!(records.replace_named(&cell, db, &observed.tag, &observed.value).await.unwrap_err().code, "rtdb.multi/feed-key");
     }
 
     #[tokio::test]
     async fn a_named_record_is_created_once_and_carries_a_loss() {
         let registers = registers();
         let cell = Cell::new("c");
-        registers.named_records().put_named(&cell, db(1), None, &NamedRecord::new("orders")).await.unwrap().applied().unwrap();
-        assert_eq!(registers.named_records().put_named(&cell, db(1), None, &NamedRecord::new("other")).await.unwrap(), Put::Conflict);
+        registers.named_records().create_named(&cell, db(1), &NamedRecord::new("orders")).await.unwrap().applied().unwrap();
+        assert_eq!(registers.named_records().create_named(&cell, db(1), &NamedRecord::new("other")).await.unwrap(), Put::Conflict);
         let observed = registers.named_records().named(&cell, db(1)).await.unwrap().unwrap();
         let loss = LossRecord { successor: db(2), surviving: SurvivingCut { position: 7, time_micros: Some(70) }, stage: LossStage::Decided };
         let lost = NamedRecord { loss: Some(loss), ..observed.value.clone() };
-        registers.named_records().put_named(&cell, db(1), Some(&observed.tag), &lost).await.unwrap().applied().unwrap();
+        registers.named_records().replace_named(&cell, db(1), &observed.tag, &lost).await.unwrap().applied().unwrap();
         assert_eq!(registers.named_records().named(&cell, db(1)).await.unwrap().unwrap().value, lost);
     }
 }

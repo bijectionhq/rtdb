@@ -138,8 +138,7 @@ impl CellLifecycle {
     pub fn log(&self) -> &PoolLog { &self.own }
 
     pub(crate) async fn reserve_route(&self, name: &str, tier: rtdb_store::directory::registers::route::Tier) -> Result<()> {
-        super::edge::Control { registers: self.registers.clone(), cell: self.cell().clone() }
-            .route_new(name, self.pool(), tier).await
+        self.registers.routes().claim_route(self.cell(), name, self.pool(), tier).await
     }
 
     pub async fn serving_database(&self, name: &str) -> Result<Option<LineageDbId>> {

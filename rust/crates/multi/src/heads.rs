@@ -86,10 +86,10 @@ impl NodeHeads {
     async fn resolve(&self, principal: &Principal, database_id: &[u8], expected_name: Option<&str>) -> Result<std::result::Result<Binding, Reason>> {
         let db = Db(uuid::Uuid::from_slice(database_id)
             .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
-        let Some(named) = self.registers.named_records().named(&self.cell, db).await? else {
+        let Some(named) = self.registers.named_records().binding(&self.cell, db).await? else {
             return Ok(Err(gone(GoneCause::Unspecified)));
         };
-        if let Some(provisioned) = &named.value.provisioned {
+        if let Some(provisioned) = &named.provisioned {
             if matches!(provisioned.access, rtdb_types::tenant_access::TenantAccess::Hidden) {
                 return Ok(Err(gone(GoneCause::Unspecified)));
             }
@@ -97,7 +97,7 @@ impl NodeHeads {
                 return Ok(Err(Reason::Unauthorized(Empty {})));
             }
         }
-        let name = named.value.name.clone();
+        let name = named.name.clone();
         let may_read = match expected_name {
             Some(expected) => expected == name,
             None => principal.authorize_database(&name, DatabaseAccess::Read).is_ok(),
@@ -111,9 +111,9 @@ impl NodeHeads {
         let pool = route.value.pool;
         let state = self.registers.names().name(&pool, &name).await?.map(|observed| observed.value);
         if state.as_ref().and_then(|state| state.serving()) != Some(db) {
-            return Ok(Err(gone_for(Some((db, &named.value)), state)));
+            return Ok(Err(gone_for(Some((db, &named)), state)));
         }
-        Ok(Ok(Binding { db, pool, feed_key: named.value.feed_key }))
+        Ok(Ok(Binding { db, pool, feed_key: named.feed_key }))
     }
 
     async fn evidence(&self, pool: &PoolLog, db: Db, observed: &HeadObservation) -> Result<Kind> {

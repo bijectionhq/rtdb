@@ -5,7 +5,7 @@
 //! | --- | --- | --- | --- |
 //! | `headfeed/<pool>/<range>/<seq>` | Evidence of one public head transition | that pool's nodes | create-only, then delete below the retained floor |
 //! | `headfeed-state/<pool>/<range>` | The feed tail and an unfinished head transition | that pool's nodes | create-only, then CAS |
-//! | `route/<cell>/v2/<hh>/<name>` | [`RouteRecord`](route::RouteRecord): the name's pool and [`Tier`](route::Tier) | pool nodes and operators | CAS (`If-None-Match` / `If-Match`) |
+//! | `route/<cell>/v2/<hh>/<name>` | [`RouteRecord`](route::RouteRecord): the name's pool and [`Tier`](route::Tier) | pool nodes and operators | nodes create-only, operators CAS or delete |
 //! | `name/<pool>/v2/<hh>/<name>` | [`NameRecord`](name::NameRecord): `Bound{db}`, `Dropped{db}` or `Moved{pool}` | a node of that pool | create-only to bind, CAS to change |
 //! | `membership/<pool>/snapshot` | One versioned view of pool members | a node of that pool | CAS |
 //! | `member/<pool>/<ring>/<node>` | [`MemberRecord`](member::MemberRecord): a hint, of a node or a worker | that node or worker | overwrite its own key and delete on drain |
@@ -21,7 +21,8 @@
 //! | `source-watch/<pool>/observed/<source>` | The durable upstream offset | a node of that pool | CAS |
 //! | `source-watch/<pool>/waiting/<source>/<cursor>/<db>/<epoch>` | A parked database's subscription | a node of that pool | create only, then delete |
 //! | `dropped/<pool>/<db>` | [`DropRecord`](dropped::DropRecord): the first Drop receipt and its legal erasure deadline | the pool's nodes | create-only, then delete |
-//! | `named/<cell>/<db>` | [`NamedRecord`](named::NamedRecord): the name a database was born under, and its declared-loss successor | pool nodes and operators | create-only, then CAS |
+//! | `named/<cell>/<db>` | [`NamedRecord`](named::NamedRecord): the name a database was born under, and its declared-loss successor | pool nodes and operators | nodes create-only, operators CAS or delete |
+//! | `fork-attachment/<pool>/<db>` | [`ForkAttachment`](named::ForkAttachment): a reserved fork's attached name and tenant grants | that pool's nodes | create-only |
 //! | `retry/<pool>/v3/<hh>/<principal>/<key>` | [`RetryRecord`](retry::RetryRecord): one lifecycle request under its retry key | that pool's nodes | create-only, then CAS; retain an expired fork key |
 //! | `due/<pool>/retry-v3/<hh>/<at>/<principal>.<key>` | [`RetryTimer`](retry::RetryTimer): a retry record's expiry | that pool's nodes | create only, before the record; delete once done |
 //! | `parked-seal/<cell>/<db>` | [`ParkedSeal`](parked_seal::ParkedSeal): evidence of the newest parked end | the node that parks it | CAS, before it drops the segment |

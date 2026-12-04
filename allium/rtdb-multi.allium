@@ -118,11 +118,19 @@ contract DomainCollection {
 
     @invariant ProvisionedRouteHasAccess
         -- Create reserves the caller's database UUID, history UUID and route name.
-        -- One Store write installs exact principal grants and the tenant deny before the name binds.
+        -- One create-only Store write under `named/<cell>/<db>` installs exact principal grants and the tenant deny before the name binds.
         -- A principal outside the grants is denied.
+
+    @invariant SharedRoutesAreCreateOnlyForNodes
+        -- A pool node claims an unused name and its tier by creating `route/<cell>/v2/<hh>/<name>`.
+        -- A pool node records drops and rebinds in `name/<pool>/v2/` and keeps the existing route.
+        -- Control updates an existing route for a cross-pool move, repair or tier change.
+        -- In a pool move, control updates the route once the destination has adopted the head and bound the name.
+        -- Control records declared losses and their successor links in `named/<cell>/`.
 
     @invariant ForkAttachesAfterAdmission
         -- The parent cut and its verified Exact writer seal determine a parked child with the caller's reserved UUID.
+        -- The pool node creates `fork-attachment/<pool>/<db>` with the name and exact grants under the child's reservation pool.
         -- A tenant can resolve the child after Attach installs its grants and binds its name.
         -- The authenticated ordering principal's retry key returns the original child, cut and Exact seal with inline genesis until Store expiry.
         -- A Store compare-and-set settles expiry, and all later uses of the same key answer ForkNeverAdmitted.
@@ -1612,8 +1620,8 @@ rule ManagedCallsRequireTheCurrentWorkloadGrant {
 
 rule DeploymentAdministrationIsTheLifecycleApi {
     -- `rtdb.admin.v1` CreateDeployment and DeleteDeployment are the lifecycle API's create and drop, naming a deployment rather than a database id.
-    -- The node admits the call, by the host's deployment administration grant or a workload grant for that create alone, and relays it to the control process, which serves it as it serves those verbs.
-    -- A create is born under the database id the request names, or one the control process plans, and a chosen id is never planned again, so a create whose chosen id's database ended is Gone.
+    -- The receiving node admits the call through the host's deployment administration grant or a workload grant for that create alone, and serves it in its pool.
+    -- A create is born under the database id the request names, or one the receiving node plans, and a chosen id is never planned again, so a create whose chosen id's database ended is Gone.
     -- Its retry record is kept under one admin principal and keyed by that id, so an id is claimed for one name across every administrator, and a retry answers the first call's decision.
     -- A create's first attempt claims its id, and the node that creates it judges the claim only from authoritative state read fresh, never from `named/`: unless the name already binds the id, a head of it that is live or parked, or a birth root, is `Forbidden`, and an ended head or a tombstone is `Gone`.
     -- The ended head is the id's lasting record of its use: the log deletes no head, so a disposal's tombstone may go once its disposal has finished (gc.allium: TombstoneCollection) and the claim still answers `Gone`.

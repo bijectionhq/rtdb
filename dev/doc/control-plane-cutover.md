@@ -362,8 +362,8 @@ queue rather than fail. `rtdb-multi node --registers file:PATH | s3://BUCKET/PRE
   timer (`orphan`, `fence`) carries its subject in the marker's body from its create-only put
   (`DueRegisters::arm_segment`, `SegmentSubject{db, members}`): an r4 fence addresses a segment by its genesis, which the
   runner asks the members for (`Log::genesis(id, members)`, checked against the id).
-- `edge.rs`: the edge caches route and ranked ring, and a stale ring costs a redirect. `Control` is the only writer
-  of `route/`.
+- `edge.rs`: the edge caches routes and ranked rings, and a stale ring costs a redirect.
+  `Control` is the only writer that can change an existing route.
 - `rank.rs`: bounded `rank` over the first `k = 8` nodes clockwise. The ring holds nodes only: workers share
   `member/<pool>/`, so the walk reads records and lists further until it has `k` nodes or has seen the whole ring.
 - `fresh.rs`: fresh reads at any node through `Log::query`, and a read-your-writes token.
@@ -534,13 +534,16 @@ wired; `domain_storage` takes no `WitnessSource`.
 
 The Flight node binds the adapter lifecycle API to the authenticated principal and its own pool.
 It executes the act locally or follows an authenticated writer redirect within the pool.
-The node binding a name creates or compare-and-sets the route row.
+The node claims an unused route with `If-None-Match: *`.
+Drops and same-pool rebinds update the pool's name register and preserve the route's pool and tier.
 Creates use the node's `--lifecycle-tier` (default `standard`), and a named fork uses the parent tier unless the operator chooses another.
 The operator API coordinates cross-pool moves and declared losses, repairs routes, and sets tiers.
 
 - **The fork's cut time.** After the fork, the node reads the parent's last batch at or below `at` (`CellLifecycle::cut_time`) and the act answers it beside the outcome; at position zero there is none.
   A batch at or below a fork's position stays, so a re-driven retry answers the same time.
 - **Ids to names.** A birth record under `named/<cell>/<db>` carries the name and tenant access for a reserved database.
+  A reserved fork's attachment supplies the deployment name and tenant grants in the create-only `fork-attachment/<pool>/<db>` register.
+  Readers look up the attachment in the reservation's pool even after the fork moves.
   Readers follow the route and confirm that the name currently binds the id.
   A re-drive repairs a missing reverse index after a completed bind.
 - **A declared loss is recorded before it is sealed.** The control process drives it in two acts with a successor `D′` it plans (`lifecycle_api::declare_loss`, `Act::DeclareLost.step`).
@@ -584,7 +587,9 @@ past the tier's cap) to `Unsupported{feature: <code>}`, and the rest to `Unavail
 **`Verdict::WriterActive` is retired.** `Gone` no longer means "restored", since a restore is in place and keeps the
 database's id, so ingress's writer backoff (`IngressOptions::{writer_retries, backoff}`) went with it.
 
-Pool nodes create or compare-and-set routes and birth records under the cell's versioned register grants.
+Pool nodes have create-only grants on shared routes and birth records, enforced by the registers bucket policy.
+Name squatting is an accepted residual risk because a compromised node can claim unused names pointing at its own pool.
+These claims are visible as route rows, and existing names remain protected by the create condition.
 Retry lists, writes and conditional deletes are scoped to the node's pool.
 A terminal split reads a child's receipt by its exact reservation pool and retry key.
 The operator role retains route and loss administration.

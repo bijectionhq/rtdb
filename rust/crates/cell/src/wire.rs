@@ -109,7 +109,7 @@ pub enum Act {
     },
     /// Pool move steps 1 and 2, in the old pool.
     MoveOut { name: String, to: Pool },
-    /// Pool move steps 3 through 5, in the destination pool.
+    /// Pool move steps 3 and 4, in the destination pool.
     AdoptMoved { name: String, from: Pool, db: Db },
     /// Pool move step 6, in the old pool, once the route moved.
     MarkMoved { name: String, to: Pool },
@@ -442,7 +442,7 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             Acted { kept, restored, ..plain(outcome) }
         }
         Act::MoveOut { name, to } => plain(lifecycle.move_out(&name, &to).await?),
-        Act::AdoptMoved { name, from, db } => plain(lifecycle.adopt_routed(&name, &from, db).await?),
+        Act::AdoptMoved { name, from, db } => plain(lifecycle.adopt_moved(&name, &from, db).await?),
         Act::MarkMoved { name, to } => plain(lifecycle.mark_moved(&name, &to).await?),
         Act::DeclareLost { name, keepers, terminated, statement, confirmed, successor, step } => {
             let keepers = keepers.iter().map(|keeper| parse_keeper(keeper)).collect::<Result<Vec<_>>>()?;

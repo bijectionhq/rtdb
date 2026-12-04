@@ -10,12 +10,12 @@ use rtdb_adapter_server::protocol::{LifecycleBackend, SuspensionRead};
 use rtdb_adapter_server::protocol::proto::{self, Empty};
 use rtdb_adapter_server::protocol::proto::refusal::{Gone, GoneCause, Reason, Redirect, Rescope, Unsupported};
 use rtdb_types::source::CredentialRef;
-use rtdb_store::directory::{Cell, Db, Pool, Registers};
+use rtdb_store::directory::{Cell, ConditionalStore, Db, Expect, FileStore, Pool, Put, Registers, Tag};
 use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_store::directory::registers::retry::RetryId;
 use rtdb_store::directory::registers::named::{LossRecord, LossStage, NamedRecord, SurvivingCut};
 use rtdb_store::directory::registers::name::NameRecord;
-use rtdb_store::directory::registers::route::Tier;
+use rtdb_store::directory::registers::route::{RouteRecord, Tier};
 use logkeeper_contract::{EndCause, Head, KeyDigest};
 
 use rtdb_cell::seam::SourceDeclaration;
@@ -115,6 +115,42 @@ fn local(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>) {
     (api, local)
 }
 
+struct NodeRegisters(Arc<FileStore>);
+
+impl NodeRegisters {
+    fn protect(key: &str) -> rtdb_types::Result<()> {
+        if key.starts_with("route/") || key.starts_with("named/") {
+            return Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "test/iam",
+                "The pool role can only create route and birth records"));
+        }
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl ConditionalStore for NodeRegisters {
+    async fn get(&self, key: &str) -> rtdb_types::Result<Option<(Vec<u8>, Tag)>> { self.0.get(key).await }
+
+    async fn put(&self, key: &str, bytes: Vec<u8>, expect: Expect) -> rtdb_types::Result<Put> {
+        if expect != Expect::Absent { Self::protect(key)?; }
+        self.0.put(key, bytes, expect).await
+    }
+
+    async fn delete(&self, key: &str) -> rtdb_types::Result<()> {
+        Self::protect(key)?;
+        self.0.delete(key).await
+    }
+
+    async fn delete_version(&self, key: &str, tag: &Tag) -> rtdb_types::Result<bool> {
+        Self::protect(key)?;
+        self.0.delete_version(key, tag).await
+    }
+
+    async fn list(&self, prefix: &str, after: Option<&str>, limit: usize) -> rtdb_types::Result<Vec<String>> {
+        self.0.list(prefix, after, limit).await
+    }
+}
+
 /// [`local`], with the storage double its node writes through.
 fn local_with_storage(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>, Arc<FakeStorage>) {
     let storage = Arc::new(FakeStorage::default());
@@ -133,6 +169,39 @@ fn create(name: &str, key: u8) -> proto::CreateRequest {
         history_id: Bytes::copy_from_slice(&ids[16..]), grants: vec!["alice".into(), "bob".into()],
         ..Default::default()
     }
+}
+
+#[tokio::test]
+async fn pool_create_drop_and_rebind_reuse_the_route_and_an_operator_can_repoint_it() {
+    let store = Arc::new(FileStore::in_memory());
+    let node_registers = Registers::new(Arc::new(NodeRegisters(store.clone())));
+    let control_registers = Registers::new(store);
+    let (api, _) = local(&node_registers);
+    let (cell, p, q) = (Cell::new("c"), pool("p"), pool("q"));
+    let backend = api.bind_for(Caller::Pool(p.clone()), "alice");
+    let first = backend.create(create("orders", 1)).await.unwrap();
+    let first = db_of(&first.database_id);
+    let route = node_registers.routes().route(&cell, "orders").await.unwrap().unwrap();
+    assert_eq!(route.value.pool, p);
+    assert_eq!(node_registers.routes().put_route(&cell, "orders", Some(&route.tag), &RouteRecord::new(q.clone(), Tier::Free))
+        .await.unwrap_err().category, rtdb_types::AnomalyCategory::Forbidden);
+
+    backend.drop_database(drop_request(first, 3)).await.unwrap();
+    assert_eq!(node_registers.names().name(&p, "orders").await.unwrap().unwrap().value, NameRecord::Dropped { db: first });
+    assert_eq!(node_registers.routes().route(&cell, "orders").await.unwrap(), Some(route.clone()));
+    assert_eq!(node_registers.routes().claim_route(&cell, "orders", &q, Tier::Standard).await.unwrap_err().code, "rtdb/name-taken");
+    assert_eq!(node_registers.routes().claim_route(&cell, "orders", &p, Tier::Free).await.unwrap_err().code, "rtdb/name-taken");
+    let replacement = backend.create(create("orders", 2)).await.unwrap();
+    assert_eq!(node_registers.names().name(&p, "orders").await.unwrap().unwrap().value.serving(),
+        Some(db_of(&replacement.database_id)));
+    assert_eq!(node_registers.routes().route(&cell, "orders").await.unwrap(), Some(route));
+
+    let other = Db(uuid::Uuid::new_v4());
+    control_registers.names().put_name(&q, "orders", None, &NameRecord::bound(other)).await.unwrap();
+    let control = Control { registers: control_registers, cell: cell.clone() };
+    control.route_to("orders", &q).await.unwrap();
+    assert_eq!(node_registers.routes().route(&cell, "orders").await.unwrap().unwrap().value,
+        RouteRecord::new(q, Tier::Standard));
 }
 
 struct ObserveCreate {
@@ -853,7 +922,7 @@ async fn a_fork_cut_with_another_system_time_cannot_adopt_the_child() {
 
 #[tokio::test]
 async fn a_fork_stays_hidden_until_the_ordering_principal_attaches_it() {
-    let registers = registers();
+    let registers = Registers::new(Arc::new(NodeRegisters(Arc::new(FileStore::in_memory()))));
     let (api, local) = local(&registers);
     let cell = Cell::new("c");
     let backend = api.bind("alice");
@@ -865,6 +934,7 @@ async fn a_fork_stays_hidden_until_the_ordering_principal_attaches_it() {
         crate::process_runtime::process_clock());
     assert!(edge.resolve("copy").await.is_err());
     assert!(!registers.named_records().admits(&cell, child, Some("alice")).await.unwrap());
+    let birth = registers.named_records().named(&cell, child).await.unwrap().unwrap();
 
     let attach = attach(&fork, "copy");
     assert!(api.bind("bob").attach(attach.clone()).await.is_err());
@@ -873,6 +943,7 @@ async fn a_fork_stays_hidden_until_the_ordering_principal_attaches_it() {
     assert_eq!(edge.resolve("copy").await.unwrap().db, child);
     assert!(registers.named_records().admits(&cell, child, Some("alice")).await.unwrap());
     assert!(!registers.named_records().admits(&cell, child, Some("bob")).await.unwrap());
+    assert_eq!(registers.named_records().named(&cell, child).await.unwrap(), Some(birth));
     assert_eq!(backend.attach(attach).await, Ok(attached));
 }
 
@@ -963,8 +1034,8 @@ async fn retry_records_expire_by_their_timer() {
 
 /// A database named `n` in pool `p`, bound to `db`, as the registers resolve an adapter id.
 async fn bound(registers: &Registers, db: Db) {
-    Control { registers: registers.clone(), cell: Cell::new("c") }.route_new("n", &pool("p"), Tier::Standard).await.unwrap();
-    registers.named_records().put_named(&Cell::new("c"), db, None, &NamedRecord::new("n")).await.unwrap();
+    registers.routes().claim_route(&Cell::new("c"), "n", &pool("p"), Tier::Standard).await.unwrap();
+    registers.named_records().create_named(&Cell::new("c"), db, &NamedRecord::new("n")).await.unwrap();
     registers.names().put_name(&pool("p"), "n", None, &NameRecord::bound(db)).await.unwrap();
 }
 
@@ -1023,10 +1094,10 @@ async fn outcomes_map_to_the_adapters_refusals() {
     let successor = Db(uuid::Uuid::from_u128(3));
     let cell = Cell::new("c");
     let surviving = SurvivingCut { position: 9, time_micros: Some(900) };
-    Control { registers: registers.clone(), cell: cell.clone() }.route_new("l", &pool("p"), Tier::Standard).await.unwrap();
+    registers.routes().claim_route(&cell, "l", &pool("p"), Tier::Standard).await.unwrap();
     registers.names().put_name(&pool("p"), "l", None, &NameRecord::bound(successor)).await.unwrap();
     let loss = LossRecord { successor, surviving, stage: LossStage::Decided };
-    registers.named_records().put_named(&cell, lost, None, &NamedRecord { loss: Some(loss), ..NamedRecord::new("l") }).await.unwrap();
+    registers.named_records().create_named(&cell, lost, &NamedRecord { loss: Some(loss), ..NamedRecord::new("l") }).await.unwrap();
     let lost_to = Err(Reason::Gone(Gone {
         current_scope: None,
         cause: GoneCause::Lost.into(),
@@ -1554,10 +1625,10 @@ async fn a_drop_by_id_from_another_pool_is_refused_even_when_the_hint_points_int
     let ledger = db_of(&LEDGER);
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
     let mine = db_of(&[7; 16]);
-    Control { registers: registers.clone(), cell: cell.clone() }.route_new("mine", &pool("q"), Tier::Standard).await.unwrap();
+    registers.routes().claim_route(&cell, "mine", &pool("q"), Tier::Standard).await.unwrap();
     registers.names().put_name(&pool("q"), "mine", None, &NameRecord::bound(mine)).await.unwrap();
     let observed = registers.named_records().named(&cell, ledger).await.unwrap().unwrap();
-    registers.named_records().put_named(&cell, ledger, Some(&observed.tag), &NamedRecord::new("mine")).await.unwrap();
+    registers.named_records().replace_named(&cell, ledger, &observed.tag, &NamedRecord::new("mine")).await.unwrap();
 
     let refused = api.bind_for(Caller::Pool(pool("q")), "mallory").drop_database(drop_request(ledger, 1)).await;
     assert!(matches!(refused, Err(Reason::Gone(_))), "{refused:?}");

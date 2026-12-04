@@ -15,6 +15,7 @@ TABLE = """\
 //! | `due/<pool>/<hh>/<id>` | a timer | its pool | create only and delete |
 //! | `due/<cell>/retry/<hh>/<id>` | a retry timer | control | create-only and delete |
 //! | `route/<cell>/v2/<hh>/<name>` | a route | control | CAS |
+//! | `named/<cell>/<db>` | a birth | its node or control | create-only or CAS |
 //! | `masking-mark/<domain>/<db>` | a ledger position | its node | CAS |
 """
 BUILDERS = {"keys.rs": '''
@@ -25,6 +26,7 @@ BUILDERS = {"keys.rs": '''
     format!("due/{pool}/{hh}/{id}");
     format!("due/{cell}/retry/{hh}/{id}");
     format!("route/{cell}/v2/{hh}/{name}");
+    format!("named/{cell}/{db}");
     format!("masking-mark/{domain}/{db}");
     // format!("comment/{pool}/{id}");
     /* format!("old-key/{pool}/{id}"); */
@@ -38,20 +40,52 @@ POLICY = '''
 locals {
   multi_pool_registers = ["name"]
   unused_prefix = "name/${unit.pool}/v2/"
-  route_prefix = "route/${local.multi_config.cell}/v2/"
+  multi_route_prefix = local.multi_services ? "route/${local.multi_config.cell}/v2/" : null
+  multi_named_prefix = local.multi_services ? "named/${local.multi_config.cell}/" : null
   retry_prefix = "due/${local.multi_config.cell}/retry/"
+  multi_node_register_principals = [for key in keys(local.multi_node_units) : aws_iam_role.multi[key].arn]
+  multi_node_protected_registers = local.multi_services ? [
+    for prefix in [local.multi_route_prefix, local.multi_named_prefix] : "${local.multi_registers_arn}/${prefix}*"
+  ] : []
 
-  multi_register_grants = { for key, unit in local.multi_units : key => {
+  multi_register_grants = { for key, unit in local.multi_units : key => (
+    unit.role == "node" ? {
     read = concat(
       [for pool in local.multi_pools : "head/${pool}/"],
       [for kind in ["member", "due"] : "${kind}/${unit.pool}/"],
       ["hint/${local.multi_config.cell}/", "masking-mark/${local.multi_domain}/"],
     )
+    create = [local.multi_route_prefix, local.multi_named_prefix]
     swap = [for kind in local.multi_pool_registers : "${kind}/${unit.pool}/v2/"]
-  } }
+    delete = []
+  } : {}) }
   multi_control_grants = {
-    read = [local.route_prefix, local.retry_prefix]
+    read = [local.multi_route_prefix, local.retry_prefix]
+    swap = [local.multi_route_prefix, local.multi_named_prefix]
+    delete = [local.multi_route_prefix, local.multi_named_prefix]
   }
+  multi_register_policy = { for key, grants in local.multi_register_grants : key => [
+    {
+      Sid = "RegistersCreateOnly"
+      Action = "s3:PutObject"
+      Effect = "Allow"
+      Resource = [for prefix in grants.create : "${local.multi_registers_arn}/${prefix}*"]
+      Condition = { StringEquals = { "s3:if-none-match" = "*" } }
+    },
+    {
+      Sid = "RegistersCompareAndSet"
+      Action = "s3:PutObject"
+      Effect = "Allow"
+      Resource = [for prefix in grants.swap : "${local.multi_registers_arn}/${prefix}*"]
+      Condition = { Null = { "s3:if-match" = "false" } }
+    },
+    {
+      Sid = "RegistersDelete"
+      Action = "s3:DeleteObject"
+      Effect = "Allow"
+      Resource = [for prefix in grants.delete : "${local.multi_registers_arn}/${prefix}*"]
+    },
+  ] }
 }
 resource "aws_s3_bucket_policy" "multi_registers" {
   policy = jsonencode({
@@ -61,9 +95,39 @@ resource "aws_s3_bucket_policy" "multi_registers" {
         Resource = ["${local.multi_registers_arn}/name/*"]
       },
       {
-        Resource = [for kind in ["name", "due", "route", "masking-mark"] : "${local.multi_registers_arn}/${kind}/*"]
+        Resource = [for kind in ["name", "due", "route", "masking-mark", "named"] : "${local.multi_registers_arn}/${kind}/*"]
         Sid = "DenyUnconditionalWrites"
         Effect = "Deny"
+      },
+      {
+        Sid = "DenyNodeRegisterPutWithoutCreateCondition"
+        Effect = "Deny"
+        Principal = "*"
+        Action = "s3:PutObject"
+        Resource = local.multi_node_protected_registers
+        Condition = {
+          ArnEquals = { "aws:PrincipalArn" = local.multi_node_register_principals }
+          StringNotEquals = { "s3:if-none-match" = "*" }
+        }
+      },
+      {
+        Sid = "DenyNodeRegisterCompareAndSet"
+        Effect = "Deny"
+        Principal = "*"
+        Action = "s3:PutObject"
+        Resource = local.multi_node_protected_registers
+        Condition = {
+          ArnEquals = { "aws:PrincipalArn" = local.multi_node_register_principals }
+          Null = { "s3:if-match" = "false" }
+        }
+      },
+      {
+        Sid = "DenyNodeRegisterDelete"
+        Effect = "Deny"
+        Principal = "*"
+        Action = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+        Resource = local.multi_node_protected_registers
+        Condition = { ArnEquals = { "aws:PrincipalArn" = local.multi_node_register_principals } }
       },
     ]
   })
@@ -81,9 +145,51 @@ class CheckTests(unittest.TestCase):
 
     def test_old_route_prefix_cannot_grant_hashed_routes(self):
         policy = POLICY.replace('"route/${local.multi_config.cell}/v2/"', '"route/${local.multi_config.cell}/"')
+        problems = check(TABLE, BUILDERS, policy, ALLOWLIST)
+        self.assertIn("route/<cell>/v2/ has no IAM grant", problems)
+        self.assertIn("route/ must grant only its versioned hash layout", problems)
+
+    def test_nodes_cannot_swap_either_kind_through_a_shared_grant(self):
+        prefix = 'local.multi_pool_registers : "${kind}/${unit.pool}/v2/"]'
+        policy = POLICY.replace(prefix, prefix + ', local.shared_writes)')
+        policy = policy.replace('swap = [for', 'swap = concat([for', 1)
+        policy = policy.replace('locals {', 'locals {\n  shared_writes = [local.multi_route_prefix, local.multi_named_prefix]', 1)
         self.assertEqual(check(TABLE, BUILDERS, policy, ALLOWLIST), [
-            "route/<cell>/v2/ has no IAM grant",
-            "route/ must grant only its versioned hash layout",
+            "node swap must never grant named/<cell>/",
+            "node swap must never grant route/<cell>/v2/",
+        ])
+
+    def test_nodes_cannot_delete_protected_registers_through_a_wildcard(self):
+        policy = POLICY.replace('delete = []', 'delete = ["*"]', 1)
+        self.assertEqual(check(TABLE, BUILDERS, policy, ALLOWLIST), [
+            "node delete must never grant named/<cell>/",
+            "node delete must never grant route/<cell>/v2/",
+        ])
+
+    def test_node_put_requires_the_exact_create_condition(self):
+        for condition in ("", 'Condition = { Null = { "s3:if-match" = "false" } }'):
+            with self.subTest(condition=condition):
+                policy = POLICY.replace('Condition = { StringEquals = { "s3:if-none-match" = "*" } }', condition)
+                self.assertEqual(check(TABLE, BUILDERS, policy, ALLOWLIST), [
+                    "RegistersCreateOnly must use its designated grant set and write condition",
+                ])
+
+    def test_bucket_requires_a_deny_for_node_writes_without_if_none_match(self):
+        policy = POLICY.replace('StringNotEquals = { "s3:if-none-match" = "*" }', '')
+        self.assertEqual(check(TABLE, BUILDERS, policy, ALLOWLIST), [
+            "DenyNodeRegisterPutWithoutCreateCondition must deny the operation on route/ and named/ for every node role",
+        ])
+
+    def test_nodes_cannot_bypass_grant_sets_with_an_additional_unconditional_put(self):
+        policy = POLICY.replace('key => [\n    {', '''key => [
+    {
+      Effect = "Allow"
+      Action = "s3:PutObject"
+      Resource = local.multi_node_protected_registers
+    },
+    {''')
+        self.assertEqual(check(TABLE, BUILDERS, policy, ALLOWLIST), [
+            "node writes must use the designated conditional register grant sets",
         ])
 
     def test_a_grant_without_a_register(self):

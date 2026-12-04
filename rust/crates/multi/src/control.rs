@@ -165,7 +165,7 @@ impl ControlPlane {
             }
             Request::Move { name, to_pool } => {
                 peer::data_pool(to_pool.as_str())?;
-                let from = self.edge.route(&name).await?;
+                let from = self.control.route_record(&name).await?.value.pool;
                 if from == to_pool { return Ok(Reply::Done); }
                 same_domain(self.registers(), &from, &to_pool).await?;
                 let (a, b) = (Remote { plane: self, pool: from }, Remote { plane: self, pool: to_pool });

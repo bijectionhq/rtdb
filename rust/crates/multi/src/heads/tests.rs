@@ -150,7 +150,7 @@ impl Fixture {
     /// A database bound to `name` in the pool, born parked.
     async fn create(&self, name: &str, n: u128) -> Db {
         let (cell, pool, db) = (Cell::new("cell"), Pool::new("pool"), Db(Uuid::from_u128(n)));
-        self.registers.named_records().put_named(&cell, db, None, &NamedRecord::new(name)).await.unwrap();
+        self.registers.named_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
         self.registers.routes().put_route(&cell, name, None, &RouteRecord::new(pool.clone(), Tier::default())).await.unwrap();
         self.registers.names().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
         self.log.create(&address(db), Bytes::from_static(b"root")).await.unwrap();

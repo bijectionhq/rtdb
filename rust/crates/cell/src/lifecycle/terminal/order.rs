@@ -540,7 +540,7 @@ mod tests {
             }),
             ..NamedRecord::new(child.to_string())
         };
-        x.registers.named_records().put_named(&x.cell, child, None, &named).await.unwrap();
+        x.registers.named_records().create_named(&x.cell, child, &named).await.unwrap();
 
         assert_eq!(x.ask(decision.clone(), TerminalMode::Order).await, TerminalReply::Sealed(decision.clone()));
         let ended = x.log.head().await.unwrap().value;

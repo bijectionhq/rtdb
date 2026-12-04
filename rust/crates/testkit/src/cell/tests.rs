@@ -12,7 +12,7 @@ use logkeeper_contract::{EndCause, Ending, Refusal, WriteError};
 use rtdb_store::directory::ConditionalStore;
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision};
 
-use rtdb_cell::wire::TerminalAnswer;
+use rtdb_cell::wire::{self, Act, TerminalAnswer};
 
 /// Logkeeper's id of `db`.
 fn log_db(db: Db) -> logkeeper_contract::DbId { logkeeper_contract::DbId(db.0.as_u128()) }
@@ -247,9 +247,14 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
         (b.clone(), log_b.as_writer(key(2))), (a.clone(), log_a.as_writer(key(2))),
     ], "y", key(2));
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
-    control.route_new("n", &a, Tier::Standard).await.expect("route");
+    control.registers.routes().claim_route(&control.cell, "n", &a, Tier::Standard).await.expect("route");
     let db = created(&x, "n").await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+
+    assert_eq!(x.lifecycle.move_out("n", &b).await.expect("move out"), Outcome::Elsewhere { pool: b.clone() });
+    let adopt = Act::AdoptMoved { name: "n".to_owned(), from: a.clone(), db };
+    assert_eq!(wire::run(&y.lifecycle, adopt).await.expect("adopt").outcome.outcome().unwrap(), Outcome::Done);
+    assert_eq!(control.route_record("n").await.unwrap().value.pool, a);
 
     control.pool_move("n", &x.lifecycle, &y.lifecycle).await.expect("move");
 
@@ -287,7 +292,7 @@ async fn moved_out_and_forged(forge: fn(Head) -> Head) -> (Registers, Control, D
     let forged_a3 = log_a.as_writer(key(3));
     let w = node(&registers, &storage, vec![(a.clone(), forged_a3.clone())], "w", key(3));
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
-    control.route_new("n", &a, Tier::Standard).await.expect("route");
+    control.registers.routes().claim_route(&control.cell, "n", &a, Tier::Standard).await.expect("route");
     let db = created(&x, "n").await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     assert_eq!(x.lifecycle.move_out("n", &b).await.expect("move out"), Outcome::Elsewhere { pool: b.clone() });
@@ -718,8 +723,8 @@ async fn another_pool_cannot_replace_an_unfinished_lifecycle_route() {
     let cell = Cell::new("c");
     let routes = Control { registers: registers.clone(), cell: cell.clone() };
     let (a, b) = (pool("a"), pool("b"));
-    routes.route_new("orders", &a, Tier::Standard).await.unwrap();
-    assert_eq!(routes.route_new("orders", &b, Tier::Standard).await.unwrap_err().code, "rtdb/name-taken");
+    routes.registers.routes().claim_route(&routes.cell, "orders", &a, Tier::Standard).await.unwrap();
+    assert_eq!(routes.registers.routes().claim_route(&routes.cell, "orders", &b, Tier::Standard).await.unwrap_err().code, "rtdb/name-taken");
     assert_eq!(registers.routes().route(&cell, "orders").await.unwrap().unwrap().value.pool, a);
 }
 
@@ -733,7 +738,7 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
     let y = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(2)))], "y", key(2));
     advertise(&registers, &p, "x", key(1)).await;
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
-    control.route_new("n", &p, Tier::Standard).await.expect("route");
+    control.registers.routes().claim_route(&control.cell, "n", &p, Tier::Standard).await.expect("route");
     let db = created(&x, "n").await;
     let edge = Edge::new(registers.clone(), Cell::new("c"), Duration::from_secs(60), None, &crate::TestHostClock);
     edge.membership().publish(&registers, &p, &rtdb_store::directory::NodeId::new("x"), &crate::TestHostClock, Duration::from_secs(10)).await.unwrap();
@@ -1113,7 +1118,7 @@ async fn a_free_database_is_born_at_one_day_and_the_node_refuses_more() {
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
     let log = x.log.clone();
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
-    control.route_new("n", &p, Tier::Free).await.expect("route");
+    control.registers.routes().claim_route(&control.cell, "n", &p, Tier::Free).await.expect("route");
     assert_eq!(x.lifecycle.tier("n").await.expect("tier"), Tier::Free);
     let Outcome::Created { db } = x.lifecycle.create_windowed("n", None).await.expect("create") else { panic!("not created") };
     assert_eq!(storage.born.lock().get(&db), Some(&DAY), "a free create is born at 1 d");
@@ -1123,13 +1128,13 @@ async fn a_free_database_is_born_at_one_day_and_the_node_refuses_more() {
     let refused = x.lifecycle.set_history_window("n", 2 * DAY).await.unwrap_err();
     assert_eq!(refused.code, "rtdb.multi/history-window");
 
-    control.route_new("m", &p, Tier::Free).await.expect("route");
+    control.registers.routes().claim_route(&control.cell, "m", &p, Tier::Free).await.expect("route");
     let before = storage.born.lock().len();
     assert_eq!(x.lifecycle.create_windowed("m", Some(2 * DAY)).await.unwrap_err().code, "rtdb.multi/history-window");
     assert!(registers.names().name(&p, "m").await.expect("name").is_none(), "no name");
     assert_eq!(storage.born.lock().len(), before, "no root was written: nothing exists");
 
-    control.route_new("c", &p, Tier::Free).await.expect("route");
+    control.registers.routes().claim_route(&control.cell, "c", &p, Tier::Free).await.expect("route");
     assert_eq!(x.lifecycle.fork_windowed("n", "c", None, Some(2 * DAY)).await.unwrap_err().code, "rtdb.multi/history-window");
     assert!(registers.names().name(&p, "c").await.expect("name").is_none());
     assert_eq!(storage.born.lock().len(), before, "the refused fork wrote no root");
@@ -1144,21 +1149,21 @@ async fn a_fork_inherits_the_parents_window_capped_by_the_childs_tier() {
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
-    control.route_new("n", &p, Tier::Standard).await.expect("route");
+    control.registers.routes().claim_route(&control.cell, "n", &p, Tier::Standard).await.expect("route");
     let Outcome::Created { db: parent } = x.lifecycle.create_windowed("n", Some(3 * DAY)).await.expect("create") else { panic!("not created") };
     assert_eq!(storage.born.lock().get(&parent), Some(&(3 * DAY)));
     parked_checkpoint(&x, parent).await;
 
-    control.route_new("s", &p, Tier::Standard).await.expect("route");
+    control.registers.routes().claim_route(&control.cell, "s", &p, Tier::Standard).await.expect("route");
     let Outcome::Created { db: standard } = x.lifecycle.fork_windowed("n", "s", None, None).await.expect("fork") else { panic!("no child") };
     assert_eq!(storage.born.lock().get(&standard), Some(&(3 * DAY)), "a standard child keeps the parent's window");
 
-    control.route_new("f", &p, Tier::Free).await.expect("route");
+    control.registers.routes().claim_route(&control.cell, "f", &p, Tier::Free).await.expect("route");
     let Outcome::Created { db: free } = x.lifecycle.fork_windowed("n", "f", None, None).await.expect("fork") else { panic!("no child") };
     assert_eq!(storage.born.lock().get(&free), Some(&DAY), "a free child is born at its tier's cap");
     assert!(x.lifecycle.writing().is_empty(), "no child woke for a second step");
 
-    control.route_new("k", &p, Tier::Free).await.expect("route");
+    control.registers.routes().claim_route(&control.cell, "k", &p, Tier::Free).await.expect("route");
     let Outcome::Created { db: asked } = x.lifecycle.fork_windowed("n", "k", None, Some(DAY / 2)).await.expect("fork") else { panic!("no child") };
     assert_eq!(storage.born.lock().get(&asked), Some(&(DAY / 2)), "an asked window within the cap is the child's");
 }
@@ -1172,7 +1177,7 @@ async fn a_downgrade_narrows_the_window_and_an_upgrade_allows_35_days() {
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
-    control.route_new("n", &p, Tier::Standard).await.expect("route");
+    control.registers.routes().claim_route(&control.cell, "n", &p, Tier::Standard).await.expect("route");
     created(&x, "n").await;
     assert_eq!(x.lifecycle.set_history_window("n", 7 * DAY).await.expect("set"), Outcome::Done);
 
@@ -1203,9 +1208,9 @@ async fn an_old_route_reads_as_standard_and_route_writes_keep_the_tier() {
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
     assert_eq!(control.route_record("old").await.expect("route").value.tier, Tier::Standard);
 
-    control.route_new("n", &p, Tier::Free).await.expect("route");
+    control.registers.routes().claim_route(&control.cell, "n", &p, Tier::Free).await.expect("route");
     created(&x, "n").await;
-    assert_eq!(control.route_new("n", &p, Tier::Standard).await.unwrap_err().code, "rtdb/name-taken", "a bound name keeps its tier");
+    assert_eq!(control.registers.routes().claim_route(&control.cell, "n", &p, Tier::Standard).await.unwrap_err().code, "rtdb/name-taken", "a bound name keeps its tier");
     control.route_to("n", &p).await.expect("repair");
     assert_eq!(x.lifecycle.tier("n").await.expect("tier"), Tier::Free);
 }

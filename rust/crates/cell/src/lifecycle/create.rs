@@ -140,11 +140,11 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let provisioned_name = if name.is_none() {
-            self.registers.named_records().named(self.cell(), db).await?
-                .filter(|named| named.value.provisioned.as_ref().is_some_and(|provisioned| {
+            self.registers.named_records().binding(self.cell(), db).await?
+                .filter(|named| named.provisioned.as_ref().is_some_and(|provisioned| {
                     matches!(provisioned.access, rtdb_types::tenant_access::TenantAccess::Granted { .. })
                 }))
-                .map(|named| named.value.name)
+                .map(|named| named.name)
         } else {
             None
         };

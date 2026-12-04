@@ -3,7 +3,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use rtdb_types::Result;
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{Tagged, cas_at, component, read_at, routing_hash, ROUTING_FORMAT};
@@ -84,7 +84,27 @@ impl RouteRegisters<'_> {
         read_at(self.store, &Self::route_key(cell, name)?, ROUTING_FORMAT).await
     }
 
-    /// Creates a route or replaces its exact observed version.
+    /// Claims a new route or reuses the same pool and tier for a retry or an in-pool rebind.
+    pub async fn claim_route(&self, cell: &Cell, name: &str, pool: &Pool, tier: Tier) -> Result<()> {
+        let wanted = RouteRecord::new(pool.clone(), tier);
+        let mut observed = self.route(cell, name).await?;
+        if observed.is_none() {
+            if let Put::Applied(_) = self.put_route(cell, name, None, &wanted).await? {
+                return Ok(());
+            }
+            observed = self.route(cell, name).await?;
+        }
+        match observed {
+            Some(route) if route.value == wanted => Ok(()),
+            Some(route) => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken",
+                format!("{name} routes to {} as {}", route.value.pool, route.value.tier))
+                .with_context("name", name.to_owned().into())),
+            None => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict",
+                format!("{name}'s route changed; retry"))),
+        }
+    }
+
+    /// An operator creates a route or replaces its exact observed version.
     pub async fn put_route(&self, cell: &Cell, name: &str, observed: Option<&Tag>, record: &RouteRecord) -> Result<Put> {
         component("pool", record.pool.as_str())?;
         cas_at(self.store, &Self::route_key(cell, name)?, observed, record, ROUTING_FORMAT).await

@@ -84,8 +84,8 @@ impl CellLifecycle {
             TerminalCause::Split { children } => {
                 for (child, filter) in children {
                     let refused = |cause| Some(TerminalAnswer::SplitChildRejected { child: *child, cause });
-                    let named = self.registers.named_records().named(self.cell(), *child).await?;
-                    let Some(reservation) = named.and_then(|named| named.value.provisioned).filter(|reserved| reserved.is_fork) else {
+                    let named = self.registers.named_records().binding(self.cell(), *child).await?;
+                    let Some(reservation) = named.and_then(|named| named.provisioned).filter(|reserved| reserved.is_fork) else {
                         return Ok(refused(SplitChildRefusal::NotReserved));
                     };
                     if reservation.access == rtdb_types::tenant_access::TenantAccess::Hidden {
