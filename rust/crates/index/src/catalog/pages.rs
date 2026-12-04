@@ -872,6 +872,7 @@ fn corrupt(message: impl std::fmt::Display) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_storage::ObjectRead;
     use std::collections::HashMap;
 
     use parking_lot::Mutex;
@@ -1872,18 +1873,24 @@ mod tests {
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_storage::StoredObject> { self.inner.head(key).await }
-        async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> {
-            if self.punctured.lock().contains(key) { return Err(rtdb_storage::Error::KeyPunctured { key: key.to_string() }); }
-            let stored = self.inner.get(key).await?;
-            Ok(if self.sealed.lock().contains_key(key) { stored.slice(32..) } else { stored })
+        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_storage::Result<Bytes> {
+            match read {
+                ObjectRead::Whole | ObjectRead::Fresh => {
+                    if self.punctured.lock().contains(key) { return Err(rtdb_storage::Error::KeyPunctured { key: key.to_string() }); }
+                    let stored = self.inner.read_object(key, ObjectRead::Whole).await?;
+                    Ok(if self.sealed.lock().contains_key(key) { stored.slice(32..) } else { stored })
+                }
+                ObjectRead::Expecting(sha256) => rtdb_storage::object_store::read_expecting(self, key, sha256).await,
+                ObjectRead::Sealed(expected) => {
+                    if self.punctured.lock().contains(key) { return Err(rtdb_storage::Error::KeyPunctured { key: key.to_string() }); }
+                    let stored = self.inner.read_object(key, ObjectRead::Whole).await?;
+                    if sha256(&stored) != expected.sha256 { return Err(rtdb_storage::Error::CorruptUnit { key: key.to_string(), reason: "digest".into() }); }
+                    Ok(stored.slice(32..))
+                }
+                ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+                ObjectRead::Range(range) => self.inner.read_object(key, ObjectRead::Range(range)).await,
+            }
         }
-        async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<Bytes> {
-            if self.punctured.lock().contains(key) { return Err(rtdb_storage::Error::KeyPunctured { key: key.to_string() }); }
-            let stored = self.inner.get(key).await?;
-            if sha256(&stored) != expected.sha256 { return Err(rtdb_storage::Error::CorruptUnit { key: key.to_string(), reason: "digest".into() }); }
-            Ok(stored.slice(32..))
-        }
-        async fn get_range(&self, key: &ObjectKey, range: std::ops::Range<u64>) -> rtdb_storage::Result<Bytes> { self.inner.get_range(key, range).await }
         async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
         -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
         async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> {

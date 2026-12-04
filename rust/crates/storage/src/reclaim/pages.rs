@@ -95,6 +95,7 @@ impl PageStore for AllocatedPages<'_> {
 
 #[cfg(test)]
 mod tests {
+    use crate::ObjectRead;
     use std::{collections::BTreeMap, ops::RangeInclusive, sync::Arc};
 
     use super::*;
@@ -115,13 +116,13 @@ mod tests {
     #[async_trait::async_trait]
     impl PageStore for StoredPages {
         async fn get(&self, digest: PageDigest, length: u64) -> Result<Bytes> {
-            let bytes = self.store.get(&ObjectKey::new(page_key(&self.prefix, digest))?).await?;
+            let bytes = self.store.read_object(&ObjectKey::new(page_key(&self.prefix, digest))?, ObjectRead::Whole).await?;
             assert_eq!(bytes.len() as u64, length);
             Ok(bytes)
         }
 
         async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
-            Ok(self.store.get(&ObjectKey::new(page.object_key(&self.prefix))?).await?)
+            Ok(self.store.read_object(&ObjectKey::new(page.object_key(&self.prefix))?, ObjectRead::Whole).await?)
         }
 
         async fn put(&self, digest: PageDigest, bytes: Bytes) -> Result<()> {

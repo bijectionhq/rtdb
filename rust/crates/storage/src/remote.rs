@@ -6,7 +6,7 @@ use crate::reclaim::{
     ledger::StoreLedgerRevision,
 };
 use crate::{
-    Error, ExpectedObject, IoRegion, ObjectKey, ObjectObservation, ObjectStore, Precondition, ReadReservation, Result,
+    Error, IoRegion, ObjectKey, ObjectObservation, ObjectRead, ObjectStore, ObservedRead, Precondition, ReadReservation, Result,
     RetainedBytes, StoredObject,
 };
 use async_trait::async_trait;
@@ -387,54 +387,21 @@ impl crate::provider_publication::ProviderPublication for RemoteStore {
     }
 }
 
-#[async_trait]
-impl ObjectStore for RemoteStore {
-    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
-    fn provider_publication(&self) -> Option<&dyn crate::provider_publication::ProviderPublication> { Some(self) }
-    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
-    /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
-    /// `get` does.
-    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
-
-    fn has_provider_admission(&self) -> bool { self.io.has_provider_admission() }
-
-    async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
-        self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move { objects.head(&key).await }).await
-    }
-    async fn observe_head(&self, key: &ObjectKey) -> Result<ObjectObservation<StoredObject>> {
-        let namespace = self.version_namespace.clone();
-        self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move {
-            let path = objects.path(&key)?;
-            let metadata = objects.metadata(&key).await?;
-            Ok(ObjectObservation {
-                version: physical_version(namespace.as_deref(), &path, metadata.version),
-                value: StoredObject { key, size: metadata.size },
-            })
-        }).await
-    }
-    async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
+impl RemoteStore {
+    async fn provider_whole(&self, key: &ObjectKey) -> Result<Bytes> {
         self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move { objects.get(&key).await }).await
     }
-    async fn get_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<Bytes> {
-        Ok(self.observe_fresh_exact(key, length).await?.value)
-    }
-    async fn observe_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<ObjectObservation<Bytes>> {
+    async fn observe_exact(&self, key: &ObjectKey, length: usize) -> Result<ObjectObservation<Bytes>> {
         let namespace = self.version_namespace.clone();
         self.io.read_async_sized(length as u64, self.objects.clone(), (key.clone(), length), move |objects, (key, length)| async move { objects.observe_exact(&key, length, namespace.as_deref()).await }).await
     }
-    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
+    async fn provider_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
         let bytes = range.end.saturating_sub(range.start);
         self.io.read_async_sized(bytes, self.objects.clone(), (key.clone(), range), |objects, (key, range)| async move { objects.get_range(&key, range).await }).await
     }
-    async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
-        self.io.read_async_sized(length, self.objects.clone(), (key.clone(), length), |objects, (key, length)| async move { objects.get_tail(&key, length).await }).await
-    }
-    async fn observe_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<ObjectObservation<Bytes>> {
+    async fn observe_provider_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<ObjectObservation<Bytes>> {
         let Some(namespace) = self.version_namespace.clone() else {
-            return Ok(ObjectObservation { value: self.get_range(key, range).await?, version: None });
+            return Ok(ObjectObservation { value: self.provider_range(key, range).await?, version: None });
         };
         if range.start >= range.end {
             let observed = self.observe_head(key).await?;
@@ -466,6 +433,52 @@ impl ObjectStore for RemoteStore {
             }
             response
         }).await
+    }
+}
+
+#[async_trait]
+impl ObjectStore for RemoteStore {
+    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
+    fn provider_publication(&self) -> Option<&dyn crate::provider_publication::ProviderPublication> { Some(self) }
+    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
+
+    fn has_provider_admission(&self) -> bool { self.io.has_provider_admission() }
+
+    async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
+        self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move { objects.head(&key).await }).await
+    }
+    async fn observe_head(&self, key: &ObjectKey) -> Result<ObjectObservation<StoredObject>> {
+        let namespace = self.version_namespace.clone();
+        self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move {
+            let path = objects.path(&key)?;
+            let metadata = objects.metadata(&key).await?;
+            Ok(ObjectObservation {
+                version: physical_version(namespace.as_deref(), &path, metadata.version),
+                value: StoredObject { key, size: metadata.size },
+            })
+        }).await
+    }
+    /// A provider has no cache to bypass, and the catalog digest is checked by the sealing layer above, which holds
+    /// the read tiers: every whole read is one provider read.
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
+        match read {
+            ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => self.provider_whole(key).await,
+            ObjectRead::Expecting(sha256) => crate::object_store::read_expecting(self, key, sha256).await,
+            ObjectRead::FreshExact(length) => Ok(self.observe_exact(key, length).await?.value),
+            ObjectRead::Range(range) => self.provider_range(key, range).await,
+        }
+    }
+    async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<ObjectObservation<Bytes>> {
+        match read {
+            ObservedRead::Exact(length) => self.observe_exact(key, length).await,
+            ObservedRead::Range(range) => self.observe_provider_range(key, range).await,
+        }
+    }
+    async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
+        self.io.read_async_sized(length, self.objects.clone(), (key.clone(), length), |objects, (key, length)| async move { objects.get_tail(&key, length).await }).await
     }
 
     async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
@@ -1210,7 +1223,7 @@ mod tests {
         }
         let listed: Vec<String> = store.list(None).await.unwrap().into_iter().map(|object| object.key.as_str().to_owned()).collect();
         assert_eq!(listed, ["notes/50%/a b", "tables/public$orders/data/l00-rc-b00.arrow", "~packs/b00.pack"]);
-        for name in &listed { store.get(&ObjectKey::new(name.clone()).unwrap()).await.unwrap(); }
+        for name in &listed { store.read_object(&ObjectKey::new(name.clone()).unwrap(), ObjectRead::Whole).await.unwrap(); }
         assert_eq!(store.list(Some(&ObjectKey::new("~packs").unwrap())).await.unwrap().len(), 1, "and a listing under one finds it");
     }
     #[tokio::test]
@@ -1223,7 +1236,7 @@ mod tests {
         cell.put(&key, Bytes::from_static(b"owned")).await.unwrap();
 
         assert!(matches!(cell.delete(&key).await, Err(Error::Remote { .. })));
-        assert_eq!(ordinary.get(&key).await.unwrap(), Bytes::from_static(b"owned"));
+        assert_eq!(ordinary.read_object(&key, ObjectRead::Whole).await.unwrap(), Bytes::from_static(b"owned"));
         ordinary.delete(&key).await.unwrap();
         assert!(matches!(cell.head(&key).await, Err(Error::MissingObject(_))));
     }
@@ -1243,9 +1256,9 @@ mod tests {
             PutOptions { attributes: attrs, ..PutOptions::default() }).await.unwrap();
         serving.put(&empty, Bytes::new()).await.unwrap();
         assert!(matches!(serving.head(&retired).await, Err(Error::MissingObject(_))));
-        assert!(matches!(serving.get(&retired).await, Err(Error::MissingObject(_))));
-        assert!(matches!(serving.get_fresh_exact(&retired, 0).await, Err(Error::MissingObject(_))));
-        assert!(matches!(serving.observe_range(&retired, 0..1).await, Err(Error::MissingObject(_))));
+        assert!(matches!(serving.read_object(&retired, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
+        assert!(matches!(serving.read_object(&retired, ObjectRead::FreshExact(0)).await, Err(Error::MissingObject(_))));
+        assert!(matches!(serving.observe_object(&retired, ObservedRead::Range(0..1)).await, Err(Error::MissingObject(_))));
         assert_eq!(serving.list(None).await.unwrap(), [StoredObject { key: empty, size: 0 }]);
         assert_eq!(ordinary.head(&retired).await.unwrap().size, 0);
         for bytes in [Bytes::from_static(b"late write"), Bytes::new()] {

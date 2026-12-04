@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 
 use super::{DiskCache, cache_closed};
-use crate::{Error, ExpectedObject, FrameRange, IoRegion, ObjectKey, ObjectStore, ReadReservation, Result, RetainedBytes, StoredObject, object_store::ScanRange};
+use crate::{Error, FrameRange, IoRegion, ObjectKey, ObjectRead, ObjectStore, ObservedRead, ReadReservation, Result, RetainedBytes, StoredObject, object_store::ScanRange};
 use crate::ReservedReads;
 
 /// Removing an object invalidates its blocks before the provider call, so that a crash between the two cannot leave them recoverable,
@@ -40,6 +40,13 @@ impl CachedStore {
             remote: &self.remote, remote_key: key, key: &cache_key, size, range, reservation, admission, known_length: length.is_some(),
             version, exact,
         }).await
+    }
+
+    async fn cached_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
+        let length = usize::try_from(range.end.checked_sub(range.start).ok_or_else(|| Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length: 0 })?)
+            .map_err(|error| Error::Task(error.to_string()))?;
+        let reservation = ReadReservation::new(length, self.cache.reserve(length)?);
+        self.get_reserved_range(key, range, reservation).await.map(|bytes| Bytes::from_owner(OwnedRead(bytes)))
     }
 
     fn scan_ranges(self: Arc<Self>, read: crate::object_store::ScanRead)
@@ -88,9 +95,6 @@ impl ObjectStore for CachedStore {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
-    /// The read tiers' cached provider: [`crate::sealing::unit_store::UnitStore`] checks what it returns against the
-    /// catalog digest and drops a copy that does not match.
-    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
     fn apple_sync(&self) -> crate::AppleSync { self.remote.apple_sync() }
     fn local_maintenance_store(&self) -> Option<&crate::LocalStore> { self.remote.local_maintenance_store() }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
@@ -106,36 +110,39 @@ impl ObjectStore for CachedStore {
     async fn observe_head(&self, key: &ObjectKey) -> Result<crate::ObjectObservation<StoredObject>> {
         self.remote.observe_head(key).await
     }
-    async fn observe_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<crate::ObjectObservation<Bytes>> {
-        self.remote.observe_range(key, range).await
+    /// An observed range reads the provider directly; an observed exact read is admitted like a fresh one.
+    async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<crate::ObjectObservation<Bytes>> {
+        match read {
+            ObservedRead::Range(range) => self.remote.observe_object(key, ObservedRead::Range(range)).await,
+            ObservedRead::Exact(length) => {
+                let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
+                let _operation = self.cache.operations.admit()?;
+                self.cache.transfer(self.remote.as_ref(), length, self.remote.observe_object(key, ObservedRead::Exact(length))).await
+            }
+        }
     }
-    async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
-        self.get_range(key, 0..self.head(key).await?.size).await
-    }
-    async fn get_fresh(&self, key: &ObjectKey) -> Result<Bytes> {
-        let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
-        let _operation = self.cache.operations.admit()?;
-        self.cache.transfer(self.remote.as_ref(), 0, self.remote.get_fresh(key)).await
-    }
-    async fn get_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<Bytes> {
-        let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
-        let _operation = self.cache.operations.admit()?;
-        self.cache.transfer(self.remote.as_ref(), length, self.remote.get_fresh_exact(key, length)).await
-    }
-    async fn observe_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<crate::ObjectObservation<Bytes>> {
-        let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
-        let _operation = self.cache.operations.admit()?;
-        self.cache.transfer(self.remote.as_ref(), length, self.remote.observe_fresh_exact(key, length)).await
-    }
-    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
-        let length = usize::try_from(range.end.checked_sub(range.start).ok_or_else(|| Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length: 0 })?)
-            .map_err(|error| Error::Task(error.to_string()))?;
-        let reservation = ReadReservation::new(length, self.cache.reserve(length)?);
-        self.get_reserved_range(key, range, reservation).await.map(|bytes| Bytes::from_owner(OwnedRead(bytes)))
+    /// The read tiers' cached provider: [`crate::sealing::unit_store::UnitStore`] checks what a sealed read returns
+    /// against the catalog digest and drops a copy that does not match.
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
+        match read {
+            ObjectRead::Whole | ObjectRead::Sealed(_) => self.cached_range(key, 0..self.head(key).await?.size).await,
+            ObjectRead::Expecting(sha256) => crate::object_store::read_expecting(self, key, sha256).await,
+            ObjectRead::Range(range) => self.cached_range(key, range).await,
+            ObjectRead::Fresh => {
+                let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
+                let _operation = self.cache.operations.admit()?;
+                self.cache.transfer(self.remote.as_ref(), 0, self.remote.read_object(key, ObjectRead::Fresh)).await
+            }
+            ObjectRead::FreshExact(length) => {
+                let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
+                let _operation = self.cache.operations.admit()?;
+                self.cache.transfer(self.remote.as_ref(), length, self.remote.read_object(key, ObjectRead::FreshExact(length))).await
+            }
+        }
     }
     async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
         let size = self.head(key).await?.size;
-        Ok((size, self.get_range(key, size.saturating_sub(length)..size).await?))
+        Ok((size, self.cached_range(key, size.saturating_sub(length)..size).await?))
     }
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: crate::Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> {

@@ -4,7 +4,6 @@ use std::{
     future::Future,
     io,
     net::{Ipv4Addr, SocketAddr},
-    ops::Range,
     path::Path,
     pin::Pin,
     sync::{
@@ -29,7 +28,7 @@ use rtdb_node::{
 };
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_storage::{Error as StorageError, ExpectedObject, MemoryStore, ObjectKey, ObjectStore, StoredObject};
+use rtdb_storage::{Error as StorageError, ExpectedObject, MemoryStore, ObjectKey, ObjectRead, ObjectStore, StoredObject};
 use rtdb_storage::ReservedReads;
 use rtdb_types::{Anomaly, MemoryBudget, Timestamp};
 use serde::Serialize;
@@ -440,28 +439,23 @@ impl ObjectStore for ScheduledObjects {
         self.store.head(key).await
     }
 
-    async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> {
-        self.complete("object.get", Some(key)).await?;
-        self.store.get(key).await
-    }
-
-    async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<Bytes> {
-        self.complete("object.get", Some(key)).await?;
-        self.store.get_expecting(key, sha256).await
-    }
-
-    async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_storage::Result<Bytes> {
-        self.complete("object.get", Some(key)).await?;
-        self.store.get_expecting_sealed(key, expected).await
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_storage::Result<Bytes> {
+        match read {
+            ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
+            ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+            ObjectRead::Range(range) => {
+                self.complete("object.get_range", Some(key)).await?;
+                self.store.read_object(key, ObjectRead::Range(range)).await
+            }
+            read => {
+                self.complete("object.get", Some(key)).await?;
+                self.store.read_object(key, read).await
+            }
+        }
     }
 
     async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_storage::Result<()> {
         self.store.prefetch_sealed(key, expected).await
-    }
-
-    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<Bytes> {
-        self.complete("object.get_range", Some(key)).await?;
-        self.store.get_range(key, range).await
     }
 
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)

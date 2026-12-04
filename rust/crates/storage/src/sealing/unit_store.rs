@@ -27,7 +27,7 @@ use super::{
     view::PageView,
 };
 use crate::{
-    Error, ExpectedObject, ObjectKey, ObjectStore, Precondition, Result, SealedPages, StoredObject, StoredUnit,
+    Error, ExpectedObject, ObjectKey, ObjectRead, ObjectStore, Precondition, Result, SealedPages, StoredObject, StoredUnit,
     object_store::{digest_mismatch, sha256},
     read_tiers::ReadTiers,
 };
@@ -451,11 +451,11 @@ impl UnitStore {
 
     /// A stored unit's header and chunk table: its fixed header, then the table it sizes.
     async fn header(store: &Arc<dyn ObjectStore>, key: &ObjectKey) -> Result<UnitHeader> {
-        let fixed = store.get_range(key, 0..FIXED_BYTES as u64).await?;
+        let fixed = store.read_object(key, ObjectRead::Range(0..FIXED_BYTES as u64)).await?;
         let table = unit::header_bytes(key, &fixed)?;
         if table == FIXED_BYTES { return UnitHeader::parse(key, &fixed); }
         let mut bytes = fixed.to_vec();
-        bytes.extend_from_slice(&store.get_range(key, FIXED_BYTES as u64..table as u64).await?);
+        bytes.extend_from_slice(&store.read_object(key, ObjectRead::Range(FIXED_BYTES as u64..table as u64)).await?);
         UnitHeader::parse(key, &bytes)
     }
 
@@ -497,7 +497,7 @@ impl UnitStore {
                         end = range.end.min(page_range(&header, base, next)?.end);
                         next += 1;
                     }
-                    bytes.extend_from_slice(&self.get_range(base, at..end).await?);
+                    bytes.extend_from_slice(&self.read_object(base, ObjectRead::Range(at..end)).await?);
                     at = end;
                 }
                 Some(patch) => {
@@ -509,7 +509,7 @@ impl UnitStore {
                         return Err(Error::CorruptUnit { key: patch_key.to_string(), reason: format!("patch page {} differs in length from page {page} of {base}", patch.page) });
                     }
                     let from = replaced.start + (at - pages.start);
-                    bytes.extend_from_slice(&self.get_range(patch_key, from..from + (end - at)).await?);
+                    bytes.extend_from_slice(&self.read_object(patch_key, ObjectRead::Range(from..from + (end - at))).await?);
                     at = end;
                 }
             }
@@ -546,12 +546,12 @@ impl UnitStore {
                     _ => tracing::warn!(%key, "A zone peer's copy does not open to its expected digest; reading the provider"),
                 }
             }
-            match self.opened(key, &tiers.store().get(key).await?, expected).await? {
+            match self.opened(key, &tiers.store().read_object(key, ObjectRead::Whole).await?, expected).await? {
                 Opened::Verified(plaintext) => return Ok(plaintext),
                 Opened::Mismatched => tiers.forget(key),
             }
         }
-        match self.opened(key, &self.inner.get(key).await?, expected).await? {
+        match self.opened(key, &self.inner.read_object(key, ObjectRead::Whole).await?, expected).await? {
             Opened::Verified(plaintext) => Ok(plaintext),
             Opened::Mismatched => Err(digest_mismatch(key)),
         }
@@ -574,18 +574,18 @@ impl UnitStore {
                 }
                 tracing::warn!(%key, "A zone peer's copy does not match its catalog digest; reading the provider");
             }
-            let sealed = tiers.store().get(key).await?;
+            let sealed = tiers.store().read_object(key, ObjectRead::Whole).await?;
             if matches(&sealed) { return self.open_leased(key, &sealed).await; }
             tiers.forget(key);
         }
-        let sealed = self.inner.get(key).await?;
+        let sealed = self.inner.read_object(key, ObjectRead::Whole).await?;
         if !matches(&sealed) { return Err(digest_mismatch(key)); }
         self.open_leased(key, &sealed).await
     }
 
     /// Accepts an existing unit as a completed retry when it opens to the same plaintext, whatever its salt or keyring.
     async fn existing(&self, key: &ObjectKey, plaintext: &[u8]) -> Result<StoredUnit> {
-        let sealed = self.inner.get_fresh(key).await?;
+        let sealed = self.inner.read_object(key, ObjectRead::Fresh).await?;
         let header = UnitHeader::parse(key, &sealed)?;
         if &self.open(key, &sealed).await?[..] != plaintext {
             return Err(Error::ConflictingObject(key.to_string()));
@@ -627,6 +627,70 @@ impl LineageStore {
     pub fn forget_custody(&self, origin: [u8; 16], group: [u8; 16]) { self.units.forget_custody(origin, group) }
 }
 
+impl UnitStore {
+    async fn read_whole(&self, key: &ObjectKey) -> Result<Bytes> {
+        if !sealed_family(key)? { return self.inner.read_object(key, ObjectRead::Whole).await; }
+        if let Some(view) = PageView::parse(key)? { return self.read_view(&view).await }
+        if let Some(plaintext) = self.cached(key, None) {
+            return Ok(plaintext);
+        }
+        let leased = self.tiered(key, move |store| async move { self.open_leased(key, &store.read_object(key, ObjectRead::Whole).await?).await }).await?;
+        Ok(self.remember(key, leased))
+    }
+
+    /// Reads a unit from this node's cache, then the zone peer its rank prefers, then the provider, keeping a peer's
+    /// copy only once it opens to `expected`; a copy that does not is forgotten and the next tier read.
+    async fn read_expecting(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Bytes> {
+        if !sealed_family(key)? { return self.inner.read_object(key, ObjectRead::Expecting(expected)).await; }
+        if let Some(view) = PageView::parse(key)? { return self.read_view(&view).await }
+        if let Some(plaintext) = self.cached(key, Some(ExpectedDigest::Plaintext(expected))) {
+            return Ok(plaintext);
+        }
+        let leased = self.open_expecting(key, expected).await?;
+        Ok(self.remember(key, leased))
+    }
+
+    /// Reads a unit's stored bytes from this node's cache, then the zone peer its rank prefers, then the provider,
+    /// taking the first copy that hashes to `expected` and dropping one that does not, and opens them.
+    /// With its length known, the peer's copy is fetched in ranges by [`ObjectStore::prefetch_sealed`], whatever its
+    /// size; without it, in one request of at most [`crate::peer_cache::MAX_PEER_RANGE_BYTES`].
+    async fn read_sealed(
+        &self,
+        key: &ObjectKey,
+        expected: &ExpectedObject,
+    ) -> Result<Bytes> {
+        if !sealed_family(key)? { return self.inner.read_object(key, ObjectRead::Sealed(expected)).await; }
+        if let Some(view) = PageView::parse(key)? { return self.read_view(&view).await }
+        if let Some(plaintext) = self.cached(key, Some(ExpectedDigest::Sealed(&expected.sha256))) {
+            return Ok(plaintext);
+        }
+        let leased = self.open_expecting_sealed(key, expected).await?;
+        Ok(self.remember(key, leased))
+    }
+
+    async fn read_fresh(&self, key: &ObjectKey) -> Result<Bytes> {
+        if let Some(view) = PageView::parse(key)? { return self.read_view(&view).await }
+        let sealed = sealed_family(key)?;
+        let bytes = self.inner.read_object(key, ObjectRead::Fresh).await?;
+        if !sealed { return Ok(bytes); }
+        self.open(key, &bytes).await
+    }
+
+    async fn read_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
+        if !sealed_family(key)? { return self.inner.read_object(key, ObjectRead::Range(range)).await; }
+        if let Some(view) = PageView::parse(key)? { return self.view_range(&view, range).await }
+        let range = &range;
+        self.tiered(key, move |store| async move {
+            let header = Self::header(store, key).await?;
+            let frames = header.covering(key, range)?;
+            if frames.is_empty() { return Ok(Bytes::new()); }
+            let keyring = self.keyring(key, header.seal).await?;
+            let sealed = store.read_object(key, ObjectRead::Range(header.physical(&frames))).await?;
+            unit::open_range(&keyring, key, &header, range.clone(), &sealed)
+        }).await
+    }
+}
+
 #[async_trait]
 impl ObjectStore for UnitStore {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
@@ -645,44 +709,18 @@ impl ObjectStore for UnitStore {
         self.head(key).await
     }
 
-    async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
-        if !sealed_family(key)? { return self.inner.get(key).await; }
-        if let Some(view) = PageView::parse(key)? { return self.read_view(&view).await }
-        if let Some(plaintext) = self.cached(key, None) {
-            return Ok(plaintext);
-        }
-        let leased = self.tiered(key, move |store| async move { self.open_leased(key, &store.get(key).await?).await }).await?;
-        Ok(self.remember(key, leased))
-    }
 
-    /// Reads a unit from this node's cache, then the zone peer its rank prefers, then the provider, keeping a peer's
-    /// copy only once it opens to `expected`; a copy that does not is forgotten and the next tier read.
-    async fn get_expecting(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Bytes> {
-        if !sealed_family(key)? { return self.inner.get_expecting(key, expected).await; }
-        if let Some(view) = PageView::parse(key)? { return self.read_view(&view).await }
-        if let Some(plaintext) = self.cached(key, Some(ExpectedDigest::Plaintext(expected))) {
-            return Ok(plaintext);
-        }
-        let leased = self.open_expecting(key, expected).await?;
-        Ok(self.remember(key, leased))
-    }
 
-    /// Reads a unit's stored bytes from this node's cache, then the zone peer its rank prefers, then the provider,
-    /// taking the first copy that hashes to `expected` and dropping one that does not, and opens them.
-    /// With its length known, the peer's copy is fetched in ranges by [`ObjectStore::prefetch_sealed`], whatever its
-    /// size; without it, in one request of at most [`crate::peer_cache::MAX_PEER_RANGE_BYTES`].
-    async fn get_expecting_sealed(
-        &self,
-        key: &ObjectKey,
-        expected: &ExpectedObject,
-    ) -> Result<Bytes> {
-        if !sealed_family(key)? { return self.inner.get_expecting_sealed(key, expected).await; }
-        if let Some(view) = PageView::parse(key)? { return self.read_view(&view).await }
-        if let Some(plaintext) = self.cached(key, Some(ExpectedDigest::Sealed(&expected.sha256))) {
-            return Ok(plaintext);
+
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
+        match read {
+            ObjectRead::Whole => self.read_whole(key).await,
+            ObjectRead::Expecting(expected) => self.read_expecting(key, expected).await,
+            ObjectRead::Sealed(expected) => self.read_sealed(key, expected).await,
+            ObjectRead::Fresh => self.read_fresh(key).await,
+            ObjectRead::FreshExact(length) => crate::object_store::read_fresh_exact(self, key, length).await,
+            ObjectRead::Range(range) => self.read_range(key, range).await,
         }
-        let leased = self.open_expecting_sealed(key, expected).await?;
-        Ok(self.remember(key, leased))
     }
 
     /// Fills this node's cache with a unit from the zone peer its rank prefers, in ranges, where the cache holds
@@ -698,27 +736,7 @@ impl ObjectStore for UnitStore {
         Ok(())
     }
 
-    async fn get_fresh(&self, key: &ObjectKey) -> Result<Bytes> {
-        if let Some(view) = PageView::parse(key)? { return self.read_view(&view).await }
-        let sealed = sealed_family(key)?;
-        let bytes = self.inner.get_fresh(key).await?;
-        if !sealed { return Ok(bytes); }
-        self.open(key, &bytes).await
-    }
 
-    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
-        if !sealed_family(key)? { return self.inner.get_range(key, range).await; }
-        if let Some(view) = PageView::parse(key)? { return self.view_range(&view, range).await }
-        let range = &range;
-        self.tiered(key, move |store| async move {
-            let header = Self::header(store, key).await?;
-            let frames = header.covering(key, range)?;
-            if frames.is_empty() { return Ok(Bytes::new()); }
-            let keyring = self.keyring(key, header.seal).await?;
-            let sealed = store.get_range(key, header.physical(&frames)).await?;
-            unit::open_range(&keyring, key, &header, range.clone(), &sealed)
-        }).await
-    }
 
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
@@ -825,13 +843,13 @@ mod tests {
 
     /// Punctures every page of `unit`'s object in the keyring that sealed it, from this node.
     async fn puncture(store: &UnitStore, raw: &MemoryStore, unit: &ObjectKey) {
-        let seal = UnitHeader::parse(unit, &raw.get(unit).await.unwrap()).unwrap().seal;
+        let seal = UnitHeader::parse(unit, &raw.read_object(unit, ObjectRead::Whole).await.unwrap()).unwrap().seal;
         store.puncture_object(unit, seal).await.unwrap();
     }
 
     /// Punctures every page of `unit`'s object from another node, whose keyrings share this one's key home and clock.
     async fn puncture_elsewhere(store: &UnitStore, raw: &MemoryStore, unit: &ObjectKey, clock: &Arc<ManualClock>) {
-        let seal = UnitHeader::parse(unit, &raw.get(unit).await.unwrap()).unwrap().seal;
+        let seal = UnitHeader::parse(unit, &raw.read_object(unit, ObjectRead::Whole).await.unwrap()).unwrap().seal;
         let elsewhere = UnitKeyrings::with_clock(Arc::clone(store.keys().lineages()), clock.clone());
         elsewhere.puncture_object(unit, seal).await.unwrap();
     }
@@ -866,10 +884,10 @@ mod tests {
         store.untagged_publication(LineageId([7; 16])).put_unit(&name(&foreign), ObjectForm::Opaque, Bytes::from_static(b"foreign")).await.unwrap();
 
         let confined = store.clone().confined_to(LINEAGE).store();
-        assert_eq!(&confined.get(&own).await.unwrap()[..], b"own");
-        assert!(matches!(confined.get(&foreign).await, Err(Error::ForeignKeyring { .. })));
-        assert!(matches!(confined.get_range(&foreign, 0..1).await, Err(Error::ForeignKeyring { .. })));
-        assert_eq!(&store.get(&foreign).await.unwrap()[..], b"foreign", "an unconfined store opens every lineage's units");
+        assert_eq!(&confined.read_object(&own, ObjectRead::Whole).await.unwrap()[..], b"own");
+        assert!(matches!(confined.read_object(&foreign, ObjectRead::Whole).await, Err(Error::ForeignKeyring { .. })));
+        assert!(matches!(confined.read_object(&foreign, ObjectRead::Range(0..1)).await, Err(Error::ForeignKeyring { .. })));
+        assert_eq!(&store.read_object(&foreign, ObjectRead::Whole).await.unwrap()[..], b"foreign", "an unconfined store opens every lineage's units");
     }
 
     #[tokio::test]
@@ -877,10 +895,10 @@ mod tests {
         let (_, store, _) = cached_store().await;
         let foreign = ObjectKey::new("~objects/b/0").unwrap();
         store.untagged_publication(LineageId([7; 16])).put_unit(&name(&foreign), ObjectForm::Opaque, Bytes::from_static(b"foreign")).await.unwrap();
-        assert_eq!(&store.get(&foreign).await.unwrap()[..], b"foreign", "the unconfined read caches the unit's plaintext");
+        assert_eq!(&store.read_object(&foreign, ObjectRead::Whole).await.unwrap()[..], b"foreign", "the unconfined read caches the unit's plaintext");
 
         let confined = store.confined_to(LINEAGE).store();
-        assert!(matches!(confined.get(&foreign).await, Err(Error::ForeignKeyring { .. })));
+        assert!(matches!(confined.read_object(&foreign, ObjectRead::Whole).await, Err(Error::ForeignKeyring { .. })));
     }
 
     #[tokio::test]
@@ -891,9 +909,9 @@ mod tests {
         let publication = Arc::new(PublicationKeys::new(Arc::clone(store.keys()), LINEAGE));
         store.untagged_sealing(Arc::clone(&publication)).put_unit(&name(&notice), ObjectForm::Opaque, body.clone()).await.unwrap();
 
-        let sealed = raw.get(&notice).await.unwrap();
+        let sealed = raw.read_object(&notice, ObjectRead::Whole).await.unwrap();
         assert_eq!(UnitHeader::parse(&notice, &sealed).unwrap().seal, UnitSeal { lineage: LINEAGE, keyring: publication.keyring(), object: 0 });
-        assert_eq!(store.get(&notice).await.unwrap(), body);
+        assert_eq!(store.read_object(&notice, ObjectRead::Whole).await.unwrap(), body);
     }
 
     #[tokio::test]
@@ -906,12 +924,12 @@ mod tests {
         let stored = writer.put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from(body.clone())).await.unwrap();
         let seal = UnitSeal { lineage: LINEAGE, keyring: publication.keyring(), object: 0 };
 
-        let at_rest = raw.get(&unit).await.unwrap();
+        let at_rest = raw.read_object(&unit, ObjectRead::Whole).await.unwrap();
         assert_eq!((stored.sha256, stored.length, stored.sealed), (sha256(&at_rest), body.len() as u64, Some(SealedPages { seal, pages: 2 })),
             "the digest covers the sealed bytes, the length the plaintext");
         assert!(at_rest.windows(16).all(|window| window != &body[..16]), "no plaintext is at rest");
-        assert_eq!(&store.get(&unit).await.unwrap()[..], &body[..]);
-        assert_eq!(&store.get_range(&unit, 70_000..70_100).await.unwrap()[..], &body[70_000..70_100]);
+        assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], &body[..]);
+        assert_eq!(&store.read_object(&unit, ObjectRead::Range(70_000..70_100)).await.unwrap()[..], &body[70_000..70_100]);
         assert_eq!(store.head(&unit).await.unwrap().size, body.len() as u64);
         assert_eq!(writer.put_unit(&name(&other), ObjectForm::Opaque, Bytes::from_static(b"x")).await.unwrap().sealed.map(|sealed| sealed.seal), Some(UnitSeal { object: 1, ..seal }),
             "the publication's next object takes the next ordinal");
@@ -922,7 +940,7 @@ mod tests {
 
         let control = ObjectKey::new("roots/x").unwrap();
         store.put(&control, Bytes::from_static(b"plain")).await.unwrap();
-        assert_eq!(&raw.get(&control).await.unwrap()[..], b"plain");
+        assert_eq!(&raw.read_object(&control, ObjectRead::Whole).await.unwrap()[..], b"plain");
     }
 
     #[tokio::test]
@@ -935,7 +953,7 @@ mod tests {
         let staged = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(staged.path(), &garbage).unwrap();
         assert!(matches!(writer.put_unit_file(&name(&unit), ObjectForm::ArrowIpc, staged.path()).await, Err(Error::MalformedUnit { .. })));
-        assert!(matches!(raw.get(&unit).await, Err(Error::MissingObject(_))), "nothing reaches the provider");
+        assert!(matches!(raw.read_object(&unit, ObjectRead::Whole).await, Err(Error::MissingObject(_))), "nothing reaches the provider");
         assert_eq!(writer.put_unit(&name(&unit), ObjectForm::Opaque, garbage).await.unwrap().sealed.map(|sealed| sealed.pages), Some(1));
     }
 
@@ -950,7 +968,7 @@ mod tests {
                 assert!(matches!(store.put(&key, Bytes::from_static(b"x")).await, Err(Error::InvalidKey(_))), "{key} is put only as a unit");
                 assert!(matches!(store.put_file(&key, staged.path()).await, Err(Error::InvalidKey(_))), "{key} is put only as a unit");
             }
-            assert!(raw.get(&key).await.is_err(), "and nothing reached the provider");
+            assert!(raw.read_object(&key, ObjectRead::Whole).await.is_err(), "and nothing reached the provider");
         }
         assert!(matches!(store.put_unit(&name(&ObjectKey::new("~objects/a/0").unwrap()), ObjectForm::Opaque, Bytes::from_static(b"x")).await,
             Err(Error::UntaggedUpload { .. })), "a store with no publication still writes no unit");
@@ -966,7 +984,7 @@ mod tests {
             assert!(matches!(&refused, Error::UnsealedKeyFamily { .. }), "{key} is refused");
             let anomaly = rtdb_types::Anomaly::from(refused);
             assert_eq!((anomaly.code.as_str(), anomaly.category), ("rtdb/unsealed-key-family", rtdb_types::AnomalyCategory::Fault));
-            assert!(matches!(store.get(&key).await, Err(Error::UnsealedKeyFamily { .. })));
+            assert!(matches!(store.read_object(&key, ObjectRead::Whole).await, Err(Error::UnsealedKeyFamily { .. })));
             assert!(matches!(store.delete(&key).await, Err(Error::UnsealedKeyFamily { .. })));
         }
         assert!(raw.list(None).await.unwrap().iter().all(|object| KeyFamily::of(&object.key).is_ok()));
@@ -1004,14 +1022,14 @@ mod tests {
         let unit = ObjectKey::new("~objects/b/0").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
 
-        assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable");
+        assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"forgettable");
         puncture_elsewhere(&store, &raw, &unit, &clock).await;
-        assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable", "a leased keyring serves until its lease ends");
+        assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"forgettable", "a leased keyring serves until its lease ends");
         clock.advance(keyhome::L_KEY);
-        let erased = store.get(&unit).await.unwrap_err();
+        let erased = store.read_object(&unit, ObjectRead::Whole).await.unwrap_err();
         assert!(matches!(&erased, Error::KeyPunctured { .. }));
         assert_eq!(rtdb_types::Anomaly::from(erased).code, "rtdb/unit-unreadable");
-        assert_eq!(rtdb_types::Anomaly::from(store.get_range(&unit, 0..4).await.unwrap_err()).code, "rtdb/unit-unreadable");
+        assert_eq!(rtdb_types::Anomaly::from(store.read_object(&unit, ObjectRead::Range(0..4)).await.unwrap_err()).code, "rtdb/unit-unreadable");
     }
 
     #[tokio::test]
@@ -1027,17 +1045,17 @@ mod tests {
         store.untagged_publication(LINEAGE).put_unit(&name(&patch), ObjectForm::Opaque, Bytes::from(replacement)).await.unwrap();
 
         let view = PageView::new(base.clone(), BTreeMap::from([(1, PatchPage { patch, page: 1 })])).unwrap().key().unwrap();
-        let seal = UnitHeader::parse(&base, &raw.get(&base).await.unwrap()).unwrap().seal;
+        let seal = UnitHeader::parse(&base, &raw.read_object(&base, ObjectRead::Whole).await.unwrap()).unwrap().seal;
         store.erase(seal.ring(), &[ObjectErasure { object: base.clone(), seal, successors: Vec::new(), puncture: Puncture::Pages(BTreeSet::from([1])) }])
             .await.unwrap();
 
         let mut expected = original.clone();
         expected[page..2 * page].fill(0xee);
-        assert_eq!(&store.get(&view).await.unwrap()[..], &expected[..]);
+        assert_eq!(&store.read_object(&view, ObjectRead::Whole).await.unwrap()[..], &expected[..]);
         assert_eq!(store.head(&view).await.unwrap().size, original.len() as u64);
-        assert_eq!(&store.get_range(&view, (page as u64 - 4)..(page as u64 + 4)).await.unwrap()[..], &[1, 1, 1, 1, 0xee, 0xee, 0xee, 0xee]);
-        assert_eq!(&store.get_range(&base, 0..4).await.unwrap()[..], &[1; 4], "the base's other pages open for everyone");
-        assert!(matches!(store.get_range(&base, page as u64..page as u64 + 4).await, Err(Error::KeyPunctured { .. })),
+        assert_eq!(&store.read_object(&view, ObjectRead::Range((page as u64 - 4)..(page as u64 + 4))).await.unwrap()[..], &[1, 1, 1, 1, 0xee, 0xee, 0xee, 0xee]);
+        assert_eq!(&store.read_object(&base, ObjectRead::Range(0..4)).await.unwrap()[..], &[1; 4], "the base's other pages open for everyone");
+        assert!(matches!(store.read_object(&base, ObjectRead::Range(page as u64..page as u64 + 4)).await, Err(Error::KeyPunctured { .. })),
             "the patched page of the base opens for no one");
         assert!(store.untagged_publication(LINEAGE).put_unit(&UnitName(view.clone()), ObjectForm::Opaque, Bytes::new()).await.is_err(),
             "a view is read and never stored");
@@ -1062,16 +1080,16 @@ mod tests {
         let (raw, store, clock) = cached_store().await;
         let unit = ObjectKey::new("~objects/c/0").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from_static(b"hot page")).await.unwrap();
-        assert_eq!(&store.get(&unit).await.unwrap()[..], b"hot page");
-        let sealed = raw.get(&unit).await.unwrap();
+        assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"hot page");
+        let sealed = raw.read_object(&unit, ObjectRead::Whole).await.unwrap();
         raw.delete(&unit).await.unwrap();
         for _ in 0..3 {
-            assert_eq!(&store.get(&unit).await.unwrap()[..], b"hot page", "served without reading or opening the unit again");
+            assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"hot page", "served without reading or opening the unit again");
         }
         clock.advance(keyhome::L_KEY);
-        assert!(store.get(&unit).await.is_err(), "past the lease the cached plaintext is not served");
+        assert!(store.read_object(&unit, ObjectRead::Whole).await.is_err(), "past the lease the cached plaintext is not served");
         raw.put(&unit, sealed).await.unwrap();
-        assert_eq!(&store.get(&unit).await.unwrap()[..], b"hot page");
+        assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"hot page");
     }
 
     #[tokio::test]
@@ -1080,15 +1098,15 @@ mod tests {
         let unit = ObjectKey::new("~objects/c/1").unwrap();
         let plaintext = Bytes::from_static(b"verified hot page");
         let stored = store.untagged_publication(LINEAGE).put_unit(&name(&unit), ObjectForm::Opaque, plaintext.clone()).await.unwrap();
-        assert_eq!(store.get(&unit).await.unwrap(), plaintext);
+        assert_eq!(store.read_object(&unit, ObjectRead::Whole).await.unwrap(), plaintext);
         let expected = ExpectedObject { sha256: stored.sha256, length: Some(stored.length) };
         let wrong = ExpectedObject { sha256: [0; 32], ..expected };
 
-        assert!(matches!(store.get_expecting(&unit, &[0; 32]).await, Err(Error::CorruptUnit { .. })));
-        assert!(matches!(store.get_expecting_sealed(&unit, &wrong).await, Err(Error::CorruptUnit { .. })));
+        assert!(matches!(store.read_object(&unit, ObjectRead::Expecting(&[0; 32])).await, Err(Error::CorruptUnit { .. })));
+        assert!(matches!(store.read_object(&unit, ObjectRead::Sealed(&wrong)).await, Err(Error::CorruptUnit { .. })));
         raw.delete(&unit).await.unwrap();
-        assert_eq!(store.get_expecting(&unit, &sha256(&plaintext)).await.unwrap(), plaintext);
-        assert_eq!(store.get_expecting_sealed(&unit, &expected).await.unwrap(), plaintext);
+        assert_eq!(store.read_object(&unit, ObjectRead::Expecting(&sha256(&plaintext))).await.unwrap(), plaintext);
+        assert_eq!(store.read_object(&unit, ObjectRead::Sealed(&expected)).await.unwrap(), plaintext);
     }
 
     #[tokio::test]
@@ -1096,13 +1114,13 @@ mod tests {
         let (raw, store, clock) = cached_store().await;
         let unit = ObjectKey::new("~objects/d/0").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
-        assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable");
+        assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"forgettable");
 
         puncture_elsewhere(&store, &raw, &unit, &clock).await;
-        assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable", "another node's puncture reaches the cache with the lease");
+        assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"forgettable", "another node's puncture reaches the cache with the lease");
         clock.advance(keyhome::L_KEY);
         for _ in 0..2 {
-            assert_eq!(rtdb_types::Anomaly::from(store.get(&unit).await.unwrap_err()).code, "rtdb/unit-unreadable");
+            assert_eq!(rtdb_types::Anomaly::from(store.read_object(&unit, ObjectRead::Whole).await.unwrap_err()).code, "rtdb/unit-unreadable");
         }
     }
 
@@ -1127,10 +1145,10 @@ mod tests {
         let unit = ObjectKey::new("~objects/f/0").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
         let pool = crate::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20);
-        assert_eq!(pool.get(&unit).await.unwrap().as_slice(), b"forgettable");
+        assert_eq!(pool.read_object(&unit, ObjectRead::Whole).await.unwrap().as_slice(), b"forgettable");
 
         puncture(&store, &raw, &unit).await;
-        assert_eq!(rtdb_types::Anomaly::from(store.get(&unit).await.unwrap_err()).code, "rtdb/unit-unreadable");
+        assert_eq!(rtdb_types::Anomaly::from(store.read_object(&unit, ObjectRead::Whole).await.unwrap_err()).code, "rtdb/unit-unreadable");
         assert_eq!(rtdb_types::Anomaly::from(pool.get(&unit).await.err().unwrap()).code, "rtdb/unit-unreadable");
     }
 }

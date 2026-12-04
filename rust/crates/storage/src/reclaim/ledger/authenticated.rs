@@ -1051,6 +1051,7 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use crate::ObjectRead;
     use std::ops::RangeInclusive;
 
     use rtdb_reclaim::{
@@ -1317,7 +1318,7 @@ mod tests {
         let root = roots.admit(2, 0).unwrap();
         let view = HeldView::rooted(Arc::new(()), root.clone());
         let key = crate::ObjectKey::new("missing").unwrap();
-        let absence = IoRegion::reading(view.clone(), local.get(&key)).await;
+        let absence = IoRegion::reading(view.clone(), local.read_object(&key, ObjectRead::Whole)).await;
         assert!(matches!(absence, Err(crate::Error::MissingObject(_))));
         assert_eq!(
             root.classify_missing().await.unwrap(),
@@ -1610,7 +1611,7 @@ mod tests {
                 allocations[&coordinate.name()].digest,
                 Some(allocated.digest)
             );
-            assert_eq!(store.get(&coordinate.key().unwrap()).await.unwrap(), body);
+            assert_eq!(store.read_object(&coordinate.key().unwrap(), ObjectRead::Whole).await.unwrap(), body);
         }
     }
 
@@ -1667,7 +1668,7 @@ mod tests {
             stored.digest,
             rtdb_format::catalog::publication_digest(original)
         );
-        assert_eq!(objects.get(&selected).await.unwrap().as_ref(), original);
+        assert_eq!(objects.read_object(&selected, ObjectRead::Whole).await.unwrap().as_ref(), original);
     }
 
     #[tokio::test]
@@ -1706,7 +1707,7 @@ mod tests {
                 .await
                 .unwrap_err();
             assert_eq!(error.code, "rtdb.storage/immutable-object-conflict");
-            assert_eq!(store.get(&key).await.unwrap(), body);
+            assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap(), body);
         }
     }
 
@@ -1774,13 +1775,13 @@ mod tests {
         other.put(&retired_key, body.clone()).await.unwrap();
         let other_deleter = ReclamationDeleter::new(&foreign, Arc::clone(&other));
         assert!(other_deleter.delete_grant(grant).await.is_err());
-        assert_eq!(other.get(&retired_key).await.unwrap(), body);
+        assert_eq!(other.read_object(&retired_key, ObjectRead::Whole).await.unwrap(), body);
 
         let deleter = ReclamationDeleter::new(&ledger, Arc::clone(&store));
         let deleted = deleter.delete_grant(grant).await.unwrap();
         assert_eq!(deleted.outcome(), Settled::Deleted);
         assert!(matches!(
-            store.get(&retired_key).await,
+            store.read_object(&retired_key, ObjectRead::Whole).await,
             Err(crate::Error::MissingObject(_))
         ));
         store.put(&retired_key, body.clone()).await.unwrap();
@@ -1788,16 +1789,16 @@ mod tests {
             ledger.read().await.unwrap().settle(&deleted).await.unwrap(),
             CasOutcome::Committed { .. }
         ));
-        assert_eq!(store.get(&retired_key).await.unwrap(), body);
+        assert_eq!(store.read_object(&retired_key, ObjectRead::Whole).await.unwrap(), body);
         let snapshot = ledger.read().await.unwrap();
         assert_eq!(snapshot.pending_grants().count(), 0);
         let late = snapshot.retry_grant(&retired.name()).unwrap();
         deleter.delete_grant(&late).await.unwrap();
         assert!(matches!(
-            store.get(&retired_key).await,
+            store.read_object(&retired_key, ObjectRead::Whole).await,
             Err(crate::Error::MissingObject(_))
         ));
-        assert_eq!(store.get(&survivor.key().unwrap()).await.unwrap(), body);
+        assert_eq!(store.read_object(&survivor.key().unwrap(), ObjectRead::Whole).await.unwrap(), body);
     }
 
     #[tokio::test]
@@ -2118,10 +2119,10 @@ mod tests {
             Settled::Deleted
         );
         assert!(matches!(
-            granted.get(&retired.key().unwrap()).await,
+            granted.read_object(&retired.key().unwrap(), ObjectRead::Whole).await,
             Err(Error::MissingObject(_))
         ));
-        assert_eq!(granted.get(&kept.key().unwrap()).await.unwrap(), body);
+        assert_eq!(granted.read_object(&kept.key().unwrap(), ObjectRead::Whole).await.unwrap(), body);
     }
 
     #[tokio::test]

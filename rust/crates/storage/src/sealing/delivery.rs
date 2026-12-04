@@ -539,6 +539,7 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for DeliveryIo<W> {
 
 #[cfg(test)]
 mod tests {
+    use crate::ObjectRead;
     use std::sync::atomic::{AtomicI64, Ordering};
 
     use super::*;
@@ -606,7 +607,7 @@ mod tests {
         let original = Bytes::from_static(b"cached plaintext");
         store.put(&name, original.clone()).await.unwrap();
         let view = PlaintextView::new(MemoryBudget::new(64 << 10));
-        let plaintext = view.reading(store.get(&name)).await.unwrap();
+        let plaintext = view.reading(store.read_object(&name, ObjectRead::Whole)).await.unwrap();
         assert_eq!(plaintext, original);
 
         key.0.store(false, Ordering::Relaxed);

@@ -1,3 +1,5 @@
+use crate::ObservedRead;
+use crate::ObjectRead;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -24,7 +26,7 @@ pub trait ReservedReads: ObjectStore {
     /// Implementations that offload work beyond this future must move the reservation into that work.
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         reservation.check_range(&range)?;
-        reservation.finish(self.get_range(key, range).await?)
+        reservation.finish(self.read_object(key, ObjectRead::Range(range)).await?)
     }
     /// How much storage the pool must admit before reading the object body.
     fn whole_object_allocation(&self, _key: &ObjectKey, length: usize) -> Result<ObjectReadAllocation> {
@@ -62,7 +64,7 @@ pub trait ReservedReads: ObjectStore {
         if range.end > length {
             return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
         }
-        let observed = reservation.retaining_io(self.observe_range(key, range)).await?;
+        let observed = reservation.retaining_io(self.observe_object(key, ObservedRead::Range(range))).await?;
         if observed.version.as_ref() != Some(version) {
             return Err(Error::Remote { key: key.to_string(), message: "read did not supply the published object version".into() });
         }

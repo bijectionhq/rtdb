@@ -93,6 +93,7 @@ pub fn any_published(catalog: &TrieCatalog, table: &TableRef, tries: &[TrieKey])
 
 #[cfg(test)]
 mod tests {
+    use rtdb_storage::ObjectRead;
     use parking_lot::Mutex;
     use rtdb_format::{PublishRecord, keys::PhysicalObjectName};
     use rtdb_storage::MemoryStore;
@@ -176,11 +177,14 @@ mod tests {
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_storage::StoredObject> { self.0.head(key).await }
-        async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<bytes::Bytes> { self.0.get_expecting(key, sha256).await }
-        async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<bytes::Bytes> { self.0.get_expecting_sealed(key, expected).await }
         async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<()> { self.0.prefetch_sealed(key, expected).await }
-        async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<bytes::Bytes> { self.0.get(key).await }
-        async fn get_range(&self, key: &ObjectKey, range: std::ops::Range<u64>) -> rtdb_storage::Result<bytes::Bytes> { self.0.get_range(key, range).await }
+        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_storage::Result<bytes::Bytes> {
+            match read {
+                ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
+                ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+                read => self.0.read_object(key, read).await,
+            }
+        }
         async fn write(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_storage::Precondition)
         -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.0.write(key, bytes, precondition).await }
         async fn put_file(&self, key: &ObjectKey, file: &Path) -> rtdb_storage::Result<()> { self.0.put_file(key, file).await }

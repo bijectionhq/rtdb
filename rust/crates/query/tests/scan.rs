@@ -1,3 +1,4 @@
+use rtdb_storage::ObjectRead;
 use rtdb_types::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -339,7 +340,7 @@ async fn scan_trace_distinguishes_decoded_pages_from_surviving_payload() {
 async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain() {
     use rtdb_query::{ScanFragment, TriePrefix, evaluate_fragment};
     use rtdb_storage::{IoRegion, ReservedReads, StoredObject};
-    use std::{ops::Range, path::Path, sync::{Mutex, mpsc}, time::Duration};
+    use std::{path::Path, sync::{Mutex, mpsc}, time::Duration};
     use tokio::sync::oneshot;
 
     struct ReadGate { started: oneshot::Sender<()>, finish: mpsc::Receiver<()> }
@@ -350,21 +351,25 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> { self.inner.head(key).await }
-        async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<bytes::Bytes> { self.inner.get_expecting(key, sha256).await }
-        async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<bytes::Bytes> { self.inner.get_expecting_sealed(key, expected).await }
         async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<()> { self.inner.prefetch_sealed(key, expected).await }
-        async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<bytes::Bytes> { self.inner.get(key).await }
-        async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<bytes::Bytes> {
-            let bytes = self.inner.get_range(key, range).await?;
-            let gate = self.gate.lock().unwrap().take();
-            if let Some(gate) = gate {
-                return self.io.run_blocking(move || {
-                    let _ = gate.started.send(());
-                    let _ = gate.finish.recv();
+        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_storage::Result<bytes::Bytes> {
+            match read {
+                ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
+                ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+                ObjectRead::Range(range) => {
+                    let bytes = self.inner.read_object(key, ObjectRead::Range(range)).await?;
+                    let gate = self.gate.lock().unwrap().take();
+                    if let Some(gate) = gate {
+                        return self.io.run_blocking(move || {
+                            let _ = gate.started.send(());
+                            let _ = gate.finish.recv();
+                            Ok(bytes)
+                        }).await;
+                    }
                     Ok(bytes)
-                }).await;
+                }
+                read => self.inner.read_object(key, read).await,
             }
-            Ok(bytes)
         }
         async fn write(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_storage::Precondition)
         -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }

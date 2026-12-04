@@ -350,48 +350,25 @@ pub trait ObjectStore: Send + Sync {
     async fn observe_head(&self, key: &ObjectKey) -> Result<ObjectObservation<StoredObject>> {
         Ok(ObjectObservation { value: self.head_fresh(key).await?, version: None })
     }
-    async fn get(&self, key: &ObjectKey) -> Result<Bytes>;
-    /// [`ObjectStore::get`] of an object whose bytes, as this store returns them, hash to `sha256`.
-    /// A store that reads through a cache discards a cached or peer-served copy that does not match and reads the
-    /// provider; only a read that names its digest may be served by a peer.
-    async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> {
-        let bytes = self.get(key).await?;
-        if self::sha256(&bytes) != *sha256 { return Err(digest_mismatch(key)); }
-        Ok(bytes)
+    /// Reads an object's bytes as `read` asks; see [`ObjectRead`] for what each variant may be served from.
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes>;
+    /// Reads bytes with the physical version from the response supplying them, where the store can identify it.
+    async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<ObjectObservation<Bytes>> {
+        unobserved(self, key, read).await
     }
-    /// [`ObjectStore::get`] of an object whose bytes as stored, before any opening, hash to `sha256`: the digest a
-    /// catalog entry records for a published object. A store that reads through tiers checks the stored bytes before
-    /// it opens them, wherever they come from, and drops a copy that does not match for the next tier.
-    /// Every store decides: a wrapper passes it to the store it wraps, and a store that checks nothing says why.
-    async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Bytes>;
+    /// Shims while callers move to [`ObjectStore::read_object`]; removed once none remain.
+    async fn get(&self, key: &ObjectKey) -> Result<Bytes> { self.read_object(key, ObjectRead::Whole).await }
+    async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> { self.read_object(key, ObjectRead::Expecting(sha256)).await }
+    async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Bytes> { self.read_object(key, ObjectRead::Sealed(expected)).await }
+    async fn get_fresh(&self, key: &ObjectKey) -> Result<Bytes> { self.read_object(key, ObjectRead::Fresh).await }
+    async fn get_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<Bytes> { self.read_object(key, ObjectRead::FreshExact(length)).await }
+    async fn observe_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<ObjectObservation<Bytes>> { self.observe_object(key, ObservedRead::Exact(length)).await }
+    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> { self.read_object(key, ObjectRead::Range(range)).await }
+    async fn observe_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<ObjectObservation<Bytes>> { self.observe_object(key, ObservedRead::Range(range)).await }
     /// Fills this node's cache with `key` from a zone peer where the cache holds none of it, before a read that
     /// will read the whole object in ranges. Only a copy whose stored bytes match `expected` is kept; a store with no
     /// such tiers does nothing.
     async fn prefetch_sealed(&self, _key: &ObjectKey, _expected: &ExpectedObject) -> Result<()> { Ok(()) }
-    /// Reads without creating or trusting a node-local durable cache copy.
-    /// Store wrappers must forward this request across any cache boundary.
-    async fn get_fresh(&self, key: &ObjectKey) -> Result<Bytes> { self.get(key).await }
-    /// Reads an immutable object of the expected size without creating a durable cache entry.
-    /// Providers with response metadata can validate the size and read the body in one operation.
-    async fn get_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<Bytes> {
-        if self.head_fresh(key).await?.size != length as u64 {
-            return Err(wrong_size(key, length));
-        }
-        let bytes = self.get_fresh(key).await?;
-        if bytes.len() != length { return Err(wrong_size(key, length)); }
-        Ok(bytes)
-    }
-    /// Reads exactly the expected full object length and returns the physical version from
-    /// the response supplying the bytes when the provider can identify that version.
-    async fn observe_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<ObjectObservation<Bytes>> {
-        Ok(ObjectObservation { value: self.get_fresh_exact(key, length).await?, version: None })
-    }
-    /// Returns exactly the half-open byte range; an unavailable range is an error.
-    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes>;
-    /// Reads the exact range and carries the physical version from this read, when available.
-    async fn observe_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<ObjectObservation<Bytes>> {
-        Ok(ObjectObservation { value: self.get_range(key, range).await?, version: None })
-    }
     /// This store's reads into memory the caller has already charged.
     fn reserved_reads(&self) -> &dyn ReservedReads;
     fn into_reserved_reads(self: Arc<Self>) -> Arc<dyn ReservedReads>;
@@ -399,7 +376,7 @@ pub trait ObjectStore: Send + Sync {
     /// A provider that can answer both in one request overrides this; the default asks for the size first.
     async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
         let size = self.head(key).await?.size;
-        Ok((size, self.get_range(key, size.saturating_sub(length)..size).await?))
+        Ok((size, self.read_object(key, ObjectRead::Range(size.saturating_sub(length)..size)).await?))
     }
 
     /// Writes `bytes` at `key` if the key's current object meets `precondition`; a key that fails it reports
@@ -437,8 +414,68 @@ pub trait ObjectStore: Send + Sync {
     async fn local_file(&self, _key: &ObjectKey) -> Result<Option<LocalFile>> { Ok(None) }
 
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> {
-        self.put(destination, self.get(source).await?).await
+        self.put(destination, self.read_object(source, ObjectRead::Whole).await?).await
     }
+}
+
+/// One read of an object's bytes, and the tiers it may be served from.
+/// A cached read may be served by any tier the store reads through; a fresh read bypasses every node-local cache and
+/// leaves no durable copy behind. A digest check names a cached read: a fresh read has no copy to doubt.
+#[derive(Clone, Debug)]
+pub enum ObjectRead<'a> {
+    /// The whole object, cached.
+    Whole,
+    /// The whole object, cached, whose bytes as this store returns them hash to the digest.
+    /// A store that reads through a cache discards a cached or peer-served copy that does not match and reads the
+    /// provider; only a read that names its digest may be served by a peer.
+    Expecting(&'a [u8; 32]),
+    /// The whole object, cached, whose bytes as stored, before any opening, hash to the digest a catalog entry records.
+    /// A store that reads through tiers checks the stored bytes before it opens them, wherever they come from, and drops
+    /// a copy that does not match for the next tier; a store that checks nothing says why at its `read_object`.
+    Sealed(&'a ExpectedObject),
+    /// Exactly the half-open byte range, cached; an unavailable range is an error.
+    Range(Range<u64>),
+    /// The whole object, without creating or trusting a node-local durable cache copy.
+    /// A wrapper forwards it across any cache boundary.
+    Fresh,
+    /// A fresh read of an immutable object that must be exactly `length` bytes.
+    /// Providers with response metadata can validate the size and read the body in one operation.
+    FreshExact(usize),
+}
+
+/// A read whose response names the physical version that supplied its bytes.
+#[derive(Clone, Debug)]
+pub enum ObservedRead {
+    /// Exactly the expected full object length.
+    Exact(usize),
+    /// Exactly the half-open range.
+    Range(Range<u64>),
+}
+
+/// [`ObjectRead::Expecting`] for a store whose tiers check no digest: a whole read, checked here.
+pub async fn read_expecting<S: ObjectStore + ?Sized>(store: &S, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> {
+    let bytes = store.read_object(key, ObjectRead::Whole).await?;
+    if self::sha256(&bytes) != *sha256 { return Err(digest_mismatch(key)); }
+    Ok(bytes)
+}
+
+/// [`ObjectRead::FreshExact`] for a store whose provider cannot check the size in the same response.
+pub async fn read_fresh_exact<S: ObjectStore + ?Sized>(store: &S, key: &ObjectKey, length: usize) -> Result<Bytes> {
+    if store.head_fresh(key).await?.size != length as u64 {
+        return Err(wrong_size(key, length));
+    }
+    let bytes = store.read_object(key, ObjectRead::Fresh).await?;
+    if bytes.len() != length { return Err(wrong_size(key, length)); }
+    Ok(bytes)
+}
+
+/// An [`ObservedRead`] for a store that can identify no physical version: the matching [`ObjectRead`], unversioned.
+pub async fn unobserved<S: ObjectStore + ?Sized>(store: &S, key: &ObjectKey, read: ObservedRead) -> Result<ObjectObservation<Bytes>> {
+    let value = match read {
+        ObservedRead::Exact(length) => store.read_object(key, ObjectRead::FreshExact(length)).await?,
+        ObservedRead::Range(range) => store.read_object(key, ObjectRead::Range(range)).await?,
+    };
+    Ok(ObjectObservation { value, version: None })
 }
 
 pub(crate) fn wrong_size(key: &ObjectKey, length: usize) -> Error {
@@ -466,28 +503,28 @@ impl ObjectStore for MemoryStore {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
-    /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
-    /// `get` does.
-    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         let objects = self.objects.read();
         let bytes = objects.get(key).ok_or_else(|| Error::MissingObject(key.to_string()))?;
         Ok(StoredObject { key: key.clone(), size: bytes.len() as u64 })
     }
 
-    async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
-        self.objects.read().get(key).cloned().ok_or_else(|| Error::MissingObject(key.to_string()))
-    }
-
-    async fn get_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<Bytes> {
-        let bytes = self.get(key).await?;
-        if bytes.len() != length { return Err(wrong_size(key, length)); }
-        Ok(bytes)
-    }
-
-    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
-        let bytes = self.get(key).await?;
-        Ok(bytes.slice(checked_range(key, range, bytes.len() as u64)?))
+    /// Memory has no cache to bypass, and the catalog digest is checked by the sealing layer above, which holds the
+    /// read tiers: every whole read returns the stored bytes.
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
+        let bytes = self.objects.read().get(key).cloned().ok_or_else(|| Error::MissingObject(key.to_string()))?;
+        match read {
+            ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => Ok(bytes),
+            ObjectRead::Expecting(sha256) => {
+                if self::sha256(&bytes) != *sha256 { return Err(digest_mismatch(key)); }
+                Ok(bytes)
+            }
+            ObjectRead::FreshExact(length) => {
+                if bytes.len() != length { return Err(wrong_size(key, length)); }
+                Ok(bytes)
+            }
+            ObjectRead::Range(range) => Ok(bytes.slice(checked_range(key, range, bytes.len() as u64)?)),
+        }
     }
 
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
@@ -1185,6 +1222,48 @@ fn read_local_range(path: &Path, key: &ObjectKey, range: Range<u64>) -> Result<B
     Ok(Bytes::from(bytes))
 }
 
+impl LocalStore {
+    async fn read_whole(&self, key: &ObjectKey) -> Result<Bytes> {
+        let segments = Arc::clone(&self.segments);
+        self.io.read(self.root.clone(), key.clone(), move |root, key| {
+            check_key(key)?;
+            if let Some(member) = segments.open(key)? { return member.read(key); }
+            let path = root.join(key.as_str());
+            let mut file = open_object(&path, key)?;
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).map_err(|error| Error::io(&path, error))?;
+            Ok(Bytes::from(bytes))
+        }).await
+    }
+
+    async fn read_exact(&self, key: &ObjectKey, length: usize) -> Result<Bytes> {
+        let segments = Arc::clone(&self.segments);
+        self.io.read_sized(length as u64, self.root.clone(), key.clone(), move |root, key| {
+            check_key(key)?;
+            if let Some(member) = segments.open(key)? {
+                if member.len() != length as u64 { return Err(wrong_size(key, length)); }
+                return member.read(key);
+            }
+            let path = root.join(key.as_str());
+            let mut file = open_object(&path, key)?;
+            if file.metadata().map_err(|error| Error::io(&path, error))?.len() != length as u64 {
+                return Err(wrong_size(key, length));
+            }
+            read_local_exact(&mut file, &path, key, length)
+        }).await
+    }
+
+    async fn read_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
+        let segments = Arc::clone(&self.segments);
+        let bytes = range.end.saturating_sub(range.start);
+        self.io.read_sized(bytes, self.root.clone(), (key.clone(), range), move |root, (key, range)| {
+            check_key(key)?;
+            if let Some(member) = segments.open(key)? { return member.read_range(key, range.clone()); }
+            read_local_range(&root.join(key.as_str()), key, range.clone())
+        }).await
+    }
+}
+
 #[async_trait]
 impl ObjectStore for LocalStore {
     fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
@@ -1192,9 +1271,6 @@ impl ObjectStore for LocalStore {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
-    /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
-    /// `get` does.
-    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
     fn apple_sync(&self) -> AppleSync { self.apple_sync }
     fn local_maintenance_store(&self) -> Option<&LocalStore> { Some(self) }
     fn syncs_checkpoints(&self) -> bool { true }
@@ -1212,44 +1288,15 @@ impl ObjectStore for LocalStore {
         }).await
     }
 
-    async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
-        let segments = Arc::clone(&self.segments);
-        self.io.read(self.root.clone(), key.clone(), move |root, key| {
-            check_key(key)?;
-            if let Some(member) = segments.open(key)? { return member.read(key); }
-            let path = root.join(key.as_str());
-            let mut file = open_object(&path, key)?;
-            let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes).map_err(|error| Error::io(&path, error))?;
-            Ok(Bytes::from(bytes))
-        }).await
-    }
-
-    async fn get_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<Bytes> {
-        let segments = Arc::clone(&self.segments);
-        self.io.read_sized(length as u64, self.root.clone(), key.clone(), move |root, key| {
-            check_key(key)?;
-            if let Some(member) = segments.open(key)? {
-                if member.len() != length as u64 { return Err(wrong_size(key, length)); }
-                return member.read(key);
-            }
-            let path = root.join(key.as_str());
-            let mut file = open_object(&path, key)?;
-            if file.metadata().map_err(|error| Error::io(&path, error))?.len() != length as u64 {
-                return Err(wrong_size(key, length));
-            }
-            read_local_exact(&mut file, &path, key, length)
-        }).await
-    }
-
-    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
-        let segments = Arc::clone(&self.segments);
-        let bytes = range.end.saturating_sub(range.start);
-        self.io.read_sized(bytes, self.root.clone(), (key.clone(), range), move |root, (key, range)| {
-            check_key(key)?;
-            if let Some(member) = segments.open(key)? { return member.read_range(key, range.clone()); }
-            read_local_range(&root.join(key.as_str()), key, range.clone())
-        }).await
+    /// A local disk has no cache to bypass, and the catalog digest is checked by the sealing layer above, which holds
+    /// the read tiers: every whole read returns the stored bytes.
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
+        match read {
+            ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => self.read_whole(key).await,
+            ObjectRead::Expecting(sha256) => read_expecting(self, key, sha256).await,
+            ObjectRead::FreshExact(length) => self.read_exact(key, length).await,
+            ObjectRead::Range(range) => self.read_range(key, range).await,
+        }
     }
 
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
@@ -1492,7 +1539,7 @@ mod mapping_tests {
             assert!(matches!(store.write(&key, Bytes::from_static(b"one"), Precondition::Absent).await, Err(Error::ConflictingObject(_))));
             store.write(&key, Bytes::from_static(b"one"), Precondition::AbsentOrIdentical).await.unwrap();
             assert!(matches!(store.write(&key, Bytes::from_static(b"two"), Precondition::AbsentOrIdentical).await, Err(Error::ConflictingObject(_))));
-            assert_eq!(store.get(&key).await.unwrap().as_ref(), b"one");
+            assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"one");
         }
         local.close_and_wait().await;
     }
@@ -1508,8 +1555,8 @@ mod mapping_tests {
         let key = ObjectKey::new("tables/t/data/entry.arrow").unwrap();
         full.put(&key, Bytes::from_static(b"full")).await.unwrap();
         fsync.put(&key, Bytes::from_static(b"fsync")).await.unwrap();
-        assert_eq!(full.get(&key).await.unwrap().as_ref(), b"full");
-        assert_eq!(fsync.get(&key).await.unwrap().as_ref(), b"fsync");
+        assert_eq!(full.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"full");
+        assert_eq!(fsync.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"fsync");
         full.close_and_wait().await;
         fsync.close_and_wait().await;
     }
@@ -1548,11 +1595,11 @@ mod mapping_tests {
         let root = ObjectKey::new("blocks/b01.binpb").unwrap();
 
         assert_eq!(store.head(&data).await.unwrap().size, 10);
-        assert_eq!(store.get(&root).await.unwrap().as_ref(), b"root");
-        assert_eq!(store.get_fresh_exact(&data, 10).await.unwrap().as_ref(), b"0123456789");
-        assert!(store.get_fresh_exact(&data, 9).await.is_err());
-        assert_eq!(store.get_range(&data, 2..5).await.unwrap().as_ref(), b"234");
-        assert!(matches!(store.get_range(&data, 8..11).await, Err(Error::InvalidRange { .. })));
+        assert_eq!(store.read_object(&root, ObjectRead::Whole).await.unwrap().as_ref(), b"root");
+        assert_eq!(store.read_object(&data, ObjectRead::FreshExact(10)).await.unwrap().as_ref(), b"0123456789");
+        assert!(store.read_object(&data, ObjectRead::FreshExact(9)).await.is_err());
+        assert_eq!(store.read_object(&data, ObjectRead::Range(2..5)).await.unwrap().as_ref(), b"234");
+        assert!(matches!(store.read_object(&data, ObjectRead::Range(8..11)).await, Err(Error::InvalidRange { .. })));
         let scanned = store.reserved_reads().get_reserved_scan_range(&data, 7..10, ReadReservation::new(3, ())).await.unwrap();
         assert_eq!(scanned.as_slice(), b"789");
         let mut tail = Vec::new();
@@ -1589,12 +1636,12 @@ mod mapping_tests {
         let loose = ObjectKey::new("blocks/b03.binpb").unwrap();
         store.put(&loose, Bytes::from_static(b"loose")).await.unwrap();
         assert!(matches!(store.install_segment(members(&[("blocks/b03.binpb", b"other")])).await, Err(Error::ConflictingObject(_))));
-        assert_eq!(store.get(&root).await.unwrap().as_ref(), b"root");
+        assert_eq!(store.read_object(&root, ObjectRead::Whole).await.unwrap().as_ref(), b"root");
 
         let copy = tempfile::tempdir().unwrap();
         let destination = LocalStore::open(copy.path()).unwrap();
         store.copy_to(&root, &destination, &root).await.unwrap();
-        assert_eq!(destination.get(&root).await.unwrap().as_ref(), b"root");
+        assert_eq!(destination.read_object(&root, ObjectRead::Whole).await.unwrap().as_ref(), b"root");
         store.close_and_wait().await;
         destination.close_and_wait().await;
     }
@@ -1615,8 +1662,8 @@ mod mapping_tests {
             store.install_segment(members(&[(data.as_str(), b"data-bytes"), (root.as_str(), b"erased-root-bytes")])).await.unwrap();
             drop(store.reserved_reads().get_reserved_scan_range(&data, 0..4, ReadReservation::new(4, ())).await.unwrap());
             store.delete(&root).await.unwrap();
-            assert!(matches!(store.get(&root).await, Err(Error::MissingObject(_))));
-            assert_eq!(store.get(&data).await.unwrap().as_ref(), b"data-bytes");
+            assert!(matches!(store.read_object(&root, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
+            assert_eq!(store.read_object(&data, ObjectRead::Whole).await.unwrap().as_ref(), b"data-bytes");
             store.close_and_wait().await;
         }
         let files = segment_files(location.path());
@@ -1627,7 +1674,7 @@ mod mapping_tests {
 
         let store = LocalStore::open(location.path()).unwrap();
         assert!(matches!(store.head(&root).await, Err(Error::MissingObject(_))), "a deleted member stays deleted after a restart");
-        assert_eq!(store.get(&data).await.unwrap().as_ref(), b"data-bytes");
+        assert_eq!(store.read_object(&data, ObjectRead::Whole).await.unwrap().as_ref(), b"data-bytes");
         store.delete(&data).await.unwrap();
         assert!(segment_files(location.path()).is_empty(), "the last member's removal deletes the segment");
         assert!(store.mapped.lock().entries.is_empty(), "removed segments release their mappings");
@@ -1652,13 +1699,13 @@ mod mapping_tests {
         write_segment(root, "cccc-0000000000000001.seg", &[("blocks/b03.binpb", b"three")]);
         write_segment(root, "dddd-0000000000000000.seg", &[("blocks/b02.binpb", b"two")]);
         let store = LocalStore::open(root).unwrap();
-        assert_eq!(store.get(&ObjectKey::new("blocks/b03.binpb").unwrap()).await.unwrap().as_ref(), b"three");
+        assert_eq!(store.read_object(&ObjectKey::new("blocks/b03.binpb").unwrap(), ObjectRead::Whole).await.unwrap().as_ref(), b"three");
         assert_eq!(store.list(None).await.unwrap().len(), 4);
         let names: Vec<_> = segment_files(root).iter().map(|path| path.file_name().unwrap().to_str().unwrap().to_owned()).collect();
         assert_eq!(names, vec!["aaaa-0000000000000000.seg", "bbbb-0000000000000001.seg", "cccc-0000000000000001.seg"],
             "a segment sharing keys is rewritten without them or removed, and an earlier generation is removed");
         store.delete(&ObjectKey::new("blocks/b01.binpb").unwrap()).await.unwrap();
-        assert_eq!(store.get(&ObjectKey::new("blocks/b04.binpb").unwrap()).await.unwrap().as_ref(), b"four");
+        assert_eq!(store.read_object(&ObjectKey::new("blocks/b04.binpb").unwrap(), ObjectRead::Whole).await.unwrap().as_ref(), b"four");
         store.close_and_wait().await;
         drop(store);
         let reopened = LocalStore::open(root).unwrap();
@@ -1673,7 +1720,7 @@ mod mapping_tests {
         write_segment(location.path(), "aaaa-0000000000000000.seg", &[("blocks/b01.binpb", b"root")]);
         write_segment(location.path(), "bbbb-0000000000000000.seg", &[("blocks/b01.binpb", b"other")]);
         let store = LocalStore::open(location.path()).unwrap();
-        assert!(matches!(store.get(&ObjectKey::new("blocks/b01.binpb").unwrap()).await, Err(Error::Task(_))));
+        assert!(matches!(store.read_object(&ObjectKey::new("blocks/b01.binpb").unwrap(), ObjectRead::Whole).await, Err(Error::Task(_))));
         assert_eq!(segment_files(location.path()).len(), 2, "nothing is removed when the copies disagree");
         store.close_and_wait().await;
     }
@@ -1685,7 +1732,7 @@ mod mapping_tests {
         fs::write(location.path().join("~segments/aaaa-0000000000000001.seg"), b"torn").unwrap();
         let store = LocalStore::open(location.path()).unwrap();
         store.delete(&ObjectKey::new("blocks/b01.binpb").unwrap()).await.unwrap();
-        assert_eq!(store.get(&ObjectKey::new("blocks/b02.binpb").unwrap()).await.unwrap().as_ref(), b"two");
+        assert_eq!(store.read_object(&ObjectKey::new("blocks/b02.binpb").unwrap(), ObjectRead::Whole).await.unwrap().as_ref(), b"two");
         store.close_and_wait().await;
     }
 
@@ -1695,7 +1742,7 @@ mod mapping_tests {
         let store = LocalStore::open(location.path()).unwrap();
         store.install_segment(members(&[("blocks/b01.binpb", b"root")])).await.unwrap();
         let file = ObjectKey::new(format!("~segments/{}", segment_files(location.path())[0].file_name().unwrap().to_str().unwrap())).unwrap();
-        assert!(matches!(store.get(&file).await, Err(Error::InvalidKey(_))));
+        assert!(matches!(store.read_object(&file, ObjectRead::Whole).await, Err(Error::InvalidKey(_))));
         assert!(matches!(store.head(&file).await, Err(Error::InvalidKey(_))));
         assert!(matches!(store.delete(&file).await, Err(Error::InvalidKey(_))));
         assert!(matches!(store.list(Some(&ObjectKey::new("~segments").unwrap())).await, Err(Error::InvalidKey(_))));
@@ -1712,7 +1759,7 @@ mod mapping_tests {
         let (encoded, _) = crate::pack::encode_pack(&members(&[("blocks/b01.binpb", b"root")]), Vec::new(), 0);
         fs::write(location.path().join("~segments/b01-0000000000000000.seg"), &encoded[..encoded.len() - 3]).unwrap();
         let store = LocalStore::open(location.path()).unwrap();
-        assert!(matches!(store.get(&ObjectKey::new("blocks/b01.binpb").unwrap()).await, Err(Error::MissingObject(_))));
+        assert!(matches!(store.read_object(&ObjectKey::new("blocks/b01.binpb").unwrap(), ObjectRead::Whole).await, Err(Error::MissingObject(_))));
         assert!(store.list(None).await.unwrap().is_empty());
         store.close_and_wait().await;
     }
@@ -1733,5 +1780,49 @@ mod mapping_tests {
         let sibling = LocalStore::open(location.path()).unwrap();
         sibling.delete(&kept).await.unwrap();
         assert!(store.mapped.lock().entries.is_empty(), "a store on the same root releases the mapping");
+    }
+
+    async fn memory_store_with_ten_bytes() -> (MemoryStore, ObjectKey) {
+        let store = MemoryStore::default();
+        let key = ObjectKey::new("object").unwrap();
+        store.put(&key, Bytes::from_static(b"0123456789")).await.unwrap();
+        (store, key)
+    }
+
+    #[tokio::test]
+    async fn a_memory_store_serves_cached_and_fresh_reads_from_its_one_copy() {
+        let (store, key) = memory_store_with_ten_bytes().await;
+        assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"0123456789");
+        assert_eq!(store.read_object(&key, ObjectRead::Fresh).await.unwrap().as_ref(), b"0123456789");
+        assert_eq!(store.read_object(&key, ObjectRead::FreshExact(10)).await.unwrap().as_ref(), b"0123456789");
+        assert!(matches!(store.read_object(&key, ObjectRead::FreshExact(9)).await, Err(Error::ImmutableLength { .. })));
+        assert!(matches!(store.read_object(&ObjectKey::new("absent").unwrap(), ObjectRead::Fresh).await, Err(Error::MissingObject(_))));
+    }
+
+    #[tokio::test]
+    async fn a_memory_store_ranged_read_returns_exactly_its_range() {
+        let (store, key) = memory_store_with_ten_bytes().await;
+        assert_eq!(store.read_object(&key, ObjectRead::Range(2..5)).await.unwrap().as_ref(), b"234");
+        assert!(store.read_object(&key, ObjectRead::Range(10..10)).await.unwrap().is_empty());
+        assert!(matches!(store.read_object(&key, ObjectRead::Range(8..11)).await, Err(Error::InvalidRange { .. })));
+    }
+
+    #[tokio::test]
+    async fn a_memory_store_observed_read_returns_its_bytes_and_no_version() {
+        let (store, key) = memory_store_with_ten_bytes().await;
+        let exact = store.observe_object(&key, ObservedRead::Exact(10)).await.unwrap();
+        assert_eq!((exact.value.as_ref(), exact.version), (&b"0123456789"[..], None));
+        let range = store.observe_object(&key, ObservedRead::Range(2..5)).await.unwrap();
+        assert_eq!((range.value.as_ref(), range.version), (&b"234"[..], None));
+        assert!(matches!(store.observe_object(&key, ObservedRead::Exact(9)).await, Err(Error::ImmutableLength { .. })));
+    }
+
+    #[tokio::test]
+    async fn a_memory_store_digest_read_refuses_bytes_that_do_not_match() {
+        let (store, key) = memory_store_with_ten_bytes().await;
+        assert_eq!(store.read_object(&key, ObjectRead::Expecting(&sha256(b"0123456789"))).await.unwrap().as_ref(), b"0123456789");
+        assert!(matches!(store.read_object(&key, ObjectRead::Expecting(&[0; 32])).await, Err(Error::CorruptUnit { .. })));
+        let sealed = ExpectedObject { sha256: [0; 32], length: None };
+        assert_eq!(store.read_object(&key, ObjectRead::Sealed(&sealed)).await.unwrap().as_ref(), b"0123456789", "a provider leaves the sealed digest to the sealing layer");
     }
 }

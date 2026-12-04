@@ -1,3 +1,4 @@
+use crate::ObjectRead;
 use std::{
     fs::{self, File, OpenOptions},
     io::{ErrorKind, Write},
@@ -369,7 +370,7 @@ impl Backend for StoreLedger {
         let Some(revision) = self.store.latest_ledger_revision(&self.base).await? else {
             return Ok(None);
         };
-        let entry = Entry::decode(self.store.get_fresh(&self.key(revision)?).await?)?;
+        let entry = Entry::decode(self.store.read_object(&self.key(revision)?, ObjectRead::Fresh).await?)?;
         if entry.revision != revision {
             return Err(ledger_error(
                 "A reclamation ledger revision is stored under another revision's name",

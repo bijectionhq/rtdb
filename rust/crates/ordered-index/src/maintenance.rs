@@ -826,7 +826,7 @@ pub(super) fn cancelled() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_storage::ReservedReads;
+    use rtdb_storage::{ObjectRead, ObservedRead, ReservedReads};
     use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
     use rtdb_types::Interval;
 
@@ -966,28 +966,33 @@ mod tests {
             self.inner.head(key).await
         }
 
-        async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<bytes::Bytes> { self.get(key).await }
-        async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<bytes::Bytes> {
-            if key == &self.source {
-                self.reads.lock().push(None);
+        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_storage::Result<bytes::Bytes> {
+            match read {
+                ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => {
+                    if key == &self.source {
+                        self.reads.lock().push(None);
+                    }
+                    self.inner.read_object(key, ObjectRead::Whole).await
+                }
+                ObjectRead::Expecting(sha256) => rtdb_storage::object_store::read_expecting(self, key, sha256).await,
+                ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+                ObjectRead::Range(range) => {
+                    if key == &self.source {
+                        self.reads.lock().push(Some(range.clone()));
+                    }
+                    Ok(bytes::Bytes::copy_from_slice(&self.inner.read_object(key, ObjectRead::Range(range)).await?))
+                }
             }
-            self.inner.get(key).await
-        }
-
-        async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<bytes::Bytes> {
-            if key == &self.source {
-                self.reads.lock().push(Some(range.clone()));
-            }
-            Ok(bytes::Bytes::copy_from_slice(&self.inner.get_range(key, range).await?))
         }
 
         async fn observe_head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_storage::ObjectObservation<rtdb_storage::StoredObject>> {
             Ok(rtdb_storage::ObjectObservation { value: self.head(key).await?, version: Some(replay_version(key, "original")) })
         }
 
-        async fn observe_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<rtdb_storage::ObjectObservation<bytes::Bytes>> {
+        async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> rtdb_storage::Result<rtdb_storage::ObjectObservation<bytes::Bytes>> {
+            let ObservedRead::Range(range) = read else { return rtdb_storage::object_store::unobserved(self, key, read).await };
             let version = if self.changed_at == Some(range.start) { "replacement" } else { "original" };
-            Ok(rtdb_storage::ObjectObservation { value: self.get_range(key, range).await?, version: Some(replay_version(key, version)) })
+            Ok(rtdb_storage::ObjectObservation { value: self.read_object(key, ObjectRead::Range(range)).await?, version: Some(replay_version(key, version)) })
         }
 
         async fn write(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_storage::Precondition)

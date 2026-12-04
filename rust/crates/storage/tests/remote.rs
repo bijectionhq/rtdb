@@ -1,5 +1,6 @@
 #![cfg(feature = "remote")]
 
+use rtdb_storage::ObjectRead;
 use bytes::Bytes;
 use rtdb_storage::{Error, ObjectKey, ObjectStore, catalog_authority::CatalogAuthority, remote::RemoteStore};
 use std::sync::Arc;
@@ -14,7 +15,7 @@ async fn remote_reclamation_leaves_an_ungranted_object_pending() {
 
     assert!(!rtdb_storage::reclaim::of(&store).reclaim_unreachable_object(&key).await.unwrap());
     assert_eq!(
-        store.get_fresh_exact(&key, bytes.len()).await.unwrap(),
+        store.read_object(&key, ObjectRead::FreshExact(bytes.len())).await.unwrap(),
         bytes
     );
 }
@@ -25,11 +26,11 @@ async fn fresh_exact_reads_accept_only_a_complete_object_of_the_published_length
     let store = RemoteStore::new(provider, None);
     let key = ObjectKey::new("ordered-index/page").unwrap();
     store.put(&key, Bytes::from_static(b"page")).await.unwrap();
-    assert_eq!(store.get_fresh_exact(&key, 4).await.unwrap(), Bytes::from_static(b"page"));
-    assert!(store.get_fresh_exact(&key, 3).await.is_err());
-    assert!(store.get_fresh_exact(&key, 5).await.is_err());
+    assert_eq!(store.read_object(&key, ObjectRead::FreshExact(4)).await.unwrap(), Bytes::from_static(b"page"));
+    assert!(store.read_object(&key, ObjectRead::FreshExact(3)).await.is_err());
+    assert!(store.read_object(&key, ObjectRead::FreshExact(5)).await.is_err());
     store.delete(&key).await.unwrap();
-    assert!(matches!(store.get_fresh_exact(&key, 4).await, Err(Error::MissingObject(_))));
+    assert!(matches!(store.read_object(&key, ObjectRead::FreshExact(4)).await, Err(Error::MissingObject(_))));
 }
 
 #[tokio::test]
@@ -40,15 +41,15 @@ async fn remote_namespaces_share_a_provider_without_aliasing() {
     let key = ObjectKey::new("blocks/b00.binpb").unwrap();
     first.put(&key, Bytes::from_static(b"first")).await.unwrap();
     second.put(&key, Bytes::from_static(b"second")).await.unwrap();
-    assert_eq!(first.get(&key).await.unwrap().as_ref(), b"first");
-    assert_eq!(second.get(&key).await.unwrap().as_ref(), b"second");
-    assert_eq!(first.get_range(&key, 1..4).await.unwrap().as_ref(), b"irs");
+    assert_eq!(first.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"first");
+    assert_eq!(second.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"second");
+    assert_eq!(first.read_object(&key, ObjectRead::Range(1..4)).await.unwrap().as_ref(), b"irs");
     assert_eq!(first.list(None).await.unwrap().len(), 1);
     first.put(&key, Bytes::from_static(b"first")).await.unwrap();
     assert!(matches!(first.put(&key, Bytes::from_static(b"changed")).await, Err(Error::ConflictingObject(_))));
     first.delete(&key).await.unwrap();
     first.delete(&key).await.unwrap();
-    assert_eq!(second.get(&key).await.unwrap().as_ref(), b"second");
+    assert_eq!(second.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"second");
 }
 
 #[tokio::test]
@@ -82,10 +83,10 @@ async fn an_encoded_namespace_lists_its_own_keys() {
     assert_eq!(root.len(), 1);
     assert_eq!(root[0].key, key);
     assert_eq!(subtree, root);
-    assert_eq!(inside.get(&root[0].key).await.unwrap(), Bytes::from_static(b"inside"));
+    assert_eq!(inside.read_object(&root[0].key, ObjectRead::Whole).await.unwrap(), Bytes::from_static(b"inside"));
     inside.delete(&root[0].key).await.unwrap();
     assert!(inside.list(None).await.unwrap().is_empty());
-    assert_eq!(neighbor.get(&key).await.unwrap(), Bytes::from_static(b"neighbor"));
+    assert_eq!(neighbor.read_object(&key, ObjectRead::Whole).await.unwrap(), Bytes::from_static(b"neighbor"));
 }
 
 #[tokio::test]
@@ -114,7 +115,7 @@ async fn multipart_file_publication_uses_an_immutable_destination_and_hides_stag
     std::fs::write(&path, &data).unwrap();
     store.put_file(&key, &path).await.unwrap();
     store.put_file(&key, &path).await.unwrap();
-    assert_eq!(store.get(&key).await.unwrap().as_ref(), data.as_slice());
+    assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), data.as_slice());
     data[5 * 1024 * 1024] = 30;
     std::fs::write(&path, &data).unwrap();
     assert!(matches!(store.put_file(&key, &path).await, Err(Error::ConflictingObject(_))));
@@ -140,13 +141,13 @@ async fn remote_copy_preserves_immutable_bytes_across_explicit_prefixes() {
     source.copy(&key, &key).await.unwrap();
     source.copy_to(&key, &destination, &target).await.unwrap();
     source.copy_to(&key, &destination, &target).await.unwrap();
-    assert_eq!(destination.get(&target).await.unwrap().as_ref(), data.as_slice());
+    assert_eq!(destination.read_object(&target, ObjectRead::Whole).await.unwrap().as_ref(), data.as_slice());
     assert_eq!(source.list(None).await.unwrap().len(), 1);
     data[1024 * 1024] = 8;
     let different = ObjectKey::new("different.arrow").unwrap();
     source.put(&different, Bytes::from(data)).await.unwrap();
     assert!(matches!(source.copy_to(&different, &destination, &target).await, Err(Error::ConflictingObject(_))));
-    assert_eq!(destination.get_range(&target, 1024 * 1024..1024 * 1024 + 1).await.unwrap().as_ref(), &[7]);
+    assert_eq!(destination.read_object(&target, ObjectRead::Range(1024 * 1024..1024 * 1024 + 1)).await.unwrap().as_ref(), &[7]);
     assert!(matches!(source.copy_to(&ObjectKey::new("missing").unwrap(), &destination, &target).await, Err(Error::MissingObject(_))));
     let empty = ObjectKey::new("empty").unwrap();
     source.put(&empty, Bytes::new()).await.unwrap();

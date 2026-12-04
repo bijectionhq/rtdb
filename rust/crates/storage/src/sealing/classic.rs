@@ -1,5 +1,6 @@
 //! File-backed key custody for an explicitly enrolled Classic object root.
 
+use crate::ObjectRead;
 use std::{
     fs::{self, File},
     io::{ErrorKind, Write},
@@ -112,7 +113,7 @@ impl ClassicKeyVault {
             if !matches!(size, 16 | 17) {
                 return Err(Error::Task("The Classic key lineage is malformed".into()));
             }
-            store.get_fresh_exact(&marker, size as usize).await
+            store.read_object(&marker, ObjectRead::FreshExact(size as usize)).await
         };
         let anchor = match read().await {
             Ok(bytes) => bytes,
@@ -824,8 +825,8 @@ mod tests {
         let key = ObjectKey::new("blocks/root")?;
         let body = Bytes::from_static(b"root");
         sealed.put(&key, body.clone()).await?;
-        assert_ne!(store.get(&key).await?, body);
-        assert_eq!(sealed.get(&key).await?, body);
+        assert_ne!(store.read_object(&key, ObjectRead::Whole).await?, body);
+        assert_eq!(sealed.read_object(&key, ObjectRead::Whole).await?, body);
         assert!(
             ClassicKeyVault::open(other.path())?
                 .units(store.as_ref(), Arc::clone(&io), true)
@@ -834,7 +835,7 @@ mod tests {
         );
         units.withdraw(&key).await?;
         assert!(matches!(
-            sealed.get(&key).await,
+            sealed.read_object(&key, ObjectRead::Whole).await,
             Err(Error::ErasedUnderView)
         ));
         assert!(matches!(

@@ -1,3 +1,4 @@
+use rtdb_storage::ObjectRead;
 use async_trait::async_trait;
 use rtdb_storage::ReservedReads;
 use bytes::Bytes;
@@ -5,7 +6,7 @@ use rtdb_conformance::faults::{Action, EventKind, FaultLog, FaultSchedule, Fault
 use rtdb_storage::{Error, MemoryStore, ObjectKey, ObjectStore, Result, object_store::{ReadReservation, StoredObject},
     log::{LocalLog, LocalLogOptions, Log, LogOffset, MemoryLog}};
 use rtdb_types::{MemoryBudget, Timestamp};
-use std::{future::{Future, pending, poll_fn}, ops::Range, path::Path, sync::{Arc, atomic::{AtomicBool, Ordering}}, task::Poll, time::Duration};
+use std::{future::{Future, pending, poll_fn}, path::Path, sync::{Arc, atomic::{AtomicBool, Ordering}}, task::Poll, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 fn rule(operation: Operation, phase: Phase, action: Action) -> Rule {
@@ -61,14 +62,18 @@ impl Drop for ReadGuard<'_> { fn drop(&mut self) { self.0.store(true, Ordering::
 impl ObjectStore for PendingRead {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &rtdb_storage::ExpectedObject) -> Result<Bytes> { self.get(key).await }
-    async fn get(&self, _: &ObjectKey) -> Result<Bytes> {
-        let _guard = ReadGuard(&self.dropped);
-        self.started.store(true, Ordering::SeqCst);
-        pending().await
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
+        match read {
+            ObjectRead::Range(range) => self.inner.read_object(key, ObjectRead::Range(range)).await,
+            ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+            ObjectRead::Whole | ObjectRead::Expecting(_) | ObjectRead::Sealed(_) | ObjectRead::Fresh => {
+                let _guard = ReadGuard(&self.dropped);
+                self.started.store(true, Ordering::SeqCst);
+                pending().await
+            }
+        }
     }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> { self.inner.head(key).await }
-    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> { self.inner.get_range(key, range).await }
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
     async fn put_file(&self, key: &ObjectKey, path: &Path) -> Result<()> { self.inner.put_file(key, path).await }

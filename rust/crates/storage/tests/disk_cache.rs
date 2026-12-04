@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_columnar::MemoryBudget;
-use rtdb_storage::{Error, ExpectedObject, FrameRange, MemoryStore, ObjectKey, ObjectStore, ReadReservation, Result, StoredObject, cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
+use rtdb_storage::{Error, FrameRange, MemoryStore, ObjectKey, ObjectRead, ObjectStore, ObservedRead, ReadReservation, Result, StoredObject, cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
 use rtdb_storage::ReservedReads;
 use rtdb_storage::object_store::{ScanFetch, ScanSink};
 use tokio::sync::Semaphore;
@@ -35,6 +35,17 @@ impl ObservedStore {
     }
     fn whole_objects_only() -> Self { Self { ranged: false, ..Self::new(false) } }
     fn requested(&self) -> Vec<Range<u64>> { self.ranges.lock().unwrap().clone() }
+    async fn ranged(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
+        self.ranges.lock().unwrap().push(range.clone());
+        let read = self.reads.fetch_add(1, Ordering::SeqCst);
+        let fetched = self.inner.read_object(key, ObjectRead::Range(range.clone())).await;
+        if self.hold_all || (read == 0 && self.hold_first) || self.hold_range.as_ref() == Some(&range) {
+            self.entered.add_permits(1);
+            self.release.acquire().await.unwrap().forget();
+        }
+        if self.fail.swap(false, Ordering::SeqCst) { return Err(Error::Task("injected download failure".into())); }
+        fetched
+    }
     /// Every request the provider answered: sizes, tails and ranges.
     fn requests(&self) -> usize { self.heads.load(Ordering::SeqCst) + self.tails.load(Ordering::SeqCst) + self.ranges.lock().unwrap().len() }
 }
@@ -53,23 +64,19 @@ impl ObjectStore for ObservedStore {
     async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
         self.tails.fetch_add(1, Ordering::SeqCst);
         let size = self.inner.head(key).await?.size;
-        Ok((size, self.inner.get_range(key, size.saturating_sub(length)..size).await?))
+        Ok((size, self.inner.read_object(key, ObjectRead::Range(size.saturating_sub(length)..size)).await?))
     }
-    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
-    async fn get(&self, key: &ObjectKey) -> Result<Bytes> { self.get_range(key, 0..self.head(key).await?.size).await }
-    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
-        self.ranges.lock().unwrap().push(range.clone());
-        let read = self.reads.fetch_add(1, Ordering::SeqCst);
-        let fetched = self.inner.get_range(key, range.clone()).await;
-        if self.hold_all || (read == 0 && self.hold_first) || self.hold_range.as_ref() == Some(&range) {
-            self.entered.add_permits(1);
-            self.release.acquire().await.unwrap().forget();
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
+        match read {
+            ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => self.ranged(key, 0..self.head(key).await?.size).await,
+            ObjectRead::Expecting(sha256) => rtdb_storage::object_store::read_expecting(self, key, sha256).await,
+            ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+            ObjectRead::Range(range) => self.ranged(key, range).await,
         }
-        if self.fail.swap(false, Ordering::SeqCst) { return Err(Error::Task("injected download failure".into())); }
-        fetched
     }
-    async fn observe_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<rtdb_storage::ObjectObservation<Bytes>> {
-        let value = self.get_range(key, range).await?;
+    async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<rtdb_storage::ObjectObservation<Bytes>> {
+        let ObservedRead::Range(range) = read else { return rtdb_storage::object_store::unobserved(self, key, read).await };
+        let value = self.ranged(key, range).await?;
         let version = self.version.lock().unwrap().clone();
         Ok(rtdb_storage::ObjectObservation { value, version })
     }
@@ -91,7 +98,7 @@ impl ReservedReads for ObservedStore {
     fn permits_shared_read_cache(&self) -> bool { true }
     async fn get_reserved_scan_chunks(&self, fetch: ScanFetch, mut publish: ScanSink) -> Result<()> {
         fetch.validate()?;
-        let observed = self.observe_range(&fetch.key, fetch.range.clone()).await?;
+        let observed = self.observe_object(&fetch.key, ObservedRead::Range(fetch.range.clone())).await?;
         if fetch.version.is_some() && observed.version != fetch.version {
             return Err(Error::Remote { key: fetch.key.to_string(), message: "Wrong object version".into() });
         }
@@ -890,8 +897,8 @@ async fn a_provider_without_ranged_reads_is_fetched_whole_once() {
     let remote = Arc::new(ObservedStore::whole_objects_only());
     remote.put(&key, bytes.clone().into()).await.unwrap();
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-    assert_eq!(store.get_range(&key, 10..20).await.unwrap().as_ref(), &bytes[10..20]);
-    assert_eq!(store.get(&key).await.unwrap().as_ref(), &bytes[..]);
+    assert_eq!(store.read_object(&key, ObjectRead::Range(10..20)).await.unwrap().as_ref(), &bytes[10..20]);
+    assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), &bytes[..]);
     assert_eq!(scan(&store, &key, 3000..3100).await, bytes[3000..3100]);
     assert_eq!((remote.heads.load(Ordering::SeqCst), remote.requested()), (1, vec![0..4000]));
 }
@@ -994,9 +1001,9 @@ async fn database_scopes_keep_equal_remote_keys_separate_and_return_charged_rang
     second.put(&key, Bytes::from_static(b"other")).await.unwrap();
     let a = cache.scope(ObjectKey::new("first/0").unwrap(), first).unwrap();
     let b = cache.scope(ObjectKey::new("second/0").unwrap(), second).unwrap();
-    let first = a.get_range(&key, 1..4).await.unwrap();
+    let first = a.read_object(&key, ObjectRead::Range(1..4)).await.unwrap();
     assert_eq!(first.as_ref(), b"irs");
-    assert_eq!(b.get(&key).await.unwrap().as_ref(), b"other");
+    assert_eq!(b.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"other");
     cache.wait_for_writes().await;
     let retained = memory.used_bytes();
     let cloned = first.clone();
@@ -1004,7 +1011,7 @@ async fn database_scopes_keep_equal_remote_keys_separate_and_return_charged_rang
     assert_eq!(memory.used_bytes(), retained);
     drop(cloned);
     assert!(memory.used_bytes() <= retained - 3, "the read's charge, and that of any extent it was cut from, is released");
-    assert!(matches!(a.get_range(&key, 0..6).await, Err(Error::InvalidRange { .. })));
+    assert!(matches!(a.read_object(&key, ObjectRead::Range(0..6)).await, Err(Error::InvalidRange { .. })));
     assert!(a.reserved_reads().get_reserved_range(&key, 0..4, ReadReservation::new(3, ())).await.is_err());
 }
 
@@ -1016,11 +1023,11 @@ async fn a_fresh_read_bypasses_the_cache() {
     let store = cache.scope(ObjectKey::new("db/0").unwrap(), remote.clone()).unwrap();
     let key = ObjectKey::new("derived/page").unwrap();
     remote.put(&key, Bytes::from_static(b"page")).await.unwrap();
-    assert_eq!(store.get_fresh(&key).await.unwrap().as_ref(), b"page");
+    assert_eq!(store.read_object(&key, ObjectRead::Fresh).await.unwrap().as_ref(), b"page");
     cache.wait_for_writes().await;
     assert_eq!(cache.stats().used_bytes, 0);
     remote.delete(&key).await.unwrap();
-    assert!(matches!(store.get_fresh(&key).await, Err(Error::MissingObject(_))));
+    assert!(matches!(store.read_object(&key, ObjectRead::Fresh).await, Err(Error::MissingObject(_))));
 }
 
 #[tokio::test]
@@ -1032,14 +1039,14 @@ async fn fresh_head_observes_provider_deletion_while_cached_reads_survive() {
     let store = cache.scope_in(ObjectKey::new("db/0").unwrap(), remote.clone(), database.clone()).unwrap();
     let key = ObjectKey::new("table/data.arrow").unwrap();
     remote.put(&key, Bytes::from_static(b"data")).await.unwrap();
-    assert_eq!(store.get(&key).await.unwrap().as_ref(), b"data");
+    assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"data");
     let requests = remote.requests();
     let cached = store.head(&key).await.unwrap();
     assert_eq!(store.head_fresh(&key).await.unwrap(), cached);
     remote.delete(&key).await.unwrap();
     assert!(matches!(store.head_fresh(&key).await, Err(Error::MissingObject(missing)) if missing == key.as_str()));
     assert_eq!(store.head(&key).await.unwrap(), cached);
-    assert_eq!(store.get(&key).await.unwrap().as_ref(), b"data");
+    assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"data");
     assert_eq!(remote.requests(), requests);
 
     database.close_and_wait().await;
@@ -1083,8 +1090,8 @@ async fn traffic_counts_fetches_network_reads_and_writes_and_pool_misses() {
     remote.put(&fetched, Bytes::from_static(b"twelve bytes")).await.unwrap();
     assert_eq!(cache.traffic(), rtdb_storage::disk_cache::DiskCacheTraffic::default());
 
-    assert_eq!(store.get(&fetched).await.unwrap().as_ref(), b"twelve bytes");
-    assert_eq!(store.get(&fetched).await.unwrap().as_ref(), b"twelve bytes");
+    assert_eq!(store.read_object(&fetched, ObjectRead::Whole).await.unwrap().as_ref(), b"twelve bytes");
+    assert_eq!(store.read_object(&fetched, ObjectRead::Whole).await.unwrap().as_ref(), b"twelve bytes");
     let traffic = cache.traffic();
     assert_eq!((traffic.misses, traffic.network_read_bytes, traffic.unkept_bytes), (1, 12, 0), "the tail that answered the size held the whole object");
 
@@ -1096,8 +1103,8 @@ async fn traffic_counts_fetches_network_reads_and_writes_and_pool_misses() {
 
     let budget = CacheBudget::new(1 << 20);
     let pool = BufferPool::with_budget(store, Arc::clone(&budget));
-    assert_eq!(pool.get(&fetched).await.unwrap().as_slice(), b"twelve bytes");
-    assert_eq!(pool.get(&fetched).await.unwrap().as_slice(), b"twelve bytes");
+    assert_eq!(pool.read_object(&fetched, ObjectRead::Whole).await.unwrap().as_slice(), b"twelve bytes");
+    assert_eq!(pool.read_object(&fetched, ObjectRead::Whole).await.unwrap().as_slice(), b"twelve bytes");
     assert_eq!(budget.misses(), 1, "the second read is served from memory");
 }
 
@@ -1202,8 +1209,8 @@ async fn two_claims_on_one_key_through_the_cache_reach_the_provider_and_exactly_
         (Err(Error::ConflictingObject(_)), Ok(_)) => b"second",
         outcome => panic!("exactly one claim must win: {outcome:?}"),
     };
-    assert_eq!(remote.inner.get(&key).await.unwrap().as_ref(), winner, "the provider holds the winner's bytes");
-    assert_eq!(store.get(&key).await.unwrap().as_ref(), winner, "the cache serves the provider's bytes, not the loser's");
+    assert_eq!(remote.inner.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), winner, "the provider holds the winner's bytes");
+    assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), winner, "the cache serves the provider's bytes, not the loser's");
     assert!(matches!(store.write(&key, Bytes::copy_from_slice(winner), rtdb_storage::Precondition::Absent).await,
         Err(Error::ConflictingObject(_))), "a won claim does not let a later claim of the same bytes win");
     cache.close_and_wait().await;
@@ -1217,10 +1224,63 @@ async fn a_claim_after_a_cached_miss_loses_to_a_writer_that_created_the_key_at_t
     let cache = open(directory.path(), 8 << 20, &memory);
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
     let key = ObjectKey::new("ledger/0000000000000002").unwrap();
-    assert!(store.get(&key).await.is_err(), "the key is absent before the other writer creates it");
+    assert!(store.read_object(&key, ObjectRead::Whole).await.is_err(), "the key is absent before the other writer creates it");
     remote.inner.write(&key, Bytes::from_static(b"other"), rtdb_storage::Precondition::Absent).await.unwrap();
     assert!(matches!(store.write(&key, Bytes::from_static(b"mine"), rtdb_storage::Precondition::Absent).await,
         Err(Error::ConflictingObject(_))), "the claim is decided at the provider, not by the earlier miss");
-    assert_eq!(store.get(&key).await.unwrap().as_ref(), b"other");
+    assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"other");
     cache.close_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_fresh_read_reaches_the_provider_where_a_cached_read_does_not() {
+    let directory = tempfile::tempdir().unwrap();
+    let cache = open(directory.path(), 8 << 20, &MemoryBudget::new(4 << 20));
+    let (bytes, key) = fixture();
+    let remote = observed(&[(&key, &bytes)]).await;
+    let store = cache.scope(ObjectKey::new("db/0").unwrap(), remote.clone()).unwrap();
+    assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), &bytes[..]);
+    cache.wait_for_writes().await;
+    let requests = remote.requests();
+    assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), &bytes[..]);
+    assert_eq!(remote.requests(), requests, "the cached read is served from kept blocks");
+    assert_eq!(store.read_object(&key, ObjectRead::Fresh).await.unwrap().as_ref(), &bytes[..]);
+    assert!(remote.requests() > requests, "the fresh read asks the provider");
+}
+
+#[tokio::test]
+async fn a_ranged_read_through_the_cache_returns_exactly_its_range_and_later_reads_inside_it_need_no_request() {
+    let directory = tempfile::tempdir().unwrap();
+    let cache = open(directory.path(), 8 << 20, &MemoryBudget::new(4 << 20));
+    let (bytes, key) = fixture();
+    let remote = observed(&[(&key, &bytes)]).await;
+    let store = cache.scope(ObjectKey::new("db/0").unwrap(), remote.clone()).unwrap();
+    assert_eq!(store.read_object(&key, ObjectRead::Range(10..20)).await.unwrap().as_ref(), &bytes[10..20]);
+    cache.wait_for_writes().await;
+    let requests = remote.requests();
+    assert_eq!(store.read_object(&key, ObjectRead::Range(12..18)).await.unwrap().as_ref(), &bytes[12..18]);
+    assert_eq!(remote.requests(), requests);
+    assert!(matches!(store.read_object(&key, ObjectRead::Range(3990..4001)).await, Err(Error::InvalidRange { .. })));
+}
+
+#[tokio::test]
+async fn an_observed_read_through_the_cache_asks_the_provider_and_carries_its_version() {
+    let directory = tempfile::tempdir().unwrap();
+    let cache = open(directory.path(), 8 << 20, &MemoryBudget::new(4 << 20));
+    let (bytes, key) = fixture();
+    let remote = observed(&[(&key, &bytes)]).await;
+    let version = rtdb_types::PhysicalObjectVersion {
+        namespace: rtdb_types::S3ObjectNamespace { bucket: "test".into(), endpoint: None, region: None },
+        key: key.to_string(), version: "published".into(),
+    };
+    *remote.version.lock().unwrap() = Some(version.clone());
+    let store = cache.scope(ObjectKey::new("db/0").unwrap(), remote.clone()).unwrap();
+    assert_eq!(store.read_object(&key, ObjectRead::Range(10..20)).await.unwrap().as_ref(), &bytes[10..20]);
+    cache.wait_for_writes().await;
+    let requests = remote.requests();
+    let observed = store.observe_object(&key, ObservedRead::Range(10..20)).await.unwrap();
+    assert_eq!((observed.value.as_ref(), observed.version), (&bytes[10..20], Some(version)));
+    assert_eq!(remote.requests(), requests + 1, "a kept range does not answer an observed read");
+    assert_eq!(store.observe_object(&key, ObservedRead::Exact(4000)).await.unwrap().value.as_ref(), &bytes[..]);
+    assert!(store.observe_object(&key, ObservedRead::Exact(3999)).await.is_err());
 }

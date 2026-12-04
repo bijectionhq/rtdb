@@ -4286,7 +4286,7 @@ mod tests {
         ipc::write_file, keys::TrieKey, metadata::MetadataBuilder};
     use rtdb_index::{LiveIndex, PartitionState, TransactionBuffer};
     use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable};
-    use rtdb_storage::{MemoryStore, ObjectStore, Result as StorageResult, StoredObject};
+    use rtdb_storage::{MemoryStore, ObjectRead, ObjectStore, Result as StorageResult, StoredObject};
     use rtdb_trie::TrieConfig;
     use rtdb_types::{EntityId, LogicalType, ScalarType, TableRef, TimeUnit, TransactionKey, TxId, kernel::Pos};
     use tokio_util::sync::CancellationToken;
@@ -5283,11 +5283,16 @@ mod tests {
             assert!(!self.reject_data_head || key != &self.data);
             self.inner.head(key).await
         }
-        async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &rtdb_storage::ExpectedObject) -> StorageResult<Bytes> { self.get(key).await }
-        async fn get(&self, key: &ObjectKey) -> StorageResult<Bytes> { self.get_range(key, 0..self.head(key).await?.size).await }
-        async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> StorageResult<Bytes> {
-            if key == &self.data { self.reads.lock().unwrap().push(range.clone()); }
-            self.inner.get_range(key, range).await
+        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> StorageResult<Bytes> {
+            match read {
+                ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => self.read_object(key, ObjectRead::Range(0..self.head(key).await?.size)).await,
+                ObjectRead::Expecting(sha256) => rtdb_storage::object_store::read_expecting(self, key, sha256).await,
+                ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+                ObjectRead::Range(range) => {
+                    if key == &self.data { self.reads.lock().unwrap().push(range.clone()); }
+                    self.inner.read_object(key, ObjectRead::Range(range)).await
+                }
+            }
         }
         async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
         -> StorageResult<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }

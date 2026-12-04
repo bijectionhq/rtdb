@@ -1,5 +1,6 @@
+use rtdb_storage::ObjectRead;
 use rtdb_types::StructFields;
-use std::{ops::Range, path::Path, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}};
+use std::{path::Path, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}};
 use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_columnar::MemoryBudget;
@@ -299,11 +300,14 @@ impl ObjectStore for DenyUpload {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> { self.inner.head(key).await }
-    async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<Bytes> { self.inner.get_expecting(key, sha256).await }
-    async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<Bytes> { self.inner.get_expecting_sealed(key, expected).await }
     async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<()> { self.inner.prefetch_sealed(key, expected).await }
-    async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> { self.inner.get(key).await }
-    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<Bytes> { self.inner.get_range(key, range).await }
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_storage::Result<Bytes> {
+        match read {
+            ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
+            ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+            read => self.inner.read_object(key, read).await,
+        }
+    }
     async fn write(&self, key: &ObjectKey, value: Bytes, precondition: rtdb_storage::Precondition)
         -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, value, precondition).await }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_storage::Result<()> {

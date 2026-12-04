@@ -1,3 +1,4 @@
+use rtdb_storage::ObjectRead;
 use bytes::Bytes;
 use rtdb_storage::{Error, LocalStore, MemoryStore, ObjectKey, ObjectStore, cache::{BufferPool, CacheBudget}};
 use std::sync::Arc;
@@ -23,17 +24,17 @@ async fn immutable_objects(store: Arc<dyn ObjectStore>) {
     store.put(&key, Bytes::from_static(b"abcdef")).await.unwrap();
     store.put(&key, Bytes::from_static(b"abcdef")).await.unwrap();
     assert!(matches!(store.put(&key, Bytes::from_static(b"wrong")).await, Err(Error::ConflictingObject(_))));
-    assert_eq!(store.get(&key).await.unwrap().as_ref(), b"abcdef");
-    assert_eq!(store.get_range(&key, 1..4).await.unwrap().as_ref(), b"bcd");
-    assert!(matches!(store.get_range(&key, 0..7).await, Err(Error::InvalidRange { .. })));
+    assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"abcdef");
+    assert_eq!(store.read_object(&key, ObjectRead::Range(1..4)).await.unwrap().as_ref(), b"bcd");
+    assert!(matches!(store.read_object(&key, ObjectRead::Range(0..7)).await, Err(Error::InvalidRange { .. })));
     let copied = ObjectKey::new("tables/products/data/copy.arrow").unwrap();
     store.copy(&key, &copied).await.unwrap();
     store.copy(&key, &copied).await.unwrap();
     store.copy(&key, &key).await.unwrap();
-    assert_eq!(store.get(&copied).await.unwrap(), store.get(&key).await.unwrap());
+    assert_eq!(store.read_object(&copied, ObjectRead::Whole).await.unwrap(), store.read_object(&key, ObjectRead::Whole).await.unwrap());
     store.delete(&key).await.unwrap();
     store.delete(&key).await.unwrap();
-    assert!(matches!(store.get(&key).await, Err(Error::MissingObject(_))));
+    assert!(matches!(store.read_object(&key, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
     assert_eq!(store.list(None).await.unwrap()[0].key, copied);
 }
 
@@ -70,11 +71,11 @@ async fn immutable_file_upload(store: Arc<dyn ObjectStore>) {
     std::fs::write(&path, &data).unwrap();
     store.put_file(&key, &path).await.unwrap();
     store.put_file(&key, &path).await.unwrap();
-    assert_eq!(store.get(&key).await.unwrap().as_ref(), data.as_slice());
+    assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), data.as_slice());
     data[65_536] = 5;
     std::fs::write(&path, &data).unwrap();
     assert!(matches!(store.put_file(&key, &path).await, Err(Error::ConflictingObject(_))));
-    assert_eq!(store.get_range(&key, 65_536..65_537).await.unwrap().as_ref(), &[4]);
+    assert_eq!(store.read_object(&key, ObjectRead::Range(65_536..65_537)).await.unwrap().as_ref(), &[4]);
     let empty = ObjectKey::new("empty").unwrap();
     std::fs::write(&path, []).unwrap();
     store.put_file(&empty, &path).await.unwrap();
@@ -110,9 +111,9 @@ async fn local_nested_publication_survives_reopen_and_accepts_exact_retries() {
     store.close_and_wait().await;
 
     let reopened = LocalStore::open(&storage).unwrap();
-    assert_eq!(reopened.get(&data_key).await.unwrap().as_ref(), data);
-    assert_eq!(reopened.get(&table_key).await.unwrap(), table);
-    assert_eq!(reopened.get(&root_key).await.unwrap(), root);
+    assert_eq!(reopened.read_object(&data_key, ObjectRead::Whole).await.unwrap().as_ref(), data);
+    assert_eq!(reopened.read_object(&table_key, ObjectRead::Whole).await.unwrap(), table);
+    assert_eq!(reopened.read_object(&root_key, ObjectRead::Whole).await.unwrap(), root);
     reopened.put_file(&data_key, &source).await.unwrap();
     reopened.put(&root_key, root).await.unwrap();
     assert!(matches!(reopened.put(&root_key, Bytes::from_static(b"conflict")).await, Err(Error::ConflictingObject(_))));
@@ -137,7 +138,7 @@ async fn concurrent_local_file_publishers_never_replace_the_winner() {
     let (a, b) = tokio::join!(store.put_file(&key, &first), store.put_file(&key, &second));
     assert_eq!(usize::from(a.is_ok()) + usize::from(b.is_ok()), 1);
     let winner = if a.is_ok() { 1 } else { 2 };
-    assert!(store.get(&key).await.unwrap().iter().all(|byte| *byte == winner));
+    assert!(store.read_object(&key, ObjectRead::Whole).await.unwrap().iter().all(|byte| *byte == winner));
     let error = if let Err(error) = a { error } else { b.unwrap_err() };
     assert!(matches!(error, Error::ConflictingObject(_)));
     store.close_and_wait().await;
@@ -200,7 +201,7 @@ async fn local_objects_survive_reopening() {
         store.close_and_wait().await;
     }
     let reopened = LocalStore::open(directory.path()).unwrap();
-    assert_eq!(reopened.get(&key).await.unwrap().as_ref(), b"persisted");
+    assert_eq!(reopened.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"persisted");
     reopened.close_and_wait().await;
 }
 
@@ -263,7 +264,7 @@ async fn sibling_local_stores_close_through_their_shared_region() {
     let key = ObjectKey::new("object").unwrap();
     a.put(&key, Bytes::from_static(b"first")).await.unwrap(); b.put(&key, Bytes::from_static(b"second")).await.unwrap();
     region.close_and_wait().await;
-    assert!(matches!(a.get(&key).await, Err(Error::Closed(_)))); assert!(matches!(b.get(&key).await, Err(Error::Closed(_))));
+    assert!(matches!(a.read_object(&key, ObjectRead::Whole).await, Err(Error::Closed(_)))); assert!(matches!(b.read_object(&key, ObjectRead::Whole).await, Err(Error::Closed(_))));
     assert!(LocalStore::open_in(first.path(), region).is_err());
 }
 
@@ -284,7 +285,7 @@ async fn local_copies_publish_into_an_explicit_sibling_root_and_preserve_conflic
     let different = ObjectKey::new("different.arrow").unwrap();
     source.put(&different, Bytes::from(data)).await.unwrap();
     assert!(matches!(source.copy_to(&different, &destination, &target).await, Err(Error::ConflictingObject(_))));
-    assert_eq!(destination.get_range(&target, 1024 * 1024..1024 * 1024 + 1).await.unwrap().as_ref(), &[7]);
+    assert_eq!(destination.read_object(&target, ObjectRead::Range(1024 * 1024..1024 * 1024 + 1)).await.unwrap().as_ref(), &[7]);
     assert!(matches!(source.copy_to(&ObjectKey::new("missing").unwrap(), &destination, &target).await, Err(Error::MissingObject(_))));
     source.close_and_wait().await;
     destination.close_and_wait().await;
@@ -439,14 +440,14 @@ async fn local_checkpoint_publication_batch_keeps_staged_names_private_and_retri
     }
     store.close_and_wait().await;
     let reopened = LocalStore::open(root.path()).unwrap();
-    assert_eq!(reopened.get(&first).await.unwrap().as_ref(), b"arrow data");
-    assert_eq!(reopened.get(&second).await.unwrap().as_ref(), b"arrow metadata");
+    assert_eq!(reopened.read_object(&first, ObjectRead::Whole).await.unwrap().as_ref(), b"arrow data");
+    assert_eq!(reopened.read_object(&second, ObjectRead::Whole).await.unwrap().as_ref(), b"arrow metadata");
 
     let mut wrong = reopened.begin_checkpoint_publication(rtdb_format::keys::is_compacted_primary_file).await.unwrap().unwrap();
     wrong.stage_bytes(first.clone(), Bytes::from_static(b"new contents")).await.unwrap();
     assert!(matches!(wrong.flush().await, Err(Error::ConflictingObject(_))));
     assert!(matches!(wrong.finish().await, Err(Error::Task(_))));
-    assert_eq!(reopened.get(&first).await.unwrap().as_ref(), b"arrow data");
+    assert_eq!(reopened.read_object(&first, ObjectRead::Whole).await.unwrap().as_ref(), b"arrow data");
 }
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
@@ -487,7 +488,7 @@ async fn local_checkpoint_publication_batch_failed_writer_leaves_the_group_priva
     }).await.unwrap().unwrap();
     batch.finish().await.unwrap();
     for (index, key) in keys.iter().enumerate() {
-        assert_eq!(store.get(key).await.unwrap().as_ref(), &[index as u8]);
+        assert_eq!(store.read_object(key, ObjectRead::Whole).await.unwrap().as_ref(), &[index as u8]);
     }
 }
 
@@ -535,7 +536,7 @@ async fn local_checkpoint_publication_batch_prepares_next_phase_during_install()
     }).await.unwrap().unwrap();
     assert!(matches!(store.head(&table).await, Err(Error::MissingObject(_))));
     batch.finish().await.unwrap();
-    assert_eq!(store.get(&table).await.unwrap().as_ref(), b"table");
+    assert_eq!(store.read_object(&table, ObjectRead::Whole).await.unwrap().as_ref(), b"table");
 }
 
 #[cfg(target_vendor = "apple")]
@@ -557,7 +558,7 @@ async fn local_checkpoint_publication_batch_preserves_first_install_on_same_name
     assert!(matches!(batch.finish_phase(std::future::ready(())).await, Err(Error::ConflictingObject(_))));
     assert!(matches!(batch.stage_bytes(root.clone(), first.clone()).await, Err(Error::Task(_))));
     assert!(matches!(store.head(&root).await, Err(Error::MissingObject(_))));
-    assert_eq!(store.get(&conflicting).await.unwrap(), first);
+    assert_eq!(store.read_object(&conflicting, ObjectRead::Whole).await.unwrap(), first);
 }
 
 #[cfg(target_vendor = "apple")]
@@ -578,8 +579,8 @@ async fn local_checkpoint_publication_batch_conflicting_table_never_exposes_root
     assert!(matches!(batch.finish_phase(std::future::ready(())).await, Err(Error::ConflictingObject(_))));
     assert!(matches!(batch.stage_bytes(root.clone(), payload.clone()).await, Err(Error::Task(_))));
     assert!(matches!(batch.finish().await, Err(Error::Task(_))));
-    assert_eq!(store.get(&l0).await.unwrap(), payload);
-    assert_eq!(store.get(&table).await.unwrap(), payload);
+    assert_eq!(store.read_object(&l0, ObjectRead::Whole).await.unwrap(), payload);
+    assert_eq!(store.read_object(&table, ObjectRead::Whole).await.unwrap(), payload);
     assert!(matches!(store.head(&root).await, Err(Error::MissingObject(_))));
 
     let mut retry = store.begin_checkpoint_publication(rtdb_format::keys::is_compacted_primary_file).await.unwrap().unwrap();
@@ -589,7 +590,7 @@ async fn local_checkpoint_publication_batch_conflicting_table_never_exposes_root
     retry.finish_phase(std::future::ready(())).await.unwrap();
     retry.stage_bytes(root.clone(), payload.clone()).await.unwrap();
     retry.finish().await.unwrap();
-    assert_eq!(store.get(&root).await.unwrap(), payload);
+    assert_eq!(store.read_object(&root, ObjectRead::Whole).await.unwrap(), payload);
 }
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
@@ -634,7 +635,7 @@ async fn local_checkpoint_segments_publish_a_block_as_two_segments_and_accept_ex
 
     let reopened = LocalStore::open(location.path()).unwrap();
     for (key, bytes) in [(&data, &b"data"[..]), (&meta, b"meta"), (&table, b"table"), (&root, b"root")] {
-        assert_eq!(reopened.get(key).await.unwrap().as_ref(), bytes);
+        assert_eq!(reopened.read_object(key, ObjectRead::Whole).await.unwrap().as_ref(), bytes);
     }
     let listed: Vec<_> = reopened.list(None).await.unwrap().into_iter().map(|object| object.key).collect();
     assert_eq!(listed, vec![root.clone(), table.clone(), data.clone(), meta.clone()]);
@@ -642,7 +643,7 @@ async fn local_checkpoint_segments_publish_a_block_as_two_segments_and_accept_ex
     reopened.delete(&table).await.unwrap();
     reopened.delete(&root).await.unwrap();
     assert_eq!(segment_files(location.path()).len(), 1, "removing a block's table files and catalog removes their segment");
-    assert_eq!(reopened.get(&data).await.unwrap().as_ref(), b"data");
+    assert_eq!(reopened.read_object(&data, ObjectRead::Whole).await.unwrap().as_ref(), b"data");
     reopened.close_and_wait().await;
 }
 
@@ -660,7 +661,7 @@ async fn local_checkpoint_segments_publish_nothing_from_a_conflicting_group() {
     assert!(matches!(store.head(&data).await, Err(Error::MissingObject(_))));
     assert!(matches!(store.head(&root).await, Err(Error::MissingObject(_))));
     assert!(segment_files(location.path()).is_empty());
-    assert_eq!(store.get(&table).await.unwrap().as_ref(), b"earlier");
+    assert_eq!(store.read_object(&table, ObjectRead::Whole).await.unwrap().as_ref(), b"earlier");
     store.close_and_wait().await;
 }
 
@@ -673,14 +674,14 @@ async fn checkpoint_segment_byte_members_stage_without_object_files() {
     let mut batch = store.begin_segment_publication(rtdb_format::keys::is_compacted_primary_file).await.unwrap().unwrap();
     batch.stage_bytes(key.clone(), Bytes::from_static(b"arrow")).await.unwrap();
     assert_eq!(std::fs::read_dir(location.path().join(".tmp")).unwrap().count(), 0);
-    assert!(matches!(store.get(&key).await, Err(Error::MissingObject(_))));
+    assert!(matches!(store.read_object(&key, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
     batch.finish().await.unwrap();
-    assert_eq!(store.get(&key).await.unwrap().as_ref(), b"arrow");
+    assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"arrow");
 
     let mut batch = store.begin_segment_publication(rtdb_format::keys::is_compacted_primary_file).await.unwrap().unwrap();
     batch.stage_bytes(key.clone(), Bytes::from_static(b"different")).await.unwrap();
     assert!(matches!(batch.finish().await, Err(Error::ConflictingObject(_))));
-    assert_eq!(store.get(&key).await.unwrap().as_ref(), b"arrow");
+    assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"arrow");
     assert_eq!(segment_files(location.path()).len(), 1);
 }
 
@@ -698,7 +699,7 @@ async fn checkpoint_segment_accepts_file_and_buffer_members_together() {
     staged.file().try_clone().unwrap().write_all(b"data").unwrap();
     staged.stage();
     batch.finish_phase(std::future::ready(())).await.unwrap();
-    assert!(matches!(store.get(&data).await, Err(Error::MissingObject(_))));
+    assert!(matches!(store.read_object(&data, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
     batch.stage_segment_bytes([(meta.clone(), Bytes::from_static(b"metadata"))]).unwrap();
     batch.finish().await.unwrap();
     assert_eq!(segment_files(location.path()).len(), 1);
@@ -706,7 +707,7 @@ async fn checkpoint_segment_accepts_file_and_buffer_members_together() {
     drop(store);
 
     let reopened = LocalStore::open(location.path()).unwrap();
-    assert_eq!(reopened.get(&data).await.unwrap().as_ref(), b"data");
-    assert_eq!(reopened.get(&meta).await.unwrap().as_ref(), b"metadata");
+    assert_eq!(reopened.read_object(&data, ObjectRead::Whole).await.unwrap().as_ref(), b"data");
+    assert_eq!(reopened.read_object(&meta, ObjectRead::Whole).await.unwrap().as_ref(), b"metadata");
     reopened.close_and_wait().await;
 }

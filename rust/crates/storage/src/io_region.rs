@@ -436,6 +436,7 @@ impl IoRegion {
 
 #[cfg(test)]
 mod tests {
+    use crate::ObjectRead;
     use super::*;
     use std::{future::{Future, poll_fn}, task::Poll};
 
@@ -488,7 +489,7 @@ mod tests {
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             let bytes = bytes::Bytes::from_static(b"peer data");
             store.put(&key, bytes.clone()).await.unwrap();
-            assert_eq!(store.get(&key).await.unwrap(), bytes);
+            assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap(), bytes);
         }).await.unwrap();
         assert!(futures::poll!(&mut waiting).is_pending());
         drop(active.pop());

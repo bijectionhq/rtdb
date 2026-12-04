@@ -906,6 +906,7 @@ impl MergeOutput {
 /// The catalog records a file's data object and digest but not its metadata object, so an input cannot be opened.
 #[cfg(test)]
 mod tests {
+    use rtdb_storage::ObjectRead;
     use super::*;
     use rtdb_storage::ReservedReads;
     use rtdb_index::input::download;
@@ -1213,9 +1214,10 @@ mod tests {
             Ok(rtdb_storage::StoredObject { key: key.clone(), size: self.0.len() as u64 })
         }
 
-        async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> rtdb_storage::Result<bytes::Bytes> { self.get(key).await }
-        async fn get(&self, _: &ObjectKey) -> rtdb_storage::Result<bytes::Bytes> { unreachable!() }
-        async fn get_range(&self, _: &ObjectKey, _: std::ops::Range<u64>) -> rtdb_storage::Result<bytes::Bytes> { unreachable!() }
+        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_storage::Result<bytes::Bytes> {
+            let ObjectRead::FreshExact(length) = read else { unreachable!() };
+            rtdb_storage::object_store::read_fresh_exact(self, key, length).await
+        }
         async fn write(&self, _: &ObjectKey, _: bytes::Bytes, _: rtdb_storage::Precondition) -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { unreachable!() }
         async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_storage::Result<()> { unreachable!() }
         async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_storage::ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }

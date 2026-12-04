@@ -1,5 +1,6 @@
 #![cfg(feature = "remote")]
 
+use rtdb_storage::ObjectRead;
 use std::{fmt, future::{Future, poll_fn}, pin::Pin, sync::{Arc, atomic::{AtomicUsize, Ordering}}, task::Poll, time::Duration};
 
 use async_trait::async_trait;
@@ -592,8 +593,8 @@ async fn closed_regions_reject_all_requests_without_touching_the_provider() {
     let key = ObjectKey::new("data.arrow").unwrap();
     let directory = tempfile::tempdir().unwrap(); let missing = directory.path().join("never-opened.arrow");
     assert!(matches!(store.head(&key).await, Err(Error::Closed(_))));
-    assert!(matches!(store.get(&key).await, Err(Error::Closed(_))));
-    assert!(matches!(store.get_range(&key, 0..1).await, Err(Error::Closed(_))));
+    assert!(matches!(store.read_object(&key, ObjectRead::Whole).await, Err(Error::Closed(_))));
+    assert!(matches!(store.read_object(&key, ObjectRead::Range(0..1)).await, Err(Error::Closed(_))));
     assert!(matches!(store.put(&key, Bytes::from_static(b"x")).await, Err(Error::Closed(_))));
     assert!(matches!(store.put_file(&key, &missing).await, Err(Error::Closed(_))));
     assert!(matches!(store.copy(&key, &key).await, Err(Error::Closed(_))));
@@ -639,7 +640,7 @@ async fn cancelled_remote_body_keeps_its_catalog_owner_until_the_provider_drains
     let key = ObjectKey::new("data.arrow").unwrap();
     let owner = Arc::new(());
     let held = Arc::downgrade(&owner);
-    let mut request = Box::pin(IoRegion::retaining(owner, store.get_fresh_exact(&key, 12)));
+    let mut request = Box::pin(IoRegion::retaining(owner, store.read_object(&key, ObjectRead::FreshExact(12))));
     assert_pending(request.as_mut()).await;
     gate.arrived().await;
 
@@ -679,17 +680,17 @@ async fn a_range_read_is_one_provider_request_and_still_reports_missing_and_out_
     let key = ObjectKey::new("data.arrow").unwrap();
     let calls = || provider.observed.calls.load(Ordering::SeqCst);
 
-    assert_eq!(store.get_range(&key, 2..6).await.unwrap().as_ref(), b"2345");
+    assert_eq!(store.read_object(&key, ObjectRead::Range(2..6)).await.unwrap().as_ref(), b"2345");
     assert_eq!(calls(), 1);
-    assert_eq!(store.get_range(&key, 0..10).await.unwrap().as_ref(), b"0123456789");
+    assert_eq!(store.read_object(&key, ObjectRead::Range(0..10)).await.unwrap().as_ref(), b"0123456789");
     assert_eq!(calls(), 2);
 
-    assert!(matches!(store.get_range(&key, 8..11).await, Err(Error::InvalidRange { start: 8, end: 11, length: 10, .. })));
-    assert!(matches!(store.get_range(&key, 10..12).await, Err(Error::InvalidRange { length: 10, .. })));
-    assert!(matches!(store.get_range(&key, 11..11).await, Err(Error::InvalidRange { length: 10, .. })));
-    assert!(store.get_range(&key, 10..10).await.unwrap().is_empty());
+    assert!(matches!(store.read_object(&key, ObjectRead::Range(8..11)).await, Err(Error::InvalidRange { start: 8, end: 11, length: 10, .. })));
+    assert!(matches!(store.read_object(&key, ObjectRead::Range(10..12)).await, Err(Error::InvalidRange { length: 10, .. })));
+    assert!(matches!(store.read_object(&key, ObjectRead::Range(11..11)).await, Err(Error::InvalidRange { length: 10, .. })));
+    assert!(store.read_object(&key, ObjectRead::Range(10..10)).await.unwrap().is_empty());
     let missing = ObjectKey::new("missing.arrow").unwrap();
-    assert!(matches!(store.get_range(&missing, 0..4).await, Err(Error::MissingObject(_))));
+    assert!(matches!(store.read_object(&missing, ObjectRead::Range(0..4)).await, Err(Error::MissingObject(_))));
 }
 
 #[tokio::test]

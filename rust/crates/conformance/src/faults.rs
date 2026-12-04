@@ -1,3 +1,4 @@
+use rtdb_storage::ObjectRead;
 use async_trait::async_trait;
 use rtdb_storage::ReservedReads;
 use bytes::Bytes;
@@ -372,12 +373,14 @@ impl ObjectStore for FaultStore {
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> { self.owner.around(Operation::Head, Some(key), self.inner.head(key)).await }
     async fn head_fresh(&self, key: &ObjectKey) -> Result<StoredObject> { self.owner.around(Operation::Head, Some(key), self.inner.head_fresh(key)).await }
-    async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> { self.owner.around(Operation::Get, Some(key), self.inner.get_expecting(key, sha256)).await }
-    async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Bytes> { self.owner.around(Operation::Get, Some(key), self.inner.get_expecting_sealed(key, expected)).await }
     async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> { self.owner.around(Operation::Get, Some(key), self.inner.prefetch_sealed(key, expected)).await }
-    async fn get(&self, key: &ObjectKey) -> Result<Bytes> { self.owner.around(Operation::Get, Some(key), self.inner.get(key)).await }
-    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
-        self.owner.around(Operation::GetRange, Some(key), self.inner.get_range(key, range)).await
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
+        match read {
+            ObjectRead::Range(range) => self.owner.around(Operation::GetRange, Some(key), self.inner.read_object(key, ObjectRead::Range(range))).await,
+            ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
+            ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+            read => self.owner.around(Operation::Get, Some(key), self.inner.read_object(key, read)).await,
+        }
     }
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         self.owner.around(Operation::Put, Some(key), self.inner.write(key, bytes, precondition)).await

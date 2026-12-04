@@ -158,6 +158,7 @@ The trait mixes bytes with policy: publication addresses, catalog admission and 
 The target is `get(key, range)`, `put(key, bytes, Precondition)`, `delete(key, Precondition)`, `list(prefix, after)` and `head(key)`, with `Precondition = Absent | Version(v) | Any`.
 Reservation is a `BufferPool` wrapper around `get`, sealing is a `keys` wrapper around `put` and `get`, and the policy methods move to fold, erasure, search and the catalog that ask them.
 The S3, GCS, Azure and filesystem leaves implement only the five primitives, which is what keeps them leaves.
+The read side has its first cut: the eight byte reads are now `read_object(key, ObjectRead)` and `observe_object(key, ObservedRead)`, described in [object-store-reads.md](object-store-reads.md).
 
 ### `node::ServingDriver` (65 methods) splits by role
 

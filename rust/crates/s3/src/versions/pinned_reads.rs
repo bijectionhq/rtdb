@@ -1,7 +1,7 @@
-use std::{collections::BTreeMap, ops::Range, path::Path, sync::Arc};
+use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 use bytes::Bytes;
-use rtdb_storage::{Error, ExpectedObject, ObjectKey, ObjectObservation, ObjectStore, StoredObject, remote::valid_object_version};
+use rtdb_storage::{Error, ObjectKey, ObjectObservation, ObjectRead, ObjectStore, ObservedRead, StoredObject, remote::valid_object_version};
 use rtdb_storage::ReservedReads;
 use rtdb_types::{PhysicalObjectVersion, Result};
 
@@ -74,8 +74,6 @@ impl PinnedReads {
 impl ObjectStore for PinnedReads {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    /// The selected versions are read as stored, and their catalog digest is checked by the sealing layer above.
-    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> rtdb_storage::Result<Bytes> { self.get(key).await }
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> {
         Ok(self.observe_head(key).await?.value)
     }
@@ -95,23 +93,22 @@ impl ObjectStore for PinnedReads {
         Ok(ObjectObservation { value: StoredObject { key: key.clone(), size }, version: Some(selected) })
     }
 
-    async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> {
-        Ok(self.read(key, None).await?.value)
+    /// The selected versions are read as stored, and their catalog digest is checked by the sealing layer above; a
+    /// pinned version has no cache to bypass.
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_storage::Result<Bytes> {
+        match read {
+            ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => Ok(self.read(key, None).await?.value),
+            ObjectRead::Expecting(sha256) => rtdb_storage::object_store::read_expecting(self, key, sha256).await,
+            ObjectRead::FreshExact(length) => Ok(self.read(key, Some(length)).await?.value),
+            ObjectRead::Range(range) => Ok(self.observe_object(key, ObservedRead::Range(range)).await?.value),
+        }
     }
 
-    async fn get_fresh_exact(&self, key: &ObjectKey, length: usize) -> rtdb_storage::Result<Bytes> {
-        Ok(self.observe_fresh_exact(key, length).await?.value)
-    }
-
-    async fn observe_fresh_exact(&self, key: &ObjectKey, length: usize) -> rtdb_storage::Result<ObjectObservation<Bytes>> {
-        self.read(key, Some(length)).await
-    }
-
-    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<Bytes> {
-        Ok(self.observe_range(key, range).await?.value)
-    }
-
-    async fn observe_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<ObjectObservation<Bytes>> {
+    async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> rtdb_storage::Result<ObjectObservation<Bytes>> {
+        let range = match read {
+            ObservedRead::Exact(length) => return self.read(key, Some(length)).await,
+            ObservedRead::Range(range) => range,
+        };
         if range.is_empty() {
             let observed = self.observe_head(key).await?;
             if range.start == range.end && range.end <= observed.value.size {

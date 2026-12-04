@@ -880,6 +880,7 @@ impl Windows {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_storage::ObjectRead;
     use super::*;
     use rtdb_storage::ReservedReads;
     fn tokens(text: &str) -> Vec<String> { rtdb_text::Analyzer::Simple.tokens(text) }
@@ -1376,13 +1377,17 @@ mod tests {
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         async fn head(&self, key: &rtdb_storage::ObjectKey) -> rtdb_storage::Result<StoredObject> { self.store.head(key).await }
-        async fn get_expecting(&self, key: &rtdb_storage::ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<bytes::Bytes> { self.store.get_expecting(key, sha256).await }
-        async fn get_expecting_sealed(&self, key: &rtdb_storage::ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<bytes::Bytes> { self.store.get_expecting_sealed(key, expected).await }
         async fn prefetch_sealed(&self, key: &rtdb_storage::ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<()> { self.store.prefetch_sealed(key, expected).await }
-        async fn get(&self, key: &rtdb_storage::ObjectKey) -> rtdb_storage::Result<bytes::Bytes> { self.store.get(key).await }
-        async fn get_range(&self, key: &rtdb_storage::ObjectKey, range: Range<u64>) -> rtdb_storage::Result<bytes::Bytes> {
-            self.ranges.lock().push(range.clone());
-            self.store.get_range(key, range).await
+        async fn read_object(&self, key: &rtdb_storage::ObjectKey, read: ObjectRead<'_>) -> rtdb_storage::Result<bytes::Bytes> {
+            match read {
+                ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
+                ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+                ObjectRead::Range(range) => {
+                    self.ranges.lock().push(range.clone());
+                    self.store.read_object(key, ObjectRead::Range(range)).await
+                }
+                read => self.store.read_object(key, read).await,
+            }
         }
         async fn write(&self, key: &rtdb_storage::ObjectKey, bytes: bytes::Bytes, precondition: rtdb_storage::Precondition)
         -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.store.write(key, bytes, precondition).await }

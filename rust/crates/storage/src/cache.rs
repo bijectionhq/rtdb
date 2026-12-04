@@ -1,3 +1,5 @@
+use crate::ObservedRead;
+use crate::ObjectRead;
 use crate::{Error, FrameRange, ObjectKey, ObjectStore, ReadPriority, Result, object_store::{ReadReservation, RetainedBytes, ObjectReadAllocation, ScanRange, ScanRead}};
 use futures::{StreamExt, stream::BoxStream};
 use parking_lot::Mutex;
@@ -562,7 +564,7 @@ impl BufferPool {
     pub async fn get_fresh_exact_or(&self, key: &ObjectKey, length: usize, fallback: &Arc<MemoryBudget>) -> Result<CacheLease> {
         let reservation = self.reserve_exact_read(key, length, fallback)?;
         self.budget.missed();
-        let bytes = reservation.retaining_io(self.store.get_fresh_exact(key, length)).await?;
+        let bytes = reservation.retaining_io(self.store.read_object(key, ObjectRead::FreshExact(length))).await?;
         let allocation = Arc::new(reservation.finish(bytes)?);
         Ok(CacheLease { allocation, range: 0..length })
     }
@@ -573,7 +575,7 @@ impl BufferPool {
     ) -> Result<Option<CacheLease>> {
         let reservation = self.reserve_exact_read(key, length, fallback)?;
         self.budget.missed();
-        let observed = reservation.retaining_io(self.store.observe_fresh_exact(key, length)).await?;
+        let observed = reservation.retaining_io(self.store.observe_object(key, ObservedRead::Exact(length))).await?;
         if observed.version.as_ref() != publication { return Ok(None); }
         let allocation = Arc::new(reservation.finish(observed.value)?);
         Ok(Some(CacheLease { allocation, range: 0..length }))
@@ -601,7 +603,7 @@ impl BufferPool {
                     let allocation = self.store.reserved_reads().exact_object_allocation(key, length)?;
                     if let Ok(reservation) = reserve_read(length, allocation, |bytes| self.reserve(bytes)) {
                         self.budget.missed();
-                        let bytes = reservation.retaining_io(self.store.get_fresh_exact(key, length)).await?;
+                        let bytes = reservation.retaining_io(self.store.read_object(key, ObjectRead::FreshExact(length))).await?;
                         let allocation = Arc::new(reservation.finish(bytes)?);
                         *slot = Some(allocation.clone());
                         cleanup.armed = false;

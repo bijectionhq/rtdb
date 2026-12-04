@@ -113,7 +113,7 @@ mod tests {
     use super::*;
     use crate::ReservedReads;
     use crate::{
-        Error, MemoryStore, StoredObject,
+        Error, MemoryStore, ObjectRead, StoredObject,
         disk_cache::Geometry,
         ExpectedObject,
         object_store::sha256,
@@ -140,16 +140,16 @@ mod tests {
             self.reads.fetch_add(1, Ordering::SeqCst);
             self.inner.head(key).await
         }
-        async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> { self.reads.fetch_add(1, Ordering::SeqCst); self.inner.get_expecting(key, sha256).await }
-        async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Bytes> { self.reads.fetch_add(1, Ordering::SeqCst); self.inner.get_expecting_sealed(key, expected).await }
         async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> { self.inner.prefetch_sealed(key, expected).await }
-        async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
-            self.reads.fetch_add(1, Ordering::SeqCst);
-            self.inner.get(key).await
-        }
-        async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
-            self.reads.fetch_add(1, Ordering::SeqCst);
-            self.inner.get_range(key, range).await
+        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
+            match read {
+                ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
+                ObjectRead::FreshExact(length) => crate::object_store::read_fresh_exact(self, key, length).await,
+                read => {
+                    self.reads.fetch_add(1, Ordering::SeqCst);
+                    self.inner.read_object(key, read).await
+                }
+            }
         }
         async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: crate::Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
@@ -243,10 +243,10 @@ mod tests {
         let body: Bytes = (0..5000u32).map(|byte| byte as u8).collect();
         node.units.untagged_publication(LINEAGE).put_unit(&crate::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
 
-        assert_eq!(node.units.get(&key).await.unwrap(), body);
+        assert_eq!(node.units.read_object(&key, ObjectRead::Whole).await.unwrap(), body);
         let first = domain.provider.reads();
-        assert_eq!(node.units.get(&key).await.unwrap(), body);
-        assert_eq!(&node.units.get_range(&key, 4000..4100).await.unwrap()[..], &body[4000..4100]);
+        assert_eq!(node.units.read_object(&key, ObjectRead::Whole).await.unwrap(), body);
+        assert_eq!(&node.units.read_object(&key, ObjectRead::Range(4000..4100)).await.unwrap()[..], &body[4000..4100]);
         assert_eq!(domain.provider.reads(), first, "the cache serves the second read");
         assert!(node.tiers.local(&key).is_some_and(|sealed| sealed != body), "the copy is kept sealed");
 
@@ -259,13 +259,13 @@ mod tests {
         let domain = Domain::new().await;
         let warm = domain.node().await;
         let (key, body, digest) = domain.page(&warm).await;
-        assert_eq!(warm.units.get_expecting(&key, &digest).await.unwrap(), body);
+        assert_eq!(warm.units.read_object(&key, ObjectRead::Expecting(&digest)).await.unwrap(), body);
         warm.cache.wait_for_writes().await;
 
         let cold = domain.node().await;
         domain.consult(&cold, Arc::new(StreamTransport::new(Arc::new(InProcess(Arc::clone(&warm.cache))))));
         let before = domain.provider.reads();
-        assert_eq!(cold.units.get_expecting(&key, &digest).await.unwrap(), body);
+        assert_eq!(cold.units.read_object(&key, ObjectRead::Expecting(&digest)).await.unwrap(), body);
         assert_eq!(domain.provider.reads(), before, "the peer served the object with no provider request, not even a head");
         assert!(cold.tiers.local(&key).is_some(), "the verified copy is kept");
     }
@@ -276,7 +276,7 @@ mod tests {
         let key = ObjectKey::new("~objects/aa/0000000000000002").unwrap();
         let body: Bytes = (0..length).map(|byte| (byte * 7) as u8).collect();
         let stored = node.units.untagged_publication(LINEAGE).put_unit(&crate::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
-        let at_rest = domain.provider.inner.get(&key).await.unwrap();
+        let at_rest = domain.provider.inner.read_object(&key, ObjectRead::Whole).await.unwrap();
         let header = UnitHeader::parse(&key, &at_rest).unwrap();
         assert_eq!((stored.sha256, header.sealed_length()), (sha256(&at_rest), at_rest.len() as u64));
         (key, body, ExpectedObject { sha256: stored.sha256, length: Some(stored.length) })
@@ -287,13 +287,13 @@ mod tests {
         let domain = Domain::new().await;
         let warm = domain.node().await;
         let (key, body, sealed) = data_file(&domain, &warm, 6000).await;
-        assert_eq!(warm.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
+        assert_eq!(warm.units.read_object(&key, ObjectRead::Sealed(&sealed)).await.unwrap(), body);
         warm.cache.wait_for_writes().await;
 
         let cold = domain.node().await;
         domain.consult(&cold, Arc::new(StreamTransport::new(Arc::new(InProcess(Arc::clone(&warm.cache))))));
         let before = domain.provider.reads();
-        assert_eq!(cold.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
+        assert_eq!(cold.units.read_object(&key, ObjectRead::Sealed(&sealed)).await.unwrap(), body);
         assert_eq!(domain.provider.reads(), before, "a peer hit makes no provider request");
         assert_eq!(cold.tiers.local(&key).map(|copy| sha256(&copy)), Some(sealed.sha256), "the verified copy is kept as stored");
     }
@@ -303,15 +303,15 @@ mod tests {
         let domain = Domain::new().await;
         let node = domain.node().await;
         let (key, body, sealed) = data_file(&domain, &node, 6000).await;
-        let stored = domain.provider.inner.get(&key).await.unwrap();
+        let stored = domain.provider.inner.read_object(&key, ObjectRead::Whole).await.unwrap();
         domain.consult(&node, Arc::new(Corrupting(stored.clone())));
 
         let before = domain.provider.reads();
-        assert_eq!(node.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
+        assert_eq!(node.units.read_object(&key, ObjectRead::Sealed(&sealed)).await.unwrap(), body);
         assert!(domain.provider.reads() > before, "the provider served the file");
         assert_eq!(node.tiers.local(&key), Some(stored), "only the provider's copy is kept");
 
-        let refused = node.units.get_expecting_sealed(&key, &ExpectedObject { sha256: [0; 32], ..sealed }).await.unwrap_err();
+        let refused = node.units.read_object(&key, ObjectRead::Sealed(&ExpectedObject { sha256: [0; 32], ..sealed })).await.unwrap_err();
         assert!(matches!(refused, Error::CorruptUnit { .. }), "{refused:?}");
         assert_eq!(node.tiers.local(&key), None, "a copy that does not match the catalog digest is dropped");
     }
@@ -322,7 +322,7 @@ mod tests {
         let warm = domain.node().await;
         let (key, body, sealed) = data_file(&domain, &warm, 20 << 20).await;
         assert!(body.len() > MAX_PEER_RANGE_BYTES * 2);
-        assert_eq!(warm.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
+        assert_eq!(warm.units.read_object(&key, ObjectRead::Sealed(&sealed)).await.unwrap(), body);
         warm.cache.wait_for_writes().await;
 
         let cold = domain.node().await;
@@ -331,7 +331,7 @@ mod tests {
         let transport = Arc::new(StreamTransport::new(Arc::new(InProcess(Arc::clone(&warm.cache)))));
         domain.consult_within(&cold, transport, config, MemoryBudget::new(MAX_PEER_RANGE_BYTES + (1 << 20)));
         let before = domain.provider.reads();
-        assert_eq!(cold.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
+        assert_eq!(cold.units.read_object(&key, ObjectRead::Sealed(&sealed)).await.unwrap(), body);
         assert_eq!(domain.provider.reads(), before, "every range came from the peer");
         assert!(cold.tiers.holds(&key), "the verified object is kept whole");
     }
@@ -341,14 +341,14 @@ mod tests {
         let domain = Domain::new().await;
         let warm = domain.node().await;
         let (key, body, sealed) = data_file(&domain, &warm, 12 << 20).await;
-        assert_eq!(warm.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
+        assert_eq!(warm.units.read_object(&key, ObjectRead::Sealed(&sealed)).await.unwrap(), body);
         warm.cache.wait_for_writes().await;
 
         let cold = domain.node().await;
         domain.consult(&cold, Arc::new(StreamTransport::new(Arc::new(InProcess(Arc::clone(&warm.cache))))));
         let before = domain.provider.reads();
         cold.units.prefetch_sealed(&key, &sealed).await.unwrap();
-        assert_eq!(cold.units.get_range(&key, 9 << 20..(9 << 20) + 4096).await.unwrap(), body.slice(9 << 20..(9 << 20) + 4096));
+        assert_eq!(cold.units.read_object(&key, ObjectRead::Range(9 << 20..(9 << 20) + 4096)).await.unwrap(), body.slice(9 << 20..(9 << 20) + 4096));
         assert_eq!(domain.provider.reads(), before, "the derived file came whole from the peer");
     }
 
@@ -357,13 +357,13 @@ mod tests {
         let domain = Domain::new().await;
         let node = domain.node().await;
         let (key, body, sealed) = data_file(&domain, &node, 20 << 20).await;
-        let stored = domain.provider.inner.get(&key).await.unwrap();
+        let stored = domain.provider.inner.read_object(&key, ObjectRead::Whole).await.unwrap();
         domain.consult(&node, Arc::new(Corrupting(stored.clone())));
 
         node.units.prefetch_sealed(&key, &sealed).await.unwrap();
         assert!(!node.tiers.holds(&key), "a fill that does not match is never kept");
         let before = domain.provider.reads();
-        assert_eq!(node.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
+        assert_eq!(node.units.read_object(&key, ObjectRead::Sealed(&sealed)).await.unwrap(), body);
         assert!(domain.provider.reads() > before);
         assert_eq!(node.tiers.local(&key), Some(stored));
     }
@@ -373,15 +373,15 @@ mod tests {
         let domain = Domain::new().await;
         let node = domain.node().await;
         let (key, body, digest) = domain.page(&node).await;
-        let stored = domain.provider.inner.get(&key).await.unwrap();
+        let stored = domain.provider.inner.read_object(&key, ObjectRead::Whole).await.unwrap();
         domain.consult(&node, Arc::new(Corrupting(stored.clone())));
 
         let before = domain.provider.reads();
-        assert_eq!(node.units.get_expecting(&key, &digest).await.unwrap(), body);
+        assert_eq!(node.units.read_object(&key, ObjectRead::Expecting(&digest)).await.unwrap(), body);
         assert!(domain.provider.reads() > before, "the provider served the object");
         assert_eq!(node.tiers.local(&key), Some(stored), "only the provider's copy is kept");
 
-        let refused = node.units.get_expecting(&key, &[0; 32]).await.unwrap_err();
+        let refused = node.units.read_object(&key, ObjectRead::Expecting(&[0; 32])).await.unwrap_err();
         assert!(matches!(refused, Error::CorruptUnit { .. }), "{refused:?}");
     }
 
@@ -393,7 +393,7 @@ mod tests {
         node.units.put(&key, Bytes::from_static(b"registered")).await.unwrap();
 
         let before = domain.provider.reads();
-        for _ in 0..2 { assert_eq!(&node.units.get(&key).await.unwrap()[..], b"registered"); }
+        for _ in 0..2 { assert_eq!(&node.units.read_object(&key, ObjectRead::Whole).await.unwrap()[..], b"registered"); }
         assert_eq!(domain.provider.reads(), before + 2, "each read goes to the provider");
         assert!(node.tiers.local(&key).is_none());
         assert_eq!(node.cache.stats().used_bytes, 0);
@@ -404,14 +404,14 @@ mod tests {
         let domain = Domain::new().await;
         let node = domain.node().await;
         let (key, body, digest) = domain.page(&node).await;
-        assert_eq!(node.units.get_expecting(&key, &digest).await.unwrap(), body);
+        assert_eq!(node.units.read_object(&key, ObjectRead::Expecting(&digest)).await.unwrap(), body);
         assert!(node.tiers.local(&key).is_some());
 
-        let seal = UnitHeader::parse(&key, &domain.provider.inner.get(&key).await.unwrap()).unwrap().seal;
+        let seal = UnitHeader::parse(&key, &domain.provider.inner.read_object(&key, ObjectRead::Whole).await.unwrap()).unwrap().seal;
         domain.keys.puncture_object(&key, seal).await.unwrap();
         domain.clock.advance(keyhome::L_KEY);
-        let erased = node.units.get_expecting(&key, &digest).await.unwrap_err();
+        let erased = node.units.read_object(&key, ObjectRead::Expecting(&digest)).await.unwrap_err();
         assert!(matches!(erased, Error::KeyPunctured { .. }), "{erased:?}");
-        assert!(matches!(node.units.get(&key).await.unwrap_err(), Error::KeyPunctured { .. }));
+        assert!(matches!(node.units.read_object(&key, ObjectRead::Whole).await.unwrap_err(), Error::KeyPunctured { .. }));
     }
 }
