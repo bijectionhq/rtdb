@@ -1,12 +1,63 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use parking_lot::Mutex;
 use prost::Message;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
 use rtdb_types::{Anomaly, Result};
 use tokio::sync::Notify;
+
+pub struct CursorPull(Instant);
+
+impl CursorPull {
+    pub fn start() -> Self { Self(Instant::now()) }
+}
+
+pub struct CursorTiming {
+    total: Duration,
+    first: Option<Duration>,
+    rows: u64,
+    pulls: u64,
+    ended_at: SystemTime,
+}
+
+impl Default for CursorTiming {
+    fn default() -> Self {
+        Self { total: Duration::ZERO, first: None, rows: 0, pulls: 0, ended_at: SystemTime::now() }
+    }
+}
+
+impl CursorTiming {
+    pub fn mark_end(&mut self) { self.ended_at = SystemTime::now(); }
+
+    pub fn completed(&mut self, pull: CursorPull, rows: Option<usize>) {
+        self.record_duration(pull.0.elapsed(), rows);
+    }
+
+    pub fn record_duration(&mut self, elapsed: Duration, rows: Option<usize>) {
+        self.total = self.total.saturating_add(elapsed);
+        self.mark_end();
+        if let Some(rows) = rows {
+            self.first.get_or_insert(elapsed);
+            self.rows = self.rows.saturating_add(rows as u64);
+            self.pulls = self.pulls.saturating_add(1);
+        }
+    }
+
+    pub fn record_attributes(&self, span: &mut dyn TraceSpan, pages: bool) {
+        let millis = |elapsed: Duration| TraceValue::Unsigned(elapsed.as_millis().min(u64::MAX as u128) as u64);
+        span.attribute("cursor.total_time_ms", millis(self.total));
+        if let Some(first) = self.first {
+            let name = if pages { "cursor.time_to_first_page_ms" } else { "cursor.time_to_first_pull_ms" };
+            span.attribute(name, millis(first));
+        }
+        span.attribute(if pages { "cursor.page_count" } else { "cursor.pull_count" }, TraceValue::Unsigned(self.pulls));
+        span.attribute("cursor.row_count", TraceValue::Unsigned(self.rows));
+    }
+
+    pub fn ended_at(&self) -> SystemTime { self.ended_at }
+}
 
 /// Content-Type for OTLP/HTTP protobuf trace requests and responses, matching upstream `OtlpHttpSpanExporter`.
 pub const OTLP_PROTOBUF_CONTENT_TYPE: &str = "application/x-protobuf";

@@ -25,13 +25,11 @@ purity	rust/crates/query/src/column_table.rs	runtime	3
 purity	rust/crates/query/src/columnar.rs	clock	1
 purity	rust/crates/query/src/columnar.rs	runtime	4
 purity	rust/crates/query/src/context.rs	runtime	2
-purity	rust/crates/query/src/cursor.rs	clock	2
 purity	rust/crates/query/src/pages.rs	runtime	1
 purity	rust/crates/query/src/query_cpu.rs	clock	4
 purity	rust/crates/query/src/scan.rs	runtime	2
 purity	rust/crates/query/src/sort/batches.rs	runtime	4
 purity	rust/crates/query/src/spill.rs	fs	2
-purity	rust/crates/query/src/trace.rs	clock	5
 purity	rust/crates/query/src/window.rs	runtime	1
 purity	rust/crates/query/src/window/top_k.rs	runtime	2
 purity	rust/crates/search/src/lane.rs	fs	7

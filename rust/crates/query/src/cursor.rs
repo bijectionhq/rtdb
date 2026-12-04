@@ -911,7 +911,7 @@ impl QueryCursor {
         let token = self.context.cancellation.clone();
         let owner = self.context.owner_cancellation.clone();
         if let Some(trace) = &mut self.trace { trace.start(); }
-        let started = std::time::Instant::now();
+        let started = rtdb_metrics::CursorPull::start();
         let retention = self.context.clone();
         let counter = self.context.query_cpu.clone();
         let pull = async {
@@ -928,7 +928,7 @@ impl QueryCursor {
             Ok(batch)
         });
         match result {
-            Ok(batch) => { if let Some(trace) = &mut self.trace { trace.completed(started.elapsed(), batch.as_ref().map(|batch| batch.batch().num_rows())); } if batch.is_none() { self.release_input(); } Ok(batch) }
+            Ok(batch) => { if let Some(trace) = &mut self.trace { trace.completed(started, batch.as_ref().map(|batch| batch.batch().num_rows())); } if batch.is_none() { self.release_input(); } Ok(batch) }
             Err(error) => { self.release_input(); self.record_error(); Err(error) }
         }
     }
@@ -949,10 +949,10 @@ impl QueryCursor {
         let Some(input) = &mut self.input else { return Ok(None); };
         let rows = match input {
             QueryInput::Projection { batch, trace } => {
-                let started = std::time::Instant::now();
+                let started = rtdb_metrics::CursorPull::start();
                 if let Some(trace) = trace { trace.start(); }
                 let batch = batch.take();
-                if let Some(trace) = trace { trace.completed(started.elapsed(), batch.as_ref().map(|batch| batch.batch().num_rows())); }
+                if let Some(trace) = trace { trace.completed(started, batch.as_ref().map(|batch| batch.batch().num_rows())); }
                 return Ok(batch);
             }
             QueryInput::ColumnPages(input) => {

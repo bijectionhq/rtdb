@@ -1,7 +1,7 @@
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
 use async_trait::async_trait;
 use rtdb_columnar::MemoryReservation;
+use rtdb_metrics::{CursorPull, CursorTiming};
 use rtdb_plan::{JoinPlanEvidence, Relation, RelationNode};
 use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
 use rtdb_types::Result;
@@ -81,8 +81,8 @@ impl Drop for QueryTrace {
 
 pub(crate) struct CursorTrace {
     tracer: Arc<dyn Tracer>, parent: SpanContext, name: String, kind: &'static str,
-    span: Option<Box<dyn TraceSpan>>, started: bool, total: Duration, first: Option<Duration>,
-    rows: u64, pulls: u64, end: SystemTime, pages: bool, operator_memory: Option<Arc<rtdb_columnar::MemoryBudget>>, _reservation: Arc<MemoryReservation>,
+    span: Option<Box<dyn TraceSpan>>, started: bool, timing: CursorTiming,
+    pages: bool, operator_memory: Option<Arc<rtdb_columnar::MemoryBudget>>, _reservation: Arc<MemoryReservation>,
     join_evidence: Option<JoinPlanEvidence>,
 }
 impl CursorTrace {
@@ -90,8 +90,7 @@ impl CursorTrace {
         let tracer = context.tracing.query_tracer()?.clone();
         let parent = context.tracing.parent?;
         let reservation = context.memory.reserve(name.len().checked_add(2048)?).ok()?;
-        Some(Self { tracer, parent, name: name.into(), kind, span: None, started: false, total: Duration::ZERO,
-            first: None, rows: 0, pulls: 0, end: SystemTime::now(), pages,
+        Some(Self { tracer, parent, name: name.into(), kind, span: None, started: false, timing: CursorTiming::default(), pages,
             operator_memory: context.operator_root.as_ref().map(|_| Arc::clone(&context.memory)), _reservation: reservation, join_evidence: None })
     }
     pub fn start(&mut self) {
@@ -108,25 +107,21 @@ impl CursorTrace {
                     span.attribute("cursor.join.estimated_probe_rows", TraceValue::Unsigned(rows));
                 }
             }
-            self.end = SystemTime::now();
+            self.timing.mark_end();
         }
     }
-    pub fn completed(&mut self, elapsed: Duration, rows: Option<usize>) {
-        self.total = self.total.saturating_add(elapsed); self.end = SystemTime::now();
-        if let Some(rows) = rows { self.first.get_or_insert(elapsed); self.rows = self.rows.saturating_add(rows as u64); self.pulls = self.pulls.saturating_add(1); }
+    pub fn completed(&mut self, pull: CursorPull, rows: Option<usize>) {
+        self.timing.completed(pull, rows);
     }
 }
 impl Drop for CursorTrace {
     fn drop(&mut self) {
         if let Some(span) = &mut self.span {
-            span.attribute("cursor.total_time_ms", TraceValue::Unsigned(self.total.as_millis().min(u64::MAX as u128) as u64));
-            if let Some(first) = self.first { span.attribute(if self.pages { "cursor.time_to_first_page_ms" } else { "cursor.time_to_first_pull_ms" }, TraceValue::Unsigned(first.as_millis().min(u64::MAX as u128) as u64)); }
-            span.attribute(if self.pages { "cursor.page_count" } else { "cursor.pull_count" }, TraceValue::Unsigned(self.pulls));
-            span.attribute("cursor.row_count", TraceValue::Unsigned(self.rows));
+            self.timing.record_attributes(span.as_mut(), self.pages);
             if let Some(memory) = &self.operator_memory {
                 OperatorCounter::PeakMemoryBytes.record(span.as_mut(), memory.peak_bytes() as u64);
             }
-            span.end_at(self.end);
+            span.end_at(self.timing.ended_at());
         }
     }
 }
@@ -153,9 +148,9 @@ struct TracedBatches { input: crate::columnar::BoxBatchCursor, trace: CursorTrac
 impl crate::columnar::BatchCursor for TracedBatches {
     async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
         self.trace.start();
-        let started = Instant::now();
+        let started = CursorPull::start();
         let result = self.input.next_batch().await;
-        if let Ok(batch) = &result { self.trace.completed(started.elapsed(), batch.as_ref().map(|batch| batch.len)); }
+        if let Ok(batch) = &result { self.trace.completed(started, batch.as_ref().map(|batch| batch.len)); }
         result
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
@@ -170,9 +165,9 @@ struct TracedCursor { input: Option<BoxPageCursor>, trace: CursorTrace }
 #[async_trait]
 impl PageCursor for TracedCursor {
     async fn next_page(&mut self) -> Result<Option<OwnedPage>> {
-        self.trace.start(); let started = Instant::now();
+        self.trace.start(); let started = CursorPull::start();
         let result = self.input.as_mut().expect("open traced cursor owns input").next_page().await;
-        if let Ok(page) = &result { self.trace.completed(started.elapsed(), page.as_ref().map(OwnedPage::len)); }
+        if let Ok(page) = &result { self.trace.completed(started, page.as_ref().map(OwnedPage::len)); }
         result
     }
     fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { self.input.as_ref().and_then(|input| input.scan_counts()) }
@@ -227,7 +222,10 @@ mod tests {
         let parent = tracer.start(None, "xtdb.query", &[]).unwrap();
         let context = context.with_tracer(Some(tracer.clone()), Some(parent.context()));
         let mut trace = CursorTrace::new(&context, "output", "query.cursor.output", true).unwrap();
-        trace.start(); trace.completed(Duration::from_millis(7), Some(3)); trace.completed(Duration::from_millis(5), None); drop(trace); drop(parent); tracer.close();
+        trace.start();
+        trace.timing.record_duration(Duration::from_millis(7), Some(3));
+        trace.timing.record_duration(Duration::from_millis(5), None);
+        drop(trace); drop(parent); tracer.close();
         let span = receiver.next().await.unwrap();
         let attributes: BTreeMap<_, _> = span.attributes().collect();
         assert_eq!(attributes["cursor.total_time_ms"], "12");
