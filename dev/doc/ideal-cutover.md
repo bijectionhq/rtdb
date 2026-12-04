@@ -150,7 +150,7 @@ The node wires it in `cell::LogkeeperLogs`:
 
 The log is pinned at Logkeeper `82749f98` (log format 7, head v7, wire `0xF9`, WAL `LKSEGW08`, proof v5, history export 8).
 Its keepers refuse the floor messages and wire of earlier formats, the `Parked` floor tag among them, so a cell upgrades its keepers and nodes at once.
-`ParentRoots` (`db/src/multi/parent_roots.rs`) serves a fork parent's root objects to Logkeeper's synchronous `RootFetch`: from a cache of checked `Cold` heads, and otherwise from the parent's current head by a read bounded in time.
+`ParentRoots` (`writer/src/parent_roots.rs`) serves a fork parent's root objects to Logkeeper's synchronous `RootFetch`: from a cache of checked `Cold` heads, and otherwise from the parent's current head by a read bounded in time.
 It is not installed yet; installing it is a `set_root_fetch` call once Logkeeper main carries one.
 
 `--max-batch-bytes` is gone: r4 bounds an append by its record count alone.

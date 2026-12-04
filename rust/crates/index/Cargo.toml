@@ -40,7 +40,6 @@ sha2.workspace = true
 imbl.workspace = true
 
 [dev-dependencies]
-logkeeper-testkit.workspace = true
 rtdb-testkit.workspace = true
 
 [lints]

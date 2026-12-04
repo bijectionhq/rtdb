@@ -15,7 +15,6 @@ pub use rtdb_types::CatalogCut;
 pub use rtdb_format::data::{StoredEvent, StoredOperation};
 
 pub mod placed_roots;
-pub mod parent_roots;
 
 #[cfg(test)]
 mod transaction_tests;

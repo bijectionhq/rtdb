@@ -108,7 +108,7 @@ pub struct DomainStorage {
     /// judges it where this is not given.
     collection_witnesses: Option<Arc<dyn rtdb_log::WitnessSource>>,
     /// The domain's root objects, read from its store and remembered as fork children open, for Logkeeper's `RootFetch`.
-    parent_roots: Arc<rtdb_index::parent_roots::ParentRoots>,
+    parent_roots: Arc<crate::parent_roots::ParentRoots>,
     collection: Arc<dyn Collection>,
 }
 
@@ -170,7 +170,7 @@ impl DomainStorage {
         };
         let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes, options.runtime_clock));
-        let parent_roots = Arc::new(rtdb_index::parent_roots::ParentRoots::cached());
+        let parent_roots = Arc::new(crate::parent_roots::ParentRoots::cached());
         parent_roots.read_objects(Arc::clone(&store));
         Ok(Self {
             domain, store, keys, options, families, units, buffers, obligation_sink: None, masking_marks: None, lease_clock, format_gate: None,
@@ -236,14 +236,14 @@ impl DomainStorage {
 
     /// The same domain, remembering fork parents' roots in `roots`, which a node shares with the `RootFetch` it
     /// verifies history proofs with, and which reads root objects from this domain's store from now on.
-    pub fn with_parent_roots(self, roots: Arc<rtdb_index::parent_roots::ParentRoots>) -> Self {
+    pub fn with_parent_roots(self, roots: Arc<crate::parent_roots::ParentRoots>) -> Self {
         roots.read_objects(Arc::clone(&self.store));
         Self { parent_roots: roots, ..self }
     }
 
     /// The domain's roots, as Logkeeper's `RootFetch` reads them: from the domain's store, and those its databases
     /// remembered.
-    pub fn parent_roots(&self) -> Arc<rtdb_index::parent_roots::ParentRoots> {
+    pub fn parent_roots(&self) -> Arc<crate::parent_roots::ParentRoots> {
         Arc::clone(&self.parent_roots)
     }
 

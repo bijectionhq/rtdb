@@ -238,7 +238,7 @@ impl Cell {
         });
         // The roots the log's checkpoints name are fetched from the root cache the node's databases share; the tier
         // takes it at construction (API-v1: no `set_root_fetch`).
-        let parent_roots = Arc::new(rtdb_index::parent_roots::ParentRoots::cached());
+        let parent_roots = Arc::new(rtdb_writer::parent_roots::ParentRoots::cached());
         let tier = LogTier::new(port, self.head_registers(), self.keepers.members(), cell.clone(), LIMITS.quiet_ms, config,
             self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>)
             .map_err(|error| Anomaly::fault("rtdb.e2e/log-tier", error.to_string()))?;
@@ -493,7 +493,7 @@ struct TierLogs {
     tier: LogTier,
     cell: CellId,
     verifier: Arc<logkeeper_testkit::TestIdentities>,
-    parent_roots: Arc<rtdb_index::parent_roots::ParentRoots>,
+    parent_roots: Arc<rtdb_writer::parent_roots::ParentRoots>,
 }
 
 impl Logs for TierLogs {
@@ -504,7 +504,7 @@ impl Logs for TierLogs {
         Ok(PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::IdentityVerifier>, Some(LIMITS), scope))
     }
 
-    fn parent_roots(&self) -> Option<Arc<rtdb_index::parent_roots::ParentRoots>> {
+    fn parent_roots(&self) -> Option<Arc<rtdb_writer::parent_roots::ParentRoots>> {
         Some(Arc::clone(&self.parent_roots))
     }
 }

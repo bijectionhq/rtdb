@@ -2,6 +2,7 @@ mod acknowledged;
 pub mod flush_cut;
 pub mod domain;
 mod multi;
+pub mod parent_roots;
 mod source_ingest;
 pub use source_ingest::{IngestActivity, run_source_ingest};
 mod work_gate;

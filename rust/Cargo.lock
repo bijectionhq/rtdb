@@ -5577,7 +5577,6 @@ dependencies = [
  "futures",
  "imbl",
  "logkeeper-contract",
- "logkeeper-testkit",
  "parking_lot",
  "prost",
  "rtdb-columnar",

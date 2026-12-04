@@ -56,7 +56,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use rtdb_index::parent_roots::ParentRoots;
+use rtdb_writer::parent_roots::ParentRoots;
 use logkeeper::{Condition, HintStore, KeeperDirectory, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag, TransportPort};
 use logkeeper_contract::{BoxFuture, CellId, IdentityVerifier, Member, PoolId, Reads, RootFetch, Scope, SegmentKeys};
 use logkeeper_net::Transport;
@@ -200,7 +200,7 @@ impl LogkeeperLogs {
         let parent_roots = Arc::new(match tokio::runtime::Handle::try_current() {
             Ok(runtime) => {
                 let heads = Arc::clone(&built);
-                let logs: rtdb_index::parent_roots::ParentLogs = Arc::new(move |db| {
+                let logs: rtdb_writer::parent_roots::ParentLogs = Arc::new(move |db| {
                     let log = heads.get()?.upgrade()?.log(&db.pool).ok()?;
                     Some(log as Arc<dyn Reads>)
                 });

@@ -4,7 +4,7 @@
 //! Logkeeper's verifier calls `fetch_root` synchronously, from inside a checkpoint check: a drop's coverage, a fork's or
 //! a move's adopted basis, a handover or declared-loss checkpoint, and the basis of every parked head a seal moves.
 //! A root is read from the domain's object store, where every root object is kept under its database and position
-//! ([`crate::placed_roots::root_key`]): the database's root objects are read newest first until one has the digest asked for.
+//! ([`rtdb_index::placed_roots::root_key`]): the database's root objects are read newest first until one has the digest asked for.
 //! The store is the one the domain's databases write through ([`ParentRoots::read_objects`]); before it is given, and
 //! when no root object has the digest, the fetch fails closed.
 //! Roots are immutable, so each fetched is cached under its database and digest, as are the root object a fork child's
@@ -29,7 +29,7 @@ use rtdb_keys::storage::ObjectStore;
 use logkeeper_contract::{DbRef, Digest32, FetchedRoot, Head, IdentityVerifier, Reads, RootFetch, root_digest};
 use rtdb_types::Result;
 
-use crate::placed_roots::{ColdImage, RootObject};
+use rtdb_index::placed_roots::{ColdImage, RootObject};
 use tokio::runtime::RuntimeFlavor;
 use uuid::Uuid;
 
@@ -79,7 +79,7 @@ impl ParentRoots {
     }
 
     /// Remembers `db`'s root object `image`, read from the store: the root a fork inherits, or the one a fork child's
-    /// basis names. Its chain is the one its basis derives ([`crate::placed_roots::basis_chain`]).
+    /// basis names. Its chain is the one its basis derives ([`rtdb_index::placed_roots::basis_chain`]).
     pub fn remember_object(&self, db: DbRef, image: &ColdImage) {
         let root = FetchedRoot {
             bytes: image.root.clone(), db: db.clone(), through: image.through, chain: image.chain(), basis: image.basis.clone(),
@@ -149,7 +149,7 @@ impl RootFetch for ParentRoots {
 /// `db`'s root object whose root bytes digest to `digest`, its objects read newest first.
 async fn stored(store: &dyn ObjectStore, db: &DbRef, digest: &Digest32) -> Result<Option<FetchedRoot>> {
     let id = Uuid::from_u128(db.db.0);
-    let mut keys: Vec<ObjectKey> = store.list(Some(&crate::placed_roots::roots_prefix_key(id)?)).await?.into_iter()
+    let mut keys: Vec<ObjectKey> = store.list(Some(&rtdb_index::placed_roots::roots_prefix_key(id)?)).await?.into_iter()
         .map(|object| object.key).collect();
     keys.sort_by(|a, b| b.as_str().cmp(a.as_str()));
     for key in keys {
@@ -243,7 +243,7 @@ mod tests {
         let store: Arc<dyn rtdb_keys::storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         let image = ColdImage::empty(rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).unwrap();
         let db = Uuid::from_u128(7);
-        crate::placed_roots::root_object(db, logkeeper_contract::Lsn(0)).unwrap()
+        rtdb_index::placed_roots::root_object(db, logkeeper_contract::Lsn(0)).unwrap()
             .write(store.as_ref(), image.object().encode().unwrap()).await.unwrap();
         let roots = ParentRoots::cached();
         assert!(roots.fetch_root(&parent(), &root_digest(&image.root)).is_none(), "no store, no root");

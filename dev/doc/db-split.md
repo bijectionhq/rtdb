@@ -21,7 +21,8 @@ The writer dissolution used existing crates throughout.
 | 4 · fold | `head.rs` opening catalog roots, catalog events, and `flush_cut::write_root` persistence | `rtdb-index::catalog::roots` |
 | 4 · fold | `multi/roots.rs` root image codec, checkpoint reads, and birth, loss-successor and tagged root writes | `rtdb-index::placed_roots` and its `publication` adapter |
 | 4 · fold | `multi/seat.rs` won and withdrawn capabilities, root recovery, verified predecessor walk and reseal | `rtdb-index::placed_roots::recovery` |
-| 4 · fold | `multi/parent_roots.rs`, `domain/root_registry.rs`, disposal tombstones and retained lineage pins | `rtdb-index::{parent_roots,root_registry,disposal}` |
+| 5 · writer | Parent-root fetching for fork and recovery checks | `rtdb-writer::parent_roots` |
+| 3 · keys | Root registry, disposal tombstones and retained lineage pins | `rtdb-keys::storage` |
 | 4 · fold | `domain/erase_ledger.rs` cached erase and revocation reads, masking leases and record I/O | `rtdb-index-ledger::erase_ledger` |
 | 4 · fold | `domain/erase_predicate.rs`, erase ledger mark and source-read contracts | `rtdb-index-mask::erase_predicate` and `rtdb-index-mask` |
 | 4 · fold | `multi/store_hold.rs` held basis checks, quota, retention effects and Store hold values | `rtdb-index-store::holds` |
