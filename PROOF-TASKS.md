@@ -195,7 +195,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: `Witnessed` stepping Retention against the old bound; a refusal after `Head::witness` that keeps the witnessed head; an effect routed to an extra sub-fold — each must fail.
 
 ## Held row admission correspondence
-- status: claimed: codex-rtdb 2026-12-04T14:18:44+01:00
+- status: written 83f6bd0395
 - files: `verification/verus/system_time/proof.rs`, `rust/crates/node/src/node/owned_rows.rs`
 - obligation: Check the mounted node correspondence against the relocated point admission, expiry nomination and valid-history routines.
 - maps-to: `dev/doc/tx.allium` read basis and `dev/doc/fts.allium` `CapturedReadAdmission`
