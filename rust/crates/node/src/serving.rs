@@ -8,10 +8,10 @@ use rtdb_index::head::HeadState;
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, sizes::StorageSizes};
 use rtdb_index::meta::Cut;
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
-use rtdb_session::{AdapterReader, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer};
+use rtdb_session::{AdapterReader, Feed, StoreWatch, StoreWatchResult, Workload, Writer};
 use rtdb_index::store::{StoreChangedKeys, StoreChanges};
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_tx::transact::{CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
+use rtdb_tx::transact::{CustodyWriterFence, Receipt, TrustedCustodyCommand};
 use rtdb_index::meta::CustodyGroupId;
 pub use rtdb_log::LogId;
 pub use rtdb_writer::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
@@ -218,22 +218,6 @@ pub trait Custody: Send + Sync {
 /// The custody capability of `driver`, refused where the attachment has no ordered custody catalog.
 pub fn custody(driver: &dyn ServingDriver) -> Result<&dyn Custody> {
     driver.custody().ok_or_else(|| Anomaly::unsupported("rtdb/custody-release", "The attachment has no ordered custody catalog"))
-}
-
-/// A managed workload's verbs: its writer's requests, its read root's queries and changes, and funded appointments.
-#[async_trait]
-pub trait Workload: WorkloadFeed {
-    async fn managed_workload(&self, request: workload::Request, cancellation: &CancellationToken) -> Result<workload::Reply>;
-
-    async fn query_workload_root(
-        &self, source: QuerySource, cut: WorkloadReadCut, now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<QueryView>;
-
-    async fn managed_appointment_ready(&self, appointment: &workload::ManagedAppointment) -> Result<bool>;
-
-    async fn managed_appointment_status(
-        &self, appointment: &workload::ManagedAppointment, key: &[u8], cancellation: &CancellationToken,
-    ) -> Result<Receipt>;
 }
 
 /// What an attachment's database reports to the node's health checks.

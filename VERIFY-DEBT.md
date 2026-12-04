@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(session): session owns the managed workload port` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --all-features --tests` and `cargo test --locked -p rtdb-flight-sql --test flight workload`.
+
 - `refactor(session): session dispatches scoped writes` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --all-features --tests` and `cargo test --locked -p rtdb-node --lib scoped`.
 
 - `refactor(session): session owns held query views` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --all-features --tests` and `cargo test --locked -p rtdb-node --lib capture_tests`.

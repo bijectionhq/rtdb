@@ -2,6 +2,9 @@
 
 pub mod cut;
 
+mod workload;
+pub use workload::Workload;
+
 mod scoped_writer;
 pub use scoped_writer::{RowVisibility, TransactionWriter};
 
