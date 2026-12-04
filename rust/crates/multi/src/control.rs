@@ -335,7 +335,8 @@ fn asked_window(tier: Tier, window_secs: Option<u64>) -> Result<()> {
 
 /// Whether a node's refusal leaves another node of the pool to try.
 fn retryable(refusal: &Anomaly) -> bool {
-    matches!(refusal.code.as_str(), "rtdb.multi/stopping" | "rtdb.multi/peer-io" | "rtdb.multi/peer-unreachable")
+    matches!(refusal.code.as_str(), "rtdb.multi/stopping" | "rtdb.multi/peer-io" | "rtdb.multi/peer-unreachable"
+        | rtdb_types::TERMINAL_UNSEALED)
         || refusal.code.as_str() == rtdb_types::NOT_HELD
         || refusal.code.starts_with("rtdb.overload")
 }
@@ -463,6 +464,20 @@ async fn served_domain(registers: &Registers, pool: &Pool) -> Result<Domain> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_evidence_refusals_select_the_lifecycle_retry_and_adapter_outcomes() {
+        use rtdb_adapter_server::protocol::proto::{Empty, refusal::Reason};
+        use rtdb_types::{TERMINAL_UNSEALED, TERMINAL_UNSEALED_FENCE_ONLY};
+
+        let missing = Anomaly::new(AnomalyCategory::Unavailable, TERMINAL_UNSEALED, "");
+        assert!(retryable(&missing));
+        assert_eq!(lifecycle_api::refusal(&missing), Reason::Unavailable(Empty {}));
+
+        let fence_only = Anomaly::new(AnomalyCategory::Unavailable, TERMINAL_UNSEALED_FENCE_ONLY, "");
+        assert!(!retryable(&fence_only));
+        assert_eq!(lifecycle_api::refusal(&fence_only), Reason::TerminalUnsealedFenceOnly(Empty {}));
+    }
 
     #[tokio::test]
     async fn a_move_between_pools_of_different_storage_domains_is_refused() {

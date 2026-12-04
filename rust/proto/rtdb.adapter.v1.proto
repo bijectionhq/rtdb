@@ -1006,10 +1006,11 @@ message RestoreReply {
 //
 // A drop of the sealed database is a later lifecycle step and does not change
 // the decision: REPLAY_ONLY after the drop answers the same TerminalSealed.
-// When an ordered request finds another decision that reached the log but is
-// still Deciding, it publishes that decision only after keeping its exact seal.
-// It returns Unavailable while the seal is missing, and REPLAY_ONLY continues
-// to answer NoDecision until the register records the decision as sealed.
+// Every ordered request publishes a positive-cut decision only after keeping its Exact seal.
+// At cut zero the log is empty and genesis-only evidence suffices.
+// A recoverable missing seal returns Unavailable, subject to the lifecycle retry limit.
+// A positive cut with only fence evidence for an empty continuation returns TerminalUnsealedFenceOnly.
+// REPLAY_ONLY answers NoDecision while the register stays in Deciding.
 message SealTerminalRequest {
   // The database being sealed.
   bytes database_id = 1;
@@ -1036,15 +1037,9 @@ message TerminalSealed {
   // The database's final cut, equal to expected_head.
   Cut final = 3;
   bytes capture_digest = 4;
-  // The exact seal of the batch that ends at final, taken as the decision is
-  // made and kept beside the terminal register, so every answer to the
-  // decision, REPLAY_ONLY after a drop included, carries the same one. A
-  // database is parked before the decision, and its committed checkpoint
-  // carries the writer's seal at final, with the genesis its parker kept, so
-  // the seal outlives the dropped segment. Absent only where final precedes
-  // the database's first batch, or the parked checkpoint's evidence is the
-  // keepers' fence certificate; a custody consumer must refuse to anchor on
-  // a reply without a seal.
+  // The Exact seal of the batch holding final is kept beside the terminal register before publication.
+  // The inlined genesis lets each reply, including a replay after a drop, carry the same self-contained evidence.
+  // At cut zero the log is empty and the batch seal is absent.
   SealEvidence sealed = 5;
 }
 
@@ -1403,6 +1398,11 @@ message Refusal {
     Suspended suspended = 44;
     // This attempt applied nothing. The database is quarantined after a writer equivocation.
     Empty writer_quarantined = 45;
+    // seal_terminal: a positive cut has only the fence certificate of an empty continuation.
+    // DEFINITE: the caller must not retry this request.
+    // Leave the database parked or in Deciding until Logkeeper supports a successor-signed empty continuation seal.
+    // This refusal is TEMPORARY pending that support (lane lk-empty-seal).
+    Empty terminal_unsealed_fence_only = 46;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

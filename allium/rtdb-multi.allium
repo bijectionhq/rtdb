@@ -249,10 +249,14 @@ contract DomainCollection {
         -- A pool move's `End` and a declared loss's witness no drop.
         -- A declared loss's database is never disposed: once its checked `End` names a successor that has registered a root of its own, collection releases its roots after settling what it owes as a disposal would, and reachability alone then takes what no live root reaches (gc.allium: ReleaseLostRoots).
         -- A `seal_terminal` decision's `Terminal` carries the decision's memo, which is never empty, so it never reads as a drop; it witnesses one only together with the `Dropped` its `terminal/<cell>/<db>` register records, read in the same check.
-        -- That register holds the decision: `Deciding` before the seal reaches the log, `Refused` after a refusal, which an ordered retry may move back to `Deciding`, and `Sealed`, which changes only to `Dropped` when the sealed database is dropped; `Dropped` never changes.
+        -- That register holds the decision in `Deciding` until its terminal end and evidence are settled.
+        -- A refusal of the end is recorded as `Refused`, which an ordered retry may move back to `Deciding`.
+        -- A `Sealed` decision changes only to `Dropped` when the sealed database is dropped, and `Dropped` is final.
         -- A replay answers the decision from `Sealed` or `Dropped` alike, and no decision from anything else.
-        -- When an ordered request finds another decision in `Deciding` and the log has reached its terminal end, it recovers that decision only after keeping an exact seal of that end.
-        -- While that evidence is unavailable, the request receives the retryable `rtdb/terminal-unsealed` and the register stays in `Deciding`.
+        -- When the log has reached its terminal end, the original ordered request and any competing ordered request publish `Sealed` at a positive cut only after keeping its Exact seal.
+        -- At cut zero, genesis-only evidence suffices because the empty log has no position for a batch to prove.
+        -- While an Exact seal is unavailable, the request receives `rtdb/terminal-unsealed` within the bounded lifecycle retry policy and the register stays in `Deciding`.
+        -- A positive cut backed only by an empty continuation's fence certificate receives the definite `rtdb/terminal-unsealed-fence-only` immediately and stays in `Deciding`.
         -- Before a decision is asked of the register, the node that writes or parks the database parks it, so the head it checks is exact, and refuses with nothing decided unless that head is the expected cut: its position, and the time of its last batch at or below it, which is absent exactly where no batch assigned one, an empty log's or a root whose records are none of them batches.
         -- It refuses likewise unless the successor is a direct fork of the database at the expected cut, read from the lineage manifests of the database's storage domain, never from the successor's head, so the check is the same wherever the successor is placed and whether or not it is awake.
         -- A fork at another position, or one read as of a time before the expected head's, is `NotForkedAt` with its cut, and a database the manifests do not record as a fork of it is `NotForkedAt` with none.
@@ -1173,7 +1177,8 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- A custody receipt, an erase, a terminal seal or a fork, takes its exact seal before it is sent and keeps it for every retry, and inlines its segment genesis, so it verifies with nothing else after the segment is dropped.
     -- The adapter verifies the inline seal under that genesis before sending the receipt.
     -- The writer signs an exact seal while it holds the batch end, and otherwise it is the seal the keepers stored with the batch.
-    -- A park keeps the writer's seal at its end with the genesis of the segment it drops, so a terminal seal of a parked database, and a fork at its parked end, carry an exact seal; a fork at an older cut inside a dropped segment, or over a fence-certificate checkpoint, carries none, and nothing anchors to it.
+    -- A park can keep the writer's seal at its end with the genesis of the segment it drops, giving a terminal seal or a fork Exact evidence at the parked cut.
+    -- A fork at an older cut inside a dropped segment or over a fence-certificate checkpoint can lack the Exact seal a custody anchor requires.
     -- A write that may need an exact seal ends its own batch and keeps its seal beside its receipt for the receipt's retention, so no fresh write is refused for want of one; a resend whose first attempt kept none takes it then, and only a cut in a dropped segment is refused one, never answered with weaker evidence.
     -- No seal holds a segment, and the keepers' fence certificate of a segment's end is never sent as seal evidence.
     -- An append a keeper answers as equivocation, whether every member refused it or one may hold it, is a paged incident, `rtdb/writer-equivocated`, counted in `rtdb_writer_equivocated_total` and carrying the writer's seal and the keeper's where it verified: a writer bug or a second process signing with the segment's key.
