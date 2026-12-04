@@ -100,6 +100,72 @@ impl KeyFamily {
     pub fn cacheable(self) -> bool { self.sealed() }
 }
 
+/// The name of a unit: a key of a sealed family. Only [`UnitName::of`] makes one, so nothing names a plaintext family,
+/// or a key in no family, to be sealed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnitName(ObjectKey);
+
+impl UnitName {
+    /// `key` as a unit's name: `None` for a key of a plaintext family, and a key in no family refused.
+    pub fn of(key: &ObjectKey) -> Result<Option<Self>> {
+        Ok(KeyFamily::of(key)?.sealed().then(|| Self(key.clone())))
+    }
+
+    pub fn key(&self) -> &ObjectKey { &self.0 }
+}
+
+/// A unit sealed under a publication keyring leased for it, ready to store. Only a [`Sealer`] builds one, and
+/// [`UnitStore`] writes a unit's family to its inner store from nothing else.
+pub struct SealedUnit {
+    name: UnitName,
+    body: SealedBody,
+    stored: StoredUnit,
+}
+
+enum SealedBody {
+    Bytes(Bytes),
+    File(tempfile::NamedTempFile),
+}
+
+/// One publication's sealer: each unit it seals takes its ordinal and a fresh lease of the publication's keyring from
+/// [`PublicationKeys::assign`], so nothing is sealed under a keyring retired or a lineage destroyed past `L_KEY`.
+struct Sealer<'a> {
+    keys: &'a PublicationKeys,
+}
+
+impl Sealer<'_> {
+    async fn seal(&self, name: UnitName, form: ObjectForm, plaintext: &Bytes) -> Result<SealedUnit> {
+        let key = name.key();
+        let layout = PageLayout::of(form, plaintext).map_err(|error| malformed(key, error))?;
+        let (seal, keyring) = self.keys.assign(key).await?;
+        let sealed = unit::seal(&keyring, seal, key, &layout, plaintext)?;
+        let stored = StoredUnit {
+            sha256: sha256(&sealed), length: plaintext.len() as u64,
+            sealed: Some(SealedPages { seal, pages: layout.page_count() as u32 }),
+        };
+        Ok(SealedUnit { name, body: SealedBody::Bytes(sealed), stored })
+    }
+
+    async fn seal_file(&self, name: UnitName, form: ObjectForm, source: &Path) -> Result<SealedUnit> {
+        let (seal, keyring) = self.keys.assign(name.key()).await?;
+        let (object, path) = (name.key().clone(), source.to_path_buf());
+        let (sealed, sha256, length, pages) = tokio::task::spawn_blocking(move || -> Result<_> {
+            use std::io::{Seek, SeekFrom};
+            let io = |error| Error::io(&path, error);
+            let mut plaintext = std::fs::File::open(&path).map_err(io)?;
+            let length = plaintext.metadata().map_err(io)?.len();
+            let layout = PageLayout::of_reader(form, &mut plaintext, length).map_err(|error| malformed(&object, error))?;
+            plaintext.seek(SeekFrom::Start(0)).map_err(io)?;
+            let mut sealed = tempfile::NamedTempFile::new().map_err(io)?;
+            let (sha256, _) = unit::seal_stream(&keyring, seal, &object, &layout, &mut plaintext, sealed.as_file_mut())?;
+            sealed.as_file().sync_all().map_err(io)?;
+            Ok((sealed, sha256, length, layout.page_count() as u32))
+        }).await.map_err(|error| Error::Task(error.to_string()))??;
+        let stored = StoredUnit { sha256, length, sealed: Some(SealedPages { seal, pages }) };
+        Ok(SealedUnit { name, body: SealedBody::File(sealed), stored })
+    }
+}
+
 /// Whether `key` names a unit: a published object, a catalog page, an erase ledger entry or an erasure patch.
 /// A key in no family is not one.
 pub fn is_unit(key: &ObjectKey) -> bool { KeyFamily::of(key).is_ok_and(KeyFamily::sealed) }
@@ -273,19 +339,36 @@ impl UnitStore {
 
     /// The publication `key` is sealed under, after tagging `key` when collection lists its family. Only a handle
     /// from [`UnitStore::sealing`] carries a tag, so every other store refuses those families.
-    async fn sealed_upload(&self, key: &ObjectKey) -> Result<&Arc<PublicationKeys>> {
+    async fn sealer(&self, name: &UnitName) -> Result<Sealer<'_>> {
+        let key = name.key();
         let unsealed = || Error::Task(format!("Unit {key} is written only under a publication keyring"));
-        match (KeyFamily::of(key)?, &self.sealing) {
+        let keys = match (KeyFamily::of(key)?, &self.sealing) {
             (KeyFamily::Object | KeyFamily::CatalogPage, Some(sealing)) => {
                 sealing.tag.tag(key, sealing.keys.ring()).await?;
-                Ok(&sealing.keys)
+                Ok(sealing.keys.as_ref())
             }
             (KeyFamily::Object | KeyFamily::CatalogPage, None) => Err(Error::UntaggedUpload { key: key.to_string() }),
-            (KeyFamily::EraseLedger | KeyFamily::ErasurePatch, Some(sealing)) => Ok(&sealing.keys),
+            (KeyFamily::EraseLedger | KeyFamily::ErasurePatch, Some(sealing)) => Ok(sealing.keys.as_ref()),
             (KeyFamily::EraseLedger | KeyFamily::ErasurePatch, None) => Err(unsealed()),
             (KeyFamily::WrappedTokenKey | KeyFamily::RegistryOfNames
                 | KeyFamily::RootOfPositions | KeyFamily::ManifestOfIds | KeyFamily::EmptyTombstone
                 | KeyFamily::CollectionOfNames | KeyFamily::UploadTag, _) => Err(Error::UnsealedKeyFamily { key: key.to_string() }),
+        }?;
+        Ok(Sealer { keys })
+    }
+
+    /// Stores `unit` create-only: the only write of a sealed family to the inner store. `None` when its key already
+    /// holds an object, which the caller compares as a retry.
+    async fn store(&self, unit: SealedUnit) -> Result<Option<StoredUnit>> {
+        let key = unit.name.key();
+        let written = match &unit.body {
+            SealedBody::Bytes(sealed) => self.inner.put(key, sealed.clone()).await,
+            SealedBody::File(sealed) => self.inner.put_file(key, sealed.path()).await,
+        };
+        match written {
+            Ok(()) => Ok(Some(unit.stored)),
+            Err(Error::ConflictingObject(_)) => Ok(None),
+            Err(error) => Err(error),
         }
     }
 
@@ -541,42 +624,23 @@ impl ObjectStore for UnitStore {
     }
 
     async fn put_unit(&self, key: &ObjectKey, form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> {
-        if !sealed_family(key)? { return self.inner.put_unit(key, form, bytes).await; }
-        let layout = PageLayout::of(form, &bytes).map_err(|error| malformed(key, error))?;
-        let (seal, keyring) = self.sealed_upload(key).await?.assign(key).await?;
-        let sealed = unit::seal(&keyring, seal, key, &layout, &bytes)?;
-        let pages = SealedPages { seal, pages: layout.page_count() as u32 };
-        let stored = StoredUnit { sha256: sha256(&sealed), length: bytes.len() as u64, sealed: Some(pages) };
-        match self.inner.put(key, sealed).await {
-            Ok(()) => Ok(stored),
-            Err(Error::ConflictingObject(_)) => self.existing(key, &bytes).await,
-            Err(error) => Err(error),
+        let Some(name) = UnitName::of(key)? else { return self.inner.put_unit(key, form, bytes).await; };
+        let unit = self.sealer(&name).await?.seal(name, form, &bytes).await?;
+        match self.store(unit).await? {
+            Some(stored) => Ok(stored),
+            None => self.existing(key, &bytes).await,
         }
     }
 
     async fn put_unit_file(&self, key: &ObjectKey, form: ObjectForm, source: &Path) -> Result<StoredUnit> {
-        if !sealed_family(key)? { return self.inner.put_unit_file(key, form, source).await; }
-        let (seal, keyring) = self.sealed_upload(key).await?.assign(key).await?;
-        let (object, path) = (key.clone(), source.to_path_buf());
-        let (sealed, sha256, length, pages) = tokio::task::spawn_blocking(move || -> Result<_> {
-            use std::io::{Seek, SeekFrom};
-            let io = |error| Error::io(&path, error);
-            let mut plaintext = std::fs::File::open(&path).map_err(io)?;
-            let length = plaintext.metadata().map_err(io)?.len();
-            let layout = PageLayout::of_reader(form, &mut plaintext, length).map_err(|error| malformed(&object, error))?;
-            plaintext.seek(SeekFrom::Start(0)).map_err(io)?;
-            let mut sealed = tempfile::NamedTempFile::new().map_err(io)?;
-            let (sha256, _) = unit::seal_stream(&keyring, seal, &object, &layout, &mut plaintext, sealed.as_file_mut())?;
-            sealed.as_file().sync_all().map_err(io)?;
-            Ok((sealed, sha256, length, layout.page_count() as u32))
-        }).await.map_err(|error| Error::Task(error.to_string()))??;
-        match self.inner.put_file(key, sealed.path()).await {
-            Ok(()) => Ok(StoredUnit { sha256, length, sealed: Some(SealedPages { seal, pages }) }),
-            Err(Error::ConflictingObject(_)) => {
+        let Some(name) = UnitName::of(key)? else { return self.inner.put_unit_file(key, form, source).await; };
+        let unit = self.sealer(&name).await?.seal_file(name, form, source).await?;
+        match self.store(unit).await? {
+            Some(stored) => Ok(stored),
+            None => {
                 let plaintext = tokio::fs::read(source).await.map_err(|error| Error::io(source, error))?;
                 self.existing(key, &plaintext).await
             }
-            Err(error) => Err(error),
         }
     }
 
@@ -608,6 +672,18 @@ mod tests {
     };
 
     const LINEAGE: LineageId = LineageId([6; 16]);
+
+    #[test]
+    fn a_unit_name_is_made_only_of_a_sealed_familys_key() {
+        for unit in ["~objects/a/0", "catalog/a", "data/d/erase-ledger/a", "data/d/patches/a"] {
+            let key = ObjectKey::new(unit).unwrap();
+            assert_eq!(UnitName::of(&key).unwrap().map(|name| name.key().clone()), Some(key));
+        }
+        for plaintext in ["collection/a", "tags/a", "disposed/a", "roots/a", "~rtdb-v1/a"] {
+            assert_eq!(UnitName::of(&ObjectKey::new(plaintext).unwrap()).unwrap(), None, "{plaintext}");
+        }
+        assert!(matches!(UnitName::of(&ObjectKey::new("elsewhere/a").unwrap()), Err(Error::UnsealedKeyFamily { .. })));
+    }
 
     async fn store() -> (Arc<MemoryStore>, UnitStore, Arc<ManualClock>) {
         let raw = Arc::new(MemoryStore::default());
