@@ -8,7 +8,7 @@ use rtdb_index_live::IndexBatch;
 use rtdb_plan::Scan;
 use crate::IidScope;
 use rtdb_types::store::ObjectKey;
-use rtdb_types::{AnomalyKind, EventHeader, EventOrigin, Iid, Result, object_keys::{TableSlug, TrieKey}};
+use rtdb_types::{Anomaly, AnomalyKind, EventHeader, EventOrigin, Iid, Result, object_keys::{TableSlug, TrieKey}};
 
 use crate::OpenedRange;
 
