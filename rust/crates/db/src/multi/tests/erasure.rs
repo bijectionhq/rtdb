@@ -1882,7 +1882,7 @@ async fn a_disposal_waiting_on_a_stuck_resolution_raises_an_incident_within_the_
     let key = crate::domain::erase_predicate::key_id(DATABASE, crate::domain::erase_predicate::request_digest(&[9; 16]));
     ErasePlan::over(&cell.storage).predicate_vault(DATABASE).revoke(key).await.unwrap();
 
-    let margin = i64::try_from(crate::domain::erasure::DISPOSAL_RESOLUTION_MARGIN.as_micros()).unwrap();
+    let margin = i64::try_from(crate::domain::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
     let paging_from = erased.erase_by.0 - margin;
     cell.time_witnesses.sign(&[(paging_from - 2, paging_from - 1)]);
     let before = erasure_incidents::disposal_unresolved();
@@ -2285,6 +2285,110 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
                 "the child's view of {} holds no version {issuer}'s erase hides", file.trie_key());
         }
     }
+}
+
+/// What a [`ContendingBucket`] races: every page of one object, recorded on through the cell's keyrings.
+struct Rival {
+    keyrings: Arc<UnitKeyrings>,
+    ring: String,
+    object: rtdb_storage::ObjectKey,
+    seal: rtdb_types::kernel::UnitSeal,
+    pages: u32,
+    position: u64,
+}
+
+/// A key-home bucket that, once armed with a [`Rival`], records a fresh successor on every page of its object, scoped
+/// where no reader follows it, before each swap of that object's keyring, so every swap built before it is refused
+/// `successor-moved`.
+struct ContendingBucket {
+    inner: keyhome::MemoryKeyBucket,
+    rival: Arc<std::sync::Mutex<Option<Arc<Rival>>>>,
+    rivalling: std::sync::atomic::AtomicBool,
+    rivals: std::sync::atomic::AtomicU32,
+}
+
+impl keyhome::KeyBucket for ContendingBucket {
+    fn name(&self) -> &str { keyhome::KeyBucket::name(&self.inner) }
+
+    fn versioning(&self) -> futures::future::BoxFuture<'_, keyhome::Result<keyhome::Versioning>> { self.inner.versioning() }
+
+    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(bytes::Bytes, keyhome::Tag)>>> {
+        self.inner.get(path)
+    }
+
+    fn put<'a>(
+        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Option<keyhome::Precondition>,
+    ) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let racing = if matches!(condition, Some(keyhome::Precondition::Matches(_))) && !self.rivalling.load(SeqCst) {
+            self.rival.lock().unwrap().clone().filter(|rival| path.contains(&rival.ring))
+        } else {
+            None
+        };
+        Box::pin(async move {
+            if let Some(rival) = racing {
+                use rtdb_storage::sealing::keyrings::{ObjectErasure, PageSuccessor, Puncture, Successor};
+                self.rivalling.store(true, SeqCst);
+                let n = self.rivals.fetch_add(1, SeqCst);
+                let mut successors = Vec::new();
+                for page in 0..rival.pages {
+                    let over = rival.keyrings.fresh_successors(&rival.object, rival.seal, page).await.unwrap().into_iter().collect();
+                    let patch = format!("data/test/patches/{}/{:016x}-rival{n}p{page}", DATABASE.simple(), rival.position);
+                    successors.push(PageSuccessor { page, successor: Successor { patch, page: 0, scope: [0xee; 16], segment: 1 }, over });
+                }
+                let edit = ObjectErasure { object: rival.object.clone(), seal: rival.seal, successors, puncture: Puncture::Keep };
+                rival.keyrings.erase(rival.seal.ring(), &[edit]).await.unwrap();
+                self.rivalling.store(false, SeqCst);
+            }
+            self.inner.put(path, bytes, condition).await
+        })
+    }
+
+    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> { self.inner.delete(path) }
+}
+
+/// A small file's erase whose every swap loses to a rival successor: the cell, and the erase's deadline.
+async fn a_starved_erase() -> (Cell, Timestamp) {
+    let rival = Arc::new(std::sync::Mutex::new(None));
+    let primary = Arc::new(ContendingBucket {
+        inner: keyhome::MemoryKeyBucket::new("primary"), rival: Arc::clone(&rival), rivalling: Default::default(), rivals: Default::default(),
+    });
+    let home = keyhome::KeyHome::open("test", primary, Arc::new(keyhome::MemoryKeyBucket::new("secondary"))).await.unwrap();
+    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
+    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)))));
+    let (writer, data) = erased_from_a_small_file(&cell).await;
+    let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let rtdb_index::fold_meta::EraseBy::Due(deadline) = writer.head().meta.erasure().erase_by(position) else {
+        panic!("the issuer records its erase's deadline")
+    };
+    *rival.lock().unwrap() = Some(Arc::new(Rival {
+        keyrings: Arc::clone(&cell.keyrings), ring: ring_name(&data), object: data.key, seal: data.seal, pages: data.pages, position,
+    }));
+    (cell, deadline)
+}
+
+#[tokio::test]
+async fn a_pass_that_keeps_losing_its_swap_within_the_margin_of_the_deadline_raises_an_incident_and_fails() {
+    use rtdb_maintenance::gc::erasure_incidents;
+    let (cell, deadline) = a_starved_erase().await;
+    let paging_from = deadline.0 - i64::try_from(crate::domain::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
+    cell.time_witnesses.sign(&[(paging_from, paging_from + 1)]);
+    let before = erasure_incidents::pass_contended();
+    let refused = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_storage::sealing::keyrings::SUCCESSOR_MOVED, "{refused:?}");
+    assert!(erasure_incidents::pass_contended() > before, "a starved pass within the margin pages");
+}
+
+#[tokio::test]
+async fn a_pass_that_keeps_losing_its_swap_clear_of_the_margin_fails_without_an_incident() {
+    use rtdb_maintenance::gc::erasure_incidents;
+    let (cell, deadline) = a_starved_erase().await;
+    let paging_from = deadline.0 - i64::try_from(crate::domain::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
+    cell.time_witnesses.sign(&[(paging_from - 2, paging_from - 1)]);
+    let before = erasure_incidents::pass_contended();
+    let refused = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_storage::sealing::keyrings::SUCCESSOR_MOVED, "{refused:?}");
+    assert_eq!(erasure_incidents::pass_contended(), before, "a starved pass clear of the margin waits for its timer's retry");
 }
 
 #[tokio::test]

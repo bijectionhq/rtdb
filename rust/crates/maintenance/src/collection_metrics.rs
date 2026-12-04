@@ -97,7 +97,7 @@ mod tests {
         for incident in [
             erasure_incidents::PUNCTURE_LATE_TOTAL, erasure_incidents::PUNCTURE_UNJUDGED_TOTAL, erasure_incidents::REACHED_PAST_DEADLINE_TOTAL,
             erasure_incidents::LOST_PAGE_TOTAL, erasure_incidents::UNSEALED_TOTAL, erasure_incidents::ISSUER_UNRESOLVED_TOTAL,
-            erasure_incidents::DISPOSAL_UNRESOLVED_TOTAL, erasure_incidents::PREDICATE_SPENT_TOTAL,
+            erasure_incidents::DISPOSAL_UNRESOLVED_TOTAL, erasure_incidents::PASS_CONTENDED_TOTAL, erasure_incidents::PREDICATE_SPENT_TOTAL,
         ] {
             assert!(counted(&rows, incident).is_some(), "{incident}");
         }

@@ -474,9 +474,12 @@ pub enum ErasureIncident {
     /// `issuer`, disposed, has no root to scope the erases at `positions` by, while a fork child or an open fork edge
     /// still reads its files. The job refuses rather than report them done.
     IssuerUnresolved { issuer: Uuid, positions: Vec<u64> },
-    /// The disposal of `database` is still deferred within [`DISPOSAL_RESOLUTION_MARGIN`] of `erase_by`, the deadline of
+    /// The disposal of `database` is still deferred within [`DEADLINE_MARGIN`] of `erase_by`, the deadline of
     /// `issuer`'s predicate erase at `position`, which it has not resolved.
     DisposalUnresolved { database: Uuid, issuer: Uuid, position: u64, erase_by: Timestamp },
+    /// A pass of the erase at `position` of `issuer`, within [`DEADLINE_MARGIN`] of `erase_by`, lost its swap to another
+    /// pass's successor ([`SUCCESSOR_MOVED`]) after `rebuilds` rebuilds, and failed without landing.
+    PassContended { issuer: Uuid, position: u64, erase_by: Timestamp, rebuilds: usize },
 }
 
 pub const ERASURE_INCIDENT: &str = "rtdb.multi/erasure-incident";
@@ -484,9 +487,10 @@ pub const ERASURE_INCIDENT: &str = "rtdb.multi/erasure-incident";
 /// Retryable: a disposal waits for the disposed database's resolution of a predicate erase whose scope names it.
 pub const DISPOSAL_AWAITS_RESOLUTION: &str = "rtdb.multi/disposal-awaits-resolution";
 
-/// How long before a predicate erase's deadline a disposal still waiting for its resolution raises
-/// [`ErasureIncident::DisposalUnresolved`].
-pub const DISPOSAL_RESOLUTION_MARGIN: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
+/// How long before an erase's deadline work still owed to it raises an incident: a disposal waiting for its
+/// resolution, [`ErasureIncident::DisposalUnresolved`], or a pass that keeps losing its swap,
+/// [`ErasureIncident::PassContended`].
+pub const DEADLINE_MARGIN: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
 
 impl ErasureIncident {
     /// Counts the incident and logs it, once, where it is found.
@@ -522,6 +526,11 @@ impl ErasureIncident {
                 erasure_incidents::record_disposal_unresolved();
                 tracing::error!(metric = erasure_incidents::DISPOSAL_UNRESOLVED_TOTAL, %database, %issuer, position, erase_by = erase_by.0,
                     "A disposal deferred for want of a predicate erase's resolution is within the margin of the erase's deadline");
+            }
+            Self::PassContended { issuer, position, erase_by, rebuilds } => {
+                erasure_incidents::record_pass_contended();
+                tracing::error!(metric = erasure_incidents::PASS_CONTENDED_TOTAL, %issuer, position, erase_by = erase_by.0, rebuilds,
+                    "An erase pass within the margin of its deadline lost every swap to another pass and landed nothing");
             }
         }
     }
@@ -725,6 +734,17 @@ fn data_key(file: &publication::File, slug: &TableSlug) -> Result<Option<ObjectK
 }
 
 impl Collector {
+    /// Whether `erase_by` is within [`DEADLINE_MARGIN`] by the upper bound of a fresh keeper witness. Unwitnessed, it
+    /// cannot tell it is clear of the margin, so it pages rather than wait silently.
+    async fn within_margin(&self, erase_by: Timestamp) -> bool {
+        let margin = i64::try_from(DEADLINE_MARGIN.as_micros()).unwrap_or(i64::MAX);
+        let paging_from = Timestamp(erase_by.0.saturating_sub(margin));
+        match self.storage.collection_witnesses.as_ref().or(self.storage.time_witnesses.as_ref()) {
+            Some(witnesses) => rtdb_log::signed_time::fresh(witnesses.as_ref()).await.map_or(true, |now| now.upper >= paging_from),
+            None => true,
+        }
+    }
+
     /// Runs `issuer`'s erase job for every erase in its ledger: what an Erasure timer of `issuer` fires, on a node of
     /// its pool. Each pass walks only the databases whose newest root it has not covered for that erase, so a pass
     /// after a descendant's later flush covers that flush. Returns, per erase position, what the job did.
@@ -734,7 +754,8 @@ impl Collector {
     /// replacement collection has taken. A pass that fails before its swaps leaves its uploads to the issuer's disposal.
     ///
     /// A swap refused because a leaf gained a successor since the pass read it ([`SUCCESSOR_MOVED`]) is rebuilt over the
-    /// leaves as they stand, up to [`MOVED_REBUILDS`] times, and past that fails the pass.
+    /// leaves as they stand, up to [`MOVED_REBUILDS`] times, and past that fails the pass, raising
+    /// [`ErasureIncident::PassContended`] where the erase's deadline is within [`DEADLINE_MARGIN`].
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseOutcome>> {
         let plan = ErasePlan::over(&self.storage);
         let domain = self.storage.domain.as_str().to_owned();
@@ -777,6 +798,12 @@ impl Collector {
             let mut outcome = loop {
                 match self.erase(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content).await {
                     Err(moved) if moved.code == SUCCESSOR_MOVED && rebuilds < MOVED_REBUILDS => rebuilds += 1,
+                    Err(moved) if moved.code == SUCCESSOR_MOVED => {
+                        if self.within_margin(entry.erase_by).await {
+                            ErasureIncident::PassContended { issuer, position, erase_by: entry.erase_by, rebuilds }.raise();
+                        }
+                        return Err(moved);
+                    }
                     done => break done?,
                 }
             };

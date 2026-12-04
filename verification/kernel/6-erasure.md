@@ -183,6 +183,7 @@ Each incident is counted, logged once, and fails the pass with `rtdb.multi/erasu
 | `LostPage` | a reached data object has pages punctured with no successor, so it cannot be rewritten; the job refuses rather than puncture rows nobody erased | `rtdb_erasure_lost_page_total` |
 | `Unsealed` | the job or audit reaches an object stored unsealed, which no puncture can make unreadable; it refuses loudly rather than skip it | `rtdb_erasure_unsealed_total` |
 | `IssuerUnresolved` | a disposed issuer has no root while a fork child or open fork edge still reads its files | `rtdb_erasure_issuer_unresolved_total` |
+| `PassContended` | a pass exhausts its rebuilds on `successor-moved` within `DEADLINE_MARGIN` of `erase_by`; it fails with `successor-moved`, not the incident error | `rtdb_erasure_pass_contended_total` |
 
 A landing no witness judged is counted as `rtdb_erasure_puncture_unjudged_total` without failing the pass.
 
@@ -193,7 +194,7 @@ A landing no witness judged is counted as `rtdb_erasure_puncture_unjudged_total`
   Each database of the scope resolves the predicate against its own head when its ledger refresh first reads the entry, and its writer records the resolution under `erase-ledger/resolved/<issuer>/<position>/<database>`; the erase job resolves each member it walks from its roots without waking it (`Collector::resolve_predicate_roots`).
   Every read and pass masks the union of the entry and every recorded resolution; the decisions are `db/src/domain/erase_predicate.rs`.
   Once every database of the scope, rooted, rootless or disposed, has a complete resolution recorded, and every rooted one is covered, the job destroys the predicate key (`spend_predicate_key`), so no record keeps the predicate readable.
-  A disposal first records the ended database's resolution from its final root, and is refused `DISPOSAL_AWAITS_RESOLUTION` while it cannot, raising `DisposalUnresolved` within `DISPOSAL_RESOLUTION_MARGIN` of the deadline (`Collector::resolve_before_disposal`).
+  A disposal first records the ended database's resolution from its final root, and is refused `DISPOSAL_AWAITS_RESOLUTION` while it cannot, raising `DisposalUnresolved` within `DEADLINE_MARGIN` of the deadline (`Collector::resolve_before_disposal`).
   A read that must resolve a predicate whose key is gone is refused `PREDICATE_SPENT` and counts `rtdb_erasure_predicate_spent_total`.
   A complete resolution reads every root a fork can still be cut from, so once the key is gone the recorded keyed iids stand in for the predicate.
   One that resolves nothing in the issuer transacts `Op::EraseScope` where the issuer has a fork child, whose entry names the table with no pages, and nothing otherwise.

@@ -11,7 +11,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Times
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{DISPOSAL_AWAITS_RESOLUTION, DISPOSAL_RESOLUTION_MARGIN, ErasureIncident, LineageSuccessors, corrupt, data_key};
+use super::{DISPOSAL_AWAITS_RESOLUTION, ErasureIncident, LineageSuccessors, corrupt, data_key};
 use crate::{
     domain::{self, DomainStorage, erase_ledger, erase_predicate::{PredicateErase, Resolver, key_id}, erase_progress},
     multi::roots::{ColdRoot, newest_cold},
@@ -250,7 +250,7 @@ impl<'a> ErasePlan<'a> {
     /// database no resolution covers. Its log has ended, so the root its head is held at holds every version it will
     /// ever hold, and a resolution from it is complete; with no root it holds nothing. Refuses
     /// [`DISPOSAL_AWAITS_RESOLUTION`] while one cannot be resolved, raising [`ErasureIncident::DisposalUnresolved`] once that erase's deadline is within
-    /// [`DISPOSAL_RESOLUTION_MARGIN`].
+    /// [`DEADLINE_MARGIN`](super::DEADLINE_MARGIN).
     pub(crate) async fn resolve_before_disposal(&self, ended: crate::LogEnded) -> Result<()> {
         let database = ended.db();
         let store = self.storage.store.as_ref();
@@ -267,14 +267,7 @@ impl<'a> ErasePlan<'a> {
                     continue;
                 }
                 if let Err(error) = self.resolve_ended(issuer, position, &entry, request, database).await {
-                    let margin = i64::try_from(DISPOSAL_RESOLUTION_MARGIN.as_micros()).unwrap_or(i64::MAX);
-                    let paging_from = Timestamp(entry.erase_by.0.saturating_sub(margin));
-                    // Unwitnessed, it cannot tell it is clear of the margin, so it pages rather than wait silently.
-                    let within = match self.storage.collection_witnesses.as_ref().or(self.storage.time_witnesses.as_ref()) {
-                        Some(witnesses) => rtdb_log::signed_time::fresh(witnesses.as_ref()).await.map_or(true, |now| now.upper >= paging_from),
-                        None => true,
-                    };
-                    if within {
+                    if self.within_margin(entry.erase_by).await {
                         ErasureIncident::DisposalUnresolved { database, issuer, position, erase_by: entry.erase_by }.raise();
                     }
                     return Err(Anomaly::new(AnomalyCategory::Busy, DISPOSAL_AWAITS_RESOLUTION, format!(

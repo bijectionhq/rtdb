@@ -25,6 +25,8 @@ pub mod erasure_incidents {
     /// Disposals still deferred, within the margin of a predicate erase's deadline, for want of the disposed database's
     /// resolution of the predicate.
     pub const DISPOSAL_UNRESOLVED_TOTAL: &str = "rtdb_erasure_disposal_unresolved_total";
+    /// Erase passes that, within the margin of the erase's deadline, lost every swap to another pass's successor.
+    pub const PASS_CONTENDED_TOTAL: &str = "rtdb_erasure_pass_contended_total";
     /// Reads refused because they had to resolve a predicate whose key was destroyed before their chain resolved it.
     pub const PREDICATE_SPENT_TOTAL: &str = "rtdb_erasure_predicate_spent_total";
 
@@ -39,10 +41,11 @@ pub mod erasure_incidents {
     static UNSEALED: AtomicU64 = AtomicU64::new(0);
     static ISSUER_UNRESOLVED: AtomicU64 = AtomicU64::new(0);
     static DISPOSAL_UNRESOLVED: AtomicU64 = AtomicU64::new(0);
+    static PASS_CONTENDED: AtomicU64 = AtomicU64::new(0);
     static PREDICATE_SPENT: AtomicU64 = AtomicU64::new(0);
 
     /// Every incident counter by the name `CollectionMetrics` exports it under.
-    pub const COUNTERS: [(&str, fn() -> u64); 8] = [
+    pub const COUNTERS: [(&str, fn() -> u64); 9] = [
         (PUNCTURE_LATE_TOTAL, puncture_late),
         (PUNCTURE_UNJUDGED_TOTAL, puncture_unjudged),
         (REACHED_PAST_DEADLINE_TOTAL, reached_past_deadline),
@@ -50,6 +53,7 @@ pub mod erasure_incidents {
         (UNSEALED_TOTAL, unsealed),
         (ISSUER_UNRESOLVED_TOTAL, issuer_unresolved),
         (DISPOSAL_UNRESOLVED_TOTAL, disposal_unresolved),
+        (PASS_CONTENDED_TOTAL, pass_contended),
         (PREDICATE_SPENT_TOTAL, predicate_spent),
     ];
 
@@ -67,6 +71,8 @@ pub mod erasure_incidents {
     pub fn record_issuer_unresolved() { ISSUER_UNRESOLVED.fetch_add(1, Ordering::Relaxed); }
     pub fn disposal_unresolved() -> u64 { DISPOSAL_UNRESOLVED.load(Ordering::Relaxed) }
     pub fn record_disposal_unresolved() { DISPOSAL_UNRESOLVED.fetch_add(1, Ordering::Relaxed); }
+    pub fn pass_contended() -> u64 { PASS_CONTENDED.load(Ordering::Relaxed) }
+    pub fn record_pass_contended() { PASS_CONTENDED.fetch_add(1, Ordering::Relaxed); }
     pub fn predicate_spent() -> u64 { PREDICATE_SPENT.load(Ordering::Relaxed) }
     pub fn record_predicate_spent() { PREDICATE_SPENT.fetch_add(1, Ordering::Relaxed); }
 }

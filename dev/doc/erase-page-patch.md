@@ -71,6 +71,8 @@ A patch is built from the leaf the reader's view ends at, so it is only right wh
 The job therefore reads its views and the leaves' successors from the key home past every lease, refuses a leaf that already holds a successor scoped to the reader's lineage, and records each successor with the set of successors the leaf held when it was read.
 The keyring swap adds a successor only where the leaf still holds exactly that set besides the successor itself, and otherwise writes nothing to that keyring and refuses `rtdb.storage/successor-moved`.
 The pass then rebuilds the erase over the leaves as they stand, up to three times, and past that fails, so its timer fires again.
+A pass that fails so within `DEADLINE_MARGIN`, seven days, of the erase's `erase_by` first raises `ErasureIncident::PassContended`, counted as `rtdb_erasure_pass_contended_total`, so an issuer that loses every pass to contention pages before its deadline rather than after.
+The margin is judged on the upper bound of a fresh keeper witness, and a failure no witness can judge raises the incident too; clear of the margin the pass fails quietly and its timer's retry covers it.
 A refused swap still names the pass's uploads, so collection takes the patches no successor names.
 
 ### Collection
