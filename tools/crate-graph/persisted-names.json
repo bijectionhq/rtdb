@@ -313,6 +313,7 @@
    "rtdb.multi/ingress-io",
    "rtdb.multi/ingress-limits",
    "rtdb.multi/inherited-revocation",
+   "rtdb.multi/keeper-hints",
    "rtdb.multi/keeper-id",
    "rtdb.multi/key",
    "rtdb.multi/lifecycle-conflict",
