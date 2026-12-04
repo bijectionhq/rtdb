@@ -357,12 +357,14 @@ class ShellTests(unittest.TestCase):
             self.assertIn("forbidden a direct prefix sweep in the release function", failures[0])
 
     def test_exact_seal_cannot_cover_a_different_cut_or_omit_its_kind(self):
-        bound = "Some(seal) if exact => seal.last.0 == covers,"
+        bound = "Some(seal) if exact => seal.holds(logkeeper_contract::Lsn(covers)),"
+        span = "Some(seal) if !seal.span_valid(genesis.base) => false,"
         kind = "sealed.is_some_and(|sealed| sealed.kind() == proto::SealKind::Exact && !sealed.genesis.is_empty())"
+        law = "the exact seal's batch holds the requested cut, every seal's span is valid, and the covering seal reaches at least it"
         self.check_rejected_replacements(
-            "seal-evidence", "the exact seal ends at the requested cut and the covering seal reaches at least it",
-            bound, (bound.replace("==", ">="),),
+            "seal-evidence", law, bound, ("Some(seal) if exact => seal.last.0 >= covers,", "Some(seal) if exact => seal.last.0 == covers,"),
         )
+        self.check_rejected_replacements("seal-evidence", law, span, ("",))
         self.check_rejected_replacements(
             "seal-evidence", "an exact request requires an inline genesis with an exact seal",
             kind, (kind.replace("is_some_and", "is_none_or"), kind.replace("proto::SealKind::Exact", "proto::SealKind::Covering")),
