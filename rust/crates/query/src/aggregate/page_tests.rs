@@ -34,7 +34,7 @@ fn execution_with_options(options: QueryOptions) -> Execution {
     execution_with_budget(options, 1 << 27)
 }
 fn execution_with_budget(options: QueryOptions, bytes: usize) -> Execution {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20)), crate::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20, &rtdb_testkit::TestHostClock)), crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false).unwrap();
     let context = QueryContext::new(catalog,MemoryBudget::new(bytes),Timestamp(0),"UTC",options,&CancellationToken::new()).unwrap();
     Execution { parameters: Arc::new(BoundParameters::infer(vec![],&context.memory).unwrap()),outer: OuterRows::empty(&context.memory).unwrap(),context,bindings: None,analysis: None }

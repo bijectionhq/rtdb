@@ -914,7 +914,7 @@ mod tests {
     async fn a_warm_logical_tree_reuse_checks_identity() -> Result<()> {
         let columns = ["body".to_owned()];
         let (slug, mut run, _, _) = logical_run(&columns)?;
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let runtime = crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_index::io::LocalArtefactStager);
 
         let opened = runtime.logical_file(&storage, &slug, &run, &columns).await?;
@@ -931,7 +931,7 @@ mod tests {
         let columns = ["body".to_owned()];
         let (slug, run, bytes, range) = logical_run(&columns)?;
         let store = Arc::new(MemoryStore::default());
-        let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20));
+        let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20, &rtdb_testkit::TestHostClock));
         let runtime = crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_index::io::LocalArtefactStager);
         let key = ObjectKey::new(run.object_key()?)?;
 
@@ -995,7 +995,7 @@ mod tests {
         writer.finish()?;
         bytes[lower.range()?.start as usize] ^= 1;
         let length = bytes.len();
-        let pool = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), length));
+        let pool = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), length, &rtdb_testkit::TestHostClock));
         let owner = PageOwner::new(&pool, ObjectKey::new("search/corrupt-term-directory")?, Arc::new(PageCache::new(length)));
         let source = PageSource::Local { bytes: Buffer::from_vec(bytes), owner: Some(owner) };
         let reader = TreeReader::new(source, length as u64, TREE_FORMAT_VERSION, MemoryBudget::new(1 << 20));

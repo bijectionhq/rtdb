@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 fn field(id: u32, name: &str, ty: LogicalType) -> Field { Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty } }
 fn context(spill_limit_bytes: u64) -> Arc<QueryContext> {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_query::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     QueryContext::new(catalog, MemoryBudget::new(1 << 25), Timestamp(0), "UTC", QueryOptions { batch_rows: 1, sort_memory_bytes: 128, spill_limit_bytes, ..Default::default() }, &CancellationToken::new()).unwrap()
 }

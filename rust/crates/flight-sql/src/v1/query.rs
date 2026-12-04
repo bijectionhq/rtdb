@@ -1577,7 +1577,7 @@ mod tests {
 
         let ids = async |labels: Option<&ScopedLabels>| {
             let memory = MemoryBudget::new(1 << 24);
-            let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+            let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
             let catalog = CatalogSnapshot::new(
                 "xtdb",
                 BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot())], storage, rtdb_query::open_source))]),

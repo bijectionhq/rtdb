@@ -59,7 +59,7 @@ mod tests {
         store.delete(&ObjectKey::new(published_object_key(data).unwrap()).unwrap()).await.unwrap();
         let meta = FoldMeta::new([1; 16]).advance(Cut { basis: Basis::new([1; 16], 9), system_time: Timestamp(90) }).unwrap();
         let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(key(6)), TrieConfig::default()), rtdb_testkit::keys::lineage_keys()).unwrap();
-        (head, Arc::new(BufferPool::new(store, 1 << 20)))
+        (head, Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)))
     }
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }

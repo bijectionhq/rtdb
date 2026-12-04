@@ -110,7 +110,7 @@ mod tests {
     fn redeeming_caps_the_current_catalog_at_the_issued_times_whenever_it_is_redeemed() {
         let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
         let read_at = |times: Option<&[Option<Instant>]>, snapshot: Snapshot| -> Result<Snapshot> {
-            let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+            let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
             let database = DatabaseSnapshot::from_read(over_bare_snapshot(snapshot), storage, rtdb_query::open_source);
             let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
             let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(), &CancellationToken::new())?;

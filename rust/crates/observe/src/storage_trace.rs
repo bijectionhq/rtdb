@@ -1,0 +1,44 @@
+use std::sync::OnceLock;
+
+use rtdb_types::Result;
+use serde::Serialize;
+
+/// Correlates one authenticated loglet decision with the catalog selected for its read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CertifiedRead {
+    pub invocation: [u8; 16],
+    pub stream: String,
+    pub epoch: u64,
+    pub ensemble: [u8; 32],
+    pub through: i64,
+    pub decision: [u8; 32],
+}
+
+pub struct PointStorageRead {
+    pub object: u64,
+    pub range_start: u64,
+    pub range_end: u64,
+    pub started_ns: u64,
+    pub ended_ns: u64,
+}
+
+/// The process recording ports used by storage, installed by a runtime that enables recording.
+pub trait StorageTrace: Send + Sync {
+    fn point_enabled(&self) -> bool;
+    fn point_now_ns(&self) -> u64;
+    fn point_read(&self, read: PointStorageRead);
+    fn authority_enabled(&self) -> bool;
+    fn provider_queue(&self, key: &str, bytes: usize, elapsed_ns: u64, end_ns: u64);
+    fn certified_answer(&self, read: &CertifiedRead);
+    fn reclamation_cas(&self, expected: u64, replacement: u64, result: &Result<bool>);
+}
+
+static TRACE: OnceLock<&'static dyn StorageTrace> = OnceLock::new();
+
+pub fn install(trace: &'static dyn StorageTrace) {
+    let _ = TRACE.set(trace);
+}
+
+pub fn trace() -> Option<&'static dyn StorageTrace> {
+    TRACE.get().copied()
+}

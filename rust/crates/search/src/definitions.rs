@@ -181,7 +181,7 @@ mod tests {
             keys.object_names().clone(), PageCache::new(MemoryBudget::new(1 << 20)));
         let meta = FoldMeta::new([7; 16]).advance(Cut { basis: Basis::new([7; 16], 1), system_time: Timestamp(1_000) })?;
         let head = HeadState { snapshot, catalog: Arc::new(catalog), meta: Arc::new(meta) };
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         assert_eq!(read_definitions(&head, &storage).await?.len(), 1, "no erase names the definition");
 
         let mut erased = LineageErasures::default();

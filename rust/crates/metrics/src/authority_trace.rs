@@ -28,6 +28,7 @@ struct Observation {
 /// Passing `Some(path)` creates a new JSONL file (`0o600` on Unix) and enables recording into it;
 /// re-installing the same path succeeds, while installing a different path fails.
 pub fn install(path: Option<PathBuf>) -> rtdb_types::Result<()> {
+    crate::storage_trace::install();
     let Some(path) = path else {
         if TRACE.get().is_some() {
             return Err(rtdb_types::Anomaly::fault(
@@ -146,25 +147,6 @@ impl PointPageDecode {
         }));
     }
 }
-
-
-/// Correlates one authenticated loglet decision with the catalog selected for its read.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct CertifiedRead {
-    pub invocation: [u8; 16],
-    pub stream: String,
-    pub epoch: u64,
-    pub ensemble: [u8; 32],
-    pub through: i64,
-    pub decision: [u8; 32],
-}
-
-impl CertifiedRead {
-    pub fn observe(&self, event: &'static str) {
-        record(event, || serde_json::to_value(self).expect("read identity encodes"));
-    }
-}
-
 
 #[cfg(test)]
 mod tests {

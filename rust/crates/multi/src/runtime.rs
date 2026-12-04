@@ -100,6 +100,7 @@ impl ServerDriver {
     }
 
     async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions, placed_tls: Option<Tls>, clock: &'static dyn rtdb_types::HostClock) -> Result<(ServerHandle, Self)> {
+        rtdb_metrics::storage_trace::install();
         let timed_store_writer = kernel_timed_store_writer(&config, placed_tls.as_ref())?;
         let options = config.node_options(allocation_limit_bytes)?;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::incorrect("rtdb.server/invalid-memory-budget", "Supplied execution budget differs from the configured allocation split")); }

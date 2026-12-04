@@ -33,7 +33,6 @@ aws-sdk-s3 = { workspace = true, optional = true }
 aws-sdk-kms = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "rustls"], optional = true }
 aes-siv = "0.7"
 rtdb-observe.workspace = true
-rtdb-metrics.workspace = true
 bytes.workspace = true
 keyhome.workspace = true
 parking_lot.workspace = true

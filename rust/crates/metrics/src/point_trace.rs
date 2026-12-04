@@ -108,6 +108,7 @@ impl Output {
         let file = options.open(path)?;
         CAPTURE.set(Capture::new(CAPACITY))
             .map_err(|_| std::io::Error::other("Point timing is already enabled"))?;
+        crate::storage_trace::install();
         Ok(Self(file))
     }
 

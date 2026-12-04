@@ -599,7 +599,7 @@ mod tests {
     use tokio_util::sync::CancellationToken;
 
     fn test_context(batch_rows: usize, memory: usize) -> Arc<QueryContext> {
-        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), crate::open_source);
+        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let options = QueryOptions { batch_rows, ..Default::default() };
         QueryContext::new(catalog, MemoryBudget::new(memory), rtdb_types::Timestamp(0), "UTC", options, &CancellationToken::new()).unwrap()

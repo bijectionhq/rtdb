@@ -36,7 +36,13 @@
         "rust/crates/node/src/sql_write.rs"
       ],
       "require": {
-        "the attachment seals its recorded reads at the original linearizable cut": "let\\s+view\\s+=\\s+driver\\.query\\(QuerySource::new\\(At::Linearizable,\\s+Reads::Unknown\\),\\s+false,\\s+now,\\s+cancellation\\)\\.await\\?;[\\s\\S]*?Ok\\(\\(WriterBatch::open\\(view\\.snapshot,\\s+now,\\s+options,\\s+Arc::clone\\(resolve\\)\\)\\?,\\s+view\\.custody_groups\\)\\)[\\s\\S]*?let\\s+base\\s+=\\s+batch\\.base\\(\\)\\.clone\\(\\);\\s+let\\s+reads\\s+=\\s+Arc::clone\\(batch\\.claim_reads\\(\\)\\);[\\s\\S]*?let\\s+evidence\\s+=\\s+ClaimEvidence\\s+\\{\\s+scope:\\s+claim_scope\\(base\\.cut\\(\\)\\.basis\\),\\s+footprint:\\s+reads\\.footprint\\(\\),\\s+\\};[\\s\\S]*?let\\s+claim\\s+=\\s+cancellation\\.run_until_cancelled\\(authority\\.seal_claim\\(\\&evidence\\)\\)\\.await[\\s\\S]*?Ok\\(ResolvedWrite\\s+\\{\\s+ops,\\s+claim\\s+\\}\\)"
+        "the attachment seals its recorded reads at the original linearizable cut": "let\\s+view\\s+=\\s+driver\\.query\\(QuerySource::new\\(At::Linearizable,\\s+Reads::Unknown\\),\\s+false,\\s+now,\\s+cancellation\\)\\.await\\?;[\\s\\S]*?Ok\\(\\(WriterBatch::open\\(view\\.snapshot,\\s+now,\\s+options,\\s+Arc::clone\\(resolve\\)\\)\\?,\\s+view\\.custody_groups\\)\\)[\\s\\S]*?let\\s+\\(ops,\\s+evidence\\)\\s+=\\s+batch\\.materialize\\(&database\\.storage,\\s+&database\\.memory\\)\\.await\\?;[\\s\\S]*?let\\s+claim\\s+=\\s+cancellation\\.run_until_cancelled\\(authority\\.seal_claim\\(\\&evidence\\)\\)\\.await[\\s\\S]*?Ok\\(ResolvedWrite\\s+\\{\\s+ops,\\s+claim\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/resolve/src/resolver/writer_batch.rs"],
+      "require": {
+        "materialization binds the read footprint to the original batch cut": "let\\s+base\\s+=\\s+self\\.base\\(\\)\\.clone\\(\\);\\s+let\\s+reads\\s+=\\s+Arc::clone\\(self\\.claim_reads\\(\\)\\);[\\s\\S]*?let\\s+evidence\\s+=\\s+ClaimEvidence\\s+\\{\\s+scope:\\s+claim_scope\\(base\\.cut\\(\\)\\.basis\\),\\s+footprint:\\s+reads\\.footprint\\(\\),\\s+\\};\\s*Ok\\(\\(ops, evidence\\)\\)"
       }
     },
     {

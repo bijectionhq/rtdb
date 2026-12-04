@@ -114,6 +114,7 @@ rust/crates/maintenance/src/gc.rs	r-w3-storage
 rust/crates/maintenance/src/key_tables.rs	r-w7-erase
 rust/crates/maintenance/src/retention.rs	r-w3-storage
 rust/crates/metrics/**	r-w2-replication
+rust/crates/observe/**	r-w2-replication
 rust/crates/multi/**	eg-multi-agent
 rust/crates/multi-cli/**	eg-multi-agent
 rust/crates/multi/src/admin.rs	eg-multi-route

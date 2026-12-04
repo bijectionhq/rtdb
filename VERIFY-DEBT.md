@@ -50,6 +50,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(resolve): materialize placed SQL writes at their read cut` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-resolve -p rtdb-node -p rtdb-flight-sql --tests` and `cargo test --locked -p rtdb-node --test native transaction`.
 
 - `refactor(session): session opens held query contexts` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-pgwire --tests` and `cargo test --locked -p rtdb-node --test native snapshot`.
+- `refactor(observe): inject storage recordings from runtime roots` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-keys --test disk_cache; cargo test --locked -p rtdb-host cache_metrics; cargo test --locked -p rtdb-metrics authority_trace.
 
 - `refactor(types): own shared log termination evidence` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-types lost_end; cargo test --locked -p rtdb-log terminal; cargo test --locked -p rtdb-store log_ended.
 - `refactor(vector): vector owns native ranked IVF execution` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-vector -p rtdb-session -p rtdb-flight-sql --all-features --tests`, `cargo check --locked -p rtdb-node --no-default-features --lib` and `cargo test --locked -p rtdb-flight-sql --test flight ranked_ivf`.

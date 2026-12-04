@@ -5582,7 +5582,7 @@ dependencies = [
  "rtdb-index-reader",
  "rtdb-keys",
  "rtdb-log",
- "rtdb-metrics",
+ "rtdb-observe",
  "rtdb-store",
  "rtdb-testkit",
  "rtdb-types",
@@ -5731,7 +5731,6 @@ dependencies = [
  "percent-encoding",
  "ring",
  "rtdb-columnar",
- "rtdb-metrics",
  "rtdb-observe",
  "rtdb-store",
  "rtdb-testkit",
@@ -5953,6 +5952,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "rtdb-types",
+ "serde",
 ]
 
 [[package]]
@@ -6419,7 +6419,6 @@ dependencies = [
  "rtdb-java-date",
  "rtdb-keys",
  "rtdb-log",
- "rtdb-metrics",
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",

@@ -34,7 +34,7 @@ async fn reading_a_catalog_registers_nothing_and_never_blocks_the_floor() -> rtd
     let open = || LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_types::object_keys::is_compacted_primary_file);
     let reader: std::sync::Arc<dyn ObjectStore> = std::sync::Arc::new(open());
     let collector = open();
-    let pool = rtdb_keys::storage::cache::BufferPool::new(reader, 1 << 20);
+    let pool = rtdb_keys::storage::cache::BufferPool::new(reader, 1 << 20, &rtdb_testkit::TestHostClock);
     let selected = CatalogCut {
         storage_version: StorageVersion(6), storage_epoch: StorageEpoch(0), replica_epoch: StorageEpoch(0),
         through: ReplicaPosition(1),

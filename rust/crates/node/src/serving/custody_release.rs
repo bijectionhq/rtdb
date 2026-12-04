@@ -600,7 +600,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 27);
         let driver = Driver {
             state: Mutex::new(TransactState::new(head(&store), Arc::clone(&memory))),
-            storage: Arc::new(BufferPool::new(store, 1 << 20)),
+            storage: Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)),
             memory,
             lose_reply: AtomicBool::new(false),
         };

@@ -1033,7 +1033,7 @@ mod tests {
         let (raw, store, clock) = cached_store().await;
         let unit = ObjectKey::new("~objects/e/0").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
-        let pool = crate::storage::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20);
+        let pool = crate::storage::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20, &rtdb_testkit::TestHostClock);
         assert_eq!(pool.get(&unit).await.unwrap().as_slice(), b"forgettable");
         assert!(!pool.holds(&unit) && pool.admit(1).is_none(), "the pool keeps neither the bytes nor a decoded view");
 
@@ -1048,7 +1048,7 @@ mod tests {
         let (raw, store, _clock) = cached_store().await;
         let unit = ObjectKey::new("~objects/f/0").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
-        let pool = crate::storage::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20);
+        let pool = crate::storage::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20, &rtdb_testkit::TestHostClock);
         assert_eq!(pool.read_object(&unit, ObjectRead::Whole).await.unwrap().as_slice(), b"forgettable");
 
         puncture(&store, &raw, &unit).await;

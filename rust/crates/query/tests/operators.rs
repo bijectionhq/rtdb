@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 fn scalar(ty: ScalarType) -> LogicalType { LogicalType::Scalar(ty) }
 fn field(id: u32, name: &str, ty: LogicalType) -> Field { Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty } }
 fn query_context(options: QueryOptions) -> Arc<QueryContext> {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 24)), rtdb_query::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 24, &rtdb_testkit::TestHostClock)), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(100), "UTC", options, &CancellationToken::new()).unwrap()
 }
@@ -384,7 +384,7 @@ fn join(left: Arc<Relation>, right: Arc<Relation>, kind: JoinKind, condition: Op
 fn transaction_catalog_contains_exactly_one_database_and_resolving_partition() {
     let state = rtdb_index::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let snapshot = state.value().snapshot();
-    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
     for partitions in [vec![], vec![snapshot.clone(), snapshot.clone()]] {
         let databases = BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(partitions.into_iter().map(rtdb_testkit::snapshot::over_bare_snapshot).collect(), Arc::clone(&storage), rtdb_query::open_source))]);
         let error = match CatalogSnapshot::new("xtdb", databases, true) { Ok(_) => panic!("transaction catalog accepted a sibling partition"), Err(error) => error };

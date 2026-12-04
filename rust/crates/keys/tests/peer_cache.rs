@@ -123,11 +123,11 @@ struct Node { _directory: tempfile::TempDir, cache: Arc<DiskCache>, remote: Arc<
 impl Node {
     async fn open(memory: &Arc<MemoryBudget>, object: Option<(&ObjectKey, &[u8])>) -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let cache = DiskCache::open_with(directory.path(), 8 << 20, Arc::clone(memory), GEOMETRY, &rtdb_metrics::ProcessClock).unwrap();
+        let cache = DiskCache::open_with(directory.path(), 8 << 20, Arc::clone(memory), GEOMETRY, &rtdb_testkit::TestHostClock).unwrap();
         let remote = Arc::new(CountingStore::default());
         if let Some((key, bytes)) = object { remote.put(key, Bytes::copy_from_slice(bytes)).await.unwrap(); }
         let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-        let pool = BufferPool::with_metadata_budget(store, CacheBudget::new(1 << 20), Arc::clone(memory));
+        let pool = BufferPool::with_metadata_budget(store, CacheBudget::new(1 << 20, &rtdb_testkit::TestHostClock), Arc::clone(memory));
         Self { _directory: directory, cache, remote, pool }
     }
 

@@ -78,7 +78,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
     }
     state.apply(&write.stage()?)?;
     let snapshot = state.value().snapshot();
-    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
     let (scan, _, memory) = descriptor_scan(snapshot.clone(), table.clone(), Arc::clone(&storage));
     let cut = Cut {
         database_id: DatabaseId([3; 32]),
@@ -211,7 +211,7 @@ async fn a_captured_erase_masks_a_put_ordered_before_it_at_its_own_time_and_keep
         write.put(table.clone(), StructFields::from([("_id".into(), value.clone()), ("v".into(), value)]), Interval::ALL)?;
     }
     state.apply(&write.stage()?)?;
-    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
     let (scan, _, memory) = descriptor_scan(state.value().snapshot(), table.clone(), Arc::clone(&storage));
     let cut = Cut { database_id: DatabaseId([3; 32]), through: Pos(1) };
     let erase = |iid, ordinal| ErasureWitness { table: table.clone(), iid, at: Pos(1), time: Timestamp(100), ordinal };
@@ -243,7 +243,7 @@ async fn first_column(mut rows: crate::QueryCursor) -> Result<Vec<Value>> {
 async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()> {
     let (state, table, events) = live_table();
     let before = state.value().snapshot();
-    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
     let (scan, _, memory) = descriptor_scan(before.clone(), table.clone(), Arc::clone(&storage));
     let erasure = ErasureWitness {
         table: table.clone(),

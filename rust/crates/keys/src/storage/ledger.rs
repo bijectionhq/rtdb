@@ -32,16 +32,8 @@ pub trait CasObserver: Send {
 fn observe_cas(observer: Option<&dyn CasObserver>, expected: u64, replacement: u64, result: &Result<bool>) {
     if let Some(observer) = observer {
         observer.finished(expected, replacement, result);
-    } else {
-        rtdb_metrics::dst_trace::record("reclamation_cas", || serde_json::json!({
-            "expected_revision": expected,
-            "replacement_revision": replacement,
-            "outcome": match result {
-                Ok(true) => "committed",
-                Ok(false) => "conflict",
-                Err(_) => "unknown",
-            },
-        }));
+    } else if let Some(trace) = rtdb_observe::storage_trace::trace() {
+        trace.reclamation_cas(expected, replacement, result);
     }
 }
 

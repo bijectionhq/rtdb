@@ -1783,7 +1783,7 @@ mod count_tests {
         use sha2::{Digest, Sha256};
 
         let store = Arc::new(MemoryStore::default());
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let pages = PackPages::empty();
         let memory = MemoryBudget::new(1 << 20);
         let tree = Tree::new(&storage, &pages, &memory, 0).await?;
@@ -1806,7 +1806,7 @@ mod count_tests {
 
     #[tokio::test]
     async fn ordered_replay_groups_addresses_across_leaves_and_checks_only_reached_pages() -> Result<()> {
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let pages = PackPages::empty();
         let memory = MemoryBudget::new(16 << 20);
         let token = CancellationToken::new();
@@ -1847,7 +1847,7 @@ mod count_tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn ordered_replay_overlapped_branch_decode_validates_the_reference() -> Result<()> {
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let pages = PackPages::empty();
         let memory = MemoryBudget::new(16 << 20);
         let token = CancellationToken::new();
@@ -1870,7 +1870,7 @@ mod count_tests {
 
     #[tokio::test]
     async fn rank_reads_persisted_cardinalities_across_leaf_boundaries() -> Result<()> {
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let pages = PackPages::empty();
         let memory = MemoryBudget::new(16 << 20);
         let cancel = CancellationToken::new();

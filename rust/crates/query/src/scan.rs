@@ -2709,7 +2709,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         }
 
         let (state, table, events) = live_table();
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut scan, mut execution, _) = descriptor_scan(state.value().snapshot(), table, storage);
         let expression = Expr::Literal(Value::Utf8("v".into()));
         scan.matches.push(rtdb_plan::ScanMatch { id: ColumnId(99), column: "v".into(), query: expression.clone(), analyzer: rtdb_text::Analyzer::Simple });
@@ -2730,7 +2730,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
         let (state, table, events) = live_table();
         let snapshot = state.value().snapshot();
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut scan, execution, memory) = descriptor_scan(snapshot.clone(), table, Arc::clone(&storage));
         scan.predicates.push(Expr::binary(rtdb_plan::BinaryOp::Gt, scan.columns[0].expression(), Expr::Literal(Value::I64(1))));
         let search_queries = SearchQueries::default();
@@ -2844,7 +2844,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     #[tokio::test]
     async fn late_scan_reuses_all_passing_predicate_columns_and_their_charge() {
         let (state, table, _) = live_table();
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         for (id, name) in [(1, "_valid_to"), (2, "_system_from")] {
             scan.columns.push(Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false,
@@ -2904,7 +2904,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             state.apply(&write.stage().unwrap()).unwrap();
         }
         let snapshot = state.value().snapshot();
-        let store = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let store = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut scan, execution, _) = descriptor_scan(snapshot, table, store);
         scan.system_time = TemporalFilter::Default;
         let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
@@ -2991,7 +2991,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         }).unwrap();
         state.apply(&write.stage().unwrap()).unwrap();
 
-        let store = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let store = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut scan, mut execution, memory) = descriptor_scan(state.value().snapshot(), table, store);
         let memory = memory.scope_with_limit(1 << 19);
         execution.context = execution.context.execution_child_with_memory(Arc::clone(&memory));
@@ -3046,7 +3046,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         }).unwrap();
         state.apply(&write.stage().unwrap()).unwrap();
 
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         scan.columns.push(Field { id: ColumnId(1), name: "_id".into(), qualifier: None, qualified_only: false,
             unnamed: false, data_type: scan.table.scan_column_type("_id") });
@@ -3082,7 +3082,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
         let (state, table, _) = live_table_with_values([Value::Utf8("open invoice".into())]);
         let snapshot = state.value().snapshot();
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), Arc::clone(&storage));
         let query = rtdb_text::Query::parse("invoice");
         scan.predicates.push(Expr::Call { name: "match".into(), args: vec![
@@ -3113,7 +3113,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
         let (state, table, _) = live_table_with_values([Value::Utf8("open invoice".into()), Value::Utf8("paid invoice".into())]);
         let snapshot = state.value().snapshot();
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), Arc::clone(&storage));
         let query = rtdb_text::Query::parse("invoice");
         scan.predicates.push(Expr::Call { name: "match".into(), args: vec![
@@ -3150,7 +3150,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let metadata_charge = persisted.unwrap_or_default();
         let mut held = 0;
         let files_used = usize::from(persisted.is_some());
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, execution, memory) = descriptor_scan(snapshot, table, Arc::clone(&storage));
         let before_cursor = memory.used_bytes();
         let mut cursor = ScanCursor::new(scan.clone(), execution.clone(), None).await.unwrap();
@@ -3341,7 +3341,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         store.put(&published.metadata_key(&slug).unwrap(), metadata.to_vec().into()).await.unwrap();
         store.delete(&keyed.data_key(&slug).unwrap()).await.unwrap();
         store.delete(&keyed.metadata_key(&slug).unwrap()).await.unwrap();
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (_, execution, _) = descriptor_scan(snapshot, table, Arc::clone(&storage));
         let context = execution.context.as_ref();
         let expected: Vec<_> = events.iter().map(|event| event.iid).collect();
@@ -3385,7 +3385,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let snapshot = state.value().snapshot();
         let slug = snapshot.table_entry(&table).unwrap().slug.clone();
         let trie = snapshot.trie_entries(&table).into_iter().find(|trie| trie.key.level() == 0).unwrap().clone();
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (_, execution, _) = descriptor_scan(snapshot, table, Arc::clone(&storage));
         let context = execution.context.as_ref();
         let mut iids = Vec::new();
@@ -3422,14 +3422,14 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let data = write_file(pages[0].schema_ref(), &pages).unwrap();
         let store = Arc::new(MemoryStore::default());
         store.put(&key, data.into()).await.unwrap();
-        let storage = Arc::new(BufferPool::new(store.clone(), 128 << 20));
+        let storage = Arc::new(BufferPool::new(store.clone(), 128 << 20, &rtdb_testkit::TestHostClock));
         let (_, execution, _) = descriptor_scan(snapshot, table, Arc::clone(&storage));
         let mut context = execution.context.as_ref().clone();
         context.memory = MemoryBudget::new(256 << 10);
         let mut iids = Vec::new();
         let mut visit = |iid| { iids.push(iid); Ok(()) };
 
-        let small_pool = Arc::new(BufferPool::new(store, 128 << 10));
+        let small_pool = Arc::new(BufferPool::new(store, 128 << 10, &rtdb_testkit::TestHostClock));
         assert_eq!(visit_trie_iids(&context, Arc::clone(&small_pool), &slug, &trie, 2, &mut visit).await.unwrap(), None);
         assert_eq!(visit_trie_iids(&context, small_pool, &slug, &trie, 3, &mut visit).await.unwrap_err().code,
             "rtdb.storage/memory-limit");
@@ -3532,7 +3532,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         store.put(&key, data.into()).await.unwrap();
         let nascent = CatalogTrie::notification("l01-r20200101-b00".parse().unwrap(), 0, None).unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition, nascent])]), Timestamp(200)).unwrap();
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut scan, mut execution, _) = descriptor_scan(absorbed_fixture_snapshot(&state), table, Arc::clone(&storage));
         Arc::make_mut(&mut execution.context).memory = Arc::clone(&memory);
         scan.iids = Some([events[0].iid, events[2].iid].into());
@@ -3575,7 +3575,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         }
 
         let (state, table, events, store, _) = persisted_page_fixture().await;
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let snapshot = state.value().snapshot();
         let trie = snapshot.trie_catalog().iter_tries(&table).find(|trie| trie.state == TrieState::Live).unwrap().key.clone();
         let (mut scan, mut execution, _) = descriptor_scan(snapshot, table, storage);
@@ -3648,7 +3648,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
         for ranged in [true, false] {
             let store = Arc::new(ScanStore { inner: Arc::clone(&store), data: data.clone(), ranged, shares_plaintext: true, reject_data_head: false, reads: Default::default() });
-            let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20));
+            let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20, &rtdb_testkit::TestHostClock));
             let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
             scan.iids = Some([events[1].iid].into());
             let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
@@ -3683,7 +3683,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         for point in [true, false] {
             let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: data.clone(), ranged: true, shares_plaintext: true,
                 reject_data_head: true, reads: Default::default() });
-            let storage = Arc::new(BufferPool::new(observed.clone(), 1 << 20));
+            let storage = Arc::new(BufferPool::new(observed.clone(), 1 << 20, &rtdb_testkit::TestHostClock));
             let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
             if point { scan.iids = Some([events[1].iid].into()); }
             let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
@@ -3708,7 +3708,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let key = ObjectKey::new(snapshot.table_entry(&table).unwrap().slug.metadata_key(&record.key)).unwrap();
         let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), ranged: true, shares_plaintext: true,
             reject_data_head: true, reads: Default::default() });
-        let storage = Arc::new(BufferPool::new(observed.clone(), 8 << 20));
+        let storage = Arc::new(BufferPool::new(observed.clone(), 8 << 20, &rtdb_testkit::TestHostClock));
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
         let constants = ExecutionConstants { execution: &execution, search_queries: &SearchQueries::default() };
         let verifier = ScanVerifier { scan: &scan, execution: &execution, constants: &constants, pushdowns: None,
@@ -3732,7 +3732,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         damaged[0] ^= 1;
         inner.delete(&key).await.unwrap();
         inner.put(&key, damaged.into()).await.unwrap();
-        let storage = Arc::new(BufferPool::new(observed, 8 << 20));
+        let storage = Arc::new(BufferPool::new(observed, 8 << 20, &rtdb_testkit::TestHostClock));
         assert!(read_point_directory(&storage, &key, Some(record), &memory).await.is_err(), "a prefix without its magic is refused");
     }
 
@@ -3744,7 +3744,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
         let observed = Arc::new(ScanStore { inner, data, ranged: true, shares_plaintext: false,
             reject_data_head: true, reads: Default::default() });
-        let storage = Arc::new(BufferPool::new(observed.clone(), 8 << 20));
+        let storage = Arc::new(BufferPool::new(observed.clone(), 8 << 20, &rtdb_testkit::TestHostClock));
         let (scan, execution, _) = descriptor_scan(snapshot.clone(), table, storage.clone());
         let constants = ExecutionConstants { execution: &execution, search_queries: &SearchQueries::default() };
         let verifier = ScanVerifier { scan: &scan, execution: &execution, constants: &constants, pushdowns: None,
@@ -3790,7 +3790,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let directory = tempfile::tempdir().unwrap();
             let cache = rtdb_keys::storage::disk_cache::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20), &rtdb_metrics::ProcessClock).unwrap();
             let scoped = cache.scope(ObjectKey::new("db").unwrap(), observed.clone()).unwrap();
-            let storage = Arc::new(BufferPool::new(scoped, 8 << 20));
+            let storage = Arc::new(BufferPool::new(scoped, 8 << 20, &rtdb_testkit::TestHostClock));
             let (scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), storage);
             let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
             let page = cursor.next_batch().await.unwrap().unwrap();
@@ -3822,7 +3822,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let snapshot = absorbed_fixture_snapshot(&state);
         assert!(snapshot.trie_catalog().iter_tries(&table).all(|trie| trie.artefact(rtdb_types::object_keys::ENTITY_HISTORY_KIND,
             &rtdb_types::object_keys::entity_history_id(), rtdb_types::object_keys::ENTITY_HISTORY_VERSION).is_none()));
-        let (mut scan, execution, _) = descriptor_scan(snapshot, table, Arc::new(BufferPool::new(store, 1 << 20)));
+        let (mut scan, execution, _) = descriptor_scan(snapshot, table, Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)));
         let at = |micros| TemporalFilter::At(Expr::Literal(Value::Timestamp { value: micros, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) }));
         (scan.valid_time, scan.system_time) = (at(150), at(150));
         scan.iids = Some([events[1].iid].into());
@@ -3865,7 +3865,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         store.delete(&key).await.unwrap();
         store.put(&key, write_file(pages[0].schema().as_ref(), &pages).unwrap().into()).await.unwrap();
 
-        let storage = Arc::new(BufferPool::new(store.clone(), 8 << 20));
+        let storage = Arc::new(BufferPool::new(store.clone(), 8 << 20, &rtdb_testkit::TestHostClock));
         let snapshot = value.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
         let search_queries = SearchQueries::default();
@@ -3962,7 +3962,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let metadata_key = ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap();
         store.put(&metadata_key, metadata.write().unwrap().into()).await.unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
-        let storage = Arc::new(BufferPool::new(store, 16 << 20));
+        let storage = Arc::new(BufferPool::new(store, 16 << 20, &rtdb_testkit::TestHostClock));
         let snapshot = state.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
         let search_queries = SearchQueries::default();
@@ -4020,7 +4020,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         store.put(&ObjectKey::new(entry.slug.data_key(&trie)).unwrap(), data.into()).await.unwrap();
         store.put(&ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
-        let storage = Arc::new(BufferPool::new(store, 16 << 20));
+        let storage = Arc::new(BufferPool::new(store, 16 << 20, &rtdb_testkit::TestHostClock));
         let snapshot = state.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
         let search_queries = SearchQueries::default();
@@ -4071,7 +4071,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let key = ObjectKey::new(entry.slug.data_key(&trie)).unwrap();
         let snapshot = value.snapshot();
         for read_ahead in [false, true] {
-            let storage = Arc::new(BufferPool::new(store.clone(), 16 << 20));
+            let storage = Arc::new(BufferPool::new(store.clone(), 16 << 20, &rtdb_testkit::TestHostClock));
             let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table.clone(), storage.clone());
             let search_queries = SearchQueries::default();
             let constants = &ExecutionConstants { execution: &execution, search_queries: &search_queries };
@@ -4110,7 +4110,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let entry = value.table_catalog().entry(&table).unwrap();
         let trie = fixture_l0(value.live());
         store.delete(&ObjectKey::new(entry.slug.data_key(&trie)).unwrap()).await.unwrap();
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let snapshot = value.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
         let search_queries = SearchQueries::default();
@@ -4134,7 +4134,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
         let trie = fixture_l0(value.live());
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let snapshot = value.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
         let search_queries = SearchQueries::default();
@@ -4185,7 +4185,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
 
         let store = Arc::new(ScanStore { inner, data, ranged: true, shares_plaintext: true, reject_data_head: false, reads: Default::default() });
-        let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20));
+        let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20, &rtdb_testkit::TestHostClock));
         let snapshot = state.value().snapshot();
         let live_trie = snapshot.trie_catalog().trie(&table, &trie).unwrap();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
@@ -4210,7 +4210,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{BinaryOp, NamedExpr, Relation};
 
         let (state, table, _, store, _) = persisted_page_fixture().await;
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let mut output = scan.columns[0].clone();
         let expression = output.expression();
@@ -4238,7 +4238,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{BinaryOp, Relation, SortExpr};
 
         let (state, table, _, store, _) = persisted_page_fixture().await;
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, mut execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let context = Arc::get_mut(&mut execution.context).unwrap();
         context.options.sort_memory_bytes = 1;
@@ -4270,7 +4270,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{AggregateExpr, AggregateFunction, Relation, RelationNode, Schema, SortExpr};
 
         let (state, table, _, store, _) = persisted_page_fixture().await;
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut scan, mut execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         scan.valid_time = TemporalFilter::At(Expr::Literal(Value::Utf8("invalid instant".into())));
         execution.parameters = Arc::new(BoundParameters::infer(vec![Value::Utf8("invalid fetch".into())], &memory).unwrap());
@@ -4300,7 +4300,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{BinaryOp, Relation, RelationNode, SortExpr};
 
         let (state, table, _, store, _) = persisted_page_fixture().await;
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let column = scan.columns[0].expression();
         let zero = Expr::binary(BinaryOp::Subtract, column.clone(), column);
@@ -4323,7 +4323,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{BinaryOp, NamedExpr, Relation, RelationNode, SetOperator};
 
         let (state, table, _, store, _) = persisted_page_fixture().await;
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let first = scan.columns[0].clone();
         let mut second = first.clone();
@@ -4367,7 +4367,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{BinaryOp, JoinKind, Relation};
 
         let (state, table, _, store, _) = persisted_page_fixture().await;
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut left, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let id = Field { id: ColumnId(1), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false,
             data_type: LogicalType::Scalar(ScalarType::I64) };
@@ -4396,7 +4396,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
         let (state, table, _, store, _) = persisted_page_fixture().await;
         for spill_limit in [8192, 1] {
-            let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20));
+            let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20, &rtdb_testkit::TestHostClock));
             let (left, mut execution, memory) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
             let context = Arc::get_mut(&mut execution.context).unwrap();
             context.options.join_build_rows = 1;
@@ -4451,7 +4451,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             Value::Null,
             Value::list(vec![Value::F32(-0.0), Value::F64(nan64), Value::Null]),
         ]);
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut scan, mut execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let options = &mut Arc::get_mut(&mut execution.context).unwrap().options;
         options.join_build_rows = 0;
@@ -4507,7 +4507,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{BinaryOp, JoinKind, Relation};
         let (state, table, _, store, _) = persisted_page_fixture().await;
         for kind in [JoinKind::Full, JoinKind::Right] {
-            let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20));
+            let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20, &rtdb_testkit::TestHostClock));
             let (left, mut execution, memory) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
             let context = Arc::get_mut(&mut execution.context).unwrap();
             context.options.join_build_rows = 1;
@@ -4547,7 +4547,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{NamedExpr, Relation};
 
         let (state, table, _, store, _) = persisted_page_fixture().await;
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, mut execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         Arc::get_mut(&mut execution.context).unwrap().options.batch_rows = 1;
         let value = scan.columns[0].clone();
@@ -4600,7 +4600,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let (state, table, _) = live_table_with_values(vec![
             Value::I64(1), Value::I64(1), Value::Null,
         ]);
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (left, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let mut right = left.clone();
         right.columns[0].id = ColumnId(10);
@@ -4635,7 +4635,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{BinaryOp, JoinKind, Relation};
 
         let (state, table, _) = live_table_with_values([Value::I64(1), Value::I64(2), Value::I64(3), Value::Null]);
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (left, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let mut right = left.clone();
         right.columns[0].id = ColumnId(10);
@@ -4673,7 +4673,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     async fn ordered_list_and_percentile_aggregates_select_arrow_positions() {
         use rtdb_plan::{AggregateExpr, AggregateFunction, BinaryOp, NamedExpr, PercentileFraction, PercentileKind, Relation, RelationNode, Schema, SetOperator, SortExpr};
         let (state, table, _) = live_table_with_values([Value::I64(1), Value::I64(3), Value::I64(2)]);
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let expression = scan.columns[0].expression();
         let value_field = scan.columns[0].clone();
@@ -4729,7 +4729,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     async fn limit_zero_leaves_the_arrow_membership_build_unopened() {
         use rtdb_plan::{BinaryOp, Relation, RelationNode, Schema, TemporalFilter};
         let (state, table, _) = live_table_with_values([Value::I64(1)]);
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (probe, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let mut build = probe.clone();
         build.columns[0].id = ColumnId(10);
@@ -4756,7 +4756,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let one = Value::Uuid([1; 16]);
         let two = Value::Uuid([2; 16]);
         let (state, table, _) = live_table_with_values([two.clone(), one.clone(), two.clone()]);
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let key = scan.columns[0].clone();
         let count = rtdb_plan::Field { id: ColumnId(8), name: "count".into(), qualifier: None,
@@ -4780,7 +4780,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{BinaryOp, JoinKind, NamedExpr, Relation};
 
         let (state, table, _) = live_table_with_values([Value::I64(1), Value::I64(1), Value::I64(1)]);
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (left, mut execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         Arc::get_mut(&mut execution.context).unwrap().options.batch_rows = 2;
         let mut right = left.clone();
@@ -4804,7 +4804,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{NamedExpr, Relation, RelationNode, Schema, SetOperator};
 
         let (state, table, _) = live_table_with_values([Value::I64(1)]);
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, mut execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         Arc::get_mut(&mut execution.context).unwrap().options.batch_rows = 2;
         let field = scan.columns[0].clone();
@@ -4845,7 +4845,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{NamedExpr, Relation, RelationNode, Schema};
 
         let (state, table, _, store, _) = persisted_page_fixture().await;
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let source = scan.columns[0].clone();
         let named = |id, name: &str, expr: Expr| NamedExpr {
@@ -4897,7 +4897,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{BinaryOp, JoinKind, Relation};
 
         let (state, table, _) = live_table_with_values([Value::I64(1), Value::I64(2), Value::Null]);
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut left, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         left.columns.push(Field { id: ColumnId(1), name: "_id".into(), qualifier: None, qualified_only: false,
             unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) });
@@ -4940,7 +4940,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{BinaryOp, JoinKind, Relation};
 
         let (state, table, _) = live_table_with_values([Value::I64(1), Value::I64(1)]);
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (left, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let mut right = left.clone();
         right.columns[0].id = ColumnId(10);
@@ -4963,7 +4963,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             Value::Null,
             Value::list(vec![Value::I64(30)]),
         ]);
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let expr = scan.columns[0].expression();
         let mut element = scan.columns[0].clone();
@@ -5000,7 +5000,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{OrdinalityScope, Relation, RelationNode, Schema, SortExpr, WindowExpr, WindowFunction};
 
         let (state, table, _, store, _) = persisted_page_fixture().await;
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let key = scan.columns[0].expression();
         let mut field = scan.columns[0].clone();
@@ -5037,7 +5037,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{BinaryOp, MaterializedBinding, NamedExpr, Relation, RelationNode, SetOperator};
 
         let (state, table, _, store, _) = persisted_page_fixture().await;
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let scan = Arc::new(Relation::scan(scan).unwrap());
         let schema = scan.schema().clone();
@@ -5089,7 +5089,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{Relation, RelationNode, Schema, SortExpr, WindowExpr, WindowFunction};
 
         let (state, table, _, store, _) = persisted_page_fixture().await;
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, mut execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         Arc::get_mut(&mut execution.context).unwrap().options.batch_rows = 1;
         let key = scan.columns[0].expression();
@@ -5139,7 +5139,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{Relation, RelationNode, Schema, SortExpr, WindowExpr, WindowFunction};
 
         let (state, table, _) = live_table_with_values([Value::I64(1), Value::I64(2), Value::I64(1)]);
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut scan, mut execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         Arc::get_mut(&mut execution.context).unwrap().options.batch_rows = 1;
         let group = scan.columns[0].id;
@@ -5193,7 +5193,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_plan::{AggregateExpr, AggregateFunction, NamedExpr, Relation, RelationNode, Schema};
 
         let (state, table, _) = live_table_with_values([Value::I64(2), Value::I64(1), Value::I64(2)]);
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, mut execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         Arc::get_mut(&mut execution.context).unwrap().options.batch_rows = 1;
         let group = NamedExpr { field: scan.columns[0].clone(), expr: scan.columns[0].expression() };
@@ -5230,7 +5230,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     #[tokio::test]
     async fn a_data_page_outside_its_metadata_path_fails_every_scan_that_reads_it() {
         let (state, table, _, store, _) = persisted_pages(true).await;
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         for scan_number in 0..2 {
             let (scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), Arc::clone(&storage));
             let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
@@ -5256,7 +5256,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     #[tokio::test]
     async fn a_rescan_reads_the_decoded_metadata_and_pages_from_the_pool_without_its_objects() {
         let (state, table, _, store, _) = persisted_page_fixture().await;
-        let storage = Arc::new(BufferPool::new(Arc::clone(&store) as Arc<dyn ObjectStore>, 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::clone(&store) as Arc<dyn ObjectStore>, 1 << 20, &rtdb_testkit::TestHostClock));
         let expected = [Value::I64(1), Value::I64(2), Value::I64(3)];
         assert_eq!(scanned_values(state.value().snapshot(), table.clone(), &storage).await, expected);
         let objects = store.list(None).await.unwrap();
@@ -5268,7 +5268,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     #[tokio::test]
     async fn scans_succeed_on_pools_sharing_a_cache_smaller_than_their_files() {
-        let budget = rtdb_keys::storage::cache::CacheBudget::new(64);
+        let budget = rtdb_keys::storage::cache::CacheBudget::new(64, &rtdb_testkit::TestHostClock);
         let mut fixtures = Vec::new();
         for _ in 0..2 {
             let (state, table, _, store, _) = persisted_page_fixture().await;
@@ -5304,7 +5304,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         newer.system_from = system_time;
         newer.operation = StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::I64(7))]));
         write.append(table.clone(), newer).unwrap();
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut scan, execution, _) = descriptor_scan(write.snapshot().unwrap(), table, storage);
         scan.iids = Some([events[0].iid].into());
         scan.system_time = TemporalFilter::Default;
@@ -5343,7 +5343,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let paths: Vec<_> = segments[2].trie().leaves().into_iter().map(|leaf| leaf.path().as_slice()).collect();
         assert_eq!(paths.as_slice(), &[&[0u8][..], &[2u8][..]]);
 
-        let (mut scan, execution, _) = descriptor_scan(mixed, table, Arc::new(BufferPool::new(store, 1 << 20)));
+        let (mut scan, execution, _) = descriptor_scan(mixed, table, Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)));
         scan.iids = Some([events[1].iid].into_iter().collect());
         let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
         let partition = cursor.front_partition_mut().unwrap();
@@ -5378,7 +5378,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!(mixed.trie_entries(&table).len(), 1);
         assert_eq!(mixed.segments(&table).len(), 1);
         assert_eq!(mixed.segments(&table)[0].trie().leaves().len(), 1);
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, execution, memory) = descriptor_scan(mixed, table, Arc::clone(&storage));
         let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
         let baseline = memory.used_bytes();
@@ -5435,7 +5435,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         }
         state.apply(&write.stage().unwrap()).unwrap();
 
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()), storage, crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let table = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
@@ -5489,7 +5489,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         write.erase(table.clone(), &EntityId::Integer(2)).unwrap();
         state.apply(&write.stage().unwrap()).unwrap();
 
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()), storage, crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let name = QualifiedTable { database: "xtdb".into(), table };
@@ -5549,7 +5549,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let leaves = segments[0].trie().leaves();
         assert_eq!(leaves.len(), 1);
         assert!(leaves[0].path().as_slice().is_empty());
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(snapshot), storage, crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let binding = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();

@@ -163,14 +163,14 @@ mod tests {
     fn clocked_and_provider_cutoffs_both_survive_nested_admission() {
         let now = Arc::new(AtomicI64::new(8_000_000_000));
         let clocked = lease(8_000_000_010, &now);
-        let provider = Arc::new(ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(60)).into_std(), &rtdb_metrics::ProcessClock));
+        let provider = Arc::new(ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(60)).into_std(), &rtdb_testkit::TestHostClock));
         let combined = provider.earlier(clocked.clone());
         assert!(combined.provider_cutoff().is_some());
         assert!(combined.remaining() <= Duration::from_micros(10));
         now.store(8_000_000_011, Ordering::SeqCst);
         assert!(matches!(combined.check(), Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked })));
         now.store(8_000_000_000, Ordering::SeqCst);
-        let expired_provider = Arc::new(ReadLease::until(tokio::time::Instant::now().into_std(), &rtdb_metrics::ProcessClock));
+        let expired_provider = Arc::new(ReadLease::until(tokio::time::Instant::now().into_std(), &rtdb_testkit::TestHostClock));
         let combined = clocked.earlier(expired_provider);
         assert!(combined.remaining().is_zero());
         assert!(matches!(combined.check(), Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider })), "an expired provider lease raises the typed expiry");
@@ -178,7 +178,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_provider_lease_expires_on_the_runtime_clock() {
-        let lease = ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(5)).into_std(), &rtdb_metrics::ProcessClock);
+        let lease = ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(5)).into_std(), &rtdb_testkit::TestHostClock);
         assert!(lease.check().is_ok());
         assert_eq!(lease.remaining(), Duration::from_secs(5));
         tokio::time::advance(Duration::from_secs(5)).await;
@@ -187,7 +187,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_provider_cutoff_drops_pending_work_with_typed_expiry() {
-        let clock = &rtdb_metrics::ProcessClock;
+        let clock = &rtdb_testkit::TestHostClock;
         let cutoff = (tokio::time::Instant::now() + Duration::from_secs(5)).into_std();
         let lease = ReadLease::until(cutoff, clock);
         let work = std::future::pending::<()>();

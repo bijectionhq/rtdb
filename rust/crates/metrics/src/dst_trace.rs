@@ -22,6 +22,7 @@ struct Observation {
 }
 
 pub fn enable() {
+    crate::storage_trace::install();
     ENABLED.store(true, Ordering::Relaxed);
 }
 

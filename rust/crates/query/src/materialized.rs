@@ -219,7 +219,7 @@ mod tests {
         context_with_options(QueryOptions { batch_rows, ..Default::default() })
     }
     fn context_with_options(options: QueryOptions) -> Arc<QueryContext> {
-        let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20)), crate::open_source))]),false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20, &rtdb_testkit::TestHostClock)), crate::open_source))]),false).unwrap();
         QueryContext::new(catalog,MemoryBudget::new(1 << 24),Timestamp(0),"UTC",options,&CancellationToken::new()).unwrap()
     }
     fn definition() -> Arc<MaterializedBinding> {
@@ -457,7 +457,7 @@ mod tests {
 
     #[tokio::test]
     async fn dropping_materialization_future_closes_input_and_deletes_partial_spill() {
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), crate::open_source))]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), crate::open_source))]), false).unwrap();
         let options = QueryOptions { materialized_spill_rows: 0, ..Default::default() };
         let context = QueryContext::new(catalog, MemoryBudget::new(1 << 24), Timestamp(0), "UTC", options, &CancellationToken::new()).unwrap();
         let field = Field { id: ColumnId(0), name: "n".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) };

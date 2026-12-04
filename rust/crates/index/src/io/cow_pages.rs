@@ -99,7 +99,7 @@ mod tests {
     async fn a_published_page_is_read_by_digest_through_storage() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let pooled = ObjectPageStore {
-            storage: Arc::new(BufferPool::new(store.clone(), 1 << 20)),
+            storage: Arc::new(BufferPool::new(store.clone(), 1 << 20, &rtdb_testkit::TestHostClock)),
             store,
             prefix: "tables/public$docs/term-directory".into(),
         };

@@ -761,7 +761,7 @@ mod reclaim_tests {
     async fn decide_at(pipeline: &mut TransactPipeline, store: &Arc<dyn ObjectStore>, frame: Frame, request: &Transact)
         -> Result<Decision>
     {
-        let storage = Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::clone(store), 1 << 20));
+        let storage = Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::clone(store), 1 << 20, &rtdb_testkit::TestHostClock));
         let budget = MemoryBudget::new(1 << 20);
         let mut admission = rtdb_fold::table_catalog::Admission::read(&budget).unwrap();
         let head = pipeline.read_head(request)?;
@@ -797,7 +797,7 @@ mod reclaim_tests {
         let committed = pipeline.acknowledge(5)?.remove(0);
         let head = pipeline.durable().head();
         let keys = BTreeSet::from([TransactState::receipt_read_key(&key, None)]);
-        let storage = Arc::new(rtdb_keys::storage::cache::BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(rtdb_keys::storage::cache::BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let budget = MemoryBudget::new(1 << 20);
         let mut admission = rtdb_fold::table_catalog::Admission::read(&budget).unwrap();
         let prefetched =
@@ -850,7 +850,7 @@ mod reclaim_tests {
             ReadKey::BatchTime { pos: 2 },
             ReadKey::BatchTime { pos: 7 },
         ]);
-        let storage = Arc::new(rtdb_keys::storage::cache::BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(rtdb_keys::storage::cache::BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let mut admission = rtdb_fold::table_catalog::Admission::read(&budget).unwrap();
         let prefetched = rtdb_index_reader::prefetch(&head, &storage, &keys, cut, &mut admission).await?;
         let reads = db_writer::Reads::new(&prefetched, &head);
@@ -930,7 +930,7 @@ mod reclaim_tests {
         let head = pipeline.read_head(&declare).unwrap();
         let group = rtdb_index::meta::CountedGroup::keyed(head.snapshot.lineage_keys(), &seats(), "per_room", 1, &7u32.to_be_bytes());
         let iid = head.snapshot.iids(&table).of(&group.id());
-        let storage = Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::clone(&store), 1 << 20));
+        let storage = Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::clone(&store), 1 << 20, &rtdb_testkit::TestHostClock));
         let budget = MemoryBudget::new(1 << 20);
         let mut admission = rtdb_fold::table_catalog::Admission::read(&budget).unwrap();
         let keys = BTreeSet::from([ReadKey::Point { table: table.clone(), iid }]);

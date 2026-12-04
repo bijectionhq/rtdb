@@ -798,7 +798,7 @@ mod tests {
     #[test]
     fn staging_counts_against_capacity_and_leftovers_are_removed_on_open() {
         let directory = tempfile::tempdir().unwrap();
-        let open = || DiskCache::open(directory.path(), 64 << 20, MemoryBudget::new(256 << 20), &rtdb_metrics::ProcessClock).unwrap();
+        let open = || DiskCache::open(directory.path(), 64 << 20, MemoryBudget::new(256 << 20), &rtdb_testkit::TestHostClock).unwrap();
         let cache = open();
         let staged = cache.stage(40 << 20).unwrap().expect("room for the first object");
         assert!(staged.path().starts_with(directory.path().canonicalize().unwrap().join(STAGING)));

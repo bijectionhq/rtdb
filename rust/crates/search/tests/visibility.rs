@@ -51,7 +51,7 @@ async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &
         read: labels.into_iter().map(|label| vec![label]).collect::<BTreeSet<_>>(),
         ..LabelScope::default()
     };
-    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
     let catalog = CatalogSnapshot::new(
         "xtdb",
         BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone())], storage, rtdb_query::open_source))]),
@@ -100,7 +100,7 @@ async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Resu
     let snapshot = history(false)?;
     let memory = MemoryBudget::new(1 << 24);
     let system = Timestamp(2);
-    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
     let table = TableRef::new("public", "docs");
     let cut = Cut {
         database_id: DatabaseId([3; 32]),
@@ -184,7 +184,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
     use rtdb_types::kernel::{Cut, DatabaseId, Pos};
 
     let snapshot = history(false)?;
-    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
     let cut = Cut { database_id: DatabaseId([3; 32]), through: Pos(2) };
     let erased = ErasureWitness {
         table: docs(),

@@ -2,7 +2,6 @@
 
 pub mod crypt;
 pub mod cache;
-pub mod cache_metrics;
 pub mod disk_cache;
 pub mod peer_cache;
 pub mod read_tiers;

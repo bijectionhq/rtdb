@@ -73,7 +73,7 @@ async fn delegated_scan_refuses_a_later_erase_horizon_and_falls_back() {
     assert!(collect(later_scan, Arc::clone(&later)).await.unwrap().is_empty());
     let replica = Arc::new(Replica { context: later, refusals: AtomicUsize::new(0) });
 
-    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(captured)], Arc::new(BufferPool::new(store, 1 << 26)), rtdb_query::open_source);
+    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(captured)], Arc::new(BufferPool::new(store, 1 << 26, &rtdb_testkit::TestHostClock)), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap()
         .with_fragmenter(Some(replica.clone()), None);
     let coordinator = QueryContext::new(catalog, memory, Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
@@ -115,7 +115,7 @@ async fn a_delegated_scan_preserves_definite_refusals() {
     persist(&state, &store).await;
     let snapshot = state.snapshot();
     let run = async |answer| {
-        let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone())], Arc::new(BufferPool::new(Arc::clone(&store) as Arc<dyn rtdb_keys::storage::ObjectStore>, 1 << 26)), rtdb_query::open_source);
+        let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone())], Arc::new(BufferPool::new(Arc::clone(&store) as Arc<dyn rtdb_keys::storage::ObjectStore>, 1 << 26, &rtdb_testkit::TestHostClock)), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap()
             .with_fragmenter(Some(Arc::new(Peer(answer))), None);
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
@@ -212,7 +212,7 @@ async fn a_fragment_filters_visible_versions_before_copying_wide_payloads() {
 
     let snapshot = state.snapshot();
     let basis = snapshot.tx_basis().unwrap();
-    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot)], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_query::open_source);
+    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot)], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     let context = QueryContext::new(catalog, MemoryBudget::new(1 << 19), Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
     let relation = scan(&context, &["v", "_id", "payload", "_system_from", "_valid_to"], at(50), at(200), None);
@@ -413,7 +413,7 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
     let (started, reading) = oneshot::channel();
     let (resume, finish) = mpsc::channel();
     let store = Arc::new(PausedStore { inner, io: Arc::clone(&io), gate: Mutex::new(Some(ReadGate { started, finish })) });
-    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot)], Arc::new(BufferPool::new(store, 1 << 26)), rtdb_query::open_source);
+    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot)], Arc::new(BufferPool::new(store, 1 << 26, &rtdb_testkit::TestHostClock)), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     let cancellation = CancellationToken::new();
     let context = QueryContext::new(catalog, memory, Timestamp(50), "UTC", QueryOptions::default(), &cancellation).unwrap();
@@ -500,7 +500,7 @@ async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_
             assert_eq!(context.memory.used_bytes(), 0);
         }
         if codec == arrow_ipc::CompressionType::LZ4_FRAME {
-            let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot().with_system_time_cap(None).unwrap())], Arc::new(BufferPool::new(store, 1 << 26)), rtdb_query::open_source);
+            let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot().with_system_time_cap(None).unwrap())], Arc::new(BufferPool::new(store, 1 << 26, &rtdb_testkit::TestHostClock)), rtdb_query::open_source);
             let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
             let budget = MemoryBudget::new(64 << 20);
             let context = QueryContext::new(catalog, Arc::clone(&budget), Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
@@ -621,7 +621,7 @@ async fn a_statement_reads_the_partitions_its_residency_makes_resident_for_its_s
     state.apply(&second.stage().unwrap()).unwrap();
     let residency = Arc::new(Resident { snapshot: state.value().snapshot(), asked: Default::default() });
 
-    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(bound)], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 26)), rtdb_query::open_source);
+    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(bound)], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 26, &rtdb_testkit::TestHostClock)), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap()
         .with_statement_residency(Arc::clone(&residency) as Arc<dyn rtdb_query::StatementResidency>);
     let context = QueryContext::new(catalog, MemoryBudget::new(1 << 28), Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
@@ -767,7 +767,7 @@ fn system_scan(context: &QueryContext, table: &str, columns: &[&str]) -> Arc<Rel
 
 fn at(value: i64) -> TemporalFilter { TemporalFilter::At(Expr::Literal(timestamp(value))) }
 fn query_context(snapshot: Snapshot, store: Arc<MemoryStore>, bypass: bool) -> Arc<QueryContext> {
-    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot)], Arc::new(BufferPool::new(store, 1 << 26)), rtdb_query::open_source);
+    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot)], Arc::new(BufferPool::new(store, 1 << 26, &rtdb_testkit::TestHostClock)), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     QueryContext::new(catalog, MemoryBudget::new(1 << 28), Timestamp(50), "UTC", QueryOptions { batch_rows: 2, bypass_temporal_pruning: bypass, ..QueryOptions::default() }, &CancellationToken::new()).unwrap()
 }
@@ -1024,7 +1024,7 @@ async fn scan_project_and_sort_pages_preserve_patch_history_across_output_batch_
     second.put(table(),document(1,Value::I64(2)),Interval::from_micros(30,40).unwrap()).unwrap();
     state.apply(&second.stage().unwrap()).unwrap();
     for batch_rows in [1,2,1024] {
-        let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::clone(&store) as Arc<dyn ObjectStore>,1 << 26)), rtdb_query::open_source);
+        let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::clone(&store) as Arc<dyn ObjectStore>,1 << 26, &rtdb_testkit::TestHostClock)), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false).unwrap();
         let context = QueryContext::new(catalog,MemoryBudget::new(1 << 28),Timestamp(0),"UTC",QueryOptions { batch_rows,sort_memory_bytes: 4096,..Default::default() },&CancellationToken::new()).unwrap();
         let source = scan(&context,&["_iid","_valid_from","_valid_to","v"],TemporalFilter::All,TemporalFilter::Default,None);
@@ -1168,7 +1168,7 @@ async fn each_partition_uses_its_own_read_basis() {
         }
         partitions.push(state.value().snapshot().with_system_time_cap(Some(Timestamp(if id == 1 { 100 } else { 200 }))).unwrap());
     }
-    let database = DatabaseSnapshot::new(partitions.into_iter().map(rtdb_testkit::snapshot::over_bare_snapshot).collect(), Arc::new(BufferPool::new(store, 1 << 26)), rtdb_query::open_source);
+    let database = DatabaseSnapshot::new(partitions.into_iter().map(rtdb_testkit::snapshot::over_bare_snapshot).collect(), Arc::new(BufferPool::new(store, 1 << 26, &rtdb_testkit::TestHostClock)), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&budget), Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
     let rows = collect(scan(&context, &["_id", "v"], TemporalFilter::Default, TemporalFilter::Default, None), context).await.unwrap();

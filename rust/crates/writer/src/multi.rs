@@ -286,6 +286,7 @@ impl MultiDatabase {
             .with_custody_keys(Arc::clone(&options.custody_keys));
         let catalogs = Catalogs {
             batch_times: Arc::new(ForkBatchTimes),
+            clock: options.runtime_clock,
             store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes, &options.memory), memory: Arc::clone(&options.memory),
             fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
             successors: options.domain_storage.followed_successors(Arc::clone(&store), options.units.units().clone(), options.database),

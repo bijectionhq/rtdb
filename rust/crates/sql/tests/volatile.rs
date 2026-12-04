@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 async fn query(source: &str) -> Result<Vec<Vec<Value>>> {
     rtdb_session::install_expression_effects();
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_query::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
     let context = QueryContext::new(catalog, MemoryBudget::new(1 << 25), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new())?;
     let prepared = PreparedQuery::from_prepared(prepare(source, &context.catalog, &PrepareOptions::default())?, &context.memory)?;

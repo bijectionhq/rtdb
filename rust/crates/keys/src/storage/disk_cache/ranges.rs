@@ -268,9 +268,10 @@ impl DiskCache {
         } else {
             vec![range.end]
         };
-        use rtdb_metrics::point_trace;
-        let sample = (point_trace::enabled() && object.priority == ReadPriority::Interactive)
-            .then(|| (point_trace::now_ns(), range.start));
+        use rtdb_observe::storage_trace::{self, PointStorageRead};
+        let sample = storage_trace::trace()
+            .filter(|trace| object.priority == ReadPriority::Interactive && trace.point_enabled())
+            .map(|trace| (trace, trace.point_now_ns(), range.start));
         let response_end = range.end;
         let verifier = VerifyFrames {
             key: object.remote_key.clone(), frames: frames.into(), pending: Vec::new(), completion: job.completion.clone(),
@@ -295,12 +296,12 @@ impl DiskCache {
                 self.unkept(queued.buffered.bytes.len() as u64);
             }
         }
-        let ended_ns = sample.map(|_| point_trace::now_ns());
+        let ended_ns = sample.map(|(trace, _, _)| trace.point_now_ns());
         job.completion.finish(result);
-        if let (Some((started_ns, range_start)), Some(ended_ns)) = (sample, ended_ns) {
+        if let (Some((trace, started_ns, range_start)), Some(ended_ns)) = (sample, ended_ns) {
             use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
             let object = BuildHasherDefault::<DefaultHasher>::new().hash_one(object.key.as_str());
-            point_trace::record(point_trace::Event::Storage { object, range_start, range_end: response_end, started_ns, ended_ns });
+            trace.point_read(PointStorageRead { object, range_start, range_end: response_end, started_ns, ended_ns });
         }
     }
 
@@ -310,7 +311,9 @@ impl DiskCache {
         let length = (range.end - range.start) as usize;
         if self.served_by_peer(object, fetch, &range, &ends, &mut verifier).await? { return Ok(()); }
         let provider_admits = object.remote.has_provider_admission();
-        let queued_at = (!provider_admits && rtdb_metrics::authority_trace::enabled()).then(|| self.clock.steady_now());
+        let queued = rtdb_observe::storage_trace::trace()
+            .filter(|trace| !provider_admits && trace.authority_enabled())
+            .map(|trace| (trace, self.clock.steady_now()));
         let permit = if provider_admits {
             None
         } else {
@@ -318,12 +321,10 @@ impl DiskCache {
             Some(fetch.idle.run_until_cancelled(queued).await.ok_or_else(cache_closed)??)
         };
         if fetch.idle.is_cancelled() { return Err(cache_closed()); }
-        if let Some(queued_at) = queued_at {
+        if let Some((trace, queued_at)) = queued {
             let elapsed_ns = self.clock.steady_now().saturating_duration_since(queued_at).as_nanos() as u64;
             let end_ns = self.clock.wall_now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
-            rtdb_metrics::authority_trace::record("provider-read-queue", || serde_json::json!({
-                "key": object.remote_key.as_str(), "bytes": length, "elapsed_ns": elapsed_ns, "end_ns": end_ns,
-            }));
+            trace.provider_queue(object.remote_key.as_str(), length, elapsed_ns, end_ns);
         }
         let allowance = object.remote.reserved_reads().scan_range_allocation(&object.remote_key, length)?;
         let reservation = crate::storage::object_store::reserve_read(length, allowance, |bytes| self.reserve(bytes))?;

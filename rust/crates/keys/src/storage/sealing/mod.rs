@@ -1229,7 +1229,7 @@ mod tests {
         let raw = Arc::new(MeasuredStore::default());
         let directory = tempfile::tempdir().unwrap();
         let memory = rtdb_types::MemoryBudget::new(8 << 20);
-        let cache = crate::storage::disk_cache::DiskCache::open(directory.path(), 8 << 20, Arc::clone(&memory), &rtdb_metrics::ProcessClock)?;
+        let cache = crate::storage::disk_cache::DiskCache::open(directory.path(), 8 << 20, Arc::clone(&memory), &rtdb_testkit::TestHostClock)?;
         let cached = cache.scope(ObjectKey::new("scope")?, raw.clone())?;
         let store = EncryptingStore::new(cached, &[7; 32])?;
         let key = ObjectKey::new("tables/orders/meta/l00-rc-b00.arrow")?;
@@ -1254,7 +1254,7 @@ mod tests {
         let raw = Arc::new(MeasuredStore::default());
         let directory = tempfile::tempdir().unwrap();
         let memory = rtdb_types::MemoryBudget::new(8 << 20);
-        let cache = crate::storage::disk_cache::DiskCache::open(directory.path(), 8 << 20, Arc::clone(&memory), &rtdb_metrics::ProcessClock)?;
+        let cache = crate::storage::disk_cache::DiskCache::open(directory.path(), 8 << 20, Arc::clone(&memory), &rtdb_testkit::TestHostClock)?;
         let cached = cache.scope(ObjectKey::new("scope")?, raw.clone())?;
         let store = EncryptingStore::new(cached, &[7; 32])?;
         let key = ObjectKey::new("tables/orders/data/l00-rc-b00.arrow")?;

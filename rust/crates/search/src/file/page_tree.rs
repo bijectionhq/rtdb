@@ -630,7 +630,7 @@ mod tests {
         let object = ObjectKey::new("search/directory-fences")?;
         let store = Arc::new(MemoryStore::default());
         store.put(&object, bytes.into()).await?;
-        let pool = Arc::new(BufferPool::new(store, limit));
+        let pool = Arc::new(BufferPool::new(store, limit, &rtdb_testkit::TestHostClock));
         let source = PageSource::Remote(PageOwner::new(&pool, object, Arc::new(PageCache::new(0))));
         let reader = TreeReader::new(source, length, TREE_FORMAT_VERSION, MemoryBudget::new(1 << 20));
 

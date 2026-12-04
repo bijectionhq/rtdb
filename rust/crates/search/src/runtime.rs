@@ -1384,7 +1384,7 @@ mod tests {
         use rtdb_types::store::ObjectKey;
         let directory = tempfile::tempdir().unwrap();
         let store = Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
-        let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24));
+        let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24, &rtdb_testkit::TestHostClock));
         let columns = vec!["body".to_string()];
         let rows = vec![crate::SearchRow { position: None, identity: None, iid: [1; 16], system_from: 0, valid_from: 0, valid_to: i64::MAX, op: rtdb_types::EventOp::Put, values: vec![Some(rtdb_text::Analyzer::Simple.tokens("an overdue invoice"))] }];
         let key = ObjectKey::new("tables/docs/artefacts/l01-rc-b00/search/docs~a2f3-v1.bin").unwrap();
@@ -1406,7 +1406,7 @@ mod tests {
         use rtdb_types::store::ObjectKey;
         use rtdb_keys::storage::ObjectStore;
         let store = Arc::new(MemoryStore::default());
-        let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24));
+        let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24, &rtdb_testkit::TestHostClock));
         let (memory, cancellation) = (rtdb_columnar::MemoryBudget::new(1 << 30), CancellationToken::new());
         let data = ObjectKey::new("tables/docs/data/l00-rc-b00.arrow").unwrap();
         let data_file = || {
@@ -1481,7 +1481,7 @@ mod tests {
         let rows: Vec<_> = (0..3000).map(|index| crate::SearchRow { position: None, identity: None, iid: [(index / 12) as u8; 16], system_from: -(index as i64), valid_from: 0, valid_to: i64::MAX, op: rtdb_types::EventOp::Put,
             values: vec![Some(rtdb_text::Analyzer::Simple.tokens(&format!("word{index} another{} overdue", index * 7)))] }).collect();
         let bytes = crate::build_search_file(&columns, &rows, "job").unwrap();
-        let pool = Arc::new(BufferPool::new(store.clone(), bytes.len() * 2 + bytes.len() / 2));
+        let pool = Arc::new(BufferPool::new(store.clone(), bytes.len() * 2 + bytes.len() / 2, &rtdb_testkit::TestHostClock));
         let runtime = SearchRuntime::new(1 << 30, &rtdb_index::io::LocalArtefactStager);
         let keys: Vec<_> = (0..4).map(|index| ObjectKey::new(format!("tables/docs/artefacts/l02-rc-p{index}-b00/search/docs~a2f3-v1.bin")).unwrap()).collect();
         for key in &keys { store.put(key, bytes.clone().into()).await.unwrap(); }
@@ -1494,7 +1494,7 @@ mod tests {
         use rtdb_types::store::ObjectKey;
         use rtdb_keys::storage::ObjectStore;
         let store = Arc::new(MemoryStore::default());
-        let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24));
+        let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24, &rtdb_testkit::TestHostClock));
         let columns = vec!["body".to_string()];
         let key = ObjectKey::new("tables/docs/artefacts/l01-rc-b00/search/docs~a1f1-v1.bin").unwrap();
         store.put(&key, crate::build_search_file(&columns, &[], "job").unwrap().into()).await.unwrap();
@@ -1506,7 +1506,7 @@ mod tests {
         assert!(runtime.file("other", &pool, &key, &columns).await.is_err(), "databases do not share entries");
         runtime.forget_file("xtdb", &key);
         assert!(matches!(runtime.file("xtdb", &pool, &key, &columns).await, Err(FileError::Missing)));
-        let reattached = Arc::new(BufferPool::new(store.clone(), 1 << 24));
+        let reattached = Arc::new(BufferPool::new(store.clone(), 1 << 24, &rtdb_testkit::TestHostClock));
         store.put(&key, b"garbage".to_vec().into()).await.unwrap();
         assert!(matches!(runtime.file("xtdb", &reattached, &key, &columns).await, Err(FileError::Corrupt(_))), "a pool the entry was not read through starts afresh");
     }

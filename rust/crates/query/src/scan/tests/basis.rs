@@ -29,7 +29,7 @@ fn at(micros: i64) -> Expr {
 async fn scan_bounds_clamp_future_selectors_to_the_exact_cut() -> Result<()> {
     let (state, table, _) = live_table_with_values([Value::I64(1)]);
     let snapshot = state.snapshot();
-    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
     let (mut scan, execution, _) = descriptor_scan(snapshot.clone(), table, storage);
     let cut = snapshot.tx_basis().unwrap().system_time;
     for selection in [
@@ -96,7 +96,7 @@ async fn scan_resolves_each_database_at_its_captured_cut() -> Result<()> {
         )?;
         state.apply(&write.stage()?)?;
         let snapshot = state.snapshot().with_system_time_cap(Some(cap))?;
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         databases.insert(
             name.to_owned(),
             DatabaseSnapshot::from_read(

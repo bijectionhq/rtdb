@@ -173,7 +173,7 @@ async fn retained_slices_keep_their_charge_after_eviction() {
     let second = ObjectKey::new("two").unwrap();
     store.put(&key, Bytes::from_static(b"1234")).await.unwrap();
     store.put(&second, Bytes::from_static(b"5678")).await.unwrap();
-    let cache = BufferPool::new(store, 4);
+    let cache = BufferPool::new(store, 4, &rtdb_testkit::TestHostClock);
     let lease = cache.get(&key).await.unwrap();
     let slice = lease.slice(1..2).unwrap();
     drop(lease);
@@ -190,7 +190,7 @@ async fn retained_slices_keep_their_charge_after_eviction() {
 async fn cache_failure_does_not_poison_later_fetches() {
     let store = Arc::new(MemoryStore::default());
     let key = ObjectKey::new("later").unwrap();
-    let cache = BufferPool::new(store.clone(), 8);
+    let cache = BufferPool::new(store.clone(), 8, &rtdb_testkit::TestHostClock);
     assert!(matches!(cache.get(&key).await, Err(Error::MissingObject(_))));
     store.put(&key, Bytes::from_static(b"present")).await.unwrap();
     assert_eq!(cache.get(&key).await.unwrap().as_slice(), b"present");
@@ -365,7 +365,7 @@ async fn database_pools_share_one_ceiling_while_a_detached_pool_lease_remains_li
     let key = ObjectKey::new("object").unwrap();
     first_store.put(&key, Bytes::from_static(b"first")).await.unwrap();
     second_store.put(&key, Bytes::from_static(b"other")).await.unwrap();
-    let budget = CacheBudget::new(5);
+    let budget = CacheBudget::new(5, &rtdb_testkit::TestHostClock);
     let first = BufferPool::with_budget(first_store, budget.clone());
     let second = BufferPool::with_budget(second_store, budget.clone());
     let retained = first.get(&key).await.unwrap();
@@ -399,7 +399,7 @@ async fn a_local_objects_file_reads_its_bytes_even_after_a_delete() {
 async fn local_scan_reads_follow_removed_and_republished_objects() {
     let location = tempfile::tempdir().unwrap();
     let store = std::sync::Arc::new(rtdb_store_fs::LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap());
-    let pool = rtdb_keys::storage::cache::BufferPool::new(store.clone(), 1 << 20);
+    let pool = rtdb_keys::storage::cache::BufferPool::new(store.clone(), 1 << 20, &rtdb_testkit::TestHostClock);
     let key = rtdb_types::store::ObjectKey::new("tables/orders/data/l00-rc-b00.arrow").unwrap();
     store.put(&key, bytes::Bytes::from_static(b"first version of the page")).await.unwrap();
 

@@ -172,6 +172,7 @@ impl Node {
     /// Authentication, source factories and the node may share this execution allocation ceiling.
     /// The budget limit must equal `options.execution_memory_bytes`.
     pub async fn open_with_memory(mut options: NodeOptions, mut services: NodeServices, memory: Arc<MemoryBudget>) -> Result<(Self, NodeDriver)> {
+        rtdb_metrics::storage_trace::install();
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::incorrect("rtdb.node/invalid-memory-budget", "Node options and supplied execution budget have different limits")); }
         if options.command_capacity == 0 || options.execution_memory_bytes == 0 {
             return Err(Anomaly::incorrect("rtdb.node/invalid-options", "Node capacities must be positive"));

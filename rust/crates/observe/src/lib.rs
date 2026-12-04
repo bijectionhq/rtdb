@@ -7,3 +7,5 @@ mod trace;
 pub use catalog::{CatalogMetric, CatalogMetricUnit, CatalogMetrics, CatalogRows};
 pub use observer::*;
 pub use trace::*;
+
+pub mod storage_trace;

@@ -621,7 +621,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         let memory = MemoryBudget::new(1 << 20);
         let store = Arc::new(MemoryStore::default());
-        let pool = BufferPool::new(Arc::clone(&store) as Arc<dyn ObjectStore>, 1 << 20);
+        let pool = BufferPool::new(Arc::clone(&store) as Arc<dyn ObjectStore>, 1 << 20, &rtdb_testkit::TestHostClock);
         let mut generation = Vec::new();
         let written = write_fixture(rows(0..16), &mut generation, &cancellation).unwrap();
         let length = generation.len();
@@ -778,7 +778,7 @@ mod tests {
             stored.extend_from_slice(&bytes);
             let stored = Buffer::from_slice_ref(&stored).slice(shift);
             store.put(&key, Bytes::from_owner(StoredBytes(stored))).await.unwrap();
-            let pool = BufferPool::new(store, 0);
+            let pool = BufferPool::new(store, 0, &rtdb_testkit::TestHostClock);
 
             let memory = MemoryBudget::new(1 << 20);
             let lease = pool.get_range_or(&key, locator.directory_range(), &memory).await.unwrap();

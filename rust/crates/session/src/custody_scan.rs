@@ -355,7 +355,7 @@ mod tests {
             rtdb_types::object_keys::legacy_database_id(Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), &store,
             rtdb_index::pages::PageCache::new(MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys(),
         );
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));
         commit(&mut state, &storage, request(1, vec![Op::CreateCustodyGroup { group: GROUP }])).await;
         let row = |id: i64, group: Option<[u8; 16]>, text: &str| Row {
@@ -375,7 +375,7 @@ mod tests {
     async fn rows(head: &HeadState, scan: Option<&CustodyScan>) -> Result<Vec<Vec<Value>>> {
         let memory = MemoryBudget::new(1 << 24);
         let snapshot = cut::read(head, head.cut(), &Reads::Tables(vec![documents()])).await?;
-        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20));
+        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let catalog = CatalogSnapshot::new(
             "xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![snapshot], storage, rtdb_query::open_source))]), false,
         )?;

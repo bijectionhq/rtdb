@@ -13,7 +13,7 @@ use std::{
 
 use parking_lot::Mutex;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_metrics::authority_trace::CertifiedRead;
+use rtdb_observe::storage_trace::CertifiedRead;
 use rtdb_types::HostClock;
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, time::Instant};
 
@@ -420,8 +420,9 @@ impl ReleasePermit {
 
 impl PlaintextDelivery {
     pub fn observe_answer(&self) {
+        let Some(trace) = rtdb_observe::storage_trace::trace() else { return; };
         for read in &self.certified_reads {
-            read.observe("certified-answer");
+            trace.certified_answer(read);
         }
     }
 
@@ -557,7 +558,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn an_answer_window_closes_on_the_runtime_clock() {
-        let window = DeliveryDeadline::answer_window(&rtdb_metrics::ProcessClock);
+        let window = DeliveryDeadline::answer_window(&rtdb_testkit::TestHostClock);
         tokio::time::advance(GRANT_WINDOW - Duration::from_millis(1)).await;
         assert!(window.is_live());
         tokio::time::advance(Duration::from_millis(1)).await;
@@ -588,7 +589,7 @@ mod tests {
     #[tokio::test]
     async fn detached_reply_spends_dependencies_of_the_replayed_snapshot() {
         let memory = MemoryBudget::new(64 << 10);
-        let original = PlaintextView::new(memory.clone(), &rtdb_metrics::ProcessClock);
+        let original = PlaintextView::new(memory.clone(), &rtdb_testkit::TestHostClock);
         let key: Arc<dyn ObjectCipher> = Arc::new(AvailableKey);
         let name = ObjectKey::new("tables/data").unwrap();
         let dependencies = original.reading(async {
@@ -596,7 +597,7 @@ mod tests {
             PlaintextDependencies::capture(&memory).unwrap()
         }).await;
 
-        let reply = PlaintextView::new(memory.clone(), &rtdb_metrics::ProcessClock);
+        let reply = PlaintextView::new(memory.clone(), &rtdb_testkit::TestHostClock);
         reply.reading(async {
             let caller = PlaintextScopes::capture();
             tokio::spawn(caller.reading(async move { dependencies.admit().unwrap() })).await.unwrap();
@@ -628,7 +629,7 @@ mod tests {
         let name = ObjectKey::new("tables/data").unwrap();
         let original = Bytes::from_static(b"cached plaintext");
         store.put(&name, original.clone()).await.unwrap();
-        let view = PlaintextView::new(MemoryBudget::new(64 << 10), &rtdb_metrics::ProcessClock);
+        let view = PlaintextView::new(MemoryBudget::new(64 << 10), &rtdb_testkit::TestHostClock);
         let plaintext = view.reading(store.read_object(&name, ObjectRead::Whole)).await.unwrap();
         assert_eq!(plaintext, original);
 
@@ -640,7 +641,7 @@ mod tests {
     async fn socket_write_checks_again_after_work_runs_in_the_same_poll() {
         use tokio::io::AsyncWriteExt;
 
-        let view = PlaintextView::new(MemoryBudget::new(64 << 10), &rtdb_metrics::ProcessClock);
+        let view = PlaintextView::new(MemoryBudget::new(64 << 10), &rtdb_testkit::TestHostClock);
         let now = Arc::new(AtomicI64::new(0));
         let clock: Arc<dyn Fn() -> i64 + Send + Sync> = {
             let now = now.clone();
@@ -662,7 +663,7 @@ mod tests {
     #[tokio::test]
     async fn buffered_plaintext_cannot_renew_past_its_read_lease() {
         let memory = MemoryBudget::new(64 << 10);
-        let view = PlaintextView::new(memory, &rtdb_metrics::ProcessClock);
+        let view = PlaintextView::new(memory, &rtdb_testkit::TestHostClock);
         let key: Arc<dyn ObjectCipher> = Arc::new(AvailableKey);
         let name = ObjectKey::new("table/data").unwrap();
         let now = Arc::new(AtomicI64::new(0));

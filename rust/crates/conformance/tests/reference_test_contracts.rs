@@ -55,7 +55,7 @@ async fn native_disk_cache_serves_kept_objects_without_the_provider_within_its_c
 async fn native_memory_cache_enforces_its_ceiling_and_evicts_the_oldest_idle_object() {
     let (store, keys) = cache_inputs().await;
     let [a, b, c] = &keys;
-    let pool = BufferPool::new(store, 10);
+    let pool = BufferPool::new(store, 10, &rtdb_testkit::TestHostClock);
     let first = pool.get(a).await.unwrap();
     let second = pool.get(b).await.unwrap();
     let denied = pool.get(c).await;
