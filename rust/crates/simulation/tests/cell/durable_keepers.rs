@@ -10,8 +10,9 @@ use bytes::Bytes;
 use rtdb_logkeeper::{
     KeyDigest, LogId,
     log::{
-        BoxFuture, CellId, DbId, KeeperId, Log, LogLimits, Lsn, Member, MemorySegmentKeys, Next,
-        NodeId, PoolId, Record, SegmentId, TimeWitness, WriterKey, chain_base, chain_fold,
+        BoxFuture, CellId, DbId, DurablePoint, EMPTY_CHAIN, Head, HeadVersion, KeeperId, Log,
+        LogError, LogLimits, LossEvidence, Lsn, Member, MemorySegmentKeys, Next, NodeId, PoolId,
+        Record, RootBasis, SegmentId, TimeWitness, WriterKey, chain_base, chain_fold, db_ref,
         logkeeper::{KeeperPort, LogConfig, LogTier},
     },
     testing::dst::{Effect, Io, Outcome, Owner},
@@ -139,6 +140,7 @@ impl KeeperPort for ScheduledKeepers {
                 SegRequest::Append { .. } => ("keeper.append", "keeper.append.reply"),
                 SegRequest::Genesis { .. } => ("keeper.genesis", "keeper.genesis.reply"),
                 SegRequest::Beacon { .. } => ("keeper.beacon", "keeper.beacon.reply"),
+                SegRequest::Fence { .. } => ("keeper.fence", "keeper.fence.reply"),
                 SegRequest::Witness { .. } => ("keeper.witness", "keeper.witness.reply"),
                 unexpected => panic!("unexpected keeper request {unexpected:?}"),
             };
@@ -381,4 +383,165 @@ fn cell_durable_keeper_append_survives_a_lost_reply_and_reopen() {
     .unwrap()
     .result
     .unwrap();
+}
+
+#[test]
+fn cell_declared_loss_without_checkpoint_retains_birth_root() {
+    let media_dir = tempfile::tempdir().unwrap();
+    let members: Vec<_> = (1..=3)
+        .map(|id| Member {
+            keeper: KeeperId(id),
+            zone: format!("zone-{id}"),
+        })
+        .collect();
+    let identities = Arc::new(TestIdentities::new());
+    let caller = Caller {
+        key: [1; 32],
+        cell: CellId::new("cell").unwrap(),
+        pool: PoolId::new("pool").unwrap(),
+    };
+    let run = run_seed(
+        41,
+        None,
+        |io| async {
+            let keepers = Arc::new(ScheduledKeepers::open(
+                media_dir.path(),
+                &members,
+                &identities,
+                caller.clone(),
+                io.clone(),
+            ));
+            let log = LogTier::new(
+                keepers,
+                Arc::new(ScheduledRegisters::new(
+                    Arc::new(MemoryRegisters::new()),
+                    io,
+                )),
+                members,
+                caller.cell.clone(),
+                LogLimits {
+                    quiet_ms: QUIET_MS,
+                    quota_bytes: 64 << 20,
+                    max_record_bytes: 1 << 20,
+                    db_log: LogId(1),
+                },
+                LogConfig::new(Duration::from_millis(QUIET_MS)),
+                identities.clone(),
+                Arc::new(MemorySegmentKeys::new()),
+            )
+            .unwrap()
+            .log(&caller.pool)
+            .unwrap();
+
+            let db = DbId("00000000-0000-0000-0000-000000000001".parse().unwrap());
+            let successor = DbId("00000000-0000-0000-0000-000000000002".parse().unwrap());
+            let root = Bytes::from_static(b"birth root");
+            let cold = log.create(db, root.clone()).await.unwrap();
+            let hot = log
+                .seal(
+                    db,
+                    cold.version,
+                    Next::Hot {
+                        writer: WriterKey(caller.key),
+                        checkpoint: None,
+                    },
+                )
+                .await
+                .unwrap();
+            let segment = hot.head.segment().unwrap();
+            let appended = log
+                .append(
+                    &segment,
+                    Lsn(1),
+                    vec![Record::plain(Bytes::from_static(b"unflushed"))],
+                )
+                .await
+                .unwrap();
+            assert_eq!(appended.end, Lsn(1));
+            let successor_head = log
+                .create(successor, Bytes::from_static(b"successor root"))
+                .await
+                .unwrap();
+
+            let evidence = LossEvidence {
+                keepers: vec![KeeperId(2), KeeperId(3)],
+                statement: Bytes::from_static(b"keeper retirement"),
+            };
+            let next = |evidence| Next::End {
+                root: Some(root.clone()),
+                successor: Some((caller.pool.clone(), successor)),
+                lost: true,
+                evidence: Some(evidence),
+                durable: None,
+            };
+            assert_eq!(
+                log.seal(
+                    db,
+                    hot.version,
+                    next(LossEvidence {
+                        keepers: vec![KeeperId(2)],
+                        ..evidence.clone()
+                    }),
+                )
+                .await,
+                Err(LogError::UnprovenLoss),
+            );
+            assert_eq!(log.head(db).await.unwrap(), hot);
+
+            let ended = log
+                .seal(db, hot.version, next(evidence.clone()))
+                .await
+                .unwrap();
+            assert_eq!(ended.version, HeadVersion(hot.version.0 + 1));
+            assert_eq!(
+                ended.head,
+                Head::End {
+                    end: Lsn(0),
+                    root: Some(root),
+                    chain: EMPTY_CHAIN,
+                    basis: RootBasis::Lost {
+                        durable: DurablePoint::Empty,
+                        evidence,
+                    },
+                    successor: Some((caller.pool.clone(), successor)),
+                    lost: true,
+                    last_masking: Lsn(0),
+                },
+            );
+            ended
+                .head
+                .check_basis(
+                    &db_ref(caller.cell.clone(), caller.pool.clone(), db),
+                    identities.as_ref(),
+                    None,
+                )
+                .unwrap();
+            assert_eq!(log.head(db).await.unwrap(), ended);
+            assert_eq!(log.head(successor).await.unwrap(), successor_head);
+        },
+        |ready, chosen| {
+            let effect = &ready[chosen];
+            let unavailable = effect.operation == "keeper.fence" && effect.endpoint != "keeper/1";
+            (
+                chosen,
+                if unavailable {
+                    Outcome::Lose
+                } else {
+                    Outcome::Complete
+                },
+            )
+        },
+        |_, _| (),
+    )
+    .unwrap();
+    run.result.unwrap();
+
+    let mut unreachable: Vec<_> = run
+        .decisions
+        .iter()
+        .filter(|decision| decision.outcome == Outcome::Lose)
+        .map(|decision| decision.ready[decision.chosen].endpoint.as_str())
+        .collect();
+    unreachable.sort_unstable();
+    assert_eq!(unreachable, ["keeper/2", "keeper/3"]);
 }
