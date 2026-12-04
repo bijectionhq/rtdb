@@ -9,9 +9,9 @@ use serde::Serialize;
 
 use super::{
     BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, LeafPage, MetaPage, PAGE_FORMAT, PageCache,
-    PageRef, PageStore, Scalars, SchemaPage, SchemaTable, SketchImage, SketchImages, StatsPage, StatsTable,
-    TOP_PAGE_SEQ, TablePage, TableSlot, TopMeta, TopPage, TopSketch, TopTable, WireRef,
-    corrupt, custody_of_wire, decode, encode, read_sketch_page, revocations_of_wire, root_name, sha256,
+    PageRef, PageStore, Scalars, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable,
+    TOP_PAGE_SEQ, TablePage, TableSlot, TopMeta, TopPage, TopTable, WireRef,
+    corrupt, custody_of_wire, decode, encode, revocations_of_wire, root_name, sha256,
 };
 use crate::{TableCatalog, TableMeta, catalog::publish::TableRetirement, fold_meta::FoldMeta};
 
@@ -179,24 +179,7 @@ impl BoundedCatalog {
             }
             None => (Bytes::new(), StatsPage::default()),
         };
-        let mut named = BTreeMap::new();
-        for TopSketch { oid, page } in top.sketches {
-            if named.insert(oid, page.into_ref()).is_some() {
-                return Err(corrupt(format!("The top page names two sketch pages of table oid {oid}")));
-            }
-        }
-        let read: Vec<(u32, (SketchImage, BTreeMap<String, Vec<u8>>))> = {
-            use futures::{StreamExt as _, TryStreamExt as _};
-            let store = &store;
-            futures::stream::iter(named.into_iter().map(|(oid, page)| async move { Ok::<_, Anomaly>((oid, read_sketch_page(store, page).await?)) }))
-                .buffer_unordered(cache.sketch_fetches).try_collect().await?
-        };
-        let mut sketches = SketchImages::default();
-        let mut hlls_by_oid = BTreeMap::new();
-        for (oid, (image, hlls)) in read {
-            sketches.insert(oid, image);
-            hlls_by_oid.insert(oid, hlls);
-        }
+        let (sketches, mut hlls_by_oid) = SketchImages::load(&store, top.sketches, cache.sketch_fetches).await?;
         let mut counts: BTreeMap<u32, StatsTable> = BTreeMap::new();
         for table in counted.tables {
             if let Some(repeated) = counts.insert(table.oid, table) {
