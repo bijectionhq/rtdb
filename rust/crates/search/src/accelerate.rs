@@ -436,8 +436,9 @@ impl SearchAccelerator {
     }
 
     async fn open_recorded(runtime: &crate::SearchRuntime, database: &str, storage: &Arc<rtdb_storage::cache::BufferPool>,
-        recorded: &Recorded, definition: &SearchDefinition, identity: &str, column: &str, queries: &[&Query], load: LoadSearch,
+        source: RecordedSearch<'_>, column: &str, queries: &[&Query], load: LoadSearch,
     ) -> std::result::Result<Arc<SearchFile>, crate::runtime::FileError> {
+        let RecordedSearch { recorded, definition, identity } = source;
         if recorded.format >= crate::file::TREE_FORMAT_VERSION {
             use crate::runtime::FileError;
             let locator = recorded.tree.as_ref().ok_or_else(|| FileError::Corrupt(
@@ -458,8 +459,9 @@ impl SearchAccelerator {
         let table = &request.scan.table.name.table;
         let entry = request.snapshot.table_entry(table).ok_or_else(uncovered_owned_search)?;
         let identity = crate::file::artefact_identity(entry.slug.as_str(), &recorded.owner, &recorded.artefact_id, definition.version);
+        let source = RecordedSearch { recorded, definition, identity: &identity };
         let opened = request.cancellation.run_until_cancelled(Box::pin(Self::open_recorded(
-            &self.runtime, request.database, request.storage, recorded, definition, &identity, column, queries, load,
+            &self.runtime, request.database, request.storage, source, column, queries, load,
         ))).await.ok_or_else(search_cancelled)?;
         let error = match opened {
             Ok(file) if file.matches_artefact(&identity, definition.version) => {
@@ -554,6 +556,12 @@ impl SearchAccelerator {
         }
         Ok(candidates)
     }
+}
+
+struct RecordedSearch<'a> {
+    recorded: &'a Recorded,
+    definition: &'a SearchDefinition,
+    identity: &'a str,
 }
 
 /// Where a trie's recorded search file is, and which of its members the trie is.
@@ -702,8 +710,9 @@ async fn covered_owned_corpus(
         } else {
             let identity = crate::file::artefact_identity(entry.slug.as_str(), &recorded.owner, &recorded.artefact_id, definition.version);
             let queries = [query];
+            let source = RecordedSearch { recorded: &recorded, definition: &definition, identity: &identity };
             let file = context.cancellation.run_until_cancelled(Box::pin(SearchAccelerator::open_recorded(
-                &runtime, database, &captured.storage, &recorded, &definition, &identity, column, &queries, LoadSearch::Owned,
+                &runtime, database, &captured.storage, source, column, &queries, LoadSearch::Owned,
             ))).await.ok_or_else(search_cancelled)?.map_err(|_| OwnedArtefactError::Uncovered)?;
             file.prepare_terms(column, &[query]).await.map_err(|_| OwnedArtefactError::Uncovered)?;
             if !file.matches_artefact(&identity, definition.version) {
