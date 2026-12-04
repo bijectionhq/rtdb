@@ -163,9 +163,9 @@ async fn a_placed_session_cannot_reopen_a_replaced_database() {
     let Err(error) = original.query_sql("SELECT 3", vec![]).await else {
         panic!("the stale session opened a query on the replacement");
     };
-    assert_eq!(error.code, NOT_HELD);
+    assert_eq!(error.code, rtdb_types::NOT_HELD);
     let error = original.state_mut().submit_tx(Vec::new(), Default::default()).await.unwrap_err();
-    assert_eq!(error.code, NOT_HELD);
+    assert_eq!(error.code, rtdb_types::NOT_HELD);
     stop(&node, driver).await;
 }
 

@@ -71,7 +71,7 @@ pub mod transit_value;
 mod murmur3;
 
 pub use error::{
-    Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, GONE, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, OverloadCause,
+    Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, GONE, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, NOT_HELD, OverloadCause,
     PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result, UNKNOWN_TABLE, ADAPTER_FENCED,
 };
 pub use calendar::{CalendarDate, CivilDate, CivilDateTime, DateUnit, parse_iso_local_time, MIN_CALENDAR_YEAR, MAX_CALENDAR_YEAR, MIN_EPOCH_DAY, MAX_EPOCH_DAY, NANOS_PER_DAY};

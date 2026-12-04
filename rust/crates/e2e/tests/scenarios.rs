@@ -1466,7 +1466,7 @@ async fn fresh_reads_never_go_backwards_across_a_failover() {
     match second.fresh_read(db, &IDS).await {
         Ok((during, ..)) => assert!(during >= k2, "a fresh read during the failover never answers stale: {during:?} >= {k2:?}"),
         Err(refused) => assert!(
-            [rtdb_node::NOT_HELD, "xtdb/unknown-db"].contains(&refused.code.as_ref()),
+            [rtdb_types::NOT_HELD, "xtdb/unknown-db"].contains(&refused.code.as_ref()),
             "a node that does not serve D, or cannot confirm its head, refuses: {refused:?}",
         ),
     }

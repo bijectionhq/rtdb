@@ -3,7 +3,6 @@
 # so a move that removes an inversion deletes its line in the same commit, and the list only shrinks.
 # The fix that removes each is in dev/doc/crate-graph.md §4.
 rtdb-azure rtdb-format  # band: store -> fold
-rtdb-cell rtdb-node  # band: cell -> serve
 rtdb-crypt rtdb-reclaim  # band: keys -> erasure
 rtdb-edge rtdb-pg-codec  # band: edge -> serve
 rtdb-gcs rtdb-format  # band: store -> fold

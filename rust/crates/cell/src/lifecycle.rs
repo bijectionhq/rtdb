@@ -1218,7 +1218,7 @@ pub fn log_error(error: LogError) -> Anomaly {
 }
 
 fn not_writing() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, "The database woke but its writer is not here; retry")
+    Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, "The database woke but its writer is not here; retry")
 }
 
 fn unknown(name: &str) -> Anomaly {

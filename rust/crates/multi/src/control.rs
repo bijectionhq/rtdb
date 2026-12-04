@@ -304,7 +304,7 @@ fn asked_window(tier: Tier, window_secs: Option<u64>) -> Result<()> {
 /// Whether a node's refusal leaves another node of the pool to try.
 fn retryable(refusal: &Anomaly) -> bool {
     matches!(refusal.code.as_str(), "rtdb.multi/stopping" | "rtdb.multi/peer-io" | "rtdb.multi/peer-unreachable")
-        || refusal.code.as_str() == rtdb_node::NOT_HELD
+        || refusal.code.as_str() == rtdb_types::NOT_HELD
         || refusal.code.starts_with("rtdb.overload")
 }
 

@@ -1030,7 +1030,7 @@ pub(crate) async fn handed_off_writer(log: &dyn Log, db: Db, me: WriterKey) -> R
 }
 
 pub(crate) fn not_held() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, "This node does not write the database")
+    Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, "This node does not write the database")
 }
 
 #[cfg(test)]

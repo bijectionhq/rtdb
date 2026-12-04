@@ -98,6 +98,9 @@ pub const KEY_EXPIRED: &str = "rtdb/idempotency-key-expired";
 /// A family-wide erase from a database other than its lineage root.
 pub const ERASE_FAMILY_FORBIDDEN: &str = "rtdb/erase-family-forbidden";
 
+/// The code a placed node refuses a command with when it no longer holds the command's database.
+pub const NOT_HELD: &str = "rtdb.node/database-not-held";
+
 /// A pin's expiry is absent or beyond the history window.
 pub const PIN_OUT_OF_WINDOW: &str = "rtdb/pin-out-of-window";
 

@@ -1311,7 +1311,7 @@ fn same_serving_attachment(
         database.application_placement() != Some(requested.placement)
             || database.serving_driver().is_none_or(|current| !std::ptr::addr_eq(current, requested.driver.as_ref()))
     }) {
-        return Err(Anomaly::new(AnomalyCategory::Unavailable, NOT_HELD, "Another database is attached at this name"));
+        return Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, "Another database is attached at this name"));
     }
     Ok(Some(database))
 }
@@ -4605,7 +4605,7 @@ impl NativeSessionService {
         let deadline = tokio::time::Instant::now() + REOPEN_WAIT;
         loop {
             match read().await {
-                Err(error) if error.code == NOT_HELD && self.still_placed(database, deadline).await => {}
+                Err(error) if error.code == rtdb_types::NOT_HELD && self.still_placed(database, deadline).await => {}
                 read => return read,
             }
         }
@@ -5003,12 +5003,10 @@ impl Drop for Reopen {
     }
 }
 
-/// The code a placed node refuses a command with when it no longer holds the command's database.
-pub const NOT_HELD: &str = "rtdb.node/database-not-held";
 pub const REPLICA_BEHIND: &str = "rtdb.node/replica-behind";
 
 fn lost_placement(database: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, NOT_HELD, format!("This node no longer holds {database}")).with_context("db-name", database.into())
+    Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, format!("This node no longer holds {database}")).with_context("db-name", database.into())
 }
 
 fn owned_relations_disabled() -> Anomaly {

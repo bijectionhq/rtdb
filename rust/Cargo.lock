@@ -4937,7 +4937,6 @@ dependencies = [
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-logkeeper",
- "rtdb-node",
  "rtdb-storage",
  "rtdb-types",
  "serde",

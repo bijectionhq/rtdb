@@ -1370,7 +1370,7 @@ impl MultiServing {
 
 fn not_held(error: Anomaly) -> Anomaly {
     if error.is(AnomalyKind::NoWriter) {
-        Anomaly::new(AnomalyCategory::Unavailable, crate::NOT_HELD, "This node no longer holds the database")
+        Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, "This node no longer holds the database")
     } else {
         error
     }
@@ -2938,13 +2938,13 @@ mod tests {
         let cancellation = CancellationToken::new();
         let (db_writer, successor, second) = deposed_writer(&cell, Uuid::from_u128(7)).await;
         let refusal = db_writer.query(linearizable(), false, Timestamp(1000), &cancellation).await.err().unwrap();
-        assert_eq!(refusal.code, crate::NOT_HELD, "the deposed writer does not answer from its stale state");
+        assert_eq!(refusal.code, rtdb_types::NOT_HELD, "the deposed writer does not answer from its stale state");
         let store = StoreRead {
             range: KeyRange { start: Vec::new(), end: None },
             after: None, limit: 1, projection: rtdb_index::store::Projection::Keys, filter: None, reverse: false,
         };
         assert_eq!(db_writer.read_store(store, At::Linearizable, Timestamp(1000), &cancellation).await.err().unwrap().code,
-            crate::NOT_HELD, "the byte store is fenced the same way");
+            rtdb_types::NOT_HELD, "the byte store is fenced the same way");
         let view = successor.query(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
         assert_eq!(view.cut.basis, second, "the new writer serves its own commit");
     }

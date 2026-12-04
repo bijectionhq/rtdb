@@ -223,7 +223,7 @@ impl Database {
     ) -> Result<ReplicaPosition> {
         let mut status = self.watch_status();
         let waiting = status.wait_for(|status| status.role == Role::Stopped || status.installed.is_some_and(&ready));
-        let stopped = || Anomaly::new(AnomalyCategory::Unavailable, crate::NOT_HELD, format!("This node no longer applies {}", self.name));
+        let stopped = || Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, format!("This node no longer applies {}", self.name));
         let status = tokio::select! {
             biased;
             _ = cancellation.cancelled() => return Err(Anomaly::new(AnomalyCategory::Interrupted, "xtdb/operation-cancelled", "Operation was cancelled")),
@@ -401,7 +401,7 @@ impl Database {
     pub(crate) async fn admit_transaction(&self) -> Result<RwLockReadGuard<'_, parking_lot::Mutex<Option<SourcePosition>>>> {
         let permit = self.transaction_admission.read().await;
         if self.cancellation.is_cancelled() {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, crate::node::NOT_HELD, format!("This node no longer holds {}", self.name)));
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, format!("This node no longer holds {}", self.name)));
         }
         Ok(permit)
     }
@@ -996,7 +996,7 @@ mod assertion_interval_tests {
 }
 
 fn not_leading() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, crate::node::NOT_HELD, "This node does not lead the database's writer term")
+    Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, "This node does not lead the database's writer term")
 }
 
 /// The decoded catalog leaves one database keeps resident.
