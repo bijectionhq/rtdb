@@ -171,18 +171,24 @@ This waits for API-v1.
 
 ### `index::FoldMeta` (168 methods, 31 fields) becomes a product of sub-folds
 
-FoldMeta is rightly one value, because a reader must see one generation of it, but it is one fold over six unrelated concerns.
-The target is a struct of independent sub-values, each a pure fold over the records it cares about:
+FoldMeta is rightly one value, because a reader must see one generation of it, but it is one fold over several unrelated concerns.
+It is now a struct of independent sub-values, each folding the effects it cares about:
 
-- `Lineage`: lineage, ancestors, fork depth, fork pins and caps, `succeeds_loss`.
-- `Custody`: custody, revocation and placements.
-- `Retention`: store history floor, history window, scoped and store holds, pins, kept names and the format floor.
-- `Erasure`: `erase_by`, `erasures_closed_through` and the read masks.
-- `StoreFence`: store writer fences and the last store reading.
-- `Head`: head, edge, witnessed bound, changed catalog and limits.
+- `Head`: the cut and the witnessed bound.
+- `Lineage`: lineage, fork edge, depth, ancestors, caps, `succeeds_loss`, restores and kept names.
+- `StoreFence`: the store history floor, the last store reading, the store-writer fences and the Store holds.
+- `Custody`: groups, the newest revocation and the used placements.
+- `Retention`: scoped holds, pins, fork pins and the history window.
+- `Erasure`: the open erases' deadlines and the closed position.
+- `Definitions`: each table's definition history and the basis of the newest catalog change.
+- `Attachments`: the attached databases.
+- `FormatFloor`: the writer format floor.
+- `Source`: the external source's binding, cursor, replay floor and reinstated entities.
 
-`FoldMeta::fold(record)` dispatches to each, so each sub-fold is provable on its own and the Verus `fold` area splits along the same lines.
-This is an equivalence change and needs no new state.
+`FoldMeta::apply` dispatches each effect to the sub-fold it changes, told the head it applies at.
+`Witnessed` is the one effect that changes two, `Head` and `Retention`, and both changes land in the one value `apply` returns.
+The root encoding goes through `FoldMetaWire`, so the sub-folds change no persisted byte.
+Each sub-fold is provable on its own, and the Verus `fold` area can split along the same lines (P7).
 
 ### `db::MultiDatabase` (238 methods in 21 files, 32 fields) dissolves
 
