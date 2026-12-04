@@ -17,7 +17,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_writer::AppliedWatch;
+use rtdb_log::AppliedWatch;
 use rtdb_store::directory::Db;
 use rtdb_identity::Standing;
 use tokio_util::sync::{CancellationToken, DropGuard};

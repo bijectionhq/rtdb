@@ -367,7 +367,7 @@ fn change_rows_close_the_previous_image_and_open_the_written_one() {
     assert_eq!(rows[2].valid, Some(Interval::new(Timestamp(4), Timestamp(10)).unwrap()));
 }
 
-pub use rtdb_writer::AppliedWatch;
+use rtdb_log::AppliedWatch;
 pub use rtdb_writer::{StoreReadTurn};
 
 

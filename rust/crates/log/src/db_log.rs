@@ -14,6 +14,53 @@ use logkeeper_contract::{
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
+/// Wakes a waiter when its database applies a new log position, or when the log holds an entry the database has not applied, such as one another writer appended.
+/// It never holds the database, so the waiter reads afresh after each wake.
+pub struct AppliedWatch {
+    applied: tokio::sync::watch::Receiver<u64>,
+    db_log: DbLog,
+}
+
+impl AppliedWatch {
+    pub fn position(&self) -> u64 { *self.applied.borrow() }
+
+    /// Marks the database's current applied position seen.
+    pub fn mark_seen(&mut self) {
+        let _ = self.applied.borrow_and_update();
+    }
+
+    /// Returns at `until`, or once the database applies a position not marked seen, or once the log holds an entry past the database's applied position.
+    pub async fn changed(&mut self, until: tokio::time::Instant) -> Result<()> {
+        let applied = Lsn(*self.applied.borrow());
+        tokio::select! {
+            changed = self.applied.changed() => changed.map_err(|_| Anomaly::new(
+                AnomalyCategory::Unavailable, "rtdb/database-closed", "The database closed",
+            )),
+            held = self.db_log.wait_after(applied, until) => held,
+            _ = tokio::time::sleep_until(until) => Ok(()),
+        }
+    }
+
+    /// Waits until this database applies a local log position not yet marked seen,
+    /// without starting a log long poll.
+    pub async fn local_changed(&mut self) -> Result<()> {
+        self.applied.changed().await.map_err(|_| Anomaly::new(
+            AnomalyCategory::Unavailable, "rtdb/database-closed", "The database closed",
+        ))
+    }
+
+    /// Waits until this database's applied position reaches at least `target`.
+    pub async fn wait_local_at_least(&mut self, target: u64) -> Result<()> {
+        self.applied
+            .wait_for(|&applied| applied >= target)
+            .await
+            .map(|_| ())
+            .map_err(|_| Anomaly::new(
+                AnomalyCategory::Unavailable, "rtdb/database-closed", "The database closed",
+            ))
+    }
+}
+
 pub type DbLogResult<T> = std::result::Result<T, DbLogError>;
 
 /// A committed slice of a database's history.
@@ -315,6 +362,10 @@ impl DbLog {
             return Ok(Page { floor, head: page.committed, ended: false, records });
         }
         Err(DbLogError::Trimmed { base: floor })
+    }
+
+    pub fn watch_applied(&self, applied: tokio::sync::watch::Receiver<u64>) -> AppliedWatch {
+        AppliedWatch { applied, db_log: self.clone() }
     }
 
     /// Waits until `until` for a committed record after `applied`, sharing one

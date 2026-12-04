@@ -842,7 +842,7 @@ impl MultiServing {
         }
     }
 
-    pub async fn watch_applied(&self) -> rtdb_writer::AppliedWatch {
+    pub async fn watch_applied(&self) -> rtdb_log::AppliedWatch {
         self.database.lock().await.watch_applied()
     }
 
@@ -1022,7 +1022,7 @@ impl Writer for MultiServing {
 
 #[async_trait]
 impl Workload for MultiServing {
-    async fn watch_applied(&self) -> rtdb_writer::AppliedWatch {
+    async fn watch_applied(&self) -> rtdb_log::AppliedWatch {
         self.database.lock().await.watch_applied()
     }
 

@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `fix(verification): bind the session claim at both owners` (codex-split-index2): built: no. Run the funded-clock-range shell and its mutation checks in the final verification pass.
+- `refactor(log): log owns applied progress waits` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-log -p rtdb-writer -p rtdb-node -p rtdb-host --all-features --tests` and `cargo test --locked -p rtdb-node --lib multi_serving`.
 
 - `refactor(session): session owns open write state` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-node --test session`, `cargo test --locked -p rtdb-node --test native transaction`, and `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --all-features --tests`.
 - `refactor(fold): relocate the proved row visibility sources` (codex-split-index2): built: no. cargo test --locked -p rtdb-index-meta --lib visibility; run the Verus label_projection, hosted_held_visible_rows, hosted_same_incarnation_writer_replacement and retired_store_range areas.
