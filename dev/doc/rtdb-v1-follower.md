@@ -54,7 +54,7 @@ Require `QueryTrailer.follower_progress` (tag 9) and compare the database, datab
 Return the selected Basis and position as `applied`, the two writer-head fields as `writer_head`, and the native oldest retained cut and position as `retained_from`.
 The retained floor helps choose a worker and each native open verifies the actual cut.
 Both positions come from the database id's recorded transaction cuts and may skip log positions used for controls or unsettled transactions.
-The writer head is sampled from the authenticated committed log prefix after the replica takes its local selection, with a live writer lease in that prefix.
+The writer head is sampled from the authenticated committed log prefix, refreshed from the log after the replica takes its local selection.
 Subtract positions only within the verified assignment's database id and keep both Basis values opaque.
 The progress reply is authenticated by the live TLS connection to that assignment's endpoint.
 

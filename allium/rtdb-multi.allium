@@ -268,7 +268,7 @@ contract HostedMulti {
 
     @invariant CancellableWriterHeadVerification
         -- Verification of an unchanged log head keeps the writer's applied prefix while waiting for the log.
-        -- A cancelled verification preserves the writer's eligibility under its existing lease.
+        -- A cancelled verification preserves the writer's eligibility while the head still names it and its segment is unfenced.
 
     @invariant RegionalPlacementAuthority
         -- A regional park closes serving grants for the exact current binding, cell and serving epoch.
@@ -283,7 +283,7 @@ contract HostedMulti {
         -- A quorum clock bound recorded after closing grants gives the exact park order a restart-stable expiry deadline.
         -- The certified seal authorizes one startup claim at its immediate successor epoch.
         -- Startup permission is scoped to the exact wake and never admits client work.
-        -- A wake becomes serving only after its writer lease and local attachment verify.
+        -- A wake becomes serving only after it wins the head's compare-and-set and its local attachment verifies.
         -- Replacing an authorized wake first withdraws its startup permission and advances the application fence.
         -- The parked state carries the certified exact committed cut and has no serving cell.
         -- Every route to idle, whether an orderly park, a crash, a takeover or a drain, leaves the control plane a durable due item that activates the database for each of its timed obligations, armed before the tenure is released.
@@ -359,7 +359,7 @@ contract HostedMulti {
     @invariant DirectoryOnlyAssigns
         -- The directory gives preference to one compute member.
         -- The edge splices a client to a node it ranks for the database; only the node that writes it, or wakes it, serves it.
-        -- Only a writer with the current sealed epoch and RTDB lease can commit to the stream.
+        -- Only the writer the current `Hot` head names can append to the database's log, and only until its segment is fenced (OneWriterPerHead).
         -- The controller checks member liveness independently of planned placement moves.
         -- A confirmed member loss wakes the placement pass, which also refreshes on its own cadence.
 
@@ -398,7 +398,7 @@ contract HostedMulti {
         -- Each worker funds warmed residences from a separate execution-memory allocation and refreshes one warm residence at a time.
         -- Warm replay verifies the selected application checkpoint and log suffix.
         -- A worker adopts a warm residence only after taking the placement and verifying its demand, serving census entry and signed application selection.
-        -- The promoted residence obtains the usual signed writer lease and applies through the new seal before admitting client work.
+        -- The promoted residence seals the head onto a segment of its own and applies through the recovered end before admitting client work.
         -- Memory relief evicts warm residences before parking serving writers.
         -- An expired or evicted warm residence drains provider I/O and releases its census entry.
         -- A regional source release closes the exact registered warm residence before issuing its proof.
@@ -416,34 +416,16 @@ contract HostedMulti {
         -- Protected placement may also assign additional eligible workers as read-only warm replicas beyond a deployment's failover backup so exact-read traffic scales horizontally across multiple replicas.
         -- A failover-enabled exact-read session that fell back to the writer periodically probes for a newly enrolled warm replica and transparently rebalances back onto it once available.
 
-    @invariant OrderedApplicationWriterGrants
-        -- A managed log stream persists a recovery ballot separately from the logical writer generation.
-        -- Stabilization settles the previously accepted log cut and preserves its application grant.
-        -- The application replays the stabilized cut, including its lease and checkpoint, before attempting acquisition.
-        -- Acquisition, renewal, and release are conditional at the exact stabilized cut and share one order with application writes.
-        -- A rejected acquisition preserves the logical grant. Its incumbent can rebind under a later ballot with the same proposer identity.
-        -- A named release is consumed by its designated proposer and token. RTDB waits for the recorded predecessor deadline before admitting the successor.
-        -- The keeper and the residence identify grants by authenticated principal and proposer nonce, including when residences share one TLS principal.
-
-    @invariant WriterClockAgreesWithKeepers
-        -- A hosted application writer leads only while a majority of the stream's governing keepers attest its clock.
-        -- Each keeper signs a bound on its true time for one fresh challenge, under the attestation key its chain names.
-        -- A keeper attests the clock when the whole offset its bound allows, between the residence's readings before and after the sample, lies within the drift bound.
-        -- A candidate obtains that attestation before it seals, so a clock that passes a live lease early cannot take the stream.
-        -- When an accepted suffix stalls observation, the candidate can read a fresh quorum-confirmed published cut to check for lease expiry.
-        -- The log can finish publishing an already chosen prefix while the incumbent retains its writer epoch, when a surviving voter can attest the published cut and supply any missing ordinary records.
-        -- Before the first expiry-based seal attempt, a signed-log candidate starts a fresh recovery read after the deadline on which it relies.
-        -- Without a fresh head, a follower can replay a historical published cut with matching signatures across differing current promises.
-        -- It verifies each retained record and replay checkpoint used against that one cut.
-        -- Its observed promise is a ballot hint, and the historical cut has no serving authority.
-        -- A renewal visible in that recovery read governs takeover.
-        -- The candidate checks the recovered lease again after sealing, before it can serve writes.
-        -- A writer obtains it again before each lease renewal, and every lease it records ends at a time read from an attested clock.
-        -- A majority that refutes the clock withdraws the writer at once, and one that cannot confirm it leaves the current lease to lapse unrenewed.
-        -- One drifting keeper can neither admit a skewed clock nor refuse a correct one.
-        -- System time stays strictly increasing in log order across takeovers, whatever the clocks, because a successor stamps after the head it sealed and caught up to.
-        -- Each hosted writer checks its current directory assignment on its lease deadline and after a placement change.
-        -- A writer's assignment check and renewal proceed independently of other holdings and of checkpoint maintenance.
+    @invariant OneWriterPerHead
+        -- `head/<pool>/<db>` names at most one writer, in `Hot{segment, writer}`, and its compare-and-set is the only decision about who writes.
+        -- Keepers accept an append only from the writer key fixed by the segment's genesis, and only until a quorum has fenced the segment.
+        -- A seal fences the current segment at a quorum and installs its successor by a compare-and-set that carries the fence certificate, whose recovered end is the greatest `accepted` it names.
+        -- Before the successor's segment is installed, the recovered tail is replicated back to a quorum, so every acknowledged append is in the successor's history.
+        -- Any two quorums intersect, so once a seal's fence holds, the writer it displaced can append nothing more.
+        -- A writer that loses the compare-and-set, or finds its own segment fenced, has lost authority and withdraws.
+        -- The writer may fence its own segment at any time, and any process in the segment's scope may fence it once the writer key has been silent for `q` at every keeper of a quorum; that silence bounds liveness only.
+        -- System time stays strictly increasing in log order across seals, because a successor stamps after the recovered end it caught up to.
+        -- Each hosted writer checks its current directory assignment after a placement change, independently of other holdings and of checkpoint maintenance.
 
     @invariant UnusedOwnedWriterFence
         -- An owned writer registration binds its scheduler slot, immutable launch attempt and authenticated task identity to its member in the exact signed cell.
@@ -484,7 +466,7 @@ contract HostedMulti {
         -- Every node control request carries a grant verified against the cell secret.
 
     @invariant OccupiedOwnedWriterHandoff
-        -- The source commits one signed holding release that closes its writer lease and retains the record identifying the original installation, source and target members, placement epoch, and operation.
+        -- The source seals the head to its successor, fencing its own segment, and retains the record identifying the original installation, source and target members, placement epoch, and operation.
         -- The source drains its residence before releasing the directory assignment.
         -- The exact successor confirms the authenticated source cut under its new live writer epoch and the next directory placement.
         -- The target pins the exact placement before confirming the handoff and remains pinned until signed retirement settlement.
@@ -505,7 +487,7 @@ contract HostedMulti {
         -- The closing writer may reopen its exact already charged placement only as an unattached source of its scoped release.
         -- The private residence drains provider work before the release advances that same source placement's epoch.
         -- The source remains charged until the exact signed release has been verified, including on retries after an uncertain reply.
-        -- Internal lease maintenance and authenticating the original operation's releases remain possible throughout closure.
+        -- Authenticating the original operation's releases remains possible throughout closure.
 
     @invariant ExactOwnedWriterRetirement
         -- One signed role stream in the activation profile binds the standalone writer owner and cell.
@@ -564,14 +546,14 @@ contract HostedMulti {
         -- A settled replay can forget expired log holds below the certified physical floor.
         -- Append admission charges the full group against the retained record and byte budgets.
         -- The record budget counts every position still retained by the log, including positions below a clean replay base.
-        -- Settlement, checkpoint publication and writer lease establishment each have reserved log space.
+        -- Settlement and checkpoint publication each have reserved log space.
         -- A compute member limits concurrent checkpoint maintenance and queues at most one maintenance operation per attached holding.
 
     @invariant StoreClosureScanService
-        -- A writer lease turn may order one bounded page from an enrolled Store closure route under the current Store writer claim.
-        -- The next lease turn resumes route selection after the last route visited, wrapping at the end of the enrolled route range.
+        -- A writer maintenance turn may order one bounded page from an enrolled Store closure route under the current Store writer claim.
+        -- The next maintenance turn resumes route selection after the last route visited, wrapping at the end of the enrolled route range.
         -- A route that cannot advance leaves its closure and cursor pending and the following route can be served on the next turn.
-        -- A route leaves the lease rotation when its final native page is acknowledged and no newer close is queued for it.
+        -- A route leaves the rotation when its final native page is acknowledged and no newer close is queued for it.
         -- A later close enrolls the route again in its own append.
         -- The route selection hint belongs to the residence and the acknowledged cursor belongs to the Original Store fold.
         -- Log acknowledgement publishes scan progress and any exact marker tombstones together.
@@ -639,7 +621,7 @@ contract HostedMulti {
     @invariant NativeSqlCheckpointReads
         -- An eligible checkpoint publishes a read catalog, sealed primary runs and ordered writer recovery state at one cut and generation.
         -- Each retained checkpoint protects its read and recovery objects.
-        -- A writer can acquire its ordered writer lease and serve any covered clear main cut from the authenticated checkpoint and acknowledged log suffix.
+        -- A writer can win the head and serve any covered clear main cut from the authenticated checkpoint and acknowledged log suffix.
         -- Default hosted SQL captures the verified acknowledged head and floors its evaluation clock at that cut's system time.
         -- A freshly admitted default SQL read obtains one writer-head confirmation for its exact cut.
         -- Planning and execution of a simple SQL query use its admitted view.
@@ -655,9 +637,9 @@ contract HostedMulti {
         -- The writer revalidates the checkpoint, generation, epoch, and logical cut before using selected facts, then applies point effects and receipts only after the ordered append is acknowledged.
         -- Full recovery authenticates the writer checkpoint and every referenced run, restores each shared image to its original event, and applies the same retained suffix.
         -- An operation that requires the full writer fold starts one recovery at the writer's acknowledged checkpoint and cut.
-        -- During recovery the same writer can renew its lease and confirm eligible SQL reads at its acknowledged prefix.
+        -- During recovery the same writer can confirm eligible SQL reads at its acknowledged prefix.
         -- The writer verifies that it still holds the captured epoch and that recovery covers its current acknowledged head before resolving new effects.
-        -- The write queue remains bounded while recovery runs, and lease renewal has independent admission.
+        -- The write queue remains bounded while recovery runs.
         -- Hosted maintenance waits for the writer independently of the placement agent’s lease ticks.
         -- Losing the epoch makes the recovered state ineligible for installation.
         -- Cold scans can fetch adjacent authenticated page ranges together within a bounded provider and memory allocation.
@@ -833,7 +815,7 @@ contract HostedMulti {
         -- For a staged prepared root, custody verifies the signed checkpoint containing the hold, the restore manifest and the exact pre-verified provider versions.
         -- An installer retry can recover prepared custody as soon as the restore commits, using the signed destination log, the saved staging order, and the exact destination versions and key custody.
         -- The unpublished destination has one commissioning record followed by one restore record and its hold.
-        -- Preparation and installer retry use the candidate's quorum seal and add no serving lease records.
+        -- Preparation and installer retry use the candidate's quorum seal.
         -- An installer seal authorizes one restore for the exact recovery operation and no application writes.
         -- The replacement verifies the commissioned restore against a signed destination cut, closes and drains staging uploads, and confirms the same destination log cut.
         -- The cold successor can use the certified restore at position 2 while the log still retains its commissioning record.
@@ -862,17 +844,17 @@ rule CommissionApplication {
 }
 
 rule TakeWriter {
+    -- The member fences the segment the head names, replays through its recovered end, and installs a segment of its own by the head's compare-and-set (OneWriterPerHead).
+    -- It admits client work only once that compare-and-set has won; a lost one leaves the member a follower.
     when: AssignedMemberOpens(installation, member)
 
     requires: EligibleDirectoryAssignment(installation, member)
               and LiveServingGrant(installation, member)
-              and ReleasedOrExpiredWriterLease(installation.stream)
-              and KeeperMajorityAttestsClock(member, installation.stream)
 
     ensures:
-        SealHigherEpoch(installation.stream)
-        ReplayThroughSealedHead(installation.stream)
-        CommitWriterLease(installation.stream)
+        FenceHeadSegmentAndRecoverEnd(installation.stream)
+        ReplayThroughRecoveredEnd(installation.stream)
+        CasHeadToOwnSegment(installation.stream, member)
         AdmitServing(installation, member)
 }
 
@@ -919,7 +901,7 @@ rule MaintainParkedApplication {
 
     ensures:
         ClaimExactParkedMaintenance(installation)
-        PublishCheckpointUnderWriterLease(installation)
+        PublishCheckpointWhileHeadNamesWriter(installation)
         ReleaseMaintenanceWriter(installation)
         SettleExactDirectoryWorkWhenReplayBoundIsMet(installation)
 }
@@ -927,7 +909,7 @@ rule MaintainParkedApplication {
 rule PublishCheckpoint {
     when: WriterCheckpointDue(installation)
 
-    requires: CurrentSealedWriterWithLease(installation.stream)
+    requires: HeadNamesWriterWithUnfencedSegment(installation.stream)
 
     ensures:
         CaptureCommittedCut(installation.stream)
@@ -959,7 +941,8 @@ rule DisposeNativeApplication {
     ensures:
         DurablyCloseApplicationGrantsAndRecovery(installation)
         FenceDirectoryPlacement(installation)
-        DrainApplicationGrantsAndWriterLease(installation)
+        DrainApplicationGrants(installation)
+        SealHeadToEnd(installation)
         RetainExactApplicationRetirement(installation)
         AdmitProvisionedGenerationCensus(installation)
         ObserveEmptyServingObjectPrefixes(installation)
@@ -1003,8 +986,7 @@ rule CellLimitsComeFromTheNode {
     -- The keepers expire a segment that holds no record after their `segment_expiry_secs`, which is at least 60 · q: a keeper refuses to start below that, and a node cannot see the keepers' value.
     -- Logkeeper bounds an append by its record count, so a node has no batch byte limit.
     -- Each log reports its cell's limits, and a database reads them through its seat's log.
-    -- A key rotation grants readers q plus the clock drift bound before the retiring generation's key goes.
-    -- See: multi/src/main.rs, db/src/log.rs (Stream::cell_limits), db/src/multi/rotation.rs (rotation_plan)
+    -- See: multi/src/main.rs, db/src/db_log.rs (DbLog::cell_limits)
     when: NodeStarted(node)
 
     requires: node.flags.q_cell_ms > 0

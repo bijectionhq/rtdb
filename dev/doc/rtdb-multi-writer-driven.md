@@ -1160,7 +1160,7 @@ The `rtdb` binary no longer reads a binding: `rtdb dev --multi`, `--multi-log` a
 - The repairer handles streams idle for 60 s.
 - Key rotation and keeper retirement use the same mechanism.
 
-Kernel genesis and startup check `quiet_ms ≥ 4 × q_W` and the Logkeeper minimum.
+Writer authority is the head register's compare-and-set and the keeper fence; the keepers' writer silence equals the cell's `q`, which is never zero, and a log tier that disagrees refuses to open.
 Keepers use the stream's configured quiet interval for a competing Custody seal.
 After observing Custody, the preferred writer seeds from that epoch, claims without a quiet guard and applies through the returned head.
 

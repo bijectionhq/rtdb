@@ -51,6 +51,7 @@ check inc 'inc|Inc' '' --glob '*.rs' --glob '*.md' --glob '*.adoc' --glob '*.all
   --glob '!rust/crates/expr/**' --glob '!rust/crates/xtql/**'
 check head_lin '[A-Za-z0-9_]*head_lin[A-Za-z0-9_]*|HeadLin' '' \
   --glob '!rust/crates/fold/src/kafka.rs' --glob '!rust/crates/kafka/src/barrier.rs' --glob '!dev/doc/control-plane-cutover.md'
+check q_W 'q_W|qW|q_w' '' --glob '!dev/doc/control-plane-cutover.md'
 check stamp 'StampSource|ChallengeStamps|StampedInterval|StampDecisionClock|KeeperStamps|NoStamps|FixedStamps|VirtualStamps|with_stamps|STAMP_DRIFT_MICROS' ''
 
 # `drift_micros` is an ordering hint for the Store ordering clock: visibility, expiry, deletion and admission take
