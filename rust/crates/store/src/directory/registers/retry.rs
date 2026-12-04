@@ -5,8 +5,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::due::due_prefix;
-use super::{Db, FORMAT, Tagged, cas, component, read};
-use crate::directory::{Cell, Millis};
+use super::route::Tier;
+use super::{Db, FORMAT, Tagged, cas_provisioning, component, read_provisioning};
+use crate::directory::{Cell, Millis, Pool};
 use crate::directory::store::{ConditionalStore, Expect, Put, Tag};
 
 /// The kind component of a retry record's expiry timer, `due/<cell>/retry/<hh>/<at>/<principal>.<key>`. Pool timers
@@ -59,11 +60,16 @@ pub struct RetryRecord {
     pub outcome: Option<String>,
     /// When the record's timer fires.
     pub expires_at: Millis,
-    /// The outcome is a decision kept for as long as what it made can exist: the timer leaves the record, and the drop
-    /// of the database it made deletes it ([`NamedRecord::fork_decision`](super::named::NamedRecord::fork_decision) names it). Set in the same write as the
-    /// outcome.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub kept: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork: Option<ForkRetry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForkRetry {
+    pub pool: Pool,
+    pub tier: Tier,
+    pub expired: bool,
 }
 
 /// A retry record's expiry timer: `due/<cell>/retry/<hh>/<at>/<principal>.<key>`. Only the control process arms,
@@ -104,12 +110,12 @@ pub struct RetryRegisters<'a> {
 impl RetryRegisters<'_> {
     /// One lifecycle request's retry record.
     pub async fn retry(&self, cell: &Cell, id: &RetryId) -> Result<Option<Tagged<RetryRecord>>> {
-        read(self.store, &id.record_key(cell)?).await
+        read_provisioning(self.store, &id.record_key(cell)?).await
     }
 
     /// The control plane's CAS on a retry record: create-only from absent, then once more to add the outcome.
     pub async fn put_retry(&self, cell: &Cell, id: &RetryId, observed: Option<&Tag>, record: &RetryRecord) -> Result<Put> {
-        cas(self.store, &id.record_key(cell)?, observed, record).await
+        cas_provisioning(self.store, &id.record_key(cell)?, observed, record).await
     }
 
     /// Arms a retry record's expiry timer: create-only, so arming it again is success.
@@ -134,27 +140,33 @@ impl RetryRegisters<'_> {
         Ok(due)
     }
 
-    /// Deletes a retry record whatever it holds: a kept fork decision once its child is dropped.
-    pub async fn forget_retry(&self, cell: &Cell, id: &RetryId) -> Result<()> {
-        self.store.delete(&id.record_key(cell)?).await
+    /// Settles an expiry against the observed retry record before removing the timer.
+    pub async fn expire_retry(&self, timer: &RetryTimer, observed: Option<Tagged<RetryRecord>>) -> Result<bool> {
+        if let Some(mut observed) = observed
+            && observed.value.expires_at == timer.at
+        {
+            match observed.value.fork.as_mut() {
+                Some(fork) if !fork.expired => {
+                    fork.expired = true;
+                    observed.value.outcome = None;
+                    if matches!(self.put_retry(&timer.cell, &timer.id, Some(&observed.tag), &observed.value).await?, Put::Conflict) {
+                        return Ok(false);
+                    }
+                }
+                Some(_) => {}
+                None => self.store.delete(&timer.id.record_key(&timer.cell)?).await?,
+            }
+        }
+        self.store.delete(&timer.key()?).await?;
+        Ok(true)
     }
 
-    /// A fired retry timer: the record first, unless it is [`RetryRecord::kept`], then the timer. A crash between
-    /// leaves the timer, which deletes nothing the next time.
-    pub async fn expire_retry(&self, timer: &RetryTimer) -> Result<()> {
-        let record = timer.id.record_key(&timer.cell)?;
-        if !read::<RetryRecord>(self.store, &record).await?.is_some_and(|observed| observed.value.kept) {
-            self.store.delete(&record).await?;
-        }
-        self.store.delete(&timer.key()?).await
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use super::super::tests::{db, registers};
-    use crate::directory::Pool;
 
     #[tokio::test]
     async fn a_retry_record_is_scoped_per_principal_and_expires_with_its_timer() {
@@ -167,7 +179,7 @@ mod tests {
         assert_eq!(RetryTimer::parse(&timer.key().unwrap()).unwrap(), timer);
         registers.retries().arm_retry(&timer, "control").await.unwrap();
         registers.retries().arm_retry(&timer, "control").await.unwrap();
-        let record = RetryRecord { request: "ab".into(), planned: Some(db(3)), outcome: None, expires_at: 50, kept: false };
+        let record = RetryRecord { request: "ab".into(), planned: Some(db(3)), outcome: None, expires_at: 50, fork: None };
         registers.retries().put_retry(&cell, &alice, None, &record).await.unwrap().applied().unwrap();
         assert_eq!(registers.retries().put_retry(&cell, &alice, None, &record).await.unwrap(), Put::Conflict, "create-only");
         let observed = registers.retries().retry(&cell, &alice).await.unwrap().unwrap();
@@ -178,22 +190,29 @@ mod tests {
         let due = registers.retries().due_retries(&cell, alice.prefix(), 50, 10).await.unwrap();
         assert_eq!(due, vec![timer.clone()]);
         assert!(registers.timers().due(&Pool::new("c"), alice.prefix(), i64::MAX, 10).await.unwrap().is_empty(), "a pool named like the cell lists none");
-        registers.retries().expire_retry(&timer).await.unwrap();
+        let observed = registers.retries().retry(&cell, &timer.id).await.unwrap();
+        assert!(registers.retries().expire_retry(&timer, observed).await.unwrap());
         assert!(registers.retries().retry(&cell, &alice).await.unwrap().is_none());
         assert!(registers.retries().due_retries(&cell, alice.prefix(), i64::MAX, 10).await.unwrap().is_empty());
     }
 
     #[tokio::test]
-    async fn a_kept_retry_record_outlives_its_timer() {
+    async fn fork_expiry_wins_against_a_stale_receipt_write() {
         let registers = registers();
         let cell = Cell::new("c");
         let id = RetryId::new("alice", &[8; 16]);
         let timer = RetryTimer { cell: cell.clone(), at: 50, id: id.clone() };
         registers.retries().arm_retry(&timer, "control").await.unwrap();
-        let kept = RetryRecord { request: "ab".into(), planned: Some(db(3)), outcome: Some("0a".into()), expires_at: 50, kept: true };
-        registers.retries().put_retry(&cell, &id, None, &kept).await.unwrap().applied().unwrap();
-        registers.retries().expire_retry(&timer).await.unwrap();
-        assert_eq!(registers.retries().retry(&cell, &id).await.unwrap().unwrap().value, kept, "the decision stays");
-        assert!(registers.retries().due_retries(&cell, id.prefix(), i64::MAX, 10).await.unwrap().is_empty(), "the timer is gone");
+        let record = RetryRecord {
+            request: "ab".into(), planned: Some(db(3)), outcome: None, expires_at: 50,
+            fork: Some(ForkRetry { pool: Pool::new("p"), tier: Tier::Standard, expired: false }),
+        };
+        let tag = registers.retries().put_retry(&cell, &id, None, &record).await.unwrap().applied().unwrap();
+        let observed = registers.retries().retry(&cell, &id).await.unwrap();
+        assert!(registers.retries().expire_retry(&timer, observed).await.unwrap());
+        let reply = RetryRecord { outcome: Some("0a".into()), ..record };
+        assert_eq!(registers.retries().put_retry(&cell, &id, Some(&tag), &reply).await.unwrap(), Put::Conflict);
+        assert!(registers.retries().retry(&cell, &id).await.unwrap().unwrap().value.fork.unwrap().expired);
+        assert!(registers.retries().due_retries(&cell, id.prefix(), i64::MAX, 10).await.unwrap().is_empty());
     }
 }

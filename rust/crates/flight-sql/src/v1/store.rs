@@ -261,6 +261,7 @@ impl Service {
             self.wire_attachment(call, access).await?
         };
         let driver = database.serving_driver();
+        driver.authorize_provisioned(call.session.caller.principal.user_id()).map_err(error::anomaly)?;
         let current = driver.database_id();
         if let Some(expected) = call.session.timed_store.as_ref().map(|session| session.database_id)
             && (expected != current || !call.session.holds_attachment(&database))

@@ -1,7 +1,8 @@
 use std::time::Duration;
 
-use rtdb_store::directory::Db;
-use rtdb_store::directory::registers::due::DueKind;
+use rtdb_store::directory::{Db, Millis};
+use rtdb_store::directory::registers::due::{DueKind, DueMarker};
+use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use logkeeper_contract::WriteError;
@@ -83,23 +84,107 @@ impl CellLifecycle {
         Ok(Outcome::Created { db })
     }
 
+    pub async fn prepare_fork(
+        &self, parent: Db, child: Db, cut: TerminalCut, evidence: &[u8], window: ChildWindow, expires_at: Millis,
+    ) -> Result<Outcome> {
+        if parent == child {
+            return Err(Anomaly::incorrect("rtdb.multi/fork", "A fork requires a distinct child database"));
+        }
+        let _child_turn = self.hold_turn(child).await;
+        let db_name = child.to_string();
+        if let Some(existing) = self.head(child).await? {
+            unended(&db_name, existing)?;
+            return match self.storage.child_birth(parent, child).await? {
+                rtdb_keys::storage::crypt::lineage::ChildBirth::Forked { at, as_of } if at == cut.position
+                    && as_of.is_none_or(|time| Some(time) == cut.time_micros) => Ok(Outcome::Created { db: child }),
+                _ => Err(Anomaly::new(AnomalyCategory::Forbidden, decide::CLAIMED_ID_TAKEN, "The child id already belongs to another birth")),
+            };
+        }
+
+        let _parent_turn = self.hold_turn(parent).await;
+        let parent_name = parent.to_string();
+        let current = self.head(parent).await?.ok_or_else(|| unknown(&parent_name))?;
+        let place = decide::place(&current, self.options.me);
+        match &place {
+            Place::Ended { .. } => return Ok(Outcome::Gone),
+            Place::Writer(writer) => return Ok(Outcome::Redirect { writer: *writer }),
+            Place::Here | Place::Parked { .. } => {}
+        }
+        let unavailable = || Anomaly::incorrect("rtdb.multi/fork-evidence", "The evidence does not anchor the parent's exact cut");
+        let asked = rtdb_log::WriterSeal::decode(evidence).ok_or_else(unavailable)?;
+        let exact = match self.cut_seal_for(parent, cut.position).await? {
+            Some(exact) => exact,
+            None => self.storage.kept_fork_seal(parent, cut.position).await?.ok_or_else(unavailable)?,
+        };
+        let header = exact.genesis.header();
+        if exact.genesis != asked.genesis
+            || !matches!((exact.seal, asked.seal), (Some(exact), Some(asked))
+                if exact.holds(logkeeper_contract::Lsn(cut.position))
+                    && asked.verifies_batch(&header)
+                    && exact.reseals(&asked))
+        {
+            return Err(unavailable());
+        }
+        let time = match place {
+            Place::Here => {
+                if self.writer(parent).is_none() { self.wake_locked(parent, false).await?; }
+                self.writer(parent).ok_or_else(|| unknown(&parent_name))?.cut_time(cut.position).await?
+            }
+            _ => self.storage.cold_cut_time(parent, cut.position).await?,
+        };
+        if time != cut.time_micros {
+            return Err(unavailable());
+        }
+        let timer = DueMarker::of_db(self.options.pool.clone(), expires_at, DueKind::Fork, child);
+        self.arm(&timer, None).await?;
+        let edge = self.timer(DueKind::ForkEdge, child, self.options.timing.bind);
+        self.arm(&edge, Some(&parent_name)).await?;
+        let from = ForkAt::Position(cut.position);
+        let point = match place {
+            Place::Here => self.fork_root(parent, child, from, window).await?,
+            _ => self.storage.cold_fork_root(parent, child, from, window).await?,
+        };
+        let adopted = self.adopt_child(child, point).await;
+        if self.storage.close_fork_edge(parent, child).await.is_ok() {
+            self.clear(&edge).await;
+        }
+        unended(&db_name, adopted?)?;
+        Ok(Outcome::Created { db: child })
+    }
+
+    pub async fn attach_fork(&self, name: &str, db: Db) -> Result<Outcome> {
+        let _turn = self.hold_turn(db).await;
+        let current = self.head(db).await?.ok_or_else(|| unknown(name))?;
+        let current = unended(name, current)?;
+        self.bind(name, db).await?;
+        if decide::ended_before_bind(self.head(db).await?.as_ref(), current.version) {
+            self.unbind(name, db).await?;
+            return Ok(Outcome::Gone);
+        }
+        Ok(Outcome::Created { db })
+    }
+
     /// Fork steps 5 and 6: the child's `Cold{ForkRoot}` head, adopted on the point's `RootBasis::Fork`, its name, and
     /// the adopt's head re-check.
     async fn settle_child(&self, child: &str, db: Db, point: ForkPoint) -> Result<()> {
-        let created = match self.db_log(db).adopt_fork(point.fork_root, point.basis).await {
-            Ok(created) => created,
-            // The create-only adopt may have landed with its answer lost: the head it left, if any, is this one's.
-            Err(error @ WriteError::Unknown(_)) => {
-                self.head(db).await?.ok_or_else(|| write_error(error))?
-            }
-            Err(error) => return Err(write_error(error)),
-        };
+        let created = self.adopt_child(db, point).await?;
         self.bind(child, db).await?;
         if decide::ended_before_bind(self.head(db).await?.as_ref(), created.version) {
             self.unbind(child, db).await?;
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{child}: the fork ended before its name bound; retry")));
         }
         Ok(())
+    }
+
+    async fn adopt_child(&self, db: Db, point: ForkPoint) -> Result<logkeeper_contract::Versioned<logkeeper_contract::Head>> {
+        Ok(match self.db_log(db).adopt_fork(point.fork_root, point.basis).await {
+            Ok(created) => created,
+            // The create-only adopt may have landed with its answer lost: the head it left, if any, is this one's.
+            Err(error @ WriteError::Unknown(_)) => {
+                self.head(db).await?.ok_or_else(|| write_error(error))?
+            }
+            Err(error) => return Err(write_error(error)),
+        })
     }
 
     /// Fork with a history window: `window`, checked against the child's tier first, else the parent's window at the
@@ -124,6 +209,10 @@ impl CellLifecycle {
     pub async fn cut_seal(&self, parent: &str, position: u64) -> Result<Option<rtdb_log::WriterSeal>> {
         if position == 0 { return Ok(None); }
         let Ok((db, _)) = self.bound(parent).await? else { return Ok(None) };
+        self.cut_seal_for(db, position).await
+    }
+
+    async fn cut_seal_for(&self, db: Db, position: u64) -> Result<Option<rtdb_log::WriterSeal>> {
         let at = logkeeper_contract::Lsn(position);
         if let Some((genesis, seal)) = self.db_log(db).seal_holding(at).await.map_err(rtdb_log::log_error)? {
             return Ok(Some(rtdb_log::WriterSeal { genesis, seal: Some(seal) }));

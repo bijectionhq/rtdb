@@ -104,14 +104,11 @@ impl ControlPlane {
                 {
                     let acted = self.act(&pool, Some(db), &Act::DropQuarantined { name, db }).await?;
                     return match acted.outcome.outcome()? {
-                        Outcome::Done | Outcome::Gone => {
-                            lifecycle_api::forget_fork_decision(self.registers(), &self.control.cell, db).await?;
-                            Ok(Reply::Done)
-                        }
+                        Outcome::Done | Outcome::Gone => Ok(Reply::Done),
                         other => Err(unexpected(&other)),
                     };
                 }
-                match lifecycle_api::drop_named(self.registers(), &self.control.cell, self, &pool, &name).await? {
+                match lifecycle_api::drop_named(self.registers(), self, &pool, &name).await? {
                     Outcome::Done | Outcome::Gone => Ok(Reply::Done),
                     other => Err(unexpected(&other)),
                 }

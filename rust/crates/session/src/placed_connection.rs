@@ -62,6 +62,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
             if local.is_none() { return Err(lost_placement(database)); }
         }
         identity.authorize_database(database, access)?;
+        if let Some(local) = &local { local.serving_driver().authorize_provisioned(identity.user())?; }
         Ok(local)
     }
 
@@ -222,6 +223,7 @@ impl<H: PlacedSessionHost> NativeSessionService<H> {
         node.ensure_open()?;
         identity.authorize_database(&database, DatabaseAccess::Read)?;
         let local = node.catalog().database(&database)?;
+        local.serving_driver().authorize_provisioned(identity.user())?;
         let placement = PlacedSession::new(&local, local.placement_token());
         let memory = Arc::clone(node.memory());
         let service = Arc::new(Self { node, identity, database: database.clone(), placement, memory });

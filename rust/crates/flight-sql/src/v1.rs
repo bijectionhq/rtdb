@@ -373,6 +373,7 @@ impl Service {
         } else {
             self.0.node.catalog().database(&call.database).map_err(error::anomaly)?
         };
+        database.serving_driver().authorize_provisioned(call.session.caller.principal.user_id()).map_err(error::anomaly)?;
         if scoped {
             let driver = database.serving_driver();
             self.serving_scope(call, driver)?;
@@ -420,6 +421,7 @@ impl Service {
     }
 
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<Database>) -> Result<(), Status> {
+        database.serving_driver().authorize_provisioned(call.session.caller.principal.user_id()).map_err(error::anomaly)?;
         if let Some(scope) = call.session.caller.principal.label_scope() {
             scope.revalidate(self.0.node.now()).map_err(error::anomaly)?;
         }

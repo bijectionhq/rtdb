@@ -290,6 +290,10 @@ pub trait Storage: Send + Sync {
     /// born keeping `window` resolved over the parent's.
     fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint>;
     /// [`Writer::cut_time`] of a parked database, read over its newest root.
+    fn kept_fork_seal(&self, _db: Db, _position: u64) -> Fut<'_, Option<rtdb_log::WriterSeal>> {
+        Box::pin(async { Ok(None) })
+    }
+
     fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>>;
     /// How `child` was born of `parent`, as their lineage manifests in the domain store record it, wherever either is
     /// placed and whether or not either is awake (`rtdb_keys::storage::crypt::lineage::child_birth`).

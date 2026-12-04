@@ -130,6 +130,14 @@ impl NodeHeads {
         let Some(named) = self.registers.named_records().named(&self.cell, db).await? else {
             return Ok(Err(gone(GoneCause::Unspecified)));
         };
+        if let Some(provisioned) = &named.value.provisioned {
+            if matches!(provisioned.access, rtdb_store::directory::registers::named::TenantAccess::Hidden) {
+                return Ok(Err(gone(GoneCause::Unspecified)));
+            }
+            if !provisioned.access.admits(principal.user_id()) {
+                return Ok(Err(Reason::Unauthorized(Empty {})));
+            }
+        }
         let name = named.value.name.clone();
         let may_read = match expected_name {
             Some(expected) => expected == name,

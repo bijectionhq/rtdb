@@ -310,6 +310,15 @@ impl Runner {
             DueKind::Unbound | DueKind::Fork => {
                 let db = subject()?;
                 let name = self.registers.timers().marker_name(marker).await?;
+                if marker.kind == DueKind::Fork && name.is_none() {
+                    let nonce = fresh_nonce();
+                    let witness = self.log.clock.witness(&self.log.scope, nonce).await.map_err(log_error)?;
+                    let time = witness.check(&self.log.scope.cell, &nonce, self.log.verifier.as_ref()).map_err(|error| {
+                        rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/witness-unchecked",
+                            format!("The keepers' time witness for {db}'s fork expiry does not check ({error})"))
+                    })?;
+                    if time.lo.div_euclid(1_000) < marker.at { return Ok(()); }
+                }
                 self.requests.end_unbound(db, name).await?;
             }
             DueKind::ForkEdge => {

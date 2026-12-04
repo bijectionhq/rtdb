@@ -104,7 +104,7 @@ impl CellLifecycle {
 
     /// Refuses a claimed `db` that anything ever used, read fresh: a head (an ended one is [`decide::PLANNED_ENDED`]), a
     /// tombstone, or a birth root that a head never followed.
-    async fn unclaimed(&self, name: &str, db: Db) -> Result<()> {
+    pub(super) async fn unclaimed(&self, name: &str, db: Db) -> Result<()> {
         if let Some(existing) = self.head(db).await? { return Err(claim_refused(name, db, &existing.value)); }
         if self.storage.disposed(db).await? {
             return Err(Anomaly::new(AnomalyCategory::Conflict, decide::PLANNED_ENDED, format!("{name}: {db} is disposed")));
@@ -137,14 +137,24 @@ impl CellLifecycle {
 
     /// An `unbound` or `fork` timer fired: if no name binds `db`, end its head. Never ends a bound database.
     pub async fn end_unbound(&self, db: Db, name: Option<&str>) -> Result<Outcome> {
+        let turn = self.turn(db);
+        let _turn = turn.lock().await;
+        let provisioned_name = if name.is_none() {
+            self.registers.named_records().named(self.cell(), db).await?
+                .filter(|named| named.value.provisioned.as_ref().is_some_and(|provisioned| {
+                    matches!(provisioned.access, rtdb_store::directory::registers::named::TenantAccess::Granted { .. })
+                }))
+                .map(|named| named.value.name)
+        } else {
+            None
+        };
+        let name = name.or(provisioned_name.as_deref());
         if let Some(name) = name
             && let Some(observed) = self.registers.names().name(&self.options.pool, name).await?
             && observed.value.serving() == Some(db)
         {
             return Ok(Outcome::Done);
         }
-        let turn = self.turn(db);
-        let _turn = turn.lock().await;
         match decide::unbound(self.head(db).await?.as_ref()) {
             Unbound::End { version, through } => {
                 self.record_drop(db).await?;

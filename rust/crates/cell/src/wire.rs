@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use rtdb_store::directory::registers::suspension::{Resume, ScopeRef, Suspension};
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision};
-use rtdb_store::directory::{Cell, Db, Pool};
+use rtdb_store::directory::{Cell, Db, Millis, Pool};
+use rtdb_store::directory::registers::route::Tier;
 use rtdb_store::directory::registers::{dropped::DropOrigin, named::SurvivingCut};
 use logkeeper_contract::KeyDigest;
 use rtdb_types::{Anomaly, Result};
@@ -18,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use super::edge::writer_digest;
 use super::decide::{LossEvidence, Outcome};
 use super::lifecycle::{CellLifecycle, Planned};
-use super::seam::{ForkAt, RestoreMark, RestorePoints, SourceDeclaration};
+use super::seam::{ChildWindow, ForkAt, RestoreMark, RestorePoints, SourceDeclaration};
 
 /// One lifecycle act a node runs on its own pool's lifecycle.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +40,25 @@ pub enum Act {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         claimed: bool,
     },
+    CreateReserved {
+        name: String,
+        db: Db,
+        tier: Tier,
+        window_secs: Option<u64>,
+        source: Option<SourceDeclaration>,
+        claimed: bool,
+    },
+    CheckUnclaimed { name: String, db: Db },
+    PrepareFork {
+        parent: Db,
+        child: Db,
+        cut: TerminalCut,
+        evidence: Vec<u8>,
+        tier: Tier,
+        expires_at: Millis,
+    },
+    AttachFork { name: String, db: Db },
+    ReadForkTime,
     ReadServingScope { name: String, db: Db },
     /// Drop: `dispose` timer, `seal(End)`, then the name `Dropped`.
     Drop { name: String },
@@ -178,12 +198,14 @@ impl Act {
     /// The name the act is about: the edge ranks the pool's nodes for its database.
     pub fn name(&self) -> &str {
         match self {
-            Self::Create { name, .. } | Self::ReadServingScope { name, .. } | Self::Drop { name } | Self::DropBound { name, .. } | Self::DropQuarantined { name, .. }
+            Self::CreateReserved { name, .. } | Self::CheckUnclaimed { name, .. } | Self::AttachFork { name, .. }
+            | Self::Create { name, .. } | Self::ReadServingScope { name, .. } | Self::Drop { name } | Self::DropBound { name, .. } | Self::DropQuarantined { name, .. }
             | Self::AcceptQuarantine { name, .. } | Self::Restore { name, .. } | Self::MoveOut { name, .. }
             | Self::AdoptMoved { name, .. } | Self::MarkMoved { name, .. } | Self::DeclareLost { name, .. }
             | Self::SetHistoryWindow { name, .. } | Self::RestorePoints { name } | Self::BindSource { name, .. }
             | Self::UnbindSource { name, .. } | Self::SealTerminal { name, .. } | Self::Suspend { name, .. } | Self::Resume { name, .. } => name,
             Self::Fork { parent, .. } => parent,
+            Self::PrepareFork { .. } | Self::ReadForkTime => "fork",
         }
     }
 }
@@ -227,6 +249,8 @@ pub struct RestoredCut {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Acted {
     pub outcome: Answered,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_time_micros: Option<(i64, i64)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<ServingScope>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -314,7 +338,7 @@ pub fn parse_keeper(text: &str) -> Result<u128> {
 pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
     let plain = |outcome: Outcome| Acted {
         outcome: outcome.into(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None, bound_at: None,
-        terminal: None, sealed: None, suspension: None, scope: None,
+        terminal: None, sealed: None, suspension: None, scope: None, fork_time_micros: None,
     };
     let mut acted = match act {
         Act::Create { name, window_secs, db, source, claimed } => {
@@ -325,6 +349,23 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
                 (None, true) => return Err(Anomaly::incorrect("rtdb.multi/create-claim", "A create claims only an id it names")),
             };
             plain(lifecycle.create_windowed_as(&name, window_secs.map(Duration::from_secs), planned, source).await?)
+        }
+        Act::CreateReserved { name, db, tier, window_secs, source, claimed } => {
+            let window = super::decide::create_window(tier, window_secs.map(Duration::from_secs))?;
+            let planned = if claimed { Planned::Claimed(db) } else { Planned::Recorded(db) };
+            plain(lifecycle.create_as(&name, window, Some(planned), source).await?)
+        }
+        Act::CheckUnclaimed { name, db } => {
+            lifecycle.check_unclaimed(&name, db).await?;
+            plain(Outcome::Done)
+        }
+        Act::PrepareFork { parent, child, cut, evidence, tier, expires_at } => {
+            let window = ChildWindow { asked: None, cap: tier.max_history_window() };
+            plain(lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at).await?)
+        }
+        Act::AttachFork { name, db } => plain(lifecycle.attach_fork(&name, db).await?),
+        Act::ReadForkTime => {
+            Acted { fork_time_micros: Some(lifecycle.fork_time().await?), ..plain(Outcome::Done) }
         }
         Act::ReadServingScope { db, .. } => Acted { scope: Some(lifecycle.serving_scope(db).await?), ..plain(Outcome::Done) },
         Act::Drop { name } => plain(lifecycle.drop_name(&name).await?),
@@ -452,7 +493,7 @@ mod tests {
         ] {
             let acted = Acted { terminal: Some(answer), sealed: Some(vec![4; 8]), ..Acted {
                 outcome: Answered::Done, kept: None, points: None, restored: None, cut_time_micros: None, surviving: None,
-                bound_at: None, terminal: None, sealed: None, suspension: None, scope: None,
+                bound_at: None, terminal: None, sealed: None, suspension: None, scope: None, fork_time_micros: None,
             } };
             assert_eq!(serde_json::from_str::<Acted>(&serde_json::to_string(&acted).unwrap()).unwrap(), acted);
         }

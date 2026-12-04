@@ -852,8 +852,8 @@ message EndedHead {
 
 // The lifecycle actions rtdb.adapter.v1.create, drop, fork and restore are
 // unary, carry no rows, and are served by the control plane. Each is
-// idempotent under its retry key: 16 to 64 bytes, scoped to the authenticated
-// principal. An identical retry returns the original outcome.
+// idempotent under a 16- to 64-byte retry key scoped to the authenticated principal.
+// An identical retry returns the original outcome until the key expires.
 
 // rtdb.adapter.v1.create. The database is born parked under name.
 message CreateRequest {
@@ -866,6 +866,11 @@ message CreateRequest {
   // database's writer binds it before the name binds it: a create whose
   // source is refused creates nothing.
   SourceSpec source = 4;
+  // Nonzero, caller-reserved UUIDs, encoded as 16 bytes each.
+  bytes database_id = 5;
+  bytes history_id = 6;
+  // Exact authenticated principal IDs. Every other principal is denied.
+  repeated string grants = 7;
 }
 
 // An external source a database ingests through its own writer. A source
@@ -911,6 +916,7 @@ message SourceCursor {
 message Created {
   bytes database_id = 1;
   ServingScope scope = 2;
+  bytes history_id = 3;
 }
 
 message CreateReply {
@@ -957,39 +963,30 @@ message DropReply {
 enum LifecycleMode {
   // Decide the request, or answer the decision its retry key already holds.
   LIFECYCLE_MODE_ORDER = 0;
-  // Change nothing: answer the decision the retry key holds; NoDecision when
-  // the key holds none; KeyConflict when it holds another request's; and
-  // Unavailable while an earlier attempt may still be deciding.
+  // Replay an existing decision. A fork may complete an earlier attempt under
+  // this key. NoDecision means the key holds no decision or attempt.
+  // KeyConflict means it belongs to another request.
   LIFECYCLE_MODE_REPLAY_ONLY = 1;
 }
 
-// rtdb.adapter.v1.fork. The child is born under child_name, reading the
-// parent's history as of the cut at position at. A fork's decision stays
-// under its retry key until the child is dropped: an identical request,
-// ordered or replayed, answers the same Forked however long after. Once the
-// child is dropped the key holds no decision, as an expired key holds none.
+// rtdb.adapter.v1.fork. The reserved child is parked and has no route until Attach.
+// Replay returns the original receipt until the Store expires the retry key.
+// An expired key always returns ForkNeverAdmitted, including in ORDER mode.
 message ForkRequest {
-  bytes database_id = 1;
+  reserved 1, 3, 4;
+  reserved "database_id", "child_name", "at";
   bytes retry_key = 2;
-  string child_name = 3;
-  // A commit position of the parent within its restorable range.
-  uint64 at = 4;
   LifecycleMode mode = 5;
+  Cut parent_cut = 6;
+  // Exact writer seal of parent_cut, with its segment genesis inline.
+  SealEvidence parent_seal = 7;
+  bytes child_database_id = 8;
 }
 
 message Forked {
   bytes database_id = 1;
-  // The parent's cut the child forked at.
   Cut at = 2;
-  // The exact seal of the parent's batch that holds at, taken before the
-  // first answer and kept in the retry record, so every replay answers it:
-  // from the keepers, or, for a parked parent whose segment is dropped, the
-  // writer's seal in its committed checkpoint when that batch holds at.
-  // Absent only at position zero, at a cut inside an older batch of a
-  // dropped segment, or where the parked checkpoint's evidence is the
-  // keepers' fence certificate. Per SEALREC-v1 nothing anchors such a cut
-  // after the drop, and a custody consumer must refuse to anchor on a reply
-  // without a seal.
+  // The Exact seal of at, with its segment genesis inline on every answer.
   SealEvidence sealed = 3;
   ServingScope scope = 4;
 }
@@ -997,6 +994,22 @@ message Forked {
 message ForkReply {
   oneof outcome {
     Forked forked = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// rtdb.adapter.v1.attach. Publishes a fork ordered by the same principal.
+// Repeating the same name and grants returns the attached database.
+message AttachRequest {
+  bytes child_database_id = 1;
+  bytes fork_retry_key = 2;
+  string name = 3;
+  repeated string grants = 4;
+}
+
+message AttachReply {
+  oneof outcome {
+    Created attached = 1;
     Refusal refusal = 2;
   }
 }
@@ -1512,6 +1525,7 @@ message Refusal {
     WriterEpochStale writer_epoch_stale = 47;
     CutRetired cut_retired = 48;
     CutUnsealable cut_unsealable = 49;
+    Empty fork_never_admitted = 50;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

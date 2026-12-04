@@ -210,6 +210,7 @@ pub trait Health: Send + Sync {
 #[async_trait]
 pub trait ServingDriver: Send + Sync {
     fn database_id(&self) -> [u8; 16];
+    fn authorize_provisioned(&self, _principal: Option<&str>) -> Result<()> { Ok(()) }
     fn features(&self) -> &[&str];
     fn token_authority(&self) -> Option<TokenAuthority> { None }
     fn uses_database_tokens(&self) -> bool { false }

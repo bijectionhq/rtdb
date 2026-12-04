@@ -48,7 +48,7 @@ impl PoolWatch {
             .map(|cursor| (cursor.database_id, cursor.last))
             .collect();
         let names = self
-            .names(&node.registers, principal, request.after_name)
+            .names(&node.registers, &node.cell, principal, request.after_name)
             .await
             .map_err(|error| refusal(&error))?;
         let next_name = (names.len() == NAMES_PER_PAGE).then(|| names[NAMES_PER_PAGE - 1].clone());
@@ -133,6 +133,7 @@ impl PoolWatch {
     async fn names(
         &self,
         registers: &Registers,
+        cell: &Cell,
         principal: &Principal,
         mut after: Option<String>,
     ) -> Result<Vec<String>> {
@@ -144,16 +145,18 @@ impl PoolWatch {
                 .await?;
             after = names.last().cloned();
             let end = names.len() < NAMES_PER_PAGE;
-            visible.extend(
-                names
-                    .into_iter()
-                    .filter(|name| {
-                        principal
-                            .authorize_database(name, DatabaseAccess::Read)
-                            .is_ok()
-                    })
-                    .take(NAMES_PER_PAGE - visible.len()),
-            );
+            for name in names {
+                if principal.authorize_database(&name, DatabaseAccess::Read).is_err() {
+                    continue;
+                }
+                let Some(db) = registers.names().name(&self.pool, &name).await?.and_then(|name| name.value.serving()) else {
+                    continue;
+                };
+                if registers.named_records().admits(cell, db, principal.user_id()).await? {
+                    visible.push(name);
+                    if visible.len() == NAMES_PER_PAGE { break; }
+                }
+            }
             if end || visible.len() == NAMES_PER_PAGE {
                 return Ok(visible);
             }

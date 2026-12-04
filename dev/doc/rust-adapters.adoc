@@ -112,3 +112,16 @@ A result with a known floating-point list type uses the corresponding PostgreSQL
 Fixed-size lists use the same result mapping as variable-length lists.
 A list containing both float widths maps to `float8[]`.
 An untyped result can still use the session's configured fallback format.
+
+
+=== Provisioning routes
+
+Create takes the reserved database and history UUIDs and the route name.
+The control plane installs the supplied exact principal grants and the default tenant deny in one Store write before the route resolves.
+Normal credential and serving-scope checks still apply to the granted principals.
+
+Fork takes a reserved child UUID, a retry key scoped to the authenticated principal, and a parent cut with its Exact writer seal and inline segment genesis.
+The child is parked and hidden until the ordering principal calls Attach with the child UUID, fork retry key, route name and exact principal grants.
+An identical Fork returns the original child, cut and Exact seal, including its genesis.
+Store expiry is ordered by compare-and-set after the keeper time witness reaches the deadline.
+After expiry, both order and replay answer `ForkNeverAdmitted` for that key.

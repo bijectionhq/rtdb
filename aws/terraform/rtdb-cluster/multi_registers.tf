@@ -11,8 +11,8 @@
 #   due/<pool>/<hh>/<due_at>/...    create-only timer markers           that pool's nodes; create-only, then delete
 #   dropped/<pool>/<db>             first Drop receipt             that pool's nodes; create-only, then delete
 #   route/<cell>/<name>             name → pool                         the `control` role only; create-only or if-match
-#   named/<cell>/<db>               db → {name, lost_successor}         the `control` role only; create-only or if-match
-#   retry/<cell>/<hh>/<p>/<key>     lifecycle retry-key record          the `control` role only; create, if-match, delete
+#   named/<cell>/<db>               birth name, tenant grants and loss         the `control` role only; create-only or if-match
+#   retry/<cell>/<hh>/<p>/<key>     lifecycle retry decision or fork expiry          the `control` role only; create, if-match, delete
 #   due/<cell>/retry/<hh>/...       retry-key expiry timers             the `control` role only; create-only, then delete
 #   hint/<cell>/<zone>/b<prefix>/...      self-written keeper hints           the keeper role (multi_keeper.tf)
 #   parked-seal/<cell>/<db>         exact seal at the newest parked end the cell's nodes; create-only or if-match
@@ -104,7 +104,7 @@ locals {
   ) }
   # The control process serves the adapter's lifecycle actions (multi/src/lifecycle_api.rs): `named/` maps a
   # database id back to its name, `retry/` holds per-principal retry keys, and `due/<cell>/retry/` their expiry
-  # timers, written before the record (timer before decision). Retry records and fired timers are deleted.
+  # timers, written before the record (timer before decision). Fork expiry retains a CASed refusal.
   multi_control_named_prefix = local.multi_services ? "named/${local.multi_config.cell}/" : null
   multi_control_retry_prefix = local.multi_services ? "retry/${local.multi_config.cell}/" : null
   multi_control_due_prefix   = local.multi_services ? "due/${local.multi_config.cell}/retry/" : null

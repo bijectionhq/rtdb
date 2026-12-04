@@ -11,7 +11,7 @@
 //! | `due/<pool>/<hh>/<at>/<kind>/<id>` | [`DueMarker`](due::DueMarker): a timer | a node of that pool | create only; delete once done |
 //! | `dropped/<pool>/<db>` | [`DropRecord`](dropped::DropRecord): the first Drop receipt and its legal erasure deadline | the pool's nodes | create-only, then delete |
 //! | `named/<cell>/<db>` | [`NamedRecord`](named::NamedRecord): the name a database was born under, and its declared-loss successor | the control plane | create-only, then CAS |
-//! | `retry/<cell>/<hh>/<principal>/<key>` | [`RetryRecord`](retry::RetryRecord): one lifecycle request under its retry key | the control plane | create-only, then one CAS; delete on expiry unless kept |
+//! | `retry/<cell>/<hh>/<principal>/<key>` | [`RetryRecord`](retry::RetryRecord): one lifecycle request under its retry key | the control plane | create-only, then CAS; retain an expired fork key |
 //! | `due/<cell>/retry/<hh>/<at>/<principal>.<key>` | [`RetryTimer`](retry::RetryTimer): a retry record's expiry | the control plane | create only, before the record; delete once done |
 //! | `parked-seal/<cell>/<db>` | [`ParkedSeal`](parked_seal::ParkedSeal): the exact seal at the newest parked end, with its genesis | the node that parks it | CAS, before it drops the segment |
 //! | `suspension/<cell>/<db>` | [`SuspensionRecord`](suspension::SuspensionRecord): a database's hard suspension and its resume, which every wake reads before it seals `Hot` | the node that suspends, parks or resumes the database | create-only, then CAS |
@@ -55,6 +55,7 @@ pub mod parked_seal;
 
 /// The format every record this module writes carries (L8).
 pub const FORMAT: u32 = 1;
+const PROVISIONING_FORMAT: u32 = 2;
 
 /// A database id: one history, never reused. The RTDB id `rtdb_types::log_address::db_ref` addresses Logkeeper by, as text in keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -87,16 +88,24 @@ struct Envelope<T> {
 }
 
 fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>> {
-    serde_json::to_vec(&Envelope { format: FORMAT, value }).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))
+    encode_at(FORMAT, value)
+}
+
+fn encode_at<T: Serialize>(format: u32, value: &T) -> Result<Vec<u8>> {
+    serde_json::to_vec(&Envelope { format, value }).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))
 }
 
 fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+    decode_at(FORMAT, bytes)
+}
+
+fn decode_at<T: DeserializeOwned>(expected: u32, bytes: &[u8]) -> Result<T> {
     #[derive(Deserialize)]
     struct Format {
         format: u32,
     }
     let format: Format = serde_json::from_slice(bytes).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
-    if format.format != FORMAT {
+    if format.format != expected {
         return Err(Anomaly::incorrect("rtdb.directory/format-unsupported", format!("Register format {} is not readable here", format.format)));
     }
     let envelope: Envelope<T> = serde_json::from_slice(bytes).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
@@ -120,6 +129,15 @@ async fn read<T: DeserializeOwned>(store: &dyn ConditionalStore, key: &str) -> R
 async fn cas<T: Serialize>(store: &dyn ConditionalStore, key: &str, observed: Option<&Tag>, value: &T) -> Result<Put> {
     let expect = observed.map_or(Expect::Absent, |tag| Expect::Tag(tag.clone()));
     store.put(key, encode(value)?, expect).await
+}
+
+async fn read_provisioning<T: DeserializeOwned>(store: &dyn ConditionalStore, key: &str) -> Result<Option<Tagged<T>>> {
+    store.get(key).await?.map(|(bytes, tag)| Ok(Tagged { value: decode_at(PROVISIONING_FORMAT, &bytes)?, tag })).transpose()
+}
+
+async fn cas_provisioning<T: Serialize>(store: &dyn ConditionalStore, key: &str, observed: Option<&Tag>, value: &T) -> Result<Put> {
+    let expect = observed.map_or(Expect::Absent, |tag| Expect::Tag(tag.clone()));
+    store.put(key, encode_at(PROVISIONING_FORMAT, value)?, expect).await
 }
 
 /// Every key under `prefix`, paging through the listing.
@@ -200,6 +218,12 @@ impl Registers {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_register_from_before_reserved_provisioning_is_refused() {
+        let bytes = br#"{"format":1,"value":{"name":"orders"}}"#;
+        assert_eq!(super::decode_at::<super::named::NamedRecord>(super::PROVISIONING_FORMAT, bytes).unwrap_err().code, "rtdb.directory/format-unsupported");
+    }
+
     use super::*;
     use crate::directory::store::FileStore;
 

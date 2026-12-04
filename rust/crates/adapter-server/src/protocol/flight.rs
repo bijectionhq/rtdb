@@ -53,6 +53,7 @@ pub enum Verb {
     Create,
     Drop,
     Fork,
+    Attach,
     Restore,
     SealTerminal,
     BindSource,
@@ -91,6 +92,7 @@ impl Verb {
             b"rtdb.adapter.v1.create" => Some(Self::Create),
             b"rtdb.adapter.v1.drop" => Some(Self::Drop),
             b"rtdb.adapter.v1.fork" => Some(Self::Fork),
+            b"rtdb.adapter.v1.attach" => Some(Self::Attach),
             b"rtdb.adapter.v1.restore" => Some(Self::Restore),
             b"rtdb.adapter.v1.seal_terminal" => Some(Self::SealTerminal),
             b"rtdb.adapter.v1.bind_source" => Some(Self::BindSource),
@@ -104,7 +106,7 @@ impl Verb {
 
     /// Served by the control plane through `lifecycle_exchange`, not by a database route.
     pub fn is_lifecycle(self) -> bool {
-        matches!(self, Self::Create | Self::Drop | Self::Fork | Self::Restore | Self::SealTerminal | Self::BindSource | Self::UnbindSource
+        matches!(self, Self::Create | Self::Drop | Self::Fork | Self::Attach | Self::Restore | Self::SealTerminal | Self::BindSource | Self::UnbindSource
             | Self::Suspend | Self::ReadSuspension | Self::Resume)
     }
 }
@@ -265,6 +267,7 @@ pub trait LifecycleBackend: Send + Sync + 'static {
     async fn create(&self, request: proto::CreateRequest) -> Outcome<proto::Created>;
     async fn drop_database(&self, request: proto::DropRequest) -> Outcome<proto::Dropped>;
     async fn fork(&self, request: proto::ForkRequest) -> Outcome<proto::Forked>;
+    async fn attach(&self, request: proto::AttachRequest) -> Outcome<proto::Created>;
     /// Restore the database in place, keeping its id.
     async fn restore(&self, request: proto::RestoreRequest) -> Outcome<proto::RestoreDone>;
     /// Seal the database terminally in favour of its successor (TERM-v1): one decision under the retry key, which an
@@ -287,6 +290,7 @@ impl LifecycleBackend for Box<dyn LifecycleBackend> {
     async fn create(&self, request: proto::CreateRequest) -> Outcome<proto::Created> { (**self).create(request).await }
     async fn drop_database(&self, request: proto::DropRequest) -> Outcome<proto::Dropped> { (**self).drop_database(request).await }
     async fn fork(&self, request: proto::ForkRequest) -> Outcome<proto::Forked> { (**self).fork(request).await }
+    async fn attach(&self, request: proto::AttachRequest) -> Outcome<proto::Created> { (**self).attach(request).await }
     async fn restore(&self, request: proto::RestoreRequest) -> Outcome<proto::RestoreDone> { (**self).restore(request).await }
     async fn seal_terminal(&self, request: proto::SealTerminalRequest) -> Outcome<proto::TerminalSealed> {
         (**self).seal_terminal(request).await
@@ -725,7 +729,7 @@ async fn unary(
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
         Verb::Heads | Verb::PoolWatch | Verb::ServingScope => unreachable!("directory reads are served by heads_exchange"),
-        Verb::Create | Verb::Drop | Verb::Fork | Verb::Restore | Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource
+        Verb::Create | Verb::Drop | Verb::Fork | Verb::Attach | Verb::Restore | Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource
         | Verb::Suspend | Verb::ReadSuspension | Verb::Resume => {
             unreachable!("lifecycle commands are served by lifecycle_exchange")
         }
@@ -965,9 +969,12 @@ async fn lifecycle(
             use proto::create_reply::Outcome;
             let request: proto::CreateRequest = decode_control(frame)?;
             validate::create(&request)?;
+            let ids = (request.database_id.clone(), request.history_id.clone());
             let outcome = match backend.create(request).await {
                 Ok(created) => {
-                    validate::database_id(&created.database_id, "adapter create")?;
+                    if (created.database_id.clone(), created.history_id.clone()) != ids {
+                        return Err(Status::internal("adapter create answered another database or history"));
+                    }
                     validate::serving_scope_reply(created.scope.as_ref(), &created.database_id)?;
                     Outcome::Created(created)
                 }
@@ -1007,10 +1014,10 @@ async fn lifecycle(
             use proto::fork_reply::Outcome;
             let request: proto::ForkRequest = decode_control(frame)?;
             validate::fork(&request)?;
-            let (parent, at) = (request.database_id.clone(), request.at);
+            let (parent_cut, child) = (request.parent_cut.clone(), request.child_database_id.clone());
             let outcome = match backend.fork(request).await {
                 Ok(forked) => {
-                    validate::forked(&forked, &parent, at)?;
+                    validate::forked(&forked, parent_cut.as_ref(), &child)?;
                     Outcome::Forked(forked)
                 }
                 Err(reason) => Outcome::Refusal(refusal(reason)),
@@ -1022,6 +1029,23 @@ async fn lifecycle(
                 Rows::empty(),
                 options,
             )
+        }
+        Verb::Attach => {
+            use proto::attach_reply::Outcome;
+            let request: proto::AttachRequest = decode_control(frame)?;
+            validate::attach(&request)?;
+            let child = request.child_database_id.clone();
+            let outcome = match backend.attach(request).await {
+                Ok(attached) => {
+                    if attached.database_id != child {
+                        return Err(Status::internal("adapter attach answered another child"));
+                    }
+                    validate::serving_scope_reply(attached.scope.as_ref(), &child)?;
+                    Outcome::Attached(attached)
+                }
+                Err(reason) => Outcome::Refusal(refusal(reason)),
+            };
+            encode_frame(proto::AttachReply { outcome: Some(outcome) }, Rows::empty(), options)
         }
         Verb::Restore => {
             use proto::restore_reply::Outcome;

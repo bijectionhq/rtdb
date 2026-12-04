@@ -28,7 +28,9 @@ pub(crate) fn store_denial(caller: &Caller<rtdb_session::auth::Principal>, datab
     if driver.database_id() != expected {
         return Status::failed_precondition("The store database id changed");
     }
-    match caller.principal.authorize_database(database.name(), DatabaseAccess::Read) {
+    match driver.authorize_provisioned(Some(principal))
+        .and_then(|_| caller.principal.authorize_database(database.name(), DatabaseAccess::Read))
+    {
         Err(error) if error.code == "xtdb.authz/database-not-granted" => {
             let denial = proto::StoreAccessDenial {
                 database: database.name().into(), database_id: expected.to_vec(), principal: principal.into(),

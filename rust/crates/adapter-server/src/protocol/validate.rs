@@ -630,6 +630,8 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
 }
 
 pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
+    reserved_uuid(&request.database_id)?;
+    reserved_uuid(&request.history_id)?;
     require(!request.name.is_empty(), "adapter create requires a name")?;
     require(
         request.source.as_ref().is_none_or(|source| !source.kind.is_empty() && !source.credential.is_empty()),
@@ -677,20 +679,34 @@ fn custody_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Result<(), Sta
     Ok(())
 }
 
-pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
-    retry_key(&request.retry_key)?;
-    require(!request.child_name.is_empty(), "adapter fork requires a child name")
+fn reserved_uuid(bytes: &[u8]) -> Result<(), Status> {
+    database(bytes)?;
+    require(bytes.iter().any(|byte| *byte != 0), "adapter provisioning requires nonzero UUIDs")
 }
 
-pub(super) fn forked(forked: &proto::Forked, parent: &[u8], at: u64) -> Result<(), Status> {
-    database_id(&forked.database_id, "adapter fork named an invalid child")?;
-    serving_scope_reply(forked.scope.as_ref(), &forked.database_id)?;
-    outcome_cut(forked.at.as_ref(), parent)?;
-    if forked.database_id.as_ref() == parent || forked.at.as_ref().is_none_or(|cut| cut.position != at) {
-        return Err(Status::internal("adapter fork did not fork at the requested cut"));
+pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
+    reserved_uuid(&request.child_database_id)?;
+    retry_key(&request.retry_key)?;
+    let cut = request.parent_cut.as_ref().ok_or_else(|| Status::invalid_argument("adapter fork requires a parent cut"))?;
+    database(&cut.database_id)?;
+    require(cut.database_id != request.child_database_id, "adapter fork requires a distinct child")?;
+    require(request.parent_seal.is_some() && cut.time_micros.is_some(), "adapter fork requires an exact cut and its writer seal")?;
+    custody_seal(request.parent_seal.as_ref(), cut.position)
+        .map_err(|_| Status::invalid_argument("adapter fork requires an Exact seal with inline genesis"))
+}
+
+pub(super) fn forked(forked: &proto::Forked, parent: Option<&proto::Cut>, child: &[u8]) -> Result<(), Status> {
+    serving_scope_reply(forked.scope.as_ref(), child)?;
+    if forked.database_id.as_ref() != child || forked.at.as_ref() != parent || forked.sealed.is_none() {
+        return Err(Status::internal("adapter fork answered another decision or omitted its seal"));
     }
-    custody_seal(forked.sealed.as_ref(), at)
+    custody_seal(forked.sealed.as_ref(), parent.map_or(0, |cut| cut.position))
+}
+
+pub(super) fn attach(request: &proto::AttachRequest) -> Result<(), Status> {
+    reserved_uuid(&request.child_database_id)?;
+    retry_key(&request.fork_retry_key)?;
+    require(!request.name.is_empty(), "adapter attach requires a route name")
 }
 
 pub(super) fn serving_scope_request(request: &proto::ServingScopeRequest) -> Result<(), Status> {

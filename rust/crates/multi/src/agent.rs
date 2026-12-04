@@ -397,9 +397,23 @@ impl Agent {
         Some((InUse { agent: self.me.clone(), db_id, version: tenancy.version }, tenancy.version))
     }
 
+    async fn tenant_access(&self, db: Db) -> Result<Option<rtdb_store::directory::registers::named::TenantAccess>> {
+        use rtdb_store::directory::registers::{name::NameRecord, named::TenantAccess};
+        let Some(named) = self.registers.named_records().named(self.cell.cell(), db).await? else { return Ok(None); };
+        let Some(provisioned) = named.value.provisioned else { return Ok(None); };
+        let bound = self.registers.names().name(&self.pool, &named.value.name).await?
+            .and_then(|name| NameRecord::serving(&name.value)) == Some(db);
+        Ok(Some(if bound { provisioned.access } else { TenantAccess::Hidden }))
+    }
+
     /// Serves `db_id` here if this node writes it, wakes it if it is parked, fails it over if its writer is silent, and
     /// otherwise redirects to its writer. `Accept` carries the serving scope this node installed.
-    pub async fn wake_verdict(&self, db_id: LineageDbId) -> Result<Verdict> { self.wake_with(db_id, false).await }
+    pub async fn wake_verdict(&self, db_id: LineageDbId) -> Result<Verdict> {
+        if matches!(self.tenant_access(Db(db_id.0)).await?, Some(rtdb_store::directory::registers::named::TenantAccess::Hidden)) {
+            return Ok(Verdict::Gone { rescope: None });
+        }
+        self.wake_with(db_id, false).await
+    }
 
     /// A planned move's second half: the old writer stopped and fenced its segment and asks this node to seal the head
     /// to itself (`Hot{old} → Hot{me}`), since a seal installs only the sealer's own key.
@@ -654,7 +668,8 @@ impl Agent {
         if !self.loss_declared(db, database.lost_parent()).await? {
             return Err(loss_undeclared(db));
         }
-        let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory())));
+        let access = self.tenant_access(db).await?;
+        let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory())).with_tenant_access(access));
         let placement = PlacementAt { database: db_id.0, version: version.0, segment };
         self.node.attach_multi(catalog_name(db_id), Arc::clone(&serving), placement, permit).await?;
         let jobs = Arc::new(Notify::new());
@@ -1080,6 +1095,15 @@ impl Storage for NodeStorage {
             let buffers = self.agent()?.databases.storage().buffers();
             rtdb_fold::placed_roots::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
             Ok(ForkPoint { fork_root: cold.root, basis: basis.basis() })
+        })
+    }
+
+    fn kept_fork_seal(&self, db: Db, position: u64) -> Fut<'_, Option<rtdb_log::WriterSeal>> {
+        Box::pin(async move {
+            let agent = self.agent()?;
+            let storage = agent.databases.storage();
+            let kept = rtdb_writer::read_kept_cut(storage.buffers().object_store().as_ref(), storage.domain_name(), db.0, Lsn(position)).await?;
+            Ok(kept.map(|(_, seal)| seal))
         })
     }
 

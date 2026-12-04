@@ -509,10 +509,11 @@ async fn a_deployment_create_without_a_lifecycle_route_is_unsupported() {
 impl rtdb_adapter_server::protocol::LifecycleBackend for BoundLifecycle {
     async fn create(&self, request: proto::CreateRequest) -> Outcome<proto::Created> {
         self.creates.lock().unwrap().push((self.principal.clone(), request.name));
-        Ok(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()) })
+        Ok(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()), history_id: TENANT.to_wire() })
     }
     async fn drop_database(&self, _: proto::DropRequest) -> Outcome<proto::Dropped> { unreachable!() }
     async fn fork(&self, _: proto::ForkRequest) -> Outcome<proto::Forked> { unreachable!() }
+    async fn attach(&self, _: proto::AttachRequest) -> Outcome<proto::Created> { unreachable!() }
     async fn restore(&self, _: proto::RestoreRequest) -> Outcome<proto::RestoreDone> { unreachable!() }
     async fn seal_terminal(&self, _: proto::SealTerminalRequest) -> Outcome<proto::TerminalSealed> { unreachable!() }
     async fn bind_source(&self, _: proto::BindSourceRequest) -> Outcome<proto::SourceBound> { unreachable!() }
@@ -541,12 +542,12 @@ async fn a_create_relayed_through_the_lifecycle_route_reaches_the_backend_under_
     let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
     let request = client.request(stream::iter(adapter_request(
         "rtdb.adapter.v1.create",
-        [proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), window_micros: None, source: None }],
+        [proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), database_id: TENANT.to_wire(), history_id: TENANT.to_wire(), ..Default::default() }],
     )));
     let response: Vec<_> = client.client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
     let [_, reply] = response.as_slice() else { panic!("expected the schema and one Create reply") };
     let outcome = proto::CreateReply::decode(reply.app_metadata.clone()).unwrap().outcome.unwrap();
-    assert_eq!(outcome, proto::create_reply::Outcome::Created(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()) }));
+    assert_eq!(outcome, proto::create_reply::Outcome::Created(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()), history_id: TENANT.to_wire() }));
     assert_eq!(*route.creates.lock().unwrap(), [("xtdb".to_owned(), "ledger".to_owned())]);
     running.stop().await;
 }

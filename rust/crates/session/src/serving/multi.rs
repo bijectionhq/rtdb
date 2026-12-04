@@ -39,6 +39,7 @@ pub struct MultiServing {
     jobs: std::sync::Mutex<Option<CancellationToken>>,
     source: std::sync::Mutex<Option<RunningSource>>,
     database_id: [u8; 16],
+    access: Option<rtdb_store::directory::registers::named::TenantAccess>,
     tokens: TokenAuthority,
     features: Vec<&'static str>,
     memory: Arc<MemoryBudget>,
@@ -338,6 +339,7 @@ impl MultiServing {
             features,
             database,
             storage: buffers,
+            access: None,
             writes,
             jobs: Default::default(),
             source: Default::default(),
@@ -350,6 +352,11 @@ impl MultiServing {
             exact_mirror,
             quorum_head: FreshViewCoalescer::default(),
         }
+    }
+
+    pub fn with_tenant_access(mut self, access: Option<rtdb_store::directory::registers::named::TenantAccess>) -> Self {
+        self.access = access;
+        self
     }
 
     pub fn with_writer_work_gate(mut self, gate: Option<Arc<WriterWorkGate>>) -> Self {
@@ -724,6 +731,14 @@ impl MultiServing {
 impl ServingDriver for MultiServing {
     fn database_id(&self) -> [u8; 16] {
         self.database_id
+    }
+
+    fn authorize_provisioned(&self, principal: Option<&str>) -> Result<()> {
+        if self.access.as_ref().is_none_or(|access| access.admits(principal)) {
+            return Ok(());
+        }
+        Err(Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "xtdb.authz/database-not-granted",
+            "The authenticated principal has no grant for this database"))
     }
 
     fn token_authority(&self) -> Option<TokenAuthority> { Some(self.tokens.clone()) }

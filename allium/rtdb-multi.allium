@@ -116,6 +116,18 @@ contract DomainCollection {
         -- A parent registers each root its fold pins for a fork child with its other roots, so a pin needs no object of its own.
         -- A root reaches its catalog pages and every published object its table descriptors name.
 
+    @invariant ProvisionedRouteHasAccess
+        -- Create reserves the caller's database UUID, history UUID and route name.
+        -- One Store write installs exact principal grants and the tenant deny before the name binds.
+        -- A principal outside the grants is denied.
+
+    @invariant ForkAttachesAfterAdmission
+        -- The parent cut and its verified Exact writer seal determine a parked child with the caller's reserved UUID.
+        -- The child has no tenant route until Attach installs its grants and binds its name.
+        -- The authenticated ordering principal's retry key returns the original child, cut and Exact seal with inline genesis until Store expiry.
+        -- A Store compare-and-set settles expiry, and all later uses of the same key answer ForkNeverAdmitted.
+        -- A due marker with no retry record settles and is removed.
+
     @invariant ForkCutInTheGenesis
         -- A fork child's log genesis commits to its cut, the parent's root and position, and a log whose genesis names a cut is a fork child.
         -- The child's first writer appends `Forked` with that cut when the log is empty, and opens from the parent root until its own first publish.

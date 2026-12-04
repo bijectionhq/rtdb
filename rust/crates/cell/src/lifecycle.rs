@@ -184,6 +184,20 @@ impl CellLifecycle {
         }
     }
 
+    pub(crate) async fn check_unclaimed(&self, name: &str, db: Db) -> Result<()> {
+        self.unclaimed(name, db).await
+    }
+
+    pub(crate) async fn fork_time(&self) -> Result<(i64, i64)> {
+        let nonce = crate::timers::fresh_nonce();
+        let witness = self.own.clock.witness(&self.own.scope, nonce).await.map_err(log_error)?;
+        let time = witness.check(&self.own.scope.cell, &nonce, self.own.verifier.as_ref()).map_err(|error| {
+            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/witness-unchecked",
+                format!("The keepers' time witness for fork expiry does not check ({error}); retry"))
+        })?;
+        Ok((time.lo, time.hi))
+    }
+
     pub async fn serving_scope(&self, db: Db) -> Result<crate::wire::ServingScope> {
         let (head, epoch) = self.db_log(db).head_with_epoch().await.map_err(log_error)?;
         if matches!(head.value, Head::End { .. }) { return Err(log_error(Refusal::NotFound)); }

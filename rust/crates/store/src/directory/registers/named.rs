@@ -3,9 +3,12 @@
 use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
 
+use std::collections::BTreeSet;
+
 use super::retry::RetryId;
-use super::{Db, Tagged, cas, component, read};
-use crate::directory::Cell;
+use super::{Db, Tagged, cas_provisioning, component, read_provisioning};
+use crate::directory::{Cell, Pool};
+use super::route::Tier;
 use crate::directory::store::{ConditionalStore, Put, Tag};
 
 /// `named/<cell>/<db>`: the name a database was born under, written by the control plane when it plans a create or a
@@ -19,9 +22,8 @@ pub struct NamedRecord {
     /// The declared loss of this database, recorded before the seal that decides it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loss: Option<LossRecord>,
-    /// The kept retry record of the fork that made this database, which its drop deletes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fork_decision: Option<RetryId>,
+    pub provisioned: Option<Provisioned>,
     /// For a loss successor, the lost database whose `loss` names it: a declaration retried once the name binds this
     /// database finds the loss to complete through it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -29,7 +31,33 @@ pub struct NamedRecord {
 }
 
 impl NamedRecord {
-    pub fn new(name: impl Into<String>) -> Self { Self { name: name.into(), loss: None, fork_decision: None, succeeds: None } }
+    pub fn new(name: impl Into<String>) -> Self { Self { name: name.into(), loss: None, provisioned: None, succeeds: None } }
+}
+
+/// A caller-reserved database and the decision that owns its birth.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Provisioned {
+    pub owner: RetryId,
+    pub request: String,
+    pub pool: Pool,
+    pub tier: Tier,
+    pub history: uuid::Uuid,
+    pub access: TenantAccess,
+    pub is_fork: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TenantAccess {
+    Hidden,
+    Granted { principals: BTreeSet<String> },
+}
+
+impl TenantAccess {
+    pub fn admits(&self, principal: Option<&str>) -> bool {
+        matches!(self, Self::Granted { principals } if principal.is_some_and(|principal| principals.contains(principal)))
+    }
 }
 
 /// A declared loss: the successor that continues the history, and the prefix the lost database and the successor
@@ -74,13 +102,18 @@ impl NamedRegisters<'_> {
 
     /// The name `db` was born under, as the control plane recorded it.
     pub async fn named(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<NamedRecord>>> {
-        read(self.store, &Self::named_key(cell, db)?).await
+        read_provisioning(self.store, &Self::named_key(cell, db)?).await
+    }
+
+    pub async fn admits(&self, cell: &Cell, db: Db, principal: Option<&str>) -> Result<bool> {
+        Ok(self.named(cell, db).await?.and_then(|named| named.value.provisioned)
+            .is_none_or(|provisioned| provisioned.access.admits(principal)))
     }
 
     /// The control plane's CAS on `named/<cell>/<db>` (absent `observed`: create-only).
     pub async fn put_named(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &NamedRecord) -> Result<Put> {
         component("name", &record.name)?;
-        cas(self.store, &Self::named_key(cell, db)?, observed, record).await
+        cas_provisioning(self.store, &Self::named_key(cell, db)?, observed, record).await
     }
 
     /// Deletes `db`'s `named/` record: a loss successor whose declaration was refused, which no name ever bound.
