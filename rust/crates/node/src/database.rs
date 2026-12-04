@@ -483,6 +483,8 @@ impl DatabaseFactory {
                 None => self.resources.serving_driver(&name, &configuration, &cancellation)?,
             };
             let files = serving.as_ref().and_then(|driver| driver.files());
+            let fragment_origin = application_placement.and(serving.as_ref())
+                .map(|driver| rtdb_query::FragmentOrigin { database: driver.database_id() });
             let can_attach_native = serving.is_none() && self.options.replication.enabled && configuration.external_source.is_none();
             if sealed_local_erasure && (!can_attach_native || !self.options.default_v1_serving || self.options.owned_relations) {
                 return Err(local_erasure_unavailable());
@@ -617,9 +619,6 @@ impl DatabaseFactory {
             if sealed_local_erasure { maintenance_options.automatic_gc = false; }
             let supervisor = MaintenanceSupervisor { replication: replication.clone(), compaction: compaction.clone(), artefacts: artefacts.clone(),
                 options: maintenance_options, source };
-            let fragment_origin = resources.fragment_storage.map(|storage| rtdb_query::FragmentOrigin {
-                storage, replica_epoch: logs.replica_epoch.0,
-            });
             let mut default_native_handle = None;
             if let Some(authority) = &native_authority {
                 let mut write_features = rtdb_replication::NATIVE_WRITE_FEATURES.to_vec();

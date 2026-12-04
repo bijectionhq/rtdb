@@ -721,7 +721,7 @@ impl Node {
         self.ensure_open()?;
         let database = self.catalog.database(fragment.database())?;
         if !fragment.origin.as_ref().is_some_and(|expected| database.fragment_origin() == Some(expected)) {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.node/fragment-origin", "The node's captured database is in another storage or replica epoch"));
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.node/fragment-origin", "The node's attachment under this name is another database"));
         }
         let basis = fragment.basis.tx_id;
         let reached = || database.partition.value().live().latest_completed_tx().is_some_and(|head| head.tx_id >= basis);

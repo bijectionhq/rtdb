@@ -83,11 +83,10 @@ impl FragmentDepth {
     }
 }
 
-/// The physical storage and replica log used by the captured view.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// The placed database the captured view reads: every node attached to it reads the same files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FragmentOrigin {
-    pub storage: Arc<str>,
-    pub replica_epoch: i32,
+    pub database: [u8; 16],
 }
 
 /// One slice of a scan, as a node other than the coordinator evaluates it: the table's rows under `prefix`, resolved within

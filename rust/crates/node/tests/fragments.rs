@@ -8,12 +8,11 @@ use std::time::Duration;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_columnar::read_value;
-use rtdb_format::database::proto::DatabaseConfig;
 use rtdb_maintenance::CollectionObserver;
 use rtdb_node::*;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_query::{FragmentDepth, QueryCursor, ScanFragment, ScanFragmenter};
+use rtdb_query::{FragmentDepth, FragmentOrigin, QueryCursor, ScanFragment, ScanFragmenter};
 use rtdb_tx::{TransactionAuthorization, TxOp};
 use rtdb_tx::transact::Outcome;
 use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Timestamp, Value};
@@ -39,29 +38,7 @@ impl CatalogUsers for CatalogFixtures {
     fn is_superuser(&self, _: &str) -> bool { false }
 }
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
-struct LoopbackResources(NativeResources);
 const DATABASE: &str = "shop";
-
-#[async_trait]
-impl ResourceFactory for LoopbackResources {
-    fn lineage_secrets(&self) -> Result<Arc<dyn rtdb_types::LineageSecrets>> { self.0.lineage_secrets() }
-    fn validate(&self, name: &str, configuration: &DatabaseConfig) -> Result<()> {
-        self.0.validate(name, configuration)
-    }
-
-    async fn open_storage(&self, name: &str, configuration: &DatabaseConfig) -> Result<DatabaseStorage> {
-        let mut storage = self.0.open_storage(name, configuration).await?;
-        storage.fragment_storage = Some(Arc::from("loopback-store"));
-        Ok(storage)
-    }
-
-    async fn open_logs(&self, name: &str, configuration: &DatabaseConfig, access: LogAccess,
-        cancellation: CancellationToken, storage: &DatabaseStorage) -> Result<OpenedLogs> {
-        self.0.open_logs(name, configuration, access, cancellation, storage).await
-    }
-
-    async fn close(&self) -> Result<()> { self.0.close().await }
-}
 
 /// Reads every fragment through the node's own `scan_fragment`, as the node a fragment belongs to would, except those under `failing`.
 #[derive(Default)]
@@ -93,9 +70,8 @@ async fn start() -> (Placed, Arc<Loopback>) {
     options.trie = rtdb_trie::TrieConfig::new(16, 32).unwrap();
     let clock = TestClock::starting_at(1_000_000);
     let fragmenter = Arc::new(Loopback::default());
-    let resources = LoopbackResources(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)));
     let local = NodeServices::local(Arc::new(Authority), Arc::new(Observer), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures));
-    let services = NodeServices { resources: Arc::new(resources), scan_fragmenter: Some(fragmenter.clone()), ..Placed::services(clock.clone(), local) };
+    let services = NodeServices { scan_fragmenter: Some(fragmenter.clone()), ..Placed::services(clock.clone(), local) };
     let placed = Placed::start_with(options, services, clock).await;
     placed.attach(DATABASE).await;
     let _ = fragmenter.node.set(placed.node.clone());
@@ -210,6 +186,8 @@ async fn a_scan_read_as_fragments_returns_the_rows_of_a_whole_scan() {
     let fragmented = answers(&mut session).await;
     for ((sql, whole), fragmented) in QUERIES.iter().zip(&whole).zip(&fragmented) { assert_eq!(fragmented, whole, "{sql}"); }
     assert!(fragmenter.read.load(Ordering::Relaxed) >= 16 * 5, "every whole-table scan was read as its sixteen fragments");
+    let origin = fragmenter.last.lock().as_ref().unwrap().origin;
+    assert_eq!(origin, Some(FragmentOrigin { database: *placed.database_id(DATABASE).as_bytes() }), "a fragment names its placed database");
     drop(session);
     placed.stop().await;
 }
@@ -240,9 +218,9 @@ async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_a
     fragmenter.enabled.store(true, Ordering::Relaxed);
     let _ = answers(&mut session).await;
     let fragment = fragmenter.last.lock().clone().unwrap();
-    let mut other_store = fragment.clone();
-    other_store.origin.as_mut().unwrap().storage = Arc::from("other-store");
-    let error = node.scan_fragment(&other_store, Duration::ZERO, &CancellationToken::new()).await.unwrap_err();
+    let mut other_database = fragment.clone();
+    other_database.origin = Some(FragmentOrigin { database: [9; 16] });
+    let error = node.scan_fragment(&other_database, Duration::ZERO, &CancellationToken::new()).await.unwrap_err();
     assert_eq!(error.code, "rtdb.node/fragment-origin");
     let at_first_basis = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
 

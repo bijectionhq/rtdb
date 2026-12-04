@@ -73,7 +73,6 @@ pub struct DatabaseStorage {
     /// An installed ordered log serves this storage; original custody release is refused on it.
     pub installed_log: bool,
     pub checkpoint_metadata: Option<Arc<dyn Send + Sync>>,
-    pub fragment_storage: Option<Arc<str>>,
     pub storage_epoch: StorageEpoch,
     pub storage_version: StorageVersion,
     /// The caller drains this region if later database assembly fails.
@@ -99,8 +98,6 @@ pub struct OpenedRecoveryStore {
     pub installed_log: bool,
     /// Held through disk-cache and provider I/O for checkpoint discovery and load.
     pub checkpoint_metadata: Option<Arc<dyn Send + Sync>>,
-    /// Identity of the actual opened storage for delegated scans.
-    pub fragment_storage: Option<Arc<str>>,
     pub publication_sealing: Option<rtdb_storage::sealing::PublicationSealing>,
 }
 
@@ -114,7 +111,7 @@ pub trait RemoteStorageFactory: Send + Sync {
     /// Opens the store and chooses checkpoint discovery under the provider's admission rules.
     async fn open_for_recovery(&self, configuration: &Any, storage_root: &ObjectKey, io: Arc<IoRegion>) -> Result<OpenedRecoveryStore> {
         let store = self.open(configuration, storage_root, io).await?;
-        Ok(OpenedRecoveryStore { store, installed_log: false, checkpoint_metadata: None, fragment_storage: None, publication_sealing: None })
+        Ok(OpenedRecoveryStore { store, installed_log: false, checkpoint_metadata: None, publication_sealing: None })
     }
     /// These provider configurations use the Classic installation's key authority.
     fn uses_classic_custody(&self) -> bool { false }
@@ -539,7 +536,6 @@ impl ResourceFactory for NativeResources {
             let root = ObjectKey::new(StorageRoot::new(CURRENT_STORAGE_VERSION, storage_epoch)?.key())?;
             let allow_enrollment = configuration.mode.unwrap_or(0) != 1;
             let mut checkpoint_metadata = None;
-            let mut fragment_storage = None;
             let mut installed_log = false;
             let store: Arc<dyn ObjectStore> = match &configuration.storage {
                 None | Some(database_config::Storage::InMemoryStorage(_)) => Arc::new(MemoryStore::default()),
@@ -598,7 +594,6 @@ impl ResourceFactory for NativeResources {
                     };
                     installed_log = opened.installed_log;
                     checkpoint_metadata = opened.checkpoint_metadata;
-                    fragment_storage = opened.fragment_storage;
                     let storage = if factory.use_disk_cache() && remote.reserved_reads().permits_shared_read_cache() {
                         let cache = self.disk_cache.as_ref().ok_or_else(|| invalid("Remote storage requires a disk cache"))?;
                         let namespace = cache_namespace(&configuration.type_url, &factory.cache_identity(configuration)?, storage_epoch)?;
@@ -613,7 +608,7 @@ impl ResourceFactory for NativeResources {
                     }
                 }
             };
-            Ok(DatabaseStorage { store, installed_log, checkpoint_metadata, fragment_storage, storage_epoch, storage_version: CURRENT_STORAGE_VERSION, io: Arc::clone(&io) })
+            Ok(DatabaseStorage { store, installed_log, checkpoint_metadata, storage_epoch, storage_version: CURRENT_STORAGE_VERSION, io: Arc::clone(&io) })
         }.await;
         if opened.is_err() { io.close_and_wait().await; }
         opened
