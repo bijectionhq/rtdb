@@ -42,6 +42,8 @@ Parking seals an authenticated `Cold` root at the recovered end. [Departure](../
 Once the Cold head is confirmed, the parker asks Logkeeper to drop the fenced segment under that checkpoint.
 Logkeeper deletes the segment key before requesting keeper byte deletion, and wake continues from the checkpoint's end and chain.
 An uncertain seal leaves the segment for a later writer or collector. [Parker drop and wake controls](https://github.com/bijectionhq/rtdb/commit/64b24533afb0f92cdcdb26fb85ae22ad44392255)
+A wake accepts an empty birth at zero and checks the predecessor end and chain for a checkpoint or a published root.
+The writer applies each committed transaction to the durable live index, and sealing that index carries the applied table registry into the flush. [Live write and wake paths](https://github.com/bijectionhq/rtdb/commit/2d3179c142a68ba865f4a452b9ba2f28917a5838)
 Closing a hot database for disposal first parks it and then seals its terminal head with the checked root. [Terminal head transition](https://github.com/bijectionhq/rtdb/commit/6d165ea926c42ebb28812e6152ef361c9cb0c455)
 
 **Activation and lineage.** A created database starts at a `Cold` head.

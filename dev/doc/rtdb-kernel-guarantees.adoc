@@ -75,6 +75,8 @@ The link:../../verification/rtdb/RTDB/System/Params.lean[quiet bound] includes t
 An activity gap plus rounded delivery strictly below twice the Writer quiet window stays within the Custody quiet bound.
 The link:../../verification/rtdb/RTDB/System/Multi/Ready.lean[serving transition] preserves the installed epoch and boot and requires the applied cursor to reach the advertised cover.
 The head-register path seals a segment for the selected writer and confirms that its applied state covers the segment's committed target.
+The fresh-read confirmation returns the cut used as its coverage bound.
+A parked wake accepts the checked empty, checkpoint or root basis and verifies the continuation before installing the writer. link:https://github.com/bijectionhq/rtdb/commit/2d3179c142a68ba865f4a452b9ba2f28917a5838[Wake basis and fresh cut]
 The earlier claim-and-release adapter check confirms only a live, unreleased Writer view attributed to the requested epoch and session. link:../../verification/rtdb/evidence/W6-WF3-released-adapter.md[Native release check]
 Under the same progress assumptions, default mode eventually replaces a lost writer using sequenced replica terms.
 Its replacement time is measured in deployment qualification.
