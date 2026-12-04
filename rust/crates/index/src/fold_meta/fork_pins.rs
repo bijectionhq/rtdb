@@ -6,7 +6,7 @@
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
-use super::{FoldMeta, retention::Retention};
+use super::retention::Retention;
 
 /// The parent root a fork child starts from: the position its `RootPublish` covers, and its top-page digest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,17 +15,15 @@ pub struct PinnedRoot {
     pub root: [u8; 32],
 }
 
-impl FoldMeta {
+impl Retention {
     /// The root `child` pins, while its pin is held.
-    pub fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot> { self.retention.fork_pins.get(child).copied() }
+    pub fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot> { self.fork_pins.get(child).copied() }
 
     /// Every held pin, by child.
     pub fn fork_pins(&self) -> impl Iterator<Item = ([u8; 16], PinnedRoot)> + '_ {
-        self.retention.fork_pins.iter().map(|(child, pin)| (*child, *pin))
+        self.fork_pins.iter().map(|(child, pin)| (*child, *pin))
     }
-}
 
-impl Retention {
     /// Pinning a child again at the same root is idempotent; another root for a pinned child faults.
     pub(super) fn pin_fork(&mut self, child: [u8; 16], pin: PinnedRoot) -> Result<()> {
         match self.fork_pins.get(&child) {
@@ -47,7 +45,7 @@ mod tests {
     use rtdb_types::{AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 
     use super::*;
-    use crate::{fold_meta::{FoldMetaEffect, FoldMetaLimits}, head::Cut};
+    use crate::{fold_meta::{FoldMeta, FoldMetaEffect, FoldMetaLimits}, head::Cut};
 
     fn pinned(child: u8, at: u64) -> FoldMetaEffect {
         FoldMetaEffect::ForkPinned { child: [child; 16], pin: PinnedRoot { at, root: [child; 32] } }
@@ -60,11 +58,11 @@ mod tests {
     #[test]
     fn a_pin_is_held_until_released_and_a_repeat_at_another_root_faults() -> Result<()> {
         let held = meta().apply(pinned(1, 5))?;
-        assert_eq!(held.fork_pin(&[1; 16]), Some(PinnedRoot { at: 5, root: [1; 32] }));
+        assert_eq!(held.retention().fork_pin(&[1; 16]), Some(PinnedRoot { at: 5, root: [1; 32] }));
         assert!(held.apply(pinned(1, 5)).is_ok(), "the same pin again is idempotent");
         assert_eq!(held.apply(pinned(1, 6)).unwrap_err().category, AnomalyCategory::Fault);
         let released = held.apply(FoldMetaEffect::ForkReleased { child: [1; 16] })?;
-        assert_eq!(released.fork_pins().count(), 0);
+        assert_eq!(released.retention().fork_pins().count(), 0);
         assert!(released.apply(FoldMetaEffect::ForkReleased { child: [1; 16] }).is_ok(), "a second release changes nothing");
         Ok(())
     }

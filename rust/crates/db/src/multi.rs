@@ -522,7 +522,7 @@ impl MultiDatabase {
 
     /// How far back in system time this database keeps superseded versions in its current files, as of its head;
     /// zero keeps only what is current.
-    pub fn history_window(&self) -> Duration { self.state().transactions.head().meta.history_window() }
+    pub fn history_window(&self) -> Duration { self.state().transactions.head().meta.retention().history_window() }
 
     /// Custody groups are keyed in the key home, by their fork family's lineage.
     pub fn with_row_custody(mut self) -> Result<Self> {

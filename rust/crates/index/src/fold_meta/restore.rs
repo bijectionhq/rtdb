@@ -287,7 +287,7 @@ mod tests {
         assert_eq!(restored.lineage().inherited_cap(rtdb_types::kernel::Pos(10)), Some(Timestamp(300)));
         let kept = Restore { kept: Some(KeptFork { child: [7; 16], name: "orders-before".into() }), ..restore(300) };
         let kept = at(9, 900).restored(kept)?;
-        assert_eq!(kept.fork_pin(&[7; 16]).map(|pin| (pin.at, pin.root)), Some((9, [9; 32])),
+        assert_eq!(kept.retention().fork_pin(&[7; 16]).map(|pin| (pin.at, pin.root)), Some((9, [9; 32])),
             "folding the restore pins the undone head for the kept fork in the same record");
         assert_eq!((kept.lineage().restores()[0].kept, kept.lineage().kept_name(&[7; 16])), (Some([7; 16]), Some("orders-before")));
         assert!(kept.named().kept_names.contains_key(&[7; 16]), "the kept fork's name is named state");

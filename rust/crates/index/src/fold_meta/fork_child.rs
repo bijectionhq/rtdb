@@ -198,7 +198,7 @@ mod tests {
         assert_eq!(child.store_history_floor(), parent.store_history_floor());
         assert_eq!(child.last_store_reading(), parent.last_store_reading());
         assert_eq!(child.format_floor(), 3);
-        assert_eq!(child.history_window(), std::time::Duration::from_micros(5));
+        assert_eq!(child.retention().history_window(), std::time::Duration::from_micros(5));
         assert_eq!(child.lineage().edge(), Some(lineage(3)));
         assert_eq!(child.lineage().id(), LineageId(PARENT), "a fork child joins its parent's fork family");
         assert_eq!(child.lineage().ancestors(), [crate::fold_meta::Ancestor { database_id: PARENT, forked_at: 3 }]);
@@ -208,7 +208,7 @@ mod tests {
             "an inherited placement keeps the basis its protected row names, and the child's cut reaches it");
         assert_eq!(child.custody_inventory([5; 16]).map(|inventory| inventory.placements), Some(1));
 
-        assert_eq!(child.fork_pins().count(), 0);
+        assert_eq!(child.retention().fork_pins().count(), 0);
         assert_eq!(child.latest_custody_revocation(), None);
         assert!(!child.has_store_writer_fence());
         assert_eq!(child.attachments().attached_databases().count(), 0);
@@ -262,7 +262,7 @@ mod tests {
         assert_eq!(child.lineage().inherited_cap(Pos(3)), Some(Timestamp(150)), "a file the root holds is capped at the cut");
         assert_eq!(child.lineage().inherited_cap(Pos(4)), None, "a file the child admits is its own");
         assert_eq!(child.lineage().ancestors(), [crate::fold_meta::Ancestor { database_id: PARENT, forked_at: 3 }]);
-        assert_eq!(child.history_window(), parent.history_window());
+        assert_eq!(child.retention().history_window(), parent.retention().history_window());
         assert_eq!(child.materialized_through(3).lineage().fork_caps(), []);
         Ok(())
     }

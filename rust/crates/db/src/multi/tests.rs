@@ -519,12 +519,12 @@ async fn a_fork_pin_is_registered_and_keeps_the_parent_root_before_the_child_pub
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
-    let pin = parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes());
+    let pin = parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes());
     assert_eq!(pin.map(|pin| (pin.at, pin.root)), Some((at, root)));
     assert!(Collector::over(&cell.storage).root_registered(DATABASE, at, root).await.unwrap());
 
     parent.reclaim_keys().await.unwrap();
-    assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_some(), "a child with no root of its own keeps its pin");
+    assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_some(), "a child with no root of its own keeps its pin");
     collect_all(&cell).await;
     cell.at(10 + 60_000_005);
     collect_all(&cell).await;
@@ -547,7 +547,7 @@ async fn a_released_pin_lets_the_parent_files_go_once_the_child_has_published() 
     child.park().await.unwrap();
 
     parent.reclaim_keys().await.unwrap();
-    assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none(), "the child's own root releases the pin");
+    assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_none(), "the child's own root releases the pin");
     let database_id: String = crate::head::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let pages = |cell: &Cell| {
         let (store, prefix) = (cell.store.clone(), format!("catalog/{database_id}"));
@@ -572,7 +572,7 @@ async fn a_disposed_childs_pin_is_released() {
     parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.unwrap();
     parent.reclaim_keys().await.unwrap();
-    assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none());
+    assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_none());
 }
 
 #[tokio::test]
@@ -1070,7 +1070,7 @@ async fn keep_undone_forks_the_head_before_the_restore() {
     assert_eq!(kept.name, "before-restore", "the kept fork comes with the name it is bound to");
     assert_eq!(writer.last_restored(), Some(restored.clone()), "the record carries the kept fork and its name");
     let kept = kept.child;
-    let pin = writer.head().meta.fork_pin(kept.as_bytes()).expect("the restore record pins the undone head for the kept fork");
+    let pin = writer.head().meta.retention().fork_pin(kept.as_bytes()).expect("the restore record pins the undone head for the kept fork");
     assert_eq!((pin.at, pin.root), (restored.at, restored.root));
     cell.child_for(kept, DATABASE, pin.at, pin.root).await;
     let child = cell.writer(kept, 1).await;
@@ -2121,7 +2121,7 @@ async fn a_file_a_descendants_root_reaches_survives_its_parents_retirement() {
     child.transact(&put(3, 3, "child only")).await.unwrap();
     child.park().await.unwrap();
     parent.reclaim_keys().await.unwrap();
-    assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none(), "the child's own root released the pin");
+    assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_none(), "the child's own root released the pin");
 
     let job_root = parent.job_root().expect("a published root");
     let request = cell.storage.compaction_requests(DATABASE, job_root).await.unwrap().into_iter()
@@ -3824,7 +3824,7 @@ async fn a_pin_release_retires_the_root_that_pin_protected() {
 
     parent.reclaim_keys().await.unwrap();
 
-    assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none());
+    assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_none());
     assert!(cell.store.get(&pinned).await.is_err(), "the release retires the root the pin protected");
 }
 

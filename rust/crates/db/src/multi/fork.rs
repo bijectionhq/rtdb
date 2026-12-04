@@ -128,7 +128,7 @@ impl MultiDatabase {
         let registered = |root_publish: &RootPublish| (root_publish.through.0, root_publish.root);
         let roots: BTreeSet<_> = state.root_publishes.iter().map(|(_, newest)| registered(&newest.root_publish)).collect();
         let pending = extra.map(registered);
-        let pins = state.transactions.head().meta.fork_pins()
+        let pins = state.transactions.head().meta.retention().fork_pins()
             .map(|(child, pin)| RegisteredPin { child: Uuid::from_bytes(child), root: (pin.at, pin.root) })
             .collect();
         crate::domain::register_roots(self.store.as_ref(), self.options.database, writer_epoch.epoch, roots, pending, pins).await
@@ -164,7 +164,7 @@ impl MultiDatabase {
             let through = head.meta.head().system_time;
             // A restore reads a point and forks nothing: `cold_fork_point` is where the depth is refused.
             let depth = head.meta.lineage().fork_depth().saturating_add(1);
-            let window = head.meta.readable_window();
+            let window = head.meta.retention().readable_window();
             Ok(ForkPoint { at, root, cap: (time < through).then_some(time), depth, window })
         }).await
     }
@@ -193,7 +193,7 @@ impl MultiDatabase {
             if crate::domain::disposed(self.store.as_ref(), child.0).await? {
                 return Err(Anomaly::incorrect("rtdb/fork-child-disposed", "The fork child has been disposed"));
             }
-            if let Some(pin) = self.state().transactions.head().meta.fork_pin(child.0.as_bytes()) {
+            if let Some(pin) = self.state().transactions.head().meta.retention().fork_pin(child.0.as_bytes()) {
                 return if pin.at == at { Ok((pin.at, pin.root)) } else { Err(fork_conflict()) };
             }
             let (through, root) = match self.newest_retained_publish(Some(at)) {
@@ -212,7 +212,7 @@ impl MultiDatabase {
     /// Appends `ForkReleased` for every pinned child that has a registered root of its own or has been disposed: the
     /// child's own roots then reach what it inherited, or nothing needs it, so the pin need not keep the parent root.
     pub(super) async fn release_forks(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
-        let children: Vec<Uuid> = self.state().transactions.head().meta.fork_pins().map(|(child, _)| Uuid::from_bytes(child)).collect();
+        let children: Vec<Uuid> = self.state().transactions.head().meta.retention().fork_pins().map(|(child, _)| Uuid::from_bytes(child)).collect();
         let mut released = false;
         for child in children {
             let store = self.store.as_ref();
@@ -268,7 +268,7 @@ impl MultiDatabase {
             let t_through = root_publish.t_through;
             crate::domain::root_edge(self.store.as_ref(), self.options.database, child, at, root).await?;
             let parent = self.root_checkpoint(self.state().coordinates.lsn(at)?).await?;
-            let window = self.state().transactions.head().meta.readable_window();
+            let window = self.state().transactions.head().meta.retention().readable_window();
             Ok(ForkOrigin { point: ForkPoint { at, root, cap: cap.filter(|cap| *cap < t_through), depth, window }, parent })
         }).await
     }
@@ -345,7 +345,7 @@ impl MultiDatabase {
         let state = crate::replay::Committed::from_cold(self.options.database, &self.catalogs, &ColdRoot::Root(root)).await?;
         self.install_committed(state);
         let cap = self.fork_cap(from).await?;
-        let window = self.state().transactions.head().meta.readable_window();
+        let window = self.state().transactions.head().meta.retention().readable_window();
         Ok(ForkPoint { at: point.0, root: point.1, cap, depth, window })
     }
 

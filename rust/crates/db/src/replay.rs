@@ -176,7 +176,7 @@ impl Committed {
     /// lower than the current one, and a released hold only raises the minimum.
     pub(crate) fn compaction_horizon(&self) -> Timestamp {
         let head = self.transactions.head();
-        [Some(head.catalog.fold().read_floor()), head.meta.oldest_scoped_hold_floor(), head.meta.oldest_store_hold_floor(), head.meta.oldest_pin()]
+        [Some(head.catalog.fold().read_floor()), head.meta.retention().oldest_scoped_hold_floor(), head.meta.oldest_store_hold_floor(), head.meta.oldest_pin()]
             .into_iter().flatten().min().unwrap_or(Timestamp::MIN)
     }
 
@@ -270,7 +270,7 @@ impl Committed {
                 let mut state = Self::over(head, catalogs, next(root.through)?, Some(root_published));
                 // As `open` folds the `RootPublish` it opened from.
                 let head = state.transactions.head().clone();
-                let catalog = Arc::new(head.catalog.with_published(root.root_publish.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
+                let catalog = Arc::new(head.catalog.with_published(root.root_publish.t_through, head.meta.retention().readable_window(), head.meta.oldest_pin()));
                 state.transactions.rebase(HeadState { catalog, ..head })?;
                 state.require_depth(cold)?;
                 state.opened_before_publish = true;
@@ -492,7 +492,7 @@ impl Committed {
         if let Some(root) = &state.root {
             // The opened root's own `RootPublish` is rooted, so it is folded here, as the writer folded it on applying it.
             let head = state.transactions.head().clone();
-            let catalog = Arc::new(head.catalog.with_published(root.root_publish.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
+            let catalog = Arc::new(head.catalog.with_published(root.root_publish.t_through, head.meta.retention().readable_window(), head.meta.oldest_pin()));
             state.transactions.rebase(HeadState { catalog, ..head }).map_err(|error| ReplayError::failed(error, None))?;
         }
         if state.root.is_none() && forked.is_some() {
@@ -855,11 +855,11 @@ impl Committed {
                     let (image, window) = match (self.root_catalog.as_ref().filter(|_| republished), &cut) {
                         (Some(root), _) if self.names_newest_root()? => {
                             let meta = root.fold_meta()?.ok_or_else(|| invalid("The re-published root records no fold metadata"))?;
-                            ((**root).clone(), meta.readable_window())
+                            ((**root).clone(), meta.retention().readable_window())
                         }
                         (Some(_), _) => return Err(invalid("The re-published root is not the applied catalog")),
-                        (None, Some(cut)) => (self.transactions.head().catalog.with_fold_meta(&cut.meta)?, cut.meta.readable_window()),
-                        (None, None) => (self.transactions.head().image()?, self.transactions.head().meta.readable_window()),
+                        (None, Some(cut)) => (self.transactions.head().catalog.with_fold_meta(&cut.meta)?, cut.meta.retention().readable_window()),
+                        (None, None) => (self.transactions.head().image()?, self.transactions.head().meta.retention().readable_window()),
                     };
                     // An image naming a sketch page the root does not name as it does has no digest, and differs.
                     if image.top_digest().ok() != Some(root_publish.root) || image.fold_digest().ok() != Some(root_publish.fold) {

@@ -52,7 +52,7 @@ pub use attachments::Attachments;
 pub use definitions::Definitions;
 use format_floor::FormatFloor;
 use source::Source;
-use retention::Retention;
+pub use retention::Retention;
 pub use custody_placement::{
     CustodyAddress, CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, CustodyReservation, CustodyTarget, DerivedCustodyReservation,
     PlacedOccurrence, ReservationRequest,
@@ -651,21 +651,14 @@ impl FoldMeta {
     pub fn attachments(&self) -> &Attachments { &self.attachments }
     pub fn erasure(&self) -> &Erasure { &self.erasure }
     pub fn definitions(&self) -> &Definitions { &self.definitions }
+    pub fn retention(&self) -> &Retention { &self.retention }
 
     pub fn format_floor(&self) -> u32 { self.format_floor.0 }
-
-    pub fn history_window(&self) -> Duration { Duration::from_micros(self.retention.window_micros) }
 
     /// This fold, marked as the successor of `lost`'s declared loss.
     pub fn succeeding_loss(mut self, lost: [u8; 16]) -> Self {
         self.lineage.succeeds_loss = Some(lost);
         self
-    }
-
-    /// The window the history floor trails each published root by: the folded one, or [`DEFAULT_HISTORY_WINDOW`] while
-    /// none is set.
-    pub fn readable_window(&self) -> Duration {
-        match self.retention.window_micros { 0 => DEFAULT_HISTORY_WINDOW, _ => self.history_window() }
     }
 
     /// A fork child's ancestors: `parent`, forked from at `at`, then the parent's own.
@@ -929,11 +922,11 @@ mod tests {
     #[test]
     fn the_history_window_is_set_up_to_35_days() -> Result<()> {
         let meta = FoldMeta::new([1; 16]);
-        assert_eq!(meta.history_window(), Duration::ZERO);
+        assert_eq!(meta.retention().history_window(), Duration::ZERO);
         let most = u64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap();
         let set = meta.apply(FoldMetaEffect::SetHistoryWindow { micros: most })?;
-        assert_eq!(set.history_window(), MAX_HISTORY_WINDOW);
-        assert_eq!(set.apply(FoldMetaEffect::SetHistoryWindow { micros: 0 })?.history_window(), Duration::ZERO, "a window can shrink");
+        assert_eq!(set.retention().history_window(), MAX_HISTORY_WINDOW);
+        assert_eq!(set.apply(FoldMetaEffect::SetHistoryWindow { micros: 0 })?.retention().history_window(), Duration::ZERO, "a window can shrink");
         assert_eq!(set.apply(FoldMetaEffect::SetHistoryWindow { micros: most + 1 }).unwrap_err().code, "rtdb.multi/history-window");
         Ok(())
     }
@@ -1127,14 +1120,14 @@ mod tests {
         let hold = hold_request(docs.clone(), EntityId::Integer(1));
         let retain = FoldMetaEffect::ScopedHold { command: ScopedHoldCommand::Retain(hold), observed_at: Timestamp(10), floor: Timestamp(5) };
         let meta = FoldMeta::new([1; 16]).advance(cut(1))?.apply_above(retain, Timestamp::MIN, &addresses)?;
-        assert_eq!(meta.oldest_scoped_hold_floor(), Some(Timestamp(5)), "the horizon stays at or below the hold's floor");
-        assert_eq!(meta.scoped_hold([1; 16], [2; 32]).map(|hold| hold.publication), Some(PublicationAddress {
+        assert_eq!(meta.retention().oldest_scoped_hold_floor(), Some(Timestamp(5)), "the horizon stays at or below the hold's floor");
+        assert_eq!(meta.retention().scoped_hold([1; 16], [2; 32]).map(|hold| hold.publication), Some(PublicationAddress {
             table: catalog.entry(&docs).unwrap().oid, iid: key.table(&docs).of(&EntityId::Integer(1)),
         }), "the hold names its publication by oid and keyed iid");
         let release = FoldMetaEffect::ScopedHold {
             command: ScopedHoldCommand::Release { id: [1; 16], owner: [2; 32] }, observed_at: Timestamp(20), floor: Timestamp(50),
         };
-        assert_eq!(meta.apply(release)?.oldest_scoped_hold_floor(), None);
+        assert_eq!(meta.apply(release)?.retention().oldest_scoped_hold_floor(), None);
         Ok(())
     }
 

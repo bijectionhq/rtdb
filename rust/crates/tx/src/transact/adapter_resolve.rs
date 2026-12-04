@@ -99,7 +99,7 @@ impl ViewPredecessor {
         view: &View<'_>, key: Vec<u8>, submit: &adapter::Submit, stored: Option<&StoredReceipt>, retention: std::time::Duration,
     ) -> Result<Self> {
         let head = head(view);
-        let retention = adapter_receipt_retention(retention, view.meta().readable_window());
+        let retention = adapter_receipt_retention(retention, view.meta().retention().readable_window());
         let expired = |time: Timestamp| receipt_expired(time, retention, view.meta().witnessed_lo());
         let receipt = match stored {
             Some(stored) if expired(stored.receipt.system_time) => Some(RetainedReceipt::Expired),
@@ -195,7 +195,7 @@ fn table_changes(
         Err(error) if error.code == db_writer::NEED_READS => return Err(error),
         Err(_) => return Ok(Err(ChangeError::Unavailable)),
     };
-    let window = i64::try_from(view.meta().readable_window().as_micros()).unwrap_or(i64::MAX);
+    let window = i64::try_from(view.meta().retention().readable_window().as_micros()).unwrap_or(i64::MAX);
     if since.0 > 0 && after.0 < head.system_time.0.saturating_sub(window) {
         return Ok(Err(ChangeError::Retired { floor: Pos(head.basis.position()) }));
     }

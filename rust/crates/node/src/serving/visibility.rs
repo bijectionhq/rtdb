@@ -42,7 +42,7 @@ impl ServingScope {
     pub async fn open_hold(
         &self, head: &HeadState, storage: &Arc<BufferPool>, id: [u8; 16], now: impl FnOnce() -> Timestamp,
     ) -> Result<ScopedHold> {
-        let held = head.meta.scoped_hold(id, self.receipt_namespace).ok_or_else(|| {
+        let held = head.meta.retention().scoped_hold(id, self.receipt_namespace).ok_or_else(|| {
             Anomaly::new(AnomalyCategory::NotFound, "rtdb/scoped-hold", "The projected hold is unavailable")
         })?;
         let at = super::cut::exact(head, storage, held.basis).await?;
@@ -69,7 +69,7 @@ impl ServingScope {
         };
         let basis = projected(head, storage, memory, &self.labels, raw).await?;
         if let Some(id) = self.hold {
-            let publication = match head.meta.scoped_hold(id, self.receipt_namespace) {
+            let publication = match head.meta.retention().scoped_hold(id, self.receipt_namespace) {
                 Some(hold) => scoped_hold_publication(head, storage, hold, raw, &self.labels).await?,
                 None => None,
             };

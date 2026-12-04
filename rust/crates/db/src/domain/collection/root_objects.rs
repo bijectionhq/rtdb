@@ -39,7 +39,7 @@ pub(crate) async fn retire_root_objects(
     let meta = catalog.fold_meta()?;
     let floor = [
         Some(unpinned_floor(catalog.fold().read_floor(), newest.root_publish.t_through, meta.as_ref())),
-        meta.as_ref().and_then(|meta| meta.oldest_scoped_hold_floor()),
+        meta.as_ref().and_then(|meta| meta.retention().oldest_scoped_hold_floor()),
         meta.as_ref().and_then(|meta| meta.oldest_store_hold_floor()),
         meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min()),
     ].into_iter().flatten().min().unwrap_or(Timestamp::MIN);
@@ -65,7 +65,7 @@ pub(crate) async fn retire_root_objects(
 /// expired one keeps nothing.
 fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtdb_index::fold_meta::FoldMeta>) -> Timestamp {
     let Some(meta) = meta else { return read_floor };
-    let window = i64::try_from(meta.readable_window().as_micros()).unwrap_or(i64::MAX);
+    let window = i64::try_from(meta.retention().readable_window().as_micros()).unwrap_or(i64::MAX);
     read_floor.max(Timestamp(t_through.0.saturating_sub(window)))
 }
 

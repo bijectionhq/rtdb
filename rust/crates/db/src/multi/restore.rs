@@ -94,7 +94,7 @@ impl MultiDatabase {
     fn kept_fork(&self, name: String, at: u64) -> Result<KeptFork> {
         let meta = &self.state().transactions.head().meta;
         let taken = meta.lineage().restores().iter().filter_map(|restore| restore.kept)
-            .any(|child| meta.lineage().kept_name(&child) == Some(name.as_str()) && meta.fork_pin(&child).is_some());
+            .any(|child| meta.lineage().kept_name(&child) == Some(name.as_str()) && meta.retention().fork_pin(&child).is_some());
         if taken {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken",
                 "An earlier restore's kept fork still holds this name"));

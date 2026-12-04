@@ -96,22 +96,12 @@ impl ScopedHoldCommand {
 }
 
 impl FoldMeta {
-    pub fn scoped_hold(&self, id: [u8; 16], owner: [u8; 32]) -> Option<&ScopedHold> {
-        self.retention.scoped.get(&(owner, id)).map(|held| &held.hold)
-    }
-
-    /// The lowest history floor any folded scoped hold was decided under, expired or not: the compaction horizon stays
-    /// at or below it, so every version a held basis reads survives compaction.
-    pub fn oldest_scoped_hold_floor(&self) -> Option<Timestamp> {
-        self.retention.scoped.values().map(|held| held.floor).min()
-    }
-
     /// `publication` is the hold's publication row as the writer's label scope sees it at the hold's basis and valid
     /// time ([`ScopedHold::publication_version`]).
     pub fn open_scoped_hold(
         &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, publication: Option<&StoredEvent>,
     ) -> Result<&ScopedHold> {
-        let hold = self.scoped_hold(id, owner).filter(|hold| now < hold.expires_at).ok_or_else(unavailable)?;
+        let hold = self.retention.scoped_hold(id, owner).filter(|hold| now < hold.expires_at).ok_or_else(unavailable)?;
         self.check_scoped_publication(hold, publication)?;
         Ok(hold)
     }
@@ -119,7 +109,7 @@ impl FoldMeta {
     pub fn check_scoped_hold_view(
         &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, basis: Basis, publication: Option<&StoredEvent>,
     ) -> Result<()> {
-        let hold = self.scoped_hold(id, owner)
+        let hold = self.retention.scoped_hold(id, owner)
             .filter(|hold| now < hold.expires_at && hold.basis == basis)
             .ok_or_else(unavailable)?;
         self.check_scoped_publication(hold, publication)
@@ -163,6 +153,16 @@ impl FoldMeta {
 }
 
 impl Retention {
+    pub fn scoped_hold(&self, id: [u8; 16], owner: [u8; 32]) -> Option<&ScopedHold> {
+        self.scoped.get(&(owner, id)).map(|held| &held.hold)
+    }
+
+    /// The lowest history floor any folded scoped hold was decided under, expired or not: the compaction horizon stays
+    /// at or below it, so every version a held basis reads survives compaction.
+    pub fn oldest_scoped_hold_floor(&self) -> Option<Timestamp> {
+        self.scoped.values().map(|held| held.floor).min()
+    }
+
     pub(super) fn apply_scoped(
         &mut self, command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp, addresses: Option<&Addresses<'_>>,
     ) -> Result<()> {
