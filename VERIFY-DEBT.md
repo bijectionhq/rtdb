@@ -1681,3 +1681,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `feat(adapter): sample the current pool feed position` (feed-verify): built: no. Run `cargo test --locked -p rtdb-adapter-server --lib feed_position`, `cargo test --locked -p rtdb-log --lib feed_position`, and `cargo test --locked -p rtdb-cell --lib feed_position`.
 - `fix(suspension): retain segments across scan gaps` (p35-scan): built: no. Run `cargo test --locked -p rtdb-testkit --lib cell::tests::suspension`, `cargo test --locked -p rtdb-writer --lib a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_release_bounds_the_covered_drop`, and `cargo check --locked -p rtdb-host --features hosted`.
+
+- `dev(verification): reopen the suspension scan proof` (p35-scan): built: no. Proof follow-up is P35 in `PROOF-TASKS.md`. Source verification is listed under `fix(suspension): retain segments across scan gaps`.

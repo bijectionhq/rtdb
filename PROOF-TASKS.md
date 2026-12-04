@@ -603,8 +603,7 @@ No prover runs until the final pass: a written task names its checker command in
 - wave3-epoch: In the P35 serving obligation, replace “and otherwise refuse `Suspended` under a `Suspended` admission, before route reads or writes. Read-only Heads may proceed with that header.” with “refuse `WriterEpochStale` for any other epoch mismatch, and refuse `Suspended` for a matching epoch under a `Suspended` admission. Revalidate each scoped read batch, changes page and head confirmation before sending data or evidence.”
 - mutation controls for that replacement: in `rust/crates/store/src/directory/registers/suspension.rs`, replace `writer_epoch != current_epoch || current_epoch == 0` with `current_epoch == 0`; `writer_epoch_mismatch_refuses_reads_retained_reads_range_batches_and_changes` must fail. In `rust/crates/adapter-server/src/adapter.rs`, replace `if delivery.is_some() && let Err(reason) = admitted.bound_scope().await {` with `if let Some(reason) = None::<Reason> {`; `a_read_delayed_past_writer_retirement_returns_gone_without_a_page` must fail.
 
-- status: blocked (retained retry proof written; contiguous scan and release need source changes)
-- claimed: codex-rtdb 2026-12-04T17:34:12+01:00
+- status: todo
 - proof: The register transition preserves the retired epoch floor, clears only at the verified cut and installs a strictly newer epoch.
   The writer admits only erase requests and rejects non-erasure records at append.
   Bound route checks, old-version seal exclusion and exact scan-prefix extension have separate laws and source bindings.
@@ -638,9 +637,18 @@ No prover runs until the final pass: a written task names its checker command in
 - answered: (6) `Resuming` retires through the head version observed after the park. A competing suspended epoch visible in that head is `Gone` as soon as the CAS applies; the resumed writer must open above it.
 - question: Can `record_reading` distinguish an already covered or blocked reading from one that starts beyond the verified head?
   It returns true when `verified` declines from a gap as well as when no update is needed.
+- answered: (design partner, 2026-12-05) In `3d20bf190f`, `record_reading` distinguishes `Reading::Extended`, `Reading::AlreadyCovered` and `Reading::Gap`.
+  Only `Extended` and `AlreadyCovered` permit release.
+  A gap holds the segments above the verified cut and retries the scan from that cut.
+- mutation control: Treat `Gap` as success by replacing `return Ok(Reading::Gap { verified_through: *verified_through });` with `return Ok(Reading::AlreadyCovered);` in `rust/crates/cell/src/lifecycle.rs`.
+  `a_reading_above_the_verified_cut_keeps_the_segment_and_retries_from_the_cut` must fail.
 - question: Should `WriteView::read_suspended` clamp its `from` to the suspension fence?
   `drop_limit` can start below the fence, as the new DB regression explicitly asserts.
   The scan can then stop at a legitimate pre-fence put and release the segment even though `SuspensionRecord::non_erase` declines to record that position.
+- answered: (design partner, 2026-12-05) In `3d20bf190f`, `WriteView::read_suspended` begins at `max(from, fence.position)`.
+  Pre-fence puts neither block a scan nor authorize release, and segments below the fence follow the ordinary drop limit.
+- mutation control: Remove `.max(fence.position)` from the start calculation in `rust/crates/writer/src/multi/suspension.rs`.
+  `a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_release_bounds_the_covered_drop` must fail.
 - question: What is the retry horizon in clause (7)?
   `suspend_step` returns the receipt in `Suspended`, but after `Resuming` retires the epoch, the same retry key and scope return `Retired`.
   The directory test expects that for `Resumed`, whose resume receipt is itself replaced by the next `Suspending` record.
@@ -649,9 +657,6 @@ No prover runs until the final pass: a written task names its checker command in
 - source: matches `rust/crates/store/src/directory/registers/suspension.rs:156` and the retry horizon documented in `rust/proto/rtdb.adapter.v1.proto:1119`.
 - proof: A matching resume uses the retained lifecycle receipt before driving the request again, or uses the matching suspension register decision while it is retained.
   The scope and resume retry key select the register decision.
-- blocker: `f973ff4ba7` records the landed park and retry sources.
-  The current `record_reading` still reports success when a gap makes `verified` return `None`.
-  The current writer scan still begins below the suspension fence when its drop limit is lower, and can stop on a legitimate pre-fence write.
 - answered: P35 shell mutation driver follow-up in `verification/rtdb/shell_gate.py`, `test_suspension_checks_the_wake_read_and_both_write_guards`: in the `wake` literal, find the consecutive lines `let admission = self.admission(db).await?;` and `match self.seal_me(db, &current).await? {` and insert `            require(admission)?;` between them.
 - proof: The head observed before the clearing CAS sets the retirement floor.
   The original suspend request replays its receipt in `Suspended` and is retired when the clearing CAS lands.
