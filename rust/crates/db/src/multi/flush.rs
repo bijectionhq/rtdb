@@ -690,9 +690,9 @@ impl MultiDatabase {
                     return Ok(None);
                 }
             }
-            // A fork child's birth root carries its parent's checkpoint and names its parent's pages, so nothing forks
-            // from it: the child's first root is cut here, writing only its top page.
-            None if state.forked.is_some() => {}
+            // A birth root names no position in this log, and a fork child's names its parent's pages, so nothing forks
+            // from either: the first root is cut here, once the database has a record to root or is a fork child.
+            None if state.forked.is_some() || state.head >= state.floor => {}
             None => return Ok(None),
         }
         let at = self.publish_current_root(tenure).await?;
