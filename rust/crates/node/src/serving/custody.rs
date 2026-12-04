@@ -7,6 +7,7 @@ use rtdb_format::data::StoredOperation;
 use rtdb_index::{
     catalog::Admission,
     fold_meta::FoldMeta,
+    Snapshot,
     head::HeadState,
     store::StoreReads,
     visibility::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN},
@@ -56,15 +57,19 @@ pub(crate) const CUSTODY_OPEN_BYTES: u64 = 64 << 20;
 #[derive(Clone)]
 pub struct CustodyScan {
     meta: Arc<FoldMeta>,
+    /// The read's snapshot, whose remask explains a key an ancestor destroyed while the read's mark of it was leased.
+    snapshot: Snapshot,
     vault: CustodyVault,
     bytes: u64,
 }
 
 impl CustodyScan {
-    /// `None` where `meta` has never held a custody group, so that no row of the read can be sealed.
-    pub(crate) fn at(meta: &Arc<FoldMeta>, vault: CustodyVault) -> Option<Self> {
+    /// `None` where `head`'s fold has never held a custody group, so that no row of the read can be sealed.
+    pub(crate) fn at(head: &HeadState, vault: CustodyVault) -> Option<Self> {
+        let meta = &head.meta;
         meta.has_custody_groups().then(|| Self {
-            meta: Arc::clone(meta), vault: vault.with_origins(meta.custody_origins()), bytes: CUSTODY_OPEN_BYTES,
+            meta: Arc::clone(meta), snapshot: head.snapshot.clone(), vault: vault.with_origins(meta.custody_origins()),
+            bytes: CUSTODY_OPEN_BYTES,
         })
     }
 
@@ -103,14 +108,17 @@ impl CustodyScan {
     fn admission(&self) -> Result<Admission> { super::reads::admission(self.bytes) }
 
     /// The sealed cells, or `None` where the group is revoked in the read's fold state, or its key is missing and
-    /// [`FoldMeta::explain_missing_key`] explains why.
+    /// [`FoldMeta::explain_missing_key`] explains why, or an ancestor's revocation read once afresh does.
     async fn open(&self, sealed: Sealed, admission: &Mutex<Admission>) -> Result<Option<StructFields<Value>>> {
         if !self.meta.custody_group_live(sealed.group)? { return Ok(None); }
         let clear = match self.vault.open(sealed.group, sealed.binding, &sealed.envelope).await {
             Ok(clear) => clear,
             // The scan has already dropped every version an erase at its cut covers, so the version here is not erased.
             Err(error) if error.code == rtdb_crypt::erased_under_view().code => {
-                self.meta.explain_missing_key(false, Some(sealed.group))?;
+                if let Err(unexplained) = self.meta.explain_missing_key(false, Some(sealed.group)) {
+                    let remasked = self.snapshot.remasked().await?;
+                    if !remasked.is_some_and(|remasked| remasked.revoked_groups().contains(&sealed.group)) { return Err(unexplained); }
+                }
                 return Ok(None);
             }
             Err(error) => return Err(error),
@@ -391,7 +399,7 @@ mod tests {
         #[tokio::test]
         async fn a_custody_group_scan_reads_the_sealed_cells_as_plaintext() {
             let (head, vault, _) = sealed().await;
-            let scan = CustodyScan::at(&head.meta, vault).unwrap();
+            let scan = CustodyScan::at(&head, vault).unwrap();
             assert_eq!(rows(&head, Some(&scan)).await.unwrap(), [
                 vec![Value::I64(1), Value::Utf8("public".into())],
                 vec![Value::I64(2), Value::Utf8("secret".into())],
@@ -406,7 +414,7 @@ mod tests {
             commit(&mut state, &storage, request(3, vec![Op::RevokeCustodyGroup { group: GROUP, inventory_sha256 }])).await;
             let head = state.head().clone();
             vault.destroy(GROUP, &condemn(vault.generation(GROUP))).await.unwrap();
-            let scan = CustodyScan::at(&head.meta, vault).unwrap();
+            let scan = CustodyScan::at(&head, vault).unwrap();
             assert_eq!(rows(&head, Some(&scan)).await.unwrap(), [vec![Value::I64(1), Value::Utf8("public".into())]]);
         }
 
@@ -441,14 +449,14 @@ mod tests {
         async fn a_sealed_row_whose_key_is_destroyed_with_its_group_live_refuses_unit_unreadable() {
             let (head, vault, _) = sealed().await;
             vault.destroy(GROUP, &condemn(vault.generation(GROUP))).await.unwrap();
-            let scan = CustodyScan::at(&head.meta, vault).unwrap();
+            let scan = CustodyScan::at(&head, vault).unwrap();
             assert_eq!(rows(&head, Some(&scan)).await.unwrap_err().code, rtdb_index::fold_meta::UNIT_UNREADABLE);
         }
 
         #[tokio::test]
         async fn a_scan_opening_more_than_its_admission_refuses_overloaded() {
             let (head, vault, _) = sealed().await;
-            let scan = CustodyScan::at(&head.meta, vault).unwrap().with_bytes(1);
+            let scan = CustodyScan::at(&head, vault).unwrap().with_bytes(1);
             let refusal = rows(&head, Some(&scan)).await.unwrap_err();
             assert!(refusal.overload_cause().is_some(), "{refusal:?}");
         }

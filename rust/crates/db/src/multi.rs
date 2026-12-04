@@ -641,6 +641,8 @@ impl MultiDatabase {
         let planned = match self.decide_one(request, scope, &claims).await {
             Err(error) if error.code == rtdb_index::fold_meta::UNIT_UNREADABLE => {
                 self.follow_successors().await?;
+                // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
+                self.refresh_ledgers_now().await?;
                 self.decide_one(request, scope, &claims).await?
             }
             planned => planned?,
@@ -744,7 +746,20 @@ impl MultiDatabase {
             Some(_) => self.durable_transactions().head().clone(),
             None => crate::head::empty(self.options.database, &self.catalogs),
         };
-        head.with_lineage_erasures(self.ledger_reads.current())
+        self.masked(&head)
+    }
+
+    /// `head` reading under the lineage erasures as last read, and re-reading its ancestors' masking once afresh for a
+    /// key they do not explain.
+    fn masked(&self, head: &HeadState) -> HeadState {
+        let head = head.with_lineage_erasures(self.ledger_reads.current());
+        let (Some(marks), Some(ledgers), Some(revocations)) =
+            (self.options.domain_storage.masking_marks(), self.ledger_reads.read_mark(), self.ledger_reads.revocation_mark())
+        else { return head };
+        head.with_remask(Arc::new(crate::domain::erase_ledger::AncestorRemask {
+            store: Arc::clone(&self.store), marks, own: self.options.database, ledgers, revocations,
+            limit: self.options.erase_ledger_bytes,
+        }))
     }
 
     /// Records that versions masked under `mark` now sit in this database's files, unrooted until its next publish.
@@ -846,12 +861,11 @@ impl MultiDatabase {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead",
                 "The requested basis has not applied"));
         }
-        Ok(HeadState {
-            snapshot: head.snapshot.clone().with_system_time_cap(Some(at.system_time))?
-                .with_lineage_erasures(self.ledger_reads.current()),
+        Ok(self.masked(&HeadState {
+            snapshot: head.snapshot.clone().with_system_time_cap(Some(at.system_time))?,
             catalog: Arc::clone(&head.catalog),
             meta: Arc::clone(&head.meta),
-        })
+        }))
     }
 
     /// Settles what a previous writer left pending, installs this database's writer at the head and appends `first`
@@ -898,7 +912,7 @@ impl MultiDatabase {
     fn publish_exact_mirror(&self) {
         let next = self.committed.as_ref().map(|state| VerifiedExactState {
             database_id: self.database_id(),
-            head: self.durable_transactions().head().with_lineage_erasures(self.ledger_reads.current()),
+            head: self.masked(self.durable_transactions().head()),
             root: self.job_root(),
             committed_head: state.head.0,
             ledgers: self.ledger_reads.read_mark(),
@@ -919,7 +933,7 @@ impl MultiDatabase {
     /// The assigned follower's applied head.
     pub fn follower_head(&self, owner: &Arc<()>) -> Result<HeadState> {
         let state = self.follower_state(owner)?;
-        Ok(state.transactions.head().with_lineage_erasures(self.ledger_reads.current()))
+        Ok(self.masked(state.transactions.head()))
     }
 
     pub async fn check_follower_store_basis(&self, owner: &Arc<()>, basis: Basis, ranges: &[KeyRange]) -> Result<()> {

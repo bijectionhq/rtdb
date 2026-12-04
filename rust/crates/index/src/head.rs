@@ -85,6 +85,11 @@ impl HeadState {
         Self { snapshot: self.snapshot.clone().with_lineage_erasures(erased), ..self.clone() }
     }
 
+    /// This head, whose reads ask `remask` once for what a missing key's explanation may have missed.
+    pub fn with_remask(&self, remask: Arc<dyn crate::lineage_erasures::Remask>) -> Self {
+        Self { snapshot: self.snapshot.clone().with_remask(remask), ..self.clone() }
+    }
+
     /// This head reading its files through `successors` for the reading database.
     pub fn following(&self, successors: Arc<dyn crate::catalog::Successors>) -> Self {
         Self { catalog: Arc::new(self.catalog.with_successors(successors)), ..self.clone() }

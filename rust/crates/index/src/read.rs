@@ -119,7 +119,21 @@ impl Deref for Read {
 /// A page only some of whose versions are masked must still be decrypted, which a lost key forbids.
 pub fn explain_missing_page(snapshot: &Snapshot, table: &TableRef, page: &MissingPage) -> Result<()> {
     if snapshot.lineage_erasures().explains(table, page) { return Ok(()); }
-    Err(Anomaly::fault(UNIT_UNREADABLE, format!("A page of {table} lost its key and its erases and revocations do not mask every version it may hold")))
+    Err(missing_page(table))
+}
+
+/// [`explain_missing_page`], and where it refuses, once more under [`Snapshot::remasked`]: an ancestor's erase may
+/// have punctured the page's key while the snapshot's read of the ancestor's mark was still leased.
+pub async fn explain_missing_page_remasked(snapshot: &Snapshot, table: &TableRef, page: &MissingPage) -> Result<()> {
+    if snapshot.lineage_erasures().explains(table, page) { return Ok(()); }
+    match snapshot.remasked().await? {
+        Some(remasked) if remasked.explains(table, page) => Ok(()),
+        _ => Err(missing_page(table)),
+    }
+}
+
+fn missing_page(table: &TableRef) -> Anomaly {
+    Anomaly::fault(UNIT_UNREADABLE, format!("A page of {table} lost its key and its erases and revocations do not mask every version it may hold"))
 }
 
 /// Refuses `rtdb/history-window` for a cut below `floor`, the oldest system time from which the files still hold

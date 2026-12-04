@@ -269,7 +269,8 @@ contract DomainCollection {
         -- One decision, `FoldMeta::explain_missing_key`, makes that call for every read that meets a missing key.
         -- A database records each custody revocation of its own history in its erase ledger, as a revocation record naming the groups, once the revocation commits.
         -- A fork descendant reads its ancestors' revocation records with their ledgers, whether made before or after the fork, and every read of it within `L_KEY` of the ancestor's mark advancing hides the rows of those groups as it hides its own revoked groups', so no opener meets them.
-        -- Within that bound a read whose key lease ends before its mark lease may refuse `rtdb/unit-unreadable` for such a row rather than read it as absent.
+        -- A read whose masks do not explain a missing key reads every ancestor's mark once afresh, bypassing the lease, re-reads the ledgers and revocation records of each ancestor whose mark moved past what the read holds, and resolves the key once more under the result.
+        -- Only a key still unexplained after that one re-resolve refuses `rtdb/unit-unreadable`, so a key whose lease ends before the read's mark lease is judged by its ancestors' newest erases and revocations rather than by the leased ones.
         -- A descendant whose fold still holds such a group live owes its revocation, which its next reclaim pass commits in its own fold: its files are then tainted and rewritten without the group's versions.
         -- The descendant reports that revocation among its obligations from its ancestors' records as its last ledger read saw them, and a park hands it over as a due item.
         -- A descendant whose ledgers no read has seen yet reports it owed, so that the reclaim pass reads them.

@@ -71,6 +71,11 @@ impl TestCell {
         self.lease.advance(L_KEY);
     }
 
+    /// Moves the lease clock on by `by`.
+    pub fn advance_lease(&self, by: Duration) {
+        self.lease.advance(by);
+    }
+
     pub fn storage(&self) -> &DomainStorage {
         self.logs.storage()
     }

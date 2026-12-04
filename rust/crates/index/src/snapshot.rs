@@ -37,7 +37,18 @@ struct VisibleState {
     read_floor: Timestamp,
     lineage_keys: LineageKeys,
     erased: Arc<crate::LineageErasures>,
+    remask: Option<RemaskHandle>,
     memos: SnapshotMemos,
+}
+
+/// A [`crate::lineage_erasures::Remask`], which a snapshot carries without printing.
+#[derive(Clone)]
+struct RemaskHandle(Arc<dyn crate::lineage_erasures::Remask>);
+
+impl std::fmt::Debug for RemaskHandle {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("RemaskHandle").finish_non_exhaustive()
+    }
 }
 
 impl Clone for VisibleState {
@@ -52,6 +63,7 @@ impl Clone for VisibleState {
             read_floor: self.read_floor,
             lineage_keys: self.lineage_keys.clone(),
             erased: Arc::clone(&self.erased),
+            remask: self.remask.clone(),
             memos: SnapshotMemos::default(),
         }
     }
@@ -124,7 +136,7 @@ impl Snapshot {
         Self {
             visible: Arc::new(VisibleState {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(),
-                basis, system_time_cap, read_floor: Timestamp::MIN, lineage_keys, erased: crate::LineageErasures::none(), memos: SnapshotMemos::default(),
+                basis, system_time_cap, read_floor: Timestamp::MIN, lineage_keys, erased: crate::LineageErasures::none(), remask: None, memos: SnapshotMemos::default(),
             }),
             catalog_publication: None, catalog_read: None, read_custody: None, certified_read: None,
         }
@@ -144,6 +156,21 @@ impl Snapshot {
     pub fn with_lineage_erasures(mut self, erased: Arc<crate::LineageErasures>) -> Self {
         self.visible = Arc::new(VisibleState { erased, ..(*self.visible).clone() });
         self
+    }
+
+    /// The same snapshot, whose reads ask `remask` once for what a missing key's explanation may have missed.
+    pub fn with_remask(mut self, remask: Arc<dyn crate::lineage_erasures::Remask>) -> Self {
+        self.visible = Arc::new(VisibleState { remask: Some(RemaskHandle(remask)), ..(*self.visible).clone() });
+        self
+    }
+
+    /// This snapshot's lineage erasures re-read once past its ancestors' moved marks; `None` where none moved or no
+    /// re-read applies.
+    pub async fn remasked(&self) -> rtdb_types::Result<Option<Arc<crate::LineageErasures>>> {
+        match &self.visible.remask {
+            Some(RemaskHandle(remask)) => remask.remasked(&self.visible.erased).await,
+            None => Ok(None),
+        }
     }
 
     /// `table`'s column sketches as planning reads them: none where an erase another database of the lineage issued

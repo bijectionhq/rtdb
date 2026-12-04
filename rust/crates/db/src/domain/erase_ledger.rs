@@ -98,6 +98,55 @@ fn counted(counter: &'static std::thread::LocalKey<std::cell::Cell<u64>>) {
     counter.with(|count| count.set(count.get() + 1));
 }
 
+/// Passive: one read's re-read of its ancestors' masking past the marks its lineage erasures were read under. Each
+/// call reads every ancestor's mark once afresh and re-reads only the ledgers whose mark moved.
+pub(crate) struct AncestorRemask {
+    pub(crate) store: Arc<dyn ObjectStore>,
+    pub(crate) marks: MaskingMarks,
+    pub(crate) own: Uuid,
+    pub(crate) ledgers: LedgerMark,
+    pub(crate) revocations: RevocationMark,
+    pub(crate) limit: u64,
+}
+
+#[async_trait::async_trait]
+impl rtdb_index::lineage_erasures::Remask for AncestorRemask {
+    async fn remasked(&self, current: &LineageErasures) -> Result<Option<Arc<LineageErasures>>> {
+        let domain = self.marks.domain.as_str();
+        let store = self.store.as_ref();
+        let mut delta = LineageErasures::default();
+        let mut moved = false;
+        for (db, newest) in &self.ledgers.0 {
+            let db = Uuid::from_bytes(*db);
+            if db == self.own { continue; }
+            let mark = self.marks.fresh(db).await?;
+            if mark.erase > *newest {
+                moved = true;
+                for position in listed(store, domain, db).await?.into_iter().filter(|position| Some(*position) > *newest) {
+                    delta.add(&subjects(store, domain, db, position).await?.1);
+                    within(delta.subjects(), self.limit)?;
+                }
+            }
+            let revoked = self.revocations.newest(db);
+            if mark.revocation > revoked {
+                moved = true;
+                let positions: Vec<u64> = revocations_listed(store, domain, db).await?.into_iter()
+                    .filter(|position| Some(*position) > revoked).collect();
+                for group in revoked_groups(store, domain, db, &positions).await? {
+                    delta.mask_revoked_group(group);
+                }
+            }
+        }
+        if !moved { return Ok(None); }
+        let mut remasked = current.clone();
+        remasked.extend_inherited(&delta);
+        for group in delta.revoked_groups() {
+            remasked.mask_revoked_group(*group);
+        }
+        Ok(Some(Arc::new(remasked)))
+    }
+}
+
 /// How a refresh reads an ancestor's masking mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AncestorMarks {
@@ -564,6 +613,11 @@ impl LedgerReads {
 pub(crate) struct RevocationMark(Vec<(Uuid, Option<u64>)>);
 
 impl RevocationMark {
+    /// The newest revocation record of `db` this mark records.
+    fn newest(&self, db: Uuid) -> Option<u64> {
+        self.0.iter().find(|(issuer, _)| *issuer == db).and_then(|(_, newest)| *newest)
+    }
+
     /// Whether some database of `ledgers` has a masking mark past the entry `ledgers` records of it, or past the
     /// revocation record `self` records of it: `own`'s mark read afresh, each other's as leased.
     pub(crate) async fn marked_past(&self, marks: &MaskingMarks, own: Uuid, ledgers: &LedgerMark) -> Result<bool> {

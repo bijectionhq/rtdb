@@ -14,6 +14,15 @@ use rtdb_types::{Iid, Interval, TableRef, Timestamp};
 
 use crate::{fold_meta::Ancestor, footprint::ErasedSubjects};
 
+/// Re-reads, once and bypassing any lease, the masking a read's ancestors may have advanced since its lineage erasures
+/// were read, for a read that met a key its erasures do not explain.
+#[async_trait::async_trait]
+pub trait Remask: Send + Sync {
+    /// `current` extended with every erase and revocation of an ancestor whose mark moved past what `current` read;
+    /// `None` where no mark moved.
+    async fn remasked(&self, current: &LineageErasures) -> rtdb_types::Result<Option<Arc<LineageErasures>>>;
+}
+
 /// Every erased `(table, iid)` of a lineage chain, with the latest admission time of an erase that named it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LineageErasures {

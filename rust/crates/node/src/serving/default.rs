@@ -38,13 +38,13 @@ impl DefaultServing {
         }
     }
 
-    async fn custody_scan(&self, meta: &Arc<FoldMeta>) -> Result<Option<CustodyScan>> {
-        if !meta.has_custody_groups() { return Ok(None); }
-        Ok(CustodyScan::at(meta, self.tokens.authority().await?.custody_vault()))
+    async fn custody_scan(&self, head: &HeadState) -> Result<Option<CustodyScan>> {
+        if !head.meta.has_custody_groups() { return Ok(None); }
+        Ok(CustodyScan::at(head, self.tokens.authority().await?.custody_vault()))
     }
 
     async fn open_change_page(&self, view: &NativeServingView, mut page: ChangePage) -> Result<ChangePage> {
-        if let Some(scan) = self.custody_scan(&view.head.meta).await? {
+        if let Some(scan) = self.custody_scan(&view.head).await? {
             scan.open_changes(&mut page).await?;
         }
         page.key_generation = view.key_generation;
@@ -53,7 +53,7 @@ impl DefaultServing {
 
     async fn capture_query(&self, source: QuerySource, track: bool, cancellation: &CancellationToken) -> Result<QueryView> {
         let selected = self.handle.view(source.at, cancellation).await?;
-        let custody_scan = self.custody_scan(&selected.head.meta).await?;
+        let custody_scan = self.custody_scan(&selected.head).await?;
         let cut = cut::resolve(&selected.head, &self.storage, source.at).await?;
         let claim = if track {
             Some(self.tokens.authority().await?.seal_claim(&ClaimEvidence {
@@ -90,7 +90,7 @@ impl ServingDriver for DefaultServing {
 
     async fn query_head(&self, at: At, _now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
         let selected = self.handle.view(at, cancellation).await?;
-        let custody_scan = self.custody_scan(&selected.head.meta).await?;
+        let custody_scan = self.custody_scan(&selected.head).await?;
         let cut = cut::resolve(&selected.head, &self.storage, at).await?;
         Ok(QueryHead {
             head: selected.head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: selected.key_generation,
@@ -239,7 +239,7 @@ impl ServingDriver for DefaultServing {
             match scope.query(&snapshot.head, &self.storage, &self.memory, source.clone(), now).await {
                 Ok((mut view, raw)) => {
                     view.key_generation = snapshot.key_generation;
-                    view.custody_scan = self.custody_scan(&snapshot.head.meta).await?;
+                    view.custody_scan = self.custody_scan(&snapshot.head).await?;
                     if track {
                         view.claim = Some(self.tokens.authority().await?.issuer().await?
                             .seal_scoped_claim(raw, &scope.labels).await?);

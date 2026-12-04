@@ -222,7 +222,7 @@ impl MultiFollower {
             cancellation.run_until_cancelled(async {
                 let source = QuerySource::new(At::Exactly(basis), cut::Reads::Unknown);
                 let (head, cut) = self.select(&source, now).await?;
-                let custody_scan = CustodyScan::at(&head.meta, self.serving.tokens.custody_vault());
+                let custody_scan = CustodyScan::at(&head, self.serving.tokens.custody_vault());
                 Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: None })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -237,7 +237,7 @@ impl MultiFollower {
                 Ok(QueryView {
                     snapshot: cut::read(&head, selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None,
-                    custody_scan: CustodyScan::at(&head.meta, self.serving.tokens.custody_vault()), key_generation: None,
+                    custody_scan: CustodyScan::at(&head, self.serving.tokens.custody_vault()), key_generation: None,
                 })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -529,7 +529,7 @@ impl MultiServing {
         head.meta.require_local_custody()?;
         let selected = cut::resolve(head, &self.storage, source.at).await?;
         cut::require_erasures_masked(head, selected, &source.reads).await?;
-        Ok(AdmittedRead { selected, custody_scan: CustodyScan::at(&head.meta, self.tokens.custody_vault()) })
+        Ok(AdmittedRead { selected, custody_scan: CustodyScan::at(&head, self.tokens.custody_vault()) })
     }
 
     async fn open_query_head(&self, at: At, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
@@ -913,7 +913,7 @@ impl ServingDriver for MultiServing {
                     let head = self.current_head().await?;
                     head.meta.require_local_custody()?;
                     let mut page = scope.changes(self.change_source(&head), &request).await?;
-                    if let Some(scan) = CustodyScan::at(&head.meta, self.tokens.custody_vault()) {
+                    if let Some(scan) = CustodyScan::at(&head, self.tokens.custody_vault()) {
                         scan.open_changes(&mut page).await?;
                     }
                     drop(head);
@@ -1048,7 +1048,7 @@ impl ServingDriver for MultiServing {
                     custody_groups: cut.custody_groups.clone().unwrap_or_default(),
                     custody_contributors: Some(BTreeSet::new()),
                     scoped_source_basis: None, label_filter: None,
-                    custody_scan: CustodyScan::at(&head.meta, self.tokens.custody_vault()),
+                    custody_scan: CustodyScan::at(&head, self.tokens.custody_vault()),
                     key_generation: None,
                 })
             }).await.ok_or_else(interrupted)?
@@ -1239,7 +1239,7 @@ impl ServingDriver for MultiServing {
                         let head = self.current_head().await?;
                         head.meta.require_local_custody()?;
                         let mut page = change_page(self.change_source(&head), &request).await?;
-                        if let Some(scan) = CustodyScan::at(&head.meta, self.tokens.custody_vault()) {
+                        if let Some(scan) = CustodyScan::at(&head, self.tokens.custody_vault()) {
                             scan.open_changes(&mut page).await?;
                         }
                         drop(head);
@@ -2531,6 +2531,103 @@ mod tests {
         let mirrored = child.mirrored_head(At::Exactly(written)).await.unwrap().expect("the confirmed read refreshed the mirror's ledgers");
         let view = child.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
         assert!(!titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
+    }
+
+    /// A parent and its fork child, whose leases on the parent's masking mark start half a key lease after its leases on
+    /// the keys of the rows it inherits: the child reads the rows, then re-reads the parent's mark afresh with a flush.
+    async fn a_child_whose_key_leases_end_before_its_mark_lease(custody: bool)
+        -> (TestCell, MultiServing, MultiServing) {
+        use rtdb_storage::sealing::keyrings::L_KEY;
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        cell.create(parent_id).await;
+        let parent = cell.writer(parent_id, 1).await;
+        let parent = MultiServing::new(if custody { parent.with_row_custody().unwrap() } else { parent }, Arc::clone(&cell.memory));
+        let cancellation = CancellationToken::new();
+        let group = [5; 16];
+        if custody {
+            parent.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
+            parent.transact(single(1, Op::CreateCustodyGroup { group }), &cancellation).await.unwrap();
+        } else {
+            parent.transact(note(1, 1, "pii"), &cancellation).await.unwrap();
+        }
+        parent.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
+        let (at, root) = parent.database().lock().await.retained_root(None).await.unwrap();
+        parent.database().lock().await.fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_db::ForkCut::Head, rtdb_db::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        let child = cell.writer(child_id, 1).await;
+        let child = MultiServing::new(if custody { child.with_row_custody().unwrap() } else { child }, Arc::clone(&cell.memory));
+        if custody {
+            let mut protected = note(3, 1, "revoked");
+            let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
+            rows[0].custody_group = Some(group);
+            rows[0].protected_columns = vec!["secret".into()];
+            rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
+            child.transact(protected, &cancellation).await.unwrap();
+        }
+        child.transact(note(4, 3, "own"), &cancellation).await.unwrap();
+        let view = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
+        assert_eq!(opened_titles(view, &cell).await.unwrap().len(), 3, "the child leases the keys of every row it reads");
+        cell.advance_lease(L_KEY / 2);
+        child.database().lock().await.retained_root(None).await.unwrap();
+        (cell, parent, child)
+    }
+
+    /// The titles `view` reads through a buffer pool of its own, opening its sealed rows.
+    async fn opened_titles(view: QueryView, cell: &TestCell) -> Result<Vec<Value>> {
+        let installed = view.custody_scan.clone();
+        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![view.snapshot], cell.storage().unshared_buffers(1 << 20)))]), false)?;
+        let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
+        let context = QueryContext::new(catalog, Arc::clone(&cell.memory), view.cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;
+        let context = match installed { Some(scan) => scan.install("xtdb", context)?, None => context };
+        let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;
+        let mut values = Vec::new();
+        while let Some(result) = rows.next_batch().await? {
+            let batch = result.batch();
+            for index in 0..batch.num_rows() {
+                values.push(rtdb_columnar::read_value(batch.schema().field(0), batch.column(0).as_ref(), index)?);
+            }
+        }
+        values.sort_by_key(|title| format!("{title:?}"));
+        Ok(values)
+    }
+
+    #[tokio::test]
+    async fn a_child_whose_key_lease_ends_before_its_mark_lease_reads_a_row_its_parent_erased_and_punctured_as_absent() {
+        use rtdb_storage::sealing::keyrings::L_KEY;
+        let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(false).await;
+        let cancellation = CancellationToken::new();
+        parent.transact(erase_note(5, 1), &cancellation).await.unwrap();
+        let outcome = cell.storage().run_erasures(Uuid::from_u128(1)).await.unwrap().into_values().next().unwrap();
+        assert!(outcome.punctured > 0, "the erase punctured the file the child inherits: {outcome:?}");
+        cell.advance_lease(L_KEY / 2);
+        let view = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
+        assert_eq!(opened_titles(view, &cell).await.unwrap(), vec![Value::Utf8("kept".into()), Value::Utf8("own".into())]);
+    }
+
+    #[tokio::test]
+    async fn a_child_whose_key_lease_ends_before_its_mark_lease_reads_its_row_of_a_group_its_parent_revoked_as_absent() {
+        use rtdb_storage::sealing::keyrings::L_KEY;
+        let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(true).await;
+        let cancellation = CancellationToken::new();
+        let mut parent = parent.database().lock().await;
+        let inventory_sha256 = parent.head().meta.custody_inventory([5; 16]).unwrap().sha256;
+        parent.transact(&single(5, Op::RevokeCustodyGroup { group: [5; 16], inventory_sha256 })).await.unwrap();
+        drop(parent);
+        cell.advance_lease(L_KEY / 2);
+        let view = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
+        assert_eq!(opened_titles(view, &cell).await.unwrap(), vec![Value::Utf8("kept".into()), Value::Utf8("own".into())]);
+    }
+
+    #[tokio::test]
+    async fn a_childs_row_whose_key_its_parent_destroyed_without_revoking_its_group_still_refuses_unit_unreadable() {
+        use rtdb_storage::sealing::keyrings::L_KEY;
+        let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(true).await;
+        let cancellation = CancellationToken::new();
+        parent.database().lock().await.token_authority().custody_vault().revoke([5; 16]).await.unwrap();
+        cell.advance_lease(L_KEY / 2);
+        let view = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
+        assert_eq!(opened_titles(view, &cell).await.unwrap_err().code, rtdb_index::fold_meta::UNIT_UNREADABLE);
     }
 
     /// Scans through a buffer pool of its own, so that no page an earlier read cached hides a deleted file.
