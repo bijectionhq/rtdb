@@ -1395,7 +1395,7 @@ fn signed_extrema_widen_arrow_operands_and_validate_reached_narrowing() {
         states.aggregate(page, GroupMapping::Grouped(&[0, 0, 1, 2]), |_| true,
             3, Some(0), &extrema, &types, &scope, &execution).unwrap();
         drop(pressure);
-        let (column, _charge) = fixed_scalar_results(&states, &extrema.function, &field(1, wide.clone()), &execution.context)
+        let (column, _charge) = fixed_scalar_results(&states.values, &extrema.function, &field(1, wide.clone()), &execution.context.memory, &|row| execution.context.check_cancelled_at(row))
             .unwrap().unwrap();
         assert_eq!(column.value(0).unwrap(), Value::I64(expected));
         assert_eq!(column.value(1).unwrap(), Value::I64(-9));
@@ -1420,7 +1420,7 @@ fn date64_extremum_keeps_the_first_tick_on_a_calendar_day() {
     states.ensure(2).unwrap();
     states.values[0].date_extremum(-1, true, true);
     states.values[0].scalar_extremum::<AggregateScalars>(&Value::DateMilli(-3), &output.data_type, true, &execution.context.timezone, &execution.context.memory, &execution.context.memory).unwrap();
-    let (column, _charge) = fixed_scalar_results(&states, &AggregateFunction::Min, &output, &execution.context).unwrap().unwrap();
+    let (column, _charge) = fixed_scalar_results(&states.values, &AggregateFunction::Min, &output, &execution.context.memory, &|row| execution.context.check_cancelled_at(row)).unwrap().unwrap();
     assert_eq!(column.value(0).unwrap(), Value::DateMilli(-1));
     assert_eq!(column.value(1).unwrap(), Value::Null);
 }
@@ -1432,7 +1432,7 @@ fn time32_extremum_checks_winning_ticks_at_publication() {
     let mut states = ScalarGroups::new(&execution).unwrap();
     states.ensure(1).unwrap();
     states.values[0].temporal_extremum(i64::from(i32::MAX) + 1, false).unwrap();
-    let error = fixed_scalar_results(&states, &AggregateFunction::Max, &output, &execution.context).err().unwrap();
+    let error = fixed_scalar_results(&states.values, &AggregateFunction::Max, &output, &execution.context.memory, &|row| execution.context.check_cancelled_at(row)).err().unwrap();
     assert_eq!(error.code, "rtdb/time-overflow");
     assert!(error.is(rtdb_types::AnomalyKind::NumericValueOutOfRange));
 }
@@ -1530,7 +1530,7 @@ fn byte_extremum_result_owns_the_winners_and_keeps_empty_groups_null() {
             let mut states = ScalarGroups::new(&execution).unwrap();
             states.ensure(2).unwrap();
             states.values[1].accumulator = ScalarState::Retained(OwnedRow::new(vec![winner.clone()], &context.memory).unwrap());
-            byte_scalar_results(&states, &AggregateFunction::Max, &field, context).unwrap().unwrap()
+            byte_scalar_results(&states.values, &AggregateFunction::Max, &field, &context.memory, &|row| context.check_cancelled_at(row)).unwrap().unwrap()
         };
         let batch = ColumnBatch::settled(vec![], 2, context.memory.reserve(256).unwrap()).unwrap();
         let mut batch = batch;
@@ -1555,7 +1555,7 @@ fn byte_extrema_without_winners_emit_nullable_arrow_null() {
         let (expected, reference_charge) = rtdb_query_columnar::pack_evaluated_column(&vec![Value::Null; len], memory).unwrap();
         let Column::Arrow { field: expected_field, .. } = expected else { panic!("Expected nullable Arrow Null"); };
         let pressure = memory.reserve(memory.available_bytes() - 512).unwrap();
-        let (result, charge) = byte_scalar_results(&states, &AggregateFunction::Min, &field, context).unwrap().unwrap();
+        let (result, charge) = byte_scalar_results(&states.values, &AggregateFunction::Min, &field, &context.memory, &|row| context.check_cancelled_at(row)).unwrap().unwrap();
         drop((pressure, states));
         let Column::Arrow { array, field, logical } = &result else { panic!("Expected nullable Arrow Null"); };
         assert_eq!(field, &expected_field);
@@ -1921,7 +1921,7 @@ fn keyword_extrema_fund_winners_and_borrow_losing_and_equal_names() {
             .unwrap_err().code, refused);
         drop((pressure, batch));
 
-        let (output, charge) = byte_scalar_results(&states, &aggregate.function, &aggregate.field, context).unwrap().unwrap();
+        let (output, charge) = byte_scalar_results(&states.values, &aggregate.function, &aggregate.field, &context.memory, &|row| context.check_cancelled_at(row)).unwrap().unwrap();
         drop(states);
         let (reference, reference_charge) = rtdb_query_columnar::pack_evaluated_column(&[winner.clone(), Value::Null], memory).unwrap();
         let (Column::Arrow { array, field, logical }, Column::Arrow { field: expected, logical: expected_type, .. }) =
@@ -2112,7 +2112,7 @@ fn uri_extrema_validate_unchecked_winners_at_publication() {
     states.values[0].byte_extremum(text.as_bytes(), true, &states.state, || Value::Uri(text.into())).unwrap();
     let expected = rtdb_types::UriParts::parse(text).unwrap_err();
     let field = field(0, LogicalType::Scalar(ScalarType::Uri));
-    let error = byte_scalar_results(&states, &AggregateFunction::Min, &field, &execution.context).err().unwrap();
+    let error = byte_scalar_results(&states.values, &AggregateFunction::Min, &field, &execution.context.memory, &|row| execution.context.check_cancelled_at(row)).err().unwrap();
     assert_eq!(error.code, expected.code);
     assert_eq!(error.message, expected.message);
 }

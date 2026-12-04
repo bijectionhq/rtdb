@@ -1,3 +1,4 @@
 = rtdb-query-aggregate
 
 Aggregate result typing, scalar reducers and percentile ranks.
+Arrow reducers admit supported input layouts and build funded output columns.

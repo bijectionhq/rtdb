@@ -144,7 +144,7 @@ flowchart TB
 
 ### Query crates
 
-- `rtdb-query-aggregate` owns aggregate result typing, scalar reducers and percentile ranks.
+- `rtdb-query-aggregate` owns aggregate result typing, scalar reducers, Arrow reduction layouts and percentile ranks.
   Types are passive values, and scalar accumulators are caller-owned transients.
 - `rtdb-query-columnar` owns funded Arrow batches, selected rows, layouts and float-vector packing.
   Batches and selections are passive values that share their charges with retained views.
