@@ -267,3 +267,13 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: each retained area's obligation still binds to the Multi code: drop the replication mounts and the laws over them, bind any law the Multi path still owes (the catalog cut, readback identity, recovery promotion and term admission) to its Multi home, then restore `area.json` without the replication controls and set the inventory rows back to active; an area left with no Multi home is retired with its directory and its link area.
 - maps-to: `dev/doc/db.allium`
 - mutation-controls: each area's existing controls over surviving files: `fold` `skip_fold_check`, `claim_opens_from_stale_tip`, `writable_below_sealed`, `regressed_on_acknowledged_view`, `ack_before_apply`, `skip_unchecked_overlap`, `skip_gap`, `ignore_predecessor`, `suffix_off_by_one`, `stale_source_resolves_again`, `bases_cover_below_floor` and the `journal_checkpoint_*` and `journal_pages_*` controls; `reclaim_kernel` every control but the `trie_removal_receipt_*` ones; `replica_admission` `barrier_opens_a_term`; the replication controls (`fold`'s `snapshot_publication_*`, `offset_coverage_*`, `applied_watermark_*`, `writer_recovery_*`, `transaction_completion_*`; `replica_admission`'s admission and promotion controls; all of `certified_checkpoint`, `maintenance_class` and `readback_identity`) come back only re-pointed at their Multi home — each must fail.
+
+## P26 Rebind ordinary Store effect projections after the bounded cutover
+
+- status: todo
+- files: `verification/lean/ordinary_store_selection.py`, `ordinary_store_bound_supply.py`, `ordinary_store_stamp.py`, `ordered_effect_composition.py`, and `ordinary_stamped_held_composition.py` still select the old branch-scoped resolver, candidate operations, and replay checks.
+  The current owners include `rust/crates/tx/src/transact/store_resolve.rs` (`resolve_store`), `rust/crates/tx/src/transact/candidate.rs` (`Candidate::execute`), `rust/crates/index/src/store.rs` (`StoreView`), and `rust/crates/index/src/visibility.rs` (`visible_version`).
+- obligation: rebind the source projections to the bounded resolver, effect publication and held read paths.
+  Check that stamp substitution and same-key bound staging preserve the selected write order, and that replay and held reads observe the exact effects at their admitted cut.
+  Keep the historical BranchIndex and mixed original receipt projections pinned to the source revisions their evidence cites.
+- mutation-controls: rebind the existing controls for put and delete order, staged counter reads, stamp offsets, and exact replay cuts to the current owners.

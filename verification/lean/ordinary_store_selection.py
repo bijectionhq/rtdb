@@ -9,8 +9,8 @@ import subprocess
 from branch_index_store_put import ROOT, TX, require_in_order, section
 
 
-STORE = 'rust/crates/index/src/branches/store.rs'
-KEY = 'rust/crates/index/src/branches/store/effect_key.rs'
+STORE = 'rust/crates/index/src/store.rs'
+KEY = 'rust/crates/index/src/store/effect_key.rs'
 OPS = 'rust/crates/tx/src/transact/operations.rs'
 BASIS = 'rust/crates/types/src/rtdb_v1.rs'
 INPUTS = (TX, STORE, KEY, OPS, BASIS)

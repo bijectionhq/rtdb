@@ -9,8 +9,8 @@ import subprocess
 from branch_index_store_put import ROOT, TX, require_in_order, section
 
 
-STORE = 'rust/crates/index/src/branches/store.rs'
-STAMP = 'rust/crates/index/src/branches/store/stamp.rs'
+STORE = 'rust/crates/index/src/store.rs'
+STAMP = 'rust/crates/index/src/store/stamp.rs'
 INPUTS = (TX, STORE, STAMP)
 
 STAMP_MAP = 'Ok(writes.iter().map(|write| {'

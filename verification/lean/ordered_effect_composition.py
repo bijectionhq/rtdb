@@ -14,7 +14,7 @@ from ordered_effect_supplier import INPUTS as SUPPLIER_INPUTS, lower as lower_su
 
 
 STORE = 'rust/crates/index/src/branches/store.rs'
-KEY = 'rust/crates/index/src/branches/store/effect_key.rs'
+KEY = 'rust/crates/index/src/store/effect_key.rs'
 BASIS = 'rust/crates/types/src/rtdb_v1.rs'
 OPS = 'rust/crates/tx/src/transact/operations.rs'
 PUBLICATION = 'rust/crates/tx/src/transact/publication.rs'
