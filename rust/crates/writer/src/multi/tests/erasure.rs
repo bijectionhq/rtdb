@@ -1154,7 +1154,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
     let (_, subjects) = rtdb_index_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let table = table();
     let catalog = child.head().catalog.clone();
-    let site = Site::Catalog { table: &table, catalog: &catalog, issuer: rtdb_index::catalog::roots::database_id(DATABASE), position: Pos(position) };
+    let site = Site::Catalog { table: &table, catalog: &catalog, issuer: rtdb_index_pages::database_id(DATABASE), position: Pos(position) };
     let reached = SketchLocator.reach(&site, &subjects, &crate::erasure_test::erasure::plan::Unrouted).await.unwrap();
     let oid = catalog.table_catalog().entry(&table).unwrap().oid;
     assert_eq!(reached.iter().map(|object| (object.kind, Some(object.object.clone()))).collect::<Vec<_>>(),
@@ -1163,7 +1163,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     let reader = cell.reader(CHILD).await;
     let after = reader.head().catalog.clone();
-    let site = Site::Catalog { table: &table, catalog: &after, issuer: rtdb_index::catalog::roots::database_id(DATABASE), position: Pos(position) };
+    let site = Site::Catalog { table: &table, catalog: &after, issuer: rtdb_index_pages::database_id(DATABASE), position: Pos(position) };
     assert!(SketchLocator.reach(&site, &subjects, &crate::erasure_test::erasure::plan::Unrouted).await.unwrap().is_empty()
         || after.table_catalog().metadata(&table).is_some_and(|meta| meta.hlls.is_empty()),
         "once punctured, the child reads no sketch of the erased table");
@@ -1874,7 +1874,7 @@ async fn a_release_that_cannot_resolve_a_predicate_erase_scoped_to_the_lost_data
     cell.time_witnesses.sign(&[(3_000, 3_001)]);
     let refused = Reclamation::over(&cell.storage).release_lost(lost_to(CHILD, DATABASE)).await.unwrap_err();
     assert_eq!((refused.code.as_str(), refused.category), (crate::erasure_test::erasure::DISPOSAL_AWAITS_RESOLUTION, rtdb_types::AnomalyCategory::Busy));
-    assert!(!rtdb_index::disposal::released(cell.store.as_ref(), CHILD).await.unwrap(), "a release that cannot resolve leaves the roots");
+    assert!(!rtdb_keys::storage::disposal::released(cell.store.as_ref(), CHILD).await.unwrap(), "a release that cannot resolve leaves the roots");
 }
 
 #[tokio::test]
@@ -2596,7 +2596,7 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     cell.at(2_000);
     parent.writes().transact(&erase(20, 1)).await.unwrap();
     parent.forks().retained_root(None).await.unwrap();
-    rtdb_index::root_registry::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    rtdb_keys::storage::root_registry::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     let opens = opening_pages(&cell, &pinned).await;

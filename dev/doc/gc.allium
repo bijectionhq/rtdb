@@ -195,7 +195,7 @@ entity UploadTag {
 rule WriterRegistersRoots {
     -- A writer registers a root before it publishes it, and again after every trim, park or fork that changes what it retains.
     -- A registration from an earlier writer epoch than the one stored is dropped, so a superseded writer can never shrink its successor's roots.
-    -- See: index/src/root_registry.rs (register_roots), writer/src/multi/flush.rs (publish_root)
+    -- See: keys/src/storage/root_registry.rs (register_roots), writer/src/multi/flush.rs (publish_root)
     when: WriterRegistersRoots(database id, epoch, roots)
 
     let registration = RootRegistration{database id}

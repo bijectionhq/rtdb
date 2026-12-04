@@ -1,12 +1,12 @@
-use rtdb_index::disposal::{DisposalTombstone, disposed, forget_left_child};
-use rtdb_index::root_registry::{RegisteredPin, deregister_roots, read_registry, register_roots};
+use rtdb_keys::storage::disposal::{DisposalTombstone, disposed, forget_left_child};
+use rtdb_keys::storage::root_registry::{RegisteredPin, deregister_roots, read_registry, register_roots};
 use rtdb_keys::storage::crypt::{lineage, lineage_secrets};
 use rtdb_store::ObjectStore as _;
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use logkeeper_contract::{EndCause, Head};
-use rtdb_log::{LostEnd, db_log::Epoch};
+use rtdb_log::LostEnd;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::{ObjectStore, sealing::Passthrough, versioned::delete_missing_ok};
 
@@ -62,7 +62,7 @@ async fn a_child_disposal_can_resume_after_removing_its_lineage_and_birth() {
     lineage_secrets::write_birth(store, CHILD, DATABASE).await.unwrap();
     DisposalTombstone::write(store, CHILD, Some(DATABASE)).await.unwrap();
     let pin = RegisteredPin { child: CHILD, root: (1, [1; 32]) };
-    register_roots(store, DATABASE, Epoch(1), [], None, vec![pin.clone()]).await.unwrap();
+    register_roots(store, DATABASE, 1, [], None, vec![pin.clone()]).await.unwrap();
 
     lineage::forget_child(store, DATABASE, CHILD).await.unwrap();
     lineage::remove(store, CHILD).await.unwrap();
@@ -93,7 +93,7 @@ async fn a_parent_disposal_recovers_the_child_tombstones_after_deregistering_its
     let store = cell.store.as_ref();
     DisposalTombstone::write(store, CHILD, Some(DATABASE)).await.unwrap();
     let pin = RegisteredPin { child: CHILD, root: (1, [1; 32]) };
-    register_roots(store, DATABASE, Epoch(1), [], None, vec![pin]).await.unwrap();
+    register_roots(store, DATABASE, 1, [], None, vec![pin]).await.unwrap();
     let reclamation = Reclamation::over(&cell.storage);
     let prefix = format!("released-pins/{}", DATABASE.simple());
     reclamation.deregister_disposal_roots(DATABASE, &prefix).await.unwrap();

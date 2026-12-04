@@ -3,14 +3,10 @@
 //! a disposed database's roots.
 
 use bytes::Bytes;
-use rtdb_index_pages::root_name;
-use rtdb_log::db_log::Epoch;
-use rtdb_keys::storage::sealing::Register;
-use rtdb_keys::storage::ObjectStore;
-use rtdb_types::{Anomaly, Result, kernel::{ObjectRef, Pos}};
+use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
-use rtdb_keys::storage::versioned::{Versioned, framed, unframed};
+use super::{ObjectStore, sealing::Register, versioned::{Versioned, framed, unframed}};
 
 /// The root registry's format; a node refuses a registry of another (L8).
 const REGISTRY_FORMAT: u8 = 1;
@@ -44,7 +40,7 @@ pub fn registry(db_id: Uuid) -> Versioned {
 /// Replaces `db_id`'s registered roots, unless a writer under a later writer epoch registered first: `roots` are published, and
 /// `pending` is about to be.
 pub async fn register_roots(
-    store: &dyn ObjectStore, db_id: Uuid, epoch: Epoch, roots: impl IntoIterator<Item = RegisteredRoot>,
+    store: &dyn ObjectStore, db_id: Uuid, epoch: u64, roots: impl IntoIterator<Item = RegisteredRoot>,
     pending: Option<RegisteredRoot>, pins: Vec<RegisteredPin>,
 ) -> Result<()> {
     let mut roots: Vec<RegisteredRoot> = roots.into_iter().collect();
@@ -59,10 +55,10 @@ pub async fn register_roots(
     loop {
         let observed = registry.read(store).await?;
         let current = observed.bytes.as_ref().map(|bytes| decode_registry(bytes)).transpose()?.unwrap_or_default();
-        if observed.bytes.is_some() && current.epoch > epoch.0 {
+        if observed.bytes.is_some() && current.epoch > epoch {
             return Ok(());
         }
-        let next = Registry { epoch: epoch.0, live: roots.clone(), pins: pins.clone(), pending: unpublished.clone() };
+        let next = Registry { epoch: epoch, live: roots.clone(), pins: pins.clone(), pending: unpublished.clone() };
         if registry.swap(store, &observed, encode_registry(&next)?).await? {
             return Ok(());
         }
@@ -194,10 +190,6 @@ fn decode_root(bytes: &[u8]) -> Result<(RegisteredRoot, &[u8])> {
     let (through, tail) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
     let (digest, tail) = tail.split_first_chunk::<32>().ok_or_else(malformed)?;
     Ok(((u64::from_be_bytes(*through), *digest), tail))
-}
-
-pub fn root_ref(db_id: Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
-    ObjectRef { name: root_name(crate::catalog::roots::database_id(db_id), Pos(through)), digest }
 }
 
 #[cfg(test)]

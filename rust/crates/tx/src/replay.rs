@@ -621,7 +621,7 @@ impl Committed {
             Record::Forked { parent, at, root, cap } => {
                 let expected = ForkEdge {
                     predecessor: Cut {
-                        database_id: rtdb_index::catalog::roots::database_id(*parent),
+                        database_id: rtdb_index_pages::database_id(*parent),
                         through: Pos(*at),
                     },
                     evidence: *root,

@@ -33,8 +33,8 @@ use rtdb_types::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use rtdb_index::root_registry::registered_root;
-use rtdb_index::disposal::disposed;
+use rtdb_keys::storage::root_registry::registered_root;
+use rtdb_keys::storage::disposal::disposed;
 use super::DomainStorage;
 
 /// One job output's publication: its keyring, and the store that seals the output under it, tagged with the writer epoch the
@@ -85,7 +85,7 @@ impl DomainStorage {
     /// head does, or `None` once collection has removed it.
     async fn root_catalog(&self, db_id: Uuid, root: JobRoot) -> Result<Option<Arc<BoundedCatalog>>> {
         if disposed(self.store.as_ref(), db_id).await? { return Ok(None); }
-        let name = root_name(rtdb_index::catalog::roots::database_id(db_id), Pos(root.through));
+        let name = root_name(rtdb_index_pages::database_id(db_id), Pos(root.through));
         let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
         let names = self.object_names(db_id).await?;
         match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, self.store.clone(), names, cache).await {

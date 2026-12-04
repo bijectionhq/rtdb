@@ -34,7 +34,7 @@ pub(crate) async fn retire_root_objects(
         ColdRoot::Root(root) if root_published.contains(&(root.root_publish.through.0, root.root_publish.root)) => Some(root),
         _ => None,
     }) else { return Ok(0) };
-    if rtdb_index::disposal::disposed(store.as_ref(), db).await? {
+    if rtdb_keys::storage::disposal::disposed(store.as_ref(), db).await? {
         return Ok(0);
     }
     let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through.0, newest.root_publish.root), store.clone(), names, cache).await?;

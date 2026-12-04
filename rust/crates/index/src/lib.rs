@@ -16,8 +16,6 @@ pub use rtdb_format::data::{StoredEvent, StoredOperation};
 
 pub mod placed_roots;
 pub mod parent_roots;
-pub mod root_registry;
-pub mod disposal;
 
 #[cfg(test)]
 mod transaction_tests;

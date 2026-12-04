@@ -32,7 +32,7 @@ use rtdb_types::{
 
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
 use super::{WriterEpoch, MultiDatabase};
-use rtdb_index::root_registry::RegisteredPin;
+use rtdb_keys::storage::root_registry::RegisteredPin;
 use rtdb_keys::storage::retirements::{self, Retirement};
 use rtdb_index::placed_roots::RootRef;
 use rtdb_log::db_log::next;
@@ -853,7 +853,7 @@ impl FlushRead<'_> {
         let pins = state.transactions.head().meta.retention().fork_pins()
             .map(|(child, pin)| RegisteredPin { child: uuid::Uuid::from_bytes(child), root: (pin.at, pin.root) })
             .collect();
-        rtdb_index::root_registry::register_roots(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch, roots, pending, pins).await
+        rtdb_keys::storage::root_registry::register_roots(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, roots, pending, pins).await
     }
 }
 
@@ -872,7 +872,7 @@ impl FlushRead<'_> {
             Some(_) => return Err(Anomaly::fault("rtdb/flush-chain", "The root precedes the newest covered position")),
             // A fork child's log starts after the parent root it was cut at, with `Forked`.
             None if state.log_floor == Lsn(1) || state.forked.is_some() => {
-                (chain_seed(rtdb_index::catalog::roots::database_id(self.database.options.database)), state.log_floor)
+                (chain_seed(rtdb_index_pages::database_id(self.database.options.database)), state.log_floor)
             }
             None => return Err(Anomaly::fault("rtdb/flush-chain", "The log was trimmed with no published root")),
         };

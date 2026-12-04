@@ -41,17 +41,18 @@ use rtdb_log::{DatabaseLog, WitnessSource as _};
 use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
-use rtdb_index::disposal::{DisposalTombstone, disposed, forget_left_child, forget_tombstones};
+use rtdb_keys::storage::disposal::{DisposalTombstone, disposed, forget_left_child, forget_tombstones};
 use rtdb_keys::storage::versioned::delete_missing_ok;
 use rtdb_keys::storage::crypt::{lineage, lineage_secrets};
 use rtdb_index::catalog::roots::FollowedSuccessors;
-use rtdb_index::disposal::{loss_released, released};
+use rtdb_keys::storage::disposal::{loss_released, released};
 
 mod retirement_seals;
 mod root_objects;
 
 use rtdb_keys::storage::retirements::{self, Retirement};
-use rtdb_index::root_registry::{Registry, deregister_roots, has_registered_root, read_registry, registered_root, registry, root_ref};
+use rtdb_keys::storage::root_registry::{Registry, deregister_roots, has_registered_root, read_registry, registered_root, registry};
+use rtdb_index_pages::root_ref;
 
 
 const PAGES: &str = "catalog";
@@ -125,7 +126,7 @@ pub(crate) enum Disposal {
 }
 
 pub(crate) async fn disposal(store: &dyn ObjectStore, db_id: Uuid) -> Result<Disposal> {
-    if rtdb_index::disposal::disposed(store, db_id).await? {
+    if rtdb_keys::storage::disposal::disposed(store, db_id).await? {
         return Ok(Disposal::Disposing);
     }
     let rooted = !store.list(Some(&rtdb_index::placed_roots::roots_prefix_key(db_id)?)).await?.is_empty();
@@ -224,7 +225,7 @@ impl<'a> Reclamation<'a> {
     async fn ends_its_family(&self, db_id: Uuid) -> Result<bool> {
         let store = self.storage.store().as_ref();
         for (member, _) in rtdb_keys::storage::crypt::lineage::tree(store, db_id).await? {
-            if !rtdb_index::disposal::disposed(store, member).await? { return Ok(false); }
+            if !rtdb_keys::storage::disposal::disposed(store, member).await? { return Ok(false); }
         }
         Ok(true)
     }
@@ -966,7 +967,7 @@ impl Reclamation<'_> {
     /// [`super::erasure::ErasureIncident::ReachedPastDeadline`] naming the live database that reaches it.
     async fn sweep_disposed(&self, family: &mut Family<'_>, db_id: Uuid) -> Result<Swept> {
         let store = self.storage.store().as_ref();
-        let database_id: String = rtdb_index::catalog::roots::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
+        let database_id: String = rtdb_index_pages::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
         let mut prefixes = vec![
             format!("{PAGES}/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()), format!("db/{db_id}"),
             rtdb_keys::storage::unrooted::manifest_prefix(db_id),
@@ -995,7 +996,7 @@ impl Reclamation<'_> {
                 reached.push(key);
                 continue;
             }
-            if !rtdb_index::disposal::disposed(store, db_id).await? {
+            if !rtdb_keys::storage::disposal::disposed(store, db_id).await? {
                 return Err(Anomaly::fault("rtdb/not-disposed", "A disposed database id is no longer marked disposed"));
             }
             let punctured = self.puncture_then_delete(family, db_id, &key, seals.get(&key).copied()).await?;
@@ -1158,7 +1159,7 @@ impl Reclamation<'_> {
             if retirements > 0 { audit.retirements.insert(*member, retirements); }
             let tagged = rtdb_keys::storage::upload_tags::of(store, *member).await?.len();
             if tagged > 0 { audit.tagged.insert(*member, tagged); }
-            if rtdb_index::disposal::disposed(store, *member).await? { audit.disposed += 1; }
+            if rtdb_keys::storage::disposal::disposed(store, *member).await? { audit.disposed += 1; }
         }
         (audit.strays, audit.unreadable) = self.strays(&audit.members).await?;
         Ok(audit)
@@ -1186,7 +1187,7 @@ impl Reclamation<'_> {
             return Ok((Vec::new(), unreadable));
         }
         let mut prefixes: BTreeSet<String> = members.iter().map(|member| {
-            let database_id: String = rtdb_index::catalog::roots::database_id(*member).0.iter().map(|byte| format!("{byte:02x}")).collect();
+            let database_id: String = rtdb_index_pages::database_id(*member).0.iter().map(|byte| format!("{byte:02x}")).collect();
             format!("{PAGES}/{database_id}")
         }).collect();
         prefixes.extend(accounted.iter().chain(&reach).filter_map(allocation_prefix));

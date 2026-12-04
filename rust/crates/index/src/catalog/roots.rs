@@ -11,13 +11,12 @@ use rtdb_keys::storage::cache::BufferPool;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, Timestamp, TransactionKey, TxId,
-    kernel::{RootPublish, Cut as KernelCut, DatabaseId, ForkEdge, ObjectRef, Pos},
+    kernel::{RootPublish, Cut as KernelCut, ForkEdge, ObjectRef, Pos},
     rtdb_v1::Basis,
 };
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use rtdb_index_pages::{PageCache, Successors};
+use rtdb_index_pages::{PageCache, Successors, database_id};
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_keys::UnitName;
@@ -65,14 +64,6 @@ pub struct ForkPin {
     pub at: u64,
     pub root: [u8; 32],
     pub cap: Option<Timestamp>,
-}
-
-/// The database id a database's catalog pages are named under.
-pub fn database_id(database: Uuid) -> DatabaseId {
-    let mut hash = Sha256::new();
-    hash.update(b"rtdb.db.catalog-database-id.v1");
-    hash.update(database.as_bytes());
-    DatabaseId(hash.finalize().into())
 }
 
 /// The head of a database no flush has published yet.

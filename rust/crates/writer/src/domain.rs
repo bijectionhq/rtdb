@@ -331,7 +331,7 @@ impl DomainStorage {
             format_gate: self.format_gate.clone(),
             domain_storage: self.clone(),
             lineage_keys: self.lineage_keys(db_id).await?,
-            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_index::catalog::roots::database_id(db_id)),
+            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_index_pages::database_id(db_id)),
             custody_keys: self.families.custody_keys(db_id),
             erase_backlog: self.options.erase_backlog,
             erase_ledger_bytes: self.options.erase_ledger_bytes,
@@ -379,7 +379,7 @@ impl DomainStorage {
 
     /// Whether `db_id` is disposed: a tombstone under `disposed/<db_id>`, read fresh.
     pub async fn disposed(&self, db_id: Uuid) -> Result<bool> {
-        rtdb_index::disposal::disposed(self.store.as_ref(), db_id).await
+        rtdb_keys::storage::disposal::disposed(self.store.as_ref(), db_id).await
     }
 
     /// The newest root object of `db` in this domain's store: a root it cut, or the birth root it was created with.

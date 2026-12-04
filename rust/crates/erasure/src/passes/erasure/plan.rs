@@ -1,7 +1,8 @@
 use rtdb_index_ledger::erase_ledger;
 use rtdb_store::ObjectStore as _;
 use rtdb_index::placed_roots::{ColdRoot, newest_cold};
-use rtdb_index::root_registry::{RegisteredRoot, read_registry, root_ref};
+use rtdb_keys::storage::root_registry::{RegisteredRoot, read_registry};
+use rtdb_index_pages::root_ref;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_keys::storage::crypt::lineage::lineage;
@@ -54,7 +55,7 @@ impl Erased<'_> {
     pub(super) async fn sketch_pages(&self, catalog: &BoundedCatalog) -> Result<BTreeSet<ObjectKey>> {
         let mut pages = BTreeSet::new();
         for table in self.subjects.tables.keys() {
-            let site = Site::Catalog { table, catalog, issuer: rtdb_index::catalog::roots::database_id(self.issuer), position: Pos(self.position) };
+            let site = Site::Catalog { table, catalog, issuer: rtdb_index_pages::database_id(self.issuer), position: Pos(self.position) };
             let reached = footprint(&site, self.subjects, &Unrouted).await?;
             pages.extend(reached.into_iter().filter(|object| object.kind == PageKind::Sketch).map(|object| object.object));
         }
@@ -164,11 +165,11 @@ impl<'a> ErasePlan<'a> {
         for database in databases {
             let (root, through, born_of) = match newest_cold(self.storage.store().as_ref(), database).await? {
                 Some(ColdRoot::Root(root)) => (rtdb_types::kernel::ObjectRef {
-                    name: rtdb_index_pages::root_name(rtdb_index::catalog::roots::database_id(database), root.root_publish.through),
+                    name: rtdb_index_pages::root_name(rtdb_index_pages::database_id(database), root.root_publish.through),
                     digest: root.root_publish.root,
                 }, root.root_publish.through.0, None),
                 Some(ColdRoot::Fork(fork)) => (rtdb_types::kernel::ObjectRef {
-                    name: rtdb_index_pages::root_name(rtdb_index::catalog::roots::database_id(fork.parent), Pos(fork.at)),
+                    name: rtdb_index_pages::root_name(rtdb_index_pages::database_id(fork.parent), Pos(fork.at)),
                     digest: fork.root,
                 }, fork.at, Some(fork.parent)),
                 Some(ColdRoot::Empty { .. }) | None => continue,
@@ -224,7 +225,7 @@ impl<'a> ErasePlan<'a> {
         let mut inside = subtree.clone();
         if let Some(own) = members.iter().find(|member| member.database == issuer) {
             for ancestor in &own.chain {
-                if rtdb_index::disposal::disposed(self.storage.store().as_ref(), *ancestor).await? {
+                if rtdb_keys::storage::disposal::disposed(self.storage.store().as_ref(), *ancestor).await? {
                     inside.insert(*ancestor);
                 }
             }

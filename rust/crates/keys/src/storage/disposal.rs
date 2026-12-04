@@ -1,9 +1,9 @@
-use rtdb_keys::storage::crypt::{lineage, lineage_secrets};
-use rtdb_keys::storage::{ObjectStore, sealing::Passthrough, versioned};
 use rtdb_store::ObjectRead;
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
+
+use super::{ObjectStore, crypt::{lineage, lineage_secrets}, sealing::Passthrough, versioned};
 
 #[derive(Debug)]
 pub struct DisposalTombstone {
@@ -82,7 +82,7 @@ pub async fn forget_left_child(store: &dyn ObjectStore, parent: Uuid, child: Uui
 }
 
 async fn child_is_pinned(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<bool> {
-    Ok(crate::root_registry::read_registry(store, parent).await?
+    Ok(super::root_registry::read_registry(store, parent).await?
         .is_some_and(|registry| registry.pins.iter().any(|pin| pin.child == child)))
 }
 

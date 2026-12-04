@@ -92,6 +92,19 @@ fn stored_key(page: PageRef, names: &ObjectNameKey) -> Result<ObjectKey> {
 /// The name of the top page an `RootPublish` with `through` names: the root's transaction id is its cut.
 pub fn root_name(database_id: DatabaseId, through: Pos) -> ObjectName { ObjectName { database_id, seq: TOP_PAGE_SEQ | through.0 } }
 
+/// The database id a database's catalog pages are named under.
+pub fn database_id(database: uuid::Uuid) -> DatabaseId {
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.db.catalog-database-id.v1");
+    hash.update(database.as_bytes());
+    DatabaseId(hash.finalize().into())
+}
+
+/// The top page address and digest recorded for a database root.
+pub fn root_ref(db_id: uuid::Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
+    ObjectRef { name: root_name(database_id(db_id), Pos(through)), digest }
+}
+
 /// What one catalog image reaches that a later one does not (`retired_*`), and the reverse (`added_*`), from
 /// [`BoundedCatalog::changes_to`]. Pages are named by their stored keys, published objects by their names.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

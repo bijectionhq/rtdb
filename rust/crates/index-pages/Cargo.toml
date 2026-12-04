@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+uuid.workspace = true
 rtdb-store.workspace = true
 rtdb-fold.workspace = true
 rtdb-format.workspace = true

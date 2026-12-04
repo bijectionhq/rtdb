@@ -58,3 +58,6 @@ mod memory_store;
 #[cfg(test)]
 #[path = "../../../testkit/src/keyrings.rs"]
 mod test_keyrings;
+
+pub mod disposal;
+pub mod root_registry;

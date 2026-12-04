@@ -444,6 +444,7 @@ The derived-file I/O adapter projects the borrowed inventory through the publica
 The root image accepts the fold metadata and its schema names through a port in `rtdb-fold`.
 The fold metadata also supplies recorded custody revocation positions for catalog taints.
 The catalog reads pages through the byte store and supplies opaque sketches to the storage adapter for sealing.
+The paged catalog derives top-page names, and storage owns the conditional root registry and disposal records.
 The composed head supplies the passive output-sketch reader, which uses the published trie descriptor and the catalog's transient read budget.
 
 ### Remaining fold composition

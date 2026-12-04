@@ -549,7 +549,7 @@ impl Collector {
         let domain = self.storage.domain_name().to_owned();
         let mut outcomes = BTreeMap::new();
         // The successors record it as provenance; it fences nothing, since collection spares the uploads until named.
-        let writer_epoch = rtdb_index::root_registry::registered_epoch(self.storage.store().as_ref(), issuer).await?;
+        let writer_epoch = rtdb_keys::storage::root_registry::registered_epoch(self.storage.store().as_ref(), issuer).await?;
         let members = plan.members(issuer).await?;
         let resolved = match members.iter().find(|member| member.database == issuer) {
             Some(own) => own.catalog.fold_meta::<rtdb_index_meta::FoldMeta>()?.map(|meta| (own, meta)),
