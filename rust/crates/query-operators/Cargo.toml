@@ -7,6 +7,14 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+tokio-util.workspace = true
+rtdb-query-sort.workspace = true
+rtdb-query-scan.workspace = true
+rtdb-keys.workspace = true
+arrow-ipc.workspace = true
+arrow-buffer.workspace = true
+ctr = "0.9"
+aes = "0.8"
 arrow-array.workspace = true
 arrow-schema.workspace = true
 rtdb-format.workspace = true

@@ -30,7 +30,6 @@ mod scan;
 mod fragment;
 mod columnar;
 mod cosine;
-mod spill;
 mod patch;
 mod system;
 mod inspection;

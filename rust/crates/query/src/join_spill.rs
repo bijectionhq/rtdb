@@ -8,7 +8,7 @@ use rtdb_plan::Schema;
 use rtdb_observe::{TraceSpan, TraceValue};
 use rtdb_types::{LogicalType, Result, ScalarType};
 
-use {crate::{QueryContext, invalid}, rtdb_query_columnar::{Column, ColumnBatch, relayout_output}, crate::join_key::hash_join_row, rtdb_query_set_keys::{JoinHash, KeyColumns}, crate::spill::{SpillFile, SpillReader, SpillWriter}};
+use {crate::{QueryContext, invalid}, rtdb_query_columnar::{Column, ColumnBatch, relayout_output}, crate::join_key::hash_join_row, rtdb_query_set_keys::{JoinHash, KeyColumns}, rtdb_query_operators::spill::{SpillFile, SpillReader, SpillWriter}};
 use rtdb_query_set_keys::partition_count;
 
 const FRAME_ROWS: usize = 1024;
@@ -295,7 +295,7 @@ impl SpilledBlocks {
         let width = self.schema.logical.len();
         let _columns = memory.reserve(width.checked_mul(size_of::<usize>()).ok_or_else(size_error)?)?;
         let positions: Vec<_> = (0..width).collect();
-        let mut input = self.file.reader(context)?;
+        let mut input = context.spill_reader(&self.file)?;
         let mut writer = context.spill.create()?;
         while let Some(batch) = self.schema.read(&mut input)? {
             let scratch = count.checked_mul(size_of::<Vec<(usize, usize)>>())
@@ -320,7 +320,7 @@ impl SpilledBlocks {
                 offsets.push(at);
             }
         }
-        Ok(Partitions { reader: finish_file(writer, total)?.reader(context)?, offsets, schema: self.schema, _reservation: reservation })
+        Ok(Partitions { reader: context.spill_reader(&finish_file(writer, total)?)?, offsets, schema: self.schema, _reservation: reservation })
     }
 }
 

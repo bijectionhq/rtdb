@@ -6291,7 +6291,6 @@ dependencies = [
 name = "rtdb-query"
 version = "0.1.0"
 dependencies = [
- "aes",
  "arrow-array",
  "arrow-buffer",
  "arrow-data",
@@ -6303,7 +6302,6 @@ dependencies = [
  "async-trait",
  "bytes",
  "chrono",
- "ctr",
  "futures",
  "parking_lot",
  "rtdb-columnar",
@@ -6403,19 +6401,27 @@ dependencies = [
 name = "rtdb-query-operators"
 version = "0.1.0"
 dependencies = [
+ "aes",
  "arrow-array",
+ "arrow-buffer",
+ "arrow-ipc",
  "arrow-schema",
+ "ctr",
  "rtdb-columnar",
  "rtdb-expr",
  "rtdb-format",
  "rtdb-java-date",
+ "rtdb-keys",
  "rtdb-plan",
  "rtdb-query-aggregate",
  "rtdb-query-columnar",
  "rtdb-query-functions",
+ "rtdb-query-scan",
+ "rtdb-query-sort",
  "rtdb-text",
  "rtdb-types",
  "stacker",
+ "tokio-util",
 ]
 
 [[package]]

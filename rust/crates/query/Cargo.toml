@@ -23,8 +23,6 @@ rtdb-java-date.workspace = true
 rtdb-fold.workspace = true
 rtdb-metrics.workspace = true
 rtdb-observe.workspace = true
-aes = "0.8"
-ctr = "0.9"
 stacker.workspace = true
 async-lock = "3.5"
 async-stream.workspace = true
@@ -45,7 +43,6 @@ arrow-data.workspace = true
 bytes.workspace = true
 arrow-schema.workspace = true
 arrow-select.workspace = true
-arrow-ipc.workspace = true
 chrono.workspace = true
 async-trait.workspace = true
 futures.workspace = true
@@ -56,6 +53,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+arrow-ipc.workspace = true
 rtdb-index-reader.workspace = true
 rtdb-keys.workspace = true
 rtdb-index-pages.workspace = true

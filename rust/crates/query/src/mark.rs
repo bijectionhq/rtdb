@@ -370,7 +370,7 @@ enum SharedState {
 
 enum CandidatePages {
     Memory(Vec<ColumnBatch>, Arc<rtdb_columnar::MemoryReservation>),
-    Spill { file: Arc<crate::spill::SpillFile>, width: usize, multiple_pages: bool },
+    Spill { file: Arc<rtdb_query_operators::spill::SpillFile>, width: usize, multiple_pages: bool },
 }
 
 impl SharedBatchMark {
@@ -387,7 +387,7 @@ impl SharedBatchMark {
         let mut rows = 0i64;
         let mut multiple_pages = false;
         let mut inventory = context.memory.reserve(256)?;
-        let mut spill = None::<crate::spill::SpillWriter>;
+        let mut spill = None::<rtdb_query_operators::spill::SpillWriter>;
         while let Some(batch) = poll_nested_batch(input.as_mut()).await? {
             batch.validate_readable(context)?;
             if batch.len == 0 { continue; }
@@ -422,7 +422,7 @@ impl SharedBatchMark {
         let invocation = self.execution.prepare_expression(&self.comparison, &self.schema, &metadata)?;
         let mut marks = arrow_array::builder::BooleanBuilder::with_capacity(batch.len);
         let mut spill = match candidates {
-            CandidatePages::Spill { file, .. } => Some(file.reader(context)?),
+            CandidatePages::Spill { file, .. } => Some(context.spill_reader(file)?),
             _ => None,
         };
         let mut first_page = None;
@@ -469,7 +469,7 @@ impl SharedBatchMark {
 }
 
 fn read_mark_candidate(
-    reader: &mut crate::spill::SpillReader, width: usize, replay_frames: &mut Option<u64>,
+    reader: &mut rtdb_query_operators::spill::SpillReader, width: usize, replay_frames: &mut Option<u64>,
 ) -> Result<Option<ColumnBatch>> {
     let page = reader.read_columns(width)?;
     if let Some(frames) = replay_frames

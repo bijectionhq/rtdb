@@ -1,3 +1,4 @@
+use rtdb_query_operators::spill::{SpillFile, SpillReader, SpillRegion};
 use rtdb_store::ObjectStore as _;
 use rtdb_query_functions::parameters::{ArrowBinding, OverlayValue, ParameterTypes};
 use rtdb_types::StructFields;
@@ -20,7 +21,6 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     invalid,
     read_capture::{AdmittedDatabase, DatabaseCapture, ReadAdmission},
-    spill::SpillRegion,
 };
 
 /// One database as a query reads it.
@@ -889,6 +889,10 @@ impl QueryContext {
     pub fn check_cancelled_at(&self, index: usize) -> Result<()> {
         if index % 1024 == 0 { self.check_cancelled() } else { Ok(()) }
     }
+    pub(crate) fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> {
+        file.reader(Arc::clone(&self.memory), [self.cancellation.clone(), self.owner_cancellation.clone()])
+    }
+
     pub fn spill_bytes(&self) -> u64 { self.spill.retained_bytes() }
     pub fn spill_peak_bytes(&self) -> u64 { self.spill.peak_bytes() }
     pub fn snapshot_token(&self) -> Option<&str> { self.read_basis.as_ref().and_then(|basis| basis.token.as_deref()) }
@@ -1473,4 +1477,43 @@ mod accelerator_tests {
         assert!(first.trie_catalog().restoring_indexes().is_empty());
         assert_eq!(second.trie_catalog().restoring_indexes().remaining(), 2);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota() -> Result<()> {
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_keys::storage::cache::BufferPool;
+    use std::collections::BTreeMap;
+
+    assert_eq!(crate::QueryOptions::default().spill_limit_bytes, crate::QueryOptions::UNLIMITED_SPILL);
+    for cancel_owner in [false, true] {
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source))]), false)?;
+        let parent = CancellationToken::new();
+        let owner = CancellationToken::new();
+        let memory = MemoryBudget::new(1 << 20);
+        let context = QueryContext::with_owner(catalog, Arc::clone(&memory), rtdb_types::Timestamp(0), "UTC",
+            QueryOptions::default(), &parent, &owner)?;
+        let execution = context.execution_child();
+        let mut writer = context.spill.create()?;
+        writer.write_frame(b"first")?;
+        writer.write_frame(&[0])?;
+        let file = writer.finish()?;
+        let mut reader = execution.spill_reader(&file)?;
+        let (bytes, charge) = reader.read_frame(1)?.unwrap();
+        assert_eq!(bytes.as_slice(), b"first");
+
+        if cancel_owner { owner.cancel(); } else { execution.cancellation.cancel(); }
+        assert!(!context.cancellation.is_cancelled());
+        assert_eq!(reader.read_frame(1).err().unwrap(), cancelled());
+        assert_eq!(reader.read_columns(0).err().unwrap(), cancelled());
+        assert_eq!(memory.used_bytes(), charge.bytes());
+        assert_eq!(context.spill_bytes(), 22);
+
+        drop((reader, file));
+        assert_eq!(context.spill_bytes(), 0);
+        drop((bytes, charge));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+    Ok(())
 }

@@ -1,4 +1,3 @@
-use rtdb_store::ObjectStore as _;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
@@ -19,7 +18,7 @@ use rtdb_types::AnomalyKind;
 use rtdb_keys::storage::spill::{OpenSpill, SpillDirectory, SpillStorage};
 use tokio_util::sync::CancellationToken;
 
-use {rtdb_query_columnar::ColumnBatch, crate::context::{QueryContext, cancelled}, rtdb_query_scan::{FragmentBytes, decode_batches, encode_batch}, crate::invalid};
+use {rtdb_query_columnar::ColumnBatch, rtdb_query_scan::{FragmentBytes, decode_batches, encode_batch}, crate::invalid};
 
 const IPC_ALIGNMENT: usize = 64;
 
@@ -94,7 +93,7 @@ impl Seek for SpillSource {
 }
 
 /// A query's spill files, in a directory created by the first of them: most queries never spill.
-pub(crate) struct SpillRegion { storage: &'static dyn SpillStorage, directory: std::sync::OnceLock<Box<dyn SpillDirectory>>, limit: u64, sealing: SpillSealing, retained: AtomicU64, peak: AtomicU64 }
+pub struct SpillRegion { storage: &'static dyn SpillStorage, directory: std::sync::OnceLock<Box<dyn SpillDirectory>>, limit: u64, sealing: SpillSealing, retained: AtomicU64, peak: AtomicU64 }
 impl SpillRegion {
     pub fn for_storage(limit: u64, sealed: bool, storage: &'static dyn SpillStorage) -> Self {
         let sealing = if sealed { SpillSealing::Sealed } else { SpillSealing::Plain };
@@ -132,23 +131,19 @@ fn spill_limit(message: &str) -> rtdb_types::Anomaly {
     invalid("spill-limit", message).with_kind(rtdb_types::AnomalyKind::ConfigurationLimitExceeded)
 }
 
-pub(crate) struct SpillFile { handle: Box<dyn rtdb_keys::storage::spill::SpillFile>, key: Option<SpillKey>, region: Arc<SpillRegion>, bytes: AtomicU64 }
+pub struct SpillFile { handle: Box<dyn rtdb_keys::storage::spill::SpillFile>, key: Option<SpillKey>, region: Arc<SpillRegion>, bytes: AtomicU64 }
 impl Drop for SpillFile {
     fn drop(&mut self) { self.region.retained.fetch_sub(self.bytes.load(Ordering::Relaxed), Ordering::AcqRel); }
 }
 impl SpillFile {
-    pub fn reader(self: &Arc<Self>, context: &QueryContext) -> Result<SpillReader> {
-        self.open_reader(Arc::clone(&context.memory), [context.cancellation.clone(), context.owner_cancellation.clone()])
-    }
-
-    fn open_reader(self: &Arc<Self>, memory: Arc<MemoryBudget>, cancellation: [CancellationToken; 2]) -> Result<SpillReader> {
+    pub fn reader(self: &Arc<Self>, memory: Arc<MemoryBudget>, cancellation: [CancellationToken; 2]) -> Result<SpillReader> {
         let file = self.handle.open().map_err(io_error)?;
         let cipher = self.key.map(|key| key.cipher_at(0).map(|cipher| (key, cipher))).transpose().map_err(io_error)?;
         Ok(SpillReader { file: BufReader::new(SpillSource { file, cipher }), retained: Arc::clone(self), memory, cancellation })
     }
 }
 
-pub(crate) struct SpillWriter { file: BufWriter<SpillSink>, position: u64, retained: Arc<SpillFile> }
+pub struct SpillWriter { file: BufWriter<SpillSink>, position: u64, retained: Arc<SpillFile> }
 impl SpillWriter {
     pub fn position(&mut self) -> Result<u64> { Ok(self.position) }
     pub fn write_frame(&mut self, bytes: &[u8]) -> Result<()> {
@@ -285,7 +280,7 @@ impl SpillWriter {
     }
 }
 
-pub(crate) struct SpillReader {
+pub struct SpillReader {
     file: BufReader<SpillSource>,
     retained: Arc<SpillFile>,
     memory: Arc<MemoryBudget>,
@@ -293,6 +288,10 @@ pub(crate) struct SpillReader {
 }
 
 const REPLAY_CHUNK_BYTES: usize = 64 << 10;
+
+fn cancelled() -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "xtdb/query-cancelled", "Query execution was cancelled")
+}
 
 fn check_cancelled(cancellation: &[CancellationToken; 2]) -> Result<()> {
     if cancellation.iter().any(CancellationToken::is_cancelled) { return Err(cancelled()); }
@@ -427,7 +426,7 @@ fn io_error(error: impl std::fmt::Display) -> rtdb_types::Anomaly { rtdb_types::
 #[cfg(test)]
 impl SpillFile {
     fn test_reader(self: &Arc<Self>, memory: &Arc<MemoryBudget>) -> Result<SpillReader> {
-        self.open_reader(Arc::clone(memory), [CancellationToken::new(), CancellationToken::new()])
+        self.reader(Arc::clone(memory), [CancellationToken::new(), CancellationToken::new()])
     }
 }
 
@@ -455,49 +454,9 @@ fn cancelled_spill_body_stops_before_the_next_chunk() {
     assert_eq!(reader.input.position(), REPLAY_CHUNK_BYTES as u64);
 }
 
-#[cfg(test)]
 #[test]
-fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota() -> Result<()> {
-    use crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_keys::storage::cache::BufferPool;
-    use std::collections::BTreeMap;
-
-    for cancel_owner in [false, true] {
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source))]), false)?;
-        let parent = CancellationToken::new();
-        let owner = CancellationToken::new();
-        let memory = MemoryBudget::new(1 << 20);
-        let context = QueryContext::with_owner(catalog, Arc::clone(&memory), rtdb_types::Timestamp(0), "UTC",
-            QueryOptions::default(), &parent, &owner)?;
-        let execution = context.execution_child();
-        let mut writer = context.spill.create()?;
-        writer.write_frame(b"first")?;
-        writer.write_frame(&[0])?;
-        let file = writer.finish()?;
-        let mut reader = file.reader(&execution)?;
-        let (bytes, charge) = reader.read_frame(1)?.unwrap();
-        assert_eq!(bytes.as_slice(), b"first");
-
-        if cancel_owner { owner.cancel(); } else { execution.cancellation.cancel(); }
-        assert!(!context.cancellation.is_cancelled());
-        assert_eq!(reader.read_frame(1).err().unwrap(), cancelled());
-        assert_eq!(reader.read_columns(0).err().unwrap(), cancelled());
-        assert_eq!(memory.used_bytes(), charge.bytes());
-        assert_eq!(context.spill_bytes(), 22);
-
-        drop((reader, file));
-        assert_eq!(context.spill_bytes(), 0);
-        drop((bytes, charge));
-        assert_eq!(memory.used_bytes(), 0);
-    }
-    Ok(())
-}
-
-#[test]
-fn every_node_spills_without_limit_by_default_and_a_configured_limit_refuses_past_it() {
-    assert_eq!(crate::QueryOptions::default().spill_limit_bytes, crate::QueryOptions::UNLIMITED_SPILL);
-    let unlimited = SpillRegion::new(crate::QueryOptions::UNLIMITED_SPILL).unwrap();
+fn a_configured_spill_limit_refuses_past_it() {
+    let unlimited = SpillRegion::new(u64::MAX).unwrap();
     unlimited.reserve(1 << 40).unwrap();
     unlimited.reserve(1 << 40).unwrap();
     let limited = SpillRegion::new(1 << 10).unwrap();
@@ -980,4 +939,10 @@ fn sealed_spill_files_hold_no_readable_rows_and_replay_from_any_offset() {
     }
     assert_ne!(ciphertexts[0], ciphertexts[1], "each sealed file has its own key");
     assert_eq!(memory.used_bytes(), 0);
+}
+
+impl rtdb_query_sort::RunReader for SpillReader {
+    fn read_columns(&mut self, width: usize) -> Result<Option<ColumnBatch>> {
+        SpillReader::read_columns(self, width)
+    }
 }

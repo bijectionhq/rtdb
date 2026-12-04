@@ -61,7 +61,7 @@ pub(crate) fn operator_evidence_enabled(context: &QueryContext) -> bool {
 pub(crate) struct QueryTrace {
     span: Box<dyn TraceSpan>,
     memory: Arc<rtdb_columnar::MemoryBudget>,
-    spill: Arc<crate::spill::SpillRegion>,
+    spill: Arc<rtdb_query_operators::spill::SpillRegion>,
 }
 impl QueryTrace {
     pub fn start(context: &Arc<QueryContext>, text: Option<&str>) -> Option<Self> {

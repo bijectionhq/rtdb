@@ -7,7 +7,8 @@ use rtdb_query_sort::sort_size_error;
 use rtdb_query_sort::{RunFile, RunReader, RunWriter, SortOptions, SortWork};
 use rtdb_types::{LogicalType, Result};
 
-use crate::{QueryContext, context::Execution, spill::{SpillFile, SpillReader, SpillWriter}};
+use crate::{QueryContext, context::Execution};
+use rtdb_query_operators::spill::{SpillFile, SpillWriter};
 
 pub(crate) struct SortRuntime(Execution);
 
@@ -72,13 +73,7 @@ struct SortRun {
 
 impl RunFile for SortRun {
     fn reader(&self) -> Result<Box<dyn RunReader>> {
-        Ok(Box::new(self.file.reader(&self.context)?))
-    }
-}
-
-impl RunReader for SpillReader {
-    fn read_columns(&mut self, width: usize) -> Result<Option<ColumnBatch>> {
-        SpillReader::read_columns(self, width)
+        Ok(Box::new(self.context.spill_reader(&self.file)?))
     }
 }
 

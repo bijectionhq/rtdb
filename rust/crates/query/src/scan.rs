@@ -4397,7 +4397,7 @@ mod tests {
             let (left, mut execution, memory) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
             let context = Arc::get_mut(&mut execution.context).unwrap();
             context.options.join_build_rows = 1;
-            context.spill = Arc::new(crate::spill::SpillRegion::new(spill_limit).unwrap());
+            context.spill = Arc::new(rtdb_query_operators::spill::SpillRegion::for_storage(spill_limit, false, &rtdb_keys::storage::spill::LocalSpillStorage));
             let mut right = left.clone();
             right.columns[0].id = ColumnId(10);
             let condition = Expr::binary(BinaryOp::Eq, left.columns[0].expression(), right.columns[0].expression());

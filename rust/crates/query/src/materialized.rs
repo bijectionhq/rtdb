@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_columnar::MemoryReservation;
 use rtdb_plan::{MaterializedBinding, Schema};
 use rtdb_types::{Anomaly, Result};
-use {crate::{QueryContext, invalid}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, rtdb_query_columnar::poll_nested_batch, crate::spill::{SpillFile, SpillReader}};
+use {crate::{QueryContext, invalid}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, rtdb_query_columnar::poll_nested_batch, rtdb_query_operators::spill::{SpillFile, SpillReader}};
 
 pub(crate) struct BindingScope {
     binding: Arc<ReplayBinding>, parent: Option<Arc<Self>>,
@@ -150,7 +150,7 @@ struct ColumnReference { reader: SpillReader, context: Arc<QueryContext>, width:
 
 impl ColumnReference {
     fn new(file: &Arc<SpillFile>, context: &Arc<QueryContext>, width: usize) -> Result<Self> {
-        Ok(Self { reader: file.reader(context)?, context: Arc::clone(context), width })
+        Ok(Self { reader: context.spill_reader(file)?, context: Arc::clone(context), width })
     }
 }
 
