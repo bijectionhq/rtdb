@@ -38,6 +38,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(index): scope fold and head imports to their callers` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-index --tests`, `cargo test --locked -p rtdb-index --lib fold_meta::tests` and `cargo test --locked -p rtdb-index --lib head::tests`.
 - `tidy(format): drop the unused prost trait from envelope imports` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-format --tests` and `cargo test --locked -p rtdb-format --test term_sequence`.
 - `tidy(format): remove the unused decimal footer patcher` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-format --tests`, `cargo test --locked -p rtdb-format --test ipc_decimal_metadata` and `cargo test --locked -p rtdb-format --test ipc_sinks uncompressed_ipc_round_trips_full_decimal_schema_parameters`.
 - `tidy(format): remove the unused Java IPC schema wrapper` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-format --tests` and `cargo test --locked -p rtdb-format --lib java_stream_tests`.

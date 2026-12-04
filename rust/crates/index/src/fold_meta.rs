@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 type Map<K, V> = imbl::OrdMap<K, V>;
 
 use rtdb_types::{
-    Anomaly, AnomalyCategory, AnomalyKind, EntityId, Iid, Result, StructFields, TableRef, Timestamp, Value,
+    Anomaly, AnomalyCategory, AnomalyKind, Iid, Result, StructFields, TableRef, Timestamp, Value,
     kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId, LineageId, Pos},
     rtdb_v1::Basis,
 };
@@ -822,7 +822,7 @@ fn unaddressed() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::LogicalType;
+    use rtdb_types::{EntityId, LogicalType};
 
     fn cut(position: u64) -> Cut {
         Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(position as i64) }

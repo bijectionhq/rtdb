@@ -98,7 +98,6 @@ impl HeadState {
     /// This head following the successors `previous` follows, where its own catalog, rebuilt from an image, follows
     /// none: a head that replaces a reader's keeps that reader's view of what an erase replaced.
     pub fn keeping_successors_of(self, previous: &HeadState) -> Self {
-        use crate::catalog::Successors as _;
         if !self.catalog.successors().none_apply() { return self; }
         self.following(Arc::clone(previous.catalog.successors()))
     }
