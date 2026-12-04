@@ -207,6 +207,7 @@ Its field groups give the cut, and the cut is the `rtdb-db` dissolution of [crat
 A protocol service decodes, calls the session and encodes; everything else moves to the session or the writer.
 Functions with many parameters are missing a value type that the callers build once.
 The first ones have landed: `CacheRead` for the disk cache's read, `Backfill` for the epoch-index backfill, `StoreResolve` for `tx::resolve_store`, `RankedQuery` for `PartitionRankSource::open`, `TrieInput` and `RunDocuments` for the logical search lane, and `FileSpec` and `TreeExtras` for the search file writers.
+`NearestPartitionRank` is the passive value for ranking one nearest-query partition with its overlay shadows and ordinal.
 About a hundred functions across the workspace still take eight or more, most of them in `tx`'s resolvers and `search`'s ranking; each takes its value type as it is next changed.
 
 ### SQL binding composes passive objects

@@ -362,7 +362,8 @@ pub async fn owned_nearest_batch(
         if query.approximate && !sealed {
             let bounds = TemporalBounds { valid_time: Interval::at(valid)?, system_time: Interval::at(present)? };
             let cut = rtdb_vector::Cut { snapshot, storage: &database.storage, memory: &context.memory, cancellation: &context.cancellation, bounds };
-            match approximate_partition(&context, owner, partition, query, cut, valid, &columns, shadows, ordinal, &mut window).await {
+            let rank = NearestPartitionRank { partition, query, shadows, ordinal };
+            match approximate_partition(&context, owner, rank, cut, valid, &columns, &mut window).await {
                 Ok(true) => { approximated = true; continue; }
                 Ok(false) => {}
                 Err(error) if rtdb_vector::declined(&error) => {}
@@ -385,14 +386,21 @@ pub async fn owned_nearest_batch(
     Ok((window.finish()?, approximated))
 }
 
+struct NearestPartitionRank<'a> {
+    partition: &'a NearestPartition,
+    query: &'a NearestQuery,
+    shadows: Option<&'a BTreeSet<EntityId>>,
+    ordinal: usize,
+}
+
 /// Ranks one partition's shortlist from its approximate vector path, widening it until `k` candidates pass the filters
 /// or every row has been considered. False where the partition has no such path or the shortlist exceeds its budget,
 /// so the caller ranks the partition exactly; nothing reaches the window until the shortlist settles.
-#[allow(clippy::too_many_arguments)]
 async fn approximate_partition(
-    context: &Arc<QueryContext>, owner: &str, partition: &NearestPartition, query: &NearestQuery, cut: rtdb_vector::Cut<'_>,
-    valid: Timestamp, columns: &[&str], shadows: Option<&BTreeSet<EntityId>>, ordinal: usize, window: &mut NearestWindow,
+    context: &Arc<QueryContext>, owner: &str, rank: NearestPartitionRank<'_>, cut: rtdb_vector::Cut<'_>,
+    valid: Timestamp, columns: &[&str], window: &mut NearestWindow,
 ) -> Result<bool> {
+    let NearestPartitionRank { partition, query, shadows, ordinal } = rank;
     let table = partition.relation.table(owner);
     let Some(definition) = rtdb_vector::owned_definition(Arc::clone(context), &table, &partition.vector).await? else { return Ok(false) };
     let Some(probe) = rtdb_vector::UnitProbe::from_slice(&query.probe, &context.memory)? else { return Ok(false) };
