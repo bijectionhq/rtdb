@@ -22,6 +22,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
   Bisect, stopped: last good `69b5ee82a3` (2026-12-03 13:15), first known bad `cdc67305f1` (2026-12-04 06:13), 2233 commits apart; most commits in between do not compile, and some fail the test differently and were skipped.
   Hypothesis: a source-log position change in that window, either `4b1ed0be39` (the provider's retained replay cursor), `c30746b1dc` (local logs reopened with a retained base) or `02f40e6ec3` (uncommitted trim removed from the log port), makes the source reader hand back a position the resolver has already applied, so a plain append after the first reads as not advancing.
   Next step: bisect the replication and storage log commits in that window first; fix with the test red.
+  Blocks: no queue item builds on Store Append or on source-reader advance (`replication/src/driver/intake.rs`, the source-log ports) until this is fixed; an item that needs either is flagged to logkeeper-c7 instead.
 - Disposal pacing and the node clock: checked, no violation found.
   `options.clock` in `db/src/domain/collection.rs` only sets when a Dispose marker fires again (`next_disposal_pass`).
   Pin expiry and condemned-past-deadline are judged by the keeper witness (`witnessed_lower`, collection.rs:446 and :928), and reachability judges every other deletion.
