@@ -45,7 +45,7 @@ mod tests {
     use rtdb_types::{AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 
     use super::*;
-    use crate::meta::fold_meta::{FoldMeta, FoldMetaEffect, FoldMetaLimits};
+    use crate::meta::fold_meta::{FoldMeta, FoldMetaEffect};
     use rtdb_types::applied_cut::Cut;
 
     fn pinned(child: u8, at: u64) -> FoldMetaEffect {
@@ -69,10 +69,16 @@ mod tests {
     }
 
     #[test]
-    fn a_pin_past_the_budget_is_busy() -> Result<()> {
-        let limits = FoldMetaLimits { fork_pins: 1, ..FoldMetaLimits::default() };
-        let full = meta().with_limits(limits).apply(pinned(1, 5))?;
-        assert_eq!(full.apply(pinned(2, 5)).unwrap_err().code, "rtdb/fold-meta-full");
+    fn more_than_1024_children_can_hold_unflushed_fork_pins() -> Result<()> {
+        let mut held = meta();
+        for id in 1_u128..=1_025 {
+            held = held.apply(FoldMetaEffect::ForkPinned {
+                child: id.to_be_bytes(), pin: PinnedRoot { at: 5, root: [1; 32] },
+            })?;
+        }
+        assert_eq!(held.retention().fork_pins().count(), 1_025);
+        held = held.apply(FoldMetaEffect::ForkReleased { child: 1_u128.to_be_bytes() })?;
+        assert_eq!(held.retention().fork_pins().count(), 1_024);
         Ok(())
     }
 }

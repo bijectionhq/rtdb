@@ -207,7 +207,11 @@ pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &FoldMeta, record: &Pub
         Anomaly::fault("rtdb.maintenance/publication-table", format!("A rewrite names no registered table: {:?}", refusal.0)))?;
     let tries = catalog.tries(table).await?;
     let Some(index) = tries.files().iter().position(|file| file.object.name == *input) else { return Ok(None) };
-    if meta.lineage().inherited_cap(tries.capped_at()[index]).is_none() { return Ok(None) }
+    if meta.lineage().inherited_cap(tries.capped_at()[index]).is_none()
+        && !(meta.lineage().edge().is_some() && tries.admitted()[index] == Pos(0))
+    {
+        return Ok(None)
+    }
     let resealed = record.wire().outputs.first().is_some_and(|output| output.trie_key == tries.descriptors()[index].trie_key);
     if resealed { return Ok(None) }
     Ok(Some(if meta.declares_accelerators(table) { CapRewrite::Indexed } else { CapRewrite::Unindexed }))
@@ -245,6 +249,15 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
     }
     jobs.sort_by_key(|job| job.rank(indexed.contains(&job.table)));
     Ok(jobs)
+}
+
+pub async fn inherited_files_remain(catalog: &BoundedCatalog) -> Result<bool> {
+    for table in catalog.tables() {
+        if catalog.tries(table).await?.admitted().contains(&Pos(0)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether any current file is still a fork ancestor's read under a cap at or below `at`: until none is, the fork
@@ -321,11 +334,13 @@ fn cap_rewrites(
     tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, jobs: &[CompactionJob], tainted: &BTreeSet<ObjectName>,
     fold: Option<&FoldMeta>,
 ) -> Result<Vec<CompactionJob>> {
-    let Some(fold) = fold.filter(|fold| !fold.lineage().fork_caps().is_empty()) else { return Ok(Vec::new()) };
+    let Some(fold) = fold.filter(|fold| fold.lineage().edge().is_some() || !fold.lineage().fork_caps().is_empty()) else { return Ok(Vec::new()) };
     let taken: BTreeSet<ObjectName> = jobs.iter().flat_map(CompactionJob::names).collect();
     tries.files().iter().zip(tries.descriptors()).zip(tries.admitted().iter().zip(tries.capped_at()))
-        .filter(|((meta, _), (_, capped_at))| {
-            meta.level >= 1 && !taken.contains(&meta.object.name) && fold.lineage().inherited_cap(**capped_at).is_some()
+        .filter(|((meta, _), (admitted, capped_at))| {
+            let must_rewrite = fold.lineage().inherited_cap(**capped_at).is_some()
+                || fold.lineage().edge().is_some() && **admitted == Pos(0);
+            meta.level >= 1 && !taken.contains(&meta.object.name) && must_rewrite
                 && !tainted.contains(&meta.object.name)
         })
         .take(FORK_CAP_REWRITES_PER_PLAN)

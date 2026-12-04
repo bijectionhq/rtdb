@@ -182,14 +182,25 @@ impl TransactPipeline {
     /// Folds a control record's effect into the durable head and into the metadata every staged decision publishes, so
     /// neither the next decision nor the adoption of an acknowledged one drops it.
     pub fn fold_control(&mut self, effect: FoldMetaEffect) -> Result<()> {
-        let raise = |meta: &Arc<FoldMeta>| meta.apply(effect.clone()).map(Arc::new);
         self.durable.fold_control(effect.clone())?;
-        self.meta = raise(&self.meta)?;
+        self.update_staged_meta(|meta| meta.apply(effect.clone()).map(Arc::new))
+    }
+
+    pub fn compact_writer_history(&mut self, oldest: u64) -> Result<()> {
+        if oldest == 0 { return Ok(()); }
+        let compact = |meta: &Arc<FoldMeta>| meta.compact_writer_history(oldest).map(Arc::new);
+        let head = self.durable.head().clone();
+        self.durable.rebase(HeadState { meta: compact(&head.meta)?, ..head })?;
+        self.update_staged_meta(compact)
+    }
+
+    fn update_staged_meta(&mut self, update: impl Fn(&Arc<FoldMeta>) -> Result<Arc<FoldMeta>>) -> Result<()> {
+        self.meta = update(&self.meta)?;
         for in_flight in &mut self.in_flight {
-            if let Entry::Untimed { meta, .. } = &mut in_flight.entry { *meta = raise(meta)?; }
+            if let Entry::Untimed { meta, .. } = &mut in_flight.entry { *meta = update(meta)?; }
         }
         for timed in self.timed.values_mut() {
-            timed.prepared.meta = raise(&timed.prepared.meta)?;
+            timed.prepared.meta = update(&timed.prepared.meta)?;
         }
         Ok(())
     }

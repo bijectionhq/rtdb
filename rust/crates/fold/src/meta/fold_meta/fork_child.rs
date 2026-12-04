@@ -83,7 +83,7 @@ impl FoldMeta {
             limits: _, // (2)
             read_masks: _, // (2)
         } = parent;
-        let fork_depth = fork_depth.checked_add(1).filter(|depth| *depth <= rtdb_types::kernel::MAX_FORK_DEPTH).ok_or_else(fork_too_deep)?;
+        let fork_depth = fork_depth.checked_add(1).ok_or_else(fork_depth_overflow)?;
         if head.basis.position() > at {
             return Err(Anomaly::fault("rtdb/fork-past-pin", "The pinned root's fold metadata runs past the pinned position"));
         }
@@ -128,9 +128,8 @@ impl FoldMeta {
     }
 }
 
-/// A fork past [`rtdb_types::kernel::MAX_FORK_DEPTH`].
-pub fn fork_too_deep() -> Anomaly {
-    Anomaly::incorrect("rtdb/fork-depth", format!("A database at fork depth {} is not forked again", rtdb_types::kernel::MAX_FORK_DEPTH))
+pub fn fork_depth_overflow() -> Anomaly {
+    Anomaly::fault("rtdb/fork-depth", "Fork depth exceeds its encoded range")
 }
 
 #[cfg(test)]
@@ -247,14 +246,20 @@ mod tests {
     }
 
     #[test]
-    fn a_fork_child_is_one_deeper_than_its_parent_and_the_ninth_fork_is_refused() -> Result<()> {
+    fn materialization_closes_the_active_edge_and_a_later_fork_starts_from_depth_one() -> Result<()> {
         let mut meta = parent()?;
-        for depth in 1..=rtdb_types::kernel::MAX_FORK_DEPTH {
+        for depth in 1..=12 {
             meta = FoldMeta::fork_child(&meta, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
             assert_eq!(meta.lineage().fork_depth(), depth);
         }
-        let refused = FoldMeta::fork_child(&meta, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default()).unwrap_err();
-        assert_eq!(refused.code, "rtdb/fork-depth");
+        let partial = meta.apply(FoldMetaEffect::ForkMaterialized { at: 2 })?;
+        assert_eq!(partial.lineage().fork_depth(), 12);
+        let rerooted = meta.apply(FoldMetaEffect::ForkMaterialized { at: 3 })?;
+        assert_eq!(rerooted.lineage().fork_depth(), 0);
+        assert_eq!(rerooted.lineage().edge(), None);
+        assert_eq!(rerooted.lineage().birth_edge(), Some(lineage(3)));
+        let fork = FoldMeta::fork_child(&rerooted, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
+        assert_eq!(fork.lineage().fork_depth(), 1);
         Ok(())
     }
 

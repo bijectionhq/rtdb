@@ -125,6 +125,21 @@ impl SketchImages {
         for oid in gone { self.0.remove(&oid); }
     }
 
+    pub(super) fn localize(&mut self, root: &mut RootImage) {
+        let inherited: Vec<_> = self.0.iter().filter_map(|(&oid, image)| {
+            let page = image.page()?;
+            if page.name.database_id == root.database_id { return None; }
+            let bytes = match image {
+                SketchImage::Held { bytes, .. } => Some(bytes.clone()),
+                _ => None,
+            };
+            Some((oid, bytes))
+        }).collect();
+        for (oid, bytes) in inherited {
+            self.insert(oid, SketchImage::Unsealed { name: root.next_name(), bytes });
+        }
+    }
+
     /// The stored pages, punctured or not.
     pub(super) fn pages(&self) -> impl Iterator<Item = PageRef> + '_ { self.0.values().filter_map(SketchImage::page) }
 

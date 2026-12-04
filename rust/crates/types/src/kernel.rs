@@ -17,9 +17,6 @@ pub struct HistoryFloor {
     pub system_time: Time,
 }
 
-/// The deepest fork chain a database may sit at the end of (SPEC r4 §8 limit 18): a fork past it is refused.
-pub const MAX_FORK_DEPTH: u32 = 8;
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Pos(pub u64);
 

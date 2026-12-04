@@ -154,7 +154,7 @@ contract DomainCollection {
         -- The child's catalog stands at its basis, so its first record, an erase among them, lands above it.
         -- The child's compaction drops an inherited file's events above c as it reads them, before every other merge rule, so the rewritten files hold exactly the state at c with the child's writes above it.
         -- The child's reads and writes are available at once: every read resolves an inherited file's events under the cap, so an as-of read in the child at any time between c and the fork moment returns the state at c.
-        -- Materialization is background cleanup: once compaction has rewritten every inherited file, the child folds `ForkMaterialized`, and its reads have nothing left to skip.
+        -- Once compaction has rewritten every inherited current file, the child folds `ForkMaterialized`, localizes its catalog pages, closes its active parent edge and resets fork depth to zero.
         -- Erased data never comes back: the parent's erase job reaches the child's root, and the child reads the inherited files through the successors scoped to the parent (EraseCoversTheIssuerAndItsDescendants).
 
     @invariant EraseCoversTheIssuerAndItsDescendants
@@ -191,7 +191,7 @@ contract DomainCollection {
         -- Every page of the data object the footprint did not reach stays readable by every database, under its original key.
         -- An ended ancestor of the issuer counts as inside the subtree, so an object of its that only the subtree reads, through a root a child pins, is punctured; a live database that reads one is outside in its own right.
         -- Collection deletes none of the job's uploads until that swap has named them, whatever the issuer's writer epoch, so the swap never names a replacement collection has taken and then punctures its original.
-        -- A pass and its audit read only the issuer's lineage tree, through its manifests and bounded in depth by `MAX_FORK_DEPTH`, since no database outside it shares a file with the subtree; neither lists the domain.
+        -- A pass and its audit read only the issuer's lineage tree, through its manifests and child indexes, since no database outside it shares a file with the subtree; neither lists the domain.
         -- After each pass that reached a database, an audit walks every current root of the issuer and its descendants as that database reads it, through its successors, and reads every file of an erased table it reaches, trusting no summary and no locator.
         -- It reads the data pages each file's page index routes an erased iid to, through the scan path's page reader, and every document of each search run the file carries, through the object its record or, failing that, its artefact names, and finds no version of an erased iid at or below t_e; and no sketch page of an erased table from before its database's drop still opens, but one a root outside the subtree names.
         -- It reads each original file only the subtree reads as it is stored, past its successors and page by page, from its footer where its metadata no longer opens, so a page holding an erased version that still opens fails the audit whatever was punctured beside it.

@@ -107,6 +107,10 @@ impl HeadState {
         Ok(self.with_statistics_of(self.catalog.with_adopted_sketches(root).await?))
     }
 
+    pub async fn localize_fork_pages(&self) -> Result<Self> {
+        Ok(Self { catalog: Arc::new(self.catalog.localize_fork_pages().await?), ..self.clone() })
+    }
+
     /// This head with the sketches of each table whose page it cannot encode cleared: what a root cut with no record
     /// appended holds, since no `SketchesDropped` can precede it.
     pub fn without_pending_sketches(&self) -> Self {

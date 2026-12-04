@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(multi): remove lineage unwrap pacing from activation` (idle-constants): built: no. Run `cargo test --locked -p rtdb-multi --features multi,s3 --lib agent::admission::tests` and `cargo test --locked -p rtdb-multi --features multi,s3 --lib request_counts_follow_the_owning_attachment`.
 
 - `fix(keys): wrap hosted lineage keys under pool KEKs` (idle-constants): built: no. Run `cargo test --locked -p rtdb-keys --lib pool_lineage`, `cargo test --locked -p rtdb-format --lib format_floor` and `cargo check --locked -p rtdb-multi --features multi,s3`.
+- `fix(lineage): re-root materialized forks` (lineage-caps): built: no. Run `cargo test --locked -p rtdb-fold fork_`, `cargo test --locked -p rtdb-keys storage::crypt::lineage`, and the writer filters `an_unmaterialized_chain` and `a_fork_at_a_cut_between_two_writes`.
 
 - `refactor(fold): share checkpointed catalog pages across opens` (idle-constants): built: no. Run `cargo test --locked -p rtdb-fold --lib page_cache` and `cargo test --locked -p rtdb-writer --lib a_flush_writes_its_rows_statistics`.
 - `fix(store): compact the retained writer fence history` (lineage-caps): built: no. Run `cargo test --locked -p rtdb-fold store_writer::tests`, `cargo test --locked -p rtdb-format root_publish` and `cargo check --locked -p rtdb-writer`.

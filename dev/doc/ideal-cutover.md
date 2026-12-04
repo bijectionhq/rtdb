@@ -80,7 +80,7 @@ Part 4a3, unverified:
 - A job request records its `LedgerMark`; compactions drop the chain's erases by system time (`CompactionJob::scoped_erases`), and `accept_job` and the dispatcher refuse a result the ledgers have overtaken.
 - A root holding versions masked under an older ledger state is covered by its own writer at publish (`MultiDatabase::cover_unrooted`), in place of re-arming the issuer's timer.
 - `LineageSuccessors::of`, and so `Catalogs::following`, follows declared losses.
-- keyhome's `LineageKeys` is `LineageSecrets`; `rtdb_keys::storage::crypt::lineage_secrets::KeyHomeLineageSecrets` resolves a database to its fork family's founder through create-only `family/<db>` birth records and reads that family's secret from the key home.
+- keyhome's `LineageKeys` is `LineageSecrets`; `rtdb_keys::storage::crypt::lineage_secrets::KeyHomeLineageSecrets` resolves a database directly to its fork family's founder from its create-only `family/<db>` birth record and reads that family's secret from the key home.
 
 Still open:
 
@@ -282,3 +282,11 @@ A point lookup reads the one child's entry, and provider enumeration uses pages 
 Each root publication records the Store writer-history cutoff from the database's oldest retained root, fork pins and reader holds.
 The fold hashes the retired prefix in position order, retaining the fence in force at the cutoff and all later transitions.
 Recovery uses the cutoff in the publication to reproduce the same metadata and digest.
+
+
+## Fork materialization
+
+Compaction rewrites inherited current files even for a fork taken at the head.
+The materialized fold closes its active parent edge and resets fork depth to zero.
+The child rewrites inherited catalog pages under its own database ID and preserves the original birth evidence for retained cuts.
+Each birth record names the family's key directly.

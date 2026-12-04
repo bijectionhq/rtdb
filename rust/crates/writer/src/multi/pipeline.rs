@@ -1719,6 +1719,10 @@ impl Writes<'_> {
             Record::StorePurgeReclaim { keep_from, .. } => Some(*keep_from),
             _ => None,
         });
+        let writer_history_floor = writes.iter().filter_map(|write| match &write.entry.record {
+            Record::RootPublish(root) => Some(root.writer_history_floor),
+            _ => None,
+        }).max().unwrap_or(0);
         if self.database.committed.is_none() {
             self.database.catch_up(through).await?;
         }
@@ -1772,6 +1776,7 @@ impl Writes<'_> {
         for anchor in anchors {
             writer.pipeline.fold_control(anchor)?;
         }
+        writer.pipeline.compact_writer_history(writer_history_floor)?;
         match writer.pipeline.acknowledge(coordinates.position(through)?) {
             Ok(receipts) => {
                 writer.acknowledged = through;
@@ -1890,6 +1895,10 @@ impl Writes<'_> {
                 Record::Refuse { tx_lsn } => {
                     let bytes = TransactionRecord::Refuse { tx_lsn: coordinates.position(Lsn(*tx_lsn))? }.encode()?;
                     Some(writer.pipeline.recover(logical, &bytes))
+                }
+                Record::RootPublish(root) => {
+                    writer.pipeline.compact_writer_history(root.writer_history_floor)?;
+                    None
                 }
                 Record::StorePurgeReclaim { keep_from, .. } => {
                     writer.pipeline.reclaim_store_history(*keep_from)?;

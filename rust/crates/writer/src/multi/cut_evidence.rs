@@ -35,7 +35,7 @@ impl WriteView<'_> {
         if at > state.head {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-unretained", "The requested cut is not applied here"));
         }
-        let inherited_through = state.transactions.head().meta.lineage().edge().map_or(0, |edge| edge.predecessor.through.0);
+        let inherited_through = state.transactions.head().meta.lineage().birth_edge().map_or(0, |edge| edge.predecessor.through.0);
         let committed = at.0 > inherited_through;
         let holding = match (self.cut_segment(at).await?, parked) {
             (None, Some(log)) => log.segment_holding(at).await.map_err(log_error)?.map(|segment| (log, segment)),

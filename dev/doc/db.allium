@@ -2767,7 +2767,8 @@ rule ForkReincarnatesCatalog {
     -- Statistics over hidden events only widen, but a capped file's recency counts versions its hidden events closed, so selection prunes nothing by time while a capped file is current.
     -- Derived indexes stand aside for the primary scan per partition: a scan of a partition whose file view holds a capped file consults no accelerator, and one whose view holds none does, whatever the other partitions hold.
     -- How many capped files each table's view still holds is the database's `restoring-indexes` status, reported as a metric per database and per table and on the trace of each scan whose accelerators stood aside.
-    -- Compaction rewrites each capped file under its cap in the background; once none remains, `ForkMaterialized` drops the caps.
+    -- Compaction rewrites inherited files under any applicable cap.
+    -- Once all inherited current files have been rewritten, `ForkMaterialized` clears the caps, localizes the catalog pages and closes the active parent edge.
     -- A filtered fork writes the selected byte-key history through its exact parent cut into its own catalog before adopting its head.
     -- Its birth root authenticates that catalog and carries the immutable parent checkpoint root bytes used by RootFetch.
     -- A filtered child's first wake and log recovery use the catalog its birth root names.
@@ -2830,7 +2831,7 @@ value ColdRoot {
 rule ForkDepthBounded {
     -- A fork child is one fork deeper than its parent, as the parent's fold carries it: a child woken and forked again before it cut a root of its own counts its own fork.
     -- The depth is a fold field, so a replay from any root keeps it, and opening a root whose depth is not its fold's is a fault.
-    -- A fork deeper than eight is refused `rtdb/fork-depth`; a restore reads a fork point but forks nothing, and is not refused.
+    -- A materialized fork has depth zero, and its next child starts at depth one.
     -- See: fold/src/meta/fold_meta/fork_child.rs, writer/src/multi/fork.rs (Forks::fork_root, cold_fork_point, fork_cold)
     when: ForkRequested(parent, child)
 

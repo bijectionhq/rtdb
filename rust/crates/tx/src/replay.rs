@@ -580,11 +580,22 @@ impl Committed {
     /// Loads the catalog leaves the entry at `lsn` folds, ahead of the synchronous `apply` that steps them.
     /// Ahead of an `RootPublish`, a head naming a sketch page it does not hold as stored takes the page the published root
     /// names, since only the writer that stored it knows its digest.
-    pub async fn make_resident(&mut self, _lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
+    pub async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
         if let Some(event) = rtdb_fold::catalog::roots::catalog_event(&entry.record) {
             let head = self.transactions.head();
             let resident = head.make_event_resident(&event).await?;
             self.transactions.rebase(resident)?;
+        }
+        if let Record::ForkMaterialized { at } = &entry.record
+            && !self.rooted(lsn)?
+        {
+            let head = self.transactions.head();
+            if head.meta.lineage().edge().is_some_and(|edge| edge.predecessor.through.0 <= *at)
+                && head.meta.lineage().fork_caps().iter().all(|cap| cap.at <= *at)
+            {
+                let localized = head.localize_fork_pages().await?;
+                self.transactions.rebase(localized)?;
+            }
         }
         if let Record::RootPublish(root_publish) = &entry.record && self.transactions.head().catalog.adopts_sketches() {
             let head = self.transactions.head();

@@ -293,7 +293,7 @@ pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned>;
 /// A parked database's restore: one CAS to a catalog-only root, on a database with no writer.
 pub async fn restore_cold(&mut self, log: &dyn Log, db: DbId, time: Timestamp) -> Result<(Versioned, Restored)>;
 /// A fork child's Cold head: from a hot parent's fork point, or from a parked parent's root with its edge opened first.
-/// `ForkPoint.depth` and `ColdImage::depth()` are the child's fork depth; both refuse `rtdb/fork-depth` past eight.
+/// `ForkPoint.depth` and `ColdImage::depth()` track forks since the last materialized ancestor.
 impl ForkPoint { pub fn cold(&self, parent: Uuid) -> Result<ColdImage>; }
 pub async fn fork_cold(&mut self, parent: &ColdImage, child: &str, cap: Option<Timestamp>) -> Result<ColdImage>;
 /// Written by the child's creator before the child's head: the child's root object at position zero.
@@ -596,6 +596,7 @@ The register of formats:
 | 125 | Checkpoint publications bind the Store writer-history cutoff. Cold roots use format 11 and fold metadata carries a digest of retired writer fences. Older publications and cold roots are refused. |
 | 126 | Terminal register format 2 carries a cause including a split's ordered filtered children. Logkeeper format 17 carries the split end, and the head-change feed publishes it as kind 14. Readers refuse format 125 stores and terminal registers written with format 1. |
 | 127 | Hosted lineage keys use RLP1 envelopes carrying their birth cell and pool. The node wraps each family key locally under a key derived from that pool’s KEK. Its KEK lives in both key-home buckets under `lineage-kek/<cell>/<pool>`. Readers refuse the preceding KMS-wrapped lineage envelopes. |
+| 128 | Family birth records use format 2 and identify the founder directly. A materialized fork folds a depth of zero and closes its active edge. Readers refuse unframed family records and pre-cutover fold formats. |
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 3) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 
@@ -676,7 +677,7 @@ A record is computed from the writer's committed catalog, so it is true whether 
 
 The lineage manifest `lineage/<db>/manifest` records the database's parent and open fork edges.
 Before a fork publishes its birth root, it records the child's birth and appends `lineage/<db>/children/<child>` to the parent's paged index.
-A pass over `db` reads its lineage up to the top ancestor and down through every descendant, ended ones included, refusing past `MAX_FORK_DEPTH` (8) rather than read an unbounded family.
+A pass over `db` reads its lineage up to the top ancestor and down through every descendant, ended ones included.
 Each member's current roots are its registered and pinned roots, the roots its open fork edges pin, and its newest root object, or for a child not yet rooted the parent's root its `ForkRoot` names.
 
 A pass over `db`:
@@ -711,7 +712,7 @@ Each live ancestor is then collected, since what the ended database reached may 
 | a disposal and each `dispose` timer (`collect_disposed`) | the disposed database, then each live ancestor |
 
 An idle database with no event costs nothing.
-A pass's lineage is bounded by `MAX_FORK_DEPTH` (8) and `MAX_FORK_FANOUT` (256), the latter refused when a fork would exceed it, and it walks each member's current roots one at a time, stopping once one reaches the object in question.
+The pass walks each member's current roots one at a time, stopping once one reaches the object in question.
 A pass over a database with no relatives reads its records, its tags, its registry and lineage manifest, its unrooted manifest and its root objects; it walks another member's roots only when a record or orphan of its own needs the check.
 
 What remains domain-wide:

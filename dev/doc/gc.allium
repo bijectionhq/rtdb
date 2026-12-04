@@ -128,9 +128,9 @@ entity LineageManifest {
 }
 
 entity BirthRecord {
-    -- One per database, `family/<database>`, written before its birth root: the parent it was forked from, or itself for a database that founded its fork family.
-    -- Following birth records from a database to the one that names itself finds the founder, whose lineage keys every fork of the family shares.
-    -- A disposed database's record goes with its lineage manifest, once its last fork child's disposal has finished, so a descendant's walk to the founder never meets a gap.
+    -- One per database, `family/<database>`, written before its birth root and naming its fork family's founder.
+    -- A member resolves the family's shared lineage key directly from its own birth record.
+    -- A disposed database's record goes with its lineage manifest, once its last fork child's disposal has finished.
     -- There is no backfill: a database born before birth records existed has none, and refuses an operation that needs its family's keys.
     -- The founder's record goes last; with it the family is over, and its lineage key is destroyed: a create-only `lineage/<l>/destroyed` marker is written, never deleted, then `lineage/<l>` is deleted from both key-home buckets by a plain delete, never overwritten, so every keyring and keyed iid of the family is underivable.
     -- The deleted record held the family's independently generated key sealed under a wrapping key derived from its birth pool's KEK.
@@ -221,7 +221,7 @@ rule CollectionPass {
     -- One pass of `Reclamation::collect_db` over one database, run by an event that may let one of its objects go: a root cut's `collect` timer, an epoch trim, a fork edge closing or a pin released (for the parent), a new writer epoch registering while an earlier writer epoch's tag remains, and a disposal (for the disposed database, then each live ancestor).
     -- No pass reads the domain: an idle database with no event costs nothing.
     -- The pass reads the lineage from the database to its top ancestor and down through every descendant, ended ones included, and refuses, deleting nothing, past the fork depth bound or the fan-out bound.
-    -- So one pass reads at most `MAX_FORK_DEPTH` (8) manifests climbing, and at most the members of a tree `MAX_FORK_DEPTH` deep with `MAX_FORK_FANOUT` (256) children a node, each member's manifest, registry, tombstone and newest root object once per re-read.
+    -- Each refresh reads the member's manifest, registry, tombstone and newest root object.
     -- Every manifest, unrooted-publication manifest and registry it reads leads with its format, and the pass refuses, deleting nothing, at a format it does not know.
     -- It walks only the current roots of those members, each at most once a pass, one at a time, and stops as soon as a walked root reaches the object it is deciding.
     -- A member's current roots are its registered and pinned roots, the roots its open fork edges record, and its newest root object, or for a child not yet rooted the parent's root its birth `ForkRoot` names; a disposed member, and a lost one whose roots were released, keeps only its pins and edges.

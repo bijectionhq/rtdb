@@ -10,9 +10,9 @@ use serde::Serialize;
 
 use super::{
     BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, MetaPage, PAGE_FORMAT, PageCache,
-    PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable,
+    PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage,
     TOP_PAGE_SEQ, TopMeta, TopPage, WireRef,
-    corrupt, decode, encode, root_name, sha256, tables::TopTables,
+    corrupt, decode, encode, root_name, sha256, tables::{TableBody, TopTables},
 };
 use crate::pages::NoSuccessors;
 use crate::root_metadata::RootMetadata;
@@ -247,6 +247,37 @@ impl BoundedCatalog {
         next.root.next_page = 0;
         next.root.at = basis;
         next
+    }
+
+    pub async fn localize_fork_pages(&self) -> Result<Self> {
+        let mut next = self.clone();
+        let root = &mut next.root;
+        let own = root.database_id;
+        for table in self.tables() {
+            let Some(body) = self.load_resident(table).await? else { continue };
+            let slot = next.tables.get_mut(table).expect("a loaded table belongs to this catalog");
+            if slot.page.name.database_id == own && body.leaves.values().all(|page| page.name.database_id == own) {
+                continue;
+            }
+            let leaves = body.leaves.iter().map(|(prefix, page)| {
+                let page = if page.name.database_id == own { *page } else { root.rename(page.digest) };
+                (prefix.clone(), page)
+            }).collect();
+            slot.page = root.name_page(&TablePage::of(&leaves));
+            slot.body = Some(Arc::new(TableBody { cat: body.cat.clone(), leaves }));
+        }
+        if let Some(page) = root.schema_page.page.filter(|page| page.name.database_id != own) {
+            root.schema_page.page = Some(root.rename(page.digest));
+        }
+        if let Some(page) = root.stats_page.page.filter(|page| page.name.database_id != own) {
+            root.stats_page.page = Some(root.rename(page.digest));
+        }
+        let pages = root.fold_meta.pages.iter().copied().collect::<Vec<_>>();
+        root.fold_meta.pages = pages.into_iter().map(|page| {
+            if page.name.database_id == own { page } else { root.rename(page.digest) }
+        }).collect();
+        next.sketches.localize(root);
+        Ok(next)
     }
 
     /// The catalog after the `RootPublish` of a root through `t_through` is folded under the history window `window` and

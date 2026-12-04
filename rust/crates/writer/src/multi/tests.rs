@@ -1171,6 +1171,8 @@ async fn a_fork_at_a_cut_between_two_writes_has_the_first_and_not_the_second_and
     assert_eq!(visible_docs(&child).await, 2, "the child writes at once");
     materialize(&cell, CHILD, &mut child, 10).await;
 
+    assert_eq!(child.head().meta.lineage().fork_depth(), 0);
+    assert_eq!(child.head().meta.lineage().edge(), None);
     assert!(child.head().meta.lineage().fork_caps().is_empty(), "the cap is gone once every inherited file is rewritten");
     assert_eq!(visible_docs(&child).await, 3, "the same rows after compaction, with the one it wrote while materializing");
     assert!(child.writes().tx_status(&[1; 16]).await.is_ok(), "the write before the cut is the child's");

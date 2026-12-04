@@ -553,17 +553,17 @@ async fn wake_db(cell: &Cell, handle: &DatabaseLog, id: Uuid) -> MultiDatabase {
 fn depth_of(database: &MultiDatabase) -> u32 { database.state().transactions.head().meta.lineage().fork_depth() }
 
 #[tokio::test]
-async fn a_chain_of_eight_cold_forks_is_born_the_ninth_is_refused_and_each_depth_survives_a_park() {
+async fn an_unmaterialized_chain_can_fork_past_eight_and_keeps_its_depth_across_park() {
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.writes().transact(&put(1, 1, "the chain's first row")).await.unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    let mut sealed = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
 
     let mut parent = DATABASE;
-    for depth in 1..=rtdb_types::kernel::MAX_FORK_DEPTH {
+    for depth in 1..=10 {
         let child = Uuid::from_u128(0x1000 + u128::from(depth));
         let (forked, born) = fork_parked(&cell, &handle, parent, child).await;
         assert_eq!(forked.depth().unwrap(), depth);
@@ -572,12 +572,10 @@ async fn a_chain_of_eight_cold_forks_is_born_the_ninth_is_refused_and_each_depth
         assert_eq!(depth_of(&woken), depth, "the fold opened from the ForkRoot carries its depth");
         let parked = woken.seat_lifecycle().park_cold().await.unwrap();
         assert_eq!(parked.root.depth, depth, "the child's own root copies the depth forward");
-        sealed = woken.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
+        woken.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
         assert_eq!(rtdb_fold::placed_roots::newest_root(cell.store.as_ref(), child).await.unwrap().map(|root| root.depth), Some(depth));
         parent = child;
     }
-    let refused = cell.storage.reader_database(parent).await.unwrap().forks().fork_cold(NINTH, ForkFrom::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb/fork-depth");
 }
 
 /// Fails the writer the head names over to node `next` by a `Hot` → `Hot` seal, once the keepers find it silent, and

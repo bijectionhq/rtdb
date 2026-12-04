@@ -87,7 +87,7 @@
         "rust/crates/fold/src/meta/fold_meta/lineage.rs"
       ],
       "require": {
-        "materialization retires only caps covered through its position": "fn\\s+materialize\\(\\&mut\\s+self,\\s+at:\\s+u64\\)\\s+\\{\\s+self\\.caps\\.retain\\(\\|cap\\|\\s+cap\\.at\\s+>\\s+at\\);\\s+\\}",
+        "materialization retires only caps covered through its position": "fn\\s+clear_caps\\(\\&mut\\s+self,\\s+at:\\s+u64\\)\\s+\\{\\s+self\\.caps\\.retain\\(\\|cap\\|\\s+cap\\.at\\s+>\\s+at\\);\\s+\\}",
         "the lowest cap of a reached basis root limits visibility": "self\\.caps\\.iter\\(\\)\\.filter\\(\\|cap\\|\\s+capped_at\\.0\\s+<=\\s+cap\\.at\\)\\.map\\(\\|cap\\|\\s+cap\\.system_time\\)\\.min\\(\\)"
       }
     },

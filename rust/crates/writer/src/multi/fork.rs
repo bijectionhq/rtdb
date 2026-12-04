@@ -167,7 +167,6 @@ impl Forks<'_> {
                 return Err(Anomaly::fault("rtdb/fork-root-behind", "The fork's root does not reach the head it was cut through"));
             }
             let through = head.meta.head().system_time;
-            // A restore reads a point and forks nothing: `cold_fork_point` is where the depth is refused.
             let depth = head.meta.lineage().fork_depth().saturating_add(1);
             let window = head.meta.retention().readable_window();
             Ok(ForkPoint { at, root, cap: (time < through).then_some(time), depth, window })
@@ -179,10 +178,16 @@ impl Forks<'_> {
     /// file remains.
     pub async fn settle_fork_caps(&mut self) -> Result<bool> {
         Box::pin(async move {
-            let Some(at) = self.database.state().transactions.head().meta.lineage().fork_caps().iter().map(|cap| cap.at).max() else { return Ok(false) };
+            let head = self.database.state().transactions.head();
+            let lineage = head.meta.lineage();
+            let edge = lineage.edge();
+            let at = lineage.fork_caps().iter().map(|cap| cap.at)
+                .chain(edge.map(|edge| edge.predecessor.through.0)).max();
+            let Some(at) = at else { return Ok(false) };
             let writer_epoch = self.database.authority()?;
-            let catalog = std::sync::Arc::clone(&self.database.state().transactions.head().catalog);
-            if rtdb_maintenance::capped_files_remain(&catalog, at).await? {
+            if rtdb_maintenance::capped_files_remain(&head.catalog, at).await?
+                || edge.is_some() && rtdb_maintenance::inherited_files_remain(&head.catalog).await?
+            {
                 return Ok(true);
             }
             self.database.writes().append_control(writer_epoch, Record::ForkMaterialized { at }).await?;
@@ -205,7 +210,6 @@ impl Forks<'_> {
                 Some((_, through, root)) if through == at => (through, root),
                 _ => return Err(basis_retired()),
             };
-            // A full pin budget refuses `Busy` here, rather than wedge every replay on a record that cannot fold.
             let pin = PinnedRoot { at: through, root };
             self.database.state().transactions.head().meta.apply(FoldMetaEffect::ForkPinned { child: child.0.into_bytes(), pin })?;
             self.database.writes().append_control(writer_epoch, Record::Fork { child: child.0, at: through, root }).await?;
@@ -367,8 +371,7 @@ impl Forks<'_> {
     /// root, whose `window` is this database's, for a creator that resolves the child's window over it and then calls
     /// [`ForkOrigin::cold`].
     /// Refuses `rtdb/fork-unrooted` for a database with no root of its own, [`FORK_UNCHECKPOINTED`] when that root is a
-    /// uncheckpointed, `rtdb/history-window` for a cut below its [`ForkHistory::restorable_range`], and
-    /// `rtdb/fork-depth` when the child would be deeper than eight forks.
+    /// uncheckpointed, and `rtdb/history-window` for a cut below its [`ForkHistory::restorable_range`].
     pub async fn cold_fork_point(&mut self, child: Uuid, from: ForkFrom) -> Result<ForkOrigin> {
         Box::pin(async move {
             let image = rtdb_fold::placed_roots::newest_object(self.database.store.as_ref(), self.database.options.database).await?.ok_or_else(unrooted)?;
@@ -381,8 +384,8 @@ impl Forks<'_> {
 
     /// The edge to `child` naming `root`, then `root` installed and the point cut `from` over it.
     async fn fork_over(&mut self, root: RootRef, child: Uuid, from: ForkFrom) -> Result<ForkPoint> {
-        let depth = root.depth.checked_add(1).filter(|depth| *depth <= rtdb_types::kernel::MAX_FORK_DEPTH)
-            .ok_or_else(rtdb_fold::meta::fork_too_deep)?;
+        let depth = root.depth.checked_add(1)
+            .ok_or_else(rtdb_fold::meta::fork_depth_overflow)?;
         let point = (root.root_publish.through.0, root.root_publish.root);
         rtdb_keys::storage::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, Some(point)).await?;
         rtdb_keys::storage::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, point.0, point.1).await?;
@@ -405,8 +408,8 @@ impl Forks<'_> {
 
 /// How many forks deep a child of a database whose fold is `meta` is.
 fn child_depth(meta: &rtdb_fold::meta::FoldMeta) -> Result<u32> {
-    meta.lineage().fork_depth().checked_add(1).filter(|depth| *depth <= rtdb_types::kernel::MAX_FORK_DEPTH)
-        .ok_or_else(rtdb_fold::meta::fork_too_deep)
+    meta.lineage().fork_depth().checked_add(1)
+        .ok_or_else(rtdb_fold::meta::fork_depth_overflow)
 }
 
 /// What a fork or restore at a system time pins: the root published at `at`, whose top-page digest is `root`, read as of

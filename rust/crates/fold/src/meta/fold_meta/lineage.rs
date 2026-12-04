@@ -11,7 +11,7 @@ pub struct Lineage {
     /// The fork family whose lineage key seals this database's keyrings: its own id at genesis, its parent's in a fork.
     pub(super) id: LineageId,
     pub(super) edge: Option<ForkEdge>,
-    /// How many forks deep this database is: zero for one created empty, its parent's plus one for a fork child.
+    /// The number of fork edges since the last materialized ancestor.
     pub(super) depth: u32,
     /// The database this one succeeds as its declared loss: it serves only once that database's checked `End` names it
     /// as its lost successor. A successor of a fork child that never flushed inherits the child's fork parent's root, so
@@ -39,11 +39,22 @@ impl Lineage {
         }
     }
 
-    /// No current file is a fork ancestor's under a cap at or below `at` any more: each such cap is dropped.
-    pub(super) fn materialize(&mut self, at: u64) { self.caps.retain(|cap| cap.at > at); }
+    pub(super) fn clear_caps(&mut self, at: u64) { self.caps.retain(|cap| cap.at > at); }
+
+    pub(super) fn materialize(&mut self, at: u64) {
+        self.clear_caps(at);
+        if self.caps.is_empty() && self.birth_edge().is_some_and(|edge| edge.predecessor.through.0 <= at) {
+            self.depth = 0;
+        }
+    }
 
     pub fn id(&self) -> LineageId { self.id }
-    pub fn edge(&self) -> Option<KernelEdge> { self.edge.map(Into::into) }
+
+    pub fn edge(&self) -> Option<KernelEdge> {
+        self.birth_edge().filter(|_| self.depth != 0)
+    }
+
+    pub fn birth_edge(&self) -> Option<KernelEdge> { self.edge.map(Into::into) }
 
     /// How many forks deep this database is; a fork of it is one deeper.
     pub fn fork_depth(&self) -> u32 { self.depth }

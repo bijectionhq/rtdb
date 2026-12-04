@@ -34,7 +34,7 @@ mod store_floor;
 pub use addresses::Addresses;
 pub use erasure::{EraseBy, LEGAL_ERASURE_BOUND};
 pub use erasure::Erasure;
-pub use fork_child::fork_too_deep;
+pub use fork_child::fork_depth_overflow;
 pub use fork_pins::PinnedRoot;
 pub use missing_key::{Absence, UNIT_UNREADABLE, unit_unreadable};
 pub use pins::HeldPin;
@@ -319,7 +319,6 @@ pub struct FoldMetaLimits {
     pub custody_placements: usize,
     pub custody_releases_per_group: usize,
     pub scoped_holds: usize,
-    pub fork_pins: usize,
     pub pins: usize,
 }
 
@@ -328,7 +327,7 @@ impl Default for FoldMetaLimits {
         Self {
             tables: 16_384, definitions_per_table: 256, custody_groups: 512, custody_placements: 65_536,
             custody_releases_per_group: 4096, scoped_holds: 256,
-            fork_pins: 1024, pins: 64,
+            pins: 64,
         }
     }
 }
@@ -653,7 +652,7 @@ impl FoldMeta {
     /// This fold once no file a cap at or below `at` names remains: each such cap is dropped.
     pub fn materialized_through(&self, at: u64) -> Self {
         let mut next = self.clone();
-        next.lineage.materialize(at);
+        next.lineage.clear_caps(at);
         next
     }
 
@@ -761,7 +760,6 @@ impl FoldMeta {
             ("custody-placements", self.custody.used_placements.len() > limits.custody_placements),
             ("custody-releases", self.custody.groups.values().any(|group| group.releases.len() > limits.custody_releases_per_group)),
             ("scoped-holds", self.retention.scoped.len() > limits.scoped_holds),
-            ("fork-pins", self.retention.fork_pins.len() > limits.fork_pins),
             ("pins", self.retention.pins.len() > limits.pins),
         ];
         match full.into_iter().find(|(_, full)| *full) {

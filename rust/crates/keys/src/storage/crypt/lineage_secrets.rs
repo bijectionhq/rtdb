@@ -1,16 +1,11 @@
 //! Each database's lineage secret, from the key home's key of its fork family.
 //!
-//! A database's birth record, `family/<db>`, names its parent, or the database itself for one created empty, and is
-//! written before its birth root and its head. A fork family is named by the database at the root of the chain, so a
-//! fork child and every descendant derive the founder's secret. A child still resolves once its ancestors are disposed,
-//! and once its own `ForkRoot` is retired: a disposed database's record goes only with its lineage manifest, once it
-//! has no fork child left whose walk passes through it. Databases born before birth records existed have none, and no
-//! record is backfilled for them.
+//! Each database's birth record contains the founder of its fork family.
 
 use rtdb_store::ObjectRead;
 use std::{future::Future, pin::Pin, sync::{Arc, Mutex}};
 
-use bytes::Bytes;
+use crate::storage::versioned::{framed, unframed};
 use keyhome::LineageSecrets as KeyHomeSecrets;
 use rtdb_types::store::Error as StorageError;
 use crate::storage::sealing::Passthrough;
@@ -36,8 +31,11 @@ pub async fn has_birth(store: &dyn ObjectStore, database: Uuid) -> Result<bool> 
     }
 }
 
+const FAMILY_FORMAT: u8 = 2;
+
 pub async fn write_birth(store: &dyn ObjectStore, database: Uuid, parent: Uuid) -> Result<()> {
-    match record(database)?.write(store, Bytes::copy_from_slice(parent.as_bytes())).await {
+    let founder = if database == parent { database } else { lineage_of(store, parent).await? };
+    match record(database)?.write(store, framed(FAMILY_FORMAT, founder.as_bytes())).await {
         Ok(_) => Ok(()),
         Err(StorageError::ConflictingObject(_)) => Err(Anomaly::fault("rtdb/birth-record",
             format!("{database} was already born into another fork family"))),
@@ -45,41 +43,34 @@ pub async fn write_birth(store: &dyn ObjectStore, database: Uuid, parent: Uuid) 
     }
 }
 
-/// Removes the disposed `database`'s birth record, once no descendant walks through it. A missing record is a completed
-/// retry.
+/// Removes a disposed database's birth record.
 pub async fn forget_birth(store: &dyn ObjectStore, database: Uuid) -> Result<()> {
     crate::storage::versioned::delete_missing_ok(store, &record_key(database)?).await
 }
 
 /// Whether `database`'s birth record identifies it as its family's founder.
 pub async fn is_founder(store: &dyn ObjectStore, database: Uuid) -> Result<bool> {
-    Ok(birth_parent(store, database).await? == Some(database))
+    Ok(birth_founder(store, database).await? == Some(database))
 }
 
-async fn birth_parent(store: &dyn ObjectStore, database: Uuid) -> Result<Option<Uuid>> {
+async fn birth_founder(store: &dyn ObjectStore, database: Uuid) -> Result<Option<Uuid>> {
     match store.read_object(&record_key(database)?, ObjectRead::Fresh).await {
-        Ok(bytes) => Uuid::from_slice(&bytes).map(Some)
-            .map_err(|_| Anomaly::fault("rtdb/birth-record", format!("The birth record of {database} is malformed"))),
+        Ok(bytes) => {
+            if bytes.len() == 16 {
+                return Err(Anomaly::unsupported("rtdb/birth-record-format", "A legacy birth record needs the lineage cutover"));
+            }
+            let founder = unframed(&bytes, FAMILY_FORMAT, "rtdb/birth-record-format", "A family birth record")?;
+            Uuid::from_slice(founder).map(Some)
+                .map_err(|_| Anomaly::fault("rtdb/birth-record", format!("The birth record of {database} is malformed")))
+        }
         Err(StorageError::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }
 
-/// The database that founded `database`'s fork family, found by following birth records to the one that names itself.
-/// Refuses `rtdb/lineage-unresolved` where a record is missing.
 pub async fn lineage_of(store: &dyn ObjectStore, database: Uuid) -> Result<Uuid> {
-    let unresolved = || Anomaly::incorrect("rtdb/lineage-unresolved",
-        format!("{database} has no birth record, so its fork family and lineage secret are unknown"));
-    let mut at = database;
-    // Each record steps one fork shallower, so a longer chain is a corrupt one.
-    for _ in 0..=rtdb_types::kernel::MAX_FORK_DEPTH {
-        let parent = birth_parent(store, at).await?.ok_or_else(unresolved)?;
-        if parent == at {
-            return Ok(at);
-        }
-        at = parent;
-    }
-    Err(Anomaly::fault("rtdb/birth-record", format!("The birth records above {database} do not reach a founder")))
+    birth_founder(store, database).await?.ok_or_else(|| Anomaly::incorrect("rtdb/lineage-unresolved",
+        format!("{database} has no birth record, so its fork family and lineage secret are unknown")))
 }
 
 /// Passive: each database's lineage secret, derived by the key home from its fork family's lineage key.
@@ -268,6 +259,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_descendant_resolves_its_founder_after_an_intermediate_birth_is_gone() {
+        let store = MemoryStore::default();
+        write_birth(&store, ROOT, ROOT).await.unwrap();
+        write_birth(&store, CHILD, ROOT).await.unwrap();
+        write_birth(&store, GRANDCHILD, CHILD).await.unwrap();
+        forget_birth(&store, CHILD).await.unwrap();
+        assert_eq!(lineage_of(&store, GRANDCHILD).await.unwrap(), ROOT);
+    }
+
+    #[tokio::test]
+    async fn an_unframed_birth_record_is_refused() {
+        let store = MemoryStore::default();
+        record(CHILD).unwrap().write(&store, bytes::Bytes::copy_from_slice(ROOT.as_bytes())).await.unwrap();
+        assert_eq!(lineage_of(&store, CHILD).await.unwrap_err().code, "rtdb/birth-record-format");
+    }
+
+    #[tokio::test]
     async fn an_evicted_founder_is_recovered_from_birth_records() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         write_birth(store.as_ref(), ROOT, ROOT).await.unwrap();
@@ -293,7 +301,7 @@ mod tests {
     #[tokio::test]
     async fn a_database_without_a_birth_record_refuses() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
+        assert_eq!(write_birth(store.as_ref(), CHILD, ROOT).await.unwrap_err().code, "rtdb/lineage-unresolved");
         let secrets = secrets(store).await;
         for database in [OTHER, CHILD] {
             assert_eq!(secret(&secrets, database).await.unwrap_err().code, "rtdb/lineage-unresolved");
