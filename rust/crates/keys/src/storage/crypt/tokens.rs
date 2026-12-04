@@ -1,3 +1,4 @@
+use rtdb_types::transaction_api::workload::OriginalFamilyClaimScope;
 use std::sync::Arc;
 
 use aes_siv::{KeyInit, siv::Aes256Siv};
@@ -159,27 +160,19 @@ const ERASURE_EVIDENCE_BYTES: usize = Basis::WIDTH + 16 + 32 + 24;
 const SCOPED_CLAIM_DOMAIN: &[u8; 8] = b"scoped\0\x01";
 const ORIGINAL_FAMILY_CLAIM_HEADER: usize = 32 + Basis::WIDTH + 32;
 
-pub struct OriginalFamilyClaimScope<'a> {
-    pub binding: [u8; 32],
-    pub branch: &'a str,
-    pub created: Basis,
-}
-
-impl OriginalFamilyClaimScope<'_> {
-    fn matches(&self, evidence: &ClaimEvidence, database_id: [u8; 16]) -> bool {
-        self.binding != [0; 32]
-            && self.branch != MAIN_BRANCH
-            && valid_branch_name(self.branch)
-            && self.created.database_id() == database_id
-            && self.created.position() > 0
-            && evidence.scope.basis.database_id() == database_id
-            && evidence.scope.basis >= self.created
-            && evidence.scope.branch == self.branch
-            && evidence.scope.layer == Layer::Merged
-            && evidence.footprint.regions().is_some_and(|regions| {
-                regions.len() == 1 && matches!(regions.first(), Some(ClaimRegion::Row { .. }))
-            })
-    }
+fn original_family_matches(scope: &OriginalFamilyClaimScope<'_>, evidence: &ClaimEvidence, database_id: [u8; 16]) -> bool {
+    scope.binding != [0; 32]
+        && scope.branch != MAIN_BRANCH
+        && valid_branch_name(scope.branch)
+        && scope.created.database_id() == database_id
+        && scope.created.position() > 0
+        && evidence.scope.basis.database_id() == database_id
+        && evidence.scope.basis >= scope.created
+        && evidence.scope.branch == scope.branch
+        && evidence.scope.layer == Layer::Merged
+        && evidence.footprint.regions().is_some_and(|regions| {
+            regions.len() == 1 && matches!(regions.first(), Some(ClaimRegion::Row { .. }))
+        })
 }
 
 #[derive(Clone, Copy)]
@@ -374,7 +367,7 @@ impl TokenAuthority {
             return Err(purpose.invalid());
         }
         let evidence = serde_json::from_slice(bytes).map_err(|_| purpose.invalid())?;
-        if !scope.matches(&evidence, *self.database_id.as_bytes()) {
+        if !original_family_matches(scope, &evidence, *self.database_id.as_bytes()) {
             return Err(purpose.invalid());
         }
         Ok(evidence)
@@ -698,7 +691,7 @@ impl TokenIssuer {
         &self, evidence: &ClaimEvidence, scope: &OriginalFamilyClaimScope<'_>, request: [u8; 32],
     ) -> Result<Claim> {
         let purpose = Purpose::OriginalFamilyClaim;
-        if !scope.matches(evidence, *self.authority.database_id.as_bytes()) {
+        if !original_family_matches(scope, evidence, *self.authority.database_id.as_bytes()) {
             return Err(purpose.invalid());
         }
         let mut bytes = Zeroizing::new(scope.binding.to_vec());

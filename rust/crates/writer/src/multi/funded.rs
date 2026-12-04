@@ -83,7 +83,7 @@ impl Writes<'_> {
         let writer_epoch = self.database.authority()?;
         let (mut funding, claims) = match managed {
             Some(appointment) => {
-                let FundingCommand::Appointment(command) = command else { return Err(workload::denied()) };
+                let FundingCommand::Appointment(command) = command else { return Err(rtdb_types::transaction_api::workload::denied()) };
                 self.database.write_view().check_managed_appointment(writer_epoch.epoch, appointment, Timestamp::MIN).await?;
                 appointment.check_request(self.database.durable_transactions(), request, command)?;
                 (FundingInput::managed_appointment(command, appointment),

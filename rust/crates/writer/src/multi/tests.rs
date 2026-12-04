@@ -3981,7 +3981,7 @@ async fn a_fork_child_born_on_an_old_root_keeps_it() {
 
 fn funded(key: u8) -> Transact {
     let mut request = put(key, i64::from(key), "funded");
-    request.require.push(rtdb_tx::transact::DECISION_CLOCK_OFFER.into());
+    request.require.push(rtdb_types::transaction_api::DECISION_CLOCK_OFFER.into());
     request
 }
 

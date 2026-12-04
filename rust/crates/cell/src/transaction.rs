@@ -2,7 +2,7 @@ mod native_request;
 pub use native_request::native_transaction;
 
 use rtdb_tx::transact::{Erasure, FundedReceipt, Outcome, Receipt, STORE_DENIAL_COMMITTED};
-use rtdb_types::{Anomaly, transaction_api::{DecisionClockEvidence, NativeOutcome, NativeReceipt}};
+use rtdb_types::{Anomaly, transaction_api::{AppointmentEvidence, DecisionClockEvidence, NativeOutcome, NativeReceipt, NativeTxStatus}};
 
 pub fn native_receipt(receipt: Receipt) -> NativeReceipt {
     let outcome = match receipt.outcome {
@@ -36,6 +36,37 @@ pub fn decision_clock_evidence(receipt: FundedReceipt) -> DecisionClockEvidence 
         reading: receipt.reading(),
         before: receipt.before(),
     }
+}
+
+pub fn native_status(
+    receipt: Receipt, decision_owner: Option<[u8; 32]>, appointment_owner: Option<[u8; 32]>,
+) -> NativeTxStatus {
+    if receipt.decision_clock.is_some_and(FundedReceipt::is_appointment) {
+        return native_appointment_status(receipt, appointment_owner);
+    }
+    let decision_clock = receipt.decision_clock
+        .filter(|offer| decision_owner.is_some_and(|owner| offer.belongs_to(owner)))
+        .map(decision_clock_evidence);
+    NativeTxStatus::Ordinary { receipt: native_receipt(receipt), decision_clock }
+}
+
+pub fn native_appointment_status(receipt: Receipt, owner: Option<[u8; 32]>) -> NativeTxStatus {
+    let Some(offer) = receipt.decision_clock.filter(|offer| {
+        offer.is_appointment() && owner.is_some_and(|owner| offer.belongs_to(owner))
+    }) else {
+        return NativeTxStatus::UnknownAppointment;
+    };
+    let (Some(cut), Some(log)) = (offer.appointment_cut(), offer.appointment_log_cutoff()) else {
+        return NativeTxStatus::UnsupportedAppointment;
+    };
+    let evidence = AppointmentEvidence {
+        booking: offer.booking(),
+        basis: cut.basis,
+        reading: offer.reading(),
+        decision_before: offer.before(),
+        log,
+    };
+    NativeTxStatus::Appointment { receipt: native_receipt(receipt), evidence }
 }
 
 #[cfg(test)]

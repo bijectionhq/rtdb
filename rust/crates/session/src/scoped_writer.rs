@@ -3,6 +3,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_tx::transact::{Outcome, Receipt, Transact};
 use rtdb_types::{MemoryReservation, Result, Timestamp, scoped_hold::ScopedHoldCommand};
+use rtdb_cell::transaction::{native_receipt, native_status, native_transaction};
+use rtdb_types::transaction_api::{NativeReceipt, NativeTxStatus, branches_retired, request};
 use tokio_util::sync::CancellationToken;
 
 use crate::{ChangePage, Changes, QueryView, ServingScope, Writer, cut::QuerySource};
@@ -12,19 +14,37 @@ pub enum TransactionWriter<'a> {
     Scoped { visibility: &'a dyn RowVisibility, scope: ServingScope },
 }
 
-impl TransactionWriter<'_> {
-    pub async fn transact(self, request: Transact, cancellation: &CancellationToken) -> Result<Receipt> {
-        match self {
-            Self::Unscoped(writer) => writer.transact(request, cancellation).await,
-            Self::Scoped { visibility, scope } => visibility.transact_scoped(request, scope, cancellation).await,
+/// A native transaction admitted with the reservation for its decoded body.
+pub struct NativeWrite(Transact);
+
+impl NativeWrite {
+    pub fn from_request(request: request::Transact, memory: Arc<MemoryReservation>) -> Result<Self> {
+        let transaction = native_transaction(request, memory);
+        if transaction.uses_reviewed_custody() {
+            return Err(branches_retired());
         }
+        Ok(Self(transaction))
+    }
+}
+
+impl TransactionWriter<'_> {
+    pub async fn transact(self, request: NativeWrite, cancellation: &CancellationToken) -> Result<NativeReceipt> {
+        let receipt = match self {
+            Self::Unscoped(writer) => writer.transact(request.0, cancellation).await,
+            Self::Scoped { visibility, scope } => visibility.transact_scoped(request.0, scope, cancellation).await,
+        }?;
+        Ok(native_receipt(receipt))
     }
 
-    pub async fn tx_status(self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
-        match self {
+    pub async fn tx_status(
+        self, key: &[u8], decision_owner: Option<[u8; 32]>, appointment_owner: Option<[u8; 32]>,
+        cancellation: &CancellationToken,
+    ) -> Result<NativeTxStatus> {
+        let receipt = match self {
             Self::Unscoped(writer) => writer.tx_status(key, cancellation).await,
             Self::Scoped { visibility, scope } => visibility.tx_status_scoped(key, &scope, cancellation).await,
-        }
+        }?;
+        Ok(native_status(receipt, decision_owner, appointment_owner))
     }
 }
 

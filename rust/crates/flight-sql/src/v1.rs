@@ -13,12 +13,12 @@ use arrow_flight::{self as flight, FlightData};
 use bytes::Bytes;
 use prost::Message;
 use rtdb_session::serving::ServingDriver;
-use rtdb_session::{ROW_VISIBILITY, RowVisibility, ServingScope, TransactionWriter, Workload};
+use rtdb_session::{NativeWrite, ROW_VISIBILITY, RowVisibility, ServingScope, TransactionWriter, Workload};
 use rtdb_session::{Feed, Writer};
 use rtdb_session::node_runtime::Database;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::{StatementRead, query_arguments::ReadPlanCache};
-use rtdb_tx::transact::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
+use rtdb_types::transaction_api::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_types::{Timestamp, rtdb_v1::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF}};
 use tonic::{Response, Status};
 
@@ -90,7 +90,7 @@ impl Service {
                 let custody_reader = call.session.caller.principal.workload_grant()
                     .is_some_and(rtdb_session::auth::VerifiedWorkloadGrant::is_custody_reader);
                 let mut features = if custody_reader {
-                    vec!["managed-workload.read-custody", "query", rtdb_tx::transact::ROW_CUSTODY]
+                    vec!["managed-workload.read-custody", "query", ROW_CUSTODY]
                 } else {
                     vec!["managed-workload.read-root", "query", "query.linearizable", "changes", changes::PROGRESS_ONLY]
                 };
@@ -269,25 +269,11 @@ impl Service {
         let database = self.wire_attachment(call, access).await?;
         let driver = database.serving_driver();
         let request = transact::request(request, call.memory())?;
-        let transaction = rtdb_cell::transaction::native_transaction(request, call.request_reservation());
-        if transaction.uses_reviewed_custody() {
-            return Err(error::anomaly(rtdb_types::transaction_api::branches_retired()));
-        }
+        let transaction = NativeWrite::from_request(request, call.request_reservation()).map_err(error::anomaly)?;
         let target = transaction_writer(driver, self.serving_scope(call, driver)?, "transact")?;
         let receipt = target.transact(transaction, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
-        Ok(transact::receipt(rtdb_cell::transaction::native_receipt(receipt)).encode_to_vec())
-    }
-
-    fn funded_wire_receipt(&self, call: &Call, receipt: rtdb_tx::transact::Receipt) -> proto::Receipt {
-        let evidence = receipt.decision_clock.filter(|offer| {
-            !offer.is_appointment() && funding_owner(call).is_some_and(|owner| offer.belongs_to(owner))
-        });
-        let mut receipt = transact::receipt(rtdb_cell::transaction::native_receipt(receipt));
-        receipt.decision_clock = evidence.map(|offer| transact::decision_clock(
-            rtdb_cell::transaction::decision_clock_evidence(offer), call.session.caller.principal.label_scope().is_some(),
-        ));
-        receipt
+        Ok(transact::receipt(receipt).encode_to_vec())
     }
 
     async fn v1_tx_status(
@@ -306,12 +292,11 @@ impl Service {
         let driver = database
             .serving_driver();
         let target = transaction_writer(driver, self.serving_scope(call, driver)?, "tx-status")?;
-        let receipt = target.tx_status(&request.key, &call.cancellation).await.map_err(error::anomaly)?;
+        let receipt = target.tx_status(&request.key, funding_owner(call), appointment::owner(call), &call.cancellation)
+            .await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
-        if receipt.decision_clock.is_some_and(rtdb_tx::transact::FundedReceipt::is_appointment) {
-            return Ok(appointment::terminal(call, receipt)?.encode_to_vec());
-        }
-        Ok(self.funded_wire_receipt(call, receipt).encode_to_vec())
+        let scoped = call.session.caller.principal.label_scope().is_some();
+        Ok(transact::transaction_status(receipt, scoped)?.encode_to_vec())
     }
 
     pub(crate) async fn v1_get(
@@ -467,5 +452,5 @@ pub(crate) fn feed(driver: &dyn ServingDriver) -> Result<&dyn Feed, Status> {
 
 /// The workload capability a managed workload's read root is served through.
 pub(crate) fn workload_root(driver: &dyn ServingDriver) -> Result<&dyn Workload, Status> {
-    driver.workload().ok_or_else(|| error::anomaly(rtdb_tx::transact::workload::denied()))
+    driver.workload().ok_or_else(|| error::anomaly(rtdb_types::transaction_api::workload::denied()))
 }

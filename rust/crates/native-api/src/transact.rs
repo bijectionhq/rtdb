@@ -6,7 +6,7 @@ use rtdb_types::{
     custody_release::CustodyGroupId,
     rtdb_v1::{Basis, Claim, ValidTime, ValidTimeBound},
     transaction_api::{
-        DecisionClockEvidence, NativeOutcome, NativeReceipt,
+        DecisionClockEvidence, FUNDED_APPOINTMENT, NativeOutcome, NativeReceipt, NativeTxStatus,
         request::{
             Cell, CountRange, CustodyPlacement, CustodyTarget, Declaration, DerivedCustodyReservation,
             GroupedCount, Guard, Op, RankedIndexKind, ReservationRequest, Row, Transact, Version, When, Window,
@@ -502,6 +502,42 @@ pub fn receipt(receipt: NativeReceipt) -> proto::Receipt {
         funded_appointment: None,
         erasure: receipt.unreadable_by.map(|time| proto::Erasure { unreadable_by_micros: time.0 }),
     }
+}
+
+pub fn transaction_status(status: NativeTxStatus, scoped: bool) -> Result<proto::Receipt, Status> {
+    Ok(match status {
+        NativeTxStatus::Ordinary { receipt: native, decision_clock: evidence } => {
+            let mut receipt = receipt(native);
+            receipt.decision_clock = evidence.map(|offer| decision_clock(offer, scoped));
+            receipt
+        }
+        NativeTxStatus::Appointment { receipt: native, evidence } => {
+            let mut receipt = receipt(native);
+            receipt.funded_appointment = Some(proto::FundedAppointment {
+                booking: evidence.booking.to_vec(),
+                basis: Some(evidence.basis.into()),
+                reading_micros: evidence.reading.0,
+                decision_before_micros: evidence.decision_before.0,
+                log_before_micros: evidence.log.before().0,
+                certificate_sha256: evidence.log.certificate_sha256().to_vec(),
+            });
+            receipt
+        }
+        NativeTxStatus::UnknownAppointment => {
+            return Err(error::not_found("rtdb/unknown-transaction", "No matching Original appointment has committed"));
+        }
+        NativeTxStatus::UnsupportedAppointment => return Err(error::unsupported(FUNDED_APPOINTMENT)),
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn unmatched_appointment_status_returns_unknown_transaction() {
+    let status = transaction_status(NativeTxStatus::UnknownAppointment, false).unwrap_err();
+    assert_eq!(status.code(), tonic::Code::NotFound);
+    let bytes = status.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
+    let detail = <proto::Error as prost::Message>::decode(bytes).unwrap();
+    assert_eq!(detail.code, "rtdb/unknown-transaction");
 }
 
 pub fn decision_clock(offer: DecisionClockEvidence, scoped: bool) -> proto::DecisionClockOffer {

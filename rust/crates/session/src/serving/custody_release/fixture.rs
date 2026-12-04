@@ -11,7 +11,8 @@ pub(super) async fn apply_test_transaction(
     now: Timestamp,
     claims: &rtdb_types::rtdb_v1::ClaimSealer,
 ) -> Result<(rtdb_tx::transact::Receipt, bool)> {
-    use rtdb_tx::transact::{Lookup, Resolved, ROW_CUSTODY, TRANSACT_REQUIRES, TransactionRecord, read_until};
+    use rtdb_tx::transact::{Lookup, Resolved, TransactionRecord, read_until};
+    use rtdb_types::transaction_api::{ROW_CUSTODY, TRANSACT_REQUIRES};
 
     let head = state.head();
     let position = head.cut().basis.position() + 1;

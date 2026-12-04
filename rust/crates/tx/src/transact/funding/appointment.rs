@@ -1,7 +1,7 @@
 use super::*;
 use crate::transact::state::{Rows, View};
+use rtdb_types::transaction_api::workload::{FundedAppointmentScope, Point};
 
-pub const FUNDED_APPOINTMENT: &str = "transact.funded-appointment";
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum AppointmentCommand {
@@ -128,7 +128,7 @@ impl<'a> ReceiptPoint<'a> {
 }
 
 impl Transact {
-    pub(in crate::transact) fn check_appointment_address(&self, point: &workload::Point) -> Result<()> {
+    pub(in crate::transact) fn check_appointment_address(&self, point: &Point) -> Result<()> {
         self.appointment_point(ReceiptPoint { table: &point.table, id: &point.id, at: point.valid_at }.address()?)?;
         Ok(())
     }
@@ -313,7 +313,7 @@ impl FundedReceipt {
 
     pub fn is_appointment(self) -> bool { matches!(self.phase, Phase::Appointment(_)) }
 
-    pub(in crate::transact) fn check_managed_appointment(self, scope: &workload::FundedAppointmentScope) -> Result<()> {
+    pub(in crate::transact) fn check_managed_appointment(self, scope: &FundedAppointmentScope) -> Result<()> {
         let Phase::Appointment(appointment) = self.phase else { return Err(unknown_receipt()); };
         let receipt = &scope.receipt;
         let address = ReceiptPoint { table: &receipt.table, id: &receipt.id, at: receipt.valid_at }.address()?;

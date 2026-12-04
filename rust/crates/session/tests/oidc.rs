@@ -313,7 +313,7 @@ async fn principals_and_device_requests_keep_response_payloads_charged_until_the
 
 #[tokio::test]
 async fn assignment_recovery_uses_a_distinct_bounded_authority() {
-    use rtdb_tx::transact::workload::{Authority, Family, Point};
+    use rtdb_types::transaction_api::workload::{Authority, Family, Point};
 
     let database_id = [7; 16];
     let original_namespace = [8; 32];

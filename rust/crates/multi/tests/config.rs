@@ -58,7 +58,7 @@ fn managed_workload_oidc_has_disjoint_issuer_enrollments_and_one_authority_point
     assert!(auth.create().grants().assignment().is_none());
     assert_eq!(auth.assignment().issuer_url().as_str(), "https://assignment.example.invalid/");
     assert_eq!(auth.assignment().grants().client_id_prefix(), "assignment-");
-    let point = rtdb_tx::transact::workload::Point::new(
+    let point = rtdb_types::transaction_api::workload::Point::new(
         "public.bj_installation", "authority".into(), rtdb_types::Timestamp(0),
     ).unwrap();
     assert_eq!(auth.assignment().grants().assignment(), Some(&point));

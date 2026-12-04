@@ -6,7 +6,6 @@ use rtdb_types::TimedLogCutoff;
 pub(super) mod appointment;
 use appointment::{Appointment, AppointmentCommand, AppointmentSample};
 
-pub const DECISION_CLOCK_OFFER: &str = "transact.decision-clock-offer";
 
 #[derive(Clone, Copy, Debug)]
 pub enum FundingCommand {

@@ -11,7 +11,6 @@ use rtdb_fold::persisted::{ReadKey, ReadSet};
 use rtdb_keys::storage::cache::BufferPool;
 use crate::feed_batches::{AppliedBatch, read_applied_batches};
 use crate::StatementRead;
-use rtdb_tx::transact::workload;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, MemoryBudget, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::Basis};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -113,7 +112,7 @@ impl Changes {
         loop {
             if let Some(applied) = &mut applied { applied.mark_seen(); }
             let cut = admit().await?;
-            let workload = workload.ok_or_else(|| map_anomaly(workload::denied()))?;
+            let workload = workload.ok_or_else(|| map_anomaly(rtdb_types::transaction_api::workload::denied()))?;
             let page = workload.changes_workload_root(self.clone(), cut.basis, cancellation).await.map_err(&map_anomaly)?;
             let remaining = self.wait.saturating_sub(clock.runtime_now().saturating_duration_since(started));
             let answered = !page.groups.is_empty() || page.restored.is_some()

@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use rtdb_types::custody_release::CustodyCarrierAuthority;
 use rtdb_types::{Anomaly, Result, Timestamp};
-use rtdb_tx::transact::workload::{Authority, FundedAppointmentScope, ManagedAppointment, Point};
+use rtdb_tx::transact::workload::ManagedAppointment;
+use rtdb_types::transaction_api::workload::{Authority, FundedAppointmentScope, Point, bounded};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -444,11 +445,12 @@ impl VerifiedWorkloadGrant {
         matches!(self.permission, Permission::FundedAppointment { .. })
     }
 
-    pub fn funded_appointment(&self, database: &str, database_id: [u8; 16], now: Timestamp) -> Result<ManagedAppointment> {
+    pub fn funded_appointment(&self, database: &str, database_id: [u8; 16], now: Timestamp) -> Result<crate::AppointmentAccess> {
         self.revalidate(now)?;
         match &self.permission {
             Permission::FundedAppointment { scope, point } if self.database == database && self.database_id == database_id =>
-                ManagedAppointment::new(point.clone(), scope.as_ref().clone(), self.receipt_namespace, self.expires_at),
+                ManagedAppointment::new(point.clone(), scope.as_ref().clone(), self.receipt_namespace, self.expires_at)
+                    .map(crate::AppointmentAccess),
             _ => Err(invalid_grant()),
         }
     }
@@ -535,7 +537,7 @@ impl VerifiedWorkloadGrant {
     }
 }
 
-fn valid_identity(value: &str) -> bool { rtdb_tx::transact::workload::bounded(value) }
+fn valid_identity(value: &str) -> bool { bounded(value) }
 
 fn claim_field_absent(raw: &serde_json::Value, key: &str) -> bool { raw.get(key).is_none() }
 
@@ -548,7 +550,7 @@ pub(super) fn invalid_grant() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_tx::transact::workload::{Applied, Fence, Writer, Placement};
+    use rtdb_types::transaction_api::workload::{Applied, Fence, Writer, Placement};
     use rtdb_types::rtdb_v1::Basis;
     use serde_json::json;
 
@@ -593,8 +595,8 @@ mod tests {
         assert!(first.funded_appointment("exact", [9; 16], Timestamp(0)).is_err());
         assert!(first.funded_appointment("exact", database_id, Timestamp(80)).is_err());
         let context = first.funded_appointment("exact", database_id, Timestamp(0)).unwrap();
-        assert!(context.check_key(&[5; 32]).is_ok());
-        assert!(context.check_key(&[6; 32]).is_err());
+        assert!(context.0.check_key(&[5; 32]).is_ok());
+        assert!(context.0.check_key(&[6; 32]).is_err());
         let mut changed = raw(90);
         changed["authority"]["writer"]["namespace"] = json!(([9; 32]));
         assert_ne!(first.receipt_namespace(), verify(&changed, &enrolled).unwrap().receipt_namespace());

@@ -4,7 +4,7 @@
 //! at one version, ascending or descending by key; an append commits its writes
 //! only when no write committed after `since` intersects its read ranges and
 //! the writer's clock at the ordering point lies in its window, and the
-//! resolver stamps it there (`rtdb_tx::transact::Op::Store`); a watch reports
+//! resolver stamps it there; a watch reports
 //! the next version that wrote into its ranges. Every append outcome but
 //! `outside` is a receipt under its key, a write-free validation included, so a
 //! retry returns the first one.

@@ -2,6 +2,13 @@ pub mod request;
 
 use crate::{Anomaly, AnomalyCategory, Timestamp, rtdb_v1::Basis};
 
+pub const PHYSICAL_ERASURE: &str = "erasure";
+pub const ROW_CUSTODY: &str = "row-custody";
+pub const TIMED_TRANSACT: &str = "timed-transact";
+pub const TRANSACT_REQUIRES: &str = "transact.requires";
+pub const DECISION_CLOCK_OFFER: &str = "transact.decision-clock-offer";
+pub const FUNDED_APPOINTMENT: &str = "transact.funded-appointment";
+
 pub const BRANCHES_RETIRED: &str = "rtdb/branches-retired";
 pub const LATE_DURABILITY: &str = "rtdb.clock/late-durability";
 pub const REQUIREMENT_FAILED: &str = "rtdb/requirement-failed";
@@ -39,3 +46,20 @@ pub struct DecisionClockEvidence {
     pub reading: Timestamp,
     pub before: Timestamp,
 }
+
+pub struct AppointmentEvidence {
+    pub booking: [u8; 16],
+    pub basis: Basis,
+    pub reading: Timestamp,
+    pub decision_before: Timestamp,
+    pub log: crate::TimedLogCutoff,
+}
+
+pub enum NativeTxStatus {
+    Ordinary { receipt: NativeReceipt, decision_clock: Option<DecisionClockEvidence> },
+    Appointment { receipt: NativeReceipt, evidence: AppointmentEvidence },
+    UnknownAppointment,
+    UnsupportedAppointment,
+}
+
+pub mod workload;

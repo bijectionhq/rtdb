@@ -4,9 +4,9 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_session::auth::VerifiedWorkloadGrant;
 use rtdb_session::node_runtime::Database;
-use rtdb_tx::transact::workload::{
-    self, Applied, Authority, Evidence, Family, Fence, Writer, Operation, Placement, Predecessor,
-    Previous,
+use rtdb_session::{WorkloadAction, WorkloadReply, WorkloadRequest};
+use rtdb_types::transaction_api::workload::{
+    Applied, Authority, Evidence, Family, Fence, Placement, Predecessor, PredecessorEvidence, Previous, Writer, denied as workload_denied,
 };
 use sha2::{Digest, Sha256};
 use tonic::Status;
@@ -33,54 +33,14 @@ impl Service {
         let (authority, point, expires_at) = grant
             .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
-        let (operation, custody_groups) = match authority {
-            Authority::ReadRoot { fence, writer } => (
-                Operation::ReadRoot {
-                    fence: fence.clone(),
-                    writer: writer.clone(),
-                },
-                None,
-            ),
-            Authority::ReadCustody {
-                fence,
-                writer,
-                groups,
-            } => (
-                Operation::ReadCustody {
-                    fence: fence.clone(),
-                    writer: writer.clone(),
-                    groups: groups.clone(),
-                },
-                Some(groups.iter().copied().collect()),
-            ),
-            _ => return Err(denied()),
-        };
-        let reply = super::workload_root(driver)?
-            .managed_workload(
-                workload::Request {
-                    point: point.clone(),
-                    namespace: grant.receipt_namespace(),
-                    expires_at,
-                    operation,
-                },
-                &call.cancellation,
-            )
-            .await
-            .map_err(error::anomaly)?;
-        let workload::Reply::ReadCut(cut) = reply else {
-            return Err(denied());
-        };
+        let cut = super::workload_root(driver)?.read_workload_cut(
+            point, grant.receipt_namespace(), expires_at, authority, &call.cancellation,
+        ).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         grant
             .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
-        Ok((
-            database,
-            rtdb_session::WorkloadReadCut {
-                basis: cut.basis,
-                custody_groups,
-            },
-        ))
+        Ok((database, cut))
     }
 
     pub(super) async fn managed_workload_action(
@@ -94,11 +54,21 @@ impl Service {
             .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
         let digest = attempt_digest(&body);
-        let request: proto::ManagedWorkloadRequest = decode_action_body(body)?;
-        let (operation, namespace) =
-            request_operation(call, request, authority, grant.receipt_namespace(), digest)?;
-        let request = workload::Request { point: point.clone(), namespace, expires_at, operation };
-        let reply = super::workload_root(driver)?.managed_workload(request, &call.cancellation).await.map_err(error::anomaly)?;
+        let proto::ManagedWorkloadRequest { key, operation } = decode_action_body(body)?;
+        let (requested, transaction) = decode_authority(operation, &key, digest)?;
+        let action = WorkloadAction::authorize(requested, authority).map_err(error::anomaly)?;
+        let transaction = transaction.map(|request| {
+            check_key(&key)?;
+            if request.key != key {
+                return Err(denied());
+            }
+            transact::request(request, call.memory())
+        }).transpose()?;
+        let request = action.request(
+            point, grant.receipt_namespace(), expires_at, key, transaction, digest, call.request_reservation(),
+        ).map_err(error::anomaly)?;
+        let namespace = request.namespace();
+        let reply = super::workload_root(driver)?.execute(request, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         grant
             .assignment(&call.database, driver.database_id(), self.0.node.now())
@@ -116,36 +86,16 @@ impl Service {
         let (authority, point, expires_at) = grant
             .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
-        let Authority::ReceiptRecovery {
-            original_namespace,
-            family,
-        } = authority
-        else {
-            return Err(denied());
-        };
-        let reply = super::workload_root(driver)?
-            .managed_workload(
-                workload::Request {
-                    point: point.clone(),
-                    namespace: *original_namespace,
-                    expires_at,
-                    operation: Operation::Status {
-                        key,
-                        family: *family,
-                    },
-                },
-                &call.cancellation,
-            )
-            .await
-            .map_err(error::anomaly)?;
+        let request = WorkloadRequest::receipt_status(point, expires_at, authority, key).map_err(error::anomaly)?;
+        let reply = super::workload_root(driver)?.execute(request, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         grant
             .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
-        let workload::Reply::Receipt(receipt) = reply else {
+        let WorkloadReply::Receipt(receipt) = reply else {
             return Err(denied());
         };
-        Ok(transact::receipt(rtdb_cell::transaction::native_receipt(receipt)).encode_to_vec())
+        Ok(transact::receipt(receipt).encode_to_vec())
     }
 
     fn managed_workload_attachment<'a>(
@@ -175,16 +125,11 @@ impl Service {
     }
 }
 
-fn request_operation(
-    call: &Call,
-    request: proto::ManagedWorkloadRequest,
-    granted: &Authority,
-    namespace: [u8; 32],
-    digest: [u8; 32],
-) -> Result<(Operation, [u8; 32]), Status> {
+fn decode_authority(
+    operation: Option<proto::managed_workload_request::Operation>, key: &[u8], digest: [u8; 32],
+) -> Result<(Authority, Option<proto::TransactRequest>), Status> {
     use proto::managed_workload_request::Operation as Wire;
-    let key = request.key;
-    let (authority, transaction) = match required(request.operation)? {
+    let (authority, transaction) = match required(operation)? {
         Wire::AdvancePlacement(value) => {
             use proto::workload_advance_placement::Previous as WirePrevious;
             let previous = match required(value.previous)? {
@@ -271,61 +216,13 @@ fn request_operation(
             Authority::AttemptSettlement {
                 original_namespace: fixed(value.original_namespace)?,
                 family: family(value.family)?,
-                key: key.clone(),
+                key: key.to_vec(),
                 request_digest: fixed(value.request_digest)?,
             },
             None,
         ),
     };
-    if &authority != granted {
-        return Err(denied());
-    }
-    match authority {
-        Authority::ObservePlacement { fence } if key.is_empty() => {
-            Ok((Operation::Observe(fence), namespace))
-        }
-        Authority::PredecessorEvidence { predecessor } if key.is_empty() => {
-            Ok((Operation::Predecessor(predecessor), namespace))
-        }
-        Authority::AttemptSettlement {
-            original_namespace,
-            family,
-            request_digest,
-            ..
-        } => {
-            check_key(&key)?;
-            Ok((
-                Operation::Settle {
-                    key,
-                    family,
-                    digest: request_digest,
-                },
-                original_namespace,
-            ))
-        }
-        authority if authority.family().is_some() => {
-            check_key(&key)?;
-            let transaction = transaction
-                .map(|request| {
-                    if request.key != key {
-                        return Err(denied());
-                    }
-                    let request = transact::request(request, call.memory())?;
-                    Ok(rtdb_cell::transaction::native_transaction(request, call.request_reservation()))
-                })
-                .transpose()?;
-            Ok((
-                Operation::Submit {
-                    key,
-                    authority,
-                    transaction,
-                    digest,
-                },
-                namespace,
-            ))
-        }
-        _ => Err(denied()),
-    }
+    Ok((authority, transaction))
 }
 
 fn required<T>(value: Option<T>) -> Result<T, Status> {
@@ -431,19 +328,19 @@ fn evidence(value: Evidence) -> proto::WorkloadEvidence {
 }
 
 fn response(
-    reply: workload::Reply,
+    reply: WorkloadReply,
     namespace: [u8; 32],
 ) -> Result<proto::ManagedWorkloadResponse, Status> {
     use proto::managed_workload_response::Result as Wire;
     let (result, receipt_namespace) = match reply {
-        workload::Reply::ReadCut(_) => return Err(denied()),
-        workload::Reply::Receipt(receipt) => (
-            Wire::Receipt(transact::receipt(rtdb_cell::transaction::native_receipt(receipt))),
+        WorkloadReply::ReadCut => return Err(denied()),
+        WorkloadReply::Receipt(receipt) => (
+            Wire::Receipt(transact::receipt(receipt)),
             namespace.to_vec(),
         ),
-        workload::Reply::Placement(placement) => (Wire::Placement(evidence(placement)), Vec::new()),
-        workload::Reply::Predecessor(predecessor) => {
-            let workload::PredecessorEvidence {
+        WorkloadReply::Placement(placement) => (Wire::Placement(evidence(placement)), Vec::new()),
+        WorkloadReply::Predecessor(predecessor) => {
+            let PredecessorEvidence {
                 fence,
                 writer,
                 close,
@@ -472,5 +369,5 @@ fn attempt_digest(body: &[u8]) -> [u8; 32] {
 }
 
 fn denied() -> Status {
-    error::anomaly(workload::denied())
+    error::anomaly(workload_denied())
 }

@@ -231,7 +231,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     } else if let Some(outcome) = workload.and_then(workload::Admission::settlement) {
         Ok((outcome, Vec::new()))
     } else if workload.is_some() && before.is_some_and(|deadline| decision_time >= deadline) {
-        return Err(workload::denied());
+        return Err(rtdb_types::transaction_api::workload::denied());
     } else {
         decide(now, decision_time, scope, None)
     };
@@ -242,7 +242,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         Err(error) => return Err(error),
     };
     let mut effects = effects;
-    if family == Some(workload::Family::AdvancePlacement) && matches!(outcome, Outcome::Then) {
+    if family == Some(WorkloadFamily::AdvancePlacement) && matches!(outcome, Outcome::Then) {
         effects.push(workload::placement_marker());
     }
     if address_close::has_owned_effects(&effects) || address_close::has_protected_append_effects(&effects)

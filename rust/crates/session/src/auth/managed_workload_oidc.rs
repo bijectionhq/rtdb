@@ -253,7 +253,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use crate::auth::SessionIdentity;
-    use rtdb_tx::transact::workload::Point;
+    use rtdb_types::transaction_api::workload::Point;
     use rtdb_types::Timestamp;
     use serde_json::{Value, json};
 

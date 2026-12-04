@@ -1,3 +1,5 @@
+use rtdb_types::transaction_api::{PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
+use rtdb_types::transaction_api::workload::{Authority as WorkloadAuthority, Family as WorkloadFamily, denied as workload_denied};
 use rtdb_types::store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use rtdb_log::no_writer;
 use std::{
@@ -14,8 +16,8 @@ use rtdb_log::db_log::Epoch;
 use rtdb_keys::storage::crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, db_log::{Record, StoreWatchReceiver}};
 use rtdb_tx::transact::{
-    COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Erasure, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
-    Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, read_until, workload,
+    COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Erasure, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact,
+    Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, prepare_custody, read_until, workload,
 };
 use rtdb_fold::{PartitionValue, head::HeadState};
 use rtdb_fold::artefact_contracts::{ArtefactBuilder, ArtefactSource};
@@ -555,7 +557,7 @@ impl Authority {
         let lower = self.witnessed_lower();
         let cutoff = writes.iter().filter_map(|write| write.admit_before).min();
         if cutoff.is_some_and(|cutoff| lower >= cutoff) {
-            return Err(AttemptError::Local(workload::denied()));
+            return Err(AttemptError::Local(workload_denied()));
         }
         let charges: Vec<_> = records.iter().map(|(_, record)| retained_charge(record.bytes.len())).collect();
         let append = if writes.iter().any(|write| matches!(write.entry.record, Record::Tx { .. })) {
@@ -1547,12 +1549,12 @@ impl Writes<'_> {
         self.database.refresh().await?;
         let writer_epoch = self.database.authority()?;
         let claims = match &request.operation {
-            workload::Operation::Submit { authority: authority @ workload::Authority::OriginalFamilyWrite { .. }, transaction: Some(transaction), .. } => {
+            workload::Operation::Submit { authority: authority @ WorkloadAuthority::OriginalFamilyWrite { .. }, transaction: Some(transaction), .. } => {
                 let scope = authority.original_family_claim_scope(request.namespace)?;
                 self.database.custody.tokens().verify_original_family_claims(transaction.claims(), &scope).await
             }
             workload::Operation::Submit { authority, transaction: Some(transaction), .. } => {
-                let binding = authority.assignment_binding()?.ok_or_else(workload::denied)?;
+                let binding = authority.assignment_binding()?.ok_or_else(workload_denied)?;
                 self.database.custody.tokens().verify_workload_claims(transaction.claims(), binding).await
             }
             _ => self.database.custody.tokens().verify_claims_in(std::iter::empty(), None).await,
@@ -1571,19 +1573,19 @@ impl Writes<'_> {
         let mut held = self.database.write_view().admit(&transaction)?;
         let buffers = Arc::clone(&self.database.buffers);
         let mut features = FEATURES.to_vec();
-        let now = if matches!(admission.family(), workload::Family::CustodyWrite | workload::Family::OriginalFamilyWrite)
+        let now = if matches!(admission.family(), WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite)
             && admission.cutoff().is_some()
         {
             let cutoff = admission.cutoff().filter(|cutoff| decision_time < *cutoff)
-                .ok_or_else(workload::denied)?;
-            if self.database.write_view().append_authority(writer_epoch.epoch)?.witnessed_lower() >= cutoff { return Err(workload::denied()); }
+                .ok_or_else(workload_denied)?;
+            if self.database.write_view().append_authority(writer_epoch.epoch)?.witnessed_lower() >= cutoff { return Err(workload_denied()); }
             for claim in transaction.claims() {
                 claims.verify(claim)?;
             }
             let vault = self.database.custody.tokens().custody_vault().with_origins(self.database.durable_transactions().head().meta.custody().origins());
             prepare_custody(&mut transaction, &vault).await?;
             let clock = self.database.write_view().append_authority(writer_epoch.epoch)?.witnessed_lower();
-            if clock >= cutoff { return Err(workload::denied()); }
+            if clock >= cutoff { return Err(workload_denied()); }
             self.database.write_view().durable_lookup(request.read_keys(&self.database.options.lineage_keys), |state, set| request.check_effect(state, set, clock)).await?;
             features.push(ROW_CUSTODY);
             (self.database.clock)()

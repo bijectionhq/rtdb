@@ -53,7 +53,7 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
         },
     });
     let config = WorkloadGrantConfig::new("assignment".into(), "assignment-".into()).unwrap()
-        .with_assignment(rtdb_tx::transact::workload::Point::new("public.writer", "authority".into(), Timestamp(0)).unwrap());
+        .with_assignment(rtdb_types::transaction_api::workload::Point::new("public.writer", "authority".into(), Timestamp(0)).unwrap());
     let memory = MemoryBudget::new(8 << 20);
     let auth = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
         issuer_url: "https://issuer.example".parse().unwrap(),
@@ -3169,6 +3169,6 @@ async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
     assert!(CustodyResponseOwner::acquire(catalog, "xtdb").is_ok());
     let capabilities = client.action("rtdb.v1.Capabilities", Bytes::new()).await.unwrap();
     let capabilities = v1::CapabilitiesResponse::decode(capabilities[0].body.clone()).unwrap();
-    assert!(!capabilities.features.iter().any(|feature| feature == rtdb_tx::transact::ROW_CUSTODY));
+    assert!(!capabilities.features.iter().any(|feature| feature == rtdb_types::transaction_api::ROW_CUSTODY));
     running.stop().await;
 }

@@ -1,3 +1,5 @@
+use rtdb_types::transaction_api::ROW_CUSTODY;
+use rtdb_types::transaction_api::workload::{Authority as WorkloadAuthority, Family as WorkloadFamily, denied as workload_denied};
 use rtdb_types::store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use std::future::Future;
 use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration};
@@ -539,10 +541,10 @@ impl MultiServing {
     pub async fn managed_workload_local(&self, request: workload::Request) -> Result<workload::Reply> {
         self.serve(async {
             if matches!(&request.operation, workload::Operation::Submit {
-                authority: workload::Authority::OriginalFamilyWrite { .. } | workload::Authority::ProvisionBranch { .. }, ..
-            } | workload::Operation::Status { family: workload::Family::OriginalFamilyWrite, .. }
-                | workload::Operation::Settle { family: workload::Family::OriginalFamilyWrite, .. }) {
-                return Err(workload::denied());
+                authority: WorkloadAuthority::OriginalFamilyWrite { .. } | WorkloadAuthority::ProvisionBranch { .. }, ..
+            } | workload::Operation::Status { family: WorkloadFamily::OriginalFamilyWrite, .. }
+                | workload::Operation::Settle { family: WorkloadFamily::OriginalFamilyWrite, .. }) {
+                return Err(workload_denied());
             }
             self.handle.workload(request).await
         }).await
@@ -766,7 +768,7 @@ impl Workload for MultiServing {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
                 if head.meta.definitions().has_visibility_history() || cut.basis.database_id() != self.database_id {
-                    return Err(workload::denied());
+                    return Err(workload_denied());
                 }
                 let basis = match source.at {
                     At::Exactly(basis) if basis.database_id() == self.database_id && basis <= cut.basis => basis,
@@ -809,7 +811,7 @@ impl WorkloadFeed for MultiServing {
                     || meta.custody().has_groups() && (request.tables.is_empty()
                         || request.tables.iter().any(|table| meta.custody().has_relation(table, &head.snapshot.addresses())))
                 {
-                    return Err(workload::denied());
+                    return Err(workload_denied());
                 }
                 if request.after.is_some_and(|after| after.position() > cut.position()) {
                     return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead",
@@ -1236,7 +1238,7 @@ mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
     use rtdb_writer::{JobDispatcher, JobPacing};
 
-    use rtdb_tx::transact::TRANSACT_REQUIRES;
+    use rtdb_types::transaction_api::TRANSACT_REQUIRES;
     use rtdb_query::{
         CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions,
     };

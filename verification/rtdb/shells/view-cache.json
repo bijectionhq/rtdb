@@ -145,7 +145,7 @@
         "Flight role lookup refuses unsupported writer verbs": "pub\\(crate\\) fn writer[^\\n]*\\{\\s*driver\\.writer\\(\\)\\.ok_or_else\\(\\|\\| error::unsupported\\(verb\\)\\)",
         "Flight sends unscoped writes through the writer role": "let target = transaction_writer\\(driver, self\\.serving_scope\\(call, driver\\)\\?, \"transact\"\\)\\?;(?s:.*?)fn transaction_writer<'a>\\([^)]*\\) -> Result<TransactionWriter<'a>, Status> \\{\\s*match scope \\{\\s*Some\\(scope\\) => Ok\\(TransactionWriter::Scoped \\{[^}]*\\}\\),\\s*None => Ok\\(TransactionWriter::Unscoped\\(writer\\(driver, verb\\)\\?\\)\\),",
         "Flight sends unscoped receipt queries through the writer role": "let target = transaction_writer\\(driver, self\\.serving_scope\\(call, driver\\)\\?, \"tx-status\"\\)\\?;(?s:.*?)fn transaction_writer<'a>\\([^)]*\\) -> Result<TransactionWriter<'a>, Status> \\{\\s*match scope \\{\\s*Some\\(scope\\) => Ok\\(TransactionWriter::Scoped \\{[^}]*\\}\\),\\s*None => Ok\\(TransactionWriter::Unscoped\\(writer\\(driver, verb\\)\\?\\)\\),",
-        "Flight denies workload root requests without a workload role": "pub\\(crate\\) fn workload_root[^\\n]*\\{\\s*driver\\.workload\\(\\)\\.ok_or_else\\(\\|\\| error::anomaly\\(rtdb_tx::transact::workload::denied\\(\\)\\)\\)"
+        "Flight denies workload root requests without a workload role": "pub\\(crate\\) fn workload_root[^\\n]*\\{\\s*driver\\.workload\\(\\)\\.ok_or_else\\(\\|\\| error::anomaly\\(rtdb_types::transaction_api::workload::denied\\(\\)\\)\\)"
       }
     },
     {

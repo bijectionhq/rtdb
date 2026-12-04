@@ -10,10 +10,10 @@ pub mod ranked_ivf;
 pub use ranked_ivf::RankedIvf;
 
 mod workload;
-pub use workload::Workload;
+pub use workload::{AppointmentAccess, Workload, WorkloadAction, WorkloadReply, WorkloadRequest};
 
 mod scoped_writer;
-pub use scoped_writer::{RowVisibility, TransactionWriter};
+pub use scoped_writer::{NativeWrite, RowVisibility, TransactionWriter};
 
 pub mod query_arguments;
 mod query_view;
