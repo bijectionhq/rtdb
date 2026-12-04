@@ -170,7 +170,7 @@ impl MultiFollower {
             cancellation.run_until_cancelled(async {
                 let (head, selected) = self.select(&source, now).await?;
                 Ok(QueryView {
-                    snapshot: cut::read(&head, selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
+                    snapshot: cut::read(&head.clone().into(), selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None,
                     custody_scan: CustodyScan::at(&head, self.serving.tokens.custody_keys()), key_generation: None,
                 })
@@ -397,7 +397,7 @@ impl MultiServing {
     /// The gates of an unscoped read, whichever path produced `head`.
     async fn admit_read(&self, head: &HeadState, source: &QuerySource) -> Result<AdmittedRead> {
         let selected = rtdb_cell::read_capture::resolve(head, &self.storage, source.at).await?;
-        cut::require_erasures_masked(head, selected, &source.reads).await?;
+        cut::require_erasures_masked(&head.clone().into(), selected, &source.reads).await?;
         Ok(AdmittedRead { selected, custody_scan: CustodyScan::at(&head, self.tokens.custody_keys()) })
     }
 
@@ -433,7 +433,7 @@ impl MultiServing {
 
     async fn open_admitted(&self, reply: Arc<HeadState>, admitted: AdmittedRead, source: &QuerySource, track: bool) -> Result<QueryView> {
         let AdmittedRead { selected, custody_scan } = admitted;
-        let snapshot = cut::read(&reply, selected, &source.reads).await?;
+        let snapshot = cut::read(&reply.as_ref().clone().into(), selected, &source.reads).await?;
         drop(reply);
         let claim = if track {
             Some(self.tokens.seal_claim(&ClaimEvidence {
@@ -729,7 +729,7 @@ impl Workload for MultiServing {
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
                 };
                 let selected = rtdb_cell::read_capture::exact(&head, &self.storage, basis).await?;
-                let snapshot = cut::read(&head, selected, &source.reads).await?;
+                let snapshot = cut::read(&head.clone().into(), selected, &source.reads).await?;
                 Ok(QueryView {
                     snapshot,
                     cut: selected,
@@ -1620,7 +1620,7 @@ mod tests {
         });
         let first = writer.writes().transact(&initial).await.unwrap();
         let notes = || Reads::Tables(vec![TableRef::new("public", "notes")]);
-        let original = cut::read(&writer.head(), writer.head().cut(), &notes()).await.unwrap();
+        let original = cut::read(&writer.head().into(), writer.head().cut(), &notes()).await.unwrap();
         let follower = Arc::new(MultiServing::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&memory)));
         let reader = follower.assign_follower().await.unwrap();
         let second = writer.writes().transact(&write(2, "two", Some(Timestamp(20)))).await.unwrap();
@@ -2184,10 +2184,10 @@ mod tests {
         let head = writer.handle.coalesced_head().await.unwrap();
         let reads = cut::Reads::Tables(vec![TableRef::new("public", "notes")]);
         let below = rtdb_cell::read_capture::exact(&head, &writer.storage, written).await.unwrap();
-        cut::require_erasures_masked(&head, below, &reads).await.unwrap();
+        cut::require_erasures_masked(&head.as_ref().clone().into(), below, &reads).await.unwrap();
         let unread = head.with_lineage_erasures(rtdb_fold::erase_mask::LineageErasures::none());
-        assert_eq!(cut::require_erasures_masked(&unread, below, &reads).await.unwrap_err().code, "rtdb/erasure-pending");
-        cut::require_erasures_masked(&unread, unread.cut(), &reads).await.unwrap();
+        assert_eq!(cut::require_erasures_masked(&unread.clone().into(), below, &reads).await.unwrap_err().code, "rtdb/erasure-pending");
+        cut::require_erasures_masked(&unread.clone().into(), unread.cut(), &reads).await.unwrap();
     }
 
     /// Keeper witnesses signing `[lower, lower + 1]`, with `lower` moved by the test.

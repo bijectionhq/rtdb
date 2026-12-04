@@ -115,7 +115,7 @@ async fn a_changes_read_makes_only_its_tables_resident() {
         limit: 1, wait: Duration::ZERO,
     };
 
-    let snapshot = cut::read(&head, head.cut(), &cut::Reads::Tables(changes.read_tables())).await.unwrap();
+    let snapshot = cut::read(&head.clone().into(), head.cut(), &cut::Reads::Tables(changes.read_tables())).await.unwrap();
     assert_eq!(snapshot.engine_read().trie_entries(&docs()).len(), 1);
     assert!(snapshot.engine_read().trie_entries(&other()).is_empty());
 }

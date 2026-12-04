@@ -1,13 +1,9 @@
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
-use rtdb_fold::snapshot::Snapshot;
-use rtdb_fold::head::HeadState;
-use rtdb_cell::read_capture::DatabaseRead;
+use rtdb_cell::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_types::applied_cut::Cut;
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
 use rtdb_types::{Anomaly, Result, TableRef, rtdb_v1::{At, Basis}};
-
-use rtdb_cell::read_capture;
 
 use rtdb_types::read_tokens::PageToken;
 
@@ -49,21 +45,21 @@ pub enum Reads {
 }
 
 impl Reads {
-    fn tables(&self, head: &HeadState) -> Result<Vec<TableRef>> {
+    fn tables(&self, head: &CapturedHead) -> Result<Vec<TableRef>> {
         match self {
             Self::Tables(tables) => Ok(tables.clone()),
-            Self::Sql { database, sql } => named_tables(&head.snapshot, database, sql),
-            Self::Unknown => read_capture::all_tables(head),
+            Self::Sql { database, sql } => named_tables(head, database, sql),
+            Self::Unknown => head.all_tables(),
         }
     }
 }
 
-pub async fn require_erasures_masked(head: &HeadState, selected: Cut, reads: &Reads) -> Result<()> {
-    rtdb_cell::read_capture::require_erasures_masked(head, selected, reads.tables(head)?).await
+pub async fn require_erasures_masked(head: &CapturedHead, selected: Cut, reads: &Reads) -> Result<()> {
+    head.require_erasures_masked(selected, reads.tables(head)?).await
 }
 
-pub async fn read(head: &HeadState, cut: Cut, reads: &Reads) -> Result<DatabaseRead> {
-    rtdb_cell::read_capture::read(head, cut, &reads.tables(head)?).await
+pub async fn read(head: &CapturedHead, cut: Cut, reads: &Reads) -> Result<DatabaseRead> {
+    head.read(cut, &reads.tables(head)?).await
 }
 
 /// The statement residency of a query context that captured only `database`, read against one head.
@@ -89,8 +85,8 @@ impl<R: HeldQueryRead> rtdb_query::StatementResidency for HeadResidency<R> {
 }
 
 /// The stored tables binding `sql` looks up; a statement that does not bind fails with its bind error.
-fn named_tables(snapshot: &Snapshot, database: &str, sql: &str) -> Result<Vec<TableRef>> {
-    let catalog = Lookups { snapshot, database, named: RefCell::default() };
+fn named_tables(head: &CapturedHead, database: &str, sql: &str) -> Result<Vec<TableRef>> {
+    let catalog = Lookups { head, database, named: RefCell::default() };
     for statement in rtdb_sql::parse(sql)? {
         statement.bind(&catalog, &rtdb_sql::PrepareOptions::default())?;
     }
@@ -98,15 +94,14 @@ fn named_tables(snapshot: &Snapshot, database: &str, sql: &str) -> Result<Vec<Ta
 }
 
 struct Lookups<'a> {
-    snapshot: &'a Snapshot,
+    head: &'a CapturedHead,
     database: &'a str,
     named: RefCell<BTreeSet<TableRef>>,
 }
 
 impl Lookups<'_> {
     fn binding(&self, name: QualifiedTable) -> TableBinding {
-        let columns = self.snapshot.column_types(&name.table);
-        let oid = self.snapshot.table_entry(&name.table).map(|entry| entry.oid as i32);
+        let (oid, columns) = self.head.table_shape(&name.table);
         TableBinding { name, oid, columns }
     }
 }
@@ -115,13 +110,13 @@ impl Catalog for Lookups<'_> {
     fn default_database(&self) -> &str { self.database }
     fn databases(&self) -> BTreeSet<String> { BTreeSet::from([self.database.to_owned()]) }
     fn table(&self, name: &QualifiedTable) -> Result<Option<TableBinding>> {
-        if name.database != self.database || !self.snapshot.contains_table(&name.table) { return Ok(None); }
+        if name.database != self.database || !self.head.contains_table(&name.table) { return Ok(None); }
         self.named.borrow_mut().insert(name.table.clone());
         Ok(Some(self.binding(name.clone())))
     }
     fn tables(&self, database: &str) -> Result<Vec<TableBinding>> {
         if database != self.database { return Ok(Vec::new()); }
-        Ok(self.snapshot.tables().into_iter()
+        Ok(self.head.tables().into_iter()
             .map(|table| self.binding(QualifiedTable { database: database.to_owned(), table }))
             .collect())
     }
@@ -147,6 +142,7 @@ mod tests {
         let head = HeadState::empty(legacy_database_id(uuid::Uuid::from_bytes([7; 16])), FoldMeta::new([7; 16]), &store,
             PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys());
         let reads = Reads::Sql { database: "xtdb".into(), sql: "SELECT * FROM missing".into() };
-        assert!(read(&head, head.cut(), &reads).await.is_err());
+        let cut = head.cut();
+        assert!(read(&head.into(), cut, &reads).await.is_err());
     }
 }

@@ -334,7 +334,7 @@ mod tests {
 
     async fn rows(head: &HeadState, scan: Option<&CustodyScan>) -> Result<Vec<Vec<Value>>> {
         let memory = MemoryBudget::new(1 << 24);
-        let snapshot = cut::read(head, head.cut(), &Reads::Tables(vec![documents()])).await?;
+        let snapshot = cut::read(&head.clone().into(), head.cut(), &Reads::Tables(vec![documents()])).await?;
         let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let catalog = CatalogSnapshot::new(
             "xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![snapshot.into_engine_read()], storage, rtdb_query::open_source))]), false,

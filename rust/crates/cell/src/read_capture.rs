@@ -1,12 +1,15 @@
+use std::collections::BTreeSet;
+
 use rtdb_fold::{HeadState, meta::erase_inflight::EraseBasis, persisted::basis_ahead, read::Read};
 use crate::read_files::DatabaseFiles;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, OverloadCause, Result, TableRef,
+    Anomaly, AnomalyCategory, LogicalType, OverloadCause, Result, StructFields, TableRef,
     applied_cut::Cut,
     rtdb_v1::{At, Basis},
 };
 
 /// A held head from which statements load their tables at the selected cut.
+#[derive(Clone, Debug)]
 pub struct CapturedHead(HeadState);
 
 impl From<HeadState> for CapturedHead {
@@ -16,6 +19,28 @@ impl From<HeadState> for CapturedHead {
 }
 
 impl CapturedHead {
+    pub fn tables(&self) -> BTreeSet<TableRef> {
+        self.0.snapshot.tables()
+    }
+
+    pub fn contains_table(&self, table: &TableRef) -> bool {
+        self.0.snapshot.contains_table(table)
+    }
+
+    pub fn table_shape(&self, table: &TableRef) -> (Option<i32>, StructFields<LogicalType>) {
+        let snapshot = &self.0.snapshot;
+        let oid = snapshot.table_entry(table).map(|entry| entry.oid as i32);
+        (oid, snapshot.column_types(table))
+    }
+
+    pub fn all_tables(&self) -> Result<Vec<TableRef>> {
+        all_tables(&self.0)
+    }
+
+    pub async fn require_erasures_masked(&self, cut: Cut, tables: impl IntoIterator<Item = TableRef>) -> Result<()> {
+        require_erasures_masked(&self.0, cut, tables).await
+    }
+
     pub async fn read(&self, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
         read(&self.0, cut, tables).await
     }
@@ -106,7 +131,7 @@ pub async fn require_erasures_masked(head: &HeadState, selected: Cut, tables: im
 /// The most tables a read that cannot name its tables loads beyond those already resident.
 const UNKNOWN_RESIDENCY_TABLES: usize = 64;
 
-pub fn all_tables(head: &HeadState) -> Result<Vec<TableRef>> {
+fn all_tables(head: &HeadState) -> Result<Vec<TableRef>> {
     let tables: Vec<TableRef> = head.catalog.tables().cloned().collect();
     within_residency(tables.iter().filter(|table| !head.catalog.is_resident(table)).count(), UNKNOWN_RESIDENCY_TABLES)?;
     Ok(tables)

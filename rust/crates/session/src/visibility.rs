@@ -90,7 +90,7 @@ impl ServingScope {
             .filter_map(|(table, definition)| definition.visibility.clone().map(|visibility| (table.clone(), visibility)))
             .collect();
         let view = ScopedQuery {
-            snapshot: cut::read(head, raw, &source.reads).await?,
+            snapshot: cut::read(&head.clone().into(), raw, &source.reads).await?,
             cut: Cut { basis, system_time: raw.system_time },
             labels: ScopedLabels { scope: self.labels.clone(), governed },
         };
