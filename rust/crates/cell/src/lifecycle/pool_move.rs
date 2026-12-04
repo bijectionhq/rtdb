@@ -44,9 +44,11 @@ impl CellLifecycle {
                 let Head::Cold { .. } = parked.value else {
                     return Err(Anomaly::fault("rtdb.multi/move", "A park installed a head that is not Cold"));
                 };
+                self.move_deadlines_out(db, to).await?;
                 ended(self.seal(db, parked.version, decide::moved_out(successor)).await?)?;
             }
             Place::Parked { version, .. } => {
+                self.move_deadlines_out(db, to).await?;
                 ended(self.seal(db, version, decide::moved_out(successor)).await?)?;
             }
         }
@@ -68,9 +70,9 @@ impl CellLifecycle {
         // expiry on its `End` without acting, so it is owed here, at the time it was due.
         for marker in self.registers.timers().markers_of(from, &db.to_string()).await? {
             if !decide::owed_after_move(marker.kind) { continue; }
-            let name = self.registers.timers().marker_name(&marker).await?;
-            self.arm(&DueMarker { pool: self.options.pool.clone(), ..marker }, name.as_deref()).await?;
+            self.registers.timers().copy_to(&marker, &self.options.pool).await?;
         }
+        self.adopt_deadlines(db, from).await?;
         self.arm(&DueMarker::of_db(self.options.pool.clone(), 0, DueKind::Source, db), None).await?;
         let log = self.db_log(db);
         match log.heads.adopt(&log.db, moved.root, moved.end, moved.chain, moved.basis, moved.last_masking, old.version).await {

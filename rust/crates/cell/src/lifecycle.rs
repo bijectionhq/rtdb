@@ -50,6 +50,7 @@ pub use create::Planned;
 mod drop;
 mod fork;
 mod handoff;
+mod deadline;
 mod park;
 mod pool_move;
 mod quarantine;
@@ -390,7 +391,7 @@ impl CellLifecycle {
                     format!("{db} has not reached the subscribed park")));
             }
             if head.is_some_and(|head| head.version.0 == expected && matches!(head.value, Head::Cold { .. })) {
-                self.wake_locked(db, false).await?;
+                self.wake_parked_version(db, expected).await?;
             }
         } else {
             let head = head.ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/source-park-pending",

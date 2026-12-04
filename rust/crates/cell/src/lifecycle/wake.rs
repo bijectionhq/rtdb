@@ -33,6 +33,17 @@ impl CellLifecycle {
     pub(super) async fn wake_with_admission(
         &self, db: Db, failover: bool, require: fn(WriterAdmission, &logkeeper_contract::DbRef) -> Result<()>,
     ) -> Result<Outcome> {
+        self.wake_matching(db, failover, require, None).await
+    }
+
+    pub(super) async fn wake_parked_version(&self, db: Db, version: u64) -> Result<Outcome> {
+        self.wake_matching(db, false, |_, _| Ok(()), Some(version)).await
+    }
+
+    async fn wake_matching(
+        &self, db: Db, failover: bool, require: fn(WriterAdmission, &logkeeper_contract::DbRef) -> Result<()>,
+        parked_version: Option<u64>,
+    ) -> Result<Outcome> {
         self.registers.quarantines().require_clear(&self.options.cell, db).await?;
         if let Some(writer) = self.writer(db) {
             if decide::keeps_writer(failover, writer.withdrawn()) {
@@ -42,6 +53,9 @@ impl CellLifecycle {
         }
         for _ in 0..4 {
             let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
+            if parked_version.is_some_and(|version| current.version.0 != version || !matches!(current.value, Head::Cold { .. })) {
+                return Ok(Outcome::Done);
+            }
             let place = decide::place(&current, self.options.me);
             if let Wake::Answer(outcome) = decide::wake(&place, failover) {
                 return Ok(outcome);

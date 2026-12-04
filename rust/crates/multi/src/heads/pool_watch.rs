@@ -33,6 +33,41 @@ impl NodeHeads {
 }
 
 impl PoolWatch {
+    async fn deadlines(
+        &self, node: &NodeHeads, principal: &Principal, cursors: Vec<proto::PoolWatchDeadlineCursor>,
+    ) -> Reply<proto::PoolWatchPage> {
+        use rtdb_log::head_feed::{HeadFeedEntry, HeadFeedError};
+        let feed = node.logs.pool_head_feed(&self.pool).ok_or(Reason::Unavailable(Empty {}))?;
+        let pool = node.logs.of(&self.pool).map_err(|error| refusal(&error))?.scope.pool;
+        let mut changes = Vec::new();
+        let mut next = Vec::with_capacity(cursors.len());
+        let per_shard = (256 / cursors.len()).max(1);
+        for cursor in cursors {
+            let shard = u8::try_from(cursor.shard).map_err(|_| Reason::Unsupported(proto::refusal::Unsupported {
+                feature: "pool watch deadline shard".into(),
+            }))?;
+            let page = feed.page(&pool, shard, cursor.after, per_shard).await.map_err(|error| match error {
+                HeadFeedError::Retired => Reason::CutRetired(proto::refusal::CutRetired { cut: None }),
+                HeadFeedError::Refused(error) => refusal(&log_error(error)),
+            })?;
+            for (sequence, db, entry) in page.entries {
+                let HeadFeedEntry::Due(event) = entry else { continue };
+                let db = uuid::Uuid::from_u128(db.db.0);
+                if !matches!(node.resolve(principal, db.as_bytes(), None).await.map_err(|error| refusal(&error))?,
+                    Ok((_, pool)) if pool == self.pool) { continue; }
+                changes.push(proto::PoolWatchChange {
+                    database_id: Bytes::copy_from_slice(db.as_bytes()), name: String::new(),
+                    outcome: Some(Outcome::Due(proto::Due {
+                        slot: event.slot, at_millis: event.at, event_id: Bytes::copy_from_slice(event.token.as_bytes()),
+                        shard: cursor.shard, sequence,
+                    })),
+                });
+            }
+            next.push(proto::PoolWatchDeadlineCursor { shard: cursor.shard, after: page.next });
+        }
+        Ok(proto::PoolWatchPage { next_name: None, changes, deadline_shards: next })
+    }
+
     pub(super) async fn poll(
         &self,
         node: &NodeHeads,
@@ -43,6 +78,9 @@ impl PoolWatch {
             return Err(Reason::Unsupported(proto::refusal::Unsupported {
                 feature: "pool watch on another pool".into(),
             }));
+        }
+        if !request.deadline_shards.is_empty() {
+            return self.deadlines(node, principal, request.deadline_shards).await;
         }
         let cursors: BTreeMap<_, _> = request
             .cursors
@@ -86,6 +124,7 @@ impl PoolWatch {
             return Ok(proto::PoolWatchPage {
                 next_name,
                 changes: Vec::new(),
+                deadline_shards: Vec::new(),
             });
         }
 
@@ -129,7 +168,7 @@ impl PoolWatch {
             .filter_map(std::future::ready)
             .collect()
             .await;
-        Ok(proto::PoolWatchPage { next_name, changes })
+        Ok(proto::PoolWatchPage { next_name, changes, deadline_shards: Vec::new() })
     }
 
     async fn names(

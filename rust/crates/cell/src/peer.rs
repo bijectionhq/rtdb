@@ -119,7 +119,7 @@ pub enum Request {
 /// answered with a `CreateReply` and a `DropReply`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Verb { Create, Drop, Fork, Attach, Restore, BindSource, UnbindSource, SealTerminal, Suspend, ReadSuspension, Resume, CreateDeployment, DeleteDeployment }
+pub enum Verb { Create, Drop, Fork, Attach, Restore, BindSource, UnbindSource, SealTerminal, Suspend, ReadSuspension, Resume, CreateDeployment, DeleteDeployment, EditDeadline }
 
 /// `Request::Lifecycle`: one lifecycle request, for `principal`, its protobuf in hex. Answered
 /// `Answer::Lifecycle` with the verb's reply (`CreateReply`, ...) in hex.

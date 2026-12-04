@@ -59,6 +59,7 @@ pub enum Verb {
     SealTerminal,
     BindSource,
     UnbindSource,
+    EditDeadline,
     Suspend,
     ReadSuspension,
     Resume,
@@ -99,6 +100,7 @@ impl Verb {
             b"rtdb.adapter.v1.seal_terminal" => Some(Self::SealTerminal),
             b"rtdb.adapter.v1.bind_source" => Some(Self::BindSource),
             b"rtdb.adapter.v1.unbind_source" => Some(Self::UnbindSource),
+            b"rtdb.adapter.v1.edit_deadline" => Some(Self::EditDeadline),
             b"rtdb.adapter.v1.suspend" => Some(Self::Suspend),
             b"rtdb.adapter.v1.read_suspension" => Some(Self::ReadSuspension),
             b"rtdb.adapter.v1.resume" => Some(Self::Resume),
@@ -108,7 +110,7 @@ impl Verb {
 
     /// Served by the control plane through `lifecycle_exchange`, not by a database route.
     pub fn is_lifecycle(self) -> bool {
-        matches!(self, Self::Create | Self::Drop | Self::Fork | Self::Attach | Self::Restore | Self::SealTerminal | Self::BindSource | Self::UnbindSource
+        matches!(self, Self::Create | Self::Drop | Self::Fork | Self::Attach | Self::Restore | Self::SealTerminal | Self::BindSource | Self::UnbindSource | Self::EditDeadline
             | Self::Suspend | Self::ReadSuspension | Self::Resume)
     }
 }
@@ -279,6 +281,9 @@ pub trait LifecycleBackend: Send + Sync + 'static {
     async fn bind_source(&self, request: proto::BindSourceRequest) -> Outcome<proto::SourceBound>;
     /// Stop the database's external source.
     async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Outcome<proto::SourceUnbound>;
+    async fn edit_deadline(&self, _request: proto::EditDeadlineRequest) -> Outcome<proto::DeadlineEdited> {
+        Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: "edit_deadline".into() }))
+    }
     /// Park the database and record that it admits no commit until a resume, keyed by its serving scope.
     async fn suspend(&self, request: proto::SuspendRequest) -> Outcome<proto::SuspensionReceipt>;
     /// The scope's suspension as recorded, waking nothing: `Ok(None)` when nothing suspends it.
@@ -299,6 +304,9 @@ impl LifecycleBackend for Box<dyn LifecycleBackend> {
     }
     async fn bind_source(&self, request: proto::BindSourceRequest) -> Outcome<proto::SourceBound> { (**self).bind_source(request).await }
     async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Outcome<proto::SourceUnbound> { (**self).unbind_source(request).await }
+    async fn edit_deadline(&self, request: proto::EditDeadlineRequest) -> Outcome<proto::DeadlineEdited> {
+        (**self).edit_deadline(request).await
+    }
     async fn suspend(&self, request: proto::SuspendRequest) -> Outcome<proto::SuspensionReceipt> { (**self).suspend(request).await }
     async fn read_suspension(&self, request: proto::ReadSuspensionRequest) -> Outcome<SuspensionRead> {
         (**self).read_suspension(request).await
@@ -735,7 +743,7 @@ async fn unary(
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
         Verb::Heads | Verb::PoolWatch | Verb::ServingScope | Verb::ConfirmScopes => unreachable!("directory reads are served by heads_exchange"),
-        Verb::Create | Verb::Drop | Verb::Fork | Verb::Attach | Verb::Restore | Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource
+        Verb::Create | Verb::Drop | Verb::Fork | Verb::Attach | Verb::Restore | Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource | Verb::EditDeadline
         | Verb::Suspend | Verb::ReadSuspension | Verb::Resume => {
             unreachable!("lifecycle commands are served by lifecycle_exchange")
         }
@@ -1136,6 +1144,19 @@ async fn lifecycle(
                 Rows::empty(),
                 options,
             )
+        }
+        Verb::EditDeadline => {
+            use proto::edit_deadline_reply::Outcome;
+            let request: proto::EditDeadlineRequest = decode_control(frame)?;
+            validate::edit_deadline(&request)?;
+            let database_id = request.database_id.clone();
+            let slot = request.slot.clone();
+            let outcome = match backend.edit_deadline(request).await {
+                Ok(edited) if edited.database_id == database_id && edited.slot == slot => Outcome::Edited(edited),
+                Ok(_) => return Err(Status::internal("adapter edit_deadline answered another database or slot")),
+                Err(reason) => Outcome::Refusal(refusal(reason)),
+            };
+            encode_frame(proto::EditDeadlineReply { outcome: Some(outcome) }, Rows::empty(), options)
         }
         Verb::BindSource => {
             use proto::bind_source_reply::Outcome;

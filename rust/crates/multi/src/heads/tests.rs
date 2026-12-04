@@ -162,7 +162,7 @@ impl Fixture {
 
     async fn watch(&self, principal: &Arc<Principal>, cursors: Vec<proto::PoolWatchCursor>) -> proto::PoolWatchPage {
         HeadsRoute(self.heads.clone()).bind(principal.clone(), None)
-            .pool_watch(proto::PoolWatchRequest { pool: "pool".into(), after_name: None, cursors })
+            .pool_watch(proto::PoolWatchRequest { pool: "pool".into(), after_name: None, cursors, deadline_shards: Vec::new() })
             .await.unwrap()
     }
 

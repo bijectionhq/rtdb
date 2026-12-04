@@ -365,6 +365,33 @@ use rtdb_identity::{Clock as _, SystemClock};
     }
 
     #[tokio::test]
+    async fn backlog_splits_a_shard_and_transfers_due_invitations() {
+        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let pool = Pool::new("pool");
+        let db = Db(uuid::Uuid::from_u128(7));
+        let first = DueMarker::of_db(pool.clone(), 20, DueKind::Erasure, db);
+        let shard = first.prefix();
+        let second = (21..).map(|at| DueMarker { at, ..first.clone() }).find(|marker| marker.prefix() == shard).unwrap();
+        let timers = registers.timers();
+        timers.arm(&first, "writer").await.unwrap();
+        timers.arm(&second, "writer").await.unwrap();
+        let runner = Runner {
+            registers: registers.clone(), pool: pool.clone(), me: rtdb_cell::rank::uncached("runner"), log: pool_log(),
+            requests: Arc::new(ErasesOnly::default()), awake: Duration::from_secs(300), batch: 1,
+        };
+        runner.pass_prefix(shard.clone(), second.at).await.unwrap();
+        assert!(timers.due(&pool, &shard, Millis::MAX, 10).await.unwrap().is_empty());
+        let shards = timers.shards(&pool).await.unwrap();
+        assert!(shards.contains(&(shard.clone(), true)));
+        let mut relocated = Vec::new();
+        for (child, _) in shards.into_iter().filter(|(candidate, _)| *candidate != shard && candidate.as_str().starts_with(shard.as_str())) {
+            relocated.extend(timers.due(&pool, &child, Millis::MAX, 10).await.unwrap().into_iter().map(|work| work.marker));
+        }
+        relocated.sort();
+        assert_eq!(relocated, [first, second]);
+    }
+
+    #[tokio::test]
     async fn concurrent_fires_back_off_a_failure_and_settle_other_work_in_the_shard() {
         struct FailsOnce {
             failure: Db,
@@ -417,8 +444,8 @@ use rtdb_identity::{Clock as _, SystemClock};
         let retry = timers.markers_of(&pool, &marker.id).await.unwrap().pop().unwrap();
         assert_eq!(retry.at, due + 1_000);
         assert_eq!(timers.marker_deadline(&retry).await.unwrap(), due);
-        assert_eq!(runner.pass_prefix(prefix.clone(), retry.at - 1).await.unwrap(), 0);
-        assert_eq!(runner.pass_prefix(prefix, retry.at).await.unwrap(), 1);
+        assert_eq!(runner.pass_prefix(retry.prefix(), retry.at - 1).await.unwrap(), 0);
+        assert_eq!(runner.pass_prefix(retry.prefix(), retry.at).await.unwrap(), 1);
         assert_eq!(requests.inner.erased.lock().len(), 2);
 
     }
@@ -465,9 +492,10 @@ use rtdb_identity::{Clock as _, SystemClock};
             registers: registers.clone(), pool: pool.clone(), me: rtdb_cell::rank::uncached("runner"), log: pool_log(),
             requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
         };
-        let prefix = DueMarker::of_db(pool.clone(), due, DueKind::Erasure, db).prefix();
         for (pass, now) in [due, due + 5_000, due + 10_000].into_iter().enumerate() {
-            assert_eq!(runner.pass_prefix(prefix.clone(), now).await.unwrap(), 0, "the failing pass settles nothing");
+            let marker = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap()
+                .into_iter().find(|marker| marker.kind == DueKind::Erasure).unwrap();
+            assert_eq!(runner.pass_prefix(marker.prefix(), now).await.unwrap(), 0, "the failing pass settles nothing");
             let armed = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
             assert!(armed.iter().any(|marker| marker.kind == DueKind::Erasure), "the marker stays armed after pass {pass}");
             assert_eq!(requests.inner.erased.lock().len(), pass + 1, "and fires again on each timer pass");
@@ -534,10 +562,10 @@ use rtdb_identity::{Clock as _, SystemClock};
         assert_eq!(retry.len(), 1, "and arms the next one");
         assert!((first + crate::agent::DISPOSAL_RETRY_MS..=SystemClock.unix_millis() + crate::agent::DISPOSAL_RETRY_MS).contains(&retry[0].at),
             "thirty seconds on: {} after {first}", retry[0].at);
-        assert_eq!(runner.pass_prefix(prefix.clone(), retry[0].at - 1).await.unwrap(), 0, "not before then");
+        assert_eq!(runner.pass_prefix(retry[0].prefix(), retry[0].at - 1).await.unwrap(), 0, "not before then");
 
         requests.discharged.store(true, Ordering::SeqCst);
-        assert_eq!(runner.pass_prefix(prefix.clone(), retry[0].at).await.unwrap(), 1, "it fires again then");
+        assert_eq!(runner.pass_prefix(retry[0].prefix(), retry[0].at).await.unwrap(), 1, "it fires again then");
         assert_eq!(*requests.disposed.lock(), vec![db], "and, the destroy discharged, the disposal goes ahead");
         assert!(dispose(&registers).await.is_empty(), "with no marker left");
     }

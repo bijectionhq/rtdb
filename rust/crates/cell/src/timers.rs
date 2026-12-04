@@ -160,6 +160,9 @@ pub trait Requests: Send + Sync {
     /// Whether storage has tombstoned `db` (`Storage::disposed`).
     fn disposed(&self, db: Db) -> Fut<'_, bool>;
     fn source_due(&self, _db: Db, _epoch: Option<u64>) -> Fut<'_, ()> { Box::pin(async { Ok(()) }) }
+    fn deadline<'a>(&'a self, _marker: &'a DueMarker) -> Fut<'a, ()> {
+        Box::pin(async { Err(rtdb_types::Anomaly::fault("rtdb.cell/deadline", "No pool deadline runner is available")) })
+    }
     /// `collect`: storage's collection pass for `db` (IDEAL §5), without waking it.
     fn collect(&self, db: Db) -> Fut<'_, ()>;
     /// `sweep`: a reclaim pass on this node's writer of `db` ([`super::seam::Writer::reclaim`]).
@@ -201,6 +204,7 @@ impl Requests for LocalRequests {
     fn disposed(&self, db: Db) -> Fut<'_, bool> { self.storage.disposed(db) }
 
     fn source_due(&self, db: Db, epoch: Option<u64>) -> Fut<'_, ()> { Box::pin(self.lifecycle.source_due(db, epoch)) }
+    fn deadline<'a>(&'a self, marker: &'a DueMarker) -> Fut<'a, ()> { Box::pin(self.lifecycle.deadline_timer(marker)) }
 
     /// Storage closes the edge from the parent's lineage manifest alone, so a parked parent is never woken for it.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.storage.close_fork_edge(parent, child) }
@@ -439,6 +443,7 @@ impl Runner {
                 head => self.backstop_disposal(subject()?, head.as_ref()).await?,
             },
             DueKind::Orphan | DueKind::Fence => self.fire_segment(marker).await?,
+            DueKind::Deadline | DueKind::DeadlineEdit => self.requests.deadline(marker).await?,
         }
         Ok(true)
     }
@@ -503,7 +508,7 @@ impl Runner {
     /// - `orphan`: a fence refused `NotSilent` means the writer is alive, so the segment is not orphaned: settle.
     /// - `fence` (a declared loss): any refusal retries next pass, until the fence lands.
     async fn fire_segment(&self, marker: &DueMarker) -> Result<()> {
-        let id = u128::from_str_radix(&marker.id, 16).map(SegmentId).map_err(|_| {
+        let id = u128::from_str_radix(marker.subject(), 16).map(SegmentId).map_err(|_| {
             rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names no segment", marker.key()))
         })?;
         let Some(subject) = self.registers.timers().marker_segment(marker).await? else {

@@ -5,7 +5,7 @@ package rtdb.adapter.v1;
 // Flight DoExchange commands are the UTF-8 bytes "rtdb.adapter.v1." followed
 // by submit, read, changes, hold, handoff, erase, heads, serving_scope,
 // confirm_scopes, pool_watch, create, drop, fork, attach,
-// restore, seal_terminal, bind_source, unbind_source, suspend,
+// restore, seal_terminal, bind_source, unbind_source, edit_deadline, suspend,
 // read_suspension or resume. The first request FlightData is
 // the IPC schema and carries the command descriptor. The response starts
 // with its own IPC schema. In each direction the schema is:
@@ -752,6 +752,14 @@ message PoolWatchRequest {
   optional string after_name = 2;
   // Up to 1024 distinct databases. Omit a database's cursor to read from birth.
   repeated PoolWatchCursor cursors = 3;
+  // Selects the Due entries from these pool feed shards.
+  // Omit name and database cursors when selecting shards.
+  repeated PoolWatchDeadlineCursor deadline_shards = 12;
+}
+
+message PoolWatchDeadlineCursor {
+  uint32 shard = 1;
+  uint64 after = 2;
 }
 
 message PoolWatchCursor {
@@ -773,6 +781,7 @@ message PoolWatchPage {
   // Omitted at the end of the sweep. There can be an empty page before the end.
   optional string next_name = 1;
   repeated PoolWatchChange changes = 2;
+  repeated PoolWatchDeadlineCursor deadline_shards = 12;
 }
 
 message PoolWatchChange {
@@ -780,6 +789,7 @@ message PoolWatchChange {
   oneof outcome {
     PoolWatchSeals changed = 2;
     Refusal refusal = 3;
+    Due due = 5;
   }
   string name = 4;
 }
@@ -787,6 +797,43 @@ message PoolWatchChange {
 message PoolWatchSeals {
   // One or more committed batches, in log order. Each seal includes its genesis.
   repeated SealEvidence batches = 1;
+}
+
+// A named slot's elapsed deadline. Repeated delivery uses the same event id.
+message Due {
+  string slot = 1;
+  sint64 at_millis = 2;
+  bytes event_id = 3;
+  uint32 shard = 4;
+  uint64 sequence = 5;
+}
+
+// rtdb.adapter.v1.edit_deadline. Unary, with no rows. A database may assign four slot names.
+// A set opens an inactive slot, a move replaces an active deadline, and a cancel clears it.
+// The slot name remains allocated across fires and cancellations.
+message EditDeadlineRequest {
+  bytes database_id = 1;
+  string slot = 2;
+  bytes retry_key = 3;
+  oneof edit {
+    sint64 set_at_millis = 4;
+    sint64 move_at_millis = 5;
+    Empty cancel = 6;
+  }
+}
+
+message DeadlineEdited {
+  bytes database_id = 1;
+  string slot = 2;
+  // Empty for a cancellation. A set or move supplies the id of the future Due entry.
+  bytes event_id = 3;
+}
+
+message EditDeadlineReply {
+  oneof outcome {
+    DeadlineEdited edited = 1;
+    Refusal refusal = 2;
+  }
 }
 
 // One database's head, as its head register held it at version.

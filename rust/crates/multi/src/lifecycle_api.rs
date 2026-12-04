@@ -201,6 +201,7 @@ pub enum Request {
     Restore(proto::RestoreRequest),
     BindSource(proto::BindSourceRequest),
     UnbindSource(proto::UnbindSourceRequest),
+    EditDeadline(proto::EditDeadlineRequest),
     SealTerminal(proto::SealTerminalRequest),
     Suspend(proto::SuspendRequest),
     ReadSuspension(proto::ReadSuspensionRequest),
@@ -216,6 +217,7 @@ pub enum Done {
     Restored(proto::RestoreDone),
     SourceBound(proto::SourceBound),
     SourceUnbound(proto::SourceUnbound),
+    DeadlineEdited(proto::DeadlineEdited),
     TerminalSealed(proto::TerminalSealed),
     Suspended(proto::SuspensionReceipt),
     /// A suspension read: the receipt or the placed scope as asked.
@@ -244,6 +246,7 @@ impl Request {
             Self::Restore(_) => Verb::Restore,
             Self::BindSource(_) => Verb::BindSource,
             Self::UnbindSource(_) => Verb::UnbindSource,
+            Self::EditDeadline(_) => Verb::EditDeadline,
             Self::SealTerminal(_) => Verb::SealTerminal,
             Self::Suspend(_) => Verb::Suspend,
             Self::ReadSuspension(_) => Verb::ReadSuspension,
@@ -259,7 +262,7 @@ impl Request {
                 Err(_) => Err(Reason::Unsupported(Unsupported { feature: "mode".into() })),
             },
             // A seal_terminal's mode is the terminal register's to answer ([`LifecycleApi::seal_terminal`]).
-            Self::Create(_) | Self::Drop(_) | Self::Delete { .. } | Self::Attach(_) | Self::Restore(_) | Self::BindSource(_) | Self::UnbindSource(_) | Self::SealTerminal(_)
+            Self::Create(_) | Self::Drop(_) | Self::Delete { .. } | Self::Attach(_) | Self::Restore(_) | Self::BindSource(_) | Self::UnbindSource(_) | Self::EditDeadline(_) | Self::SealTerminal(_)
             | Self::Suspend(_) | Self::ReadSuspension(_) | Self::Resume(_) => Ok(false),
         }
     }
@@ -274,6 +277,7 @@ impl Request {
             Self::Restore(request) => &request.retry_key,
             Self::BindSource(request) => &request.retry_key,
             Self::UnbindSource(request) => &request.retry_key,
+            Self::EditDeadline(request) => &request.retry_key,
             Self::SealTerminal(request) => &request.retry_key,
             Self::Suspend(request) => &request.retry_key,
             Self::ReadSuspension(_) => &[],
@@ -291,6 +295,7 @@ impl Request {
             Self::Restore(request) => request.encode_to_vec(),
             Self::BindSource(request) => request.encode_to_vec(),
             Self::UnbindSource(request) => request.encode_to_vec(),
+            Self::EditDeadline(request) => request.encode_to_vec(),
             Self::SealTerminal(request) => request.encode_to_vec(),
             Self::Suspend(request) => request.encode_to_vec(),
             Self::ReadSuspension(request) => request.encode_to_vec(),
@@ -308,6 +313,7 @@ impl Request {
             Verb::Restore => Self::Restore(proto::RestoreRequest::decode(bytes).map_err(invalid)?),
             Verb::BindSource => Self::BindSource(proto::BindSourceRequest::decode(bytes).map_err(invalid)?),
             Verb::UnbindSource => Self::UnbindSource(proto::UnbindSourceRequest::decode(bytes).map_err(invalid)?),
+            Verb::EditDeadline => Self::EditDeadline(proto::EditDeadlineRequest::decode(bytes).map_err(invalid)?),
             Verb::SealTerminal => Self::SealTerminal(proto::SealTerminalRequest::decode(bytes).map_err(invalid)?),
             Verb::Suspend => Self::Suspend(proto::SuspendRequest::decode(bytes).map_err(invalid)?),
             Verb::ReadSuspension => Self::ReadSuspension(proto::ReadSuspensionRequest::decode(bytes).map_err(invalid)?),
@@ -333,6 +339,7 @@ impl Request {
             Self::Restore(request) => request.retry_key = Bytes::new(),
             Self::BindSource(request) => request.retry_key = Bytes::new(),
             Self::UnbindSource(request) => request.retry_key = Bytes::new(),
+            Self::EditDeadline(request) => request.retry_key = Bytes::new(),
             Self::SealTerminal(request) => {
                 request.retry_key = Bytes::new();
                 request.mode = proto::LifecycleMode::Order.into();
@@ -356,6 +363,7 @@ impl Request {
             Self::Restore(request) => request.scope.as_ref().map(|scope| scope.database_id.as_ref()),
             Self::BindSource(request) => Some(&request.database_id),
             Self::UnbindSource(request) => Some(&request.database_id),
+            Self::EditDeadline(request) => Some(&request.database_id),
             Self::SealTerminal(request) => Some(&request.database_id),
             Self::Suspend(request) => request.scope.as_ref().map(|scope| scope.database_id.as_ref()),
             Self::ReadSuspension(request) => request.scope.as_ref().map(|scope| scope.database_id.as_ref()),
@@ -368,7 +376,7 @@ impl Request {
     fn plans(&self) -> bool {
         match self {
             Self::Create(_) | Self::Fork(_) => true,
-            Self::Drop(_) | Self::Delete { .. } | Self::Attach(_) | Self::BindSource(_) | Self::UnbindSource(_) | Self::SealTerminal(_) | Self::Suspend(_) | Self::ReadSuspension(_)
+            Self::Drop(_) | Self::Delete { .. } | Self::Attach(_) | Self::BindSource(_) | Self::UnbindSource(_) | Self::EditDeadline(_) | Self::SealTerminal(_) | Self::Suspend(_) | Self::ReadSuspension(_)
             | Self::Resume(_) => false,
             Self::Restore(request) => request.keep_undone.is_some(),
         }
@@ -417,6 +425,13 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
                 Ok(Done::Restored(done)) => proto::restore_reply::Outcome::Restored(done.clone()),
                 Ok(_) => proto::restore_reply::Outcome::Refusal(refusal(&unavailable())),
                 Err(reason) => proto::restore_reply::Outcome::Refusal(refusal(reason)),
+            }),
+        }.encode_to_vec(),
+        Verb::EditDeadline => proto::EditDeadlineReply {
+            outcome: Some(match reply {
+                Ok(Done::DeadlineEdited(edited)) => proto::edit_deadline_reply::Outcome::Edited(edited.clone()),
+                Ok(_) => proto::edit_deadline_reply::Outcome::Refusal(refusal(&unavailable())),
+                Err(reason) => proto::edit_deadline_reply::Outcome::Refusal(refusal(reason)),
             }),
         }.encode_to_vec(),
         Verb::BindSource => proto::BindSourceReply {
@@ -521,6 +536,10 @@ pub fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
         Verb::BindSource => match proto::BindSourceReply::decode(bytes).ok()?.outcome? {
             proto::bind_source_reply::Outcome::Bound(bound) => Ok(Done::SourceBound(bound)),
             proto::bind_source_reply::Outcome::Refusal(refusal) => reason(refusal),
+        },
+        Verb::EditDeadline => match proto::EditDeadlineReply::decode(bytes).ok()?.outcome? {
+            proto::edit_deadline_reply::Outcome::Edited(edited) => Ok(Done::DeadlineEdited(edited)),
+            proto::edit_deadline_reply::Outcome::Refusal(refusal) => reason(refusal),
         },
         Verb::UnbindSource => match proto::UnbindSourceReply::decode(bytes).ok()?.outcome? {
             proto::unbind_source_reply::Outcome::Unbound(unbound) => Ok(Done::SourceUnbound(unbound)),
@@ -845,6 +864,7 @@ impl LifecycleApi {
             Request::Restore(request) => self.restore(caller, id, request, planned).await,
             Request::BindSource(request) => self.bind_source(caller, id, request).await,
             Request::UnbindSource(request) => self.unbind_source(caller, id, request).await,
+            Request::EditDeadline(request) => self.edit_deadline(caller, id, request).await,
             Request::SealTerminal(request) => Ok(self.seal_terminal(caller, request).await.map(Done::TerminalSealed)),
             Request::Suspend(request) => self.suspend(caller, request).await,
             Request::ReadSuspension(request) => Ok(self.read_suspension(caller, request).await.map(Done::SuspensionRead)),
@@ -1162,6 +1182,31 @@ impl LifecycleApi {
         })
     }
 
+    async fn edit_deadline(&self, caller: &Caller, id: &RetryId, request: &proto::EditDeadlineRequest) -> Result<Reply<Done>> {
+        use proto::edit_deadline_request::Edit;
+        use rtdb_store::directory::registers::deadline::{DeadlineCommand, DeadlineEdit};
+        let edit = match &request.edit {
+            Some(Edit::SetAtMillis(at)) => DeadlineEdit::Set(*at),
+            Some(Edit::MoveAtMillis(at)) => DeadlineEdit::Move(*at),
+            Some(Edit::Cancel(_)) => DeadlineEdit::Cancel,
+            None => return Err(Anomaly::incorrect("rtdb.multi/deadline", "A deadline request names an edit")),
+        };
+        let resolved = match self.resolve(caller, &request.database_id).await? {
+            Ok(resolved) => resolved,
+            Err(reason) => return Ok(Err(reason)),
+        };
+        let digest = Sha256::digest(writer_key(id));
+        let token = uuid::Uuid::from_bytes(digest[..16].try_into().expect("a SHA-256 digest has sixteen bytes"));
+        let act = Act::EditDeadline {
+            name: resolved.name.clone(), db: resolved.db, command: DeadlineCommand { slot: request.slot.clone(), token, edit },
+        };
+        let acted = self.acts.act(&resolved.pool, Some(resolved.db), &act).await?;
+        Ok(self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await?.map(|_| {
+            let event_id = if edit == DeadlineEdit::Cancel { Bytes::new() } else { Bytes::copy_from_slice(token.as_bytes()) };
+            Done::DeadlineEdited(proto::DeadlineEdited { database_id: request.database_id.clone(), slot: request.slot.clone(), event_id })
+        }))
+    }
+
     /// `rtdb.adapter.v1.seal_terminal` (TERM-v1): the database's node decides on the terminal register
     /// `terminal/<cell>/<db>` and carries the decision out as Logkeeper's `Ending::Terminal` with the decision's memo
     /// (`rtdb_cell::lifecycle::CellLifecycle::seal_terminal`), after checking what only it knows: the expected cut's recorded time and that the
@@ -1433,6 +1478,13 @@ impl LifecycleBackend for ControlLifecycle {
         }
     }
 
+    async fn edit_deadline(&self, request: proto::EditDeadlineRequest) -> Reply<proto::DeadlineEdited> {
+        match self.api.serve(&self.caller, &self.principal, Request::EditDeadline(request)).await? {
+            Done::DeadlineEdited(edited) => Ok(edited),
+            _ => Err(unavailable()),
+        }
+    }
+
     async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Reply<proto::SourceUnbound> {
         match self.api.serve(&self.caller, &self.principal, Request::UnbindSource(request)).await? {
             Done::SourceUnbound(unbound) => Ok(unbound),
@@ -1610,6 +1662,10 @@ impl LifecycleBackend for BoundRelay {
 
     async fn bind_source(&self, request: proto::BindSourceRequest) -> Reply<proto::SourceBound> {
         match self.call(Request::BindSource(request)).await? { Done::SourceBound(bound) => Ok(bound), _ => Err(unavailable()) }
+    }
+
+    async fn edit_deadline(&self, request: proto::EditDeadlineRequest) -> Reply<proto::DeadlineEdited> {
+        match self.call(Request::EditDeadline(request)).await? { Done::DeadlineEdited(edited) => Ok(edited), _ => Err(unavailable()) }
     }
 
     async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Reply<proto::SourceUnbound> {

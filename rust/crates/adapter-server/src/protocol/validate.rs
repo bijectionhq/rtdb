@@ -577,6 +577,12 @@ pub(super) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status
     require(component(&request.pool), "adapter pool watch requires a pool name")?;
     require(request.after_name.as_deref().is_none_or(component), "invalid adapter pool watch name cursor")?;
     require(request.cursors.len() <= MAX_HEADS, "an adapter pool watch accepts at most 1024 cursors")?;
+    require(request.deadline_shards.is_empty() || (request.after_name.is_none() && request.cursors.is_empty()),
+        "adapter pool watch shard cursors select the deadline feed")?;
+    let mut shards = BTreeSet::new();
+    for cursor in &request.deadline_shards {
+        require(u8::try_from(cursor.shard).is_ok() && shards.insert(cursor.shard), "invalid or repeated pool feed shard")?;
+    }
     let mut ids = BTreeSet::new();
     for cursor in &request.cursors {
         database(&cursor.database_id)?;
@@ -847,6 +853,19 @@ pub(super) fn bind_source(request: &proto::BindSourceRequest) -> Result<(), Stat
         request.cursor.as_ref().is_none_or(|cursor| cursor.position.is_some()),
         "adapter bind_source cursor names a position",
     )
+}
+
+pub(super) fn edit_deadline(request: &proto::EditDeadlineRequest) -> Result<(), Status> {
+    use proto::edit_deadline_request::Edit;
+    require(request.database_id.len() == 16, "adapter edit_deadline names a database")?;
+    retry_key(&request.retry_key)?;
+    require(!request.slot.is_empty() && request.slot.len() <= 64 && request.slot.bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')), "adapter edit_deadline names a valid slot")?;
+    require(match &request.edit {
+        Some(Edit::SetAtMillis(at) | Edit::MoveAtMillis(at)) => *at >= 0,
+        Some(Edit::Cancel(_)) => true,
+        None => false,
+    }, "adapter edit_deadline specifies an action")
 }
 
 pub(super) fn unbind_source(request: &proto::UnbindSourceRequest) -> Result<(), Status> {

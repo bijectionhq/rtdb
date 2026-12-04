@@ -218,3 +218,12 @@ It relays writer exchanges over authenticated peer transport, preserving both th
 The writer holds the database only while a writer exchange is in flight.
 A database reply carries the requested database id even when it reports a refusal.
 Scope confirmation can resolve up to 1024 database ids from their durable heads without waking them.
+
+## Named database deadlines
+
+A database can allocate four slot names, with one active deadline per name.
+A set activates a slot, a move replaces its deadline, and a cancellation clears its current generation.
+An edit's retry key identifies its durable receipt and, for a set or move, the generation of its future event.
+The timer claims that generation before publishing a Due entry in the database's pool feed shard.
+The event keeps its id across redelivery, and the database keeps its existing residency.
+A pool move transfers the slot state before adopting the destination head.

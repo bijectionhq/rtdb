@@ -1447,6 +1447,16 @@ rule SnapshotOverAnEraseResurrectsNothing {
         DropSnapshotRowsAnUnsupersededEraseRemoved(database, batch)
 }
 
+rule NamedDeadlineFires {
+    -- A database has four named slots, each with at most one scheduled deadline.
+    -- Setting, moving and cancelling a slot records the outcome under the caller's retry key.
+    -- A fire claims exactly the current scheduled generation and publishes a Due entry in the database's pool feed shard.
+    -- The Due entry carries a stable event identity for redelivery.
+    -- The database's residency stays unchanged.
+    when: NamedDeadlineArrives(database, slot, generation)
+    ensures: PublishDue(database, slot, generation)
+}
+
 rule UpstreamAdvanceWakesParkedSource {
     -- Before parking, the writer registers the folded cursor against the new head version.
     -- One ring-ranked observer per upstream advances the pool's durable offset from Kafka or PostgreSQL.

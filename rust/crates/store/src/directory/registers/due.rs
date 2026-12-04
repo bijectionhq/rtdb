@@ -73,12 +73,14 @@ pub enum DueKind {
     PinExpiry,
     /// A durable wake request for the parked head whose upstream offset advanced, or a request to restore its watch.
     Source,
+    Deadline,
+    DeadlineEdit,
 }
 
 impl DueKind {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
-        Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source,
+        Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source, Self::Deadline, Self::DeadlineEdit,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -95,6 +97,8 @@ impl DueKind {
             Self::Sweep => "sweep",
             Self::PinExpiry => "pin_expiry",
             Self::Source => "source",
+            Self::Deadline => "deadline",
+            Self::DeadlineEdit => "deadline_edit",
         }
     }
 
@@ -132,29 +136,39 @@ impl DueMarker {
     /// although both are 32 hex digits.
     pub fn db(&self) -> Option<Db> {
         if self.kind.is_segment() { return None; }
-        uuid::Uuid::try_parse(&self.id).ok().filter(|_| self.id.len() == 32).map(Db)
+        uuid::Uuid::try_parse(self.subject()).ok().filter(|_| self.subject().len() == 32).map(Db)
     }
 
     fn hash(&self) -> u64 {
-        let digest = Sha256::digest(self.id.as_bytes());
+        let digest = Sha256::digest(format!("{}/{}/{}", self.id, self.kind.as_str(), self.at.max(0)).as_bytes());
         u64::from_be_bytes(digest[..8].try_into().expect("a SHA-256 digest has eight bytes"))
     }
 
     pub fn prefix(&self) -> DueShard { DueShard(format!("{:04b}", self.hash() >> (64 - ROOT_BITS))) }
 
-    fn index_key(&self) -> String { format!("{:020}/{}", self.at.max(0), self.kind.as_str()) }
+    pub fn subject(&self) -> &str { self.id.split_once('.').map_or(&self.id, |(subject, _)| subject) }
 
-    pub fn key(&self) -> String { format!("due/{}/by-db/{}/{}", self.pool, self.id, self.index_key()) }
+    fn index_key(&self) -> String {
+        match self.id.split_once('.') {
+            Some((_, token)) => format!("{:020}/{}/{token}", self.at.max(0), self.kind.as_str()),
+            None => format!("{:020}/{}", self.at.max(0), self.kind.as_str()),
+        }
+    }
 
-    fn from_index(pool: &Pool, id: &str, key: &str) -> Option<Self> {
+    pub fn key(&self) -> String { format!("due/{}/by-db/{}/{}", self.pool, self.subject(), self.index_key()) }
+
+    fn from_index(pool: &Pool, subject: &str, key: &str) -> Option<Self> {
         let (at, kind) = key.split_once('/')?;
-        Some(Self { pool: pool.clone(), at: at.parse().ok()?, kind: DueKind::parse(kind)?, id: id.into() })
+        let (kind, token) = kind.split_once('/').map_or((kind, None), |(kind, token)| (kind, Some(token)));
+        let id = token.map_or_else(|| subject.into(), |token| format!("{subject}.{token}"));
+        Some(Self { pool: pool.clone(), at: at.parse().ok()?, kind: DueKind::parse(kind)?, id })
     }
 
     pub fn parse(key: &str) -> Result<Self> {
-        let parts: Vec<_> = key.split('/').collect();
-        if let ["due", pool, "by-db", id, at, kind] = parts.as_slice()
-            && let Some(marker) = Self::from_index(&Pool::new(*pool), id, &format!("{at}/{kind}"))
+        let mut parts = key.splitn(5, '/');
+        if let (Some("due"), Some(pool), Some("by-db"), Some(id), Some(item)) =
+            (parts.next(), parts.next(), parts.next(), parts.next(), parts.next())
+            && let Some(marker) = Self::from_index(&Pool::new(pool), id, item)
             && marker.key() == key
         {
             return Ok(marker);
@@ -230,8 +244,8 @@ pub struct DueWork {
 
 impl DueWork {
     fn key(&self) -> String {
-        format!("{}{}/{}/{}", queue_prefix(&self.marker.pool, &self.shard), self.marker.index_key(),
-            self.marker.id, self.generation.simple())
+        format!("{}{:020}/{}/{}/{}", queue_prefix(&self.marker.pool, &self.shard), self.marker.at.max(0),
+            self.marker.kind.as_str(), self.marker.id, self.generation.simple())
     }
 
     fn parse(pool: &Pool, shard: &DueShard, key: &str) -> Result<Self> {
@@ -283,7 +297,7 @@ impl DueRegisters<'_> {
     }
 
     async fn arm_body(&self, marker: &DueMarker, body: MarkerBody) -> Result<()> {
-        let key = subject_key(&marker.pool, &marker.id)?;
+        let key = subject_key(&marker.pool, marker.subject())?;
         let item = marker.index_key();
         loop {
             let observed = read_at::<MarkerIndex>(self.store, &key, DUE_FORMAT).await?;
@@ -312,7 +326,7 @@ impl DueRegisters<'_> {
     }
 
     async fn entry(&self, marker: &DueMarker) -> Result<Option<IndexedMarker>> {
-        let key = subject_key(&marker.pool, &marker.id)?;
+        let key = subject_key(&marker.pool, marker.subject())?;
         let index = read_at::<MarkerIndex>(self.store, &key, DUE_FORMAT).await?;
         Ok(index.and_then(|mut index| index.value.remove(&marker.index_key())))
     }
@@ -418,7 +432,7 @@ impl DueRegisters<'_> {
     /// still names the generation and any runner can finish publishing it.
     pub async fn relocate(&self, work: &DueWork) -> Result<()> {
         let Some(child) = work.shard.child(&work.marker) else { return Ok(()) };
-        let key = subject_key(&work.marker.pool, &work.marker.id)?;
+        let key = subject_key(&work.marker.pool, work.marker.subject())?;
         let item = work.marker.index_key();
         loop {
             let Some(mut index) = read_at::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? else { break };
@@ -454,9 +468,20 @@ impl DueRegisters<'_> {
         index.value.keys().map(|item| DueMarker::from_index(pool, id, item).ok_or_else(|| invalid_key(item))).collect()
     }
 
+    pub async fn copy_to(&self, marker: &DueMarker, pool: &Pool) -> Result<()> {
+        if let Some(entry) = self.entry(marker).await? {
+            self.arm_body(&DueMarker { pool: pool.clone(), ..marker.clone() }, entry.body).await?;
+        }
+        Ok(())
+    }
+
     pub async fn rearm_failed(&self, work: &DueWork, at: Millis) -> Result<()> {
         let Some(entry) = self.entry(&work.marker).await?.filter(|entry| entry.generation == work.generation) else { return Ok(()) };
-        let later = DueMarker { at, ..work.marker.clone() };
+        let id = match work.marker.kind {
+            DueKind::Deadline | DueKind::DeadlineEdit => work.marker.id.clone(),
+            _ => format!("{}.{}", work.marker.subject(), work.generation.simple()),
+        };
+        let later = DueMarker { at, id, ..work.marker.clone() };
         self.arm_body(&later, entry.body).await?;
         self.clear_generation(&work.marker, work.generation).await
     }
@@ -469,7 +494,7 @@ impl DueRegisters<'_> {
     }
 
     async fn clear_generation(&self, marker: &DueMarker, generation: uuid::Uuid) -> Result<()> {
-        let key = subject_key(&marker.pool, &marker.id)?;
+        let key = subject_key(&marker.pool, marker.subject())?;
         let item = marker.index_key();
         while let Some(mut index) = read_at::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? {
             let Some(entry) = index.value.remove(&item).filter(|entry| entry.generation == generation) else { break };
@@ -549,10 +574,11 @@ mod tests {
         assert!(timers.split(&pool, &root).await.unwrap());
         let work = timers.due(&pool, &root, 10, 10).await.unwrap();
         timers.relocate(&work[0]).await.unwrap();
-        let later = DueMarker { at: 20, ..marker.clone() };
+        let later = (20..).map(|at| DueMarker { at, ..marker.clone() })
+            .find(|later| later.prefix() == root && root.child(later) == Some(child.clone())).unwrap();
         timers.arm(&later, "n").await.unwrap();
-        assert!(timers.due(&pool, &root, 30, 10).await.unwrap().is_empty());
-        assert_eq!(timers.due(&pool, &child, 30, 10).await.unwrap().into_iter()
+        assert!(timers.due(&pool, &root, Millis::MAX, 10).await.unwrap().is_empty());
+        assert_eq!(timers.due(&pool, &child, Millis::MAX, 10).await.unwrap().into_iter()
             .map(|work| work.marker).collect::<Vec<_>>(), [marker.clone(), later]);
         assert_eq!(timers.marker_name(&marker).await.unwrap().as_deref(), Some("name"));
     }

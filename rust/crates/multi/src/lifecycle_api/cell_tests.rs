@@ -443,6 +443,30 @@ async fn a_create_whose_source_its_writer_refuses_creates_nothing() {
 }
 
 #[tokio::test]
+async fn deadline_edits_replay_the_same_generation_and_leave_the_database_parked() {
+    use proto::edit_deadline_request::Edit;
+    let registers = registers();
+    let (api, local, _) = local_with_storage(&registers);
+    let backend = api.bind("alice");
+    let created = backend.create(create("orders", 1)).await.unwrap();
+    let db = db_of(&created.database_id);
+    let deadline = |retry, edit| proto::EditDeadlineRequest {
+        database_id: created.database_id.clone(), slot: "refresh".into(), retry_key: retry_key(retry), edit: Some(edit),
+    };
+    let p = pool("p");
+    let parked = rtdb_testkit::cell::head(&local.node.log, db).await;
+    let set = deadline(2, Edit::SetAtMillis(50_000));
+    let first = backend.edit_deadline(set.clone()).await.unwrap();
+    let moved = backend.edit_deadline(deadline(3, Edit::MoveAtMillis(70_000))).await.unwrap();
+    assert_ne!(first.event_id, moved.event_id);
+    assert_eq!(backend.edit_deadline(set).await.unwrap(), first);
+    let cancelled = backend.edit_deadline(deadline(4, Edit::Cancel(proto::Empty {}))).await.unwrap();
+    assert!(cancelled.event_id.is_empty());
+    assert!(registers.deadlines().state(&p, db).await.unwrap().unwrap().value.slots["refresh"].is_none());
+    assert_eq!(rtdb_testkit::cell::head(&local.node.log, db).await, parked);
+}
+
+#[tokio::test]
 async fn bind_source_and_unbind_source_reach_the_databases_writer() {
     let registers = registers();
     let (api, _, storage) = local_with_storage(&registers);
