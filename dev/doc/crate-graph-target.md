@@ -191,6 +191,7 @@ Its field groups give the cut, and the cut is the `rtdb-db` dissolution of [crat
 
 - the writer, an Active Object owning the seat, the epoch, append and flush;
 - the fold state, passive, the FoldMeta above;
+  it is already one value, the replayed `Committed`, set and cleared whole; the erase-ledger reads outlive it and the unrooted mark lasts one root, so neither joins it;
 - custody and erasure, a passive service over the fold;
 - the park lifecycle, a sealed `Seated | Parking | Parked` replacing the `parking`, `seat` and `assigned` fields.
 

@@ -470,6 +470,8 @@ Open questions this mapping leaves for Phase 3:
 - Whether `rtdb-db` stays one crate (one database's writer, Multi-only today) or dissolves into the writer, log and erasure crates above; and whether the standalone path through `replication` and the Multi path through `db::multi::pipeline` are one writer or two.
 - Whether fork and restore are writer acts on one history (as mapped) or cell lifecycle.
 - Fixes 10 to 12, which decide whether `store` can be a leaf and whether admission is pure.
+- What moving the erasure modules into `rtdb-erasure` still needs, since the writer no longer depends on them and `adapter_erase` runs over the writer's public port (`EraseSite`, `erase_publication`, `committed_since`):
+  `Collector` reads `DomainStorage`'s private fields (`store`, `units`, `domain`, `options`, `families`, the witnesses, `masking_marks`) and some twenty `pub(crate)` writer items (`tags`, `lineage`, `disposed`, `unrooted`, `custody_due`, `root_registry`, `retirements`, `multi::roots`, `page_cache`, `head::database_id`), each of which has to become a public accessor first; and the erasure tests share the `multi::tests` harness, which has to sit behind `test-util` before they can leave with the code.
 - Verification and bindings reference crate paths (`db` 554, `tx` 416, `index` 403, `multi` 364, `replication` 233); every move has to update them, and 166 references already name directories that no longer exist.
 
 ---
