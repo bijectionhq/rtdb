@@ -38,9 +38,13 @@ impl Collector {
 
     /// Raises [`ErasureIncident::DropUnreadableLate`](super::erasure::ErasureIncident::DropUnreadableLate) for the
     /// dropped `database`, whose disposal its caller found unfinished, once [`within_margin`](super::erasure::within_margin)
-    /// of `unreadable_by`, its drop's legal deadline; whether it did.
-    pub async fn page_unfinished_drop(&self, database: Uuid, unreadable_by: Timestamp) -> bool {
-        let late = super::erasure::within_margin(&self.storage, unreadable_by).await;
+    /// of `unreadable_by`, its drop's legal deadline; whether it did. A deadline its caller could not read
+    /// (`None`) cannot be judged clear of the margin, so it pages.
+    pub async fn page_unfinished_drop(&self, database: Uuid, unreadable_by: Option<Timestamp>) -> bool {
+        let late = match unreadable_by {
+            Some(unreadable_by) => super::erasure::within_margin(&self.storage, unreadable_by).await,
+            None => true,
+        };
         if late { super::erasure::ErasureIncident::DropUnreadableLate { database, unreadable_by }.raise(); }
         late
     }

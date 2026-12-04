@@ -743,14 +743,19 @@ impl Agent {
         step
     }
 
-    /// Pages `db`'s unfinished disposal against the deadline its drop act recorded in this pool.
+    /// Pages `db`'s unfinished disposal against the deadline its drop act recorded in this pool, or unconditionally where
+    /// that record cannot be read.
     async fn page_unfinished_drop(&self, db: uuid::Uuid) {
+        let collector = Collector::over(&self.databases.storage());
         match self.registers.drops().dropped(&self.pool, Db(db)).await {
             Ok(Some(record)) => {
-                Collector::over(&self.databases.storage()).page_unfinished_drop(db, Timestamp(record.unreadable_by_micros)).await;
+                collector.page_unfinished_drop(db, Some(Timestamp(record.unreadable_by_micros))).await;
             }
             Ok(None) => tracing::warn!(%db, "A disposal runs for a database whose drop records no deadline in this pool"),
-            Err(error) => tracing::warn!(%db, code = %error.code, "A drop's deadline is unread; the next disposal pass judges it"),
+            Err(error) => {
+                tracing::warn!(%db, code = %error.code, "A drop's deadline is unread; the unfinished disposal pages");
+                collector.page_unfinished_drop(db, None).await;
+            }
         }
     }
 

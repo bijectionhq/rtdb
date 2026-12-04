@@ -364,8 +364,8 @@ pub enum ErasureIncident {
     /// owes the destroy of `origin`'s custody key for `group`, which no pass has executed yet.
     DisposalAwaitsDestroy { database: Uuid, origin: Uuid, group: [u8; 16], deadline: Timestamp },
     /// The disposal of the dropped `database` is still unfinished within [`DEADLINE_MARGIN`] of `unreadable_by`, its
-    /// drop's legal deadline.
-    DropUnreadableLate { database: Uuid, unreadable_by: Timestamp },
+    /// drop's legal deadline, or with that deadline unread (`None`).
+    DropUnreadableLate { database: Uuid, unreadable_by: Option<Timestamp> },
 }
 
 pub const ERASURE_INCIDENT: &str = "rtdb.multi/erasure-incident";
@@ -435,7 +435,7 @@ impl ErasureIncident {
             }
             Self::DropUnreadableLate { database, unreadable_by } => {
                 erasure_incidents::record_drop_unreadable_late();
-                tracing::error!(metric = erasure_incidents::DROP_UNREADABLE_LATE_TOTAL, %database, unreadable_by = unreadable_by.0,
+                tracing::error!(metric = erasure_incidents::DROP_UNREADABLE_LATE_TOTAL, %database, unreadable_by = ?unreadable_by.map(|at| at.0),
                     "A dropped database's disposal is unfinished within the margin of the drop's legal deadline");
             }
         }
