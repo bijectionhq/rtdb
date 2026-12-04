@@ -241,6 +241,8 @@ The process registers the exchange with Flight through its call port.
 It lowers native transaction messages to writer inputs and encodes replies, cuts and protocol error details.
 The administration schema imports the native database schema for shared basis and error messages.
 `rtdb-store-api` owns the `rtdb.store.v1` messages and the release handshake in the protocol band.
+The Store API lowers append requests and writer fences, validates key ranges against the granted scope, and encodes append outcomes.
+The executable append predicate keeps the source path mounted by the Verus proofs.
 
 `OpenTransaction` in `rtdb-resolve` is the passive aggregate root for resolution of one transaction.
 `TransactionWrites` owns its staged writes, and `TransactionReads` owns the base read and opens each query against the current overlay.

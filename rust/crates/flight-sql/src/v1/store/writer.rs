@@ -1,12 +1,13 @@
 use rtdb_native_api::error;
 use prost::Message;
-use rtdb_index_writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
+use rtdb_index_writer::{StoreWriterFence, StoreWriterHandoff};
 use rtdb_auth::PlacementFence;
 use rtdb_node::{DatabaseAccess, SessionIdentity};
 use rtdb_tx::transact::{Outcome, Receipt, Transact};
 use tonic::Status;
 
-use super::{Call, Service, database_id, proto};
+use rtdb_store_api::{database_id, fence, ordered_claim};
+use super::{Call, Service, proto};
 
 pub(crate) const FENCE_WRITER: &str = "rtdb.store.v1.FenceWriter";
 pub(crate) const HANDOFF_WRITER: &str = "rtdb.store.v1.HandoffWriter";
@@ -14,24 +15,6 @@ pub(crate) const READ_WRITER_HANDOFF: &str = "rtdb.store.v1.ReadWriterHandoff";
 pub(crate) const CLAIM_WRITER: &str = "rtdb.store.v1.ClaimWriter";
 pub(crate) const WRITER_FENCE_HEADER: &str = "x-rtdb-store-writer-fence";
 pub(crate) const CLOSE_RECEIPT_HEADER: &str = "x-rtdb-store-close-receipt";
-
-pub(super) fn fence(epoch: u64, writer: Option<Vec<u8>>) -> Result<StoreWriterFence, Status> {
-    if epoch == 0 {
-        return Err(error::incorrect("A store writer epoch must be positive"));
-    }
-    let writer = writer.map(|writer| writer.try_into()
-        .map_err(|_| error::incorrect("A store writer identity has 16 bytes"))).transpose()?;
-    Ok(StoreWriterFence { epoch, writer })
-}
-
-pub(super) fn ordered_claim(fence: StoreWriterFence, generation: u64, claim: &[u8]) -> Result<StoreWriterClaim, Status> {
-    let claim: [u8; 16] = claim.try_into()
-        .map_err(|_| error::incorrect("A store writer claim has 16 bytes"))?;
-    if generation == 0 || claim == [0; 16] || fence.writer.is_none_or(|writer| writer == [0; 16]) {
-        return Err(error::incorrect("A store writer claim requires its ordered generation and claim identity"));
-    }
-    Ok(StoreWriterClaim { fence, generation, claim })
-}
 
 fn close_reply(
     receipt: Receipt, expected: [u8; 16], expected_epoch: Option<u64>,

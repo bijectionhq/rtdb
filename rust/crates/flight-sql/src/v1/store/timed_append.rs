@@ -13,7 +13,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, TimedLogCutoff, Timestamp};
 use tokio::sync::oneshot;
 use tonic::{Response, Status, Streaming, metadata::MetadataMap};
 
-use super::{StoreAppendInput, TIMED_APPEND_CAPABILITY, append_reply, proto};
+use rtdb_store_api::{StoreAppendInput, append_reply, database_id};
+use super::{TIMED_APPEND_CAPABILITY, proto};
 use rtdb_flight_wire as wire;
 use crate::{
     TimedStoreWriter,
@@ -34,7 +35,7 @@ pub(crate) fn requested_database_id(metadata: &MetadataMap) -> Result<Option<[u8
         (None, None) => Ok(None),
         (Some(version), Some(pin)) if version == "1" && values.next().is_none() && pins.next().is_none() => {
             let bytes = pin.to_bytes().map_err(|_| error::incorrect("Invalid timed Store database id header"))?;
-            let database_id = super::database_id(&bytes)?;
+            let database_id = database_id(&bytes)?;
             if database_id == [0; 16] {
                 return Err(error::incorrect("Timed Store requires a nonzero database id"));
             }

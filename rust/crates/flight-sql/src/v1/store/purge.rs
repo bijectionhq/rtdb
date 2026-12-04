@@ -8,8 +8,8 @@ use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
 use rtdb_types::{Anomaly, AnomalyCategory, rtdb_v1::Basis};
 use tonic::Status;
 
-use super::{Call, Service, database_id, proto, ranges, writer};
-use rtdb_store_api::StoreRelease;
+use rtdb_store_api::{StoreRelease, database_id, fence, ordered_claim, ranges};
+use super::{Call, Service, proto};
 
 pub(crate) const PURGE_FLOOR: &str = "rtdb.store.v1.PurgeFloor";
 pub(crate) const PURGE_WRITER_HEADER: &str = "x-rtdb-store-purge-writer";
@@ -40,8 +40,8 @@ impl TryFrom<proto::PurgeFloorRequest> for PurgePlan {
             return Err(error::incorrect("A purge floor names its writer and retention guards"));
         }
         let binding = request.writer_fence.ok_or_else(|| error::incorrect("A purge floor requires its ordered writer claim"))?;
-        let fence = writer::fence(binding.epoch, Some(binding.writer))?;
-        let writer = writer::ordered_claim(fence, binding.generation, &binding.claim)?;
+        let fence = fence(binding.epoch, Some(binding.writer))?;
+        let writer = ordered_claim(fence, binding.generation, &binding.claim)?;
         Ok(Self { since: Basis::new(database_id, since), keep_from, retention_micros, reads: ranges(request.reads)?, writer })
     }
 }

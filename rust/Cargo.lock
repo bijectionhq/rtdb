@@ -6692,6 +6692,13 @@ dependencies = [
  "prost",
  "prost-build",
  "protoc-bin-vendored",
+ "rtdb-auth",
+ "rtdb-columnar",
+ "rtdb-index",
+ "rtdb-index-writer",
+ "rtdb-native-api",
+ "rtdb-tx",
+ "rtdb-types",
  "tonic",
 ]
 

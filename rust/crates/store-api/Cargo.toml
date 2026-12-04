@@ -8,6 +8,13 @@ publish.workspace = true
 
 [dependencies]
 prost.workspace = true
+rtdb-auth.workspace = true
+rtdb-columnar.workspace = true
+rtdb-index.workspace = true
+rtdb-index-writer.workspace = true
+rtdb-native-api.workspace = true
+rtdb-tx.workspace = true
+rtdb-types.workspace = true
 store.workspace = true
 tonic = "=0.14.5"
 

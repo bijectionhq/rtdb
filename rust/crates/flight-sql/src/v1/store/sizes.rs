@@ -3,7 +3,8 @@ use prost::Message;
 use rtdb_node::{DatabaseAccess, SessionIdentity};
 use tonic::Status;
 
-use super::{Call, Service, proto, within};
+use rtdb_store_api::within;
+use super::{Call, Service, proto};
 
 pub(in crate::v1) const STORAGE_SIZES: &str = "rtdb.store.v1.StorageSizes";
 

@@ -16,7 +16,7 @@ pub(crate) fn probe(headers: &MetadataMap, handshake: bool) -> Result<Option<[u8
         return Err(error::incorrect("A Store access probe belongs on a new handshake and names one database id"));
     }
     let bytes = value.to_bytes().map_err(|_| error::incorrect("Invalid Store access probe"))?;
-    Ok(Some(super::database_id(&bytes)?))
+    Ok(Some(rtdb_store_api::database_id(&bytes)?))
 }
 
 pub(crate) fn store_denial(caller: &Caller<rtdb_auth::Principal>, database: &Database, expected: [u8; 16]) -> Status {
