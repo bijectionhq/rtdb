@@ -301,6 +301,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `test(node): the native suite reads placed attachments` (codex-nativetests): built: no. Run `cargo check --locked -p rtdb-node --features testing --tests` and `cargo test --locked -p rtdb-node --features testing --test native`. The native SQL snapshot-token cases still need the placed query context to install the issuer and admission in `node/src/sql_snapshots.rs`.
 
+- `test(flight-sql): non-ordinal union updates survive writer restart` (codex-nativetests): built: no. Run `cargo check --locked -p rtdb-flight-sql --test flight` and `cargo test --locked -p rtdb-flight-sql --test flight prepared_update_with_non_ordinal_union_arguments_survives_writer_restart`.
+
 ## Regressions
 
 - Resolved by deletion (`refactor(db,conformance,tools)!: delete the classic replication crate`, eg-s6/b2): flight-sql Store Append returning Internal "Source reader did not advance" lived in `replication/src/driver/intake.rs`, which no longer exists, and no node runs the classic intake.

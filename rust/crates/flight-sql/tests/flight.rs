@@ -563,8 +563,8 @@ async fn prepared_updates_coalesce_compatible_parameter_layouts_across_uploads()
 }
 
 #[tokio::test]
-async fn prepared_update_replays_non_ordinal_union_arguments_from_classic_source() {
-    use arrow_array::{Array, ArrayRef, ListArray, UnionArray, cast::AsArray};
+async fn prepared_update_with_non_ordinal_union_arguments_survives_writer_restart() {
+    use arrow_array::{Array, ArrayRef, ListArray, UnionArray};
     use arrow_buffer::OffsetBuffer;
     use arrow_schema::UnionFields;
     use rtdb_types::Value;
@@ -596,23 +596,9 @@ async fn prepared_update_replays_non_ordinal_union_arguments_from_classic_source
         vec![page(vec![3], vec![0], vec![2]), page(vec![42, 42], vec![0, 1], vec![1, 3])],
     ).await;
 
-    let log = client.query("SELECT tx_ops FROM xt.source_log_msgs WHERE msg_id BETWEEN 0 AND 100 ORDER BY msg_id DESC LIMIT 1").await;
-    let logged = log[0].column(0).as_string::<i32>().value(0);
-    assert!(logged.contains(sql), "{logged}");
-    let (_, args) = logged.split_once(":args #bytes \"").unwrap();
-    let (hex, _) = args.split_once('"').unwrap();
-    let ipc = hex.as_bytes().chunks_exact(2).map(|pair| {
-        u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap()
-    }).collect::<Vec<_>>();
-    let (schema, pages) = rtdb_format::ipc::read_stream(ipc.into()).unwrap();
-    assert_eq!(schema.fields().iter().map(|field| field.name().as_str()).collect::<Vec<_>>(), ["?_0", "?_1"]);
-    assert_eq!(pages.len(), 1);
-    let items = pages[0].column(0).as_list::<i32>().values().as_union();
-    assert_eq!(items.type_ids().as_ref(), &[1, 0, 0]);
-    let DataType::Union(fields, _) = items.data_type() else { unreachable!() };
-    assert_eq!(fields.iter().map(|(id, _)| id).collect::<Vec<_>>(), [0, 1]);
-    assert_eq!(pages[0].column(1).as_primitive::<arrow_array::types::Int64Type>().values().as_ref(), &[2, 1, 3]);
-
+    drop(client);
+    let running = running.restart().await;
+    let mut client = Client::connect(&running.server, None).await;
     let result = client.query("SELECT v FROM docs ORDER BY _id").await;
     let rows = result.iter().flat_map(|batch| (0..batch.num_rows()).map(move |row| {
         rtdb_columnar::read_value(batch.schema_ref().field(0), batch.column(0).as_ref(), row).unwrap()
