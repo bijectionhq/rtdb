@@ -940,7 +940,7 @@ fn mutation_layout_batch(
                 declared.insert(name.clone(), ty);
             }
             observed = Some(match observed {
-                Some(previous) => rtdb_index_catalog::merge_column_types(&previous, &fields),
+                Some(previous) => rtdb_types::merge_column_types(&previous, &fields),
                 None => fields,
             });
         }

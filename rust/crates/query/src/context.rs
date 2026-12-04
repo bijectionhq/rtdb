@@ -392,7 +392,7 @@ impl CatalogSnapshot {
             if !snapshot.contains_table(table) { continue; }
             include_table_oid(&mut oid, snapshot, table)?;
             let next = snapshot.column_types(table);
-            columns = Some(match columns { Some(previous) => rtdb_index_catalog::merge_column_types(&previous, &next), None => next });
+            columns = Some(match columns { Some(previous) => rtdb_types::merge_column_types(&previous, &next), None => next });
         }
         let mut columns = columns.unwrap_or_default();
         if self.admits_archive_history(&name) {

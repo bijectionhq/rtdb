@@ -16,7 +16,8 @@ use rtdb_types::{kernel::Pos, Anomaly, EntityId, EventHeader, EventOp, EventPosi
 
 use crate::prepared_order::{same_stage_order, shift_metadata_position};
 use crate::Snapshot;
-use rtdb_index_catalog::{TableMeta, absent_type, declare_column_types, merge_column_types};
+use rtdb_index_catalog::TableMeta;
+use rtdb_types::{absent_type, declare_column_types, merge_column_types};
 
 #[derive(Debug)]
 pub struct IndexBatch {
@@ -686,7 +687,7 @@ impl LiveTable {
     fn append_with_layout(&self, write: &TableWrite, system_time: Timestamp, pack: bool) -> Result<Self> {
         let mut next = self.with_appended_schema(&write.column_types, system_time)?;
         if !write.declared_columns.is_empty() {
-            rtdb_index_catalog::add_declarations(Arc::make_mut(&mut next.declared_columns), &write.declared_columns);
+            rtdb_types::add_declarations(Arc::make_mut(&mut next.declared_columns), &write.declared_columns);
         }
         if let Some(batch) = &write.batch {
             self.validate_append(std::iter::once(batch.as_ref()), system_time)?;
@@ -2515,7 +2516,7 @@ fn appended_versions_keep_their_own_column_types_and_declarations_while_sharing_
         let (column_types, declarations) = expected.last().unwrap();
         let column_types = merge_column_types(column_types, write.column_types());
         let mut declarations = declarations.clone();
-        rtdb_index_catalog::add_declarations(&mut declarations, write.declared_columns());
+        rtdb_types::add_declarations(&mut declarations, write.declared_columns());
         if identical_types(&column_types, previous.column_types()) {
             assert!(Arc::ptr_eq(&next.column_types, &previous.column_types));
         }

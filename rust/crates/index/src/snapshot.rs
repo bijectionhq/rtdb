@@ -7,7 +7,8 @@ use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, LineageKeys, LogicalTyp
 
 use crate::{CatalogTrie, LiveIndex, LiveTable, StagedWrite, TrieCatalog};
 use rtdb_types::catalog::TableEntry;
-use rtdb_index_catalog::{TableCatalog, absent_type};
+use rtdb_index_catalog::TableCatalog;
+use rtdb_types::absent_type;
 
 #[derive(Clone)]
 struct CatalogRead { permit: Arc<dyn std::any::Any + Send + Sync> }
@@ -377,7 +378,7 @@ impl Snapshot {
         let mut declarations = self.visible.table_catalog.metadata(table)
             .map_or_else(StructFields::new, |metadata| metadata.declared_columns.clone());
         for live in self.visible.applied_segments(table) {
-            rtdb_index_catalog::add_declarations(&mut declarations, live.declared_columns());
+            rtdb_types::add_declarations(&mut declarations, live.declared_columns());
         }
         declarations
     }
