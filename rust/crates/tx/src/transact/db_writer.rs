@@ -154,13 +154,15 @@ impl<'a> Reads<'a> {
     /// cost is this read, bounded by the request's admission.
     pub(crate) fn table(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>> {
         let entries = StoreReads::range(self, table, &[], &[])?;
-        Ok(entries.iter().filter_map(|(_, events)| {
+        let mut entities = Vec::with_capacity(entries.len());
+        for (_, events) in entries.iter() {
             let id = events.iter().find_map(|event| match &event.operation {
-                StoredOperation::Put(cells) => cells.get("_id")?.entity_id().ok(),
+                StoredOperation::Put(cells) => cells.get("_id").map(Value::owned_entity_id),
                 _ => None,
-            })?;
-            Some((id, versions(events)))
-        }).collect())
+            });
+            if let Some(id) = id { entities.push((id?, versions(events))); }
+        }
+        Ok(entities)
     }
 
     /// Whether an erase of `iid` committed after `at`. [`Self::history`] stops at an erase, so
@@ -229,7 +231,7 @@ pub enum Effect {
 impl Effect {
     pub(crate) fn row_key(&self) -> Option<(&TableRef, EntityId)> {
         match self {
-            Self::Put { table, cells, .. } => Some((table, cells.get("_id")?.entity_id().ok()?)),
+            Self::Put { table, cells, .. } => Some((table, cells.get("_id")?.owned_entity_id().ok()?)),
             Self::Delete { table, id, .. } | Self::Erase { table, id } => Some((table, id.clone())),
             Self::EraseIid { .. } | Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_) | Self::StoreSize { .. }
             | Self::CountGroup { .. } => None,

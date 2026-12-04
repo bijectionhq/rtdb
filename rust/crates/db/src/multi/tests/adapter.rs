@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use rtdb_logkeeper::log::{DbId, HeadVersion, Log, Next};
 use rtdb_tx::adapter::{self, Branch, Evidence, Guard, Key, Refusal};
-use rtdb_tx::transact::Receipt;
+use rtdb_tx::transact::{Outcome, Receipt};
 use rtdb_types::ADAPTER_FENCED;
 
 use super::*;
@@ -180,6 +180,19 @@ async fn a_writer_woken_again_on_a_handed_off_residence_is_no_longer_handed_off(
     writer.open_writer(won).await.unwrap();
     assert!(!writer.handed_off());
     assert_eq!(writer.role(), Role::Writer(crate::db_log::Epoch(handed.version + 1)));
+}
+
+#[tokio::test]
+async fn a_byte_table_holding_keys_is_not_read_as_empty_by_a_visibility_declaration() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    submit(&mut writer, epoch, write).await;
+
+    let visibility = rtdb_tx::transact::Declaration::Visibility(rtdb_index::fold_meta::Visibility { column: "label".into() });
+    let declared = writer.transact(&request(2, Op::Declare { table: bytes_table(), change: visibility })).await.unwrap();
+    assert!(matches!(&declared.outcome, Outcome::Refused { error } if error.code == "rtdb/visibility-declaration"), "{declared:?}");
 }
 
 #[tokio::test]

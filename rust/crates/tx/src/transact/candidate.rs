@@ -377,7 +377,7 @@ impl<'a> Candidate<'a> {
         for iid in iids {
             let id = if self.tallied(table) {
                 self.view.reads.history_iid(table, *iid)?.iter()
-                    .find_map(|version| version.cells.as_ref()?.get("_id")?.entity_id().ok())
+                    .find_map(|version| version.cells.as_ref()?.get("_id")?.owned_entity_id().ok())
             } else {
                 None
             };
