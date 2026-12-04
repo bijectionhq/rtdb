@@ -29,7 +29,6 @@ mod jobs;
 pub mod lineage;
 pub mod lineage_secrets;
 pub mod root_registry;
-mod source_credentials;
 pub mod receipt_seals;
 pub mod tags;
 pub(crate) use tags::WriterUploadTag;
@@ -37,7 +36,6 @@ use rtdb_storage::versioned;
 
 pub use lineage::{ChildBirth, MAX_FORK_FANOUT, child_birth};
 pub use lineage_secrets::{KeyHomeLineageSecrets, lineage_of};
-pub use source_credentials::KeyHomeSourceCredentials;
 pub(crate) use lineage_secrets::record_birth;
 pub(crate) use lineage::{Birth, close_edge, lineage as lineage_manifest, open_edge, record_child, root_edge};
 #[cfg(test)]

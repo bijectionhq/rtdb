@@ -1514,7 +1514,7 @@ rule SourceCredentialIsDereferencedFromTheKeyHome {
     -- The source factory dereferences it each time it opens the binding's driver or polls upstream for a parked database; nothing else holds the secret, and no node configuration, remote alias or lifecycle request carries it.
     -- Settings that name a remote are refused, and a reference that names no entry refuses `rtdb/source-credential`.
     -- The operator provisions and rotates an entry with the key home's write role, out of band.
-    -- See: writer/src/domain/source_credentials.rs (KeyHomeSourceCredentials), node/src/postgres.rs, node/src/kafka_connect.rs, multi/src/main.rs (source-credential)
+    -- See: crypt/src/source_credentials.rs (KeyHomeSourceCredentials), node/src/postgres.rs, node/src/kafka_connect.rs, multi/src/main.rs (source-credential)
     when: SourceOpenedOrPolled(database, binding)
 
     requires: SourceRunsOn(database)

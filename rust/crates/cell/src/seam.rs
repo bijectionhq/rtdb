@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_writer::{ChildBirth, Roll, Withdrawn};
-use rtdb_index_meta::{CredentialRef, SourceCursor};
+use rtdb_types::source::CredentialRef;
+use rtdb_index_meta::{SourceCursor};
 use rtdb_directory::{Db, Millis};
 use rtdb_directory::registers::due::DueKind;
 use rtdb_directory::registers::named::SurvivingCut;

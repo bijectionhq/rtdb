@@ -5188,6 +5188,7 @@ dependencies = [
  "aws-sdk-kms",
  "aws-sdk-s3",
  "bytes",
+ "keyhome",
  "parking_lot",
  "ring",
  "rtdb-storage",
@@ -5946,6 +5947,7 @@ dependencies = [
  "rtdb-azure",
  "rtdb-cell",
  "rtdb-columnar",
+ "rtdb-crypt",
  "rtdb-directory",
  "rtdb-edge",
  "rtdb-erasure",
@@ -6894,7 +6896,6 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
- "zeroize",
 ]
 
 [[package]]

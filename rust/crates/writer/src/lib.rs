@@ -5,7 +5,7 @@ mod multi;
 mod replay;
 
 pub use domain::{
-    ChildBirth, Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, JobPacing, KeyHomeLineageSecrets, KeyHomeSourceCredentials,
+    ChildBirth, Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, JobPacing, KeyHomeLineageSecrets,
     WorkerDirectory, child_birth, lineage_of,
 };
 pub use multi::{

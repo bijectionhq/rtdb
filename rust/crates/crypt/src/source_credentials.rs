@@ -11,10 +11,29 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use bytes::{Bytes, BytesMut, BufMut};
 use keyhome::{Key32, KeyBucket, Kms};
-use rtdb_index_meta::CredentialRef;
+use rtdb_types::source::CredentialRef;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use rtdb_tx::external_source::{SourceCredentials, SourceSecret};
+/// A source's credential, dereferenced from the key home: the connection its kind opens, secret included, encoded by that
+/// kind. Zeroed when dropped, and never printed.
+pub struct SourceSecret(zeroize::Zeroizing<Vec<u8>>);
+
+impl SourceSecret {
+    pub fn new(bytes: Vec<u8>) -> Self { Self(zeroize::Zeroizing::new(bytes)) }
+
+    pub fn expose(&self) -> &[u8] { &self.0 }
+}
+
+impl std::fmt::Debug for SourceSecret {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("SourceSecret([redacted])") }
+}
+
+/// Where a source factory dereferences a binding's [`CredentialRef`]: the storage domain's key home.
+#[async_trait]
+pub trait SourceCredentials: Send + Sync {
+    /// The credential `credential` names; refuses `rtdb/source-credential` when it names no key-home entry.
+    async fn dereference(&self, credential: &CredentialRef) -> Result<SourceSecret>;
+}
 
 const MAGIC: &[u8; 8] = b"RTDBSC1\0";
 

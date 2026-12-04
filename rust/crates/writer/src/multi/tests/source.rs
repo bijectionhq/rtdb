@@ -1,6 +1,7 @@
 //! An external source ingested by the database's writer: each batch's rows and cursor commit in one record.
 
-use rtdb_index_meta::{CredentialRef, PgPosition, SourceBinding, SourceCursor, SourcePosition};
+use rtdb_types::source::CredentialRef;
+use rtdb_index_meta::{PgPosition, SourceBinding, SourceCursor, SourcePosition};
 use rtdb_tx::transact::Outcome;
 
 use super::*;

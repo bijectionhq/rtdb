@@ -1,3 +1,4 @@
+use rtdb_types::source::CredentialRef;
 //! An external source's binding and cursor, folded with the database (`dev/doc/multi-external-sources.md`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -99,23 +100,6 @@ pub struct Reinstated {
     pub table: TableRef,
     pub iid: Iid,
     pub erases: Vec<EraseRef>,
-}
-
-/// A reference to a credential kept in the storage domain's key home. It names the secret and never holds it, so a
-/// fold, a checkpoint or a fork child carries no secret.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CredentialRef(String);
-
-impl CredentialRef {
-    pub fn new(key_home_name: impl Into<String>) -> Result<Self> {
-        let name = key_home_name.into();
-        if name.is_empty() {
-            return Err(Anomaly::incorrect("rtdb/source-credential", "A source credential reference names a key-home entry"));
-        }
-        Ok(Self(name))
-    }
-
-    pub fn key_home_name(&self) -> &str { &self.0 }
 }
 
 /// The declaration of a database's external source. Only the database `owner` runs it, so a fork child, which inherits

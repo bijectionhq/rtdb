@@ -4,7 +4,8 @@ use prost::Message;
 use prost_types::Any;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_index_meta::{SourceBinding, SourceCursor};
-use rtdb_tx::external_source::{IngestPort, SourceCredentials, SourceFactory, SourceSecret, SourceStart};
+use rtdb_crypt::source_credentials::{SourceCredentials, SourceSecret};
+use rtdb_tx::external_source::{IngestPort, SourceFactory, SourceStart};
 use rtdb_kafka::KafkaClusterConfig;
 use rtdb_kafka_connect::{DateEnvironment, DocsIndexer, PluginRegistry, RecordIndexer, SourceConfig, SourceDriver, SourceObserver, SourceOptions, DOCS_TYPE, SOURCE_TYPE, proto, resume_offset, watermarks};
 use rtdb_types::{Anomaly, Result, TableRef};
@@ -155,7 +156,7 @@ fn invalid_credential(message: impl Into<String>) -> Anomaly { Anomaly::incorrec
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use rtdb_index_meta::CredentialRef;
+    use rtdb_types::source::CredentialRef;
     use rtdb_tx::external_source::SourceWrite;
     use rtdb_kafka_connect::SinkRecord;
     struct Indexer;

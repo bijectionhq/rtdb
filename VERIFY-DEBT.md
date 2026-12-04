@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(crypt): own source credential storage and access` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-crypt --lib source_credentials and cargo check --locked -p rtdb-multi -p rtdb-node -p rtdb-server -p rtdb-writer --tests.
+
 - `refactor(storage): own retirement record I/O` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-writer --lib tests::reclamation and cargo check --locked -p rtdb-erasure --tests.
 
 - `refactor(storage): own the unrooted publication register` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-storage --lib unrooted and cargo check --locked -p rtdb-writer -p rtdb-erasure --tests.

@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_index_meta::{CredentialRef, FoldMeta, SourceBinding, SourceCursor, SourcePosition};
+use rtdb_index_meta::{FoldMeta, SourceBinding, SourceCursor, SourcePosition};
 use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 
@@ -68,27 +68,6 @@ pub struct SourceStart {
 #[async_trait]
 pub trait SourceDriver: Send {
     async fn run(self: Box<Self>, start: SourceStart, port: Arc<dyn IngestPort>, cancellation: CancellationToken) -> Result<()>;
-}
-
-/// A source's credential, dereferenced from the key home: the connection its kind opens, secret included, encoded by that
-/// kind. Zeroed when dropped, and never printed.
-pub struct SourceSecret(zeroize::Zeroizing<Vec<u8>>);
-
-impl SourceSecret {
-    pub fn new(bytes: Vec<u8>) -> Self { Self(zeroize::Zeroizing::new(bytes)) }
-
-    pub fn expose(&self) -> &[u8] { &self.0 }
-}
-
-impl std::fmt::Debug for SourceSecret {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("SourceSecret([redacted])") }
-}
-
-/// Where a source factory dereferences a binding's [`CredentialRef`]: the storage domain's key home.
-#[async_trait]
-pub trait SourceCredentials: Send + Sync {
-    /// The credential `credential` names; refuses `rtdb/source-credential` when it names no key-home entry.
-    async fn dereference(&self, credential: &CredentialRef) -> Result<SourceSecret>;
 }
 
 /// A source kind: it checks a binding's settings before the binding is folded, opens a driver for a running one, and

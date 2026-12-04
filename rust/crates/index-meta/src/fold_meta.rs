@@ -56,7 +56,7 @@ pub use custody_placement::{
 pub use custody_release::{CustodyCarrierAuthority, CustodyRelease, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use source::{
-    CredentialRef, EraseRef, PgPosition, Reinstated, SourceBinding, SourceCursor, SourcePhase, SourcePosition, rebound as source_rebound,
+    EraseRef, PgPosition, Reinstated, SourceBinding, SourceCursor, SourcePhase, SourcePosition, rebound as source_rebound,
 };
 pub use scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
 use scoped_hold::HeldScope;

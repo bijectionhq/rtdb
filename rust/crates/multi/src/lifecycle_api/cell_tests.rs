@@ -9,7 +9,7 @@ use bytes::Bytes;
 use rtdb_adapter::LifecycleBackend;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
-use rtdb_index_meta::CredentialRef;
+use rtdb_types::source::CredentialRef;
 use rtdb_directory::{Cell, Db, Pool, Registers};
 use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_directory::registers::retry::RetryId;

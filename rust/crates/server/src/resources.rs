@@ -24,7 +24,7 @@ pub(crate) fn open_disk_cache(
 /// The external source kinds a Multi node runs, by binding kind, each dereferencing a binding's credential through
 /// `credentials`, its storage domain's key home.
 #[cfg(feature = "multi")]
-pub fn source_factories(credentials: &Arc<dyn rtdb_tx::external_source::SourceCredentials>, memory: &Arc<MemoryBudget>, clock: &'static dyn rtdb_types::HostClock) -> rtdb_tx::external_source::SourceFactories {
+pub fn source_factories(credentials: &Arc<dyn rtdb_crypt::source_credentials::SourceCredentials>, memory: &Arc<MemoryBudget>, clock: &'static dyn rtdb_types::HostClock) -> rtdb_tx::external_source::SourceFactories {
     #[cfg(not(feature = "kafka-connect"))]
     let _ = clock;
     #[allow(unused_mut)]
@@ -46,9 +46,9 @@ pub fn source_factories(credentials: &Arc<dyn rtdb_tx::external_source::SourceCr
 
 /// The source credentials kept in the key home of `settings`' storage domain.
 #[cfg(feature = "multi")]
-pub async fn domain_source_credentials(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_writer::KeyHomeSourceCredentials> {
+pub async fn domain_source_credentials(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_crypt::source_credentials::KeyHomeSourceCredentials> {
     let (primary, secondary, kms) = domain_key_media(settings).await?;
-    rtdb_writer::KeyHomeSourceCredentials::new(settings.domain.as_str(), primary, secondary, kms)
+    rtdb_crypt::source_credentials::KeyHomeSourceCredentials::new(settings.domain.as_str(), primary, secondary, kms)
 }
 
 /// Opens the domain's `BucketKeyService` on its two key media: S3 buckets with KMS clients for each key's region, or

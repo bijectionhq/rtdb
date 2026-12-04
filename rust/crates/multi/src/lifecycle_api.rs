@@ -1517,7 +1517,7 @@ fn declaration(spec: &proto::SourceSpec) -> Result<SourceDeclaration> {
     if spec.kind.is_empty() {
         return Err(Anomaly::incorrect("rtdb.multi/source-spec", "A source names its kind"));
     }
-    Ok(SourceDeclaration { kind: spec.kind.clone(), settings: spec.settings.to_vec(), credential: rtdb_index_meta::CredentialRef::new(spec.credential.clone())? })
+    Ok(SourceDeclaration { kind: spec.kind.clone(), settings: spec.settings.to_vec(), credential: rtdb_types::source::CredentialRef::new(spec.credential.clone())? })
 }
 
 /// An explicit `SourceCursor` as the fold holds it.

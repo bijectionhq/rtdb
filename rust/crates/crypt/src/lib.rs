@@ -240,3 +240,5 @@ pub fn erased_under_view() -> Anomaly {
 mod record_tests;
 #[cfg(test)]
 mod tests;
+
+pub mod source_credentials;
