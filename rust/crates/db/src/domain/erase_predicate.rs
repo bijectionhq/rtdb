@@ -109,11 +109,14 @@ impl PredicateErase<'_> {
         member != self.issuer && self.scope.contains(&member) && !self.resolutions.complete(member, self.t_e)
     }
 
-    /// Whether the predicate key is spent: every database of the scope with a root, `rooted`, is `covered` by the job,
-    /// and every one but the issuer has a complete resolution.
-    pub(crate) fn key_spent(&self, rooted: &BTreeSet<Uuid>, covered: &BTreeSet<Uuid>) -> bool {
-        self.scope.iter().filter(|database| rooted.contains(database)).all(|database| {
-            covered.contains(database) && (*database == self.issuer || self.resolutions.complete(*database, self.t_e))
+    /// Whether the predicate key is spent, so that no root a fork can still be cut from needs it: every database of the
+    /// scope not `disposed` has a complete resolution, the issuer's being its entry, and every one with a root, `rooted`,
+    /// is `covered` by the job. A database with no root yet is resolved by its writer, whose log a fork may still be
+    /// cut from.
+    pub(crate) fn key_spent(&self, disposed: &BTreeSet<Uuid>, rooted: &BTreeSet<Uuid>, covered: &BTreeSet<Uuid>) -> bool {
+        self.scope.iter().filter(|database| !disposed.contains(database)).all(|database| {
+            (!rooted.contains(database) || covered.contains(database))
+                && (*database == self.issuer || self.resolutions.complete(*database, self.t_e))
         })
     }
 }
@@ -208,16 +211,22 @@ mod tests {
     }
 
     #[test]
-    fn the_predicate_key_is_spent_once_every_rooted_database_of_the_scope_is_covered_and_completely_resolved() {
+    fn the_predicate_key_is_spent_once_every_live_database_of_the_scope_is_completely_resolved_and_every_rooted_one_covered() {
         let scope = [ISSUER, CHILD, GRANDCHILD];
         let mut resolutions = Resolutions::default();
+        let none = BTreeSet::new();
         let rooted = BTreeSet::from([ISSUER, CHILD]);
         let covered = BTreeSet::from([ISSUER, CHILD]);
-        assert!(!erase(&scope, &resolutions).key_spent(&rooted, &covered));
+        assert!(!erase(&scope, &resolutions).key_spent(&none, &rooted, &covered));
         resolutions.insert(CHILD, Resolver::Root { through: 7, cut: Timestamp(99) }, iids(&[2]));
-        assert!(!erase(&scope, &resolutions).key_spent(&rooted, &covered), "a root cut before the erase is not complete");
+        assert!(!erase(&scope, &resolutions).key_spent(&none, &rooted, &covered), "a root cut before the erase is not complete");
         resolutions.insert(CHILD, Resolver::Root { through: 8, cut: Timestamp(101) }, iids(&[2]));
-        assert!(erase(&scope, &resolutions).key_spent(&rooted, &covered), "a database with no root holds nothing to resolve");
-        assert!(!erase(&scope, &resolutions).key_spent(&rooted, &BTreeSet::from([CHILD])), "the issuer is not covered yet");
+        assert!(!erase(&scope, &resolutions).key_spent(&none, &rooted, &covered),
+            "a database with no root yet may hold versions at or below t_e in its log, which a fork can be cut from");
+        assert!(erase(&scope, &resolutions).key_spent(&BTreeSet::from([GRANDCHILD]), &rooted, &covered),
+            "a disposed database is read by nothing");
+        resolutions.insert(GRANDCHILD, Resolver::Writer, iids(&[3]));
+        assert!(erase(&scope, &resolutions).key_spent(&none, &rooted, &covered));
+        assert!(!erase(&scope, &resolutions).key_spent(&none, &rooted, &BTreeSet::from([CHILD])), "the issuer is not covered yet");
     }
 }

@@ -1675,6 +1675,23 @@ async fn a_predicate_that_names_no_row_of_its_issuer_erases_the_rows_a_fork_chil
 }
 
 #[tokio::test]
+async fn a_fork_cut_below_a_predicate_erase_after_its_key_is_destroyed_reads_without_the_matching_rows() {
+    let (cell, mut parent, mut child, (early_at, early_root)) = a_family_whose_parent_holds_no_row_in_range().await;
+    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    cell.past_lease();
+    child.refresh_ledgers().await.unwrap();
+    child.retained_root(None).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    cell.storage.collector().run_erasures(DATABASE).await.unwrap().remove(&erased.basis.position()).unwrap();
+    assert!(predicate_key_destroyed(&cell, 9).await);
+
+    child.fork(rtdb_lineage::LineageDbId(NINTH), early_at).await.unwrap();
+    cell.child_for(NINTH, CHILD, early_at, early_root).await;
+    let fork = cell.reader(NINTH).await;
+    assert_eq!(visible_docs(&fork).await, 2, "the fork at the child's root cut before the erase reads z and y, and no sb");
+}
+
+#[tokio::test]
 async fn an_erased_store_keys_nomination_is_erased_punctured_and_audited_with_its_row() {
     use rtdb_index::store::{store_keys_table, store_table};
     let cell = Cell::new();

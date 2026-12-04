@@ -860,7 +860,9 @@ impl Collector {
     }
 
     /// Destroys the predicate key of `issuer`'s erase at `position` once it is spent: every rooted member of its scope
-    /// covered by the job at its newest root, and every one but the issuer completely resolved. Repeatable.
+    /// covered by the job at its newest root, and every database of its scope not disposed but the issuer completely
+    /// resolved. A complete resolution reads every root a fork can still be cut from, so after it the keyed iids it
+    /// recorded stand in for the predicate. Repeatable.
     async fn spend_predicate_key(&self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], members: &[Member]) -> Result<()> {
         let domain = self.storage.domain.as_str();
         let recorded = erase_progress::covered(self.storage.store.as_ref(), domain, issuer, position).await?;
@@ -870,8 +872,14 @@ impl Collector {
         let rooted: BTreeSet<Uuid> = members.iter().map(|member| member.database).collect();
         let resolutions = erase_ledger::resolutions(self.storage.store.as_ref(), domain, issuer, position).await?;
         let scope = entry.scope();
+        let mut disposed = BTreeSet::new();
+        for database in scope.iter().filter(|database| !rooted.contains(database)) {
+            if super::disposed(self.storage.store.as_ref(), *database).await? {
+                disposed.insert(*database);
+            }
+        }
         let erase = PredicateErase { issuer, t_e: entry.t_e, scope: &scope, resolutions: &resolutions };
-        if !erase.key_spent(&rooted, &covered) { return Ok(()); }
+        if !erase.key_spent(&disposed, &rooted, &covered) { return Ok(()); }
         self.predicate_vault(issuer).revoke(key_id(issuer, request)).await
     }
 
