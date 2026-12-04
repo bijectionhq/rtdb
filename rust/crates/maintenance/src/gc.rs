@@ -12,7 +12,7 @@ pub trait CollectionObserver: Send + Sync {
 pub mod writer_incidents {
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    /// Appends the keepers refused as equivocation (Logkeeper's `SegRefusal::Equivocated`).
+    /// Appends a keeper answered as equivocation (Logkeeper's `Refusal::Equivocated` or `UnknownCause::Equivocated`).
     pub const WRITER_EQUIVOCATED_TOTAL: &str = "rtdb_writer_equivocated_total";
 
     static WRITER_EQUIVOCATED: AtomicU64 = AtomicU64::new(0);

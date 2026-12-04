@@ -1170,7 +1170,9 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- A park keeps the writer's seal at its end with the genesis of the segment it drops, so a terminal seal of a parked database, and a fork at its parked end, carry an exact seal; a fork at an older cut inside a dropped segment, or over a fence-certificate checkpoint, carries none, and nothing anchors to it.
     -- A write that may need an exact seal ends its own batch and keeps its seal beside its receipt for the receipt's retention, so no fresh write is refused for want of one; a resend whose first attempt kept none takes it then, and only a cut in a dropped segment is refused one, never answered with weaker evidence.
     -- No seal holds a segment, and the keepers' fence certificate of a segment's end is never sent as seal evidence.
-    -- An append the keepers refuse as equivocation is a paged incident, `rtdb/writer-equivocated`, counted in `rtdb_writer_equivocated_total` and carrying both seals as the log reports them: a writer bug or a second process signing with the segment's key; the writer is withdrawn and the append never sent again.
+    -- An append a keeper answers as equivocation, whether every member refused it or one may hold it, is a paged incident, `rtdb/writer-equivocated`, counted in `rtdb_writer_equivocated_total` and carrying the writer's seal and the keeper's where it verified: a writer bug or a second process signing with the segment's key.
+    -- The writer is withdrawn, its seat never rolls in place, and the append is never sent again.
+    -- The write's outcome is unknown, since its positions may hold the batch or the other signer's records: the client's keyed retry answers it from the end the next writer recovers.
     -- See: adapter/src/seal_evidence.rs, db/src/multi/adapter_submit.rs (WriteView::tip_seal), flight-sql/src/adapter.rs (tip_evidence), PROOF-TASKS.md P29
     when: AdapterReplySealed(database, cut, seal)
 

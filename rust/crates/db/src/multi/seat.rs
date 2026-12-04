@@ -552,6 +552,8 @@ pub(crate) fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::NotFound => Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-database", "The database has no head"),
         Refusal::Exists => Anomaly::new(AnomalyCategory::Conflict, "rtdb/database-exists", "The database already has a head"),
         Refusal::Busy => Anomaly::new(AnomalyCategory::Busy, "rtdb/log-busy", "The log is throttling"),
+        Refusal::Equivocated { .. } => Anomaly::fault(rtdb_log::WRITER_EQUIVOCATED,
+            "An append's seal equivocates with one the keepers hold under the writer's key"),
         Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::Exhausted => {
             Anomaly::fault("rtdb/log-format", "The log served a value this build cannot read")
         }

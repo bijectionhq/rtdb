@@ -227,6 +227,42 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
     assert_eq!(writer.role(), Role::Writer(rtdb_log::db_log::Epoch(handed.version + 1)));
 }
 
+/// An append whose equivocation left its outcome unknown is paged and withdraws its writer, and the client's keyed retry
+/// answers from the end the successor recovered rather than assuming nothing was appended.
+#[tokio::test]
+async fn an_equivocation_of_unknown_outcome_pages_and_its_keyed_retry_answers_the_recovered_outcome() {
+    use logkeeper_contract::{UnknownCause, WriteError};
+    use logkeeper_testkit::{FaultLog, LogCall};
+    use rtdb_maintenance::gc::writer_incidents::writer_equivocated;
+    use rtdb_types::AnomalyCategory;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
+    let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
+    writer.writes().transact(&put(1, 1, "history")).await.unwrap();
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let seal = writer.write_view().tip_seal().await.unwrap().and_then(|tip| tip.seal).expect("a committed batch");
+    let before = writer_equivocated();
+
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
+    faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Equivocated { held: Some(Box::new(seal)), sent: Box::new(seal) }));
+    let interrupted = writer.writes().adapter_submit(epoch, PRINCIPAL, write.clone()).await.unwrap_err();
+    assert_eq!((interrupted.category, interrupted.code.as_ref()), (AnomalyCategory::Interrupted, rtdb_log::WRITER_EQUIVOCATED),
+        "{interrupted:?}");
+    assert!(writer_equivocated() > before, "the incident is counted");
+    assert!(writer.write_state.writer.is_none(), "the writer is withdrawn");
+    drop(writer);
+
+    let mut successor = cell.writer(DATABASE, 2).await;
+    let epoch = successor.writes().adapter_writer().await.unwrap().epoch;
+    let retried = submit(&mut successor, epoch, write.clone()).await;
+    assert!(!retried.replayed && matches!(retried.adapter, Some(Evidence::Applied { .. })),
+        "the recovered end holds nothing of the batch, so the retry applies it: {retried:?}");
+    let again = submit(&mut successor, epoch, write).await;
+    assert!(again.replayed && again.basis == retried.basis, "and only once: {again:?}");
+}
+
 #[tokio::test]
 async fn a_byte_table_holding_keys_is_not_read_as_empty_by_a_visibility_declaration() {
     let cell = Cell::new();

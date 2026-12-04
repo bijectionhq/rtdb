@@ -145,10 +145,11 @@ impl SeatWriter {
         self.observed(seal.map_err(WriteError::Definite)).map_err(definite)
     }
 
-    /// `outcome` of a call on the capability, marking the stand's segment when it was answered `Fenced` or left
-    /// `Unknown`. Called while the call's read of `held` is still held, so no roll has replaced the stand since.
+    /// `outcome` of a call on the capability, marking the stand's segment when it was answered `Fenced` or
+    /// `Equivocated`, or left `Unknown`. Called while the call's read of `held` is still held, so no roll has replaced the
+    /// stand since.
     fn observed<T>(&self, outcome: WriteResult<T>) -> WriteResult<T> {
-        if matches!(outcome, Err(WriteError::Definite(Refusal::Fenced) | WriteError::Unknown(_))) {
+        if matches!(outcome, Err(WriteError::Definite(Refusal::Fenced | Refusal::Equivocated { .. }) | WriteError::Unknown(_))) {
             self.stand().fence_seen.store(true, Ordering::Release);
         }
         outcome
@@ -352,6 +353,19 @@ mod tests {
         let at = Lsn(segment.genesis.base.0);
         assert_eq!(writer.append(at, record()).await, Err(WriteError::Definite(Refusal::Fenced)));
         assert!(!writer.needs_reseal(), "a withdrawn writer is resealed by whoever took its capability");
+    }
+
+    #[tokio::test]
+    async fn a_seat_whose_append_was_answered_as_equivocation_never_rolls_in_place() {
+        let (world, log, writer) = hot_writer().await;
+        let writer = SeatWriter::new(writer, Vec::new());
+        let segment = writer.segment();
+        world.lock().unwrap().forge_resign(segment.id);
+        let records = vec![Record::plain(bytes::Bytes::from_static(b"a")), Record::plain(bytes::Bytes::from_static(b"b"))];
+        let refused = writer.append(segment.genesis.base, records).await;
+        assert!(matches!(&refused, Err(WriteError::Definite(Refusal::Equivocated { held: Some(_), .. }))), "{refused:?}");
+        assert!(writer.needs_reseal(), "the capability is compromised");
+        assert!(!writer.unfenced(&log).await, "it seals onward by teardown");
     }
 
     #[tokio::test]

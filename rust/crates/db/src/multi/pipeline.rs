@@ -1704,13 +1704,11 @@ impl Writes<'_> {
     }
 
     pub(super) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
+        if let AttemptError::DbLog(error @ DbLogError::Equivocated { .. }) = error {
+            return self.mutation_failed(error);
+        }
         // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
         // position."
-        if let AttemptError::DbLog(DbLogError::Equivocated { held, sent }) = error {
-            let incident = WriterEquivocation { database: self.database.options.database, held, sent };
-            self.withdraw_writer();
-            return incident.raise();
-        }
         let definite = matches!(error, AttemptError::DbLog(DbLogError::Expired));
         let anomaly = match error {
             AttemptError::DbLog(
@@ -2229,6 +2227,10 @@ impl Writes<'_> {
     }
 
     pub(super) fn mutation_failed(&mut self, error: DbLogError) -> Anomaly {
+        if let DbLogError::Equivocated { held, sent } = error {
+            self.withdraw_writer();
+            return WriterEquivocation { database: self.database.options.database, held, sent }.raise();
+        }
         if matches!(error, DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }) {
             self.database.seat_state.epoch = None;
         }
@@ -2482,30 +2484,32 @@ mod waiting_tests {
     }
 }
 
-/// An append the keepers refused as equivocation: the writer's seal and one they hold of the same key cannot lie on one
+/// An append a keeper answered as equivocation: the writer's seal and one it holds of the same key cannot lie on one
 /// history, so a writer bug or a second process signing with the segment's key signed one of them, which signals key
-/// compromise. Paged, counted in `rtdb_writer_equivocated_total`, and never retried: the writer is withdrawn.
+/// compromise. Paged, counted in `rtdb_writer_equivocated_total`, and never retried: the writer is withdrawn. The write's
+/// outcome is unknown, since the positions may hold the batch or the other signer's records; the client's keyed retry
+/// answers it from the end the next writer recovers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct WriterEquivocation {
     pub(crate) database: uuid::Uuid,
-    /// The keeper's seal, `SegRefusal::Equivocated { held }`, where the log reports it.
+    /// The keeper's seal, where it verified under the segment's key.
     pub(crate) held: Option<logkeeper_contract::BatchSeal>,
-    /// The seal the writer sent, where the log reports it.
-    pub(crate) sent: Option<logkeeper_contract::BatchSeal>,
+    pub(crate) sent: logkeeper_contract::BatchSeal,
 }
 
 impl WriterEquivocation {
-    /// Counts and logs the incident with both seals, and answers the anomaly the refused write fails with.
+    /// Counts and logs the incident with both seals, and answers the anomaly the write fails with.
     pub(crate) fn raise(&self) -> Anomaly {
         rtdb_maintenance::gc::writer_incidents::record_writer_equivocated();
-        let seal = |seal: &Option<logkeeper_contract::BatchSeal>| seal.map(|seal| {
+        let seal = |seal: &logkeeper_contract::BatchSeal| {
             let mut bytes = Vec::new();
             seal.put(&mut bytes);
             bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
-        });
+        };
         tracing::error!(target: "rtdb::incident", database = %self.database, code = rtdb_log::WRITER_EQUIVOCATED,
-            held = ?seal(&self.held), sent = ?seal(&self.sent),
-            "The keepers refused this writer's append as equivocation: a writer bug or a second process signing with the segment's key");
-        Anomaly::fault(rtdb_log::WRITER_EQUIVOCATED, format!("Writer equivocation incident: {self:?}"))
+            held = ?self.held.as_ref().map(seal), sent = %seal(&self.sent),
+            "A keeper answered this writer's append as equivocation: a writer bug or a second process signing with the segment's key");
+        Anomaly::new(AnomalyCategory::Interrupted, rtdb_log::WRITER_EQUIVOCATED,
+            format!("Writer equivocation incident; the write outcome is unknown, recover it with TxStatus: {self:?}"))
     }
 }

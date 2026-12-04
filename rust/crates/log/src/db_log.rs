@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::fmt;
 
 use bytes::Bytes;
-use logkeeper_contract::{Fresh, Lsn, Record as DbLogRecord, Refusal, SegmentRef, TimeWitness, WriteError};
+use logkeeper_contract::{
+    BatchSeal, Fresh, Lsn, Record as DbLogRecord, Refusal, SegmentRef, TimeWitness, Unknown, UnknownCause, WriteError,
+};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
@@ -45,11 +47,11 @@ pub enum DbLogError {
     Unavailable,
     /// Served data failed verification.
     Corrupted,
-    /// Definite, and never retried: the keepers refused an append whose seal equivocates with one of this writer's key
-    /// they hold (Logkeeper's `SegRefusal::Equivocated`), so a writer bug or another process signing with the segment's key
-    /// signed it, and the segment must be resealed. `held` is the keeper's seal and `sent` the writer's, as far as the
-    /// log reports them.
-    Equivocated { held: Option<logkeeper_contract::BatchSeal>, sent: Option<logkeeper_contract::BatchSeal> },
+    /// Never retried: a keeper answered an append whose seal equivocates with one of this writer's key it holds, so a
+    /// writer bug or another process signing with the segment's key signed one of them, and the segment must be resealed.
+    /// `held` is the keeper's seal, where it verified, and `sent` the writer's. Whether the batch landed is unknown either
+    /// way: Logkeeper's definite form stored nothing of the append, but its positions may hold the other signer's records.
+    Equivocated { held: Option<BatchSeal>, sent: BatchSeal },
 }
 
 impl fmt::Display for DbLogError {
@@ -452,6 +454,7 @@ pub fn log_error(error: Refusal) -> DbLogError {
         Refusal::MemoTooLarge { .. } => DbLogError::TooLarge { max: logkeeper_contract::MAX_TERMINAL_MEMO },
         Refusal::Full => DbLogError::Full,
         Refusal::Corrupted => DbLogError::Corrupted,
+        Refusal::Equivocated { held, sent } => DbLogError::Equivocated { held: held.map(|held| *held), sent: *sent },
         Refusal::NotSilent { .. }
         | Refusal::FormatUnsupported
         | Refusal::HeadMoved { .. }
@@ -482,9 +485,10 @@ pub fn log_error(error: Refusal) -> DbLogError {
 /// is re-sent.
 pub fn write_error(error: WriteError) -> DbLogError {
     match error {
-        // Logkeeper's client folds `Equivocated { held }` into `Corrupted` and reports neither seal.
-        WriteError::Definite(Refusal::Corrupted) => DbLogError::Equivocated { held: None, sent: None },
         WriteError::Definite(refusal) => log_error(refusal),
+        WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) => {
+            DbLogError::Equivocated { held: held.map(|held| *held), sent: *sent }
+        }
         WriteError::Unknown(_) => DbLogError::Unavailable,
     }
 }
@@ -631,7 +635,7 @@ pub fn log_record_regressed(at: Lsn) -> Anomaly {
 /// at once, and a retry lands on the fresh segment.
 pub const SEGMENT_EXPIRED: &str = "rtdb/segment-expired";
 
-/// The code of an append the keepers refused as equivocation: an incident, since two processes hold one writer key.
+/// The code of an append a keeper answered as equivocation: an incident, since two processes hold one writer key.
 pub const WRITER_EQUIVOCATED: &str = "rtdb/writer-equivocated";
 
 pub fn db_log_error(error: DbLogError) -> Anomaly {
@@ -650,7 +654,7 @@ pub fn db_log_error(error: DbLogError) -> Anomaly {
         DbLogError::NotFound => (AnomalyCategory::NotFound, "rtdb/unknown-database"),
         DbLogError::Unavailable => (AnomalyCategory::Unavailable, "rtdb/log-unavailable"),
         DbLogError::Corrupted => (AnomalyCategory::Fault, "rtdb/log-corrupted"),
-        DbLogError::Equivocated { .. } => (AnomalyCategory::Fault, WRITER_EQUIVOCATED),
+        DbLogError::Equivocated { .. } => (AnomalyCategory::Interrupted, WRITER_EQUIVOCATED),
     };
     let anomaly = Anomaly::new(category, code, error.to_string());
     if matches!(error, DbLogError::TooLarge { .. }) { anomaly.with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) } else { anomaly }
