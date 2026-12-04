@@ -102,8 +102,10 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         if authority.is_some() || workload.is_some() || funded_request || hold.is_some() || receipt_namespace.is_some() {
             return Err(store_append_shape());
         }
-        return store_resolve::resolve_store(view, request, append, position, now, claims, fingerprint, canonical_request,
-            timed_store, derive_work_capacity);
+        let resolve = store_resolve::StoreResolve {
+            request, append, fingerprint, canonical_request, position, now, timed_store, derive_work_capacity,
+        };
+        return store_resolve::resolve_store(view, resolve, claims);
     }
     let funded = if let Some(input) = funding {
         if workload.is_some() { return Err(funding_invalid()); }

@@ -16,12 +16,21 @@ use super::db_writer::Cut;
 use super::state::View;
 use super::*;
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn resolve_store(
-    view: &View<'_>, request: &Transact, append: &StoreAppend, position: u64, now: Timestamp,
-    claims: &dyn ClaimVerifier, fingerprint: [u8; 32], canonical_request: CanonicalRequest,
-    timed_store: Option<TimedStoreEvidence>, derive_work_capacity: u64,
-) -> Result<Decision> {
+/// A Store append at the ordering point: the request and its append, the request's identity, the position it would
+/// take with the writer's clock sample `now` there, its timing evidence, and the derive work it may spend.
+pub(super) struct StoreResolve<'a> {
+    pub(super) request: &'a Transact,
+    pub(super) append: &'a StoreAppend,
+    pub(super) fingerprint: [u8; 32],
+    pub(super) canonical_request: CanonicalRequest,
+    pub(super) position: u64,
+    pub(super) now: Timestamp,
+    pub(super) timed_store: Option<TimedStoreEvidence>,
+    pub(super) derive_work_capacity: u64,
+}
+
+pub(super) fn resolve_store(view: &View<'_>, resolve: StoreResolve<'_>, claims: &dyn ClaimVerifier) -> Result<Decision> {
+    let StoreResolve { request, append, fingerprint, canonical_request, position, now, timed_store, derive_work_capacity } = resolve;
     let meta = view.meta();
     let store = &view.reads.store(meta, view.cut);
     let (guards, writer) = match request.guards.split_last() {
