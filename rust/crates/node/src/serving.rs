@@ -16,7 +16,7 @@ pub use rtdb_log::LogId;
 pub use rtdb_writer::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 use rtdb_types::{
     Anomaly, MemoryReservation, Result, Timestamp,
-    rtdb_v1::{At, Basis, ClaimScope, Layer},
+    rtdb_v1::{At, Basis},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -29,10 +29,7 @@ mod reads;
 pub use custody::{ConfirmedCustodyOccurrence, CustodyInventory};
 use rtdb_session::{QueryHead, QueryView, RankedIvf, RowVisibility};
 
-/// A scope that names the whole database, the only read scope since in-database branches retired.
-pub fn claim_scope(basis: Basis) -> ClaimScope {
-    ClaimScope { branch: "main".into(), basis, layer: Layer::Merged }
-}
+
 
 pub use rtdb_writer::{StoreReadTurn};
 

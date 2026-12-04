@@ -788,7 +788,7 @@ impl Service {
         } else if request.track {
             let issuer = issuer.as_ref().ok_or_else(|| error::unsupported("query.track"))?;
             let evidence = ClaimEvidence {
-                scope: rtdb_node::serving::claim_scope(page.basis),
+                scope: rtdb_types::rtdb_v1::claim_scope(page.basis),
                 footprint,
             };
             let claim = if let Some(binding) = workload_binding {

@@ -27,7 +27,6 @@ use uuid::Uuid;
 use crate::serving::{
     AttachmentHealth, Custody, Health, Lifecycle, ServingDriver, TimedStore, StoreReadTurn, StoreSurface,
     TimedStoreAppend, TimedStoreReceipt,
-    claim_scope,
 };
 use rtdb_session::{Adapter, AdapterLifecycle, CustodyScan, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_unlabelled_store};
 
@@ -619,7 +618,7 @@ impl MultiServing {
         drop(reply);
         let claim = if track {
             Some(self.tokens.seal_claim(&ClaimEvidence {
-                scope: claim_scope(selected.basis),
+                scope: rtdb_types::rtdb_v1::claim_scope(selected.basis),
                 footprint: Default::default(),
             }).await?)
         } else {

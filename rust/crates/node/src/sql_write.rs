@@ -1,19 +1,17 @@
 //! A session's writes to a placed Multi database: resolved at one tracked read of it, then decided by its writer as one
 //! `rtdb.v1.Transact` guarded by that read's claim, through the path a client's `Transact` takes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
-use rtdb_fold::table_catalog::Admission;
-use rtdb_tx::transact::{session_ops, unnamed_entities};
 use rtdb_index::meta::CustodyGroupId;
 use rtdb_resolve::{SqlResolve, WriterBatch};
 use rtdb_sql::PreparedDml;
 use rtdb_tx::ScheduledOperation;
 use rtdb_tx::ScheduledWrite;
 use rtdb_tx::{SubmitOptions, TransactionResult, TxOp};
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef, Timestamp, rtdb_v1::{At, ClaimEvidence}};
+use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, Timestamp, rtdb_v1::At};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
@@ -22,7 +20,7 @@ use rtdb_session::{FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, QueryC
 use crate::{Database, PlacedQueryCapture};
 use rtdb_session::cut::{QuerySource, Reads};
 
-use crate::serving::{ServingDriver, claim_scope};
+use crate::serving::ServingDriver;
 
 pub struct PlacedWrite {
     attachment: Weak<Database>,
@@ -138,27 +136,9 @@ async fn open_batch(
     Ok((WriterBatch::open(view.snapshot, now, options, Arc::clone(resolve))?, view.custody_groups))
 }
 
-/// The operations `batch` staged, with the ids of the entities it names by iid alone read from its base.
+/// Resolves the writes and seals their footprint at the cut they read.
 async fn finish(database: &Database, batch: WriterBatch, cancellation: &CancellationToken) -> Result<ResolvedWrite> {
-    let base = batch.base().clone();
-    let reads = Arc::clone(batch.claim_reads());
-    let staged = batch.stage()?;
-    let mut ids = BTreeMap::new();
-    for (table, iids) in unnamed_entities(&staged)? {
-        reads.record_iids(&table, &iids);
-        let mut admission = Admission::read(&database.memory)?;
-        let found = rtdb_index_reader::entities_ever(base.head(), &database.storage, &table, None, &iids, &mut admission).await?;
-        ids.insert(table, found);
-    }
-    let meta = &base.head().meta;
-    let index_tables: BTreeMap<&str, &TableRef> = meta.definitions().tables(meta.head().basis)
-        .flat_map(|(table, definition)| definition.indexes.keys().chain(definition.ranked_indexes.keys()).map(move |name| (name.as_str(), table)))
-        .collect();
-    let ops = session_ops(&staged, &ids, |name| index_tables.get(name).map(|table| (*table).clone()))?;
-    let evidence = ClaimEvidence {
-        scope: claim_scope(base.cut().basis),
-        footprint: reads.footprint(),
-    };
+    let (ops, evidence) = batch.materialize(&database.storage, &database.memory).await?;
     let authority = database.serving_driver().token_authority()
         .ok_or_else(|| Anomaly::fault("rtdb.multi/session-claim", "The serving driver has no claim authority"))?;
     let claim = cancellation.run_until_cancelled(authority.seal_claim(&evidence)).await

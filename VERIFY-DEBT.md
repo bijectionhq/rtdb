@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(resolve): materialize placed SQL writes at their read cut` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-resolve -p rtdb-node -p rtdb-flight-sql --tests` and `cargo test --locked -p rtdb-node --test native transaction`.
+
 - `refactor(session): session opens held query contexts` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-pgwire --tests` and `cargo test --locked -p rtdb-node --test native snapshot`.
 
 - `refactor(types): own shared log termination evidence` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-types lost_end; cargo test --locked -p rtdb-log terminal; cargo test --locked -p rtdb-store log_ended.

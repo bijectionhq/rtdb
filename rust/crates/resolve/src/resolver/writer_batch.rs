@@ -1,18 +1,20 @@
 use rtdb_index::snapshot::Snapshot;
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_fold::live::TransactionBuffer;
 use rtdb_index::read::Read;
 use rtdb_fold::live::StagedWrite;
 use rtdb_query::ClaimReads;
-use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, TxId};
+use rtdb_fold::table_catalog::Admission;
+use rtdb_keys::storage::cache::BufferPool;
+use rtdb_types::{Anomaly, MemoryBudget, Result, TableRef, Timestamp, TransactionKey, TxId, rtdb_v1::{ClaimEvidence, claim_scope}};
 
 use super::{OpenTransaction, SqlResolve};
 use rtdb_sql::PreparedDml;
 use rtdb_tx::{ScheduledOperation, ScheduledWrite};
 use rtdb_tx::source::Operation;
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
-use rtdb_tx::{SubmitOptions, TxOp};
+use rtdb_tx::{SubmitOptions, TxOp, transact::{Op, session_ops, unnamed_entities}};
 
 /// A session transaction's operations resolved, in order, against one read of a database its writer then decides.
 /// Each operation reads the read with the writes of the operations before it, as [`Self::read`] does.
@@ -68,6 +70,30 @@ impl WriterBatch {
         tx.apply(&Operation::Public(operation)).await?;
         self.buffer = Some(tx.writes.buffer);
         Ok(())
+    }
+
+    /// The staged operations and the read evidence their writer must check.
+    pub async fn materialize(self, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>) -> Result<(Vec<Op>, ClaimEvidence)> {
+        let base = self.base().clone();
+        let reads = Arc::clone(self.claim_reads());
+        let staged = self.stage()?;
+        let mut ids = BTreeMap::new();
+        for (table, iids) in unnamed_entities(&staged)? {
+            reads.record_iids(&table, &iids);
+            let mut admission = Admission::read(memory)?;
+            let found = rtdb_index_reader::entities_ever(base.head(), storage, &table, None, &iids, &mut admission).await?;
+            ids.insert(table, found);
+        }
+        let meta = &base.head().meta;
+        let index_tables: BTreeMap<&str, &TableRef> = meta.definitions().tables(meta.head().basis)
+            .flat_map(|(table, definition)| definition.indexes.keys().chain(definition.ranked_indexes.keys()).map(move |name| (name.as_str(), table)))
+            .collect();
+        let ops = session_ops(&staged, &ids, |name| index_tables.get(name).map(|table| (*table).clone()))?;
+        let evidence = ClaimEvidence {
+            scope: claim_scope(base.cut().basis),
+            footprint: reads.footprint(),
+        };
+        Ok((ops, evidence))
     }
 
     pub fn stage(self) -> Result<StagedWrite> { self.buffer.ok_or_else(failed)?.stage() }

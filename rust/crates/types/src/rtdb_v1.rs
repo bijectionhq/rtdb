@@ -215,6 +215,11 @@ pub struct ClaimScope {
     pub layer: Layer,
 }
 
+/// A scope that names the whole database, the only read scope since in-database branches retired.
+pub fn claim_scope(basis: Basis) -> ClaimScope {
+    ClaimScope { branch: "main".into(), basis, layer: Layer::Merged }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ClaimRegion {
     Table(TableRef),
