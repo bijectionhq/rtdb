@@ -601,7 +601,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Erasure crate source cutover (codex-erasure-crate)
 
-- status: written
+- status: written be4d7bace3
 - claimed: codex-rtdb 2026-12-04T18:33:13+0100
 - proof: The shell and mutation controls mount the extracted passes and use the domain accessors.
   Adapter erasure retains the same locked writer through the configured port, erase site, retry scan and ordered write.
