@@ -17,16 +17,16 @@ pub struct Taint {
     at: Pos,
 }
 
-/// The erase ledger entry an erase at `at` owes: its admission time and the subjects it removed from each table, which
-/// its writer writes before the erase is acknowledged, so that a rewrite witnessing the erase can mask it and the erase
-/// job can find what it reached in every descendant.
+/// The erase ledger entry an erase at `at` owes: its admission time and the subjects it removed from each table, each
+/// with the event ordinal of its erase there, which its writer writes before the erase is acknowledged, so that a
+/// rewrite witnessing the erase can mask it and the erase job can find what it reached in every descendant.
 #[must_use = "a table tainted by an erase can only be rewritten once its ledger entry is written"]
 #[derive(Clone, Debug, PartialEq)]
 pub struct OwedNotice {
     at: Pos,
-    /// The erase's admission time: every version of its subjects at or below it is erased.
+    /// The erase's admission time: every version of a subject ordered at or below it and its erase's ordinal is erased.
     t_e: Timestamp,
-    erased: Vec<(TableRef, Iid)>,
+    erased: Vec<(TableRef, Iid, u64)>,
     /// The tables an erase by predicate names that it removed no row of here, which the entry names all the same, so
     /// that the databases forked from this one resolve the predicate against their own rows.
     scoped: Vec<TableRef>,
@@ -35,7 +35,7 @@ pub struct OwedNotice {
 impl OwedNotice {
     pub fn at(&self) -> Pos { self.at }
     pub fn t_e(&self) -> Timestamp { self.t_e }
-    pub fn erased(&self) -> &[(TableRef, Iid)] { &self.erased }
+    pub fn erased(&self) -> &[(TableRef, Iid, u64)] { &self.erased }
     pub fn scoped(&self) -> &[TableRef] { &self.scoped }
 
     /// `owed`, the notice of an erase at `at` admitted at `t_e`, owing an entry for `scoped` too: an erase of no row
@@ -52,10 +52,11 @@ impl Taint {
     pub fn table(&self) -> &TableRef { &self.table }
     pub fn at(&self) -> Pos { self.at }
 
-    /// The taints of an erase at `at` of `erased`, one per table it removed a subject from, with the notice naming them.
-    pub fn erased(at: Pos, t_e: Timestamp, erased: Vec<(TableRef, Iid)>) -> (Vec<CatalogEvent>, Option<OwedNotice>) {
+    /// The taints of an erase at `at` of `erased`, each subject with its erase's ordinal, one per table it removed a
+    /// subject from, with the notice naming them.
+    pub fn erased(at: Pos, t_e: Timestamp, erased: Vec<(TableRef, Iid, u64)>) -> (Vec<CatalogEvent>, Option<OwedNotice>) {
         if erased.is_empty() { return (Vec::new(), None); }
-        let tables: BTreeSet<TableRef> = erased.iter().map(|(table, _)| table.clone()).collect();
+        let tables: BTreeSet<TableRef> = erased.iter().map(|(table, _, _)| table.clone()).collect();
         let taints = tables.into_iter().map(|table| CatalogEvent::Erase(Taint { table, at })).collect();
         (taints, Some(OwedNotice { at, t_e, erased, scoped: Vec::new() }))
     }
@@ -101,7 +102,7 @@ mod tests {
     #[test]
     fn an_erase_taints_each_table_it_erased_from_once_and_owes_the_notice_naming_its_rows() {
         let (docs, notes) = (TableRef::new("public", "docs"), TableRef::new("public", "notes"));
-        let erased = vec![(docs.clone(), Iid([1; 16])), (notes.clone(), Iid([2; 16])), (docs.clone(), Iid([3; 16]))];
+        let erased = vec![(docs.clone(), Iid([1; 16]), 0), (notes.clone(), Iid([2; 16]), 1), (docs.clone(), Iid([3; 16]), 2)];
         let (taints, owed) = Taint::erased(Pos(7), Timestamp(70), erased.clone());
         assert_eq!(taints, [docs, notes].map(|table| CatalogEvent::Erase(Taint { table, at: Pos(7) })));
         assert_eq!(owed, Some(OwedNotice { at: Pos(7), t_e: Timestamp(70), erased, scoped: Vec::new() }));

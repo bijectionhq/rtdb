@@ -1,6 +1,6 @@
 //! A database's erase ledger (IDEAL §6.2 step 1): one create-only entry per erase it admitted, naming the subjects'
-//! `iid`s by table, the admission time `t_e` and the legal deadline `erase_by`. Its writer writes an entry before the
-//! erase is acknowledged.
+//! `iid`s by table, each with the event ordinal its erase took, the admission time `t_e` and the legal deadline
+//! `erase_by`. Its writer writes an entry before the erase is acknowledged.
 //!
 //! Nothing copies an entry. The issuer's compaction masks its own entries; a descendant reads every ancestor's entries
 //! by reference; the issuer's erase job reads its own to find what each erase reached in it and in every descendant.
@@ -24,7 +24,7 @@ use super::erase_predicate::{PredicateErase, ReadResolve, Resolutions, Resolver}
 /// The subjects one ledger page holds, which bounds what a merge holds of each erase it masks.
 pub(crate) const LEDGER_PAGE_SUBJECTS: usize = 4096;
 
-/// What one erased iid costs a database's read of its chain's ledgers: the iid, its `t_e` and the map's node share.
+/// What one erased iid costs a database's read of its chain's ledgers: the iid, its mark and the map's node share.
 pub const SUBJECT_BYTES: u64 = 64;
 
 /// The code a writer refuses a job's output with once a ledger of its chain holds an entry newer than the job was
@@ -76,10 +76,12 @@ impl Entry {
     }
 }
 
-/// Up to [`LEDGER_PAGE_SUBJECTS`] of one table's erased `iid`s, ascending, every one above the page before.
+/// Up to [`LEDGER_PAGE_SUBJECTS`] of one table's erased `iid`s, ascending, every one above the page before, each with
+/// the event ordinal of its erase at the entry's `t_e`: a version of it ordered after that, a put later in the erase's
+/// own transaction, is new data.
 #[derive(Serialize, Deserialize)]
 struct Page {
-    iids: Vec<[u8; 16]>,
+    subjects: Vec<([u8; 16], u64)>,
 }
 
 /// The directory of `issuer`'s entries in `domain`.
@@ -470,17 +472,23 @@ pub(crate) async fn written_entry(store: &dyn ObjectStore, domain: &str, issuer:
     }
 }
 
-async fn page(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<Vec<Iid>> {
+/// One page of an entry's subjects, each with its erase's event ordinal.
+async fn page(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<Vec<(Iid, u64)>> {
     let bytes = store.get(&page_key(domain, issuer, position, table, page)?).await?;
-    let Page { iids } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
-    Ok(iids.into_iter().map(Iid).collect())
+    let Page { subjects } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
+    Ok(subjects.into_iter().map(|(iid, ordinal)| (Iid(iid), ordinal)).collect())
 }
 
-/// Every subject of `issuer`'s erase at `position`, with its admission time: the iids its entry names and, for an erase
-/// by predicate, those of every resolution recorded for it, each of which names an entity the predicate holds.
+/// The ordinal a subject another database resolved is erased through: no order relates that database's versions at the
+/// issuer's `t_e` to the erase, so every one of them there is covered.
+const RESOLVED_ORDINAL: u64 = u64::MAX;
+
+/// Every subject of `issuer`'s erase at `position`, with its admission time: the iids its entry names, each with its
+/// erase's ordinal, and, for an erase by predicate, those of every resolution recorded for it, each of which names an
+/// entity the predicate holds.
 pub(crate) async fn subjects(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<(Entry, ErasedSubjects)> {
     let entry = entry(store, domain, issuer, position).await?;
-    let mut tables: BTreeMap<TableRef, BTreeSet<Iid>> = BTreeMap::new();
+    let mut tables: BTreeMap<TableRef, BTreeMap<Iid, u64>> = BTreeMap::new();
     for (index, (table, pages)) in entry.tables.iter().enumerate() {
         for number in 0..*pages {
             tables.entry(table.clone()).or_default().extend(page(store, domain, issuer, position, index, number).await?);
@@ -488,7 +496,10 @@ pub(crate) async fn subjects(store: &dyn ObjectStore, domain: &str, issuer: Uuid
     }
     if entry.predicate.is_some() {
         let table = predicate_table(&entry)?;
-        tables.entry(table.clone()).or_default().extend(resolutions(store, domain, issuer, position).await?.all());
+        let subjects = tables.entry(table.clone()).or_default();
+        for iid in resolutions(store, domain, issuer, position).await?.all() {
+            subjects.insert(iid, RESOLVED_ORDINAL);
+        }
     }
     let subjects = ErasedSubjects { t_e: entry.t_e, tables };
     Ok((entry, subjects))
@@ -504,25 +515,27 @@ pub(crate) fn predicate_table(entry: &Entry) -> Result<&TableRef> {
 
 /// Writes `issuer`'s entry for its erase at `position` through `sealing`, a writer under a publication keyring of the
 /// issuer's fork family; the pages go first, so that a listed entry is complete. A retry rewrites the same bytes.
+/// `erased` names each subject with its erase's event ordinal; a subject erased twice in the transaction keeps the
+/// later.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn write(
     sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
-    erased: &[(TableRef, Iid)], scoped: &[TableRef], scope: &[Uuid], predicate: Option<[u8; 32]>,
+    erased: &[(TableRef, Iid, u64)], scoped: &[TableRef], scope: &[Uuid], predicate: Option<[u8; 32]>,
     source_cursor: Option<SourceCursor>, inflight: EraseInflight,
 ) -> Result<()> {
-    let mut by_table: BTreeMap<TableRef, Vec<Iid>> = scoped.iter().map(|table| (table.clone(), Vec::new())).collect();
-    for (table, iid) in erased {
-        by_table.entry(table.clone()).or_default().push(*iid);
+    let mut by_table: BTreeMap<TableRef, BTreeMap<Iid, u64>> = scoped.iter().map(|table| (table.clone(), BTreeMap::new())).collect();
+    for (table, iid, ordinal) in erased {
+        let latest = by_table.entry(table.clone()).or_default().entry(*iid).or_insert(*ordinal);
+        *latest = (*latest).max(*ordinal);
     }
     let mut tables = Vec::new();
-    for (index, (table, mut iids)) in by_table.into_iter().enumerate() {
-        iids.sort_unstable();
-        iids.dedup();
-        let chunks = iids.chunks(LEDGER_PAGE_SUBJECTS);
+    for (index, (table, subjects)) in by_table.into_iter().enumerate() {
+        let subjects: Vec<([u8; 16], u64)> = subjects.into_iter().map(|(iid, ordinal)| (iid.0, ordinal)).collect();
+        let chunks = subjects.chunks(LEDGER_PAGE_SUBJECTS);
         let count = u32::try_from(chunks.len()).map_err(corrupt)?;
         for (number, chunk) in (0..count).zip(chunks) {
             let mut bytes = Vec::new();
-            ciborium::into_writer(&Page { iids: chunk.iter().map(|iid| iid.0).collect() }, &mut bytes).map_err(corrupt)?;
+            ciborium::into_writer(&Page { subjects: chunk.to_vec() }, &mut bytes).map_err(corrupt)?;
             put_unit(sealing, page_key(domain, issuer, position, index, number)?, Bytes::from(bytes)).await?;
         }
         tables.push((table, count));
@@ -696,7 +709,8 @@ async fn resolve_predicate(
     if record {
         resolver.record(issuer, position, &iids).await?;
     }
-    Ok(ErasedSubjects { t_e: entry.t_e, tables: BTreeMap::from([(table.clone(), iids)]) })
+    let subjects = iids.into_iter().map(|iid| (iid, RESOLVED_ORDINAL)).collect();
+    Ok(ErasedSubjects { t_e: entry.t_e, tables: BTreeMap::from([(table.clone(), subjects)]) })
 }
 
 /// The fault of a database that has to resolve a predicate whose key is already destroyed.
@@ -822,6 +836,40 @@ impl rtdb_maintenance::ErasedSource for LedgerErasures {
         if predicate.is_some() && number == tables[index].1 {
             return Ok(resolutions(self.store.as_ref(), &self.domain, owner, at.0).await?.all().into_iter().collect());
         }
-        page(self.store.as_ref(), &self.domain, owner, at.0, index, number).await
+        Ok(page(self.store.as_ref(), &self.domain, owner, at.0, index, number).await?.into_iter().map(|(iid, _)| iid).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn an_entry_records_each_subjects_erase_ordinal_and_one_whose_page_records_none_is_refused() {
+        let store = rtdb_storage::MemoryStore::default();
+        let (docs, issuer) = (TableRef::new("public", "docs"), Uuid::from_u128(1));
+        let erased = [(docs.clone(), Iid([1; 16]), 3), (docs.clone(), Iid([2; 16]), 0), (docs.clone(), Iid([1; 16]), 5)];
+        write(&store, "test", issuer, 7, Timestamp(10), Timestamp(20), &erased, &[], &[issuer], None, None, EraseInflight::default())
+            .await.unwrap();
+        let (_, recorded) = subjects(&store, "test", issuer, 7).await.unwrap();
+        assert_eq!(recorded.of(&docs), Some(&BTreeMap::from([(Iid([1; 16]), 5), (Iid([2; 16]), 0)])),
+            "a subject its transaction erased twice keeps the later erase's ordinal");
+
+        #[derive(Serialize)]
+        struct Unordered {
+            iids: Vec<[u8; 16]>,
+        }
+        let mut page = Vec::new();
+        ciborium::into_writer(&Unordered { iids: vec![[1; 16]] }, &mut page).unwrap();
+        put_unit(&store, page_key("test", issuer, 8, 0, 0).unwrap(), Bytes::from(page)).await.unwrap();
+        let entry = Entry {
+            tables: vec![(docs, 1)], t_e: Timestamp(30), erase_by: Timestamp(40), scope: vec![*issuer.as_bytes()], predicate: None,
+            source_cursor: None, inflight_micros: 3_600_000_000,
+        };
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&entry, &mut bytes).unwrap();
+        put_unit(&store, entry_key("test", issuer, 8).unwrap(), Bytes::from(bytes)).await.unwrap();
+        assert_eq!(subjects(&store, "test", issuer, 8).await.unwrap_err().code, "rtdb.multi/erase-ledger",
+            "a page written before its subjects carried their ordinals is refused");
     }
 }

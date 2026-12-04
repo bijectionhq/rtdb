@@ -132,13 +132,13 @@ impl DomainStorage {
     }
 
     /// Every erase of `db_id`'s lineage chain through `ledger`, as the scoped erases of each table a merge drops by
-    /// system time.
+    /// system time and event ordinal.
     async fn scoped_erases(&self, db_id: Uuid, catalog: &BoundedCatalog, ledger: &LedgerMark, table: &rtdb_types::TableRef)
         -> Result<Vec<ScopedErase>>
     {
         let chain = self.lineage_chain(db_id, catalog).await?;
         let erased = super::erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, ledger, self.options.erase_ledger_bytes).await?;
-        Ok(erased.by_t_e(table).into_iter().map(|(t_e, iids)| ScopedErase { t_e, iids: Arc::new(iids) }).collect())
+        Ok(erased.by_mark(table).into_iter().map(|(mark, iids)| ScopedErase { t_e: mark.time, ordinal: mark.ordinal, iids: Arc::new(iids) }).collect())
     }
 
     /// The fork family `root` of `db_id` belongs to, or `None` once collection has removed the root.

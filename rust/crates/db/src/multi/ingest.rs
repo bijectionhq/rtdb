@@ -130,7 +130,7 @@ struct LineageErase {
     at: EraseRef,
     /// Where the source stood when the erase ran, `None` when it ran with no source bound.
     cursor: Option<SourceCursor>,
-    removed: BTreeMap<TableRef, BTreeSet<Iid>>,
+    removed: BTreeMap<TableRef, BTreeMap<Iid, u64>>,
     /// An erase by predicate's table and predicate, while its key is not yet destroyed.
     predicate: Option<(TableRef, ErasePredicate)>,
 }
@@ -139,7 +139,7 @@ impl LineageErase {
     /// Whether the erase removed the entity `id` of `table`, by key or by predicate. A predicate matches an entity
     /// that did not exist when the erase ran as well, so the filter errs toward keeping a row out.
     fn removed(&self, table: &TableRef, id: &EntityId, iid: Iid) -> bool {
-        self.removed.get(table).is_some_and(|iids| iids.contains(&iid))
+        self.removed.get(table).is_some_and(|iids| iids.contains_key(&iid))
             || self.predicate.as_ref().is_some_and(|(erased, predicate)| erased == table && predicate.matches(id))
     }
 

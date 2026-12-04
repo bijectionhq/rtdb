@@ -94,7 +94,7 @@ contract DomainCollection {
         -- A disposed database id's registry is deleted once it holds no pin; no other registry is deleted.
         -- The pass that deletes it also deletes everything under the database id's own prefixes that no root reaches, its catalog pages, log and database objects and ledgers among them, re-checking before each deletion that the database id is disposed.
         -- Its tombstone goes last, once the database id has left its lineage and no registry pins it, so no record of a disposed database grows with the databases ever created but its `End` head and its drop's deadline (gc.allium: TombstoneCollection).
-        -- An erase ledger entry names each subject by its keyed iid, never by an id; every fork descendant shares the issuer's lineage key, so the entry names the descendant's copies by the same iids.
+        -- An erase ledger entry names each subject by its keyed iid, never by an id, with the event ordinal of its erase; every fork descendant shares the issuer's lineage key, so the entry names the descendant's copies by the same iids.
         -- Every published object, catalog page, erase ledger entry and erasure patch is sealed under its own publication's keyring, and a pass retires a keyring once it has deleted every object the keyring covers (gc.allium RetireEmptiedKeyring).
         -- A publication leases its keyring before it seals each object after the first, as a read does, so a keyring retired or a lineage destroyed while it runs refuses its next object within `L_KEY`.
         -- The lease travels with the object's assignment and is checked again immediately before each chunk is encrypted, after the plaintext it seals is read: a seal whose lease has ended by then stops, and is retried under a fresh read of the keyring from the key home, which refuses a retired keyring or a destroyed lineage, so no chunk is encrypted under an ended lease.
@@ -140,7 +140,9 @@ contract DomainCollection {
 
     @invariant EraseCoversTheIssuerAndItsDescendants
         -- An erase admitted at system time t_e covers every version with system time at or below t_e, in the database that issues it and in every one of its fork descendants, a descendant's own versions included, and no other database.
-        -- Versions are ordered by (system time, ordinal), compared lexicographically: a put of the same entity later in t_e's own system time is a re-insert and stays visible, and an erase whose ordinal is not recorded covers all of t_e.
+        -- Versions are ordered by (system time, ordinal), compared lexicographically: a put of the same entity later in t_e's own system time is a re-insert and stays visible.
+        -- The erase ledger entry records each subject's erase ordinal, so every database of the chain, the erase pass and a merge cover exactly the versions the fold orders at or below it.
+        -- A subject another database resolved for an erase by predicate is covered through all of t_e: no order relates that database's versions to the erase.
         -- A version written after t_e, in any of them, is new data.
         -- The issuer's erase job does all the work, on the issuer's pool nodes from its Erasure timer, and touches only the domain's objects and keyrings: never a head, a name, a seal or a wake, and no database wakes.
         -- A declared loss's successor counts as a descendant of the lost database, and the forks the lost database took before its loss count as the successor's.

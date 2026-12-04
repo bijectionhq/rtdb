@@ -140,7 +140,7 @@ fn malformed(column: &str) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::BTreeMap;
 
     use rtdb_index::{
         Cut, HeadState, LineageErasures, PartitionState, TransactionBuffer, catalog::{BoundedCatalog, pages::read::PageCache},
@@ -181,7 +181,7 @@ mod tests {
 
         let mut erased = LineageErasures::default();
         erased.add(&ErasedSubjects { t_e: Timestamp(1_000), tables: BTreeMap::from([
-            (table.clone(), BTreeSet::from([keys.table(&table).of(&EntityId::String("docs_body".into()))])),
+            (table.clone(), BTreeMap::from([(keys.table(&table).of(&EntityId::String("docs_body".into())), u64::MAX)])),
         ]) });
         assert!(read_definitions(&head.with_lineage_erasures(Arc::new(erased)), &storage).await?.is_empty());
         Ok(())

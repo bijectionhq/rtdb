@@ -14,17 +14,17 @@ use rtdb_types::{Iid, Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectNa
 
 use crate::catalog::BoundedCatalog;
 
-/// The subjects of one erase: per table, the `iid`s it erased, and its admission time `t_e`, at or below which every
-/// version of them is erased.
+/// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
+/// admission time `t_e`. Every version of a subject ordered at or below `(t_e, ordinal)` is erased.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ErasedSubjects {
     pub t_e: Timestamp,
-    pub tables: BTreeMap<TableRef, BTreeSet<Iid>>,
+    pub tables: BTreeMap<TableRef, BTreeMap<Iid, u64>>,
 }
 
 impl ErasedSubjects {
-    /// The subjects of `table`, where the erase names any.
-    pub fn of(&self, table: &TableRef) -> Option<&BTreeSet<Iid>> {
+    /// The subjects of `table` with their erases' ordinals, where the erase names any.
+    pub fn of(&self, table: &TableRef) -> Option<&BTreeMap<Iid, u64>> {
         self.tables.get(table).filter(|subjects| !subjects.is_empty())
     }
 }
@@ -123,7 +123,7 @@ pub fn may_hold(table: &TableRef, file: &publication::File, erased: &ErasedSubje
         return Ok(false);
     }
     Ok(match summary.iid_prefixes()? {
-        Some(range) => subjects.iter().any(|iid| range.may_hold(*iid)),
+        Some(range) => subjects.keys().any(|iid| range.may_hold(*iid)),
         None => true,
     })
 }
@@ -327,7 +327,7 @@ mod tests {
 
     fn subjects() -> (TableRef, ErasedSubjects) {
         let table = TableRef::new("public", "docs");
-        let erased = ErasedSubjects { t_e: Timestamp(100), tables: [(table.clone(), [Iid([7; 16])].into())].into() };
+        let erased = ErasedSubjects { t_e: Timestamp(100), tables: [(table.clone(), [(Iid([7; 16]), 0)].into())].into() };
         (table, erased)
     }
 

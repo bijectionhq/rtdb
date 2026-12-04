@@ -891,7 +891,7 @@ pub async fn visit_trie_headers_of(
 /// What reading one persisted trie's data pages for an erase's subjects found, page by page (IDEAL §6.2).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ErasedPages {
-    /// The plaintext range of each page holding a version of a subject at or below `t_e`, by page index.
+    /// The plaintext range of each page holding a version of a subject its erase covers, by page index.
     pub holding: BTreeMap<usize, std::ops::Range<u64>>,
     /// The pages read whole.
     pub read: usize,
@@ -899,15 +899,15 @@ pub struct ErasedPages {
     pub sealed_off: usize,
 }
 
-/// The pages of one persisted trie's data object holding a version of one of `iids` whose system time is at or below
-/// `t_e`. With `routed`, only the pages its page index routes a subject to are read, or every page of a trie without
-/// one; without, every page is read from the data file's footer alone, its metadata object unread, so a file whose
-/// metadata no longer opens is still read. A page that does not open because its key is punctured is counted, not
+/// The pages of one persisted trie's data object holding a version of one of `iids` ordered at or below `t_e` and the
+/// ordinal `iids` gives its erase there. With `routed`, only the pages its page index routes a subject to are read, or
+/// every page of a trie without one; without, every page is read from the data file's footer alone, its metadata object
+/// unread, so a file whose metadata no longer opens is still read. A page that does not open because its key is punctured is counted, not
 /// read; a data file whose footer does not open holds no page that opens.
 #[doc(hidden)]
 pub async fn erased_pages_of(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &CatalogTrie, iids: &BTreeSet<Iid>, t_e: Timestamp, routed: bool,
+    slug: &TableSlug, trie: &CatalogTrie, iids: &BTreeMap<Iid, u64>, t_e: Timestamp, routed: bool,
 ) -> Result<ErasedPages> {
     let unreadable = |error: &rtdb_types::Anomaly| error.code == "rtdb/unit-unreadable";
     let (mut file, pages) = if routed {
@@ -936,7 +936,9 @@ pub async fn erased_pages_of(
         for row in 0..events.len() {
             let header = events.header(row)?;
             // The erase that masks a version is the marker every reader masks by, and carries no value of it.
-            if header.op != EventOp::Erase && iids.contains(&page_iids.get(row)?) && header.system_from <= t_e {
+            let erased = iids.get(&page_iids.get(row)?)
+                .is_some_and(|ordinal| (header.system_from, header.ordinal()) <= (t_e, *ordinal));
+            if header.op != EventOp::Erase && erased {
                 let range = file.open(memory).await?.layout.decoder.page_range(page)?;
                 found.holding.insert(page, range);
                 break;

@@ -1187,12 +1187,12 @@ impl SearchRuntime {
     }
 }
 
-/// The IID and system time of every document of the logical search run `run` over the table `slug` names, read from
-/// the run's object as it is stored now, under the columns its root records: what an erase's audit reads to confirm
-/// that no erased version remains in a reachable run. Returns the number of document pages read.
+/// The IID, system time and event ordinal of every document of the logical search run `run` over the table `slug`
+/// names, read from the run's object as it is stored now, under the columns its root records: what an erase's audit
+/// reads to confirm that no erased version remains in a reachable run. Returns the number of document pages read.
 pub async fn visit_run_versions(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &rtdb_format::keys::TableSlug, run: &rtdb_format::log::proto::SearchRun,
-    mut visit: impl FnMut(rtdb_types::Iid, rtdb_types::Timestamp) -> Result<()> + Send,
+    mut visit: impl FnMut(rtdb_types::Iid, rtdb_types::Timestamp, u64) -> Result<()> + Send,
 ) -> Result<usize> {
     let key = ObjectKey::new(run.object_key()?)?;
     let locator = std::str::from_utf8(run.locator()).ok().and_then(crate::file::TreeLocator::decode)
@@ -1206,7 +1206,9 @@ pub async fn visit_run_versions(
         pages += 1;
         for document in documents {
             let document = document?;
-            visit(document.iid, document.position.0)?;
+            let (system_from, position, commit_position) = document.position;
+            let version = rtdb_types::RowVersion { iid: document.iid, system_from, position, commit_position };
+            visit(document.iid, system_from, version.ordinal())?;
         }
         Ok(())
     }).await?;

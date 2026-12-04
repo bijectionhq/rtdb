@@ -375,7 +375,7 @@ impl TransactState {
             return Err(invalid_record());
         }
         check_publication(&self.head.meta, self.cut(), &tx.receipt, tx, &tx.effects)?;
-        let (taints, owed) = taints(&self.head, &meta, &tx.effects, position)?;
+        let (taints, owed) = taints(&meta, &tx.effects, &write, position)?;
         self.head = HeadState {
             snapshot: self.head.snapshot.with_applied(&write)?,
             catalog: Arc::clone(&self.head.catalog),
@@ -397,7 +397,7 @@ impl TransactState {
         let stored = StoredReceipt::of(receipt.clone(), tx);
         let row = stored.row(tx.receipt_namespace)?;
         let Staged { write, meta } = stage(&self.head, cut, &with_store_reading(&receipt, &effects), Some(row), &self.memory, tx.adapter_frame.is_some())?;
-        let (taints, owed) = taints(&self.head, &meta, &effects, cut.basis.position())?;
+        let (taints, owed) = taints(&meta, &effects, &write, cut.basis.position())?;
         self.head = HeadState {
             snapshot: self.head.snapshot.with_applied(&write)?,
             catalog: Arc::clone(&self.head.catalog),
@@ -436,16 +436,13 @@ impl TransactState {
 /// The catalog taints a record leaves at `position`, under which files admitted before it are rewritten through the
 /// merge (DEC-E8), with the notice its erase owes: every table it erases rows of and, for a custody group it revokes, the
 /// revocation, which taints each file whose custody index may hold the group's protected rows, whose clear columns the
-/// revocation does not destroy. `after` is the fold metadata the record leaves.
+/// revocation does not destroy. `after` is the fold metadata the record leaves and `write` the rows it stages, whose
+/// erase events name the subjects with the ordinals the fold orders them by.
 fn taints(
-    before: &HeadState, after: &FoldMeta, effects: &[Effect], position: u64,
+    after: &FoldMeta, effects: &[Effect], write: &StagedWrite, position: u64,
 ) -> Result<(Vec<(rtdb_types::kernel::Pos, CatalogEvent)>, Option<OwedNotice>)> {
     let at = rtdb_types::kernel::Pos(position);
-    let erased = effects.iter().filter_map(|effect| match effect {
-        Effect::Erase { table, id } => Some((table.clone(), before.snapshot.iids(table).of(id))),
-        Effect::EraseIid { table, iid } => Some((table.clone(), *iid)),
-        _ => None,
-    }).collect();
+    let erased = write.erases()?;
     let scoped = effects.iter().filter_map(|effect| match effect {
         Effect::EraseScope { table } => Some(table.clone()),
         _ => None,

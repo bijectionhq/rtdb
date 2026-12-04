@@ -325,10 +325,12 @@ impl<'a> Cutter<'a> {
 
     fn judge(&self, own: usize, doc: crate::DocMatch) -> Result<Judged> {
         let own = &self.files[own];
-        // A rectangle carries no event ordinal, so it is masked as the first event of its system time.
-        let erased = |rectangle: &[i64; 4]| self.erased.is_some_and(|erased| erased.erases(Iid(doc.iid), Timestamp(rectangle[2]), 0));
+        // A rectangle carries no event ordinal, so one at its erase's own system time is kept: it may be a put ordered
+        // after the erase, which re-inserts the entity, and the scan's masks decide it by ordinal.
+        let mark = self.erased.and_then(|erased| erased.mark(Iid(doc.iid)));
+        let erased = |rectangle: &[i64; 4]| mark.is_some_and(|mark| rectangle[2] < mark.time.0);
+        let mut tied = mark.is_some_and(|mark| own.file.rectangles(doc.doc).any(|rectangle| rectangle[2] == mark.time.0));
         let mut rectangles = RectangleScratch::new(self.memory, own.file.rectangles(doc.doc).filter(|rectangle| !erased(rectangle)))?;
-        let mut tied = false;
         for other in self.files {
             if other.identity == own.identity || !covers(other.trie.part(), &doc.iid) { continue; }
             tied |= rectangles.cut(other.file.event_rows(&doc.iid), self.cancellation)?;

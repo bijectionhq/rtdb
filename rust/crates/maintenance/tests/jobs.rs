@@ -105,7 +105,7 @@ async fn a_horizon_does_not_schedule_a_file_by_its_historical_partition() {
 async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
     let catalog = catalog(vec![file(1, 0, &[]), file(2, 1, &[]), file(3, 2, &[1])]);
     let table = TableRef::new("public", "foo");
-    let (taints, _notice) = Taint::erased(Pos(5), rtdb_types::Timestamp(0), vec![(table.clone(), rtdb_types::Iid([0; 16]))]);
+    let (taints, _notice) = Taint::erased(Pos(5), rtdb_types::Timestamp(0), vec![(table.clone(), rtdb_types::Iid([0; 16]), 0)]);
     let erased = catalog.step(Pos(5), &taints[0]).unwrap();
     assert!(available_jobs(&erased).await.unwrap().is_empty());
 
@@ -219,7 +219,7 @@ async fn a_tainted_fork_input_requires_the_masked_route() {
     assert_eq!(available_jobs(&capped).await.unwrap().len(), 1);
 
     let table = TableRef::new("public", "foo");
-    let (taints, _notice) = Taint::erased(Pos(3), rtdb_types::Timestamp(0), vec![(table, rtdb_types::Iid([0; 16]))]);
+    let (taints, _notice) = Taint::erased(Pos(3), rtdb_types::Timestamp(0), vec![(table, rtdb_types::Iid([0; 16]), 0)]);
     let tainted = capped.step(Pos(3), &taints[0]).unwrap();
     assert!(available_jobs(&tainted).await.unwrap().is_empty());
 }

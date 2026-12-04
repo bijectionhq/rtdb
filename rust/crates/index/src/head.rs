@@ -625,7 +625,7 @@ mod tests {
         let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
         let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, LineageKeys::for_tests()).unwrap();
         let flushed = head.step(Pos(4), &flush(docs(), 3, 10)).unwrap();
-        let (taints, _notice) = crate::catalog::Taint::erased(Pos(5), Timestamp(5), vec![(docs(), event(&docs(), 2).iid)]);
+        let (taints, _notice) = crate::catalog::Taint::erased(Pos(5), Timestamp(5), vec![(docs(), event(&docs(), 2).iid, 0)]);
         let erased = flushed.step(Pos(5), &taints[0]).unwrap();
         (flushed, erased)
     }
@@ -721,7 +721,7 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (flushed, _) = erased_head(&store);
         let subjects = crate::footprint::ErasedSubjects {
-            t_e: Timestamp(5), tables: BTreeMap::from([(docs(), std::collections::BTreeSet::from([event(&docs(), 2).iid]))]),
+            t_e: Timestamp(5), tables: BTreeMap::from([(docs(), BTreeMap::from([(event(&docs(), 2).iid, u64::MAX)]))]),
         };
         let mut ledger = crate::LineageErasures::default();
         ledger.add(&subjects);

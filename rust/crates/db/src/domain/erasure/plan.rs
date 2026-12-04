@@ -455,7 +455,7 @@ mod tests {
     #[tokio::test]
     async fn every_derived_file_the_footprint_reaches_that_was_planned_before_the_erase_is_held_whatever_its_kind() {
         let table = TableRef::new("public", "docs");
-        let subjects = ErasedSubjects { t_e: Timestamp(100), tables: [(table.clone(), [Iid([7; 16])].into())].into() };
+        let subjects = ErasedSubjects { t_e: Timestamp(100), tables: [(table.clone(), [(Iid([7; 16]), 0)].into())].into() };
         let erased = Erased { issuer: ISSUER, position: 6, subjects: &subjects };
 
         let reached = file(7, 7, vec![

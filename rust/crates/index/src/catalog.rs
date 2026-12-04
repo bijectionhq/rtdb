@@ -440,7 +440,7 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtd
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeMap;
 
     use rtdb_types::{Iid, TableRef, Timestamp, kernel::Pos};
 
@@ -451,7 +451,7 @@ mod tests {
 
     fn inherited(t_e: i64) -> LineageErasures {
         let mut ledger = LineageErasures::default();
-        ledger.add(&ErasedSubjects { t_e: Timestamp(t_e), tables: BTreeMap::from([(docs(), BTreeSet::from([Iid([1; 16])]))]) });
+        ledger.add(&ErasedSubjects { t_e: Timestamp(t_e), tables: BTreeMap::from([(docs(), BTreeMap::from([(Iid([1; 16]), u64::MAX)]))]) });
         let mut erased = LineageErasures::default();
         erased.extend_inherited(&ledger);
         erased

@@ -122,7 +122,7 @@ impl Missed {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeMap;
 
     use rtdb_types::{Iid, TableRef};
 
@@ -133,7 +133,7 @@ mod tests {
 
     fn erased(t_e: i64, iids: &[u8]) -> ErasedSubjects {
         let table = TableRef::new("public", "docs");
-        ErasedSubjects { t_e: Timestamp(t_e), tables: BTreeMap::from([(table, iids.iter().map(|byte| Iid([*byte; 16])).collect::<BTreeSet<_>>())]) }
+        ErasedSubjects { t_e: Timestamp(t_e), tables: BTreeMap::from([(table, iids.iter().map(|byte| (Iid([*byte; 16]), u64::MAX)).collect())]) }
     }
 
     #[test]

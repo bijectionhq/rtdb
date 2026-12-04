@@ -187,7 +187,10 @@ impl<'a> ContentAudit<'a> {
                     let t_e = erased.t_e;
                     let mut holds = false;
                     let read = rtdb_search::visit_run_versions(&self.buffers, &self.memory, slug, &run,
-                        |iid, system_from| { holds |= system_from <= t_e && subjects.contains(&iid); Ok(()) }).await;
+                        |iid, system_from, ordinal| {
+                            holds |= subjects.get(&iid).is_some_and(|through| (system_from, ordinal) <= (t_e, *through));
+                            Ok(())
+                        }).await;
                     match read {
                         Ok(pages) => self.settle(name, holds, pages).await?,
                         Err(error) if error.code == "rtdb/unit-unreadable" => Read::Clean,

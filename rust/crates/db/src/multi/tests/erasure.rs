@@ -2799,3 +2799,63 @@ async fn a_history_planned_after_the_erase_is_left_in_the_view_and_open_by_its_n
         assert!(cell.units().get_range(history, 0..1).await.is_ok(), "the history planned under the erase still opens");
     }
 }
+
+/// One transaction that erases row 1 and then puts it again, and puts row 2 and then erases it: row 1's erase is
+/// ordered before its re-insert at the same system time, and row 2's after its put.
+fn erase_then_reinsert(key: u8) -> Transact {
+    let mut transact = erase(key, 1);
+    transact.ops.extend(put(key, 1, "re-inserted after its erase").ops);
+    transact.ops.extend(put(key, 2, "put before its erase").ops);
+    transact.ops.extend(erase(key, 2).ops);
+    transact
+}
+
+#[tokio::test]
+async fn a_descendant_reads_a_put_ordered_after_an_ancestors_ledger_erase_at_its_time_and_not_one_ordered_before() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.writes().transact(&put(1, 1, "before the erase")).await.unwrap();
+    cell.at(2_000);
+    parent.writes().transact(&erase_then_reinsert(2)).await.unwrap();
+    let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let (_, subjects) = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
+    let iids = parent.head().snapshot.iids(&table());
+    let ordinals = subjects.of(&table()).unwrap();
+    assert!(ordinals[&iids.of(&EntityId::Integer(1))] < ordinals[&iids.of(&EntityId::Integer(2))],
+        "the entry records each erase's ordinal in its transaction: {ordinals:?}");
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1,
+        "the descendant reads row 1's re-insert, ordered after the ledger erase, and not row 2's put, ordered before it");
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1, "the issuer reads the same");
+}
+
+#[tokio::test]
+async fn an_erase_pass_keeps_a_put_ordered_after_the_erase_at_its_time_and_patches_one_ordered_before() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.writes().transact(&put(1, 1, "before the erase")).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
+    cell.at(2_000);
+    writer.writes().transact(&erase_then_reinsert(2)).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
+
+    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert_eq!(outcome.audit, Some(EraseAudit::default()), "the audit finds no covered version left: {outcome:?}");
+    let reader = cell.reader(DATABASE).await;
+    assert_eq!(visible_docs(&reader).await, 1, "the pass patched row 1's earlier version and row 2's put, and kept row 1's re-insert");
+    let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let (_, subjects) = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
+    let catalog = reader.head().catalog.clone();
+    let slug = catalog.table_catalog().entry(&table()).unwrap().slug.clone();
+    for descriptor in catalog.tries(&table()).await.unwrap().descriptors() {
+        assert!(!ErasureAudit::over(&cell.storage).content_holds(&table(), &slug, descriptor, &subjects).await.unwrap(),
+            "the re-insert is no version the erase covers");
+    }
+}

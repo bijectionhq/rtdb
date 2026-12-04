@@ -711,7 +711,7 @@ impl SegmentCompactor {
             if !job.scoped_erases.is_empty() {
                 for (_, events) in &mut pages {
                     events.retain(|event| event.op == EventOp::Erase
-                        || !job.scoped_erases.iter().any(|erase| erase.erases(event.iid, event.system_from)));
+                        || !job.scoped_erases.iter().any(|erase| erase.erases(event.iid, event.system_from, event.header().ordinal())));
                 }
             }
             for (segment, events) in pages {

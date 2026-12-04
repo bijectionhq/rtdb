@@ -34,20 +34,20 @@ pub struct PageRedaction {
     pub leaf: Vec<Value>,
 }
 
-/// `batch`, an event page, with each non-erase version `hides` names, by iid and system time, replaced by an erase of
-/// the same iid at the same system time over all valid time; `None` where it hides none.
+/// `batch`, an event page, with each non-erase version `hides` names, by iid, system time and event ordinal, replaced by
+/// an erase of the same iid at the same system time over all valid time; `None` where it hides none.
 ///
 /// A slot keeps the row's iid, system time, recency, commit position, origin and event position, the coordinates the
 /// trie and the reader order by, and nothing of its document: the put leg loses the row, so no offset, validity bit or
 /// byte of the value is left, and a governed row's entity key is emptied.
 pub fn redact_event_page(
-    batch: &RecordBatch, hides: impl Fn(Iid, Timestamp) -> bool, calculate_blooms: bool, seed: StatsSeed,
+    batch: &RecordBatch, hides: impl Fn(Iid, Timestamp, u64) -> bool, calculate_blooms: bool, seed: StatsSeed,
 ) -> Result<Option<PageRedaction>> {
     let events = EventBatch::new(batch.clone())?;
     let mut slots = Vec::new();
     for row in 0..events.len() {
         let header = events.header(row)?;
-        if header.op != EventOp::Erase && hides(header.iid, header.system_from) { slots.push(row); }
+        if header.op != EventOp::Erase && hides(header.iid, header.system_from, header.ordinal()) { slots.push(row); }
     }
     if slots.is_empty() { return Ok(None); }
     let mut slotted = vec![false; batch.num_rows()];
@@ -115,7 +115,7 @@ pub struct PatchedBlock {
 /// Block `block` of the file `decoder` reads, held in `bytes`, with every version `hides` names replaced by an erase slot
 /// and re-encoded to the original block's lengths; `None` where it hides none.
 pub fn patch_block(
-    decoder: &PageDecoder, block: usize, bytes: Vec<u8>, hides: impl Fn(Iid, Timestamp) -> bool, calculate_blooms: bool, seed: StatsSeed,
+    decoder: &PageDecoder, block: usize, bytes: Vec<u8>, hides: impl Fn(Iid, Timestamp, u64) -> bool, calculate_blooms: bool, seed: StatsSeed,
 ) -> Result<Option<PatchedBlock>> {
     let (range, metadata) = (decoder.page_range(block)?, decoder.page_metadata_range(block)?);
     if u64::try_from(bytes.len()).map_err(invalid)? != range.end - range.start {
@@ -238,7 +238,7 @@ mod tests {
     }
 
     fn redact(batch: &RecordBatch) -> PageRedaction {
-        redact_event_page(batch, |iid, at| iid == ERASED && at <= Timestamp(25), true, StatsSeed::for_tests()).unwrap()
+        redact_event_page(batch, |iid, at, _| iid == ERASED && at <= Timestamp(25), true, StatsSeed::for_tests()).unwrap()
             .expect("the page holds an erased version")
     }
 
@@ -260,9 +260,9 @@ mod tests {
 
     #[test]
     fn a_page_the_erase_does_not_reach_is_left_unpatched() {
-        let hides_none = redact_event_page(&page("secret"), |iid, _| iid == Iid([3; 16]), true, StatsSeed::for_tests()).unwrap();
+        let hides_none = redact_event_page(&page("secret"), |iid, _, _| iid == Iid([3; 16]), true, StatsSeed::for_tests()).unwrap();
         assert!(hides_none.is_none());
-        let after = redact_event_page(&page("secret"), |iid, at| iid == ERASED && at <= Timestamp(15), true, StatsSeed::for_tests()).unwrap();
+        let after = redact_event_page(&page("secret"), |iid, at, _| iid == ERASED && at <= Timestamp(15), true, StatsSeed::for_tests()).unwrap();
         assert!(after.is_none(), "a version written after t_e is new data");
     }
 
@@ -287,7 +287,7 @@ mod tests {
         assert_ne!(rebuilt, original, "the erased value set the page's maximum and was in its bloom");
     }
 
-    fn hides(iid: Iid, at: Timestamp) -> bool { iid == ERASED && at <= Timestamp(25) }
+    fn hides(iid: Iid, at: Timestamp, _: u64) -> bool { iid == ERASED && at <= Timestamp(25) }
 
     /// A three-block file whose middle block holds the erased version.
     fn three_blocks() -> (Vec<RecordBatch>, Vec<u8>) {

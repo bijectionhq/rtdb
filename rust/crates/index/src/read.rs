@@ -291,7 +291,7 @@ mod tests {
     fn a_punctured_page_reads_absent_only_where_the_masks_hide_every_version_it_may_hold() {
         let head = head();
         let mut erased = LineageErasures::default();
-        erased.add(&ErasedSubjects { t_e: Timestamp(20), tables: BTreeMap::from([(docs(), BTreeSet::from([Iid([5; 16])]))]) });
+        erased.add(&ErasedSubjects { t_e: Timestamp(20), tables: BTreeMap::from([(docs(), BTreeMap::from([(Iid([5; 16]), u64::MAX)]))]) });
         let read = read(&head.with_lineage_erasures(Arc::new(erased)), None, head.cut()).unwrap();
         read.explain_missing_page(&docs(), &page(5, 5, (10, 20))).unwrap();
         let unreadable = |page: MissingPage| read.explain_missing_page(&docs(), &page).unwrap_err().code;
@@ -339,7 +339,7 @@ mod tests {
         assert!(masks.hides(&docs(), iid, Timestamp(100), 0, placed), "the version the revoked group placed");
         assert!(!masks.hides(&docs(), iid, Timestamp(200), 0, placed), "a later version written outside the group");
         assert!(!masks.hides(&docs(), iid, Timestamp(50), 0, placed), "an earlier version written outside the group");
-        assert!(masks.by_t_e(&docs()).is_empty(), "a revocation erases nothing");
+        assert!(masks.by_mark(&docs()).is_empty(), "a revocation erases nothing");
         Ok(())
     }
 

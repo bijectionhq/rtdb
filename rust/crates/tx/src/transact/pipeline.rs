@@ -948,7 +948,7 @@ mod reclaim_tests {
         let iid = pipeline.durable().head().snapshot.iids(&seats()).of(&EntityId::Integer(1));
         let mut erased = rtdb_index::LineageErasures::default();
         erased.add(&rtdb_index::footprint::ErasedSubjects {
-            t_e: pipeline.durable().cut().system_time, tables: BTreeMap::from([(seats(), BTreeSet::from([iid]))]),
+            t_e: pipeline.durable().cut().system_time, tables: BTreeMap::from([(seats(), BTreeMap::from([(iid, u64::MAX)]))]),
         });
         pipeline.set_lineage_erasures(Arc::new(erased));
         assert!(matches!(decide_at(&mut pipeline, &store, Frame::at(3), &put(3)).await.unwrap(), Decision::Append { position: 3, .. }));

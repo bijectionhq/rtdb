@@ -12,7 +12,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 pub use rtdb_index::fold_meta::{FoldMeta, FoldMetaEffect};
 use rtdb_index::fold_meta::{CountRange, CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, IndexDefinition, group_counts_table};
 pub use rtdb_index::head::{Cut, HeadState};
-use rtdb_index::{StagedWrite, TableCatalog, TransactionBuffer};
+use rtdb_index::{LineageErasures, StagedWrite, TableCatalog, TransactionBuffer};
 use rtdb_index::store::{StoreReads, StoreView, store_key_iid, store_keys_table, store_table};
 use rtdb_index::store::sizes::{SIZE_COLUMNS, SizeBalance, SizeBucket, store_sizes_table};
 pub use rtdb_query::{ReadKey, ReadSet};
@@ -148,6 +148,15 @@ impl<'a> Reads<'a> {
 
     pub(crate) fn history_iid(&self, table: &TableRef, iid: Iid) -> Result<Vec<Version>> {
         Ok(versions(StoreReads::point(self, table, iid)?))
+    }
+
+    /// [`Self::history`] without the versions `erasures` hide, each judged by its system time and event ordinal.
+    pub(crate) fn unmasked_history(&self, table: &TableRef, id: &EntityId, erasures: &LineageErasures) -> Result<Vec<Version>> {
+        let events = StoreReads::point(self, table, self.lineage_keys.table(table).of(id))?;
+        Ok(events.iter()
+            .filter(|event| matches!(event.operation, StoredOperation::Erase)
+                || !erasures.hides(table, event.iid, event.system_from, event.header().ordinal(), event.valid_time))
+            .map_while(Version::from_event).collect())
     }
 
     /// Every entity of a table with its versions, newest first. A whole-table predicate's

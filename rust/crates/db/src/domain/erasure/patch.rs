@@ -170,7 +170,7 @@ impl<'a> Patcher<'a> {
     }
 
     /// Writes the patch of `site` under `sealing`: each reached page leaf `leaves` does not already hold, re-encoded
-    /// with every version of a subject at or below `t_e` replaced by an erase slot, into one page patch, and the file's
+    /// with every version of a subject ordered at or below its erase replaced by an erase slot, into one page patch, and the file's
     /// metadata rebuilt over every patched page, under a fresh name, with the metadata patch naming it. `leaves` takes
     /// each page leaf this writes.
     pub(super) async fn patch_file(
@@ -202,7 +202,9 @@ impl<'a> Patcher<'a> {
                 continue;
             }
             let bytes = store.get_range(site.view, range).await?.to_vec();
-            let hides = |iid: rtdb_types::Iid, system_from: Timestamp| system_from <= t_e && iids.contains(&iid);
+            let hides = |iid: rtdb_types::Iid, system_from: Timestamp, ordinal: u64| {
+                iids.get(&iid).is_some_and(|erased| (system_from, ordinal) <= (t_e, *erased))
+            };
             let Some(block) = patch_block(&decoder, block, bytes, hides, blooming.contains(&block), site.seed)? else { continue };
             let seal = if leaf.0 == *site.original { site.seal } else { self.storage.units.seal_of(&leaf.0).await? };
             let over = successors_over(&self.storage.units, &leaf.0, seal, leaf.1, site.follows).await?;
