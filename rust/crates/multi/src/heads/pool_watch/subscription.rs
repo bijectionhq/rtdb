@@ -43,6 +43,7 @@ impl PoolWatch {
         let key = feed_key::at_birth(&named.value.feed_key, db.0);
         let interval = database_interval(key);
         grant.admit_feed(node.cell.as_str(), self.pool.as_str(), std::slice::from_ref(&interval), (&self.clock).now())?;
+        grant.admit_capability(node, self.pool.as_str(), Target::Database(*db.0.as_bytes(), &interval.start), &self.clock).await?;
         Ok(interval)
     }
 
@@ -98,6 +99,8 @@ impl Subscriber {
             let grant = self.principal.workload_grant().ok_or_else(|| denied("Subscribe requires a feed grant"))?;
             grant.admit_feed_change(&self.interval.start, (&watch.clock).now())?;
             if let Some(event) = self.pending.pop_front() {
+                grant.admit_capability(node.as_ref(), watch.pool.as_str(),
+                    Target::Database(*self.database.0.as_bytes(), &self.interval.start), &watch.clock).await?;
                 return Ok(Some(event));
             }
             if self.ended {

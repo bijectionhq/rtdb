@@ -40,6 +40,10 @@ impl PoolSnapshot {
         Self { version, refresh_by: snapshot.refresh_by, nodes, node_positions, worker_floor, workers }
     }
 
+    pub fn live_nodes(&self, now: Millis) -> impl Iterator<Item = &Candidate> {
+        self.nodes.iter().filter(move |candidate| candidate.record.expires_at > now)
+    }
+
     pub fn rank(&self, key: &str, now: Millis, format: Option<FormatVersion>) -> Vec<Candidate> {
         let from = ring_position(key);
         let start = self.nodes.partition_point(|candidate| candidate.key.ring < from);

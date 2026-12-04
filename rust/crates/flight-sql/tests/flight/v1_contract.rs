@@ -6,6 +6,8 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
     use base64::Engine as _;
     use rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER;
     use rtdb_session::auth::{CurrentWorkloadScope, Method, MethodRule, OidcConfig, Principal, WorkloadGrantConfig, WorkloadScopeLookup};
+    use rtdb_session::auth::CapabilityRoots;
+    use rtdb_types::capability::DueSigner;
     use rtdb_store_api::v1 as store;
     use serde_json::{Value, json};
     use tonic::Code;
@@ -26,12 +28,19 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
         }
     }
 
-    #[derive(Debug)]
-    struct ObservedScope { database_id: [u8; 16], epoch: u64 }
+    struct ObservedScope { database_id: [u8; 16], epoch: u64, clock: &'static dyn rtdb_types::HostClock }
+    impl std::fmt::Debug for ObservedScope {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("ObservedScope") }
+    }
     #[async_trait]
     impl WorkloadScopeLookup for ObservedScope {
         async fn current(&self, _: &Principal, _: &str, _: [u8; 16]) -> Result<CurrentWorkloadScope> {
-            Ok(CurrentWorkloadScope { pool: "pool".into(), database_id: self.database_id, writer_epoch: self.epoch })
+            Ok(CurrentWorkloadScope { pool: "pool".into(), database_id: self.database_id, writer_epoch: self.epoch, feed_key: self.database_id.to_vec() })
+        }
+
+        async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<CapabilityRoots>> {
+            assert_eq!((cell, pool, version), ("cell", "pool", 0));
+            Ok(Arc::new(CapabilityRoots::new(self.clock, Some(DueSigner::new(&[9; 32]).root()))))
         }
     }
 
@@ -56,12 +65,15 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
     let tls = ServerConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().unwrap()
         .with_client_cert_verifier(verifier)
         .with_single_cert(vec![server_cert.der().clone()], PrivatePkcs8KeyDer::from(server_key.serialize_der()).into()).unwrap();
-    let thumbprint = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(client_cert.der().as_ref()));
+    let certificate: [u8; 32] = Sha256::digest(client_cert.der().as_ref()).into();
+    let thumbprint = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(certificate);
+    let capability = DueSigner::new(&[9; 32]).issue("cell", "pool", database_id, certificate, Timestamp(expiry - 30_000_000)).unwrap();
     let body = json!({
         "sub": "declaration-reader",
         "rtdb_workload_grant": {
             "version": 8, "audience": "assignment", "database": "xtdb",
             "cnf": { "x5t#S256": thumbprint },
+            "capability_chain": capability,
             "database_id": database_id, "grant_id": [2; 16], "expires_at_micros": expiry,
             "scope": { "audience": "assignment", "pool": "pool", "database_id": database_id,
                 "writer_epoch": epoch, "ops": ["read"], "expiry": expiry },
@@ -84,7 +96,7 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
     let (server, driver) = ServerDriver::bind_loopback_tls(FlightConfig {
         address: "127.0.0.1:0".parse().unwrap(),
         store_only: true,
-        workload_scope: Some(Arc::new(ObservedScope { database_id, epoch })),
+        workload_scope: Some(Arc::new(ObservedScope { database_id, epoch, clock: running.node.runtime_clock() })),
         ..Default::default()
     }, running.node.clone(), auth, tls).await.unwrap();
     let driver = tokio::spawn(driver.run());

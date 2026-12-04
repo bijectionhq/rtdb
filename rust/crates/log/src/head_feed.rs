@@ -11,6 +11,8 @@ use uuid::Uuid;
 use crate::scoped_head::{HeadObservation, decode, read_error};
 
 const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v2\0";
+const ROOTS_SHARD: &str = "roots";
+const ROOTS_TAG: &[u8] = b"rtdb/roots-rotated/v1\0";
 const DUE_TAG: &[u8] = b"rtdb/due/v2\0";
 const RETAINED: u64 = 8192;
 const SPLIT_AT: u64 = 16_384;
@@ -88,6 +90,11 @@ impl DeadlineDue {
         let at = i64::from_be_bytes(take_num(&mut bytes)?);
         (bytes.is_empty() && at >= 0).then_some(Self { slot, at, token })
     }
+}
+
+pub fn decode_roots_rotated(detail: &[u8]) -> Option<u64> {
+    let version = u64::from_be_bytes(detail.strip_prefix(ROOTS_TAG)?.try_into().ok()?);
+    (version > 0).then_some(version)
 }
 
 pub struct HeadFeedPage {
@@ -268,6 +275,36 @@ impl HeadFeed {
             Some((ChangeKind::Due, Bytes::new(), &event.bytes()?))).await.map(|_| ())
     }
 
+    pub async fn put_roots(
+        &self, pool: &PoolId, authority: String, value: Bytes, condition: Condition, version: u64,
+    ) -> Result<Tag, RegisterError> {
+        if authority != format!("grant-roots/{pool}/current") || version == 0 { return Err(corrupted()); }
+        let mut entry = vec![0; 16];
+        field(&mut entry, &[])?;
+        entry.push(ChangeKind::RootsRotated as u8);
+        field(&mut entry, &[])?;
+        entry.extend_from_slice(ROOTS_TAG);
+        entry.extend_from_slice(&version.to_be_bytes());
+        self.put_on(pool, ROOTS_SHARD, ROOTS_SHARD, Transition { condition, authority, value, entry: entry.into() }).await
+    }
+
+    pub async fn roots_rotated_after(&self, pool: &PoolId, after: u64) -> Result<Option<(u64, u64)>, RegisterError> {
+        let key = state_key(pool, ROOTS_SHARD);
+        let (mut state, expected) = self.state(&key).await?;
+        if let Some(turn) = &state.pending
+            && let Some((value, tag)) = self.0.get(&turn.authority).await?
+            && value == turn.value
+        {
+            self.publish(pool, ROOTS_SHARD, &key, &state, expected, Some(tag), false).await?;
+            state = self.state(&key).await?.0;
+        }
+        if state.tail <= after { return Ok(None); }
+        let (bytes, _) = self.0.get(&entry_key(pool, ROOTS_SHARD, state.tail)).await?.ok_or_else(corrupted)?;
+        let (_, _, kind, _, detail) = decode_entry(&bytes).ok_or_else(corrupted)?;
+        if kind != ChangeKind::RootsRotated { return Err(corrupted()); }
+        Ok(Some((state.tail, decode_roots_rotated(detail).ok_or_else(corrupted)?)))
+    }
+
     async fn put(
         &self, db: &DbRef, feed_key: &[u8], authority: String, value: Bytes, condition: Condition, event: Option<(ChangeKind, Bytes, &[u8])>,
     ) -> Result<Tag, RegisterError> {
@@ -282,8 +319,11 @@ impl HeadFeed {
             entry.extend_from_slice(detail);
         }
         let pending = Transition { condition, authority, value, entry: entry.into() };
-        let pool = &db.pool;
-        let mut shard = path[..2].to_owned();
+        self.put_on(&db.pool, &path, &path[..2], pending).await
+    }
+
+    async fn put_on(&self, pool: &PoolId, path: &str, shard: &str, pending: Transition) -> Result<Tag, RegisterError> {
+        let mut shard = shard.to_owned();
         loop {
             let key = state_key(pool, &shard);
             let (mut state, expected) = self.state(&key).await?;
@@ -295,7 +335,7 @@ impl HeadFeed {
                 continue;
             }
             if state.split {
-                shard.push(side(&path, shard.len()));
+                shard.push(side(path, shard.len()));
                 continue;
             }
             if !pending.entry.is_empty() && state.tail == u64::MAX { return Err(corrupted()); }
@@ -315,7 +355,7 @@ impl HeadFeed {
     {
         let turn = state.pending.as_ref().ok_or_else(corrupted)?;
         let decision_already_durable = turn.authority.is_empty();
-        let mut applied = if decision_already_durable {
+        let applied = if decision_already_durable {
             let (_, _, kind, _, _) = decode_entry(&turn.entry).ok_or_else(corrupted)?;
             if kind != ChangeKind::Due { return Err(corrupted()); }
             None
@@ -327,6 +367,14 @@ impl HeadFeed {
                 Err(error) => return Err(error),
             }
         };
+        self.publish(pool, shard, state_key, state, expected, applied, decision_already_durable).await
+    }
+
+    async fn publish(
+        &self, pool: &PoolId, shard: &str, state_key: &str, state: &State, expected: Condition,
+        mut applied: Option<Tag>, decision_already_durable: bool,
+    ) -> Result<Option<Tag>, RegisterError> {
+        let turn = state.pending.as_ref().ok_or_else(corrupted)?;
         let mut next = State { tail: state.tail, sample: state.sample.clone(), distinct: state.distinct, ..State::default() };
         if (applied.is_some() || decision_already_durable) && !turn.entry.is_empty() {
             let (_, key, _, _, _) = decode_entry(&turn.entry).ok_or_else(corrupted)?;
@@ -581,4 +629,11 @@ mod tests {
         assert!(State::decode(b"rtdb/headfeed-state/v1\0").is_none());
         assert!(DeadlineDue::decode(b"rtdb/due/v1\0").is_none());
     }
+    #[test]
+    fn refuses_an_unknown_roots_rotated_format() {
+        let version = 17_u64.to_be_bytes();
+        assert_eq!(decode_roots_rotated(&[ROOTS_TAG, &version].concat()), Some(17));
+        assert_eq!(decode_roots_rotated(&[b"rtdb/roots-rotated/v0\0".as_slice(), &version].concat()), None);
+    }
+
 }

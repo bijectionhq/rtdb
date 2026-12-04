@@ -11,7 +11,8 @@ use rtdb_cell::pool_watch::{
 };
 use rtdb_session::auth::{Clock, VerifiedWorkloadGrant};
 use rtdb_store::directory::registers::suspension::{SuspensionRecord, SuspensionRegisters};
-use rtdb_types::feed_key::FeedInterval;
+use rtdb_types::{capability::Target, feed_key::FeedInterval};
+use rtdb_session::auth::CapabilityAdmission;
 
 use rtdb_types::writer_seal::WriterSeal;
 
@@ -21,13 +22,15 @@ const PER_SOURCE: usize = 8;
 const PAGE_LIMIT: usize = 32;
 
 pub(super) struct PoolWatch {
-    pool: Pool,
-    clock: &'static dyn rtdb_types::HostClock,
+    pub(super) pool: Pool,
+    pub(super) clock: &'static dyn rtdb_types::HostClock,
+    pub(super) roots: grant_roots::RootFollower,
 }
 
 impl NodeHeads {
     pub(crate) fn attach_pool_watch(&self, pool: Pool, clock: &'static dyn rtdb_types::HostClock) {
-        let _ = self.pool_watch.set(PoolWatch { pool, clock });
+        let roots = grant_roots::RootFollower::new(clock, self.due_signer.get().map(|signer| signer.root()));
+        let _ = self.pool_watch.set(PoolWatch { pool, clock, roots });
     }
 }
 
@@ -107,6 +110,9 @@ impl PoolWatch {
         let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
         grant.admit_feed(node.cell.as_str(), self.pool.as_str(), &ranges, (&self.clock).now())
             .map_err(|_| Reason::Forbidden(Empty {}))?;
+        let target = database.map_or(Target::Feed(&ranges), |db| Target::Database(*db.0.as_bytes(), &ranges[0].start));
+        let capability = grant.admit_capability(node, self.pool.as_str(), target, &self.clock)
+            .await.map_err(|error| refusal(&error))?;
         let log = PoolWatchLog::open(node.logs.as_ref(), &self.pool).map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
         let prior = match request.position {
@@ -138,7 +144,7 @@ impl PoolWatch {
                 let result = if database.is_some_and(|db| db.0 != rtdb_types::log_address::database(entry.address())) {
                     true
                 } else {
-                    self.apply(&log, grant, &ranges, entry, &mut states, &mut changes).await?
+                    self.apply(node, &log, grant, &capability, &ranges, entry, &mut states, &mut changes).await?
                 };
                 if result {
                     source.advance(entry.sequence());
@@ -160,7 +166,16 @@ impl PoolWatch {
             intervals: request.intervals, next_source: offset as u32, ..Default::default()
         };
         for source in sources { source.append_position(&mut position); }
-        Ok(proto::PoolWatchPage { changes: changes.into_values().collect(), position: Some(position), pool_lifecycle: Vec::new() })
+        capability.check((&self.clock).now()).map_err(|error| refusal(&error))?;
+        let version = self.roots.version();
+        let pool_lifecycle = (database.is_none() && version > prior.root_set_version).then(|| proto::PoolWatchLifecycle {
+            kind: ChangeKind::RootsRotated as i32, head: None,
+            detail: Some(proto::pool_watch_lifecycle::Detail::RootsRotated(proto::PoolRootsRotated {
+                pool: self.pool.to_string(), root_set_version: version,
+            })),
+        }).into_iter().collect();
+        position.root_set_version = version;
+        Ok(proto::PoolWatchPage { changes: changes.into_values().collect(), position: Some(position), pool_lifecycle })
     }
 
     async fn sources(
@@ -232,18 +247,28 @@ impl PoolWatch {
     }
 
     async fn apply(
-        &self, log: &PoolWatchLog, grant: &VerifiedWorkloadGrant, ranges: &[FeedInterval], entry: &Entry,
+        &self, node: &NodeHeads, log: &PoolWatchLog, grant: &VerifiedWorkloadGrant, capability: &CapabilityAdmission,
+        ranges: &[FeedInterval], entry: &Entry,
         states: &mut BTreeMap<Bytes, proto::PoolWatchDatabaseCursor>, changes: &mut BTreeMap<Bytes, proto::PoolWatchChange>,
     ) -> Reply<bool> {
         if !ranges.iter().any(|range| range.contains(entry.key())) { return Ok(true); }
-        grant.admit_feed_change(entry.key(), (&self.clock).now()).map_err(|_| Reason::Forbidden(Empty {}))?;
+        let now = (&self.clock).now();
+        grant.admit_feed_change(entry.key(), now).map_err(|_| Reason::Forbidden(Empty {}))?;
+        capability.check(now).map_err(|error| refusal(&error))?;
         let id = Bytes::copy_from_slice(&entry.address().db.0.to_be_bytes());
         let state = states.entry(id.clone()).or_insert_with(|| proto::PoolWatchDatabaseCursor { database_id: id.clone(), ..Default::default() });
         let mut life = None;
         let mut scope = state.head.as_ref().and_then(|head| head.scope.clone());
         match entry {
             Entry::Head(change) => {
-                let (event, latest) = self.lifecycle(log, change, &id)?;
+                let (mut event, latest) = self.lifecycle(log, change, &id)?;
+                if let Some(proto::pool_watch_lifecycle::Detail::Due(due)) = &mut event.detail {
+                    let signer = node.due_signer.get().ok_or(Reason::Unavailable(Empty {}))?;
+                    let certificate = grant.client_certificate().ok_or(Reason::Forbidden(Empty {}))?;
+                    let chain = signer.issue(node.cell.as_str(), self.pool.as_str(), change.db.db.0.to_be_bytes(), certificate, now)
+                        .ok_or_else(incomplete)?;
+                    due.ticket = serde_json::to_vec(&chain).map_err(|_| incomplete())?.into();
+                }
                 if let Some(head) = latest {
                     if !links_head(log, &change.db, state, change, &head)? { return Ok(false); }
                     scope = head.scope.clone();
@@ -366,7 +391,7 @@ impl PoolWatch {
                 let due = DeadlineDue::decode(&change.detail).ok_or_else(incomplete)?;
                 Some(Detail::Due(proto::Due {
                     slot: due.slot, at_millis: due.at, event_id: Bytes::copy_from_slice(due.token.as_bytes()),
-                    range_shard: change.shard.clone(), sequence: change.sequence,
+                    range_shard: change.shard.clone(), sequence: change.sequence, ticket: Bytes::new(),
                 }))
             }
             _ if head.is_some() => None,

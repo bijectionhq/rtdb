@@ -41,6 +41,7 @@ pub struct MultiServing {
     clock: &'static dyn rtdb_types::HostClock,
     handle: DatabaseHandle,
     database_id: [u8; 16],
+    capability_scope: Option<(String, Vec<u8>)>,
     access: Option<rtdb_types::tenant_access::TenantAccess>,
     tokens: ReadTokens,
     features: Vec<&'static str>,
@@ -314,6 +315,7 @@ impl MultiServing {
             features,
             handle,
             storage: buffers,
+            capability_scope: None,
             access: None,
             memory,
             placement_cpu: None,
@@ -321,6 +323,11 @@ impl MultiServing {
             work_gate: None,
             writer_gate: None,
         }
+    }
+
+    pub fn with_capability_scope(mut self, pool: String, feed_key: Vec<u8>) -> Self {
+        self.capability_scope = Some((pool, feed_key));
+        self
     }
 
     pub fn with_tenant_access(mut self, access: Option<rtdb_types::tenant_access::TenantAccess>) -> Self {
@@ -528,6 +535,10 @@ impl MultiServing {
 impl ServingDriver for MultiServing {
     fn database_id(&self) -> [u8; 16] {
         self.database_id
+    }
+
+    fn capability_scope(&self) -> Option<(&str, &[u8])> {
+        self.capability_scope.as_ref().map(|(pool, key)| (pool.as_str(), key.as_slice()))
     }
 
     fn authorize_provisioned(&self, principal: Option<&str>) -> Result<()> {

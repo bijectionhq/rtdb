@@ -202,6 +202,7 @@ pub trait Health: Send + Sync {
 #[async_trait]
 pub trait ServingDriver: Send + Sync {
     fn database_id(&self) -> [u8; 16];
+    fn capability_scope(&self) -> Option<(&str, &[u8])> { None }
     fn authorize_provisioned(&self, _principal: Option<&str>) -> Result<()> { Ok(()) }
     fn features(&self) -> &[&str];
     fn read_tokens(&self) -> Option<ReadTokens> { None }

@@ -1,9 +1,12 @@
 use std::sync::Arc;
 
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use subtle::ConstantTimeEq;
 
 use rtdb_types::custody_release::CustodyCarrierAuthority;
+use rtdb_types::capability::{Chain, Confirmation, Target};
+
+mod roots;
+pub use roots::{CapabilityAdmission, CapabilityRoots, ROOT_SET_REFRESH};
 use rtdb_types::{Anomaly, Result, Timestamp, feed_key::{FeedInterval, MAX_FEED_INTERVALS}};
 use rtdb_cell::managed_workload::ManagedAppointment;
 use rtdb_types::transaction_api::workload::{Authority, FundedAppointmentScope, Point, bounded};
@@ -108,12 +111,6 @@ pub enum WorkloadOperation {
     CreateDeployment,
 }
 
-#[derive(Deserialize)]
-struct Confirmation {
-    #[serde(rename = "x5t#S256")]
-    thumbprint: String,
-}
-
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum OriginalCustodyOperation {
@@ -147,6 +144,7 @@ struct Claim<'a> {
     placement_fence: Option<PlacementFence>,
     scope: Option<GrantScope>,
     cnf: Option<Confirmation>,
+    capability_chain: Option<Chain>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -240,12 +238,17 @@ pub struct CurrentWorkloadScope {
     pub pool: String,
     pub database_id: [u8; 16],
     pub writer_epoch: u64,
+    pub feed_key: Vec<u8>,
 }
 
 /// Reads the serving coordinates even when the database has no local attachment.
 #[async_trait::async_trait]
 pub trait WorkloadScopeLookup: std::fmt::Debug + Send + Sync {
     async fn current(&self, principal: &Principal, database: &str, database_id: [u8; 16]) -> Result<CurrentWorkloadScope>;
+
+    async fn capability_roots(&self, _cell: &str, _pool: &str, _version: u64) -> Result<Arc<CapabilityRoots>> {
+        Err(invalid_grant())
+    }
 }
 
 #[derive(Debug)]
@@ -255,6 +258,7 @@ pub struct ServingAdmission {
     writer_epoch: u64,
     expires_at: Timestamp,
     declarations: Option<Arc<StoreScope>>,
+    capability: CapabilityAdmission,
 }
 
 impl ServingAdmission {
@@ -267,7 +271,7 @@ impl ServingAdmission {
         if self.database_id != database_id || now >= self.expires_at {
             return Err(invalid_grant());
         }
-        Ok(())
+        self.capability.check(now)
     }
 }
 
@@ -285,6 +289,7 @@ pub struct VerifiedWorkloadGrant {
     receipt_namespace: [u8; 32],
     expires_at: Timestamp,
     client_certificate: Option<[u8; 32]>,
+    capability_chain: Option<Chain>,
 }
 
 enum Permission {
@@ -320,13 +325,12 @@ impl VerifiedWorkloadGrant {
         {
             return Err(invalid_grant());
         }
-        let client_certificate = match (claim.version, claim.cnf) {
-            (8, Some(confirmation)) => {
-                let bytes = URL_SAFE_NO_PAD.decode(confirmation.thumbprint).map_err(|_| invalid_grant())?;
-                Some(<[u8; 32]>::try_from(bytes).map_err(|_| invalid_grant())?)
-            }
-            (8, None) | (_, Some(_)) => return Err(invalid_grant()),
-            (_, None) => None,
+        let client_certificate = match (claim.version, claim.cnf, &claim.capability_chain) {
+            (8, Some(confirmation), Some(chain)) if chain.valid() =>
+                Some(confirmation.certificate().ok_or_else(invalid_grant)?),
+            (8, _, _) => return Err(invalid_grant()),
+            (_, None, None) if claim_field_absent(raw, "capability_chain") => None,
+            _ => return Err(invalid_grant()),
         };
         let store_grant_fields = ["operations", "authority", "original_custody"];
         let permission = if claim.version == 8 && !claim_field_absent(raw, "scope") {
@@ -432,6 +436,7 @@ impl VerifiedWorkloadGrant {
             receipt_namespace: hash.finalize().into(),
             expires_at: Timestamp(claim.expires_at_micros).min(token_expiry),
             client_certificate,
+            capability_chain: claim.capability_chain,
         })
     }
 
@@ -442,6 +447,19 @@ impl VerifiedWorkloadGrant {
             return Err(invalid_grant());
         }
         Ok(())
+    }
+
+    pub fn client_certificate(&self) -> Option<[u8; 32]> { self.client_certificate }
+
+    pub async fn admit_capability(
+        &self, lookup: &dyn WorkloadScopeLookup, pool: &str, target: Target<'_>, clock: &dyn Clock,
+    ) -> Result<CapabilityAdmission> {
+        let chain = self.capability_chain.as_ref().filter(|chain| chain.pool == pool).ok_or_else(invalid_grant)?;
+        let certificate = self.client_certificate.ok_or_else(invalid_grant)?;
+        let roots = lookup.capability_roots(&chain.cell, pool, chain.root_version).await?;
+        let now = clock.now();
+        self.revalidate(now)?;
+        roots.admit(chain, target, certificate, now)
     }
 
     pub fn database(&self) -> &str {
@@ -503,9 +521,10 @@ impl VerifiedWorkloadGrant {
         if current.pool.as_str() != scope.pool.as_ref() || current.writer_epoch != scope.writer_epoch {
             return Err(invalid_grant());
         }
+        let capability = grant.admit_capability(lookup, &current.pool, Target::Database(current.database_id, &current.feed_key), clock).await?;
         let admitted = ServingAdmission {
             pool: scope.pool.clone(), database_id: grant.database_id, writer_epoch,
-            expires_at: grant.expires_at, declarations: scope.declarations.clone(),
+            expires_at: grant.expires_at.min(capability.expires_at), declarations: scope.declarations.clone(), capability,
         };
         admitted.check(current.database_id, clock.now())?;
         Ok(admitted)
@@ -630,7 +649,7 @@ impl VerifiedWorkloadGrant {
     }
 
     pub(super) fn memory_bytes(&self) -> usize {
-        self.database.capacity() + match &self.permission {
+        self.database.capacity() + self.capability_chain.as_ref().map_or(0, |chain| chain.links.len() * 8192) + match &self.permission {
             Permission::Create(_) | Permission::OriginalCustody(_) | Permission::PlacementFence(_) => 0,
             Permission::Feed(scope) => scope.cell.capacity() + scope.pool.capacity() + scope.audience.capacity()
                 + scope.intervals.iter().map(|range| range.start.capacity() + range.end.as_ref().map_or(0, Vec::capacity)).sum::<usize>(),
@@ -658,11 +677,17 @@ pub(super) fn invalid_grant() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use rtdb_types::transaction_api::workload::{Applied, Fence, Writer, Placement};
     use rtdb_types::rtdb_v1::Basis;
     use serde_json::json;
 
     use super::*;
+
+    fn due_chain(cell: &str, pool: &str, database_id: [u8; 16]) -> Chain {
+        rtdb_types::capability::DueSigner::new(&[5; 32])
+            .issue(cell, pool, database_id, [7; 32], Timestamp(0)).unwrap()
+    }
 
     #[test]
     fn feed_grants_admit_only_enrolled_cell_intervals_and_unexpired_changes() {
@@ -671,6 +696,7 @@ mod tests {
         let claim = serde_json::json!({
             "version": 8, "audience": "assignment", "grant_id": [7; 16].to_vec(), "expires_at_micros": 10,
             "cnf": { "x5t#S256": URL_SAFE_NO_PAD.encode([7; 32]) },
+            "capability_chain": due_chain("c", "p", [1; 16]),
             "scope": { "audience": "assignment", "cell": "c", "pool": "p", "ops": ["feed"], "expiry": 10,
                 "intervals": [{ "start": [1], "end": [3] }] },
         });
@@ -754,6 +780,7 @@ mod tests {
             "version": 8, "audience": "assignment", "database": "exact",
             "cnf": { "x5t#S256": URL_SAFE_NO_PAD.encode([7; 32]) }, "database_id": database_id,
             "grant_id": ([2; 16]), "expires_at_micros": 80,
+            "capability_chain": due_chain("cell", "pool", database_id),
             "placement_fence": { "role": "claim", "epoch": epoch, "assignment": assignment }
         });
         let claim = PlacementFence::Claim { epoch, assignment };
@@ -793,6 +820,7 @@ mod tests {
         let raw = json!({
             "version": 6, "audience": "assignment", "database": "exact",
             "database_id": DATABASE_ID, "grant_id": [2; 16], "expires_at_micros": 80,
+            "capability_chain": due_chain("cell", "pool", DATABASE_ID),
             "store_fence": { "role": "fence-placement", "epoch": 2, "scope": declaration_keys() },
         });
         let grant = verify_serving(&raw, &config).unwrap();
@@ -848,6 +876,9 @@ mod tests {
         assert!(grant.check_client_certificate(Some([7; 32])).is_ok());
         assert!(grant.check_client_certificate(Some([8; 32])).is_err());
         assert!(grant.check_client_certificate(None).is_err());
+        let mut no_chain = claim.clone();
+        no_chain.as_object_mut().unwrap().remove("capability_chain");
+        assert!(verify_serving(&no_chain, &config).is_err());
         claim.as_object_mut().unwrap().remove("cnf");
         assert!(verify_serving(&claim, &config).is_err());
     }
@@ -891,10 +922,26 @@ mod tests {
     #[derive(Debug)]
     struct ObservedScope(CurrentWorkloadScope);
 
+    struct HostTime;
+    impl rtdb_types::HostClock for HostTime {
+        fn runtime_now(&self) -> std::time::Instant { self.steady_now() }
+        fn steady_now(&self) -> std::time::Instant { std::time::Instant::now() }
+        fn wall_now(&self) -> std::time::SystemTime { std::time::SystemTime::now() }
+    }
+
     #[async_trait::async_trait]
     impl WorkloadScopeLookup for ObservedScope {
         async fn current(&self, _: &Principal, _: &str, _: [u8; 16]) -> Result<CurrentWorkloadScope> {
-            Ok(CurrentWorkloadScope { pool: self.0.pool.clone(), ..self.0 })
+            Ok(CurrentWorkloadScope {
+                pool: self.0.pool.clone(), database_id: self.0.database_id,
+                writer_epoch: self.0.writer_epoch, feed_key: self.0.feed_key.clone(),
+            })
+        }
+
+        async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<CapabilityRoots>> {
+            assert_eq!((cell, pool, version), ("cell", "pool", 0));
+            let signer = rtdb_types::capability::DueSigner::new(&[5; 32]);
+            Ok(Arc::new(CapabilityRoots::new(&HostTime, Some(signer.root()))))
         }
     }
 
@@ -926,7 +973,7 @@ mod tests {
             (true, StoreAppend, AdapterSubmit),
         ] {
             let principal = serving_principal(provisioning, &["read", "submit"]);
-            let mut current = ObservedScope(CurrentWorkloadScope { pool: "pool".into(), database_id: DATABASE_ID, writer_epoch: 9 });
+            let mut current = ObservedScope(CurrentWorkloadScope { pool: "pool".into(), database_id: DATABASE_ID, writer_epoch: 9, feed_key: vec![1] });
             let now = Now(Timestamp(59));
             let original = VerifiedWorkloadGrant::admit_serving(&principal, Some(&current), "exact", 9, allowed, &now).await.unwrap();
             assert!(original.check(DATABASE_ID, now.now()).is_ok());
@@ -944,13 +991,13 @@ mod tests {
             for (pool, database_id, writer_epoch) in [
                 ("pool", [7; 16], 9), ("other", DATABASE_ID, 9), ("pool", DATABASE_ID, 10),
             ] {
-                current.0 = CurrentWorkloadScope { pool: pool.into(), database_id, writer_epoch };
+                current.0 = CurrentWorkloadScope { pool: pool.into(), database_id, writer_epoch, feed_key: vec![1] };
                 assert!(VerifiedWorkloadGrant::admit_serving(&principal, Some(&current), "exact", 9, allowed, &now).await.is_err());
             }
         }
 
         let principal = serving_principal(true, &["read"]);
-        let current = ObservedScope(CurrentWorkloadScope { pool: "pool".into(), database_id: DATABASE_ID, writer_epoch: 9 });
+        let current = ObservedScope(CurrentWorkloadScope { pool: "pool".into(), database_id: DATABASE_ID, writer_epoch: 9, feed_key: vec![1] });
         assert!(VerifiedWorkloadGrant::admit_serving(
             &principal, Some(&current), "exact", 9, StoreAppend, &Now(Timestamp(0)),
         ).await.is_err());

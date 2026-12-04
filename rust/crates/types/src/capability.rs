@@ -1,0 +1,363 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use ring::signature::{self, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::{Timestamp, feed_key::FeedInterval};
+
+pub const DUE_ROOT_ID: &str = "rtdb-due";
+pub const DUE_TICKET_MICROS: i64 = 30_000_000;
+pub const MAX_LINKS: usize = 8;
+const MAX_KEYS: usize = 32;
+const MAX_ROOTS: usize = 32;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Algorithm { EcdsaP256Sha256, Ed25519 }
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublicKey {
+    pub algorithm: Algorithm,
+    pub public_key: Vec<u8>,
+}
+
+impl PublicKey {
+    fn valid(&self) -> bool {
+        match self.algorithm {
+            Algorithm::EcdsaP256Sha256 => self.public_key.len() == 65 && self.public_key[0] == 4,
+            Algorithm::Ed25519 => self.public_key.len() == 32,
+        }
+    }
+
+    fn verify(&self, bytes: &[u8], signature: &[u8]) -> bool {
+        let algorithm: &dyn signature::VerificationAlgorithm = match self.algorithm {
+            Algorithm::EcdsaP256Sha256 => &signature::ECDSA_P256_SHA256_ASN1,
+            Algorithm::Ed25519 => &signature::ED25519,
+        };
+        signature.len() <= 72 && self.valid()
+            && UnparsedPublicKey::new(algorithm, &self.public_key).verify(bytes, signature).is_ok()
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamedKey {
+    pub key_id: String,
+    pub algorithm: Algorithm,
+    pub public_key: Vec<u8>,
+}
+
+impl NamedKey {
+    fn key(&self) -> PublicKey { PublicKey { algorithm: self.algorithm, public_key: self.public_key.clone() } }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum RootRule {
+    Single { key: PublicKey },
+    #[serde(rename = "k-of-n")]
+    KOfN { k: usize, keys: Vec<NamedKey> },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Signature {
+    pub key_id: Option<String>,
+    pub signature: Vec<u8>,
+}
+
+impl RootRule {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Single { key } => key.valid(),
+            Self::KOfN { k, keys } => {
+                if *k == 0 || *k > keys.len() || keys.len() > MAX_KEYS { return false; }
+                let mut ids = BTreeSet::new();
+                let mut material = BTreeSet::new();
+                keys.iter().all(|key| identity(&key.key_id) && key.key().valid()
+                    && ids.insert(&key.key_id) && material.insert(&key.public_key))
+            }
+        }
+    }
+
+    fn verify(&self, bytes: &[u8], signatures: &[Signature]) -> bool {
+        match self {
+            Self::Single { key } => matches!(signatures, [signed]
+                if signed.key_id.is_none() && key.verify(bytes, &signed.signature)),
+            Self::KOfN { k, keys } => {
+                if signatures.len() < *k || signatures.len() > keys.len() { return false; }
+                let mut seen = BTreeSet::new();
+                signatures.iter().all(|signed| {
+                    let Some(id) = &signed.key_id else { return false; };
+                    seen.insert(id) && keys.iter().find(|key| key.key_id == *id)
+                        .is_some_and(|key| key.key().verify(bytes, &signed.signature))
+                })
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Scope {
+    Pool,
+    FeedKey { start: Vec<u8>, end: Vec<u8> },
+    DatabaseId { database_id: [u8; 16] },
+}
+
+impl Scope {
+    fn valid(&self) -> bool {
+        match self {
+            Self::FeedKey { start, end } => FeedInterval { start: start.clone(), end: Some(end.clone()) }.valid(),
+            Self::DatabaseId { database_id } => *database_id != [0; 16],
+            Self::Pool => true,
+        }
+    }
+
+    fn contains(&self, scope: &Self, database: Option<([u8; 16], &[u8])>) -> bool {
+        match (self, scope) {
+            (Self::Pool, _) => true,
+            (Self::FeedKey { start, end }, Self::FeedKey { start: lower, end: upper }) => start <= lower && upper <= end,
+            (Self::FeedKey { start, end }, Self::DatabaseId { database_id }) => database
+                .is_some_and(|(id, key)| id == *database_id && start.as_slice() <= key && key < end.as_slice()),
+            (Self::DatabaseId { database_id }, Self::DatabaseId { database_id: other }) => database_id == other,
+            _ => false,
+        }
+    }
+
+    fn admits(&self, target: Target<'_>) -> bool {
+        match target {
+            Target::Database(id, key) => self.contains(&Self::DatabaseId { database_id: id }, Some((id, key))),
+            Target::Feed(requested) => match self {
+                Self::Pool => true,
+                Self::FeedKey { start, end } => requested.iter().all(|range| &range.start >= start
+                    && range.end.as_ref().is_some_and(|limit| limit <= end)),
+                Self::DatabaseId { .. } => false,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Target<'a> {
+    Database([u8; 16], &'a [u8]),
+    Feed(&'a [FeedInterval]),
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RootDefinition {
+    pub maximum_scope: Scope,
+    pub rule: RootRule,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Root {
+    pub version: u64,
+    pub definition: RootDefinition,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RootSet {
+    pub version: u64,
+    pub roots: BTreeMap<String, Root>,
+}
+
+impl RootSet {
+    pub fn valid(&self) -> bool {
+        self.roots.len() <= MAX_ROOTS && self.roots.iter().all(|(id, root)| {
+            identity(id) && id != DUE_ROOT_ID && root.version > 0 && root.version <= self.version
+                && root.definition.maximum_scope.valid() && root.definition.rule.valid()
+        })
+    }
+
+    pub fn replace(&self, version: u64, definitions: BTreeMap<String, RootDefinition>) -> Option<Self> {
+        if self.version.checked_add(1)? != version { return None; }
+        let roots = definitions.into_iter().map(|(id, definition)| {
+            let version = self.roots.get(&id).filter(|root| root.definition == definition).map_or(version, |root| root.version);
+            (id, Root { version, definition })
+        }).collect();
+        let next = Self { version, roots };
+        next.valid().then_some(next)
+    }
+
+    pub fn rotate(&self, cell: &str, pool: &str, rotation: &Rotation) -> Option<Self> {
+        if self.version.checked_add(1)? != rotation.version { return None; }
+        let current = self.roots.get(&rotation.root_id)?;
+        if rotation.definition.maximum_scope != current.definition.maximum_scope
+            || rotation.definition.rule == current.definition.rule
+            || !rotation.definition.rule.valid()
+            || !current.definition.rule.verify(&rotation.signing_bytes(cell, pool)?, &rotation.signatures)
+        {
+            return None;
+        }
+        let mut next = self.clone();
+        next.version = rotation.version;
+        next.roots.insert(rotation.root_id.clone(), Root { version: next.version, definition: rotation.definition.clone() });
+        Some(next)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rotation {
+    pub root_id: String,
+    pub version: u64,
+    pub definition: RootDefinition,
+    pub signatures: Vec<Signature>,
+}
+
+impl Rotation {
+    pub fn signing_bytes(&self, cell: &str, pool: &str) -> Option<Vec<u8>> {
+        let mut bytes = b"rtdb/capability-rotation/v1\0".to_vec();
+        bytes.extend(serde_json::to_vec(&(cell, pool, &self.root_id, self.version, &self.definition)).ok()?);
+        Some(bytes)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Confirmation {
+    #[serde(rename = "x5t#S256")]
+    pub thumbprint: String,
+}
+
+impl Confirmation {
+    pub fn certificate(&self) -> Option<[u8; 32]> {
+        URL_SAFE_NO_PAD.decode(&self.thumbprint).ok()?.try_into().ok()
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Link {
+    pub scope: Scope,
+    pub expires_at_micros: i64,
+    pub delegate: Option<PublicKey>,
+    pub cnf: Option<Confirmation>,
+    pub signatures: Vec<Signature>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Chain {
+    pub cell: String,
+    pub pool: String,
+    pub root_id: String,
+    pub root_version: u64,
+    pub links: Vec<Link>,
+}
+
+impl Chain {
+    pub fn valid(&self) -> bool {
+        identity(&self.cell) && identity(&self.pool) && identity(&self.root_id)
+            && (self.root_version == 0) == (self.root_id == DUE_ROOT_ID)
+            && (1..=MAX_LINKS).contains(&self.links.len())
+            && self.links.iter().all(|link| link.scope.valid()
+                && link.expires_at_micros > 0
+                && link.delegate.as_ref().is_none_or(PublicKey::valid)
+                && link.cnf.as_ref().is_none_or(|cnf| cnf.certificate().is_some())
+                && (1..=MAX_KEYS).contains(&link.signatures.len())
+                && link.signatures.iter().all(|signed| signed.signature.len() <= 72
+                    && signed.key_id.as_deref().is_none_or(identity)))
+    }
+
+    fn link_bytes(&self, link: &Link, parent: [u8; 32]) -> Option<Vec<u8>> {
+        let mut bytes = b"rtdb/capability-link/v1\0".to_vec();
+        bytes.extend(serde_json::to_vec(&(
+            &self.cell, &self.pool, &self.root_id, self.root_version, parent,
+            &link.scope, link.expires_at_micros, &link.delegate, &link.cnf,
+        )).ok()?);
+        Some(bytes)
+    }
+
+    pub fn signing_bytes(&self, index: usize) -> Option<Vec<u8>> {
+        let mut parent = [0; 32];
+        for link in self.links.get(..index)? {
+            parent = Sha256::digest(self.link_bytes(link, parent)?).into();
+        }
+        self.link_bytes(self.links.get(index)?, parent)
+    }
+
+    pub fn admit(
+        &self, root: &Root, target: Target<'_>, certificate: [u8; 32], now: Timestamp,
+    ) -> Option<Timestamp> {
+        if self.root_version != root.version || !self.valid() { return None; }
+        let leaf = self.links.last()?;
+        if leaf.delegate.is_some() || leaf.cnf.as_ref()?.certificate()? != certificate { return None; }
+        if self.root_id == DUE_ROOT_ID && (self.links.len() != 1
+            || !matches!(leaf.scope, Scope::DatabaseId { .. })
+            || leaf.expires_at_micros.saturating_sub(now.0) > DUE_TICKET_MICROS)
+        {
+            return None;
+        }
+        let database = match target { Target::Database(id, key) => Some((id, key)), Target::Feed(_) => None };
+        let mut parent = [0; 32];
+        let mut ceiling = &root.definition.maximum_scope;
+        let mut expiry = i64::MAX;
+        let mut delegate = None;
+        for (index, link) in self.links.iter().enumerate() {
+            if !ceiling.contains(&link.scope, database) || link.expires_at_micros > expiry || link.expires_at_micros <= now.0
+                || link.cnf.as_ref().is_some_and(|cnf| cnf.certificate() != Some(certificate))
+            {
+                return None;
+            }
+            let bytes = self.link_bytes(link, parent)?;
+            let valid = if index == 0 {
+                root.definition.rule.verify(&bytes, &link.signatures)
+            } else {
+                matches!((delegate, link.signatures.as_slice()), (Some(key), [signed])
+                    if signed.key_id.is_none() && PublicKey::verify(key, &bytes, &signed.signature))
+            };
+            if !valid { return None; }
+            parent = Sha256::digest(&bytes).into();
+            ceiling = &link.scope;
+            expiry = link.expires_at_micros;
+            delegate = link.delegate.as_ref();
+        }
+        ceiling.admits(target).then_some(Timestamp(expiry))
+    }
+}
+
+pub struct DueSigner(Ed25519KeyPair);
+
+impl DueSigner {
+    pub fn new(seed: &[u8; 32]) -> Self {
+        Self(Ed25519KeyPair::from_seed_unchecked(seed).expect("a 32-byte Ed25519 seed"))
+    }
+
+    pub fn root(&self) -> Root {
+        Root { version: 0, definition: RootDefinition {
+            maximum_scope: Scope::Pool,
+            rule: RootRule::Single { key: PublicKey {
+                algorithm: Algorithm::Ed25519, public_key: self.0.public_key().as_ref().to_vec(),
+            }},
+        }}
+    }
+
+    pub fn issue(&self, cell: &str, pool: &str, database_id: [u8; 16], certificate: [u8; 32], now: Timestamp) -> Option<Chain> {
+        let mut chain = Chain {
+            cell: cell.into(), pool: pool.into(), root_id: DUE_ROOT_ID.into(), root_version: 0,
+            links: vec![Link {
+                scope: Scope::DatabaseId { database_id }, expires_at_micros: now.0.checked_add(DUE_TICKET_MICROS)?,
+                delegate: None, cnf: Some(Confirmation { thumbprint: URL_SAFE_NO_PAD.encode(certificate) }),
+                signatures: Vec::new(),
+            }],
+        };
+        let signed = self.0.sign(&chain.signing_bytes(0)?);
+        chain.links[0].signatures.push(Signature { key_id: None, signature: signed.as_ref().to_vec() });
+        Some(chain)
+    }
+}
+
+fn identity(value: &str) -> bool {
+    (1..=128).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+#[cfg(test)]
+mod tests;

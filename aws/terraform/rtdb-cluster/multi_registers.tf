@@ -3,6 +3,7 @@
 # P4 table and the reconciler. Keys and writers:
 #   head/<pool>/<hh>/<db>           Hot | Cold | End and writer epoch  that pool's nodes; create-only or if-match
 #   headfeed/<pool>/<range>/<seq>     evidence of a head transition      that pool's nodes; create-only, then delete
+#   grant-roots/<pool>/current      grant trust roots                   control; CAS through the head feed
 #   headfeed-state/<pool>/<range>     tail and unfinished head CAS       that pool's nodes; create-only or if-match
 #   name/<pool>/v2/<hh>/<name>              Bound | Dropped | Moved             that pool's nodes; create-only or if-match
 #   membership/<pool>/snapshot     versioned pool membership          that pool's nodes; create-only or if-match
@@ -89,7 +90,7 @@ locals {
       read = concat(
         flatten([for pool in local.multi_pools : ["head/${pool}/", "name/${pool}/v2/", "due/${pool}/by-db/"]]),
         [for kind in ["member", "membership", "alias", "due", "domain", "dropped", "source-watch", "deadline", "headfeed", "headfeed-state"] : "${kind}/${unit.pool}/"],
-        [local.multi_route_prefix, local.multi_keeper_prefix, local.multi_named_prefix, "retry/${unit.pool}/v3/"],
+        [local.multi_route_prefix, local.multi_keeper_prefix, local.multi_named_prefix, "retry/${unit.pool}/v3/", "grant-roots/${unit.pool}/"],
         local.multi_node_cas_prefixes,
         local.multi_node_create_only_prefixes,
       )
@@ -110,16 +111,22 @@ locals {
   ) }
   # Birth and loss records are addressed by cell-wide database id.
   multi_named_prefix = local.multi_services ? "named/${local.multi_config.cell}/" : null
+  multi_control_root_records = [for pool in local.multi_pools : "grant-roots/${pool}/"]
+  multi_control_root_feed_state = [for pool in local.multi_pools : "headfeed-state/${pool}/roots"]
+  multi_control_root_feed_entries = [for pool in local.multi_pools : "headfeed/${pool}/roots/"]
   multi_control_grants = {
     read = concat(
       [local.multi_route_prefix, local.multi_named_prefix],
+      local.multi_control_root_records, local.multi_control_root_feed_state, local.multi_control_root_feed_entries,
       local.multi_services ? ["quarantine/${local.multi_config.cell}/", "suspension/${local.multi_config.cell}/"] : [],
       flatten([for pool in local.multi_pools : [for kind in ["membership", "member", "alias", "domain", "dropped"] : "${kind}/${pool}/"]]),
       [for pool in local.multi_pools : "name/${pool}/v2/"],
     )
-    create = [local.multi_route_prefix, local.multi_named_prefix]
-    swap   = [local.multi_route_prefix, local.multi_named_prefix]
-    delete = []
+    create = concat([local.multi_route_prefix, local.multi_named_prefix],
+      local.multi_control_root_records, local.multi_control_root_feed_state, local.multi_control_root_feed_entries)
+    swap = concat([local.multi_route_prefix, local.multi_named_prefix],
+      local.multi_control_root_records, local.multi_control_root_feed_state)
+    delete = local.multi_control_root_feed_entries
   }
 }
 
@@ -185,7 +192,7 @@ resource "aws_s3_bucket_policy" "multi_registers" {
         Effect    = "Deny"
         Principal = "*"
         Action    = "s3:PutObject"
-        Resource  = [for kind in ["head", "headfeed", "headfeed-state", "name", "membership", "alias", "route", "due", "source-watch", "deadline", "deadline-receipt", "named", "retry", "domain", "dropped", "parked-seal", "quarantine", "suspension", "terminal", "terminal-seal", "masking-mark"] : "${local.multi_registers_arn}/${kind}/*"]
+        Resource  = [for kind in ["head", "headfeed", "headfeed-state", "grant-roots", "name", "membership", "alias", "route", "due", "source-watch", "deadline", "deadline-receipt", "named", "retry", "domain", "dropped", "parked-seal", "quarantine", "suspension", "terminal", "terminal-seal", "masking-mark"] : "${local.multi_registers_arn}/${kind}/*"]
         Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
       },
     ]

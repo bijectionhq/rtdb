@@ -29,6 +29,27 @@ package rtdb.adapter.v1;
 // and writer epoch. Other calls bound to a ScopeRef carry the same header.
 // Version 8 cnf.x5t#S256 names the DER client TLS leaf certificate by its
 // unpadded base64url SHA-256 digest. The certificate must match on every call.
+// A v8 rtdb_workload_grant also carries capability_chain {cell, pool, root_id,
+// root_version, links}. root_version is the pool version that installed the
+// named root. Each link has scope, expires_at_micros, delegate, cnf, signatures.
+// Scope is {kind:"pool"}, {kind:"database_id",database_id:[16 bytes]}, or
+// {kind:"feed_key",start:[bytes],end:[bytes]}, ordered lexicographically [start,end).
+// delegate is null on the leaf, otherwise {algorithm,public_key}. Algorithms
+// are "ed25519" (32 raw key bytes and 64 raw signature bytes) and
+// "ecdsa-p256-sha256" (65-byte uncompressed SEC1 key and ASN.1 DER signature).
+// Each signatures item is {key_id,signature:[bytes]}; key_id is null for a
+// single-key signature and a distinct configured ID for each threshold signer.
+// The leaf must set cnf and every cnf must match the request certificate.
+// Link signing bytes are ASCII "rtdb/capability-link/v1" and a NUL, then compact
+// UTF-8 JSON [cell,pool,root_id,root_version,parent,scope,expires_at_micros,delegate,cnf].
+// parent is the 32-byte SHA-256 of the previous link's signing bytes, all zero
+// for the first link. JSON has the object fields in the order specified here,
+// its byte arrays contain unsigned decimals, and absent delegate/cnf are null.
+// A rotation signs ASCII "rtdb/capability-rotation/v1" and a NUL, then compact
+// UTF-8 JSON [cell,pool,root_id,version,{maximum_scope,rule}]. rule is
+// {kind:"single",key:{algorithm,public_key}} or
+// {kind:"k-of-n",k,keys:[{key_id,algorithm,public_key}]}. The current root's
+// rule must verify the rotation. version is exactly the current pool version + 1.
 // The receiving node serves reads locally and relays writer exchanges to
 // the database's writer, preserving the requested seal evidence.
 // The named epoch must match the current writer epoch, including when a read
@@ -770,6 +791,7 @@ message PoolWatchPosition {
   string cell = 5;
   string pool = 6;
   reserved 7 to 10;
+  uint64 root_set_version = 11;
 }
 
 message HeadFeedCursor {
@@ -909,6 +931,9 @@ message Due {
   reserved "shard";
   uint64 sequence = 5;
   string range_shard = 6;
+  // UTF-8 capability_chain JSON, issued to this feed connection's certificate.
+  // The built-in rtdb-due root (version 0) signs one link for this database.
+  bytes ticket = 7;
 }
 
 // rtdb.adapter.v1.edit_deadline. Unary, with no rows. A database may assign four slot names.

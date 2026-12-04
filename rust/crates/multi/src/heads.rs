@@ -19,9 +19,16 @@ use rtdb_types::{Anomaly, Result};
 use crate::lifecycle_api::{gone_for, refusal};
 
 mod pool_watch;
+mod grant_roots;
 
 /// How many databases of one read are answered at once.
 const IN_FLIGHT: usize = 32;
+
+struct Binding {
+    db: Db,
+    pool: Pool,
+    feed_key: Vec<u8>,
+}
 
 /// The node's route for the heads read.
 pub struct NodeHeads {
@@ -29,11 +36,12 @@ pub struct NodeHeads {
     logs: Arc<dyn Logs>,
     cell: Cell,
     pool_watch: OnceLock<pool_watch::PoolWatch>,
+    due_signer: OnceLock<rtdb_types::capability::DueSigner>,
 }
 
 impl NodeHeads {
     pub fn new(registers: Registers, logs: Arc<dyn Logs>, cell: Cell) -> Arc<Self> {
-        Arc::new(Self { registers, logs, cell, pool_watch: OnceLock::new() })
+        Arc::new(Self { registers, logs, cell, pool_watch: OnceLock::new(), due_signer: OnceLock::new() })
     }
 
     async fn answer(&self, principal: &Principal, queries: Vec<proto::HeadQuery>, writer_epoch: Option<u64>) -> Vec<proto::HeadEvidence> {
@@ -50,7 +58,7 @@ impl NodeHeads {
     }
 
     async fn answer_one(&self, principal: &Principal, query: &proto::HeadQuery, writer_epoch: Option<u64>) -> std::result::Result<proto::HeadEvidence, Reason> {
-        let (db, pool) = self.resolve(principal, &query.database_id, None).await.map_err(|error| refusal(&error))??;
+        let Binding { db, pool, .. } = self.resolve(principal, &query.database_id, None).await.map_err(|error| refusal(&error))??;
         let log = self.logs.of(&pool).map_err(|error| refusal(&error))?;
         let observed = head_evidence::observe(&log, db).await.map_err(|error| refusal(&error))?;
         let cut = proto::Cut {
@@ -76,7 +84,7 @@ impl NodeHeads {
     }
 
     /// The database and its pool, once its name binds it there and `principal` may read it.
-    async fn resolve(&self, principal: &Principal, database_id: &[u8], expected_name: Option<&str>) -> Result<std::result::Result<(Db, Pool), Reason>> {
+    async fn resolve(&self, principal: &Principal, database_id: &[u8], expected_name: Option<&str>) -> Result<std::result::Result<Binding, Reason>> {
         let db = Db(uuid::Uuid::from_slice(database_id)
             .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
         let Some(named) = self.registers.named_records().named(&self.cell, db).await? else {
@@ -106,7 +114,7 @@ impl NodeHeads {
         if state.as_ref().and_then(|state| state.serving()) != Some(db) {
             return Ok(Err(gone_for(Some((db, &named.value)), state)));
         }
-        Ok(Ok((db, pool)))
+        Ok(Ok(Binding { db, pool, feed_key: named.value.feed_key }))
     }
 
     async fn evidence(&self, pool: &PoolLog, db: Db, observed: &HeadObservation) -> Result<Kind> {
@@ -184,9 +192,13 @@ impl HeadsBackend for BoundHeads {
             (db, watch.serving_pool().clone())
         } else {
             let name = grant.map(|grant| grant.database());
-            let (db, pool) = self.heads.resolve(&self.principal, &database_id, name).await.map_err(|error| refusal(&error))??;
-            if grant.is_some_and(|grant| !grant.admits_scope_confirmation(&database_id, pool.as_str())) {
-                return Err(Reason::Unauthorized(Empty {}));
+            let Binding { db, pool, feed_key } = self.heads.resolve(&self.principal, &database_id, name).await.map_err(|error| refusal(&error))??;
+            if let Some(grant) = grant {
+                if !grant.admits_scope_confirmation(&database_id, pool.as_str()) { return Err(Reason::Unauthorized(Empty {})); }
+                let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+                grant.admit_capability(self.heads.as_ref(), pool.as_str(),
+                    rtdb_types::capability::Target::Database(*db.0.as_bytes(), &feed_key), &watch.clock)
+                    .await.map_err(|error| refusal(&error))?;
             }
             (db, pool)
         };
@@ -209,7 +221,7 @@ impl HeadsBackend for BoundHeads {
 #[async_trait::async_trait]
 impl WorkloadScopeLookup for NodeHeads {
     async fn current(&self, principal: &Principal, database: &str, database_id: [u8; 16]) -> Result<CurrentWorkloadScope> {
-        let (db, pool) = self.resolve(principal, &database_id, Some(database)).await?
+        let Binding { db, pool, feed_key } = self.resolve(principal, &database_id, Some(database)).await?
             .map_err(|_| Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
                 "The workload grant has no current database binding"))?;
         let log = self.logs.of(&pool)?.database(db.0);
@@ -218,8 +230,14 @@ impl WorkloadScopeLookup for NodeHeads {
             return Err(Anomaly::ended());
         }
         if matches!(head.value, Head::End { .. }) { return Err(log_error(Refusal::NotFound)); }
-        Ok(CurrentWorkloadScope { pool: pool.to_string(), database_id: *db.0.as_bytes(), writer_epoch })
+        Ok(CurrentWorkloadScope { pool: pool.to_string(), database_id: *db.0.as_bytes(), writer_epoch, feed_key })
     }
+    async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<rtdb_session::auth::CapabilityRoots>> {
+        let watch = self.pool_watch.get().filter(|watch| cell == self.cell.as_str() && pool == watch.pool.as_str())
+            .ok_or_else(grant_roots::unavailable)?;
+        watch.roots.for_version(&self.registers, &watch.pool, version).await
+    }
+
 }
 
 impl std::fmt::Debug for NodeHeads {

@@ -16,7 +16,12 @@ It also preserves that database's lifecycle events in source order, including cr
 A split entry carries the ended head at the closing cut and the ordered filtered successors at their birth pools.
 A restore carries the durable Restored receipt and signed marker.
 Named deadline fires share the same range positions and carry a stable event ID.
-`roots-rotated` is a pool-level lifecycle event carrying the pool and the new root-set version. Pool nodes use it to replace their cached grant trust roots.
+`roots-rotated` is a pool-level lifecycle event carrying the pool and the new root-set version.
+The control process pushes the committed version to pool nodes, which consume it on the head-change feed's control shard and swap their cached grant roots within feed delivery time.
+A missed event falls back to the 30-second maximum cache age.
+A presented newer version triggers an immediate refresh.
+Pool watch pages report the latest observed version in `pool_lifecycle` and echo it in `position.root_set_version`.
+A delivered Due event includes a 30-second ticket scoped to the changed database and bound to the TLS client certificate.
 A head change includes the version and the evidence of the CAS that published it, with a parked cut's fence or Exact evidence, terminal evidence, or its new genesis and predecessor.
 A keeper advance contains a writer-signed batch seal and inline genesis. The held end and the signed commit can differ.
 RTDB checks the inline evidence and links the seal against the supplied database cursor. Custody still checks rollback against the evidence it holds.

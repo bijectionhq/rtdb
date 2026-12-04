@@ -29,6 +29,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures::{StreamExt, stream};
+
 use rtdb_store::directory::{Cell, Db, Domain, Pool, Registers};
 use rtdb_store::directory::registers::name::NameRecord;
 use rtdb_store::directory::registers::route::Tier;
@@ -50,6 +52,8 @@ use logkeeper_contract::KeyDigest;
 const HOPS: usize = 4;
 /// How many ranked candidates one act tries when they refuse or are unreachable.
 const CANDIDATES: usize = 3;
+const ROOT_NOTIFIERS: usize = 32;
+const ROOT_NOTIFY_TIMEOUT: Duration = Duration::from_secs(1);
 /// How long the control process caches routes and rings.
 const EDGE_TTL: Duration = Duration::from_secs(5);
 /// How long one act may take on a node: a fork or a move flushes first.
@@ -58,14 +62,19 @@ pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
 /// The control process: routes, and acts sent to the pools' nodes.
 pub struct ControlPlane {
     control: Control,
+    grant_roots: rtdb_cell::grant_roots::GrantRoots,
+    clock: &'static dyn rtdb_types::HostClock,
     edge: Edge,
     dialer: Dialer,
 }
 
 impl ControlPlane {
     /// `dialer` presents the process's control pool certificate; nodes refuse an act from any other pool.
-    pub fn new(registers: Registers, cell: Cell, dialer: Dialer, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> {
+    pub fn new(store: Arc<dyn rtdb_store::directory::ConditionalStore>, cell: Cell, dialer: Dialer, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> {
+        let registers = Registers::new(store.clone());
         Arc::new(Self {
+            grant_roots: rtdb_cell::grant_roots::GrantRoots::new(store),
+            clock,
             control: Control { registers: registers.clone(), cell: cell.clone() },
             edge: Edge::new(registers, cell, EDGE_TTL, None, clock),
             dialer,
@@ -77,6 +86,18 @@ impl ControlPlane {
     /// Answers one admin request.
     pub async fn handle(&self, request: Request) -> Result<Reply> {
         match request {
+            Request::SetGrantRoots { pool, version, roots } => {
+                peer::data_pool(pool.as_str())?;
+                self.grant_roots.replace(&pool, version, roots).await?;
+                self.push_grant_roots(&pool, version).await;
+                Ok(Reply::Done)
+            }
+            Request::RotateGrantRoot { pool, rotation } => {
+                peer::data_pool(pool.as_str())?;
+                self.grant_roots.rotate(&self.control.cell, &pool, &rotation).await?;
+                self.push_grant_roots(&pool, rotation.version).await;
+                Ok(Reply::Done)
+            }
             Request::Create { name, pool, tier, window_secs } => {
                 peer::data_pool(pool.as_str())?;
                 rtdb_types::lineage::validate_deployment_name(&name)?;
@@ -222,6 +243,18 @@ impl ControlPlane {
                 }
             }
         }
+    }
+
+    async fn push_grant_roots(&self, pool: &Pool, version: u64) {
+        let membership = self.edge.membership();
+        let _ = tokio::time::timeout(ROOT_NOTIFY_TIMEOUT, membership.refresh(self.registers(), pool)).await;
+        let Some(view) = membership.pool(pool) else { return };
+        let request = peer::Request::RootsRotated { pool: pool.clone(), version };
+        stream::iter(view.live_nodes(self.clock.unix_millis()))
+            .map(|node| tokio::time::timeout(ROOT_NOTIFY_TIMEOUT, self.dialer.request(&node.record.addr, &request)))
+            .buffer_unordered(ROOT_NOTIFIERS)
+            .for_each(|_| async {})
+            .await;
     }
 
     fn created(&self, name: &str, acted: Acted) -> Result<Reply> {
@@ -415,7 +448,7 @@ impl Handler for ControlHandler {
 
 /// Runs the operator API under the control pool's identity.
 pub async fn run_control(
-    identity: NodeIdentity, registers: Registers, listener: TcpListener, clock: &'static dyn rtdb_types::HostClock, cancellation: CancellationToken,
+    identity: NodeIdentity, store: Arc<dyn rtdb_store::directory::ConditionalStore>, listener: TcpListener, clock: &'static dyn rtdb_types::HostClock, cancellation: CancellationToken,
 ) -> Result<()> {
     if !identity.scope().is_control() {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-pool", "The control process needs a certificate of the cell's control pool"));
@@ -423,7 +456,8 @@ pub async fn run_control(
     let cell = Cell::new(identity.scope().cell.to_string());
     let peer_clock = Arc::new(clock);
     let dialer = Dialer::new(identity.clone(), ACT_TIMEOUT, peer_clock.clone())?;
-    let plane = ControlPlane::new(registers.clone(), cell.clone(), dialer, clock);
+    let plane = ControlPlane::new(store.clone(), cell.clone(), dialer, clock);
+    let registers = Registers::new(store);
     let membership = Arc::clone(plane.edge.membership());
     let membership_registers = registers.clone();
     let membership_cancel = cancellation.child_token();

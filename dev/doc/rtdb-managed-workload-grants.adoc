@@ -459,3 +459,39 @@ Version 8 requires a `cnf.x5t#S256` claim containing the unpadded base64url SHA-
 Clients present that certificate on their Flight TLS connection and prove possession of its private key during the handshake.
 Each request that uses the grant checks the transport thumbprint, including requests using an existing Flight session.
 A pool node relays the original thumbprint inside the authenticated peer request so the receiving writer can verify the same binding.
+
+== Capability chains for v8
+
+The v8 claim includes a `capability_chain` alongside its existing operation, audience, pinned writer epoch where applicable, and `cnf`.
+The adapter proto defines the JSON and the exact bytes that sign each link and rotation.
+Admission verifies the TLS certificate at the receiving node and at the writer after a relay, then admits the chain against the pool's current roots and the requested target.
+A database target uses the immutable feed key already present in its birth record or the attached writer's genesis.
+A pool watch admits its requested intervals and a database subscription admits its database id and birth key.
+Every link is signed by the root or the previous link's delegate key, narrows or retains scope, expires no later than its parent, and may bind the client certificate.
+The leaf binds the client certificate, and every earlier binding must match.
+Verification uses local public keys and takes no per-database reads beyond admission's existing reads.
+There is no revocation list.
+
+A pool's operator installs the complete root set with `rtdb-multi admin` and operation `set_grant_roots`, giving `pool`, the next `version`, and the `roots` map from root id to definition.
+An empty new set begins at version zero, and its first write is version one.
+Each root is a single Ed25519 or P-256 key, or a threshold over independently named keys with an algorithm on each key.
+Only configured distinct keys count towards a threshold, and the same public key may appear only once.
+Operator changes set the activation version of each changed root to the new pool version.
+A client with a peer certificate for the pool can present `rotate_grant_root` with that pool and a signed `rotation` to the same control endpoint.
+The current root authorizes only its own replacement at the next pool version and retains its maximum scope.
+A rotation or operator update writes the register by compare-and-set and publishes `roots-rotated` to the pool's head-change feed.
+Unchanged roots retain their activation versions.
+
+Each node consumes that pool-level event, invalidates the previous observation immediately, and loads the new version.
+Old grants under the rotated root die on receipt of the event, normally within feed delivery time.
+The control process pushes the committed version to the pool's nodes, which consume it from the feed's control shard.
+Nodes also revisit that shard and refresh the root register in the background as a backstop.
+A cached observation expires after `ROOT_SET_REFRESH` (30 seconds), so a node that misses the event or is partitioned stops accepting old grants within 30 seconds.
+A presented activation version newer than the cache triggers an immediate refresh.
+A node without a fresh observation refuses externally rooted grants until it can refresh.
+
+Due delivery includes a one-link ticket signed by the pool's built-in `rtdb-due` root, at version zero.
+The node issues it to the feed request's TLS certificate for exactly the event's database, with a 30-second lifetime.
+Redelivery keeps the event id and issues a fresh certificate-bound ticket.
+The pool's nodes derive the Ed25519 signing seed from the shared client-facing TLS private key with HKDF-SHA-256 and a cell/pool context, so their TLS identity configuration must supply the same key.
+A TLS key cutover changes the due root and can invalidate tickets from the previous key before their expiry.

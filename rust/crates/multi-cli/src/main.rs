@@ -76,7 +76,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let ready = local_ready_file(&arguments)?;
             if arguments.present("local") { local_process_arguments(&arguments, "listen")?; }
             let (identity, _standing, _renewal) = identity(&arguments, clock).await?;
-            let registers = registers(arguments.required("registers")?).await?;
+            let store = rtdb_host::command::register_store(arguments.required("registers")?).await?;
             let cancellation = process_cancellation(&arguments)?;
             let listener = tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?;
             if let Some(path) = ready {
@@ -85,7 +85,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                     "control": listener.local_addr().map_err(io)?,
                 }))?;
             }
-            rtdb_host::control::run_control(identity, registers, listener, clock, cancellation).await
+            rtdb_host::control::run_control(identity, store, listener, clock, cancellation).await
         }
         "admin" => {
             let request = serde_json::from_str(arguments.required("request")?)

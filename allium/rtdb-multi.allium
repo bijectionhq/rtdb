@@ -1196,7 +1196,17 @@ rule DisposeNativeApplication {
 -- Split ranges expose their immutable parent tail before either child begins. A watcher drains the parent through that tail before consuming either child.
 -- A pool watch reads only the ranges intersecting its requested keys and the matching intervals of each keeper's feed.
 -- Each page checks a certificate-bound v8 feed grant for the cell, pool and intervals, then checks every change against that grant.
--- A committed grant trust-root rotation publishes RootsRotated with the pool and new root-set version, which every pool node uses to replace its cached roots.
+-- The pool grant trust register carries a strictly increasing version and the activation version of each named root.
+-- The operator sets roots and their maximum scopes.
+-- A root authorizes its own replacement at the next pool version under its current signature rule and keeps its maximum scope.
+-- A link under a threshold root proves its threshold with distinct listed keys over the same link bytes.
+-- Admission verifies each v8 link under the previous delegate or the pool root, enforces narrowing scope and shortening expiry, and matches each confirmation including the leaf to the connection certificate.
+-- The final scope covers the requested database id or its immutable feed key, or the requested pool feed interval.
+-- A committed grant trust update publishes RootsRotated with the pool and new root-set version.
+-- The control process pushes the committed version to the pool nodes.
+-- Every pool node invalidates the prior observation on delivery and consumes the new version from the feed.
+-- A node expires its observation after 30 seconds and refreshes immediately on presentation of a newer activation version.
+-- A root's prior activation version is refused after the node observes the rotation.
 -- The watch verifies inline head evidence and writer seals, checks continuity against supplied database cursors, and delivers one entry per changed database.
 -- The source vector records exclusive head-range and keeper-interval positions, and each head range exposes its observed tail.
 -- The head range retains its last 8,192 entries. A gap in any source produces CursorExpired for the page.
@@ -1487,6 +1497,7 @@ rule NamedDeadlineFires {
     -- Setting, moving and cancelling a slot records the outcome under the caller's retry key.
     -- A fire claims exactly the current scheduled generation and publishes a Due entry in the database's pool feed shard.
     -- The Due entry carries a stable event identity for redelivery.
+    -- Delivery carries a 30-second ticket from the pool's built-in root, bound to the feed client's certificate and scoped to the entry's database.
     -- The database's residency stays unchanged.
     when: NamedDeadlineArrives(database, slot, generation)
     ensures: PublishDue(database, slot, generation)

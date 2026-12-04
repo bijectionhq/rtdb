@@ -224,7 +224,11 @@ Collection removes each pack once its end passes below the floor and removes eve
 A pool hostname is `<pool>.<cell domain>`.
 Each client process uses one multiplexed HTTP/2 connection to a pool and supplies credentials, database name, database id and the applicable writer epoch with each exchange.
 The edge reads the ClientHello to pick a pool and splices the original TLS stream to a member.
-That member verifies the client's certificate thumbprint against its version 8 grant and serves reads from a local cell handle.
+That member verifies the version 8 grant's capability chain against the pool's cached roots and matches the certificate thumbprint at every link that carries one.
+Database admission checks the final scope against the immutable database id or feed key.
+Head-feed delivery propagates root rotations, and the cache expires after 30 seconds if the node misses them.
+A request carrying a newer root version refreshes the cache immediately.
+The member serves reads from a local cell handle.
 It relays writer exchanges over authenticated peer transport, preserving both the original certificate binding and the request's seal-evidence selection.
 The writer holds the database only while a writer exchange is in flight.
 A database reply carries the requested database id even when it reports a refusal.
@@ -245,6 +249,7 @@ A set activates a slot, a move replaces its deadline, and a cancellation clears 
 An edit's retry key identifies its durable receipt and, for a set or move, the generation of its future event.
 The timer claims that generation before publishing a Due entry in the database's pool feed shard.
 The event keeps its id across redelivery, and the database keeps its existing residency.
+Each delivery carries a ticket from the pool's built-in root, for only the event's database and the client certificate, expiring in 30 seconds.
 A pool move transfers the slot state before adopting the destination head.
 
 ## Placed-node idle footprint

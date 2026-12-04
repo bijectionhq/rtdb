@@ -230,6 +230,11 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let addr = advertised(peer_address, settings.advertise_host.as_deref())?;
     let cancellation = CancellationToken::new();
     let mut tasks = JoinSet::new();
+    {
+        let heads = Arc::clone(&settings.heads);
+        let cancellation = cancellation.clone();
+        tasks.spawn(async move { heads.follow_grant_roots(cancellation).await; Ok(()) });
+    }
     // The disk cache's lifetime orders this node in `rank`, and the zone's peers read its cache over mTLS.
     let mut agent_options = settings.agent;
     if let (Some(cache), Some(root)) = (server.disk_cache().cloned(), cache_root) {
@@ -264,7 +269,9 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     let front = Arc::new(Front { holdings: Arc::clone(&agent) as Arc<dyn Holdings>, pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, flight: flight.clone() });
     tasks.spawn(rtdb_edge::front::serve(client, front, cancellation.clone()));
-    let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, flight });
+    let heads = Arc::clone(&settings.heads);
+    let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
+    let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, flight, roots_rotated });
     tasks.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::new(settings.runtime_clock), handler, cancellation.clone()));
     Ok(RunningNode { server, agent, lifecycle, peer_address, client_address, cancellation, tasks })
 }

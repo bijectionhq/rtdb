@@ -43,6 +43,7 @@ pub use future::{boxed, boxed_with};
 pub mod readset;
 pub mod rtdb_v1;
 pub mod applied_cut;
+pub mod capability;
 pub mod custody_release;
 pub mod scoped_hold;
 pub mod transaction_api;

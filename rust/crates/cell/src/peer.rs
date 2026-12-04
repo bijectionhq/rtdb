@@ -107,6 +107,8 @@ pub enum Request {
     Act(crate::wire::Act),
     /// An operator: one admin request to the control process (`control`).
     Admin(crate::admin::Request),
+    /// The control process wakes a node's pool feed consumer after publishing the version.
+    RootsRotated { pool: rtdb_store::directory::Pool, version: u64 },
     /// One adapter exchange relayed by a same-pool node with the certificate from its client TLS session.
     Adapter { client_certificate: Option<[u8; 32]>, client_addr: Option<std::net::SocketAddr> },
 }
@@ -150,6 +152,10 @@ impl Answer {
 pub fn admits(own: &Scope, peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Adapter { .. } => !own.is_control() && peer.scope.same_pool(own),
+        Request::RootsRotated { pool, version } =>
+            !own.is_control() && peer.scope.is_control() && own.pool() == pool.as_str() && *version > 0,
+        Request::Admin(crate::admin::Request::RotateGrantRoot { pool, .. }) =>
+            own.is_control() && (peer.scope.is_control() || peer.scope.pool() == pool.as_str()),
         Request::Act(act) => !own.is_control() && (peer.scope.is_control()
             || (peer.scope.same_pool(own) && act.follows_pool_writer())),
         Request::Move { .. } | Request::Drain | Request::Admin(_) => peer.scope.is_control(),

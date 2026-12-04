@@ -144,7 +144,21 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         ..defaults
     };
     let peer = arguments.address("peer")?;
-    let client_tls = client_tls(arguments.required("tls-certificate")?, arguments.required("tls-private-key")?)?;
+    use rustls::pki_types::{PrivateKeyDer, pem::PemObject};
+    use zeroize::{Zeroize, Zeroizing};
+    let tls_key = Zeroizing::new(std::fs::read(arguments.required("tls-private-key")?).map_err(io)?);
+    let client_tls = client_tls(arguments.required("tls-certificate")?, &tls_key)?;
+    let mut der = PrivateKeyDer::from_pem_slice(&tls_key).map_err(|error| usage(error.to_string()))?;
+    let scope = identity.scope();
+    let context = format!("{}/{}", scope.cell, scope.pool);
+    let prk = ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, b"rtdb/due-ticket-key/v1").extract(der.secret_der());
+    der.zeroize();
+    let info = [context.as_bytes()];
+    let mut due_seed = [0; 32];
+    prk.expand(&info, ring::hkdf::HKDF_SHA256).and_then(|key| key.fill(&mut due_seed))
+        .map_err(|_| usage("Unable to derive the pool due-ticket signing key".into()))?;
+    heads.set_due_signer(rtdb_types::capability::DueSigner::new(&due_seed));
+    due_seed.zeroize();
     let client = SocketAddr::new(peer.ip(), arguments.number("client-port", rtdb_edge::ingress::NODE_CLIENT_PORT)?);
     let sources = crate::source_factories(&credentials, &memory, runtime_clock);
     let running = process::start_node(NodeSettings {
@@ -220,10 +234,9 @@ fn static_standing(identity: NodeIdentity, clock: Arc<dyn Clock>) -> watch::Rece
 }
 
 /// The client-facing TLS configuration: the cell's public certificate, never the node identity.
-fn client_tls(certificate: &str, private_key: &str) -> Result<Arc<rustls::ServerConfig>> {
+fn client_tls(certificate: &str, private_key: &[u8]) -> Result<Arc<rustls::ServerConfig>> {
     let certificate = std::fs::read(certificate).map_err(io)?;
-    let private_key = std::fs::read(private_key).map_err(io)?;
-    Ok(Arc::new(crate::tls::pool_identity(&certificate, &private_key)?))
+    Ok(Arc::new(crate::tls::pool_identity(&certificate, private_key)?))
 }
 
 pub async fn registers(spec: &str) -> Result<Registers> {

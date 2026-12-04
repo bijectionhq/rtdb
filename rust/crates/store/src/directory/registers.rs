@@ -14,6 +14,7 @@
 //! | `due/<pool>/queue/<shard>/<at>/<kind>/<id>/<generation>` | An invitation to fire a timer | a node of that pool | create only; delete once done |
 //! | `due/<pool>/by-db/<id>` | The subject's pending timers and their queue locations | a node of that pool | CAS |
 //! | `due/<pool>/split/<shard>` | The shard has two children | a node of that pool | create only |
+//! | `grant-roots/<pool>/current` | trust roots | one per pool | control CAS through the head feed |
 //! | `deadline/<pool>/slots/<db>` | Named deadline slots and pending changes | a node of that pool | CAS |
 //! | `deadline-receipt/<cell>/<db>/<operation>` | An immutable deadline edit receipt | the cell's nodes | create only |
 //! | `source-watch/<pool>/streams/<source>` | A pool's upstream binding | a node of that pool | create only |
@@ -57,6 +58,7 @@ pub mod masking_mark;
 pub mod named;
 pub mod due;
 pub mod deadline;
+pub mod grant_roots;
 pub mod source_watch;
 pub mod retry;
 pub mod terminal;
@@ -187,6 +189,10 @@ impl Registers {
 
     pub fn source_watches(&self) -> source_watch::SourceWatchRegisters<'_> {
         source_watch::SourceWatchRegisters { store: self.store.as_ref() }
+    }
+
+    pub fn grant_roots(&self) -> grant_roots::GrantRootRegisters<'_> {
+        grant_roots::GrantRootRegisters { store: self.store.as_ref() }
     }
 
     pub fn deadlines(&self) -> deadline::DeadlineRegisters<'_> {

@@ -2,7 +2,8 @@ use rtdb_store_api::action::{FENCE_WRITER, READ_WRITER_HANDOFF};
 use rtdb_native_api::error;
 use prost::Message;
 use rtdb_types::store::writer::{StoreWriterFence, StoreWriterHandoff};
-use rtdb_session::auth::PlacementFence;
+use rtdb_session::auth::{PlacementFence, WorkloadScopeLookup};
+use rtdb_types::capability::Target;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_cell::store_writer::{StoreWriterCommand, StoreWriterOutcome, StoreWriterSettlement};
 use tonic::Status;
@@ -135,10 +136,18 @@ impl Service {
         if !caller.verified_credential || caller.principal.label_scope().is_some() {
             return Err(Status::permission_denied("A store writer fence requires verified placement authority"));
         }
+        let mut capability = None;
         let database = if let Some(grant) = caller.principal.workload_grant() {
             grant.admit_placement_fence(&call.database, expected, permission, self.0.node.now()).map_err(error::anomaly)?;
             let (_, attachment) = call.session.resolve_database(Some(&call.database), &self.0.node)?;
-            attachment.ok_or_else(|| error::unsupported(FENCE_WRITER))?
+            let attachment = attachment.ok_or_else(|| error::unsupported(FENCE_WRITER))?;
+            let driver = attachment.serving_driver();
+            let missing = || Status::permission_denied("The placement has no capability trust scope");
+            let (pool, key) = driver.capability_scope().ok_or_else(missing)?;
+            let lookup: &dyn WorkloadScopeLookup = self.0.config.workload_scope.as_deref().ok_or_else(missing)?;
+            capability = Some(grant.admit_capability(lookup, pool, Target::Database(driver.database_id(), key), self.0.node.clock().as_ref())
+                .await.map_err(error::anomaly)?);
+            attachment
         } else if matches!(permission, PlacementFence::Handoff { .. }) {
             if !caller.principal.may_handoff_writer(&call.database) {
                 return Err(Status::permission_denied("A writer handoff requires the placement owner grant"));
@@ -153,6 +162,7 @@ impl Service {
         }
         caller.principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
+        if let Some(capability) = &capability { capability.check(self.0.node.now()).map_err(error::anomaly)?; }
         let receipt = crate::v1::writer(driver, FENCE_WRITER)?
             .order_store_writer(command, expected, call.request_reservation(), &call.cancellation)
             .await.map_err(error::anomaly)?;
