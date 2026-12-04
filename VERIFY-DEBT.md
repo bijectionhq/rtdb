@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(node,server): drop the dead interactive flag, Node::await_transaction and the standalone interactive test` (eg-s6/b1): not built; run `cargo check --locked -p rtdb-node -p rtdb-server --tests`.
 - `refactor(search): group the owned text ranking request` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-node --features search --test search owned_search`.
 - `test(flight-sql): drop the classic resource-hook tests and redundant multi gates` (eg-s6/b1): not built; run `cargo check --locked -p rtdb-flight-sql --tests` and `cargo test --locked -p rtdb-flight-sql --test flight`.
 - `tidy(kafka-connect): delete the unused ConnectSourceMetrics` (eg-s6/b1): not built; run `cargo check --locked -p rtdb-kafka-connect --tests` and `cargo check --locked -p rtdb-node --features kafka-connect --tests`.

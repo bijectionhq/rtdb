@@ -926,10 +926,6 @@ impl Node {
         self.await_transaction_result(database, tx_id, None, identity, placement, cancellation).await
     }
 
-    pub async fn await_transaction(&self, database: &str, tx_id: TxId, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<TransactionResult> {
-        self.await_transaction_result(database, tx_id, None, identity, None, cancellation).await
-    }
-
     async fn await_transaction_result(&self, database: &str, tx_id: TxId, expected: Option<PlacedDecision>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<TransactionResult> {
         self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
         self.ensure_indexing()?;

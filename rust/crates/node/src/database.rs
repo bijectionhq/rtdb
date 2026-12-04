@@ -55,7 +55,6 @@ pub struct Database {
     installed_log: bool,
     pub(crate) logs: Arc<PartitionLogs>,
     pub(crate) replication: ReplicationHandle,
-    pub(crate) prepares_local_interactive: bool,
     serving: Option<Arc<dyn crate::serving::ServingDriver>>,
     pub(crate) log_native_sql: bool,
     application_placement: Option<ApplicationPlacement>,
@@ -636,7 +635,7 @@ impl DatabaseFactory {
             }
             static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);
             let database = Arc::new(Database { attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), writes_event_history: event_history, protected_equality_epoch: uuid::Uuid::new_v4(), tokens, name, configuration, read_only, quarantine, partition, storage: files.unwrap_or(storage), resolve,
-                installed_log: resources.installed_log, logs, replication, prepares_local_interactive, serving, log_native_sql, application_placement, placement_token, native_serving_authority: native_authority, default_native_handle,
+                installed_log: resources.installed_log, logs, replication, serving, log_native_sql, application_placement, placement_token, native_serving_authority: native_authority, default_native_handle,
                 custody_provider: Default::default(), replica_read_index: opened_logs.replica_read_index,
                 await_authority: opened_logs.await_authority,
                 transaction_admission: RwLock::default(), submitted_bytes: AtomicU64::new(0),
