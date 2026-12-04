@@ -950,6 +950,7 @@ impl ServingDriver for MultiServing {
                 let head = self.head_for(at).await?;
                 require_unlabelled_store(&head.meta)?;
                 let selected = cut::resolve(&head, &self.storage, at).await?;
+                self.database.lock().await.require_store_basis_retained(selected.basis)?;
                 crate::serving::store_page(&head, &self.storage, selected, &read).await
             }).await.ok_or_else(interrupted)?
         }).await

@@ -329,6 +329,16 @@ fn require_plain_store(meta: &FoldMeta) -> Result<()> {
 }
 
 impl MultiDatabase {
+    /// Refuses `rtdb/cursor-expired` for a Store read of this database at `basis` below the admitted Store floor.
+    pub fn require_store_basis_retained(&self, basis: Basis) -> Result<()> {
+        let state = self.state();
+        let floor = state.store_purge_floor.max(state.transactions.head().meta.store_history_floor());
+        if basis.database_id() == self.database_id() && basis.position() < floor {
+            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The requested basis precedes the admitted Store floor"));
+        }
+        Ok(())
+    }
+
     pub async fn enter_local_store_read(&mut self, at: At) -> Result<StoreReadTurn> {
         self.refresh().await?;
         self.admit_store_turn(StoreReadPoint::Read(at), None).await
