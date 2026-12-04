@@ -416,6 +416,12 @@ impl TransactState {
 impl TransactState {
     fn taint(&mut self, taints: Vec<(rtdb_types::kernel::Pos, CatalogEvent)>, owed: Option<OwedNotice>) -> Result<()> {
         for (at, event) in taints {
+            // A root cut while this erase was acknowledged folds its taint already: the cut's `RootPublish` follows it.
+            if let CatalogEvent::Erase(taint) = &event
+                && self.head.catalog.last_erase(taint.table()).is_some_and(|erase| erase >= at)
+            {
+                continue;
+            }
             self.head = self.head.step(at, &event)?;
         }
         if owed.is_some() { self.owed_notice = owed; }

@@ -1367,3 +1367,47 @@ async fn a_cut_its_writer_left_below_a_rolled_segments_end_publishes_from_its_se
     assert!(newest.basis.checkpoint().is_some(), "the root carries a checkpoint");
     assert_eq!(super::visible_docs(&third).await, 3);
 }
+
+#[tokio::test]
+async fn a_writer_holding_an_acknowledged_erase_reseals_and_reopens_with_the_row_still_absent() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.transact(&put(1, 1, "erased")).await.unwrap();
+    first.transact(&put(2, 2, "kept")).await.unwrap();
+    first.transact(&super::erase(3, 1)).await.unwrap();
+    log.lose_member(segment(&handle).await.id);
+    first.fence_for_move().await.unwrap();
+    let won = Won::reseal(Arc::new(handle.clone()), cell.store.as_ref(), db()).await.unwrap();
+    let mut second = residence(&cell).await;
+    second.open_writer(won).await.unwrap();
+    assert_eq!(super::visible_docs(&second).await, 1);
+    second.transact(&put(4, 4, "after the reseal")).await.unwrap();
+    assert_eq!(super::visible_docs(&second).await, 2);
+}
+
+#[tokio::test]
+async fn an_erase_acknowledged_while_a_cut_uploads_is_absorbed_by_its_publication_and_the_writer_reseals_over_it() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.transact(&put(1, 1, "erased")).await.unwrap();
+    first.transact(&put(2, 2, "kept")).await.unwrap();
+    let tenure = first.authority().unwrap();
+    let upload = first.begin_cut(tenure, crate::multi::flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    first.transact(&super::erase(3, 1)).await.unwrap();
+    let uploaded = upload.upload().await.unwrap();
+    first.finish_cut(tenure, uploaded).await.unwrap().expect("the cut publishes");
+    assert_eq!(super::visible_docs(&first).await, 1);
+
+    log.lose_member(segment(&handle).await.id);
+    first.fence_for_move().await.unwrap();
+    let won = Won::reseal(Arc::new(handle.clone()), cell.store.as_ref(), db()).await.unwrap();
+    let mut second = residence(&cell).await;
+    second.open_writer(won).await.unwrap();
+    assert_eq!(super::visible_docs(&second).await, 1, "the erased row stays absent across the reopen");
+    second.transact(&put(4, 4, "after the reseal")).await.unwrap();
+    assert_eq!(super::visible_docs(&second).await, 2);
+}

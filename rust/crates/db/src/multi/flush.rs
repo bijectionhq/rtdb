@@ -3,7 +3,7 @@
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
 //! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the `FlushCut`, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_format::{PublishRecord, db_log::Record, keys::published_object_key};
 use rtdb_fold::digest::{Digest, chain_link, chain_seed, stored_frame_digest};
@@ -292,6 +292,11 @@ impl MultiDatabase {
             self.append_group(tenure, vec![Record::FlushCut { tx_lsn: tx_lsn.0 }]).await?;
         }
         self.seal_cut(tenure).await?;
+        self.cut_upload().await.map(Some)
+    }
+
+    /// The upload of the open cut's frozen rows, masked under the lineage chain's ledgers as they stand now.
+    async fn cut_upload(&mut self) -> Result<CutUpload> {
         // A cut re-reads the lineage chain's ledgers, so no version an entry written before it erases reaches its files.
         self.refresh_ledgers().await?;
         let erased = self.ledger_reads.current();
@@ -311,7 +316,40 @@ impl MultiDatabase {
         );
         #[cfg(test)]
         let upload = CutUpload { gate: self.upload_gate.clone(), ..upload };
-        Ok(Some(upload))
+        Ok(upload)
+    }
+
+    /// `uploaded`, or, where an erase was acknowledged after its cut, the cut uploaded again under the ledgers as they
+    /// now stand, the publication of each table that erase touched naming it as the erase it absorbs. The catalog
+    /// refuses a publication planned before an erase of its table it does not absorb, on the writer and on every replay
+    /// of its log alike.
+    async fn absorbing_later_erases(&mut self, uploaded: UploadedCut) -> Result<UploadedCut> {
+        let state = self.state();
+        let catalog = &state.transactions.head().catalog;
+        let at = Pos(state.coordinates.position(next(state.head)?)?);
+        let absorbed: BTreeMap<u32, Pos> = uploaded.publications.iter()
+            .filter_map(|record| match record {
+                Record::Publish(record) => match catalog.decide(at, record) {
+                    Decision::ErasedSincePlan(erase) => Some((record.publication().table_oid, erase)),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        if absorbed.is_empty() { return Ok(uploaded); }
+        let reuploaded = self.cut_upload().await?.upload().await?;
+        let publications = reuploaded.publications.into_iter()
+            .map(|record| match record {
+                Record::Publish(record) if absorbed.contains_key(&record.publication().table_oid) => {
+                    let erase = absorbed[&record.publication().table_oid];
+                    let outputs = record.wire().outputs.clone();
+                    let publication = rtdb_types::kernel::Publication { absorbs_erase: Some(erase), ..record.into_parts().0 };
+                    PublishRecord::new(&publication, outputs).map(Record::Publish)
+                }
+                other => Ok(other),
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(UploadedCut { publications, ..reuploaded })
     }
 
     /// Appends the pending cut's `CutSeal` if its `FlushCut` is in this writer's own segment and none has folded, so that
@@ -337,6 +375,7 @@ impl MultiDatabase {
     /// appends nothing; its files are collected unreachable, and their keyrings retired with them.
     pub(super) async fn finish_cut(&mut self, tenure: Tenure, uploaded: UploadedCut) -> Result<Option<Lsn>> {
         let Some(cut) = self.state().cut.clone().filter(|cut| cut.at == uploaded.at) else { return Ok(None) };
+        let uploaded = self.absorbing_later_erases(uploaded).await?;
         for keys in &uploaded.keys {
             keys.publish().await?;
         }
