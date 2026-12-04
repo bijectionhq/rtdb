@@ -34,7 +34,6 @@ MAP = {
     'rtdb-kafka': ('log', 1, 'Kafka log backend and its client stack: properties, providers, TLS, OAuth, HTTP'),
     'rtdb-directory': ('store', 0, 'conditional-put registers; route/name/member/due content is cell'),
     'rtdb-storage': ('store', 1, 'object store, caches, sealing, reclaim ledger, log pages'),
-    'rtdb-store': ('store', 2, 'immutable database objects, writer GC, token keys'),
     'rtdb-s3': ('store', 2, 'S3 backend'),
     'rtdb-gcs': ('store', 2, 'GCS backend'),
     'rtdb-azure': ('store', 2, 'Azure backend'),

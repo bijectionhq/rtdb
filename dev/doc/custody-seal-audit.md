@@ -190,7 +190,7 @@ Wrapper delegation inside `ObjectStore` implementations and non-`ObjectStore` re
 | `index/src/catalog/pages.rs:684` | sketch catalog page | SEALED in Multi, CONFIG in Classic |
 | `maintenance/src/allocation.rs:77` | compaction output | SEALED |
 | `maintenance/src/rewrite.rs:77` | rewritten or successor object | SEALED |
-| `store/src/token_keys.rs:58` | token key wrapped by the key service | PASSTHROUGH |
+| `crypt/src/token_keys.rs` | token key wrapped by the key service | PASSTHROUGH |
 | `store/src/objects.rs:110`, `:116` | writer object | SEALED by the caller; no production caller outside `store` |
 | `node/src/database/tokens.rs:87` | `database_id` marker | CONFIG |
 | `ordered-index/src/maintenance.rs` (`publish`), through `index/src/derived.rs:59` | ordered-index pack: its pages and checkpoint | SEALED, derived artefact family |
@@ -207,7 +207,7 @@ Wrapper delegation inside `ObjectStore` implementations and non-`ObjectStore` re
 1. **S1, high: a raw secret is stored plaintext in a family whose name says it is wrapped.**
    `replication/src/serving/source.rs:90-100` puts a freshly generated `SourceAdmissionKey` as 32 raw bytes under `~rtdb-v1/`, which `KeyFamily` passes through as `WrappedTokenKey` (`storage/src/sealing/unit_store.rs:47-48`).
    On a classic node without a vault it is plaintext at the provider, and under `UnitStore` it would be too.
-   Fix: wrap it through the key service as `store/src/token_keys.rs:58` does, or keep it in the key home.
+   Fix: wrap it through the key service as `crypt/src/token_keys.rs` does, or keep it in the key home.
    Fixed in `31b26e5f94`: source admissions are sealed under a key service generation, and no raw secret is stored.
 2. **S2, medium: skipped-transaction payloads, which can hold row data, have no family.**
    `replication/src/driver/intake.rs:802` writes `skipped-txs/<pos>`: plaintext on a classic node without a vault, refused under `UnitStore`.
@@ -285,7 +285,7 @@ Why it is enforced by types:
 ### Call sites that change
 
 - To `Sealer::seal` plus `put_unit`: `db/src/domain/erasure.rs:67`, the eight `db/src/domain/erase_ledger.rs` sites, `replication/src/flush.rs:260`, `:311`, `:320`, `index/src/derived.rs:53`, `:59`, `index/src/catalog/pages.rs:684`, `maintenance/src/allocation.rs:77`, `maintenance/src/rewrite.rs:77`, `replication/src/crash_log.rs:151`, `store/src/objects.rs:110`, `:116`.
-- To `put_passthrough`: `db/src/domain.rs:286`, `db/src/multi/roots.rs:457`, `:483`, `db/src/domain/versioned.rs:53`, `db/src/domain/tags.rs:93`, `db/src/domain/lineage_secrets.rs:42`, `db/src/domain/collection.rs:824`, `db/src/domain/collection/retirements.rs:80`, `:152`, `store/src/token_keys.rs:58`, `storage/src/reclaim/ledger.rs:393`, `storage/src/sealing/classic.rs:141`, `s3/src/terminal.rs:116`, `:117`.
+- To `put_passthrough`: `db/src/domain.rs:286`, `db/src/multi/roots.rs:457`, `:483`, `db/src/domain/versioned.rs:53`, `db/src/domain/tags.rs:93`, `db/src/domain/lineage_secrets.rs:42`, `db/src/domain/collection.rs:824`, `db/src/domain/collection/retirements.rs:80`, `:152`, `crypt/src/token_keys.rs`, `storage/src/reclaim/ledger.rs:393`, `storage/src/sealing/classic.rs:141`, `s3/src/terminal.rs:116`, `:117`.
 - Needing a family or a seal decision first: `replication/src/serving/source.rs:96` (S1), `replication/src/driver/intake.rs:802` (S2), `node/src/database/tokens.rs:87`, `search/src/lane/forward.rs:66`, `index/src/cow_pages.rs:46`, `storage/src/log/mod.rs:506`.
 - Removed: `create_allocated` and `storage/src/reclaim/allocate.rs:164`, which has no production constructor; `put_private_file` and the `put_*_with_publication` pair fold into `put_unit`'s returned `StoredUnit`.
 - Wrappers: `UnitStore` and `EncryptingStore` become the two `Sealer` sources; `CachedStore` and `PinnedReads` become `RawStore` wrappers.

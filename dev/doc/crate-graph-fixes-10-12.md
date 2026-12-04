@@ -93,8 +93,9 @@ Each slice carries its own tests and reruns `persisted.py --check`, `stalerefs.p
 Slices 1 to 3 are equivalence moves; slice 4 onwards follows the five-primitive cut.
 
 1. `tidy(store)`: delete `store::gc` and every item of `store::objects` except `read_versioned_bytes`; name `rtdb_storage::{ObjectStore, ObjectKey, MemoryStore, LocalStore, StoredObject, ObjectVersionHold}` directly in `db` and `node`.
-2. `refactor(crypt,store)`: move `DatabaseKeys` and `StoredTokenKeys` with `read_versioned_bytes` into `rtdb-crypt`, and delete `rtdb-store`.
-   It needs `storage → crypt` gone first, or `crypt → storage` closes a cycle, so it waits for fix 3 and slice 3.
+2. Landed (2026-12-04): `rtdb-crypt` owns `DatabaseKeys` and `StoredTokenKeys` with `read_versioned_bytes`.
+   `rtdb-store` is retired.
+   The ledger checks the committed grant and confirms the returned generation around a caller-supplied key destruction function, which removes the remaining production `storage → crypt` edge.
 3. `refactor(crypt,storage)`: move `format::page_layout` and `format::envelope::seal_header` into `rtdb-crypt`, then `storage::sealing` whole into `crypt::sealing`.
    Before the module moves, cut the four places the rest of `storage` names it:
    - `IoRegion::inherit_reading` stops wrapping `PlaintextView::inherit`, and the call sites compose the two;

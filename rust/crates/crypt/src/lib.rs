@@ -4,10 +4,12 @@ mod aead;
 pub mod bucket;
 mod custody;
 pub mod custody_provider;
+pub mod database_keys;
 mod envelope;
 pub mod key_state;
 mod service;
 pub mod store_watch_drain;
+pub mod token_keys;
 pub mod tokens;
 
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::DatabaseId};

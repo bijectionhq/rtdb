@@ -15,7 +15,9 @@ aes-siv = "0.7"
 aws-sdk-kms = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "rustls"], optional = true }
 aws-sdk-s3 = { workspace = true, optional = true }
 async-trait.workspace = true
+bytes.workspace = true
 rtdb-reclaim = { path = "../reclaim" }
+rtdb-storage.workspace = true
 rtdb-types.workspace = true
 parking_lot.workspace = true
 ring = "0.17"

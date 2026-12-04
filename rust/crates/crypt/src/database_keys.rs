@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_crypt::{
+use crate::{
     Context, Destroyed, DestructionGrant, KeyService, ServicePlaintext, condemned_generation, open_with_service,
     seal_with_service,
 };
@@ -57,7 +57,7 @@ impl DatabaseKeys {
     }
 
     pub fn sealed_size_bound(&self, plaintext_bytes: usize) -> Option<usize> {
-        rtdb_crypt::sealed_service_record_size_bound(self.service.as_ref(), plaintext_bytes)
+        crate::sealed_service_record_size_bound(self.service.as_ref(), plaintext_bytes)
     }
 
     pub async fn destroyed(&self, generation: u64) -> Result<bool> {

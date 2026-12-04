@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
-use rtdb_crypt::{KeyService, condemned_generation};
 use rtdb_reclaim::{Grant, DatabaseId, erase::CondemnedKey};
-use rtdb_types::Anomaly;
+use rtdb_types::{Anomaly, kernel::KeyName};
 
 use crate::{Error, ObjectKey, ObjectStore, Result};
 
@@ -60,14 +59,14 @@ impl GrantedDeletion {
 /// The writer supplies this grant after applying its history mirror.
 pub async fn destroy_key_grant(
     ledger: &ReclamationLedger,
-    service: &dyn KeyService,
     grant: &CommittedGrant,
+    destroy: impl AsyncFnOnce(&CondemnedKey) -> rtdb_types::Result<KeyName>,
 ) -> rtdb_types::Result<ConfirmedDeletion> {
     let snapshot = ledger.read().await?;
     let authority =
         CondemnedKey::from_committed(snapshot.state(), grant.grant().clone()).map_err(refusal)?;
-    let expected = condemned_generation(&authority);
-    if service.destroy(&authority).await?.generation != expected {
+    let expected = KeyName { domain: authority.domain(), generation: authority.generation() };
+    if destroy(&authority).await? != expected {
         return Err(Anomaly::fault(
             "rtdb.storage/key-destruction-generation",
             "The key provider confirmed a different generation",

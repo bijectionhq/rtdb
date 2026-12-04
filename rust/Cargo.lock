@@ -5156,9 +5156,11 @@ dependencies = [
  "async-trait",
  "aws-sdk-kms",
  "aws-sdk-s3",
+ "bytes",
  "parking_lot",
  "ring",
  "rtdb-reclaim",
+ "rtdb-storage",
  "rtdb-types",
  "serde",
  "serde_json",
@@ -5198,7 +5200,6 @@ dependencies = [
  "rtdb-query",
  "rtdb-search",
  "rtdb-storage",
- "rtdb-store",
  "rtdb-temporal",
  "rtdb-trie",
  "rtdb-tx",
@@ -5851,7 +5852,6 @@ dependencies = [
  "rtdb-spatial",
  "rtdb-sql",
  "rtdb-storage",
- "rtdb-store",
  "rtdb-temporal",
  "rtdb-text",
  "rtdb-trie",
@@ -6347,18 +6347,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "uuid",
-]
-
-[[package]]
-name = "rtdb-store"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "rtdb-crypt",
- "rtdb-storage",
- "rtdb-types",
  "uuid",
 ]
 

@@ -1980,14 +1980,18 @@ mod tests {
         };
         service.create(key).await.unwrap();
         service.create(other).await.unwrap();
-        assert!(destroy_key_grant(&foreign, &service, grant).await.is_err());
+        assert!(destroy_key_grant(&foreign, grant, async |key| Ok(service.destroy(key).await?.generation)).await.is_err());
         assert!(!service.destroyed(key).await.unwrap());
         assert_eq!(
             ledger.read().await.unwrap().key_settlement_revision(&key),
             None,
         );
 
-        let confirmed = destroy_key_grant(&ledger, &service, grant).await.unwrap();
+        let wrong = destroy_key_grant(&ledger, grant, async |_| Ok(other)).await.unwrap_err();
+        assert_eq!(wrong.code, "rtdb.storage/key-destruction-generation");
+        assert!(!service.destroyed(key).await.unwrap());
+
+        let confirmed = destroy_key_grant(&ledger, grant, async |key| Ok(service.destroy(key).await?.generation)).await.unwrap();
         assert!(service.destroyed(key).await.unwrap());
         assert!(!service.destroyed(other).await.unwrap());
         let before = ledger.read().await.unwrap();
