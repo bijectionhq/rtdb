@@ -66,12 +66,15 @@ pub trait SourceDriver: Send {
     async fn run(self: Box<Self>, start: SourceStart, port: Arc<dyn IngestPort>, cancellation: CancellationToken) -> Result<()>;
 }
 
-/// A source kind: it checks a binding's settings before the binding is folded, and opens a driver for a running one,
-/// dereferencing its credential from the key home.
+/// A source kind: it checks a binding's settings before the binding is folded, opens a driver for a running one, and
+/// polls upstream for a parked one, dereferencing its credential from the key home for either.
 #[async_trait]
 pub trait SourceFactory: Send + Sync {
     fn validate(&self, settings: &[u8]) -> Result<()>;
     async fn open(&self, binding: &SourceBinding) -> Result<Box<dyn SourceDriver>>;
+    /// Whether upstream holds anything past `cursor`, `None` for upstream's start, asked of its offsets or high-water
+    /// mark alone: it reads no payload.
+    async fn upstream_past(&self, binding: &SourceBinding, cursor: Option<&SourceCursor>) -> Result<bool>;
 }
 
 /// The source kinds a node runs, by [`SourceBinding::kind`].

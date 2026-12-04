@@ -3887,6 +3887,7 @@
    "DueKind::fork_edge",
    "DueKind::orphan",
    "DueKind::pin_expiry",
+   "DueKind::source",
    "DueKind::sweep",
    "DueKind::unbound",
    "EdnKind::AnonymousFunction",

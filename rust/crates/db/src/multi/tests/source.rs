@@ -4,6 +4,7 @@ use rtdb_index::fold_meta::{CredentialRef, SourceBinding, SourceCursor, SourcePo
 use rtdb_tx::transact::Outcome;
 
 use super::*;
+use crate::multi::due::DueKind;
 use crate::multi::ingest::{IngestBatch, IngestRow, Ingested, SourceWrite};
 
 fn binding(owner: [u8; 16]) -> SourceBinding {
@@ -107,4 +108,18 @@ async fn the_cursor_survives_a_reopen_so_the_successor_resumes_where_the_writer_
     let successor = cell.writer(DATABASE, 2).await;
     let (_, start) = successor.source_start().expect("the successor runs the source");
     assert_eq!((start.bound_at, start.cursor), (bound_at, Some(at(0, 1))));
+}
+
+#[tokio::test]
+async fn a_database_running_a_source_owes_a_source_poll_while_parked() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let unbound = cell.writer(DATABASE, 1).await;
+    assert!(!unbound.due(false).await.unwrap().iter().any(|due| due.kind == DueKind::Source));
+    drop(unbound);
+
+    let (_cell, writer, _) = bound().await;
+    let due = writer.due(false).await.unwrap();
+    assert!(due.iter().any(|due| due.kind == DueKind::Source), "the parked database polls upstream");
+    assert!(!due.iter().any(|due| due.kind == DueKind::Sweep), "a source owes no erasure sweep");
 }

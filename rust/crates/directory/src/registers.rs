@@ -313,12 +313,15 @@ pub enum DueKind {
     /// `pin_expiry/<db>`: a history pin's folded expiry. Reach the database's writer, waking it if parked, so that a
     /// fold past the expiry drops the pin and the next root and collection let its history go.
     PinExpiry,
+    /// `source/<db>`: a parked database's external source poll. Ask upstream for its offsets or high-water mark only,
+    /// never a payload; wake the database if upstream is past the folded cursor, else poll again later.
+    Source,
 }
 
 impl DueKind {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
-        Self::Collect, Self::Sweep, Self::PinExpiry,
+        Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -334,6 +337,7 @@ impl DueKind {
             Self::Collect => "collect",
             Self::Sweep => "sweep",
             Self::PinExpiry => "pin_expiry",
+            Self::Source => "source",
         }
     }
 
@@ -1113,6 +1117,14 @@ mod tests {
         assert_eq!(Tier::Standard.max_history_window(), Duration::from_secs(35 * 86_400));
         assert_eq!(Tier::Free.default_history_window(), Duration::from_secs(86_400));
         assert_eq!(Tier::Standard.default_history_window(), Duration::from_secs(7 * 86_400));
+    }
+
+    #[test]
+    fn a_source_marker_round_trips_as_a_database_timer() {
+        let poll = DueMarker::of_db(Pool::new("p"), 9, DueKind::Source, db(3));
+        assert!(poll.key().contains("/source/"));
+        assert_eq!(DueMarker::parse(&poll.key()).unwrap(), poll);
+        assert_eq!(poll.db(), Some(db(3)));
     }
 
     #[test]

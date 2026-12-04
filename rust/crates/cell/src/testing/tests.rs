@@ -627,6 +627,44 @@ async fn a_pin_expiry_collects_by_witnessed_time_without_waking_or_writing() {
     assert_eq!(storage.collected.lock().len(), 2, "nothing more collected");
 }
 
+/// A parked database's source poll: caught up re-arms it, behind wakes the database, and a database running no source
+/// arms nothing; a `Hot` head is its writer's to ingest.
+#[tokio::test]
+async fn a_source_poll_wakes_a_parked_database_only_when_upstream_is_past_its_cursor() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done);
+    let parked = head(&x.log, db).await;
+    let poll = DueMarker::of_db(p.clone(), 1_000, DueKind::Source, db);
+
+    registers.arm(&poll, "x").await.expect("arm");
+    runner.fire(&poll, 1_000).await.expect("an unbound poll");
+    assert!(markers(&registers, &p, db, DueKind::Source).await.is_empty(), "a database running no source arms nothing");
+
+    storage.sources.lock().insert(db, SourcePoll::CaughtUp);
+    registers.arm(&poll, "x").await.expect("arm");
+    runner.fire(&poll, 1_000).await.expect("a caught-up poll");
+    let later = markers(&registers, &p, db, DueKind::Source).await;
+    assert_eq!(later.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![1_000 + 60_000], "polled again later");
+    assert_eq!(head(&x.log, db).await, parked, "a caught-up poll wakes nothing");
+
+    storage.sources.lock().insert(db, SourcePoll::Behind);
+    runner.fire(&later[0], later[0].at).await.expect("a behind poll");
+    assert!(matches!(head(&x.log, db).await.head, Head::Hot { .. }), "upstream past the cursor wakes the database");
+    assert!(markers(&registers, &p, db, DueKind::Source).await.is_empty(), "the woken writer ingests; nothing re-arms");
+
+    registers.arm(&poll, "x").await.expect("arm");
+    let awake = head(&x.log, db).await;
+    runner.fire(&poll, 1_000).await.expect("a poll of a Hot head");
+    assert_eq!(head(&x.log, db).await, awake, "a Hot head is its writer's to ingest");
+    assert!(markers(&registers, &p, db, DueKind::Source).await.is_empty());
+}
+
 /// A dropped database storage already tombstoned: a sweep reading its `End` arms nothing.
 #[tokio::test]
 async fn a_sweep_beside_a_disposed_drop_arms_nothing() {

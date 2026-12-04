@@ -1,6 +1,7 @@
 //! Node-local timers. None decides authority: the head register does.
 //!
-//! * Idle parking: a database nobody used for `park_after` parks (`Hot{me} → Cold`).
+//! * Idle parking: a database nobody used for `park_after`, and whose source committed nothing in it, parks
+//!   (`Hot{me} → Cold`); its `source` timer then polls upstream.
 //! * The writer tick: a written database whose segment a member fenced, or whose member was lost, self-seals onto
 //!   fresh members (`CellLifecycle::reseal`), most unflushed bytes first (§9 Q7); then an idle written database whose
 //!   keeper witness has waited β appends a `Beacon` that folds it (`CellLifecycle::witness_beacons`), and one whose
@@ -29,7 +30,9 @@ impl Agent {
                 _ = tokio::time::sleep(interval) => {}
             }
             let idle: Vec<LineageDbId> = self.holdings.lock().iter()
-                .filter(|(_, tenancy)| tenancy.in_use == 0 && tenancy.last_used.elapsed() >= park_after)
+                .filter(|(_, tenancy)| {
+                    tenancy.in_use == 0 && tenancy.last_used.elapsed() >= park_after && tenancy.serving.source_quiet_for(park_after)
+                })
                 .map(|(db_id, _)| *db_id).collect();
             for db_id in idle {
                 if let Err(error) = self.park(db_id).await {

@@ -32,6 +32,7 @@ mod derived;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) mod cell;
 mod source_ingest;
+use source_ingest::IngestActivity;
 mod view_cache;
 mod work_gate;
 pub use work_gate::WriterWorkGate;
@@ -98,7 +99,7 @@ pub struct MultiServing {
     database: Arc<Mutex<MultiDatabase>>,
     writes: Arc<WritePipeline>,
     jobs: std::sync::Mutex<Option<CancellationToken>>,
-    source: std::sync::Mutex<Option<CancellationToken>>,
+    source: std::sync::Mutex<Option<RunningSource>>,
     database_id: [u8; 16],
     tokens: TokenAuthority,
     features: Vec<&'static str>,
@@ -111,6 +112,12 @@ pub struct MultiServing {
     heads: view_cache::FreshViewCoalescer<Arc<HeadState>>,
     exact_mirror: rtdb_db::ExactQuorumMirror,
     quorum_head: view_cache::FreshViewCoalescer<rtdb_log::QuorumHead>,
+}
+
+/// A writer's running source ingest: what stops it, and the port that remembers its last commit.
+struct RunningSource {
+    cancellation: CancellationToken,
+    activity: Arc<IngestActivity>,
 }
 
 pub struct MultiFollower {
@@ -722,15 +729,22 @@ impl MultiServing {
             return Ok(false);
         };
         let factory = kinds.get(&binding.kind).cloned().ok_or_else(|| unknown_source_kind(&binding.kind))?;
-        let cancellation = CancellationToken::new();
-        let port = Arc::clone(&self.writes) as Arc<dyn IngestPort>;
+        let running = RunningSource { cancellation: CancellationToken::new(), activity: IngestActivity::new(Arc::clone(&self.writes)) };
+        let port = Arc::clone(&running.activity) as Arc<dyn IngestPort>;
         tokio::spawn(source_ingest::run(
-            Uuid::from_bytes(self.database_id), factory, start.bound_at, Arc::clone(&self.database), port, cancellation.clone(),
+            Uuid::from_bytes(self.database_id), factory, start.bound_at, Arc::clone(&self.database), port,
+            running.cancellation.clone(),
         ));
-        if let Some(previous) = self.source.lock().expect("source lock").replace(cancellation) {
-            previous.cancel();
+        if let Some(previous) = self.source.lock().expect("source lock").replace(running) {
+            previous.cancellation.cancel();
         }
         Ok(true)
+    }
+
+    /// Whether the database's source committed no batch in the last `after`; true when it runs none. Idle parking
+    /// waits for it, so a database parks only once upstream has gone quiet, and its `source` timer polls from there.
+    pub fn source_quiet_for(&self, after: Duration) -> bool {
+        self.source.lock().expect("source lock").as_ref().is_none_or(|running| running.activity.quiet_for(after))
     }
 
     /// Binds the database's external source at `cursor`, or from upstream's start when `None`, and starts ingesting it.
@@ -748,7 +762,7 @@ impl MultiServing {
 
     fn stop_source(&self) {
         if let Some(source) = self.source.lock().expect("source lock").take() {
-            source.cancel();
+            source.cancellation.cancel();
         }
     }
 

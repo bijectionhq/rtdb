@@ -3,10 +3,39 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_db::{IngestPort, MultiDatabase, SourceFactory};
-use tokio::sync::Mutex;
+use async_trait::async_trait;
+use rtdb_db::{IngestBatch, IngestPort, Ingested, MultiDatabase, SourceFactory, WritePipeline};
+use rtdb_types::Result;
+use tokio::{sync::Mutex, time::Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+
+/// The writer's ingest port as one running source sees it, which remembers when it last committed a batch: a database
+/// whose source still commits is not idle, so it parks only once upstream has gone quiet.
+pub(super) struct IngestActivity {
+    writes: Arc<WritePipeline>,
+    committed: std::sync::Mutex<Option<Instant>>,
+}
+
+impl IngestActivity {
+    pub(super) fn new(writes: Arc<WritePipeline>) -> Arc<Self> { Arc::new(Self { writes, committed: Default::default() }) }
+
+    /// Whether no batch committed in the last `after`.
+    pub(super) fn quiet_for(&self, after: Duration) -> bool {
+        self.committed.lock().expect("ingest activity lock").is_none_or(|at| at.elapsed() >= after)
+    }
+}
+
+#[async_trait]
+impl IngestPort for IngestActivity {
+    async fn ingest(&self, batch: IngestBatch) -> Result<Ingested> {
+        let ingested = self.writes.ingest(batch).await?;
+        if matches!(ingested, Ingested::Committed { .. }) {
+            *self.committed.lock().expect("ingest activity lock") = Some(Instant::now());
+        }
+        Ok(ingested)
+    }
+}
 
 const RETRY_AFTER: Duration = Duration::from_secs(1);
 const RETRY_AT_MOST: Duration = Duration::from_secs(60);

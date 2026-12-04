@@ -14,6 +14,17 @@ use rtdb_directory::{Db, DueKind, Millis, SurvivingCut};
 use rtdb_logkeeper::log::{DurablePoint, Head, HeadVersion, Log, Lsn, RootBasis, Versioned};
 use serde::{Deserialize, Serialize};
 
+/// Where a parked database's external source stands, as its `source` timer polls it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourcePoll {
+    /// The database runs no source: the timer settles and arms nothing.
+    Unbound,
+    /// Upstream holds nothing past the folded cursor: poll again later.
+    CaughtUp,
+    /// Upstream holds data past the folded cursor: wake the database, whose writer ingests it.
+    Behind,
+}
+
 /// A boxed future of a port's answer.
 pub type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = rtdb_types::Result<T>> + Send + 'a>>;
 
@@ -234,6 +245,9 @@ pub trait Storage: Send + Sync {
     fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>>;
     /// `collect`: storage's collection pass for `db`, `Collector::collect_db`. Needs no writer.
     fn collect(&self, db: Db) -> Fut<'_, ()>;
+    /// `source`: where upstream stands against the cursor in `db`'s newest root, asked of upstream's offsets or
+    /// high-water mark only. Needs no writer and never wakes `db`.
+    fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll>;
     /// `Collector::run_erasures`: `db`'s erase job over itself and every descendant, in any pool.
     fn erase(&self, db: Db) -> Fut<'_, ()>;
     /// Whether storage has tombstoned `db` (`disposed/<db>`, read fresh): its disposal began, and its `dispose` timer

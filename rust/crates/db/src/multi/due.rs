@@ -31,6 +31,7 @@ impl MultiDatabase {
     /// - `Sweep`: now, while a revoked custody key's destroy or a Store closure scan step is owed; it wakes the database.
     /// - `Collect`: now, when the root moved, so that a pass deletes what the park's roots retired.
     /// - `Collect`: at each live pin's expiry, when the pin stops holding back collection.
+    /// - `Source`: now, while the database runs an external source, so that a parked database polls upstream.
     pub async fn due(&self, root_moved: bool) -> Result<Vec<Due>> {
         let now = (self.clock)();
         let mut due: Vec<Due> = self.obligations().await?.obligations.into_iter().map(|obligation| match obligation.reason {
@@ -44,6 +45,9 @@ impl MultiDatabase {
         }
         if root_moved {
             due.push(Due { kind: DueKind::Collect, at: now });
+        }
+        if self.state().transactions.head().meta.running_source().is_some() {
+            due.push(Due { kind: DueKind::Source, at: now });
         }
         due.extend(self.state().transactions.head().meta.live_pins(None).map(|(_, pin)| Due { kind: DueKind::Collect, at: pin.expires }));
         due.sort_by_key(|due| (due.at, due.kind));

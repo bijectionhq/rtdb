@@ -20,7 +20,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use crate::edge::{Control, Edge, Next as EdgeNext, writer_digest};
 use crate::decide::{LOSS_UNDECLARED, LossEvidence, NOT_LOST, Outcome};
 use crate::lifecycle::{CellLifecycle, Options, Timing};
-use crate::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Storage, Writer};
+use crate::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, SourcePoll, Storage, Writer};
 use crate::timers::{LocalRequests, Runner};
 use crate::{Logs, db_id, pool_id};
 
@@ -286,6 +286,8 @@ pub struct FakeStorage {
     collected: Mutex<Vec<Db>>,
     /// Each database a `dispose` timer disposed.
     pub disposed: Mutex<Vec<Db>>,
+    /// What each database's source poll answers; a database absent here runs no source.
+    pub sources: Mutex<HashMap<Db, SourcePoll>>,
     /// The segments whose writer an adapter handoff withdrew.
     withdrawn: Arc<Mutex<Vec<SegmentId>>>,
     /// Each declared loss's successor `D′` a root was cut for.
@@ -457,6 +459,8 @@ impl Storage for FakeStorage {
         ok(())
     }
     fn erase(&self, _db: Db) -> Fut<'_, ()> { ok(()) }
+
+    fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll> { ok(self.sources.lock().get(&db).copied().unwrap_or(SourcePoll::Unbound)) }
 }
 
 // -------------------------------------------------------------------------------------------------

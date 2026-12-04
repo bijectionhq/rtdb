@@ -23,7 +23,10 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_db::{ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, MultiDatabase, SourceFactories, Won};
+use rtdb_db::{
+    ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, MultiDatabase, SourceFactories, Won,
+    unknown_source_kind,
+};
 use rtdb_directory::{Db, MemberKey, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_directory::registers::ring_position;
 use rtdb_identity::{NodeIdentity, Standing};
@@ -38,7 +41,7 @@ use rtdb_cell::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
 use rtdb_cell::edge::writer_digest;
 use rtdb_cell::decide::{Outcome, loss_undeclared};
 use rtdb_cell::lifecycle::{CellLifecycle, Options as CellOptions, Timing, checked, log_error};
-use rtdb_cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Storage, Writer};
+use rtdb_cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, SourcePoll, Storage, Writer};
 use rtdb_cell::wire::parse_writer;
 use rtdb_cell::timers::{LocalRequests, Runner, TimerSink};
 use admission::{Activation, Admission, AdmissionOptions, Admitted, Load, store_prefix};
@@ -856,6 +859,22 @@ impl Storage for NodeStorage {
         Box::pin(async move {
             Collector::over(&self.agent()?.databases.storage()).collect_db(db.0).await?;
             Ok(())
+        })
+    }
+
+    /// Reads the binding and cursor from `db`'s newest root, as a cold read does, and asks the binding's kind for
+    /// upstream's offsets. A kind this node does not register refuses, so the marker fires again on a node that does.
+    fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll> {
+        Box::pin(async move {
+            let agent = self.agent()?;
+            let mut database = agent.databases.reader_database(LineageDbId(db.0)).await?;
+            database.load_newest_root().await?;
+            let Some((binding, start)) = database.source_start() else { return Ok(SourcePoll::Unbound) };
+            let factory = agent.sources.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
+            Ok(match factory.upstream_past(&binding, start.cursor.as_ref()).await? {
+                true => SourcePoll::Behind,
+                false => SourcePoll::CaughtUp,
+            })
         })
     }
 
