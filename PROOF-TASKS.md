@@ -77,7 +77,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: `admits` with `>` in place of `>=`; `advanced_by` that takes `end` instead of the maximum; an ingest key without `bound_at`; `advance_source` without the `bound_at` check; acknowledging upstream before the append returns; a replay filter skipped when the rebind names an explicit cursor — each must fail.
 
 ## P10 Read admission shell after the native transfer deletion
-- status: claimed: codex-rtdb 2026-12-04T13:23:56+0100
+- status: written 4f16eacb51
 - files: `verification/rtdb/shells/view-cache.json` ("read admission selects the cut and checks erasure on the same head"), `MultiServing::admit_read` in `rust/crates/node/src/multi_serving.rs` (w5-custody D5)
 - obligation: read admission resolves the cut and checks erasure masking on the same head it returns; the shell regex was re-pointed only to drop the deleted `require_local_custody` gate, and it still names `require_erasures_rewritten` where the code calls `require_erasures_masked`, so re-bind it to the code.
 - maps-to: `dev/doc/db.allium` read admission
