@@ -28,6 +28,7 @@ Collection judges retention against the greater of the folded and freshly obtain
 A failed witness round leaves the folded bound in force, and collection can proceed while the database stays parked.
 Upstream Logkeeper's write-free witness binds the challenge, cell, keeper and zone to each signed clock sample and verifies replies from a quorum of distinct zones.
 A later keeper revision preserves its last signed sample across restart, clamps backward readings and refuses a forward jump above its allowed step. [Write-free keeper witness](https://github.com/bijectionhq/logkeeper/commit/06678a901957e2f762e3f56547fe21ac05350863) · [Monotone signed samples](https://github.com/bijectionhq/logkeeper/commit/c212294ed8855b0dfb1604a9e20619a288404e55)
+The current keeper client discards signed samples more than one allowed step above their median and still requires a quorum of distinct zones. [Witness outlier rule](https://github.com/bijectionhq/logkeeper/commit/83390c4b)
 Format 50 directs previously armed pin-expiry markers to collection for parked databases.
 The RTDB log now exposes `Log::witness` on its own cell and pool. [Witness adapter](https://github.com/bijectionhq/rtdb/commit/640c2d1bb7907cd967c54600fa06aafd58d61d29)
 The compatibility timer now checks the fresh witness for its cell and nonce, starts collection when the signed minimum passes the expiry and re-arms an earlier marker. [Pin-expiry witness](https://github.com/bijectionhq/rtdb/commit/6f3fd10f8e23e5be2277a9013b03ff5565eeb092)
@@ -41,6 +42,7 @@ The release case needs to apply the corrected lower bound, carry it into the col
 The adapter reply identifies the departing writer, its recorded applied cut and the successor head version.
 The target compares the old writer and exact predecessor version before claiming the successor.
 If another transition has moved the head, the target follows the current head.
+The adapter preserves the head included in a definite `Moved` refusal from a lost compare-and-swap. [Moved reply control](https://github.com/bijectionhq/rtdb/commit/b72bd6a0cc1e889fcaa69293d5692e40a4712c3c)
 Parking seals an authenticated `Cold` root at the recovered end. [Departure](../../rust/crates/db/src/multi/adapter_submit.rs) · [Park](../../rust/crates/db/src/multi/park.rs)
 Once the Cold head is confirmed, the parker asks Logkeeper to drop the fenced segment under that checkpoint.
 Logkeeper deletes the segment key before requesting keeper byte deletion, and wake continues from the checkpoint's end and chain.

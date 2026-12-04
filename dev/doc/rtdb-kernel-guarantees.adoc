@@ -158,7 +158,8 @@ The platform supplies the keys.
 RTDB now uses Logkeeper's KeyHome package for lineage keys, publication keyrings and custody, with two regional KMS clients in the S3 configuration.
 The node checks that each key bucket has never had versioning enabled and is distinct from the data bucket.
 The provider gate needs to exercise these checks under the deployed node role, including refusal of a suspended bucket that can still contain older key versions. link:https://github.com/bijectionhq/rtdb/commit/c7713ade666ca0e7e04034f52f9df3a254c0a59d[Key bucket admission]
-Format 50 uses Logkeeper's `06678a90` pin, and the Multi log client obtains per-segment keys from the domain key home. link:https://github.com/bijectionhq/rtdb/commit/1bcb7de265a391b495d544d8f687b50c491df64c[IDEAL log cutover] · link:../../rust/crates/server/src/resources.rs[Segment key home]
+Format 50 introduced per-segment keys from the domain key home. link:https://github.com/bijectionhq/rtdb/commit/1bcb7de265a391b495d544d8f687b50c491df64c[IDEAL log cutover] · link:../../rust/crates/server/src/resources.rs[Segment key home]
+The current RTDB log adapter pins Logkeeper `f598fd5b`, which bounds trim advancement by the minimum accepted by its members and preserves `Punctured` across tombstoned successors. link:https://github.com/bijectionhq/rtdb/commit/94f8922a950f2e799986e49d4e289f1ea8552492[Logkeeper pin]
 The original forget-relative law bounds a previously issued lease using the elapsed time since key destruction.
 With a 30-second local lease, 1,000 ppm rate error and microsecond sample truncation, the system law gives a sufficient shared elapsed bound of 30,030,032 microseconds from the forget return.
 Applying that bound requires checking the lease at each use and excluding issuance for the forgotten key. link:../../verification/rtdb/RTDB/System/Assumptions/KeyLease.lean[Forget-relative elapsed bound]
@@ -170,7 +171,7 @@ Upstream Logkeeper seals each payload on append, binding the segment, position a
 Dropping a fenced, displaced segment requires a verified checkpoint covering its end, then deletes the key before asking keepers to remove the ciphertext. link:https://github.com/bijectionhq/logkeeper/commit/d23ae83039587ff353679a841acce0c4ff3ba08d[Segment-key implementation]
 A failed or ambiguous head installation preserves the candidate key.
 A later successful installation gives orphan-key collection a chain and a base to check.
-A newer Logkeeper revision retains batch candidates below a missing predecessor.
+The pinned Logkeeper retains batch candidates below the base of a missing predecessor.
 Its release check still needs to preserve an unknown segment at the same base after rolling an empty segment, and to apply the same refusal in individual orphan deletion. link:https://github.com/bijectionhq/logkeeper/commit/b4164b5fc67d6970daea4dfcfcdba73ddaf9c0e2[Batch traversal guard]
 The deployed adapter needs those checks at its accepted Logkeeper revision before an incomplete predecessor walk can authorize key deletion.
 If key deletion fails, segment drop returns unavailable and leaves keeper ciphertext for retry.
@@ -206,6 +207,8 @@ Key destruction runs only after the ledger grants the now-unreachable generation
 
 G15 Database noninterference::
 For fixed identities, grants, bases and statement context, a database's answers, history, outcomes and recovery are invariant under another database's activity or faults, subject to declared shared budgets.
+A retained Submit receipt must match the requested database, including the original basis of a validated result.
+A mismatched receipt leaves the outcome unknown. link:../../verification/rtdb/evidence/W11-submit-receipt-database.md[Submit scope control]
 Erasure inherited by a same-tenant sharing fork is the cross-database exception.
 The child's own writer commits the inherited erasure in the child's history.
 A sharing fork uses its family's lineage key so exact entity lookups keep addressing the inherited rows.

@@ -590,7 +590,7 @@ The Flight Read route serves attached byte-table ranges from one admitted cut an
 When requested, it sends the digest of the stored frame at the selected position, or a genesis anchor at zero.
 The backend refuses a requested frame below the journal floor.
 It sends row origins in Arrow order and includes the ancestor's database ID for a retained ancestor write stamp. [Read evidence and origins](https://github.com/bijectionhq/rtdb/commit/4592ba014764fac4e1c1bab8c35f7047b8f05f9d)
-Format 50 pins Logkeeper `06678a90` and uses the inherited root's checked checkpoint and its covered position for the fork basis.
+The Format 50 rollout began at Logkeeper `06678a90` and uses the inherited root's checked checkpoint and its covered position for the fork basis.
 The child's log and fold use the same positions.
 The earlier split-root position mapping remains in the historical result. [Format 50 source](https://github.com/bijectionhq/rtdb/commit/1bcb7de265a391b495d544d8f687b50c491df64c) · [Earlier position mapping](https://github.com/bijectionhq/rtdb/commit/829cb8554fa2b34bb50359bff05c6c18284a20f9)
 The parent-root fetch helper remembers a verified root by database and digest when it is available during fork creation or child open.
