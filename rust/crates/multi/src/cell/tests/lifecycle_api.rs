@@ -3,28 +3,29 @@
 //! mapping.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bytes::Bytes;
 use rtdb_adapter::LifecycleBackend;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope};
-use rtdb_directory::{Cell, Db, LossRecord, NameRecord, NamedRecord, Pool, Registers, RetryId, SurvivingCut, Tier, now_ms};
+use rtdb_directory::{Cell, Db, LossRecord, LossStage, NameRecord, NamedRecord, Pool, Registers, RetryId, SurvivingCut, Tier, now_ms};
 use rtdb_logkeeper::log::memory::MemoryLog;
-use rtdb_logkeeper::log::{Log, WriterKey};
+use rtdb_logkeeper::log::{Head, Log, WriterKey};
 
-use super::{FakeStorage, Node, RESTORED, cut_time_at, key, node, pool, registers};
+use super::{FakeStorage, Node, RESTORED, ROOT_CUT, created, cut_time_at, evidence, head, key, node, parked_checkpoint, pool, registers};
 use crate::cell::edge::Control;
 use crate::cell::seam::Fut;
-use crate::cell::wire::{self, Act, Acted, Answered};
-use crate::lifecycle_api::{self, Acts, Caller, LifecycleApi, LifecycleOptions, RETRY_FOR};
+use crate::cell::wire::{self, Act, Acted, Answered, LossStep};
+use crate::lifecycle_api::{self, Acts, Caller, LifecycleApi, LifecycleOptions, LossClaim, RETRY_FOR};
 use crate::peer::NodeRef;
 
 /// The control process's acts, run on one node of the pool. `fail_after_acting` answers `Unavailable` after that many
-/// acts ran, as a control process that crashed before recording does.
+/// acts ran, as a control process that crashed before recording does; `lose_seal_answer` does so after each loss seal.
 struct Local {
     node: Node,
     fail_after_acting: AtomicUsize,
+    lose_seal_answer: AtomicBool,
 }
 
 impl Acts for Local {
@@ -32,7 +33,8 @@ impl Acts for Local {
         Box::pin(async move {
             let acted = wire::run(&self.node.lifecycle, act.clone()).await?;
             #[allow(deprecated)] // Rust 1.94.1 exposes this operation as `fetch_update`.
-            let lost_answer = self.fail_after_acting.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok();
+            let lost_answer = self.fail_after_acting.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok()
+                || (matches!(act, Act::DeclareLost { step: LossStep::Seal, .. }) && self.lose_seal_answer.load(Ordering::SeqCst));
             if lost_answer {
                 return Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/peer-io", "lost the answer"));
             }
@@ -62,7 +64,7 @@ fn options() -> LifecycleOptions { LifecycleOptions { pool: Some(pool("p")), tie
 fn local(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>) {
     let storage = Arc::new(FakeStorage::default());
     let log: Arc<dyn Log> = Arc::new(MemoryLog::default().as_writer(key(1)));
-    let local = Arc::new(Local { node: node(registers, &storage, vec![(pool("p"), log)], "x", key(1)), fail_after_acting: AtomicUsize::new(0) });
+    let local = Arc::new(Local { node: node(registers, &storage, vec![(pool("p"), log)], "x", key(1)), fail_after_acting: AtomicUsize::new(0), lose_seal_answer: AtomicBool::new(false) });
     (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options()), local)
 }
 
@@ -310,7 +312,8 @@ async fn outcomes_map_to_the_adapters_refusals() {
     let surviving = SurvivingCut { position: 9, time_micros: Some(900) };
     Control { registers: registers.clone(), cell: cell.clone() }.route_new("l", &pool("p"), Tier::Standard).await.unwrap();
     registers.put_name(&pool("p"), "l", None, &NameRecord::bound(successor)).await.unwrap();
-    lifecycle_api::name_loss(&registers, &cell, &pool("p"), lost, LossRecord { successor, surviving }, "l").await.unwrap();
+    let loss = LossRecord { successor, surviving, stage: LossStage::Decided };
+    registers.put_named(&cell, lost, None, &NamedRecord { loss: Some(loss), ..NamedRecord::new("l") }).await.unwrap();
     let lost_to = Err(Reason::Gone(Gone {
         cause: GoneCause::Lost.into(),
         rescope: Some(Rescope {
@@ -320,7 +323,6 @@ async fn outcomes_map_to_the_adapters_refusals() {
         }),
     }));
     assert_eq!(api.bind("a").drop_database(drop_request(lost, 5)).await, lost_to);
-    assert_eq!(registers.named(&cell, successor).await.unwrap().map(|named| named.value.name), Some("l".to_owned()), "the successor is named");
     let observed = registers.name(&pool("p"), "l").await.unwrap();
     registers.put_name(&pool("p"), "l", observed.as_ref(), &NameRecord::bound(Db(uuid::Uuid::from_u128(4)))).await.unwrap();
     assert_eq!(api.bind("a").drop_database(drop_request(lost, 7)).await, lost_to, "the loss outlives the name's next binding");
@@ -373,4 +375,55 @@ async fn a_stale_named_entry_after_a_drop_answers_dropped() {
     let restore = proto::RestoreRequest { database_id: created.database_id.clone(), retry_key: retry_key(2), to_micros: 1, keep_undone: None };
     assert_eq!(api.bind("alice").restore(restore).await, Err(rtdb_adapter::gone(GoneCause::Dropped)));
     assert_eq!(api.bind("alice").drop_database(drop_request(db, 3)).await, Err(rtdb_adapter::gone(GoneCause::Dropped)));
+}
+
+#[tokio::test]
+async fn a_loss_sealed_before_a_crash_answers_lost_with_its_prefix_and_a_retry_decides_it() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let (p, cell) = (pool("p"), Cell::new("c"));
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let o = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(3))) as Arc<dyn Log>)], "o", key(3));
+    Control { registers: registers.clone(), cell: cell.clone() }.route_new("n", &p, Tier::Standard).await.unwrap();
+    let db = created(&x, "n").await;
+    registers.put_named(&cell, db, None, &NamedRecord::new("n")).await.unwrap();
+    parked_checkpoint(&x, db).await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), crate::cell::lifecycle::Outcome::Writing { db });
+    let Head::Hot { genesis, .. } = head(&o.log, db).await.head else { panic!("awake") };
+    shared.silence(key(1));
+    shared.lose_quorum(genesis.id());
+    let claim = LossClaim {
+        keepers: genesis.members[..2].iter().map(|member| format!("{:x}", member.keeper.0)).collect(),
+        terminated: evidence().terminated, statement: evidence().statement, confirmed: true,
+    };
+    let local = Arc::new(Local { node: o, fail_after_acting: AtomicUsize::new(0), lose_seal_answer: AtomicBool::new(true) });
+    let api = LifecycleApi::new(registers.clone(), cell.clone(), Arc::clone(&local) as Arc<dyn Acts>, options());
+
+    let crashed = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &p, "n", &claim).await.unwrap_err();
+    assert_eq!(crashed.code, "rtdb.multi/peer-io", "the seal ran, and its answer was lost");
+    let pending = registers.named(&cell, db).await.unwrap().unwrap().value.loss.expect("recorded before the seal");
+    assert_eq!((pending.stage, pending.surviving), (LossStage::Pending, ROOT_CUT));
+    assert!(matches!(head(&local.node.log, db).await.head, Head::End { lost: true, .. }), "sealed");
+    let lost_to = Err(Reason::Gone(Gone {
+        cause: GoneCause::Lost.into(),
+        rescope: Some(Rescope {
+            pool: None,
+            database_id: Some(Bytes::copy_from_slice(pending.successor.0.as_bytes())),
+            surviving_prefix: Some(proto::Cut {
+                database_id: Bytes::copy_from_slice(db.0.as_bytes()),
+                position: ROOT_CUT.position,
+                time_micros: ROOT_CUT.time_micros,
+            }),
+        }),
+    }));
+    assert_eq!(api.bind("a").drop_database(drop_request(db, 1)).await, lost_to, "a pending loss the name reached is LOST");
+
+    local.lose_seal_answer.store(false, Ordering::SeqCst);
+    let retried = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &p, "n", &claim).await.expect("retried");
+    assert_eq!(retried, crate::cell::lifecycle::Outcome::Created { db: pending.successor }, "the same successor, not another");
+    let decided = registers.named(&cell, db).await.unwrap().unwrap().value.loss.expect("kept");
+    assert_eq!(decided, LossRecord { stage: LossStage::Decided, ..pending });
+    assert_eq!(registers.named(&cell, pending.successor).await.unwrap().unwrap().value.succeeds, Some(db));
+    assert_eq!(api.bind("a").drop_database(drop_request(db, 2)).await, lost_to, "the same answer once decided");
 }

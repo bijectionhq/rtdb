@@ -35,7 +35,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{Cell, Db, Domain, LossRecord, NameRecord, Pool, Registers, Tier, now_ms};
+use rtdb_directory::{Cell, Db, Domain, NameRecord, Pool, Registers, Tier, now_ms};
 use rtdb_identity::{Certified, NodeIdentity};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
@@ -224,17 +224,12 @@ impl ControlPlane {
             }
             Request::DeclareLoss { name, keepers, terminated, statement, confirmed } => {
                 let pool = self.edge.route(&name).await?;
-                let db = self.bound(&pool, &name).await?;
-                let act = Act::DeclareLost { name: name.clone(), keepers, terminated, statement, confirmed };
-                let acted = self.act(&pool, db, &act).await?;
-                let surviving = acted.surviving;
-                let reply = self.created(&name, acted)?;
-                if let (Some(lost), Reply::Created { db: successor, .. }, Some(surviving)) = (db, &reply, surviving)
-                    && let Err(error) = lifecycle_api::name_loss(self.registers(), &self.control.cell, &pool, lost, LossRecord { successor: *successor, surviving }, &name).await
-                {
-                    tracing::warn!(target: "rtdb_multi::control", code = %error.code, %name, "The loss is declared, but named/ does not record it; a lifecycle request for the lost database answers Gone{{REBOUND}}");
+                let claim = lifecycle_api::LossClaim { keepers, terminated, statement, confirmed };
+                match lifecycle_api::declare_loss(self.registers(), &self.control.cell, self, &pool, &name, &claim).await? {
+                    Outcome::Created { db } => Ok(Reply::Created { name, db }),
+                    Outcome::Gone => Ok(Reply::Gone),
+                    other => Err(unexpected(&other)),
                 }
-                Ok(reply)
             }
             Request::Route { name, pool } => {
                 self.control.route_to(&name, &pool).await?;

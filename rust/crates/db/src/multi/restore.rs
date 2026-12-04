@@ -179,6 +179,16 @@ impl MultiDatabase {
     pub async fn load_newest_root(&mut self) -> Result<()> {
         let image = super::roots::newest_object(self.store.as_ref(), self.options.database).await?
             .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb/no-root", "The database has no root object"))?;
+        self.install_cold(&image).await
+    }
+
+    /// [`MultiDatabase::load_newest_root`] for the birth root this database was created with.
+    pub async fn load_birth_root(&mut self) -> Result<()> {
+        let image = super::roots::object_at(self.store.as_ref(), self.options.database, rtdb_logkeeper::log::Lsn(0)).await?;
+        self.install_cold(&image).await
+    }
+
+    async fn install_cold(&mut self, image: &ColdImage) -> Result<()> {
         let state = Committed::from_cold(self.options.database, &self.catalogs, &image.decode()?).await?;
         self.install_committed(state);
         Ok(())

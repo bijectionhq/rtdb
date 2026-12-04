@@ -928,25 +928,40 @@ impl Registers {
 #[serde(deny_unknown_fields)]
 pub struct NamedRecord {
     pub name: String,
-    /// The declared loss of this database, recorded once its `End` names the successor.
+    /// The declared loss of this database, recorded before the seal that decides it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loss: Option<LossRecord>,
     /// The kept retry record of the fork that made this database, which its drop deletes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fork_decision: Option<RetryId>,
+    /// For a loss successor, the lost database whose `loss` names it: a declaration retried once the name binds this
+    /// database finds the loss to complete through it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub succeeds: Option<Db>,
 }
 
 impl NamedRecord {
-    pub fn new(name: impl Into<String>) -> Self { Self { name: name.into(), loss: None, fork_decision: None } }
+    pub fn new(name: impl Into<String>) -> Self { Self { name: name.into(), loss: None, fork_decision: None, succeeds: None } }
 }
 
-/// A declared loss, as its `End` decided it: the successor that continues the history, and the prefix the lost
-/// database and the successor share. Copied from an immutable decision, so it never goes stale.
+/// A declared loss: the successor that continues the history, and the prefix the lost database and the successor
+/// share, fixed by the successor's birth root before the seal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LossRecord {
     pub successor: Db,
     pub surviving: SurvivingCut,
+    pub stage: LossStage,
+}
+
+/// Whether the `End{successor, lost}` that decides a [`LossRecord`] is known to be sealed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LossStage {
+    /// Recorded before the seal, which may or may not have happened.
+    Pending,
+    /// The seal happened, and the name moved to the successor.
+    Decided,
 }
 
 /// The highest commit position a lost database and its successor share, and the system time of its last batch at or
@@ -1346,7 +1361,7 @@ mod tests {
         registers.put_named(&cell, db(1), None, &NamedRecord::new("orders")).await.unwrap().applied().unwrap();
         assert_eq!(registers.put_named(&cell, db(1), None, &NamedRecord::new("other")).await.unwrap(), Put::Conflict);
         let observed = registers.named(&cell, db(1)).await.unwrap().unwrap();
-        let loss = LossRecord { successor: db(2), surviving: SurvivingCut { position: 7, time_micros: Some(70) } };
+        let loss = LossRecord { successor: db(2), surviving: SurvivingCut { position: 7, time_micros: Some(70) }, stage: LossStage::Decided };
         let lost = NamedRecord { loss: Some(loss), ..observed.value.clone() };
         registers.put_named(&cell, db(1), Some(&observed.tag), &lost).await.unwrap().applied().unwrap();
         assert_eq!(registers.named(&cell, db(1)).await.unwrap().unwrap().value, lost);

@@ -226,9 +226,8 @@ pub trait Storage: Send + Sync {
     /// names it.
     fn loss_successor_root(&self, lost: Db, durable: DurablePoint, successor: Db) -> Fut<'_, ForkPoint>;
 
-    /// The cut a cold database's newest root reads at: a loss successor's, before it serves, is the prefix it shares
-    /// with the lost database.
-    fn root_cut(&self, db: Db) -> Fut<'_, SurvivingCut>;
+    /// The cut `db`'s birth root reads at: a loss successor's is the prefix it shares with the lost database.
+    fn birth_cut(&self, db: Db) -> Fut<'_, SurvivingCut>;
     /// Closes the fork edge `parent → child` once the child's head and name settled it, or the fork was abandoned.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
     /// Disposal of an ended database by reachability. `Some(at)`: files remain, try again at `at`.

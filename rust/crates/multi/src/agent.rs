@@ -804,10 +804,10 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn root_cut(&self, db: Db) -> Fut<'_, rtdb_directory::SurvivingCut> {
+    fn birth_cut(&self, db: Db) -> Fut<'_, rtdb_directory::SurvivingCut> {
         Box::pin(async move {
             let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
-            database.load_newest_root().await?;
+            database.load_birth_root().await?;
             let cut = database.head().cut();
             let position = cut.basis.position();
             Ok(rtdb_directory::SurvivingCut { position, time_micros: (position > 0).then_some(cut.system_time.0) })

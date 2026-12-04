@@ -126,7 +126,7 @@ async fn parked_checkpoint(node: &Node, db: Db) -> Checkpoint {
 /// The system time the fakes record for a cut at `position`.
 pub(crate) fn cut_time_at(position: u64) -> Option<i64> { (position > 0).then(|| position as i64 * 100) }
 
-/// The cut the storage double reads every cold root at.
+/// The cut the storage double reads every birth root at.
 pub(crate) const ROOT_CUT: rtdb_directory::SurvivingCut = rtdb_directory::SurvivingCut { position: 42, time_micros: Some(4_200) };
 
 /// The root bytes the fakes cut through `through`: a park's and a flush's alike, so a checkpoint's root is known from
@@ -436,7 +436,7 @@ impl Storage for FakeStorage {
         })
     }
 
-    fn root_cut(&self, _db: Db) -> Fut<'_, rtdb_directory::SurvivingCut> { ok(ROOT_CUT) }
+    fn birth_cut(&self, _db: Db) -> Fut<'_, rtdb_directory::SurvivingCut> { ok(ROOT_CUT) }
 
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
         if self.refuse_close.load(Ordering::SeqCst) {

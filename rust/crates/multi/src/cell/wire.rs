@@ -64,12 +64,31 @@ pub enum Act {
     /// Pool move step 6, in the old pool, once the route moved.
     MarkMoved { name: String, to: Pool },
     /// Declared loss, on the operator's evidence that the lost keepers' instances are terminated. `keepers` are the
-    /// lost members' keeper ids in hex, as the segment's genesis names them.
-    DeclareLost { name: String, keepers: Vec<String>, terminated: Vec<String>, statement: String, confirmed: bool },
+    /// lost members' keeper ids in hex, as the segment's genesis names them. `successor` is the caller's planned `D′`;
+    /// `step` is which half of the declaration this act runs.
+    DeclareLost {
+        name: String,
+        keepers: Vec<String>,
+        terminated: Vec<String>,
+        statement: String,
+        confirmed: bool,
+        successor: Db,
+        step: LossStep,
+    },
     /// O7: set the history window to `window_secs`, on the writer (waking a parked database).
     SetHistoryWindow { name: String, window_secs: u64 },
     /// O7: the readable floor and restorable range, read on the writer (waking a parked database).
     RestorePoints { name: String },
+}
+
+/// The halves of a declared loss, which the control process records the loss between.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LossStep {
+    /// Make `D′` and answer the prefix it shares with `D` ([`CellLifecycle::prepare_loss`]); decides nothing.
+    Prepare,
+    /// Seal `D` lost to `D′` and move the name ([`CellLifecycle::seal_loss`]).
+    Seal,
 }
 
 impl Act {
@@ -184,10 +203,16 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         Act::MoveOut { name, to } => plain(lifecycle.move_out(&name, &to).await?),
         Act::AdoptMoved { name, from, db } => plain(lifecycle.adopt_moved(&name, &from, db).await?),
         Act::MarkMoved { name, to } => plain(lifecycle.mark_moved(&name, &to).await?),
-        Act::DeclareLost { name, keepers, terminated, statement, confirmed } => {
+        Act::DeclareLost { name, keepers, terminated, statement, confirmed, successor, step } => {
             let keepers = keepers.iter().map(|keeper| parse_keeper(keeper)).collect::<Result<Vec<_>>>()?;
-            let (outcome, surviving) = lifecycle.declare_lost_surviving(&name, &LossEvidence { keepers, terminated, statement, confirmed }).await?;
-            Acted { surviving, ..plain(outcome) }
+            let evidence = LossEvidence { keepers, terminated, statement, confirmed };
+            match step {
+                LossStep::Prepare => {
+                    let (outcome, surviving) = lifecycle.prepare_loss(&name, &evidence, successor).await?;
+                    Acted { surviving, ..plain(outcome) }
+                }
+                LossStep::Seal => plain(lifecycle.seal_loss(&name, &evidence, successor).await?),
+            }
         }
         Act::SetHistoryWindow { name, window_secs } => plain(lifecycle.set_history_window(&name, Duration::from_secs(window_secs)).await?),
         Act::RestorePoints { name } => {

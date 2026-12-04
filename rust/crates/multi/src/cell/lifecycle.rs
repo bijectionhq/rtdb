@@ -1027,31 +1027,38 @@ impl CellLifecycle {
         self.declare_lost_surviving(name, evidence).await.map(|(outcome, _)| outcome)
     }
 
-    /// [`CellLifecycle::declare_lost`], with the prefix the lost database and the successor it made share: the cut of
-    /// the successor's root, read before the seal decides the loss.
+    /// [`CellLifecycle::declare_lost`] in one call, with a successor it plans: [`CellLifecycle::prepare_loss`], then
+    /// [`CellLifecycle::seal_loss`]. Answers the prefix `D` and `D′` share.
     pub async fn declare_lost_surviving(&self, name: &str, evidence: &LossEvidence) -> Result<(Outcome, Option<SurvivingCut>)> {
-        if !evidence.is_complete() {
-            return Err(Anomaly::new(
-                AnomalyCategory::Forbidden, "rtdb.multi/loss-unconfirmed",
-                "A declared loss needs the operator's confirmation that at least two of the segment's keepers are terminated, \
-                 naming them, their instances and how the termination was established",
-            ));
-        }
+        let planned = Db(uuid::Uuid::new_v4());
+        let (outcome, surviving) = self.prepare_loss(name, evidence, planned).await?;
+        let Outcome::Created { db: successor } = outcome else { return Ok((outcome, surviving)) };
+        Ok((self.seal_loss(name, evidence, successor).await?, surviving))
+    }
+
+    /// Steps 1 and 2 of [`CellLifecycle::declare_lost`] with `successor` as `D′`, deciding nothing: `Created{D′}` and
+    /// the prefix `D` and `D′` share, the cut of `D′`'s birth root. A database with no durable point has nothing to
+    /// continue: its loss is sealed here with no successor, and it answers `Gone`.
+    ///
+    /// Repeatable: a `D′` already made is not made again, and a `D` already sealed lost to `D′`, whether or not the
+    /// name has moved, answers the same `D′` and prefix.
+    pub async fn prepare_loss(&self, name: &str, evidence: &LossEvidence, successor: Db) -> Result<(Outcome, Option<SurvivingCut>)> {
+        check_loss_evidence(evidence)?;
         let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok((outcome, None)),
         };
+        if db == successor { return self.prepared(successor).await; }
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Err(unknown(name)) };
-        let (segment, genesis) = match current.head {
-            Head::Hot { segment, genesis, .. } => (segment, genesis),
+        let genesis = match current.head {
+            Head::Hot { genesis, .. } => genesis,
+            Head::End { successor: Some((_, named)), lost: true, .. } if named == db_id(successor) => return self.prepared(successor).await,
             // Parked: nothing of its keeper state can be lost. A retry after a refused declaration whose failover the
             // database has since parked lands here too.
             Head::Cold { .. } => return Err(not_lost(name, db)),
-            Head::End { .. } => {
-                return Err(Anomaly::incorrect("rtdb.multi/loss-not-hot", format!("{name} is not awake: an ended database has no keeper state to lose")));
-            }
+            Head::End { .. } => return Err(not_hot(name)),
         };
         // A retry after a refused declaration: the head names a segment that continues, by a quorum's fence, the one
         // the evidence names. No `D′`.
@@ -1060,12 +1067,8 @@ impl CellLifecycle {
         }
         // What survives the lost database is its newest checkpoint, else its birth basis (Logkeeper's ruling 5); a
         // successor continues it from either.
-        let evidence = rtdb_logkeeper::log::LossEvidence {
-            keepers: evidence.keepers.iter().copied().map(rtdb_logkeeper::log::KeeperId).collect(),
-            statement: bytes::Bytes::from(evidence.statement.clone()),
-        };
         let Some(durable) = self.storage.durable(db).await? else {
-            let lost = Next::End { root: None, successor: None, lost: true, evidence: Some(evidence), durable: None };
+            let lost = Next::End { root: None, successor: None, lost: true, evidence: Some(log_evidence(evidence)), durable: None };
             return match self.own.seal(db_id(db), current.version, lost).await {
                 Ok(_) => {
                     self.release(db).await;
@@ -1078,19 +1081,63 @@ impl CellLifecycle {
                 Err(error) => Err(log_error(error)),
             };
         };
-        let successor = Db(uuid::Uuid::new_v4());
-        let timer = self.timer(DueKind::Fork, successor, self.options.timing.bind);
-        self.arm(&timer, Some(name)).await?;
-        let edge = self.timer(DueKind::ForkEdge, successor, self.options.timing.bind);
-        self.arm(&edge, Some(&db.to_string())).await?;
-        // Step 2.
-        let point = self.storage.loss_successor_root(db, durable.point.clone(), successor).await?;
-        match point.basis {
-            RootBasis::Empty => self.own.create(db_id(successor), point.fork_root).await.map(drop).map_err(log_error)?,
-            basis => rtdb_db::adopt_child(self.own.as_ref(), db_id(successor), point.fork_root, basis).await.map(drop).map_err(log_error)?,
+        match self.head(successor).await? {
+            None => {
+                let timer = self.timer(DueKind::Fork, successor, self.options.timing.bind);
+                self.arm(&timer, Some(name)).await?;
+                let edge = self.timer(DueKind::ForkEdge, successor, self.options.timing.bind);
+                self.arm(&edge, Some(&db.to_string())).await?;
+                let point = self.storage.loss_successor_root(db, durable.point, successor).await?;
+                match point.basis {
+                    RootBasis::Empty => self.own.create(db_id(successor), point.fork_root).await.map(drop).map_err(log_error)?,
+                    basis => rtdb_db::adopt_child(self.own.as_ref(), db_id(successor), point.fork_root, basis).await.map(drop).map_err(log_error)?,
+                }
+            }
+            Some(Versioned { head: Head::Cold { .. }, .. }) => {}
+            Some(_) => return Err(successor_ended(successor)),
         }
-        let surviving = self.storage.root_cut(successor).await?;
-        // Step 3: the fence timer, then the decision.
+        self.prepared(successor).await
+    }
+
+    /// A prepared loss's answer: `D′`, and the cut of its birth root.
+    async fn prepared(&self, successor: Db) -> Result<(Outcome, Option<SurvivingCut>)> {
+        Ok((Outcome::Created { db: successor }, Some(self.storage.birth_cut(successor).await?)))
+    }
+
+    /// Steps 3 and 4 of [`CellLifecycle::declare_lost`], over the `D′` [`CellLifecycle::prepare_loss`] made: the fence
+    /// timer, `seal(End{successor: D′, lost})`, and the name `Bound{D} → Bound{D′}`. Answers `Created{D′}`.
+    ///
+    /// Repeatable: a `D` already sealed lost to `D′` only moves the name, and a name already on `D′` answers it. A `D′`
+    /// that is not parked any more (its `fork` timer ended it) is refused `rtdb.multi/loss-successor-ended`, and the
+    /// declaration starts again with another.
+    pub async fn seal_loss(&self, name: &str, evidence: &LossEvidence, successor: Db) -> Result<Outcome> {
+        check_loss_evidence(evidence)?;
+        let (db, observed) = match self.bound(name).await? {
+            Ok(bound) => bound,
+            Err(outcome) => return Ok(outcome),
+        };
+        if db == successor { return Ok(Outcome::Created { db: successor }); }
+        let turn = self.turn(db);
+        let _turn = turn.lock().await;
+        let Some(current) = self.head(db).await? else { return Err(unknown(name)) };
+        let (segment, genesis) = match current.head {
+            Head::Hot { segment, genesis, .. } => (segment, genesis),
+            Head::End { successor: Some((_, named)), lost: true, .. } if named == db_id(successor) => {
+                self.registers.put_name(&self.options.pool, name, Some(&observed), &NameRecord::bound(successor)).await?;
+                return Ok(Outcome::Created { db: successor });
+            }
+            Head::Cold { .. } => return Err(not_lost(name, db)),
+            Head::End { .. } => return Err(not_hot(name)),
+        };
+        if sealed_by_quorum(&genesis.predecessor, &evidence.keepers) {
+            self.abandon_successor(name, successor).await;
+            return Err(not_lost(name, db));
+        }
+        if !matches!(self.head(successor).await?, Some(Versioned { head: Head::Cold { .. }, .. })) {
+            return Err(successor_ended(successor));
+        }
+        let durable = self.storage.durable(db).await?
+            .ok_or_else(|| Anomaly::fault("rtdb.multi/loss-durable", format!("{name} has a loss successor but no durable point")))?;
         // The timer carries the segment's members: an r4 fence addresses the segment by its genesis.
         let fence = DueMarker::of_segment(self.options.pool.clone(), now_ms(), DueKind::Fence, segment.0);
         self.registers.arm_segment(&fence, self.options.node.as_str(), &segment_subject(db, &genesis)).await?;
@@ -1098,19 +1145,19 @@ impl CellLifecycle {
             root: Some(durable.root),
             successor: Some((pool_id(&self.options.pool)?, db_id(successor))),
             lost: true,
-            evidence: Some(evidence),
+            evidence: Some(log_evidence(evidence)),
             durable: durable.point.checkpoint().cloned(),
         };
         match self.own.seal(db_id(db), current.version, lost).await {
             Ok(_) => {}
             // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced.
             Err(LogError::NotLost) => {
-                self.abandon_successor(name, successor, &timer).await;
+                self.abandon_successor(name, successor).await;
                 self.fail_over_not_lost(db).await;
                 return Err(not_lost(name, db));
             }
             Err(error) => {
-                self.abandon_successor(name, successor, &timer).await;
+                self.abandon_successor(name, successor).await;
                 return Err(log_error(error));
             }
         }
@@ -1120,8 +1167,17 @@ impl CellLifecycle {
         if observed.as_ref().and_then(|observed| observed.value.serving()) == Some(db) {
             self.registers.put_name(&self.options.pool, name, observed.as_ref(), &NameRecord::bound(successor)).await?;
         }
-        self.clear(&timer).await;
-        Ok((Outcome::Created { db: successor }, Some(surviving)))
+        self.clear_fork_timer(successor).await;
+        Ok(Outcome::Created { db: successor })
+    }
+
+    /// Clears the `fork` timer [`CellLifecycle::prepare_loss`] armed for a loss successor, found by the successor's id:
+    /// the declaration's two halves run in separate acts, so the half that settles it does not hold the marker.
+    async fn clear_fork_timer(&self, successor: Db) {
+        match self.registers.markers_of(&self.options.pool, &successor.to_string()).await {
+            Ok(markers) => for marker in markers.iter().filter(|marker| marker.kind == DueKind::Fork) { self.clear(marker).await },
+            Err(error) => tracing::debug!(target: "rtdb_multi::cell", code = %error.code, "A settled fork timer stays until it fires"),
+        }
     }
 
     /// A declared loss whose fence reached a quorum: nothing was lost, and the segment is fenced. The same path as a
@@ -1139,13 +1195,41 @@ impl CellLifecycle {
     /// A declaration's `D′` that no `End` names and no name binds: ended and given its disposal marker, as its `fork`
     /// timer would ([`CellLifecycle::end_unbound`]); then that timer goes. A failure leaves the timer to do the same.
     /// Its edge closes by its `fork_edge` timer.
-    async fn abandon_successor(&self, name: &str, successor: Db, timer: &DueMarker) {
+    async fn abandon_successor(&self, name: &str, successor: Db) {
         match self.end_unbound(successor, Some(name)).await {
-            Ok(_) => self.clear(timer).await,
+            Ok(_) => self.clear_fork_timer(successor).await,
             Err(error) => tracing::warn!(target: "rtdb_multi::cell", db = %successor, code = %error.code,
                 "An abandoned loss successor is left to its fork timer"),
         }
     }
+}
+
+fn check_loss_evidence(evidence: &LossEvidence) -> Result<()> {
+    if evidence.is_complete() { return Ok(()); }
+    Err(Anomaly::new(
+        AnomalyCategory::Forbidden, "rtdb.multi/loss-unconfirmed",
+        "A declared loss needs the operator's confirmation that at least two of the segment's keepers are terminated, \
+         naming them, their instances and how the termination was established",
+    ))
+}
+
+fn log_evidence(evidence: &LossEvidence) -> rtdb_logkeeper::log::LossEvidence {
+    rtdb_logkeeper::log::LossEvidence {
+        keepers: evidence.keepers.iter().copied().map(rtdb_logkeeper::log::KeeperId).collect(),
+        statement: bytes::Bytes::from(evidence.statement.clone()),
+    }
+}
+
+fn not_hot(name: &str) -> Anomaly {
+    Anomaly::incorrect("rtdb.multi/loss-not-hot", format!("{name} is not awake: an ended database has no keeper state to lose"))
+}
+
+/// The code of a loss whose prepared successor was ended before the seal: nothing was decided.
+pub const LOSS_SUCCESSOR_ENDED: &str = "rtdb.multi/loss-successor-ended";
+
+fn successor_ended(successor: Db) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, LOSS_SUCCESSOR_ENDED,
+        format!("The loss successor {successor} was ended before the loss was sealed; declare the loss again"))
 }
 
 /// The code of a declared loss whose segment a quorum still answers: nothing was lost, the name still binds the

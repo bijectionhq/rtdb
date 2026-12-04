@@ -56,7 +56,7 @@ use prost::Message;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_adapter::{LifecycleBackend, Outcome as Reply, anomaly_refusal, gone};
-use rtdb_directory::{Cell, Db, LossRecord, Millis, NameRecord, NamedRecord, Pool, Put, Registers, RetryId, RetryRecord, RetryTimer, Tagged, Tier, now_ms};
+use rtdb_directory::{Cell, Db, LossRecord, LossStage, Millis, NameRecord, NamedRecord, Pool, Put, Registers, RetryId, RetryRecord, RetryTimer, Tagged, Tier, now_ms};
 use rtdb_logkeeper::log::WriterKey;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
@@ -64,9 +64,9 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use crate::cell::edge::Control;
-use crate::cell::lifecycle::{Outcome, PLANNED_ENDED, check_window, millis};
+use crate::cell::lifecycle::{LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcome, PLANNED_ENDED, check_window, millis};
 use crate::cell::seam::Fut;
-use crate::cell::wire::{Act, Acted};
+use crate::cell::wire::{Act, Acted, LossStep};
 use crate::peer::{self, Answer, Dialer, NodeRef};
 
 /// A retry key reused for another request by the same principal. `KeyConflict` on the wire.
@@ -781,35 +781,105 @@ pub(crate) async fn forget_fork_decision(registers: &Registers, cell: &Cell, db:
     Ok(())
 }
 
-/// A declared loss of `lost`, decided by its `End{successor, lost}`: `lost`'s `named/` record keeps the loss, and the
-/// successor's records the name, while the name binds it.
-pub(crate) async fn name_loss(registers: &Registers, cell: &Cell, pool: &Pool, lost: Db, loss: LossRecord, name: &str) -> Result<()> {
-    if registers.name(pool, name).await?.and_then(|observed| observed.value.serving()) == Some(loss.successor) {
-        name_database(registers, cell, pool, loss.successor, name).await?;
+/// The operator's evidence for a declared loss, as an admin request carries it (see [`Act::DeclareLost`]).
+#[derive(Clone, Debug)]
+pub struct LossClaim {
+    pub keepers: Vec<String>,
+    pub terminated: Vec<String>,
+    pub statement: String,
+    pub confirmed: bool,
+}
+
+/// A declared loss of the database `name` binds in `pool`, driven by the control process, which alone writes `named/`:
+/// 1. the node makes `D′` and answers the prefix it shares with `D` (`LossStep::Prepare`), deciding nothing;
+/// 2. `D`'s `named/` record keeps the loss `Pending`, and `D′`'s names `D` as the database it succeeds;
+/// 3. the node seals `D` lost to `D′` and moves the name (`LossStep::Seal`);
+/// 4. the loss is `Decided`, and `D`'s kept fork decision moves to `D′`, which its drop then deletes.
+///
+/// A crash anywhere leaves a record a reader answers correctly ([`gone_for`]), and the declaration retried completes
+/// it: a `Pending` loss is prepared and sealed again with the same `D′`, which both steps repeat, and a name already on
+/// `D′` finds `D` through `D′`'s record. A loss the seal refuses (`NOT_LOST`, or a `D′` ended first) is forgotten.
+pub(crate) async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn Acts, pool: &Pool, name: &str, claim: &LossClaim) -> Result<Outcome> {
+    let act = |successor: Db, step: LossStep| Act::DeclareLost {
+        name: name.to_owned(), keepers: claim.keepers.clone(), terminated: claim.terminated.clone(),
+        statement: claim.statement.clone(), confirmed: claim.confirmed, successor, step,
+    };
+    let Some(db) = registers.name(pool, name).await?.and_then(|observed| observed.value.serving()) else {
+        return acts.act(pool, None, &act(Db(uuid::Uuid::new_v4()), LossStep::Prepare)).await?.outcome.outcome();
+    };
+    if let Some(lost) = registers.named(cell, db).await?.and_then(|observed| observed.value.succeeds)
+        && registers.named(cell, lost).await?.and_then(|observed| observed.value.loss)
+            .is_some_and(|loss| loss.successor == db && loss.stage == LossStage::Pending)
+    {
+        decide_loss(registers, cell, lost, name).await?;
+        return Ok(Outcome::Created { db });
     }
+    let pending = registers.named(cell, db).await?.and_then(|observed| observed.value.loss).filter(|loss| loss.stage == LossStage::Pending);
+    let successor = pending.map_or_else(|| Db(uuid::Uuid::new_v4()), |loss| loss.successor);
+    let prepared = acts.act(pool, Some(db), &act(successor, LossStep::Prepare)).await?;
+    match prepared.outcome.outcome()? {
+        Outcome::Created { db: made } if made == successor => {}
+        other => return Ok(other),
+    }
+    let surviving = prepared.surviving
+        .ok_or_else(|| Anomaly::fault("rtdb.multi/loss-prefix", "A prepared loss answered no surviving prefix"))?;
+    let loss = LossRecord { successor, surviving, stage: LossStage::Pending };
+    update_named(registers, cell, db, name, |record| record.loss = Some(loss)).await?;
+    update_named(registers, cell, successor, name, |record| record.succeeds = Some(db)).await?;
+    match acts.act(pool, Some(db), &act(successor, LossStep::Seal)).await {
+        Ok(acted) => match acted.outcome.outcome()? {
+            Outcome::Created { db: sealed } if sealed == successor => {}
+            other => return Ok(other),
+        },
+        Err(error) if error.code == NOT_LOST || error.code == LOSS_SUCCESSOR_ENDED => {
+            update_named(registers, cell, db, name, |record| record.loss = None).await?;
+            return Err(error);
+        }
+        Err(error) => return Err(error),
+    }
+    decide_loss(registers, cell, db, name).await?;
+    Ok(Outcome::Created { db: successor })
+}
+
+/// Step 4 of [`declare_loss`]: `lost`'s kept fork decision moves to the successor, then the loss is `Decided`.
+async fn decide_loss(registers: &Registers, cell: &Cell, lost: Db, name: &str) -> Result<()> {
+    let Some(record) = registers.named(cell, lost).await?.map(|observed| observed.value) else { return Ok(()) };
+    let Some(loss) = record.loss else { return Ok(()) };
+    update_named(registers, cell, loss.successor, name, |successor| {
+        successor.succeeds = Some(lost);
+        if successor.fork_decision.is_none() { successor.fork_decision = record.fork_decision.clone(); }
+    }).await?;
+    update_named(registers, cell, lost, name, |record| record.loss = Some(LossRecord { stage: LossStage::Decided, ..loss })).await
+}
+
+/// Applies `change` to `db`'s `named/` record, created for `name` when absent, by compare-and-set.
+async fn update_named(registers: &Registers, cell: &Cell, db: Db, name: &str, change: impl Fn(&mut NamedRecord)) -> Result<()> {
     for _ in 0..4 {
-        let observed = registers.named(cell, lost).await?;
+        let observed = registers.named(cell, db).await?;
         let mut record = observed.as_ref().map_or_else(|| NamedRecord::new(name), |observed| observed.value.clone());
-        if record.loss == Some(loss) { return Ok(()); }
-        record.loss = Some(loss);
-        if let Put::Applied(_) = registers.put_named(cell, lost, observed.as_ref().map(|observed| &observed.tag), &record).await? {
+        change(&mut record);
+        if observed.as_ref().is_some_and(|observed| observed.value == record) { return Ok(()); }
+        if let Put::Applied(_) = registers.put_named(cell, db, observed.as_ref().map(|observed| &observed.tag), &record).await? {
             return Ok(());
         }
     }
-    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/named", format!("{lost}'s named record kept changing; retry")))
+    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/named", format!("{db}'s named record kept changing; retry")))
 }
 
-/// The `Gone` for a database the name no longer binds: `LOST` to the successor and the surviving prefix of a declared
-/// loss its `named/` record keeps, whatever the name binds since; else, read from `state`, the authoritative
-/// `name/<pool>/<name>`, `REBOUND` to any other database the name binds, `MOVED` to the pool a moved name names, else
-/// `DROPPED`.
+/// The `Gone` for a database the name no longer binds, or that ended while the name binds it: `LOST` to the successor
+/// and the surviving prefix of a declared loss its `named/` record keeps, once the loss is `Decided`, or while
+/// `Pending` when the name binds the successor (only the seal moves it there) or the ended database itself (only the
+/// seal ends a database the name still binds); then, read from `state`, the authoritative `name/<pool>/<name>`,
+/// `REBOUND` to any other database the name binds, `MOVED` to the pool a moved name names, else `DROPPED`.
 fn gone_for(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>) -> Reason {
     let rescoped = |cause: GoneCause, pool: Option<String>, db: Option<Db>| Reason::Gone(Gone {
         cause: cause.into(),
         rescope: Some(Rescope { pool, database_id: db.map(wire), surviving_prefix: None }),
     });
+    let bound = state.as_ref().and_then(NameRecord::serving);
     match (subject, state) {
-        (Some((db, NamedRecord { loss: Some(loss), .. })), _) => Reason::Gone(Gone {
+        (Some((db, NamedRecord { loss: Some(loss), .. })), _)
+            if loss.stage == LossStage::Decided || bound == Some(loss.successor) || bound == Some(db) => Reason::Gone(Gone {
             cause: GoneCause::Lost.into(),
             rescope: Some(Rescope {
                 pool: None,
@@ -911,7 +981,8 @@ mod tests {
     fn gone_tells_a_drop_a_loss_a_rebind_and_a_move_apart() {
         let (db, successor, other) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)), Db(uuid::Uuid::from_u128(3)));
         let surviving = SurvivingCut { position: 7, time_micros: Some(70) };
-        let lost = NamedRecord { loss: Some(LossRecord { successor, surviving }), ..NamedRecord::new("n") };
+        let lost = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Decided }), ..NamedRecord::new("n") };
+        let pending = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Pending }), ..NamedRecord::new("n") };
         let named = NamedRecord::new("n");
         let gone_with = |cause: GoneCause, pool: Option<&str>, database: Option<Db>| Reason::Gone(Gone {
             cause: cause.into(),
@@ -932,6 +1003,11 @@ mod tests {
         for state in [Some(NameRecord::bound(successor)), Some(NameRecord::bound(other)), Some(NameRecord::Dropped { db: successor }), None] {
             assert_eq!(gone_for(Some((db, &lost)), state.clone()), lost_to, "a loss is its End's decision, whatever the name binds since: {state:?}");
         }
+        assert_eq!(gone_for(Some((db, &pending)), Some(NameRecord::bound(successor))), lost_to, "only the seal moves the name to the successor");
+        assert_eq!(gone_for(Some((db, &pending)), Some(NameRecord::bound(db))), lost_to, "only the seal ends a database its name binds");
+        assert_eq!(gone_for(Some((db, &pending)), Some(NameRecord::bound(other))), gone_with(GoneCause::Rebound, None, Some(other)),
+            "a pending loss the name never reached proves nothing");
+        assert_eq!(gone_for(Some((db, &pending)), Some(NameRecord::Dropped { db })), gone(GoneCause::Dropped));
         assert_eq!(gone_for(None, Some(NameRecord::Moved { pool: Pool::new("b") })), gone_with(GoneCause::Moved, Some("b"), None));
     }
 
