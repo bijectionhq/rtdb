@@ -286,16 +286,16 @@ async fn rows_after_the_root_replay_from_the_log_into_the_live_index() {
 }
 
 #[tokio::test]
-async fn successive_cuts_trim_the_log_to_two_recovery_roots() {
+async fn successive_cuts_within_one_segment_trim_nothing() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "a")).await.unwrap();
-    let first = writer.flush().await.unwrap().unwrap();
-    assert_eq!(writer.retained_floor(), Some(Lsn(1)), "one root keeps the whole log");
+    writer.flush().await.unwrap().unwrap();
+    assert_eq!(writer.retained_floor(), Some(Lsn(1)));
     writer.transact(&put(2, 2, "b")).await.unwrap();
     writer.flush().await.unwrap().unwrap();
-    assert_eq!(writer.retained_floor(), Some(next(first).unwrap()));
+    assert_eq!(writer.retained_floor(), Some(Lsn(1)), "only a whole segment drops, under a covering checkpoint");
 }
 
 #[tokio::test]
