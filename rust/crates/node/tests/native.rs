@@ -1031,36 +1031,36 @@ async fn held_ranges_read_arrow_ids_at_lifetime_and_historical_cuts() {
             }).collect::<Vec<_>>()
         };
         let (page, expected) = if governed {
-            let (page, _, expiry) = held.range_page_by_key_lifetime(&relation, &path, request(false, 2), None).await.unwrap();
+            let (page, _, expiry) = held.paths().range_page_by_key_lifetime(&relation, &path, request(false, 2), None).await.unwrap();
             let cutoff = Timestamp(first.0 + lifetime);
             assert_eq!(expiry, Some(cutoff));
             let present = held.present().system_time;
-            let (reverse, _, reverse_expiry) = held.range_page_by_key_lifetime(&relation, &path, request(true, 2), Some(present)).await.unwrap();
+            let (reverse, _, reverse_expiry) = held.paths().range_page_by_key_lifetime(&relation, &path, request(true, 2), Some(present)).await.unwrap();
             assert_eq!(read_ids(reverse), [ids[1].clone(), ids[0].clone()]);
             assert_eq!(reverse_expiry, expiry);
-            let (single, _, single_expiry) = held.range_page_by_key_lifetime(&relation, &path, request(true, 1), None).await.unwrap();
+            let (single, _, single_expiry) = held.paths().range_page_by_key_lifetime(&relation, &path, request(true, 1), None).await.unwrap();
             assert_eq!(read_ids(single), [ids[1].clone()]);
             assert_eq!(single_expiry, Some(Timestamp(revisions[1].0 + lifetime)));
 
             let bound = StructFields::from([("priority".into(), Value::I64(2)), ("_id".into(), ids[1].clone())]);
             let empty = OwnedRangeRequest { lower: Some(OwnedKeyBound::Values(&bound)), ..request(false, 2) };
-            let (empty, _, empty_expiry) = held.range_page_by_key_lifetime(&relation, &path, empty, None).await.unwrap();
+            let (empty, _, empty_expiry) = held.paths().range_page_by_key_lifetime(&relation, &path, empty, None).await.unwrap();
             assert!(empty.batch.is_none());
             assert_eq!(empty_expiry, None);
-            let Err(error) = held.range_page_by_key_lifetime(&relation, &path, request(false, 0), Some(first)).await else {
+            let Err(error) = held.paths().range_page_by_key_lifetime(&relation, &path, request(false, 0), Some(first)).await else {
                 panic!("lifetime ranges require the held present");
             };
             assert_eq!(error.code, "rtdb.owned/lifetime-uncovered");
-            let Err(error) = held.range_page_by_key_lifetime(&relation, &path, request(false, 0), Some(present)).await else {
+            let Err(error) = held.paths().range_page_by_key_lifetime(&relation, &path, request(false, 0), Some(present)).await else {
                 panic!("lifetime ranges require an admitted page limit");
             };
             assert_eq!(error.code, "rtdb.owned/range-limit");
             let now = placed.clock.now();
             if cutoff.0 > now.0 { placed.clock.advance(Duration::from_micros(u64::try_from(cutoff.0 - now.0).unwrap())); }
-            assert_eq!(held.check_lifetime_range_release(&relation, expiry).unwrap_err().code, "rtdb.owned/lifetime-expired");
+            assert_eq!(held.paths().check_lifetime_range_release(&relation, expiry).unwrap_err().code, "rtdb.owned/lifetime-expired");
             (page, ids.as_slice())
         } else {
-            let page = held.range_page_by_key_at_system(&relation, &path, request(false, 2), first, Timestamp(0)).await.unwrap();
+            let page = held.paths().range_page_by_key_at_system(&relation, &path, request(false, 2), first, Timestamp(0)).await.unwrap();
             (page, &ids[..1])
         };
         assert_eq!(read_ids(page).as_slice(), expected);
@@ -1105,11 +1105,11 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
     let request = OwnedRangeRequest {
         lower: Some(OwnedKeyBound::Values(&lower)), upper: Some(OwnedKeyBound::Values(&upper)), after: None, descending: false, limit: 1,
     };
-    let page = empty.range_page_by_key(&relation, &path, request).await.unwrap();
+    let page = empty.paths().range_page_by_key(&relation, &path, request).await.unwrap();
     assert!(page.batch.is_none());
     assert_eq!(page.schema.field(0).data_type(), &arrow_schema::DataType::Int64);
     assert_eq!(page.schema.field(1).data_type(), &arrow_schema::DataType::Int64);
-    assert_eq!(empty.count_range(&relation, &path, empty_count()).await.unwrap().count, 0);
+    assert_eq!(empty.paths().count_range(&relation, &path, empty_count()).await.unwrap().count, 0);
     let malformed = StructFields::from([
         ("priority".into(), Value::Utf8("10".into())),
         ("_id".into(), Value::I64(1)),
@@ -1117,7 +1117,7 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
     let request = OwnedCountRequest {
         lower: Some(OwnedKeyBound::Values(&malformed)), upper: Some(OwnedKeyBound::Values(&upper)), valid_at: Timestamp(10),
     };
-    assert_eq!(empty.count_range(&relation, &path, request).await.err().unwrap().code, "rtdb.owned/range-bound");
+    assert_eq!(empty.paths().count_range(&relation, &path, request).await.err().unwrap().code, "rtdb.owned/range-bound");
     let documents = Documents::new(
         [(3, 20), (2, 10), (1, 10)].into_iter().map(|(id, priority)| StructFields::from([
             ("_id".into(), Value::I64(id)),
@@ -1130,7 +1130,7 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
     };
     let write = writer.state_mut().execute_tx(vec![insert], AutonomousTxOptions::default()).await.unwrap();
     assert!(write.committed(), "{:?}", write.error());
-    assert_eq!(empty.count_range(&relation, &path, empty_count()).await.unwrap().count, 0);
+    assert_eq!(empty.paths().count_range(&relation, &path, empty_count()).await.unwrap().count, 0);
     drop(empty);
     let publications = OwnedRelation::new("publications").unwrap();
     let marker = EntityId::String("head".into());
@@ -1159,23 +1159,23 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
     };
     let held = writer.open_owned_read().await.unwrap();
     let unknown = OwnedRelation::new("unknown-path").unwrap();
-    let failure = held.range(&relation, &unknown, None, None, 2).await.err().unwrap();
+    let failure = held.paths().range(&relation, &unknown, None, None, 2).await.err().unwrap();
     assert_eq!(failure.code, "rtdb.owned/path-uncovered");
-    assert_eq!(held.count_range(&relation, &path, open_count()).await.unwrap().count, 3);
-    let page = held.range(&relation, &path, None, None, 2).await.unwrap();
+    assert_eq!(held.paths().count_range(&relation, &path, open_count()).await.unwrap().count, 3);
+    let page = held.paths().range(&relation, &path, None, None, 2).await.unwrap();
     assert_eq!(page.batch.unwrap().batch().num_rows(), 2);
     held.close();
     drop(held);
 
     placed.flush("xtdb").await;
     let held = writer.open_owned_read().await.unwrap();
-    assert_eq!(held.count_range(&relation, &path, open_count()).await.unwrap().count, 3);
+    assert_eq!(held.paths().count_range(&relation, &path, open_count()).await.unwrap().count, 3);
     drop(held);
     placed.compact_all("xtdb").await;
     let held = writer.open_owned_read().await.unwrap();
     let lower = Value::I64(10);
     let upper = Value::I64(20);
-    let result = held.range(&relation, &path, Some(&lower), Some(&upper), 8).await.unwrap();
+    let result = held.paths().range(&relation, &path, Some(&lower), Some(&upper), 8).await.unwrap();
     let batch = result.batch.unwrap();
     let batch = batch.batch();
     assert_eq!(batch.num_rows(), 2);
@@ -1190,7 +1190,7 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
         let request = OwnedCountRequest {
             lower: Some(OwnedKeyBound::Values(&lower)), upper: Some(OwnedKeyBound::Values(&upper)), valid_at: Timestamp(valid_at),
         };
-        let (result, witness) = held.count_range_observed(&relation, &path, request).await.unwrap();
+        let (result, witness) = held.paths().count_range_observed(&relation, &path, request).await.unwrap();
         assert!(witness.is_none(), "standalone counts do not issue ordered witnesses");
         assert_eq!(result.count, expected);
         assert_eq!(result.present, held.present().system_time);
@@ -1201,7 +1201,7 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
             lower: Some(OwnedKeyBound::Values(&lower)), upper: Some(OwnedKeyBound::Values(&upper)),
             after: Some(OwnedKeyBound::Values(&after)), descending, limit: 1,
         };
-        let page = held.range_page_by_key(&relation, &path, request).await.unwrap();
+        let page = held.paths().range_page_by_key(&relation, &path, request).await.unwrap();
         let batch = page.batch.unwrap();
         assert_eq!(batch.batch().num_rows(), 1);
         assert_eq!(
@@ -1218,7 +1218,7 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
             lower: Some(OwnedKeyBound::Values(&lower)), upper: Some(OwnedKeyBound::Values(&upper)),
             after: None, descending: false, limit: 1,
         };
-        let page = cut.range_page_by_key_at_system(&relation, &path, request, selected, valid).await.unwrap();
+        let page = cut.paths().range_page_by_key_at_system(&relation, &path, request, selected, valid).await.unwrap();
         let batch = page.batch.unwrap();
         assert_eq!(batch.batch().num_rows(), 1);
         assert_eq!(
@@ -1228,7 +1228,7 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
         let request = OwnedCountRequest {
             lower: Some(OwnedKeyBound::Values(&lower)), upper: Some(OwnedKeyBound::Values(&upper)), valid_at: valid,
         };
-        let result = cut.count_range_at_system(&relation, &path, request, selected).await.unwrap();
+        let result = cut.paths().count_range_at_system(&relation, &path, request, selected).await.unwrap();
         assert_eq!((result.count, result.present, result.valid_at), (2, selected, valid));
     }
     let late = TxOp::OwnedInsertDocs {
@@ -1242,8 +1242,8 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
     let write = writer.state_mut().execute_tx(vec![late], AutonomousTxOptions::default()).await.unwrap();
     assert!(write.committed(), "{:?}", write.error());
     let fresh = writer.open_owned_read().await.unwrap();
-    assert_eq!(fresh.count_range(&relation, &path, open_count()).await.unwrap().count, 4);
-    assert_eq!(held.count_range(&relation, &path, open_count()).await.unwrap().count, 3);
+    assert_eq!(fresh.paths().count_range(&relation, &path, open_count()).await.unwrap().count, 4);
+    assert_eq!(held.paths().count_range(&relation, &path, open_count()).await.unwrap().count, 3);
     drop(fresh);
     drop(old);
     drop(held);

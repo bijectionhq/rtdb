@@ -236,13 +236,13 @@ async fn verify_owned_search_empty_corpus(wrapped: bool) {
     assert!(installed.committed(), "{:?}", installed.error());
 
     let held = session.open_owned_read().await.unwrap();
-    assert_eq!(held.search_corpus(&relation, &path, "invoice").await.unwrap().documents, 0);
+    assert_eq!(held.paths().search_corpus(&relation, &path, "invoice").await.unwrap().documents, 0);
     let partitions = [(relation, path)];
-    let (empty, _) = held.ranked_search_page(&partitions, "invoice", 0, 4, false).await.unwrap();
+    let (empty, _) = held.paths().ranked_search_page(&partitions, "invoice", 0, 4, false).await.unwrap();
     assert_eq!(empty.total, 0);
     let mut staged = HeldTextCorpus::new(Arc::clone(node.memory()), rtdb_text::Analyzer::Simple, "invoice").unwrap();
     staged.shadow(0, EntityId::Integer(1), Some("invoice")).unwrap();
-    let (populated, _) = held.ranked_search_with_overlay(&partitions, "invoice", 0, 4, false, None, Some(staged)).await.unwrap();
+    let (populated, _) = held.paths().ranked_search_with_overlay(&partitions, "invoice", 0, 4, false, None, Some(staged)).await.unwrap();
     assert_eq!(populated.total, 1);
     assert_eq!(populated.hits[0].id, EntityId::Integer(1));
     drop(held);
@@ -320,7 +320,7 @@ async fn verify_owned_search_artefacts(format: u32, wrapped: bool) {
     let replace = TxOp::OwnedReplaceDocs { relation: relation.clone(), documents: changed, valid_from: Some(Timestamp(0)), valid_to: None };
     assert!(session.state_mut().execute_tx(vec![replace], AutonomousTxOptions::default()).await.unwrap().committed());
     let uncovered = session.open_owned_read().await.unwrap();
-    assert_eq!(uncovered.search_corpus(&relation, &path, "invoice paid").await.unwrap_err().code, "rtdb.owned/search-uncovered");
+    assert_eq!(uncovered.paths().search_corpus(&relation, &path, "invoice paid").await.unwrap_err().code, "rtdb.owned/search-uncovered");
     let partitions = [(relation.clone(), path.clone())];
     let staged = || {
         let mut stage = rtdb_node::HeldTextCorpus::new(Arc::clone(node.memory()), rtdb_text::Analyzer::Simple, "invoice").unwrap();
@@ -329,13 +329,13 @@ async fn verify_owned_search_artefacts(format: u32, wrapped: bool) {
         stage.shadow(0, EntityId::String("1".into()), Some("an invoice")).unwrap();
         stage
     };
-    let (uncovered_rank, _) = uncovered.ranked_search_with_overlay(
+    let (uncovered_rank, _) = uncovered.paths().ranked_search_with_overlay(
         &partitions, "invoice", 0, 2, false, None, Some(staged()),
     ).await.unwrap();
     assert_eq!(uncovered_rank.total, 18);
     assert_eq!(uncovered_rank.hits[0].id, EntityId::String("1".into()));
     assert_eq!(uncovered_rank.hits[1].id, EntityId::Integer(3));
-    let (uncovered_phrase, _) = uncovered.ranked_search_page(&partitions, "\"an invoice\"", 1, 2, false).await.unwrap();
+    let (uncovered_phrase, _) = uncovered.paths().ranked_search_page(&partitions, "\"an invoice\"", 1, 2, false).await.unwrap();
     drop(uncovered);
     let private_catalog = OwnedRelation::search_catalog("xtdb");
     let direct = format!("SELECT _id FROM {}.\"{}\"", private_catalog.schema, private_catalog.table);
@@ -352,28 +352,28 @@ async fn verify_owned_search_artefacts(format: u32, wrapped: bool) {
             && record.definition_version() == accepted.tx_key().tx_id.0
     })));
     let held = session.open_owned_read().await.unwrap();
-    let corpus = held.search_corpus(&relation, &path, "invoice paid").await.unwrap();
+    let corpus = held.paths().search_corpus(&relation, &path, "invoice paid").await.unwrap();
     assert_eq!(corpus.documents, 20);
     assert_eq!(corpus.tokens, 39);
     assert_eq!(corpus.frequencies["invoice"], 19);
     assert_eq!(corpus.frequencies["paid"], 1);
-    let (covered_rank, _) = held.ranked_search_with_overlay(
+    let (covered_rank, _) = held.paths().ranked_search_with_overlay(
         &partitions, "invoice", 0, 2, false, None, Some(staged()),
     ).await.unwrap();
     assert_eq!(covered_rank.total, uncovered_rank.total);
     assert_eq!(covered_rank.hits, uncovered_rank.hits);
-    let (covered_phrase, _) = held.ranked_search_page(&partitions, "\"an invoice\"", 1, 2, false).await.unwrap();
+    let (covered_phrase, _) = held.paths().ranked_search_page(&partitions, "\"an invoice\"", 1, 2, false).await.unwrap();
     assert_eq!(covered_phrase.total, uncovered_phrase.total);
     assert_eq!(covered_phrase.hits, uncovered_phrase.hits);
-    let (hits, _) = held.ranked_search(&partitions, "invoice", 2, false).await.unwrap();
+    let (hits, _) = held.paths().ranked_search(&partitions, "invoice", 2, false).await.unwrap();
     assert_eq!(hits.iter().map(|hit| hit.id.clone()).collect::<Vec<_>>(),
         [rtdb_types::EntityId::Integer(1), rtdb_types::EntityId::Integer(2)]);
     assert_eq!(hits[0].score.to_bits(), hits[1].score.to_bits());
-    let (page, _) = held.ranked_search_page(&partitions, "invoice", 1, 2, false).await.unwrap();
+    let (page, _) = held.paths().ranked_search_page(&partitions, "invoice", 1, 2, false).await.unwrap();
     assert_eq!(page.total, 19);
     assert_eq!(page.hits.into_iter().map(|hit| hit.id).collect::<Vec<_>>(),
         [rtdb_types::EntityId::Integer(2), rtdb_types::EntityId::Integer(3)]);
-    let (paid, _) = held.ranked_search(&partitions, "paid", 2, false).await.unwrap();
+    let (paid, _) = held.paths().ranked_search(&partitions, "paid", 2, false).await.unwrap();
     assert_eq!(paid[0].id, rtdb_types::EntityId::Integer(0));
     drop(held);
     drop(session);
@@ -429,7 +429,7 @@ async fn held_spatial_reads_resolve_moved_rows_and_replaced_generations_across_c
     ], opts()).await.unwrap();
     assert!(created.committed(), "{:?}", created.error());
     let empty = session.open_owned_read().await.unwrap();
-    assert!(spatial_ids(&empty.spatial(&relation, &path, request(None, 1), false).await.unwrap().0).is_empty());
+    assert!(spatial_ids(&empty.paths().spatial(&relation, &path, request(None, 1), false).await.unwrap().0).is_empty());
     drop(empty);
 
     let moved = EntityId::Integer(1);
@@ -444,9 +444,9 @@ async fn held_spatial_reads_resolve_moved_rows_and_replaced_generations_across_c
         relation: relation.clone(), documents, valid_from: Some(Timestamp(0)), valid_to: None,
     }], opts()).await.unwrap().committed());
     let old = session.open_owned_read().await.unwrap();
-    let (first, _) = old.spatial(&relation, &path, request(None, 1), false).await.unwrap();
+    let (first, _) = old.paths().spatial(&relation, &path, request(None, 1), false).await.unwrap();
     assert_eq!(read_ids(first), (vec![EntityId::Integer(1)], true));
-    let (second, _) = old.spatial(&relation, &path, request(Some(rtdb_columnar::EntityIdRef::Integer(1)), 1), false).await.unwrap();
+    let (second, _) = old.paths().spatial(&relation, &path, request(Some(rtdb_columnar::EntityIdRef::Integer(1)), 1), false).await.unwrap();
     assert_eq!(read_ids(second), (vec![EntityId::Integer(2)], false));
 
     let documents = rtdb_tx::Documents::new(vec![document(moved, 1, 0.0)], node.memory()).unwrap();
@@ -459,10 +459,10 @@ async fn held_spatial_reads_resolve_moved_rows_and_replaced_generations_across_c
         trie.artefacts.iter().any(|record| record.kind() == "spatial")
     }));
     let new = session.open_owned_read().await.unwrap();
-    assert_eq!(read_ids(new.spatial(&relation, &path, request(None, 128), false).await.unwrap().0), (vec![EntityId::Integer(2)], false));
+    assert_eq!(read_ids(new.paths().spatial(&relation, &path, request(None, 128), false).await.unwrap().0), (vec![EntityId::Integer(2)], false));
     let mut prior_valid = request(None, 128);
     prior_valid.valid_at = Timestamp(5);
-    let (projected, _) = new.spatial_projected(&relation, &path, prior_valid, false, rtdb_spatial::Projection::Documents).await.unwrap();
+    let (projected, _) = new.paths().spatial_projected(&relation, &path, prior_valid, false, rtdb_spatial::Projection::Documents).await.unwrap();
     let documents = projected.documents().unwrap().batch();
     assert_eq!(documents.num_rows(), 2);
     assert!(documents.column_by_name("_system_from").is_some());
@@ -473,17 +473,17 @@ async fn held_spatial_reads_resolve_moved_rows_and_replaced_generations_across_c
     assert_eq!(read_ids(projected), (vec![EntityId::Integer(1), EntityId::Integer(2)], false));
     let mut other_partition = request(None, 128);
     other_partition.partition = vec![vec![2].into()];
-    assert_eq!(read_ids(new.spatial(&relation, &path, other_partition, false).await.unwrap().0), (vec![EntityId::Integer(3), same_iid], false));
-    assert_eq!(read_ids(old.spatial(&relation, &path, request(None, 128), false).await.unwrap().0), (vec![EntityId::Integer(1), EntityId::Integer(2)], false));
+    assert_eq!(read_ids(new.paths().spatial(&relation, &path, other_partition, false).await.unwrap().0), (vec![EntityId::Integer(3), same_iid], false));
+    assert_eq!(read_ids(old.paths().spatial(&relation, &path, request(None, 128), false).await.unwrap().0), (vec![EntityId::Integer(1), EntityId::Integer(2)], false));
     drop(old);
     assert!(session.state_mut().execute_tx(vec![TxOp::OwnedDropSpatialPath {
         relation: relation.clone(), name: path.clone(),
     }], opts()).await.unwrap().committed());
     let removed = session.open_owned_read().await.unwrap();
-    assert_eq!(removed.spatial(&relation, &path, request(None, 1), false).await.err().unwrap().code, "rtdb.owned/spatial-path");
+    assert_eq!(removed.paths().spatial(&relation, &path, request(None, 1), false).await.err().unwrap().code, "rtdb.owned/spatial-path");
     assert!(session.state_mut().execute_tx(vec![declare()], opts()).await.unwrap().committed());
     let recreated = session.open_owned_read().await.unwrap();
-    assert_eq!(read_ids(recreated.spatial(&relation, &path, request(None, 128), false).await.unwrap().0), (vec![EntityId::Integer(2)], false));
+    assert_eq!(read_ids(recreated.paths().spatial(&relation, &path, request(None, 128), false).await.unwrap().0), (vec![EntityId::Integer(2)], false));
     drop((new, removed, recreated));
     drop(session);
     placed.stop().await;
@@ -527,9 +527,9 @@ async fn unindexed_spatial_reads_decode_only_geometry_visible_at_the_held_cut() 
         partition: vec![], region: spatial_point(1.0, 2.0).into(), predicate: Predicate::WithinDistance(1.0),
         valid_at: Timestamp(valid_at), page: PageOrder::Identity { after: None }, limit: 2,
     };
-    let (recent, _) = held.spatial(&relation, &path, request(25), false).await.unwrap();
+    let (recent, _) = held.paths().spatial(&relation, &path, request(25), false).await.unwrap();
     assert_eq!(spatial_ids(&recent), [EntityId::Integer(1)]);
-    let error = held.spatial(&relation, &path, request(5), false).await.err().unwrap();
+    let error = held.paths().spatial(&relation, &path, request(5), false).await.err().unwrap();
     assert_eq!(error.code, "rtdb.spatial/invalid");
     drop(held);
 
@@ -612,9 +612,9 @@ async fn spatial_path_backfills_original_values_across_live_writes() {
     };
     let result = session.state_mut().execute_tx(vec![declaration], opts()).await.unwrap();
     assert!(result.committed(), "{:?}", result.error());
-    assert!(before.spatial_path_ready(&relation, &path).await.is_err());
+    assert!(before.paths().spatial_path_ready(&relation, &path).await.is_err());
     let pending = session.open_owned_read().await.unwrap();
-    assert!(!pending.spatial_path_ready(&relation, &path).await.unwrap());
+    assert!(!pending.paths().spatial_path_ready(&relation, &path).await.unwrap());
     let concurrent = session.state_mut().execute_tx(vec![TxOp::OwnedInsertDocs {
         relation: relation.clone(), documents: document(2, -1.0),
         valid_from: Some(Timestamp(0)), valid_to: None,
@@ -623,18 +623,18 @@ async fn spatial_path_backfills_original_values_across_live_writes() {
     placed.compact_all("xtdb").await;
 
     let latest = session.open_owned_read().await.unwrap();
-    assert!(latest.spatial_path_ready(&relation, &path).await.unwrap());
+    assert!(latest.paths().spatial_path_ready(&relation, &path).await.unwrap());
     let request = Request {
         partition: vec![], region: spatial_point(-1.0, 0.0).into(), predicate: Predicate::WithinDistance(25.0),
         valid_at: Timestamp(25), page: PageOrder::Identity { after: None }, limit: 8,
     };
-    let (page, _) = latest.spatial_projected(&relation, &path, request, false, rtdb_spatial::Projection::Documents).await.unwrap();
+    let (page, _) = latest.paths().spatial_projected(&relation, &path, request, false, rtdb_spatial::Projection::Documents).await.unwrap();
     assert_eq!(spatial_ids(&page), [EntityId::Integer(1), EntityId::Integer(2)]);
     let documents = page.documents().unwrap().batch();
     let revisions = documents.column_by_name("_system_from").unwrap().as_any()
         .downcast_ref::<arrow_array::TimestampMicrosecondArray>().unwrap();
     assert_eq!([revisions.value(0), revisions.value(1)], [original.tx_key().system_time.0, concurrent.tx_key().system_time.0]);
-    assert!(!pending.spatial_path_ready(&relation, &path).await.unwrap());
+    assert!(!pending.paths().spatial_path_ready(&relation, &path).await.unwrap());
     drop((before, pending, latest));
     drop(session);
     placed.stop().await;
