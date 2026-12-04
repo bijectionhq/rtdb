@@ -36,7 +36,7 @@ mod retirement_seals;
 mod root_objects;
 
 use super::retirements::{self, Retirement};
-use super::root_registry::{Registry, RegisteredPin, deregister_roots, has_registered_root, read_registry, registered_root, registry, root_ref};
+use super::root_registry::{Registry, deregister_roots, has_registered_root, read_registry, registered_root, registry, root_ref};
 
 
 const PAGES: &str = "catalog";
