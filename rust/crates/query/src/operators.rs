@@ -8,10 +8,10 @@ use rtdb_types::{LogicalType, Result, Value};
 
 use rtdb_query_columnar::FilteredUnnestCounts;
 use rtdb_query_columnar::PredicateSelection;
-use crate::compiled::{OperatorTemplate, Predicates, Projections, StackedFilters};
+use rtdb_query_prepare::{OperatorTemplate, Predicates, Projections, StackedFilters};
 use crate::context::Execution;
 use crate::limit_bounds::{checked_row_count, sort_prefix_len};
-use crate::runtime_schema::{EmittedRelation, RuntimeSchema};
+use rtdb_query_prepare::{EmittedRelation, RuntimeSchema};
 use crate::window::{RowNumberLimit, TopKWindow};
 use crate::invalid;
 
@@ -1876,11 +1876,11 @@ mod template_tests {
     fn a_kept_compiled_plan_keeps_what_a_fresh_build_decides() {
         let relation = plan();
         let (keeper, query) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
-        let compiled = crate::compiled::CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
+        let compiled = rtdb_query_prepare::CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
         let integers = [LogicalType::Scalar(ScalarType::I64)];
         let mode = rtdb_query_cursor::EmissionMode::Execution;
-        let kept = nodes(&compiled.emit(&relation, &catalog(), &integers, &query, mode).unwrap());
-        let fresh = nodes(&EmittedRelation::emit(Arc::clone(&relation), &catalog(), &integers, &query, mode).unwrap());
+        let kept = nodes(&compiled.emit(&relation, &integers, &query, mode).unwrap());
+        let fresh = nodes(&EmittedRelation::emit(Arc::clone(&relation), &integers, &query, mode).unwrap());
         assert_eq!(kept.len(), fresh.len());
         assert!(fresh.iter().any(|node| matches!(operator_template(node).unwrap(),
             OperatorTemplate::Filter { stacked: Some(ref stacked), .. } if stacked.bounds.len() == 1)));

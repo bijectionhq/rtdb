@@ -5,7 +5,7 @@ use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_cache::cache::BufferPool;
 use rtdb_types::{LogicalType, Result, ScalarType, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
-use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, crate::context::{Execution, OuterRows}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::operators::build_column_pages, rtdb_query_functions::parameters::BoundParameters, crate::runtime_schema::EmittedRelation};
+use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, crate::context::{Execution, OuterRows}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::operators::build_column_pages, rtdb_query_functions::parameters::BoundParameters, rtdb_query_prepare::EmittedRelation};
 
 fn execution(batch_rows: usize) -> Execution {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
@@ -23,7 +23,7 @@ fn series(start: i64, end: i64, step: i64, inclusive: bool) -> Expr {
     Expr::Call { name: "generate_series".into(), return_type: rtdb_plan::function_type_with_args("generate_series", &args).unwrap(), args }
 }
 async fn open(relation: Arc<Relation>, execution: &Execution) -> Result<BoxBatchCursor> {
-    let runtime = EmittedRelation::derive(Arc::clone(&relation), &execution.context.catalog, execution.parameters.types(), &execution.context.memory)?;
+    let runtime = EmittedRelation::derive(Arc::clone(&relation), execution.parameters.types(), &execution.context.memory)?;
     Ok(build_column_pages(runtime, execution.clone()).await?.unwrap())
 }
 fn rows(batch: &ColumnBatch) -> Vec<Vec<Value>> {
@@ -506,7 +506,7 @@ async fn emitted_definition_survives_its_caller_and_output_survives_the_cursor()
     let baseline = execution.context.memory.used_bytes();
     let relation = list(series(1, 4, 1, false));
     let definition = Arc::downgrade(&relation);
-    let emitted = EmittedRelation::derive(Arc::clone(&relation), &execution.context.catalog, execution.parameters.types(), &execution.context.memory).unwrap();
+    let emitted = EmittedRelation::derive(Arc::clone(&relation), execution.parameters.types(), &execution.context.memory).unwrap();
     drop(relation);
     assert!(definition.upgrade().is_some());
     let mut cursor = build_column_pages(emitted, execution.clone()).await.unwrap().unwrap();
@@ -571,8 +571,8 @@ fn emissions_of_one_definition_retain_their_own_complete_parameter_fields() {
     let relation = Arc::new(Arc::new(Relation::unit()).project(vec![rtdb_plan::NamedExpr { field, expr: Expr::Parameter { index: 0, data_type: declared.clone() } }]).unwrap());
     {
         let narrow = LogicalType::Scalar(ScalarType::I32).maybe();
-        let first = EmittedRelation::derive(Arc::clone(&relation), &execution.context.catalog, std::slice::from_ref(&narrow), &execution.context.memory).unwrap();
-        let second = EmittedRelation::derive(Arc::clone(&relation), &execution.context.catalog, std::slice::from_ref(&declared), &execution.context.memory).unwrap();
+        let first = EmittedRelation::derive(Arc::clone(&relation), std::slice::from_ref(&narrow), &execution.context.memory).unwrap();
+        let second = EmittedRelation::derive(Arc::clone(&relation), std::slice::from_ref(&declared), &execution.context.memory).unwrap();
         assert!(Arc::ptr_eq(first.relation(), second.relation()));
         assert_eq!(first.schema().fields()[0].data_type, narrow);
         assert_eq!(second.schema().fields()[0].data_type, declared);
@@ -590,7 +590,7 @@ async fn list_batches_keep_arrow_ordinals_after_skipping_semantic_pages() {
     let input = list(series(1, 2_000_000_000, 1, false));
     let field = Field { id: ColumnId(1), name: "n".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) };
     let relation = Arc::new(input.with_ordinality(field, OrdinalityScope::Relation).unwrap());
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
     let mut batches = crate::operators::build_columns(runtime, execution).await.unwrap().unwrap();
     assert_eq!(batches.skip_complete_pages(1_500_000_001).unwrap(), 1_500_000_000);
     let batch = batches.next_batch().await.unwrap().unwrap();

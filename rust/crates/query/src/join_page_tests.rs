@@ -1,3 +1,4 @@
+use rtdb_query_prepare::EmittedRelation;
 use rtdb_types::StructFields;
 use super::*;
 use rtdb_query_columnar::{BoxBatchCursor, ColumnBatch};
@@ -8,7 +9,7 @@ use rtdb_cache::cache::BufferPool;
 use rtdb_types::{LogicalType,ScalarType,Timestamp};
 use tokio_util::sync::CancellationToken;
 use rtdb_query_functions::parameters::BoundParameters;
-use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions,context::OuterRows,runtime_schema::EmittedRelation};
+use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions,context::OuterRows};
 
 fn execution(batch_rows: usize,threshold: i64) -> Execution {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20)));
@@ -37,7 +38,7 @@ fn join(left: Arc<Relation>,right: Arc<Relation>,kind: JoinKind,condition: Optio
 }
 fn equal(left: &Relation,right: &Relation) -> Expr { Expr::binary(BinaryOp::Eq,left.schema().fields()[0].expression(),right.schema().fields()[0].expression()) }
 async fn open(relation: Arc<Relation>,execution: &Execution) -> BoxBatchCursor {
-    let runtime = EmittedRelation::derive(Arc::clone(&relation),&execution.context.catalog,execution.parameters.types(),&execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(Arc::clone(&relation),execution.parameters.types(),&execution.context.memory).unwrap();
     build_column_pages(runtime,execution.clone()).await.unwrap().unwrap()
 }
 fn rows(page: ColumnBatch) -> Vec<Vec<Value>> {
@@ -308,7 +309,7 @@ async fn arrow_equijoin_matches_float_widths_and_rejects_unknown_vector_keys_acr
         let right = table(1, &probe);
         let condition = equal(&left, &right);
         let relation = join(left, right, JoinKind::Inner, Some(condition));
-        let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], &execution.context.memory).unwrap();
+        let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
         let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().unwrap();
         let mut count = 0;
         while let Some(batch) = cursor.next_batch().await.unwrap() {

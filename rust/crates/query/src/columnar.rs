@@ -154,7 +154,7 @@ fn a_boolean_predicate_selection_keeps_only_valid_true_bits() {
 pub(crate) struct BatchFilter {
     input: BoxBatchCursor, schema: Arc<rtdb_plan::Schema>, stages: Arc<[rtdb_plan::Expr]>,
     compiled: Arc<[Option<rtdb_query_functions::Predicate>]>,
-    admissions: Option<Arc<[crate::compiled::Admission]>>, execution: crate::context::Execution,
+    admissions: Option<Arc<[rtdb_query_prepare::Admission]>>, execution: crate::context::Execution,
     stage_analysis: Vec<Option<Arc<crate::analysis::AnalysisNode>>>,
     scalar_fallbacks: Option<u64>,
     conjunction: bool,
@@ -166,7 +166,7 @@ impl BatchFilter {
         Self { input, schema: Arc::new(schema), stages: vec![predicate].into(), compiled, admissions: None, execution, stage_analysis: Vec::new(), scalar_fallbacks, conjunction: false }
     }
     /// Applies a compiled plan's predicates, sharing their plan-time bindings and admissions with every execution of that plan.
-    pub(crate) fn admitted(input: BoxBatchCursor, predicates: &crate::compiled::Predicates, execution: crate::context::Execution) -> Self {
+    pub(crate) fn admitted(input: BoxBatchCursor, predicates: &rtdb_query_prepare::Predicates, execution: crate::context::Execution) -> Self {
         let scalar_fallbacks = operator_evidence_enabled(&execution.context).then_some(0);
         Self { input, schema: Arc::clone(&predicates.schema), stages: Arc::clone(&predicates.stages),
             compiled: Arc::clone(&predicates.compiled),
@@ -188,7 +188,7 @@ impl BatchFilter {
     fn prepare_unreached(&self, from: usize) -> Result<()> {
         for (index, stage) in self.stages.iter().enumerate().skip(from) {
             let admission = self.admissions.as_ref().map(|admissions| &admissions[index]);
-            if admission.is_some_and(crate::compiled::Admission::admitted) { continue; }
+            if admission.is_some_and(rtdb_query_prepare::Admission::admitted) { continue; }
             let metadata = self.execution.scope()?;
             self.execution.prepare_expression(stage, &self.schema, &metadata)?;
             if let Some(admission) = admission { admission.admit(); }
@@ -251,14 +251,14 @@ pub(crate) async fn predicate_selection(
 /// predicate that `admission` already passed.
 pub(crate) async fn admitted_predicate_selection(
     batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, execution: &crate::context::Execution,
-    compiled: Option<&rtdb_query_functions::Predicate>, admission: Option<&crate::compiled::Admission>,
+    compiled: Option<&rtdb_query_functions::Predicate>, admission: Option<&rtdb_query_prepare::Admission>,
 ) -> Result<PredicateSelection> {
     admitted_predicate_selection_counted(batch, predicate, schema, execution, compiled, admission, None).await
 }
 
 async fn admitted_predicate_selection_counted(
     batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, execution: &crate::context::Execution,
-    compiled: Option<&rtdb_query_functions::Predicate>, admission: Option<&crate::compiled::Admission>, scalar_fallbacks: Option<&mut u64>,
+    compiled: Option<&rtdb_query_functions::Predicate>, admission: Option<&rtdb_query_prepare::Admission>, scalar_fallbacks: Option<&mut u64>,
 ) -> Result<PredicateSelection> {
     execution.context.check_cancelled()?;
     let params = execution.parameters.evaluator();
@@ -272,7 +272,7 @@ async fn admitted_predicate_selection_counted(
         return PredicateSelection::from_arrow(values, reservation);
     }
     let prepare_typed = || -> Result<()> {
-        if batch.columns.iter().any(|column| matches!(column, Column::Selected(_))) && !admission.is_some_and(crate::compiled::Admission::admitted) {
+        if batch.columns.iter().any(|column| matches!(column, Column::Selected(_))) && !admission.is_some_and(rtdb_query_prepare::Admission::admitted) {
             let metadata = execution.scope()?;
             execution.prepare_expression(predicate, schema, &metadata)?;
             if let Some(admission) = admission { admission.admit(); }
@@ -4923,7 +4923,7 @@ pub(crate) struct BatchExpressions {
     input: BoxBatchCursor, schema: Arc<rtdb_plan::Schema>, expressions: Arc<[rtdb_plan::Expr]>, clocked: Option<Arc<[rtdb_plan::Expr]>>,
     cosine: Option<Vec<Option<crate::cosine::Projection>>>,
     functions: Arc<[Option<rtdb_query_functions::Projection>]>, functions_clocked: bool,
-    admissions: Arc<[crate::compiled::Admission]>, execution: crate::context::Execution, validate_input: bool,
+    admissions: Arc<[rtdb_query_prepare::Admission]>, execution: crate::context::Execution, validate_input: bool,
     scalar_fallbacks: Option<u64>,
 }
 impl BatchExpressions {
@@ -4933,13 +4933,13 @@ impl BatchExpressions {
         let functions = expressions.iter().map(|expr| {
             (!projection::has_clock(expr)).then(|| rtdb_query_functions::Projection::bind(expr, &schema)).flatten()
         }).collect();
-        let admissions = expressions.iter().map(crate::compiled::Admission::of).collect();
+        let admissions = expressions.iter().map(rtdb_query_prepare::Admission::of).collect();
         let clocked = (!has_clock).then(|| Arc::clone(&expressions));
         let scalar_fallbacks = operator_evidence_enabled(&execution.context).then_some(0);
         Self { input, schema: Arc::new(schema), expressions, clocked, cosine: None, functions, functions_clocked: !has_clock, admissions, execution, validate_input: false, scalar_fallbacks }
     }
     /// Computes a compiled plan's projections, sharing their plan-time bindings and admissions with every execution of that plan.
-    pub(crate) fn admitted(input: BoxBatchCursor, projections: &crate::compiled::Projections, execution: crate::context::Execution) -> Self {
+    pub(crate) fn admitted(input: BoxBatchCursor, projections: &rtdb_query_prepare::Projections, execution: crate::context::Execution) -> Self {
         let clocked = (!projections.has_clock).then(|| Arc::clone(&projections.expressions));
         let scalar_fallbacks = operator_evidence_enabled(&execution.context).then_some(0);
         Self { input, schema: Arc::clone(&projections.schema), expressions: Arc::clone(&projections.expressions), clocked, cosine: None,

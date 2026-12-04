@@ -66,6 +66,7 @@ MAP = {
     'rtdb-query-accelerate': ('fold', 4, 'Candidate IID selections and passive search and ordered scan ports.'),
     'rtdb-query-set-keys': ('fold', 4, 'Scalar key comparison, equality hashes and insertion-ordered hash lookup.'),
     'rtdb-query-operators': ('fold', 4, 'Relational decorrelation, child rewrites and optimizer column identifiers.'),
+    'rtdb-query-prepare': ('fold', 4, 'Funded compiled plan schemas, templates and admission caches.'),
     'rtdb-query-cursor': ('fold', 2, 'Funded rows and pages with passive cursor contracts and scan counters.'),
     'rtdb-query-explain': ('fold', 4, 'Funded logical plan descriptions and operator names.'),
     'rtdb-query-fragment': ('fold', 4, 'Delegated scan requests and funded Arrow IPC framing.'),

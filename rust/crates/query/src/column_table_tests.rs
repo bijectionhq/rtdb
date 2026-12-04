@@ -1,4 +1,4 @@
-use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, crate::context::{Execution, OuterRows}, crate::operators::build_column_pages, rtdb_query_columnar::BoxBatchCursor, rtdb_query_functions::parameters::BoundParameters, crate::runtime_schema::{EmittedRelation, RuntimeSchema}};
+use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, crate::context::{Execution, OuterRows}, crate::operators::build_column_pages, rtdb_query_columnar::BoxBatchCursor, rtdb_query_functions::parameters::BoundParameters, rtdb_query_prepare::{EmittedRelation, RuntimeSchema}};
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema};
 use rtdb_testkit::memory_store::MemoryStore;
@@ -71,7 +71,6 @@ async fn open(
 ) -> Result<(BoxBatchCursor, Arc<RuntimeSchema>)> {
     let emitted = EmittedRelation::derive(
         relation,
-        &execution.context.catalog,
         execution.parameters.types(),
         &execution.context.memory,
     )?;
@@ -631,7 +630,7 @@ async fn a_computed_column_table_keeps_one_batch_across_list_pages() {
     let execution = execution(1, vec![]);
     let expression = Expr::List((1..=7).map(|value| Expr::Literal(Value::I64(value))).collect());
     let relation = column_table("value", expression);
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
     let mut batches = crate::operators::build_columns(runtime, execution).await.unwrap().unwrap();
     let batch = batches.next_batch().await.unwrap().unwrap();
     assert_eq!(batch.len, 7);

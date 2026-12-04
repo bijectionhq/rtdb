@@ -15,9 +15,9 @@ use rtdb_types::rtdb_v1::ClaimFootprint;
 
 use crate::{QueryContext, context::{Execution, cancelled}, invalid};
 use rtdb_query_functions::parameters::BoundParameters;
-use crate::compiled::{CompiledQuery, Fact};
+use rtdb_query_prepare::{CompiledQuery, Fact};
 use crate::join_statistics::{JoinStatistics, RecordStatistics};
-use crate::runtime_schema::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
+use rtdb_query_prepare::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
 
 #[derive(Clone)]
 pub struct PreparedQuery { relation: Arc<Relation>, settings: Arc<rtdb_plan::QuerySettings>, output: QueryOutput, required_parameter_count: usize, _plan_reservation: Option<Arc<MemoryReservation>>,
@@ -136,12 +136,12 @@ impl PreparedQuery {
         self.emit_result_schema(context, &[])
     }
     /// This plan compiled for `parameters`, kept with the plan where its charge has a keeper.
-    fn emit(&self, catalog: &crate::CatalogSnapshot, parameters: &[LogicalType], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
-        self.compiled.emit(&self.relation, catalog, parameters, memory, mode)
+    fn emit(&self, parameters: &[LogicalType], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
+        self.compiled.emit(&self.relation, parameters, memory, mode)
     }
     fn emit_result_schema(&self, context: &QueryContext, parameter_fields: &[LogicalType]) -> Result<Arc<RuntimeSchema>> {
         context.check_cancelled()?;
-        let emitted = self.emit(&context.catalog, parameter_fields, &context.memory, EmissionMode::ArrowFields)?;
+        let emitted = self.emit(parameter_fields, &context.memory, EmissionMode::ArrowFields)?;
         match &self.output {
             QueryOutput::Rows => Ok(emitted.output()),
             QueryOutput::Plan(plan) => RuntimeSchema::fixed(&plan.schema, &context.memory),
@@ -243,7 +243,7 @@ impl PreparedQuery {
             context.operator_scope()
         } else { Arc::clone(&context) };
         let schema = self.emit_result_schema(&operator, types)?;
-        let runtime_schema = self.emit(&operator.catalog, types, &operator.memory, EmissionMode::Execution)?.output();
+        let runtime_schema = self.emit(types, &operator.memory, EmissionMode::Execution)?.output();
         let logical = runtime_schema.schema();
         let memory = &operator.memory;
         let computed = if self.compiled.fact(Fact::ProjectionHasComputation, || projection_has_computation(&self.relation)) {
@@ -401,7 +401,7 @@ impl PreparedQuery {
             return Ok(cursor);
         }
         let parameters = Arc::new(bind(&context.memory)?);
-        let runtime_schema = self.emit(&context.catalog, parameters.types(), &context.memory, EmissionMode::Execution)?;
+        let runtime_schema = self.emit(parameters.types(), &context.memory, EmissionMode::Execution)?;
         let analysis = if matches!(&self.output, QueryOutput::Analyze(_)) { Some(crate::analysis::AnalysisNode::new(&self.relation, &context)?) } else { None };
         let execution = Execution { context: Arc::clone(&context), parameters, outer: crate::context::OuterRows::empty(&context.memory)?, bindings: None, analysis: analysis.clone() };
         let cancellation = context.cancellation.clone();
@@ -1215,14 +1215,14 @@ mod tests {
         let (first_query, second_query) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
         let (first, second) = (kept.recharged(&first_query)?, kept.recharged(&second_query)?);
         assert!(Arc::ptr_eq(&first.compiled, &kept.compiled) && Arc::ptr_eq(&second.compiled, &kept.compiled));
-        let emitted = first.emit(&catalog, &integers, &first_query, EmissionMode::Execution)?;
+        let emitted = first.emit(&integers, &first_query, EmissionMode::Execution)?;
         let statement_bytes = statement.used_bytes();
-        let again = second.emit(&catalog, &integers, &second_query, EmissionMode::Execution)?;
+        let again = second.emit(&integers, &second_query, EmissionMode::Execution)?;
         assert!(Arc::ptr_eq(&emitted, &again));
         assert_eq!(statement.used_bytes(), statement_bytes);
         let plan_bytes = kept._plan_reservation.as_ref().unwrap().bytes();
         assert_eq!((first_query.used_bytes(), second_query.used_bytes()), (plan_bytes, plan_bytes));
-        let fresh = EmittedRelation::emit(Arc::clone(kept.relation()), &catalog, &integers, &MemoryBudget::new(1 << 24), EmissionMode::Execution)?;
+        let fresh = EmittedRelation::emit(Arc::clone(kept.relation()), &integers, &MemoryBudget::new(1 << 24), EmissionMode::Execution)?;
         assert_eq!(emitted.schema(), fresh.schema());
         drop((first, second, emitted, again));
         assert_eq!((first_query.used_bytes(), second_query.used_bytes()), (0, 0));

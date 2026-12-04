@@ -6294,6 +6294,7 @@ dependencies = [
  "rtdb-query-accelerate",
  "rtdb-query-fragment",
  "rtdb-query-functions",
+ "rtdb-query-prepare",
  "rtdb-reclaim",
  "rtdb-resolve",
  "rtdb-search",
@@ -6545,6 +6546,7 @@ dependencies = [
  "rtdb-query-fragment",
  "rtdb-query-functions",
  "rtdb-query-operators",
+ "rtdb-query-prepare",
  "rtdb-query-scan",
  "rtdb-query-set-keys",
  "rtdb-query-sort",
@@ -6690,6 +6692,20 @@ dependencies = [
  "rtdb-expr",
  "rtdb-plan",
  "rtdb-text",
+ "rtdb-types",
+ "stacker",
+]
+
+[[package]]
+name = "rtdb-query-prepare"
+version = "0.1.0"
+dependencies = [
+ "rtdb-columnar",
+ "rtdb-plan",
+ "rtdb-query-aggregate",
+ "rtdb-query-cursor",
+ "rtdb-query-functions",
+ "rtdb-query-system",
  "rtdb-types",
  "stacker",
 ]

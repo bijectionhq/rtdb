@@ -48,6 +48,8 @@ link:crates/query-fragment/README.adoc[rtdb-query-fragment] — Delegated scan r
 
 link:crates/query-functions/README.adoc[rtdb-query-functions] — Typed vector expression binding and evaluation.
 
+link:crates/query-prepare/README.adoc[rtdb-query-prepare] — Compiled schemas, operator templates and admission caches.
+
 link:crates/query-cursor/README.adoc[rtdb-query-cursor] — Funded rows and pages with passive cursor contracts and scan counters.
 
 link:crates/query-operators/README.adoc[rtdb-query-operators] — Relational rewrites, cardinality estimates, join ordering and optimizer column identifiers.

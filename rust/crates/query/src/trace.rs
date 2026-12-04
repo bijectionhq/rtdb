@@ -196,7 +196,7 @@ mod tests {
     use rtdb_query_columnar::BoxBatchCursor;
     use crate::context::{Execution, OuterRows};
     use crate::operators::build_column_pages;
-    use crate::runtime_schema::EmittedRelation;
+    use rtdb_query_prepare::EmittedRelation;
     use super::{CursorTrace, QueryTrace, operator_evidence_enabled, operator_trace};
 
     fn query_context() -> Arc<QueryContext> {
@@ -208,7 +208,7 @@ mod tests {
     async fn open(relation: Arc<Relation>, context: Arc<QueryContext>) -> BoxBatchCursor {
         let memory = &context.memory;
         let parameters = Arc::new(BoundParameters::infer(vec![], memory).unwrap());
-        let runtime = EmittedRelation::derive(relation, &context.catalog, parameters.types(), memory).unwrap();
+        let runtime = EmittedRelation::derive(relation, parameters.types(), memory).unwrap();
         let execution = Execution { parameters, outer: OuterRows::empty(memory).unwrap(), context, bindings: None, analysis: None };
         build_column_pages(runtime, execution).await.unwrap().unwrap()
     }

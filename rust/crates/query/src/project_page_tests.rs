@@ -442,12 +442,12 @@ async fn drained(mut filter: BatchFilter) -> Result<Vec<Vec<Value>>> {
 
 /// The conjunction's staged filter, and the row evaluation of the conjunction whole, over the same rows.
 async fn staged_and_whole(conjuncts: &[Expr], rows: &[ConjunctRow<'_>])
-    -> (crate::compiled::Predicates, Result<Vec<Vec<Value>>>, Result<Vec<Vec<Value>>>) {
+    -> (rtdb_query_prepare::Predicates, Result<Vec<Vec<Value>>>, Result<Vec<Vec<Value>>>) {
     use crate::columnar::single_batch;
     let execution = execution();
     let memory = &execution.context.memory;
     let (schema, batch) = conjunct_rows(rows, memory);
-    let predicates = crate::compiled::Predicates::conjunction(Arc::new(schema.clone()), conjuncts).unwrap();
+    let predicates = rtdb_query_prepare::Predicates::conjunction(Arc::new(schema.clone()), conjuncts).unwrap();
     let staged = drained(BatchFilter::admitted(single_batch(Some(batch), Arc::clone(&execution.context)), &predicates, execution.clone())).await;
     let whole = conjuncts.iter().cloned().reduce(|left, right| Expr::binary(BinaryOp::And, left, right)).unwrap();
     let (schema, batch) = conjunct_rows(rows, memory);
@@ -656,7 +656,7 @@ async fn arrow_wave4_selected_checked_arithmetic_falls_back_at_the_first_failing
 
 #[tokio::test]
 async fn sql_entity_sort_key_borrows_exact_bound_ids_without_caching_scalar_values() {
-    use crate::runtime_schema::EmittedRelation;
+    use rtdb_query_prepare::EmittedRelation;
     use arrow_array::RecordBatch;
     use rtdb_columnar::{OwnedBatch, build_array, execution_type, to_field};
     use rtdb_sql::PrepareOptions;

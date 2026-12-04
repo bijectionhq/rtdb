@@ -115,7 +115,7 @@ pub(crate) async fn open(
         source.columns.push(Field { id: ColumnId(id), name, qualifier: None, qualified_only: false, unnamed: true, data_type });
     }
     let columns = source.columns.iter().map(|field| field.name.clone()).collect();
-    let narrowing = crate::compiled::Predicates::conjunction(Arc::new(Schema::new(source.columns.clone())?), &source.predicates);
+    let narrowing = rtdb_query_prepare::Predicates::conjunction(Arc::new(Schema::new(source.columns.clone())?), &source.predicates);
     let input: BoxBatchCursor = match labels {
         Some((column, filter)) => crate::label_scope::open(&source, &column, filter, execution.clone(), None).await?,
         None => Box::new(crate::scan::ScanCursor::new(source, execution.clone(), None).await?),

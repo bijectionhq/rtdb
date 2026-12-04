@@ -202,7 +202,7 @@ async fn intersection_and_difference_preserve_left_pages_and_multiplicities() {
         (SetOperator::Except,false,vec![vec![3],vec![4]]),
     ] {
         let relation = Arc::new(Relation::new(schema(),RelationNode::Set { left: Arc::new(Relation::empty(schema())),right: Arc::new(Relation::empty(schema())),operator,all }).unwrap());
-        let runtime = EmittedRelation::derive(Arc::clone(&relation),&execution.context.catalog,execution.parameters.types(),&execution.context.memory).unwrap();
+        let runtime = EmittedRelation::derive(Arc::clone(&relation),execution.parameters.types(),&execution.context.memory).unwrap();
         let (left,_) = input(vec![vec![1,2,2,3],vec![2,4]],&execution);
         let (right,_) = input(vec![vec![],vec![1,2]],&execution);
         let baseline = execution.context.memory.used_bytes();
@@ -236,7 +236,7 @@ async fn production_construction_keeps_set_and_top_pages_independent_of_client_b
         let execution = execution(batch_rows);
         let set = Arc::new(Relation::new(schema(),RelationNode::Set { left: table(&[1,1,2]),right: table(&[2,3,4]),operator: SetOperator::Union,all: false }).unwrap());
         let relation = Arc::new(Relation::new(schema(),RelationNode::Limit { input: set,offset: Some(Expr::Literal(Value::I64(1))),fetch: Some(Expr::Literal(Value::I64(2))) }).unwrap());
-        let runtime = EmittedRelation::derive(Arc::clone(&relation),&execution.context.catalog,execution.parameters.types(),&execution.context.memory).unwrap();
+        let runtime = EmittedRelation::derive(Arc::clone(&relation),execution.parameters.types(),&execution.context.memory).unwrap();
         let baseline = execution.context.memory.used_bytes();
         let mut cursor = build_column_pages(Arc::clone(&runtime),execution.clone()).await.unwrap().unwrap();
         assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[2]);
@@ -290,7 +290,7 @@ fn unnest(input: Arc<Relation>,expr: Expr) -> Arc<Relation> {
     Arc::new(Relation::new(schema,RelationNode::Unnest { input,expr,element,ordinality: Some(ordinality),outer: false }).unwrap())
 }
 async fn open(relation: Arc<Relation>,execution: &Execution) -> BoxBatchCursor {
-    let runtime = EmittedRelation::derive(Arc::clone(&relation),&execution.context.catalog,execution.parameters.types(),&execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(Arc::clone(&relation),execution.parameters.types(),&execution.context.memory).unwrap();
     build_column_pages(Arc::clone(&runtime),execution.clone()).await.unwrap().unwrap()
 }
 
@@ -409,7 +409,7 @@ async fn evaluated_values_feed_the_batch_executor_as_arrow() {
         rtdb_plan::BinaryOp::Add, Expr::Literal(Value::I64(value)), Expr::Literal(Value::I64(1)),
     )]);
     let relation = Arc::new(Relation::new(schema(), RelationNode::Values { rows: rows.into() }).unwrap());
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
     let mut batches = build_columns(runtime, execution).await.unwrap().unwrap();
     let batch = batches.next_batch().await.unwrap().unwrap();
     let [rtdb_query_columnar::Column::Arrow { array, .. }] = batch.columns.as_slice() else {
@@ -446,7 +446,7 @@ async fn single_row_values_keeps_bound_text_backing_alongside_a_computed_cell() 
         Expr::Parameter { index: 0, data_type: ty },
     ]];
     let relation = Arc::new(Relation::new(fields, RelationNode::Values { rows }).unwrap());
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, execution.parameters.types(), &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, execution.parameters.types(), &execution.context.memory).unwrap();
     let mut batches = build_columns(runtime, execution.clone()).await.unwrap().unwrap();
     assert!(rtdb_expr::ParameterLookup::known_value(execution.parameters.as_ref(), 0).is_none());
     drop(execution);
@@ -522,7 +522,7 @@ async fn mixed_values_copies_exact_bound_columns_without_decoding_their_paramete
             id: ColumnId(index as u32), name: format!("c{index}"), qualifier: None, qualified_only: false, unnamed: false, data_type,
         }).collect()).unwrap();
     let relation = Arc::new(Relation::new(schema, RelationNode::Values { rows }).unwrap());
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, execution.parameters.types(), &memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, execution.parameters.types(), &memory).unwrap();
     let mut cursor = build_columns(runtime, execution.clone()).await.unwrap().unwrap();
     let batch = cursor.next_batch().await.unwrap().unwrap();
     assert!([0, 1, 2, 4].into_iter().all(|slot| execution.parameters.known_value(slot).is_none()));
@@ -596,7 +596,7 @@ async fn numeric_list_batch_unnest_shares_one_child_array_across_parents() {
     ]);
     let schema = Schema::new(vec![input.schema().fields()[0].clone(), element.clone(), ordinal.clone()]).unwrap();
     let relation = Arc::new(Relation::new(schema, RelationNode::Unnest { input, expr, element, ordinality: Some(ordinal), outer: false }).unwrap());
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
     let mut batches = build_columns(runtime, execution.clone()).await.unwrap().unwrap();
     let batch = batches.next_batch().await.unwrap().unwrap();
     assert!(batches.next_batch().await.unwrap().is_none());
@@ -636,7 +636,7 @@ async fn numeric_list_batch_projection_retains_the_list_and_element_layout() {
     ]);
     let field = Field { id: ColumnId(1), name: "items".into(), data_type: expr.data_type(), ..input.schema().fields()[0].clone() };
     let relation = Arc::new(input.project(vec![NamedExpr { field, expr }]).unwrap());
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
     let mut batches = build_columns(runtime, execution).await.unwrap().unwrap();
     let batch = batches.next_batch().await.unwrap().unwrap();
     let rtdb_query_columnar::Column::Arrow { array, .. } = &batch.columns[0] else { panic!("expected one list array"); };
@@ -662,7 +662,7 @@ async fn numeric_list_batch_unnest_reports_the_first_reached_element_error() {
     ]);
     let schema = Schema::new(vec![input.schema().fields()[0].clone(), element.clone()]).unwrap();
     let relation = Arc::new(Relation::new(schema, RelationNode::Unnest { input, expr, element, ordinality: None, outer: false }).unwrap());
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
     let mut batches = build_columns(runtime, execution.clone()).await.unwrap().unwrap();
     assert_eq!(batches.next_batch().await.err().unwrap().code, "xtdb.expression/division-by-zero");
     drop(batches);
@@ -701,7 +701,7 @@ async fn batch_analysis_counts_arrow_rows() {
     let relation = table(&[2, 3, 5]);
     let analysis = crate::analysis::AnalysisNode::new(&relation, &execution.context).unwrap();
     execution.analysis = Some(Arc::clone(&analysis));
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
     let mut batches = build_columns(runtime, execution).await.unwrap().unwrap();
     assert_eq!(batches.next_batch().await.unwrap().unwrap().len, 3);
     assert!(batches.next_batch().await.unwrap().is_none());

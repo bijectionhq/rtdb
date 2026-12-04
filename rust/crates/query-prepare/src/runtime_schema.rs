@@ -5,28 +5,28 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, JoinKind, Relation, RelationNode, Schema, UnaryOp};
 use rtdb_types::{LogicalType as L, Result, ScalarType};
 
-use crate::{CatalogSnapshot, invalid};
+use crate::invalid;
 
 #[cfg(test)]
-pub(crate) fn parameter_types(relation: &Relation, values: &[rtdb_types::Value], mode: EmissionMode) -> Vec<L> {
+fn parameter_types(relation: &Relation, values: &[rtdb_types::Value], mode: EmissionMode) -> Vec<L> {
     declared_value_types(&declared_parameter_types(relation, values.len(), mode), values)
 }
 
 /// Each value's type: the plan's `declared` parameter type, unless the value is a null that type cannot hold.
-pub(crate) fn declared_value_types(declared: &[Option<L>], values: &[rtdb_types::Value]) -> Vec<L> {
+pub fn declared_value_types(declared: &[Option<L>], values: &[rtdb_types::Value]) -> Vec<L> {
     declared.iter().zip(values).map(|(declared, value)| {
         declared.as_ref().filter(|ty| !matches!(value, rtdb_types::Value::Null) || ty.nullable()).cloned().unwrap_or_else(|| value.logical_type())
     }).collect()
 }
 
 /// Each bound field's type: the plan's `declared` parameter type, or the field's own in `mode`.
-pub(crate) fn declared_field_types(declared: &[Option<L>], fields: &[L], mode: EmissionMode) -> Vec<L> {
+pub fn declared_field_types(declared: &[Option<L>], fields: &[L], mode: EmissionMode) -> Vec<L> {
     declared.iter().zip(fields).map(|(declared, field)| {
         declared.clone().unwrap_or_else(|| mode.field_type(field))
     }).collect()
 }
 
-pub(crate) fn declared_parameter_types(relation: &Relation, width: usize, mode: EmissionMode) -> Vec<Option<L>> {
+pub(super) fn declared_parameter_types(relation: &Relation, width: usize, mode: EmissionMode) -> Vec<Option<L>> {
     fn collect(relation: &Relation, declarations: &mut [Option<L>], local: &mut Vec<usize>, mode: EmissionMode) {
         for expression in relation.expressions() {
             expression.visit(&mut |expression| {
@@ -54,19 +54,18 @@ pub(crate) fn declared_parameter_types(relation: &Relation, width: usize, mode: 
     declarations
 }
 
-/// Result fields emitted from the plan and a catalog snapshot, with their memory reservation.
+/// Result fields emitted from the plan and retained with their memory reservation.
 pub struct RuntimeSchema { schema: Schema, _reservation: Arc<MemoryReservation> }
 
 #[derive(Clone, Copy)]
 struct Emitter<'a> {
-    catalog: &'a CatalogSnapshot,
     mode: EmissionMode,
     parameters: &'a BTreeMap<usize, L>,
     outer: &'a [Schema],
     reservation: &'a Arc<MemoryReservation>,
 }
 
-pub(crate) struct EmittedRelation {
+pub struct EmittedRelation {
     relation: Arc<Relation>,
     output: Arc<RuntimeSchema>,
     node: EmittedNode,
@@ -94,9 +93,9 @@ impl EmittedRelation {
     pub fn aggregates(&self) -> Result<&[rtdb_query_aggregate::AggregateTypes]> {
         match &self.node { EmittedNode::Aggregate { types, .. } => Ok(types), _ => Err(invalid("runtime-plan", "Runtime relation is not an aggregate")) }
     }
-    pub(crate) fn operators(&self) -> &crate::compiled::Operators { &self.operators }
+    pub fn operators(&self) -> &crate::compiled::Operators { &self.operators }
     /// Lets every node of this emission keep its operator's template, charged to `keeper`.
-    pub(crate) fn keep_operators(&self, keeper: &Arc<MemoryBudget>) {
+    pub fn keep_operators(&self, keeper: &Arc<MemoryBudget>) {
         stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, || {
             if !self.operators.keep(keeper) { return; }
             match &self.node {
@@ -109,11 +108,11 @@ impl EmittedRelation {
 }
 
 impl EmittedRelation {
-    pub fn derive(relation: Arc<Relation>, catalog: &CatalogSnapshot, parameters: &[L], memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        Self::emit(relation, catalog, parameters, memory, EmissionMode::Execution)
+    pub fn derive(relation: Arc<Relation>, parameters: &[L], memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        Self::emit(relation, parameters, memory, EmissionMode::Execution)
     }
 
-    pub fn emit(relation: Arc<Relation>, catalog: &CatalogSnapshot, parameters: &[L], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<Self>> {
+    pub fn emit(relation: Arc<Relation>, parameters: &[L], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<Self>> {
         let bound = parameters.iter().try_fold(rtdb_plan::relation_allocation_bound(&relation)?, |bytes, ty| {
             ty.retained_bytes()?.checked_mul(4)
                 .and_then(|size| size.checked_add(512))
@@ -122,12 +121,12 @@ impl EmittedRelation {
         })?;
         let reservation = memory.reserve(bound)?;
         let parameters = parameters.iter().enumerate().map(|(index, ty)| (index, ty.clone())).collect();
-        relation_types(&relation, &Emitter { catalog, mode, parameters: &parameters, outer: &[], reservation: &reservation })
+        relation_types(&relation, &Emitter { mode, parameters: &parameters, outer: &[], reservation: &reservation })
     }
 }
 
 impl RuntimeSchema {
-    pub(crate) fn fixed(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+    pub fn fixed(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let reservation = memory.reserve(rtdb_plan::schema_allocation_bound(schema)?)?;
         Ok(Arc::new(Self { schema: schema.clone(), _reservation: reservation }))
     }

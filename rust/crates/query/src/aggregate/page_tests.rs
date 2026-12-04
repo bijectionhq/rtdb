@@ -8,7 +8,7 @@ use rtdb_cache::cache::BufferPool;
 use rtdb_types::{Anomaly,TimeUnit,Timestamp};
 use tokio_util::sync::CancellationToken;
 use rtdb_query_functions::parameters::BoundParameters;
-use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions,context::OuterRows,runtime_schema::EmittedRelation};
+use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions,context::OuterRows};
 
 struct Input { pages: VecDeque<Vec<Vec<Value>>>,fail_after: Option<usize>,polls: Arc<AtomicUsize>,memory: Arc<MemoryBudget>, width: usize }
 #[async_trait]
@@ -50,7 +50,7 @@ fn cursor(execution: &Execution,schema: Schema,pages: Vec<Vec<Vec<Value>>>,group
     let input = Arc::new(Relation::new(schema.clone(),RelationNode::Values { rows: vec![] }).unwrap());
     let output = Schema::new(groups.iter().map(|group|group.field.clone()).chain(aggregates.iter().map(|aggregate|aggregate.field.clone())).collect()).unwrap();
     let relation = Relation::new(output,RelationNode::Aggregate { input,groups: groups.clone(),aggregates: aggregates.clone() }).unwrap();
-    let runtime = EmittedRelation::derive(Arc::new(relation),&execution.context.catalog,execution.parameters.types(),&execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(Arc::new(relation),execution.parameters.types(),&execution.context.memory).unwrap();
     let polls = Arc::new(AtomicUsize::new(0));
     let input = Box::new(Input { pages: pages.into(),fail_after,polls: Arc::clone(&polls),memory: Arc::clone(&execution.context.memory), width: schema.len() });
     (AggregateCursor::from_batches(input, false,schema,groups,aggregates,runtime,execution.clone()).unwrap(),polls)
@@ -91,7 +91,7 @@ async fn empty_arrow_groups_validate_aggregate_order_types() {
     let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
         input: child, groups: vec![group.clone()], aggregates: vec![aggregate.clone()],
     }).unwrap());
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
     let mut cursor = AggregateCursor::from_batches(Box::new(Batches(None)), false, schema, vec![group], vec![aggregate], runtime, execution).unwrap();
     assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/function-type-mismatch");
 }
@@ -113,7 +113,7 @@ async fn grouping_wide_arrow_lists_reuses_the_input_reservation() {
     let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
         input, groups: vec![group.clone()], aggregates: vec![aggregate.clone()],
     }).unwrap());
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], memory).unwrap();
     let keys = copy_array(&ty, &vec![key.clone(); 64]).unwrap();
     let arrow_schema = Arc::new(arrow_schema::Schema::new(vec![to_field(&input_field.name, &ty).unwrap()]));
     let batch = RecordBatch::try_new(arrow_schema, vec![keys]).unwrap();
@@ -140,7 +140,7 @@ async fn grouping_materialized_keys_only_packs_representatives() {
     let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
         input, groups: vec![group.clone()], aggregates: vec![aggregate.clone()],
     }).unwrap());
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], memory).unwrap();
     let key = Value::Utf8("x".repeat(1 << 14));
     let mut keys = vec![key.clone(); 64];
     keys[0] = Value::Null;
@@ -177,7 +177,7 @@ async fn global_reductions_emit_arrow_vectors_for_nullable_and_empty_inputs() {
     ];
     let output = Schema::new(aggregates.iter().map(|aggregate| aggregate.field.clone()).collect()).unwrap();
     let relation = Arc::new(Relation::new(output, RelationNode::Aggregate { input, groups: vec![], aggregates: aggregates.clone() }).unwrap());
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], memory).unwrap();
     assert!(AggregateCursor::positions(&schema, &[], &aggregates).is_some());
     for (values, expected) in [
         (vec![Some(2.0), None, Some(3.0)], [Value::I64(3), Value::I64(2), Value::F64(5.0), Value::F64(2.5)]),
@@ -222,7 +222,7 @@ async fn selected_global_reductions_fit_without_materializing_row_masks() {
     let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
         input: Arc::new(Relation::empty(schema.clone())), groups: vec![], aggregates: aggregates.clone(),
     }).unwrap());
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], memory).unwrap();
 
     let selected = SelectedColumn::new(vec![
         Some((Arc::new(Float64Array::from(vec![Some(-0.0), None])), float_field, Some(float), None)),
@@ -267,7 +267,7 @@ async fn grouped_floating_reductions_keep_input_order_across_selected_and_value_
     let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
         input: Arc::new(Relation::empty(schema.clone())), groups: vec![group.clone()], aggregates: aggregates.clone(),
     }).unwrap());
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], memory).unwrap();
     let selected = SelectedColumn::new(vec![
         Some((Arc::new(Float64Array::from(vec![Some(1e16), Some(1.0), Some(-1e16), None])),
             Arc::new(rtdb_columnar::to_field("c1", &float).unwrap()), Some(float), None)),
@@ -316,7 +316,7 @@ async fn selected_decimal_and_text_reductions_keep_exact_values_and_nulls() {
     let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
         input: Arc::new(Relation::empty(schema.clone())), groups: vec![], aggregates: aggregates.clone(),
     }).unwrap());
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], memory).unwrap();
     let number = |coefficient| Value::Decimal(decimal128_value(coefficient, 2, 1).unwrap());
     let decimals = rtdb_columnar::copy_array(&decimal, &[number(15), number(25), Value::Null]).unwrap();
     let strings = Arc::new(StringArray::from(vec![Some("é"), Some("b"), None]));
@@ -351,7 +351,7 @@ async fn global_counts_fit_without_a_group_ordinal_for_each_row() {
         let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
             input: Arc::new(Relation::empty(schema.clone())), groups: vec![], aggregates: vec![aggregate.clone()],
         }).unwrap());
-        let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], memory).unwrap();
+        let runtime = EmittedRelation::derive(relation, &[], memory).unwrap();
         let array = Arc::new(arrow_array::BooleanArray::from((0..len).map(|row| row % 2 == 0).collect::<Vec<_>>()));
         let field = Arc::new(rtdb_columnar::to_field("c0", &logical).unwrap());
         let input = ColumnBatch::settled(vec![Column::Arrow { array, field, logical: Some(logical) }],
@@ -391,7 +391,7 @@ async fn grouped_count_excludes_null_runs_with_or_without_a_filter() {
         }];
         let output = Schema::new(vec![groups[0].field.clone(), aggregates[0].field.clone()]).unwrap();
         let relation = Arc::new(Relation::new(output, RelationNode::Aggregate { input: Arc::clone(&input), groups: groups.clone(), aggregates: aggregates.clone() }).unwrap());
-        let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], memory).unwrap();
+        let runtime = EmittedRelation::derive(relation, &[], memory).unwrap();
         let physical = Arc::new(ArrowSchema::new(vec![
             rtdb_columnar::to_field("c0", &key).unwrap(),
             rtdb_columnar::to_field("c1", &runs).unwrap(),
@@ -506,7 +506,7 @@ async fn fallback_argument_preflight_precedes_aggregate_filters() {
     let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
         input, groups: vec![], aggregates: aggregates.clone(),
     }).unwrap());
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], memory).unwrap();
     let field = Arc::new(rtdb_columnar::to_field("c0", &uri).unwrap());
     let array = Arc::new(StringArray::from(vec!["https://example.com/", "bad uri"]));
     let expected = rtdb_columnar::read_value(&field, array.as_ref(), 1).unwrap_err().code;
@@ -540,7 +540,7 @@ async fn percentile_collects_arrow_positions_before_sorting_the_group() {
             input, groups: vec![], aggregates: aggregates.clone(),
         }).unwrap());
         let memory = &execution.context.memory;
-        let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], memory).unwrap();
+        let runtime = EmittedRelation::derive(relation, &[], memory).unwrap();
         let arrow = Arc::new(rtdb_columnar::to_field("value", &LogicalType::Scalar(ScalarType::I64)).unwrap());
         let array = Arc::new(arrow_array::Int64Array::from_iter_values((0..=102_400).rev()));
         let batch = || ColumnBatch::settled(vec![Column::Arrow {
@@ -750,7 +750,7 @@ async fn discrete_unsigned_percentiles_write_signed_winners_at_their_original_wi
         let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
             input: Arc::new(Relation::empty(schema.clone())), groups: vec![group.clone()], aggregates: vec![aggregate.clone()],
         }).unwrap());
-        let runtime = EmittedRelation::emit(relation, &execution.context.catalog, &[], memory, EmissionMode::ArrowFields).unwrap();
+        let runtime = EmittedRelation::emit(relation, &[], memory, EmissionMode::ArrowFields).unwrap();
         assert_eq!(runtime.schema().fields()[1].data_type, ty);
         let keys = Column::Arrow {
             array: Arc::new(arrow_array::Int64Array::from(vec![1, 1, 2])),
@@ -812,7 +812,7 @@ async fn grouped_discrete_percentile(execution: &Execution, ty: &LogicalType, ke
     let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
         input: Arc::new(Relation::empty(schema.clone())), groups: vec![group.clone()], aggregates: vec![aggregate.clone()],
     }).unwrap());
-    let runtime = EmittedRelation::emit(relation, &execution.context.catalog, &[], memory, EmissionMode::ArrowFields).unwrap();
+    let runtime = EmittedRelation::emit(relation, &[], memory, EmissionMode::ArrowFields).unwrap();
     let len = keys.len();
     let keys = Column::Arrow {
         array: Arc::new(arrow_array::Int64Array::from(keys)),
@@ -1192,7 +1192,7 @@ async fn ordered_array_agg_lends_small_backing_and_detaches_wide_sort_keys() {
         let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
             input: Arc::new(Relation::empty(schema.clone())), groups: vec![], aggregates: vec![aggregate.clone()],
         }).unwrap());
-        let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], memory).unwrap();
+        let runtime = EmittedRelation::derive(relation, &[], memory).unwrap();
         let values: arrow_array::ArrayRef = Arc::new(arrow_array::Int64Array::from(vec![30, 10, 20]));
         let tail = "x".repeat(key_width);
         let key = Arc::new(arrow_array::StringArray::from(vec![format!("a{tail}"), format!("b{tail}"), format!("c{tail}")]));
@@ -2388,7 +2388,7 @@ async fn arrow_wave4_numeric_aggregates_match_scalar_rows_and_float_bits() {
             let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
                 input, groups: vec![], aggregates: vec![aggregate.clone()],
             }).unwrap());
-            let runtime = EmittedRelation::derive(relation, &context.catalog, &[], &context.memory).unwrap();
+            let runtime = EmittedRelation::derive(relation, &[], &context.memory).unwrap();
             let batch = ColumnBatch::settled(vec![Column::Arrow {
                 array: rtdb_columnar::copy_array(&ty, &values).unwrap(),
                 field: Arc::new(rtdb_columnar::to_field(&input_field.name, &ty).unwrap()),

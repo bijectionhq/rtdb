@@ -27,7 +27,7 @@ use crate::join_spill::{BlockWriter, Partitions, ReplayStats};
 use rtdb_query_set_keys::{HashIndex, combine_cell_hash};
 use crate::operators::{BatchOutput, build_batch_input};
 use crate::pushdown::{PushdownBuilder, Pushdowns};
-use crate::runtime_schema::EmittedRelation;
+use rtdb_query_prepare::EmittedRelation;
 use rtdb_query_set_keys::{ScalarColumn, ScalarKey};
 use rtdb_query_set_keys::{JoinHash, Key, KeyColumns, TypedKeys, borrowed_key_value, direct_key_equal};
 

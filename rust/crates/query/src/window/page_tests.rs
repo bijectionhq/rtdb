@@ -313,7 +313,7 @@ async fn window_assigns_nullable_composite_partitions_in_first_seen_order() {
 
 #[tokio::test]
 async fn incompatible_physical_window_order_key_replays_the_prefix_and_tail() {
-    use crate::runtime_schema::EmittedRelation;
+    use rtdb_query_prepare::EmittedRelation;
     use rtdb_plan::{Expr, Relation, RelationNode};
 
     let execution = execution(1);
@@ -329,7 +329,7 @@ async fn incompatible_physical_window_order_key_replays_the_prefix_and_tail() {
     let plan = Arc::new(Relation::new(schema.clone(), RelationNode::Sort {
         input: source, order_by: vec![sort_key(partition.expression()), order_by[0].clone()],
     }).unwrap());
-    let runtime = EmittedRelation::derive(plan, &execution.context.catalog, execution.parameters.types(), &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(plan, execution.parameters.types(), &execution.context.memory).unwrap();
     let proof = InputOrder::bind(&runtime, &partition_by, &order_by, &execution.context.memory).unwrap();
     let pages = vec![vec![row(1, 10)], vec![vec![Value::I64(1), Value::I32(2)]], vec![row(2, 3)]];
     let mut cursor = BatchWindow::with_input_order(
@@ -351,7 +351,7 @@ async fn incompatible_physical_window_order_key_replays_the_prefix_and_tail() {
 
 #[tokio::test]
 async fn timestamp_partition_order_reuses_stable_peers_across_pages() {
-    use crate::runtime_schema::EmittedRelation;
+    use rtdb_query_prepare::EmittedRelation;
     use rtdb_plan::{Expr, Relation, RelationNode};
     use rtdb_types::TimeUnit;
 
@@ -373,7 +373,7 @@ async fn timestamp_partition_order_reuses_stable_peers_across_pages() {
     let sorted = Arc::new(Relation::new(schema.clone(), RelationNode::Sort {
         input: source, order_by: vec![SortExpr { expr: partition.expression(), descending: false, nulls_first: false }],
     }).unwrap());
-    let runtime = EmittedRelation::derive(sorted, &execution.context.catalog, execution.parameters.types(), &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(sorted, execution.parameters.types(), &execution.context.memory).unwrap();
     let proof = InputOrder::bind(&runtime, &partition_by, &[], &execution.context.memory).unwrap();
     let mut cursor = BatchWindow::with_input_order(
         input(pages, &execution), schema, &partition_by, vec![], &expressions(&[WindowFunction::RowNumber]),

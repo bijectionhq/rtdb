@@ -1,3 +1,4 @@
+use rtdb_query_prepare::EmittedRelation;
 use super::*;
 use rtdb_query_columnar::{BoxBatchCursor, ColumnBatch};
 use rtdb_columnar::MemoryBudget;
@@ -7,7 +8,7 @@ use rtdb_cache::cache::BufferPool;
 use rtdb_types::{LogicalType,ScalarType,Timestamp};
 use tokio_util::sync::CancellationToken;
 use rtdb_query_functions::parameters::BoundParameters;
-use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions,context::OuterRows,runtime_schema::EmittedRelation};
+use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions,context::OuterRows};
 
 fn execution(batch_rows: usize) -> Execution {
     execution_threshold(batch_rows,100_000)
@@ -33,7 +34,7 @@ fn mark(input: Arc<Relation>,dependent: Arc<Relation>,comparison: Expr,correlate
     Arc::new(Relation::new(schema,RelationNode::Mark { input,dependent,arguments: if correlated { vec![(0,column(0))] } else { vec![] },condition: None,comparison,output }).unwrap())
 }
 async fn open(relation: Arc<Relation>,execution: &Execution) -> BoxBatchCursor {
-    let runtime = EmittedRelation::derive(Arc::clone(&relation),&execution.context.catalog,execution.parameters.types(),&execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(Arc::clone(&relation),execution.parameters.types(),&execution.context.memory).unwrap();
     build_column_pages(runtime,execution.clone()).await.unwrap().unwrap()
 }
 fn inverse_equals_one(column: Expr) -> Expr { Expr::binary(BinaryOp::Eq,Expr::binary(BinaryOp::Divide,literal(1),column),literal(1)) }
@@ -42,7 +43,7 @@ fn inverse_equals_one(column: Expr) -> Expr { Expr::binary(BinaryOp::Eq,Expr::bi
 async fn correlated_mark_adds_a_nullable_boolean_to_the_original_arrow_input() {
     let execution = execution(1);
     let relation = mark(table(0, &[1, 2]), table(1, &[1]), Expr::binary(BinaryOp::Eq, column(0), column(1)), true);
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
     let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected an Arrow mark");
     let batch = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(batch.len, 2);
@@ -93,7 +94,7 @@ async fn uncorrelated_arrow_membership_handles_null_and_empty_builds() {
     ] {
         let relation = mark(values(0, &input), values(1, &candidates),
             Expr::binary(BinaryOp::Eq, schema(0).fields()[0].expression(), schema(1).fields()[0].expression()), false);
-        let runtime = EmittedRelation::derive(Arc::clone(&relation), &execution.context.catalog, &[], &execution.context.memory).unwrap();
+        let runtime = EmittedRelation::derive(Arc::clone(&relation), &[], &execution.context.memory).unwrap();
         let mut columns = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow membership");
         let batch = columns.next_batch().await.unwrap().unwrap();
         assert_eq!(batch.len, 3);
@@ -119,7 +120,7 @@ async fn membership_spill_keeps_probe_payloads_and_global_null_facts() {
         expected.extend(page_rows(page));
     }
     drop(pages);
-    let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
     let mut columns = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow membership spill");
     let mut actual = Vec::new();
     while let Some(batch) = columns.next_batch().await.unwrap() {
@@ -152,7 +153,7 @@ async fn scalar_membership_marks_the_probe_key_at_its_payload_position() {
     let relation = mark(input, dependent, comparison, false);
     for threshold in [0, 10] {
         let execution = execution_threshold(32, threshold);
-        let runtime = EmittedRelation::derive(Arc::clone(&relation), &execution.context.catalog, &[], &execution.context.memory).unwrap();
+        let runtime = EmittedRelation::derive(Arc::clone(&relation), &[], &execution.context.memory).unwrap();
         let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().unwrap();
         let mut rows = Vec::new();
         while let Some(page) = cursor.next_batch().await.unwrap() {
@@ -180,7 +181,7 @@ async fn correlated_scalar_apply_keeps_computed_dependent_vectors() {
     let relation = Arc::new(Relation::new(schema, RelationNode::Apply {
         input, dependent, arguments: vec![(0, column(0))], kind: ApplyKind::Scalar, output: Some(output),
     }).unwrap());
-    let runtime = EmittedRelation::derive(Arc::clone(&relation), &execution.context.catalog, &[], &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(Arc::clone(&relation), &[], &execution.context.memory).unwrap();
     let mut columns = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow Apply");
     let batch = columns.next_batch().await.unwrap().unwrap();
     assert_eq!(batch.len, 2);
@@ -201,7 +202,7 @@ async fn correlated_mark_checks_every_comparison_in_a_coalesced_dependent_page()
         otherwise: Box::new(inverse_equals_one(Expr::binary(BinaryOp::Subtract, column(1), literal(2)))),
     };
     let relation = mark(table(0, &[1]), dependent, comparison, true);
-    let runtime = EmittedRelation::derive(Arc::clone(&relation), &execution.context.catalog, &[], &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(Arc::clone(&relation), &[], &execution.context.memory).unwrap();
     let mut columns = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow membership output");
     let error = columns.next_batch().await.err().unwrap();
     assert_eq!(error.code, "xtdb.expression/division-by-zero");
@@ -556,7 +557,7 @@ async fn arrow_vector_membership_preserves_unknown_and_signed_zero_across_candid
         let dependent = values(1, &build);
         let comparison = Expr::binary(BinaryOp::Eq, input.schema().fields()[0].expression(), dependent.schema().fields()[0].expression());
         let relation = mark(input, dependent, comparison, false);
-        let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], &execution.context.memory).unwrap();
+        let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
         let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().unwrap();
         let mut marks = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
