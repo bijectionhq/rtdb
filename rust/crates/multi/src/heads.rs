@@ -113,7 +113,6 @@ impl NodeHeads {
         Ok(match &observed.head.value {
             Head::Hot { genesis, .. } => Kind::Awake(proto::AwakeHead {
                 sealed: Some(seal_evidence(genesis, None, proto::SealKind::Covering)),
-                path: Vec::new(),
             }),
             Head::Cold { root, through, chain, basis, last_masking } => {
                 use proto::parked_head::Evidence;

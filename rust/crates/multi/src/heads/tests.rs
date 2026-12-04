@@ -176,8 +176,8 @@ impl Fixture {
     }
 }
 
-fn query(db: Db, since_last: Option<u64>) -> proto::HeadQuery {
-    proto::HeadQuery { database_id: Bytes::copy_from_slice(db.0.as_bytes()), since_last }
+fn query(db: Db) -> proto::HeadQuery {
+    proto::HeadQuery { database_id: Bytes::copy_from_slice(db.0.as_bytes()) }
 }
 
 fn watched(page: proto::PoolWatchPage, db: Db) -> Vec<(Lsn, proto::PoolWatchCursor)> {
@@ -378,7 +378,7 @@ async fn pool_watch_reports_a_retired_cursor_as_a_definite_database_change() {
 async fn serving_scope_reads_only_the_head_register_of_the_authorized_database() {
     let fixture = Fixture::new();
     let db = fixture.create("parked", 1).await;
-    let id = query(db, None).database_id;
+    let id = query(db).database_id;
     let before = fixture.log.head(&address(db)).await.unwrap().unwrap();
     fixture.take();
 
@@ -423,7 +423,7 @@ async fn a_heads_read_of_parked_databases_wakes_none() {
     let fixture = Fixture::new();
     let mut queries = Vec::new();
     for n in 1..=3 {
-        queries.push(query(fixture.create(&format!("parked{n}"), n).await, None));
+        queries.push(query(fixture.create(&format!("parked{n}"), n).await));
     }
     fixture.take();
     let heads = fixture.read(reader(&["parked1", "parked2", "parked3"]).await, &queries).await;
@@ -455,11 +455,14 @@ async fn heads_refuses_a_retired_head_without_refusing_other_databases() {
     let hidden = fixture.create("hidden", 4).await;
     let unknown = Db(Uuid::from_u128(5));
 
-    let queries = [query(awake, None), query(parked, None), query(ended, None), query(hidden, None), query(unknown, None), query(awake, Some(0))];
-    let heads = fixture.read(reader(&["awake", "parked", "ended"]).await, &queries[..5]).await;
+    let queries = [query(awake), query(parked), query(ended), query(hidden), query(unknown)];
+    let heads = fixture.read(reader(&["awake", "parked", "ended"]).await, &queries).await;
 
     let Some(Kind::Awake(head)) = &heads[0].head else { panic!("an awake head: {:?}", heads[0]) };
-    let (genesis, seal) = decode(head.sealed.as_ref().unwrap(), None).unwrap();
+    let evidence = head.sealed.as_ref().unwrap();
+    assert_eq!(evidence.kind(), proto::SealKind::Covering);
+    let (genesis, seal) = decode(evidence, None).unwrap();
+    assert_eq!(genesis.id(), writer.segment().id);
     assert!(seal.is_none());
     assert_eq!(genesis.predecessor_end(), Lsn(0));
     assert_eq!(heads[0].cut.as_ref().unwrap().position, 0);
@@ -493,7 +496,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     *fixture.changing.after_get.lock().unwrap() = Some(new);
     fixture.take();
 
-    let query = query(db, None);
+    let query = query(db);
     let route = HeadsRoute(fixture.heads.clone());
     let heads = route.bind(reader(&["awake"]).await, Some(hot.version.0)).heads(vec![query.clone()]).await.unwrap();
     let answer = &heads[0];
@@ -535,7 +538,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     fixture.log.drop_segment(&segment, checkpoint).await.unwrap();
     fixture.take();
 
-    let heads = fixture.read(reader(&["parked"]).await, &[query(db, None)]).await;
+    let heads = fixture.read(reader(&["parked"]).await, &[query(db)]).await;
     assert_eq!(heads[0].version, parked.version.0);
     assert_eq!(heads[0].cut.as_ref().unwrap().time_micros, Some(9));
     assert_eq!(heads[0].frame_digest.as_deref(), Some(digest.as_slice()));
@@ -565,7 +568,7 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
     }).await.unwrap().into_head();
     fixture.take();
 
-    let heads = fixture.read(reader(&["parked"]).await, &[query(db, None)]).await;
+    let heads = fixture.read(reader(&["parked"]).await, &[query(db)]).await;
     let Some(Kind::Parked(head)) = &heads[0].head else { panic!("expected a parked head: {heads:?}") };
     assert!(matches!(&head.evidence, Some(proto::parked_head::Evidence::FenceBacked(_))));
     assert_eq!(head.through, at.0);
@@ -585,9 +588,9 @@ async fn scoped_head_confirmation_checks_the_writer_epoch() {
     let epoch = hot.version.0;
     let principal = reader(&["awake"]).await;
     let route = HeadsRoute(Arc::clone(&fixture.heads));
-    let refused = route.bind(Arc::clone(&principal), Some(epoch + 1)).heads(vec![query(db, None)]).await.unwrap();
+    let refused = route.bind(Arc::clone(&principal), Some(epoch + 1)).heads(vec![query(db)]).await.unwrap();
     assert_eq!(refused[0].head, Some(refused_scope(db, epoch)));
-    let matching = route.bind(principal, Some(epoch)).heads(vec![query(db, None)]).await.unwrap();
+    let matching = route.bind(principal, Some(epoch)).heads(vec![query(db)]).await.unwrap();
     assert!(matches!(matching[0].head, Some(Kind::Awake(_))));
 }
 
@@ -596,7 +599,7 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     let fixture = Fixture::new();
     let db = fixture.create("orders", 1).await;
     let database = address(db);
-    let query = query(db, None);
+    let query = query(db);
     let cold = fixture.log.head(&database).await.unwrap().unwrap();
     let (hot, writer) = fixture.log.seal(&database, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
     let writer = SeatWriter::new(writer.unwrap(), Vec::new(), std::time::Instant::now);

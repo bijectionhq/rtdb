@@ -1875,7 +1875,7 @@ fn adapter_erase_is_its_own_command_and_lifecycle_belongs_to_the_control_plane()
 }
 
 fn head_query(byte: u8) -> proto::HeadQuery {
-    proto::HeadQuery { database_id: Bytes::from(vec![byte; 16]), since_last: None }
+    proto::HeadQuery { database_id: Bytes::from(vec![byte; 16]) }
 }
 
 fn parked(byte: u8) -> proto::HeadEvidence {
@@ -1904,6 +1904,32 @@ fn a_heads_read_names_each_database_once_and_is_answered_in_its_order() {
     assert!(validate::head_evidence(&asked, &[parked(1), parked(2)]).is_ok());
     assert!(validate::head_evidence(&asked, &[parked(2), parked(1)]).is_err(), "out of order");
     assert!(validate::head_evidence(&asked, &[parked(1)]).is_err(), "one evidence per query");
+}
+
+#[test]
+fn heads_proto_discards_reserved_query_and_awake_tags() {
+    let query = head_query(1);
+    let mut request = query.encode_to_vec();
+    request.extend_from_slice(&[0x10, 0x07]);
+    assert_eq!(proto::HeadQuery::decode(request.as_slice()).unwrap(), query);
+
+    let awake = proto::AwakeHead { sealed: Some(proto::SealEvidence::default()) };
+    let mut evidence = awake.encode_to_vec();
+    evidence.extend_from_slice(&[0x12, 0x01, 0x07]);
+    assert_eq!(proto::AwakeHead::decode(evidence.as_slice()).unwrap(), awake);
+}
+
+#[test]
+fn heads_validation_refuses_the_reserved_retired_head_tag() {
+    let mut evidence = parked(1);
+    evidence.head = None;
+    let mut reply = evidence.encode_to_vec();
+    reply.extend_from_slice(&[0x2a, 0x00]);
+    let reply = proto::HeadEvidence::decode(reply.as_slice()).unwrap();
+
+    assert!(reply.head.is_none());
+    let request = proto::HeadsRequest { databases: vec![head_query(1)] };
+    assert!(validate::head_evidence(&request, &[reply]).is_err());
 }
 
 struct ParkedHeads;

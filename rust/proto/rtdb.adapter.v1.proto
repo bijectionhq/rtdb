@@ -712,10 +712,11 @@ message HeadsRequest {
 }
 
 message HeadQuery {
+  reserved 2;
+  reserved "since_last";
+
   // 16 bytes.
   bytes database_id = 1;
-  // Seal paths are served by pool_watch.
-  optional uint64 since_last = 2 [deprecated = true];
 }
 
 message HeadsRead {
@@ -777,6 +778,9 @@ message PoolWatchSeals {
 
 // One database's head, as its head register held it at version.
 message HeadEvidence {
+  reserved 5;
+  reserved "ended";
+
   bytes database_id = 1;
   // The register's version, which rises by one with each seal of the head;
   // zero with a refusal.
@@ -784,7 +788,6 @@ message HeadEvidence {
   oneof head {
     AwakeHead awake = 3;
     ParkedHead parked = 4;
-    EndedHead ended = 5 [deprecated = true];
     Refusal refusal = 6;
   }
   // The serving scope at this version. Absent on a refusal.
@@ -798,10 +801,11 @@ message HeadEvidence {
 
 // Hot: one segment, one writer.
 message AwakeHead {
+  reserved 2;
+  reserved "path";
+
   // The observed segment's inline genesis. The batch seal is empty.
   SealEvidence sealed = 1;
-  // Seal paths are served by pool_watch.
-  repeated bytes path = 2 [deprecated = true];
 }
 
 // Cold: parked, and no keeper holds anything for it. The register's root
@@ -823,36 +827,6 @@ message ParkedHead {
     // The checkpoint's certified fenced end, with the signing keepers' certificate chains.
     // It binds scope.writer_epoch and cut, and confers no batch coverage.
     FenceBacked fence_backed = 7;
-  }
-}
-
-// Retired heads return CutRetired.
-message EndedHead {
-  message Moved {
-    string pool = 1;
-    bytes database_id = 2;
-  }
-  message Lost {
-    optional string pool = 1;
-    optional bytes successor_database_id = 2;
-  }
-  message Terminal {
-    // SegmentGenesis::bytes of the final segment, empty when the head was
-    // parked when it ended.
-    bytes last_genesis = 1;
-    bytes memo = 2;
-  }
-  uint64 end = 1;
-  // 32 bytes: the chain digest at end.
-  bytes chain = 2;
-  optional bytes root = 3;
-  // RootBasis::put.
-  bytes basis = 4;
-  uint64 last_masking = 5;
-  oneof cause {
-    Moved moved = 6;
-    Lost lost = 7;
-    Terminal terminal = 8;
   }
 }
 

@@ -621,7 +621,7 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
         match &evidence.head {
             Some(Head::Awake(awake)) => {
                 let (genesis, seal) = awake.sealed.as_ref().and_then(|sealed| decode(sealed, None).ok()).ok_or_else(invalid)?;
-                if seal.is_some() || !awake.path.is_empty() || genesis.predecessor_end().0 != cut.position
+                if seal.is_some() || genesis.predecessor_end().0 != cut.position
                     || genesis.db.db.0.to_be_bytes().as_slice() != query.database_id.as_ref()
                 { return Err(invalid()); }
             }
