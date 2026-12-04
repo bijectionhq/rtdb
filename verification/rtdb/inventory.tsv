@@ -269,7 +269,7 @@ rust/crates/tx/src/adapter/bounded_add.rs	sql_resolution_candidate	verus	keep	r-
 rust/crates/tx/src/guard_attribution.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 rust/crates/tx/src/hosted_control/direct_plan.rs	direct_archive_plan	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/tx/src/idempotency_window.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
-rust/crates/tx/src/resolver/control_order.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/tx/src/control_order.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/tx/src/resolver/footprint_grant.rs	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/tx/src/resolver/footprint_grant.rs	reclaim_kernel	verus	keep	r-w4-temporal	RTDB.Reclaim	design	active
 rust/crates/tx/src/resolver/owned_flight_decision.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active

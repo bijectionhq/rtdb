@@ -3,7 +3,7 @@ use rtdb_types::{CatalogCut, OWNED_ATTEMPT_RELATION, OwnedRelation};
 use rtdb_format::PlacedAttemptScope;
 use rtdb_fold::OwnedWorld;
 
-use super::control_order::{LandingMarker, landing_marker_matches};
+use crate::control_order::{LandingMarker, landing_marker_matches};
 use super::prepared_landing_basis::{LandingBasis, prepared_authority_matches, select_generation};
 use super::*;
 

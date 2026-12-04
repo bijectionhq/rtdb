@@ -20,12 +20,12 @@
     "skip_later_stamp": {
       "defect": "A matching first control hides a stale later stamp.",
       "mutate": [{
-        "file": "rust/crates/tx/src/resolver/control_order.rs",
+        "file": "rust/crates/tx/src/control_order.rs",
         "find": "        if !revision_matches(stamp.observed, stamp.expected) {",
         "replace": "        if index == 0 && !revision_matches(stamp.observed, stamp.expected) {"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/resolver/control_order.rs",
+        "file": "rust/crates/tx/src/control_order.rs",
         "function": "hosted_stamps_current",
         "category": "invariant not satisfied at end of loop body"
       }],

@@ -265,7 +265,7 @@
   - `replay_admission` → `multi/src/replay_admission.rs`.
 - **Missing code deletions.** Areas "retired with their mechanism" leave their production code with no deletion row in section E and no owner:
   - `tx/src/hosted_control/direct_plan.rs` (`direct_archive_plan`);
-  - `tx/src/resolver/{prepared_landing_basis,owned_flight_decision,control_order}.rs` and `index/src/prepared_order.rs`;
+  - `tx/src/resolver/{prepared_landing_basis,owned_flight_decision}.rs`, `tx/src/control_order.rs` and `index/src/prepared_order.rs`;
   - `format/src/stage_journal.rs` and `types/src/journal_evidence.rs` (`sealed_stage_audit`);
   - `node/src/node/{transaction_evidence.rs,owned_changes/group.rs}`;
   - `flight-sql/src/v1/store/read_reply.rs`;

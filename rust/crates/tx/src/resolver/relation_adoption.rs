@@ -36,7 +36,9 @@ use rtdb_fold::{
 };
 
 use crate::{Documents, TxOp, source::Operation};
-use super::{OpenTransaction, control_order::revision_matches, no_owned_principal, overflow};
+use crate::control_order::revision_matches;
+
+use super::{OpenTransaction, no_owned_principal, overflow};
 
 const MAX_EVENTS: i64 = 4096;
 const MAX_FILES: usize = 64;

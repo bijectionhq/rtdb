@@ -2,7 +2,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, Value
 
 use crate::{HostedControlWrite, TxOp, source::Operation};
 
-use super::control_order::{fingerprint_matches, hosted_check_for_refusal};
+use crate::control_order::{fingerprint_matches, hosted_check_for_refusal};
 
 const BUSINESS: &str = "bj_fact_root_receipts";
 const RECEIPT_BUDGET: &str = "receipt_budget:";

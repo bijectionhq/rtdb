@@ -14,6 +14,7 @@ mod idempotency_window;
 mod replay_submission;
 mod bounded_retry;
 mod resolver;
+mod control_order;
 mod resolve;
 pub mod writer;
 pub use resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest};

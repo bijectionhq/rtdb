@@ -21,6 +21,7 @@ use rtdb_types::{ROOT_ROW_CARRIERS, RootRowCarrier, SHARED_COLUMN_CARRIERS, Shar
 use tokio_util::sync::CancellationToken;
 
 use crate::bounded_retry::is_bounded_receipts_table;
+use crate::control_order;
 use crate::replay_submission::{ReplaySubmission, duplicate_replay, is_replay_table, replay_table};
 use crate::resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest};
 use crate::source_failure::{self, SourceFailure};
@@ -43,7 +44,6 @@ mod prepared_landing_basis;
 pub(crate) use prepared_landing::{PreparedLanding, is_landing as is_prepared_landing};
 mod constraint_receipt;
 mod resolution_candidate;
-mod control_order;
 mod footprint_grant;
 mod footprint_grant_state;
 pub use footprint_grant_state::FootprintGrantOptions;

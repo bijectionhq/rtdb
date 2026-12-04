@@ -4,7 +4,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use super::control_order::{HostedStamp, hosted_stamps_current};
+use crate::control_order::{HostedStamp, hosted_stamps_current};
 
 pub(super) enum ControlDecision {
     StaleAuthority,

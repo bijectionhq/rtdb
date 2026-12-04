@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use crate::HostedControlWrite;
 
 use super::*;
-use super::control_order::HostedStamp;
+use crate::control_order::HostedStamp;
 use super::owned_flight_decision::{ControlDecision, check_controls};
 
 #[derive(serde::Deserialize)]
