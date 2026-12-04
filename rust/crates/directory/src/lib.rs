@@ -8,7 +8,6 @@
 //! conditional writes.
 
 use std::fmt;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use rtdb_types::{Anomaly, AnomalyCategory};
 use serde::{Deserialize, Serialize};
@@ -33,10 +32,6 @@ pub type Millis = i64;
 
 /// The code of an anomaly after which a write may or may not have applied: re-read before acting.
 pub const OUTCOME_UNKNOWN: &str = "rtdb.directory/outcome-unknown";
-
-pub fn now_ms() -> Millis {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_millis() as Millis).unwrap_or(0)
-}
 
 macro_rules! component {
     ($(#[$meta:meta])* $name:ident) => {

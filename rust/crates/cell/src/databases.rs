@@ -8,7 +8,8 @@
 use std::sync::Arc;
 
 use rtdb_db::{ColdImage, Collector, DomainStorage, LogEnded, MultiDatabase, ParentRoots};
-use rtdb_directory::{Domain, Pool, Registers, now_ms};
+use rtdb_directory::{Domain, Pool, Registers};
+use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_directory::registers::member::{MemberKey, MemberRecord, MemberRole};
 use rtdb_identity::{NodeIdentity, admit_pool};
 use rtdb_types::Result;
@@ -176,7 +177,7 @@ impl MemberWorkers {
 impl rtdb_db::WorkerDirectory for MemberWorkers {
     /// The workers serving and unexpired by this node's clock.
     async fn workers(&self, _domain: &rtdb_db::DomainId) -> Result<Vec<(rtdb_identity::NodeId, std::net::SocketAddr)>> {
-        let now = now_ms();
+        let now = SystemClock.unix_millis();
         Ok(self.records().await?
             .into_iter()
             .filter(|(_, record)| record.is_worker(now))

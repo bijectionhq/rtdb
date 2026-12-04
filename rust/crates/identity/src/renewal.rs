@@ -19,7 +19,7 @@
 
 use std::{
     sync::Arc,
-    time::{Duration, SystemTime},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use parking_lot::Mutex;
@@ -30,6 +30,10 @@ use crate::{IdentityPort, NodeIdentity};
 /// The process clock. The simulator supplies its own.
 pub trait Clock: Send + Sync {
     fn now(&self) -> SystemTime;
+
+    fn unix_millis(&self) -> i64 {
+        self.now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_millis() as i64).unwrap_or(0)
+    }
 }
 
 pub struct SystemClock;
@@ -260,4 +264,21 @@ fn install(identity: &NodeIdentity, hooks: &Hooks) -> rtdb_types::Result<()> {
 async fn renew(identity: &NodeIdentity, port: &dyn IdentityPort, now: SystemTime) -> rtdb_types::Result<()> {
     let certificate = port.renew(identity.key()).await?;
     identity.install(certificate, now)
+}
+
+#[cfg(test)]
+mod register_time_tests {
+    use super::{Clock, Duration, SystemTime, UNIX_EPOCH};
+
+    struct FixedTime(SystemTime);
+
+    impl Clock for FixedTime {
+        fn now(&self) -> SystemTime { self.0 }
+    }
+
+    #[test]
+    fn register_time_truncates_to_milliseconds_and_clamps_at_the_epoch() {
+        assert_eq!(FixedTime(UNIX_EPOCH + Duration::from_micros(1_234)).unix_millis(), 1);
+        assert_eq!(FixedTime(UNIX_EPOCH - Duration::from_secs(1)).unix_millis(), 0);
+    }
 }

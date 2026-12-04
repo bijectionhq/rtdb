@@ -10,7 +10,8 @@ use rtdb_adapter::LifecycleBackend;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_db::CredentialRef;
-use rtdb_directory::{Cell, Db, Pool, Registers, now_ms};
+use rtdb_directory::{Cell, Db, Pool, Registers};
+use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_directory::registers::retry::RetryId;
 use rtdb_directory::registers::named::{LossRecord, LossStage, NamedRecord, SurvivingCut};
 use rtdb_directory::registers::name::NameRecord;
@@ -510,7 +511,7 @@ async fn a_fork_decision_outlives_its_retry_timer_and_replays_without_acting() {
     assert_eq!(api.bind("alice").fork(fork(2, "elsewhere", replay)).await, Err(Reason::KeyConflict(Empty {})), "a different decision");
     assert_eq!(api.bind("bob").fork(fork(2, "copy", replay)).await, Err(Reason::NoDecision(Empty {})), "keys are per principal");
 
-    let later = now_ms() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
+    let later = SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
     assert_eq!(api.expire_due(later).await.unwrap(), 2, "the create's timer and the fork's");
     assert_eq!(api.bind("alice").fork(fork(2, "copy", replay)).await, Ok(forked.clone()), "the decision outlives its timer");
     assert_eq!(api.bind("alice").fork(fork(2, "copy", order)).await, Ok(forked), "an ordered retry answers it too");
@@ -552,8 +553,8 @@ async fn retry_records_expire_by_their_timer() {
     api.bind("alice").create(create("orders", 1)).await.expect("create");
     let id = RetryId::new("alice", &retry_key(1));
     assert!(registers.retries().retry(&Cell::new("c"), &id).await.unwrap().is_some());
-    assert_eq!(api.expire_due(now_ms()).await.unwrap(), 0, "not due yet");
-    let later = now_ms() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
+    assert_eq!(api.expire_due(SystemClock.unix_millis()).await.unwrap(), 0, "not due yet");
+    let later = SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
     assert_eq!(api.expire_due(later).await.unwrap(), 1);
     assert!(registers.retries().retry(&Cell::new("c"), &id).await.unwrap().is_none());
     // The key is free again: another request under it acts.
@@ -1014,7 +1015,7 @@ async fn a_retried_admin_create_answers_the_same_database_and_its_id_binds_no_ot
     assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("other", Some(LEDGER))).await, Err(Reason::KeyConflict(Empty {})));
     assert!(registers.names().name(&pool("p"), "other").await.unwrap().is_none());
 
-    let later = now_ms() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
+    let later = SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
     api.expire_due(later).await.unwrap();
     assert_eq!(api.create_deployment(&Caller::Control, &request).await, first, "past its record, the name that binds the id answers");
 }
@@ -1025,7 +1026,7 @@ async fn an_admin_create_under_an_id_whose_database_ended_is_gone() {
     let (api, _) = local(&registers);
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
     api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await.expect("delete");
-    api.expire_due(now_ms() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
+    api.expire_due(SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
     assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("ledger2", Some(LEDGER))).await, Err(rtdb_adapter::gone(GoneCause::Dropped)));
     assert!(registers.names().name(&pool("p"), "ledger2").await.unwrap().is_none());
 }
@@ -1046,7 +1047,7 @@ async fn an_admin_delete_answers_the_deadline_its_drop_recorded_on_every_retry()
     assert_eq!(proof.unreadable_by_micros, dropped.unreadable_by_micros);
     assert_eq!(proto::Dropped::decode(proof.proof.as_slice()).unwrap(), dropped, "the proof is the recorded Dropped");
 
-    api.expire_due(now_ms() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
+    api.expire_due(SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
     assert_eq!(api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await, Err(rtdb_adapter::gone(GoneCause::Dropped)));
 }
 
@@ -1065,7 +1066,7 @@ async fn an_admin_create_of_a_live_id_whose_named_hint_is_gone_is_refused() {
     let (api, _) = local(&registers);
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
     registers.named_records().forget_named(&Cell::new("c"), db_of(&LEDGER)).await.unwrap();
-    api.expire_due(now_ms() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
+    api.expire_due(SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
     assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("other", Some(LEDGER))).await, Err(Reason::Forbidden(Empty {})));
     assert!(registers.names().name(&pool("p"), "other").await.unwrap().is_none(), "no second name binds the live database");
 }

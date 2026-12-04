@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use rtdb_directory::{Cell, Db, FileStore, NodeId, Pool, Registers, now_ms};
+use rtdb_directory::{Cell, Db, FileStore, NodeId, Pool, Registers};
+use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_directory::registers::member::{MemberRecord, MemberRole};
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::{RouteRecord, Tier};
@@ -121,7 +122,7 @@ impl Cluster {
         let node = format!("{pool}-node");
         let record = MemberRecord {
             role: MemberRole::Node, zone: "a".into(), addr: "127.0.0.1:7000".into(), key_digest: "00".into(), peer_cache: None, cache: None,
-            reads_up_to: 1, draining: false, utilization: 0.0, expires_at: now_ms() + 600_000,
+            reads_up_to: 1, draining: false, utilization: 0.0, expires_at: SystemClock.unix_millis() + 600_000,
         };
         self.registers.members().advertise_member(&pool, &NodeId::new(&node), &record).await.unwrap();
     }

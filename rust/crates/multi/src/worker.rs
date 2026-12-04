@@ -10,7 +10,8 @@
 
 use std::time::Duration;
 
-use rtdb_directory::{NodeId, Registers, now_ms};
+use rtdb_directory::{NodeId, Registers};
+use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_directory::registers::member::{MemberRecord, MemberRole};
 use rtdb_identity::NodeIdentity;
 use rtdb_types::Result;
@@ -43,7 +44,7 @@ pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToke
         role: MemberRole::Worker,
         zone: zone.clone(), addr: addr.clone(), key_digest: String::new(), peer_cache: peer_cache.clone(), cache: cache.clone(),
         reads_up_to: rtdb_db::FormatFloor::READ.v as u32, draining, utilization: 0.0,
-        expires_at: now_ms() + member_ttl.as_millis() as i64,
+        expires_at: SystemClock.unix_millis() + member_ttl.as_millis() as i64,
     };
     let refresh = {
         let (registers, pool, node, cancellation, record) = (registers.clone(), pool.clone(), node.clone(), cancellation.clone(), record.clone());

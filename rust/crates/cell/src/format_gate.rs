@@ -13,7 +13,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_directory::{NodeId, Pool, Registers, now_ms};
+use rtdb_directory::{NodeId, Pool, Registers};
+use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_directory::registers::member::records_format_gate;
 
 use crate::rank::{K, Neighbourhood};
@@ -50,7 +51,7 @@ impl PoolFormatGate {
         let around = Neighbourhood::of(&self.registers, &self.pool, &me, K).await?;
         let workers = self.workers.records().await?;
         let records = around.nodes().iter().map(|candidate| &candidate.record).chain(workers.iter().map(|(_, record)| record));
-        Ok(records_format_gate(records, now_ms()))
+        Ok(records_format_gate(records, SystemClock.unix_millis()))
     }
 }
 
@@ -80,7 +81,7 @@ mod tests {
     fn record(reads_up_to: u32) -> MemberRecord {
         MemberRecord {
             role: MemberRole::Node, zone: "a".into(), addr: "n:1".into(), key_digest: "00".into(), peer_cache: None, cache: None,
-            reads_up_to, draining: false, utilization: 0.0, expires_at: now_ms() + 60_000,
+            reads_up_to, draining: false, utilization: 0.0, expires_at: SystemClock.unix_millis() + 60_000,
         }
     }
 

@@ -12,7 +12,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_directory::{Cell, Db, FormatVersion, Millis, Pool, Put, Registers, Tagged, now_ms};
+use rtdb_directory::{Cell, Db, FormatVersion, Millis, Pool, Put, Registers, Tagged};
+use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_directory::registers::member::MemberRecord;
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::{RouteRecord, Tier};
@@ -72,7 +73,7 @@ impl Edge {
 
     /// The pool `name` routes to, from the cache or `route/`.
     pub async fn route(&self, name: &str) -> Result<Pool> {
-        let now = now_ms();
+        let now = SystemClock.unix_millis();
         if let Some(pool) = self.fresh(self.routes.lock().get(name), now) { return Ok(pool); }
         let Some(route) = self.registers.routes().route(&self.cell, name).await? else {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/unknown-name", format!("{name} has no route")));
@@ -99,7 +100,7 @@ impl Edge {
 
     /// The ranked members for `db` in `pool`, cached: a stale ring sends a request to a node that redirects it.
     pub async fn ring(&self, pool: &Pool, db: Db) -> Result<Vec<Candidate>> {
-        let now = now_ms();
+        let now = SystemClock.unix_millis();
         if let Some(ring) = self.fresh(self.rings.lock().get(&(pool.clone(), db)), now) { return Ok(ring); }
         let ranked = rank::rank(&self.registers, pool, &db.to_string(), K, now, self.format).await?;
         self.rings.lock().insert((pool.clone(), db), Cached { value: ranked.clone(), at: now });

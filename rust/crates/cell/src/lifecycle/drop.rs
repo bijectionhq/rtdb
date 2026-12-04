@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use logkeeper_contract::Head;
-use rtdb_directory::{Db, now_ms};
+use rtdb_directory::{Db};
+use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_directory::registers::due::DueKind;
 use rtdb_directory::registers::dropped::DropRecord;
 use rtdb_log::log_error;
@@ -75,7 +76,7 @@ impl CellLifecycle {
                 // drop were never retried. An `awake` marker on a `Cold` head settles without waking it, and on the
                 // `End` runs the disposal backstop (`Runner::backstop_disposal`). If the drop never seals and the
                 // database is woken later, it is one more cover of that writer, under the wake's own window key.
-                self.arm(&awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake), None).await?;
+                self.arm(&awake_marker(&self.options.pool, db, SystemClock.unix_millis(), self.options.timing.awake), None).await?;
                 self.record_drop(db).await?;
                 ended(self.seal(db, version, decide::end(current.value.recorded())).await?)?;
             }

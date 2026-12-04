@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_directory::{Cell, Db, Expect, FileStore, Millis, NodeId, Pool, Registers, now_ms};
+use rtdb_directory::{Cell, Db, Expect, FileStore, Millis, NodeId, Pool, Registers};
+use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_directory::registers::due::{DueKind, DueMarker};
 use rtdb_directory::registers::member::MemberRecord;
 use rtdb_directory::registers::named::SurvivingCut;
@@ -984,7 +985,7 @@ async fn created(node: &Node, name: &str) -> Db {
 async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest) {
     let record = MemberRecord {
         role: rtdb_directory::registers::member::MemberRole::Node, zone: "a".into(), addr: format!("{name}:7000"), key_digest: writer_digest(me), peer_cache: None, cache: None,
-        reads_up_to: 1, draining: false, utilization: 0.0, expires_at: now_ms() + 3_600_000,
+        reads_up_to: 1, draining: false, utilization: 0.0, expires_at: SystemClock.unix_millis() + 3_600_000,
     };
     registers.members().advertise_member(pool, &NodeId::new(name), &record).await.expect("advertise");
 }
@@ -1007,7 +1008,7 @@ pub fn runner_of(registers: &Registers, storage: &Arc<FakeStorage>, pool: &Pool,
 /// Fires every `dispose` marker of `db`, once each.
 pub async fn fire_disposals(registers: &Registers, runner: &Runner, pool: &Pool, db: Db) {
     for marker in markers(registers, pool, db, DueKind::Dispose).await {
-        runner.fire(&marker, now_ms()).await.expect("dispose");
+        runner.fire(&marker, SystemClock.unix_millis()).await.expect("dispose");
     }
 }
 

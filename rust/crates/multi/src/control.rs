@@ -35,7 +35,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{Cell, Db, Domain, Pool, Registers, now_ms};
+use rtdb_directory::{Cell, Db, Domain, Pool, Registers};
+use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::Tier;
 use rtdb_identity::{Certified, NodeIdentity};
@@ -229,7 +230,7 @@ impl ControlPlane {
     /// the writer a `Redirect` names. `Elsewhere` is answered as is; the caller decides whether to follow the pool.
     async fn act(&self, pool: &Pool, db: Option<Db>, act: &Act) -> Result<Acted> {
         let key = db.map_or_else(|| act.name().to_owned(), |db| db.to_string());
-        let ranked = rank::rank(self.registers(), pool, &key, K, now_ms(), None).await?;
+        let ranked = rank::rank(self.registers(), pool, &key, K, SystemClock.unix_millis(), None).await?;
         let mut targets: Vec<Candidate> = ranked.into_iter().take(CANDIDATES).collect();
         targets.reverse();
         let request = peer::Request::Act(act.clone());

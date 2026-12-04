@@ -1,5 +1,6 @@
 use rtdb_db::Roll;
-use rtdb_directory::{Db, now_ms};
+use rtdb_directory::{Db};
+use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_log::log_error;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -107,7 +108,7 @@ impl CellLifecycle {
             Reseal::Reseal => {}
         }
         // Timer before decision: a roll's CAS, in place or by teardown, installs a segment of this node.
-        let awake = awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake);
+        let awake = awake_marker(&self.options.pool, db, SystemClock.unix_millis(), self.options.timing.awake);
         self.arm(&awake, None).await?;
         match writer.roll().await? {
             Roll::InPlace(_) => {

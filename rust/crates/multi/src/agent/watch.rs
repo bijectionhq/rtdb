@@ -235,7 +235,8 @@ mod tests {
     use rtdb_cell::timers::{Requests, Runner, TimerSink};
     use rtdb_db::{LogEnded, Obligation, ObligationReason, ObligationSet, ObligationSink};
     use rtdb_directory::registers::due::{DueKind, DueMarker};
-    use rtdb_directory::{FileStore, Millis, Pool, Registers, now_ms};
+    use rtdb_directory::{FileStore, Millis, Pool, Registers};
+use rtdb_identity::{Clock as _, SystemClock};
     use rtdb_log::PoolLog;
     use rtdb_types::Timestamp;
 
@@ -249,7 +250,7 @@ mod tests {
         fn end_unbound(&self, db: Db, _name: Option<String>) -> Fut<'_, Outcome> { unreachable!("{db}") }
         fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> { unreachable!("{:?}", ended.db()) }
         fn erase(&self, db: Db) -> Fut<'_, ()> {
-            self.erased.lock().push((db, now_ms()));
+            self.erased.lock().push((db, SystemClock.unix_millis()));
             Box::pin(async { Ok(()) })
         }
         fn close_fork_edge(&self, parent: Db, _child: Db) -> Fut<'_, ()> { unreachable!("{parent}") }
@@ -274,7 +275,7 @@ mod tests {
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
         let pool = Pool::new("pool");
         let db = Db(uuid::Uuid::from_u128(7));
-        let due = now_ms() + 60_000;
+        let due = SystemClock.unix_millis() + 60_000;
         let set = ObligationSet { through: 3, obligations: vec![Obligation { at: Timestamp(due * 1_000), reason: ObligationReason::Erase }] };
         TimerSink::new(registers.clone(), pool.clone(), "writer").arm(db.0, &set).await.expect("armed with the erase");
         let requests = Arc::new(ErasesOnly::default());
@@ -317,7 +318,7 @@ mod tests {
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
         let pool = Pool::new("pool");
         let db = Db(uuid::Uuid::from_u128(8));
-        let due = now_ms();
+        let due = SystemClock.unix_millis();
         let set = ObligationSet { through: 3, obligations: vec![Obligation { at: Timestamp(due * 1_000), reason: ObligationReason::Erase }] };
         TimerSink::new(registers.clone(), pool.clone(), "writer").arm(db.0, &set).await.expect("armed with the erase");
         let requests = Arc::new(FailsOnce::default());
@@ -353,7 +354,7 @@ mod tests {
             fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome> { self.inner.end_unbound(db, name) }
             fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> { self.inner.dispose(ended) }
             fn erase(&self, db: Db) -> Fut<'_, ()> {
-                self.inner.erased.lock().push((db, now_ms()));
+                self.inner.erased.lock().push((db, SystemClock.unix_millis()));
                 Box::pin(async { Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Busy,
                     "rtdb.multi/erase-audit-unfinished", "a pass within the margin, its incident raised")) })
             }
@@ -366,7 +367,7 @@ mod tests {
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
         let pool = Pool::new("pool");
         let db = Db(uuid::Uuid::from_u128(9));
-        let due = now_ms();
+        let due = SystemClock.unix_millis();
         let set = ObligationSet { through: 3, obligations: vec![Obligation { at: Timestamp(due * 1_000), reason: ObligationReason::Erase }] };
         TimerSink::new(registers.clone(), pool.clone(), "writer").arm(db.0, &set).await.expect("armed with the erase");
         let requests = Arc::new(AlwaysUnfinished::default());
@@ -404,7 +405,7 @@ mod tests {
                 } else {
                     Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Busy, rtdb_db::DISPOSAL_AWAITS_DESTROY, "a destroy is owed"))
                 };
-                let retry = crate::agent::disposal_deferred(disposed, now_ms());
+                let retry = crate::agent::disposal_deferred(disposed, SystemClock.unix_millis());
                 Box::pin(async move { retry })
             }
             fn erase(&self, db: Db) -> Fut<'_, ()> { self.inner.erase(db) }
@@ -438,11 +439,11 @@ mod tests {
         };
         let prefix = armed[0].prefix();
 
-        let first = now_ms();
+        let first = SystemClock.unix_millis();
         assert_eq!(runner.pass_prefix(prefix, first).await.unwrap(), 1, "the deferral settles the marker that fired");
         let retry = dispose(&registers).await;
         assert_eq!(retry.len(), 1, "and arms the next one");
-        assert!((first + crate::agent::DISPOSAL_RETRY_MS..=now_ms() + crate::agent::DISPOSAL_RETRY_MS).contains(&retry[0].at),
+        assert!((first + crate::agent::DISPOSAL_RETRY_MS..=SystemClock.unix_millis() + crate::agent::DISPOSAL_RETRY_MS).contains(&retry[0].at),
             "thirty seconds on: {} after {first}", retry[0].at);
         assert_eq!(runner.pass_prefix(prefix, retry[0].at - 1).await.unwrap(), 0, "not before then");
 

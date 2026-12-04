@@ -36,7 +36,7 @@ Status:
 | `db/src/multi/store_hold.rs:449` | `SystemTime::now` | lease | The wall half of the same `DeliveryDeadline`, relayed to the gateway; it can only end delivery earlier. | kept: the runtime has no wall clock |
 | `db/src/multi/timed_store.rs:125` | `tokio::time::Instant::now` | pacing | Bounds the wait for the Kernel's authorization; every admission is judged again by `admit_timed` on a fresh witness. | runtime clock |
 | `log/src/signed_time.rs:49` | `Instant::now` | pacing | When a witness started waiting unfolded, so the writer appends a `Beacon` (`beacon_due`). | runtime clock |
-| `directory/src/lib.rs:39` | `SystemTime::now` (`now_ms`) | pacing | Member, keeper-hint and retry-record TTLs in the registers: routing, failover candidacy and the format gate are hints a keeper fence or an install refusal backs (`writer_silent`, `format_gate.rs` module doc). | kept: the registers' TTLs are wall-clock by contract between nodes |
+| Directory register callers | `Clock::unix_millis` | pacing | Members, keeper hints and retry records use Unix millisecond deadlines. | injected in the callers |
 | `log/src/seat_writer.rs` (`Stand::seated`) | `Instant::now` | pacing | When a segment's writer was seated or rolled in place, so the writer reseals one `roll_lead` before its lifetime (`needs_reseal`); lateness is judged by witness (ER-11). | runtime clock |
 | `multi/src/agent.rs:124` | `Instant::now` | pacing | A tenancy's last use, for parking an idle database (`watch.rs`). | runtime clock |
 | `multi/src/agent.rs:278` | `Instant::now` | pacing | Same. | runtime clock |
@@ -101,7 +101,3 @@ The certificate checks are the only decisions on a clock, and they read the inje
 - `a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_by_and_raised_past_it` and `a_puncture_is_late_by_keeper_witnessed_time_and_never_by_the_nodes_clock` (`db/src/multi/tests/erasure.rs`).
 - `a_spent_unwrap_pace_refills_on_the_runtime_clock` (`multi/src/agent/admission.rs`) and `a_cached_read_falls_due_on_the_runtime_clock` (`cell/src/format_gate.rs`) run the pacing on a paused runtime clock.
 - `a_provider_lease_expires_on_the_runtime_clock` (`storage/src/read_lease.rs`) and `an_answer_window_closes_on_the_runtime_clock` (`storage/src/sealing/delivery.rs`) expire a lease on a paused runtime clock, its wall half still open.
-
-## Left to do
-
-- `directory::now_ms` becomes an injected register clock once the `multi` agent, worker, control plane and relay take one.

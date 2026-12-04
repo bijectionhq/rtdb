@@ -4,7 +4,8 @@
 
 use std::time::Duration;
 
-use rtdb_directory::{Db, NodeId as MemberNode, Pool, Registers, now_ms};
+use rtdb_directory::{Db, NodeId as MemberNode, Pool, Registers};
+use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_flight_sql::{AdapterHandoffHook, HandedOff};
 use rtdb_identity::NodeIdentity;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -35,7 +36,7 @@ impl HandToSuccessor {
 
     async fn ask_seal(&self, handed: HandedOff) -> Result<()> {
         let db_id = LineageDbId(uuid::Uuid::from_bytes(handed.database.0));
-        let ranked = rank::successors(&self.registers, &self.pool, &Db(db_id.0).to_string(), &self.member, now_ms()).await?;
+        let ranked = rank::successors(&self.registers, &self.pool, &Db(db_id.0).to_string(), &self.member, SystemClock.unix_millis()).await?;
         let successor = ranked.into_iter().next().ok_or_else(|| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-successor", "No other node of the pool ranks for the database")
         })?;
@@ -101,7 +102,7 @@ mod tests {
         let record = MemberRecord {
             role: rtdb_directory::registers::member::MemberRole::Node, zone: "a".into(), addr,
             key_digest: writer_digest(identity.key().digest()), peer_cache: None, cache: None,
-            reads_up_to: 1, draining: false, utilization: 0.0, expires_at: now_ms() + 3_600_000,
+            reads_up_to: 1, draining: false, utilization: 0.0, expires_at: SystemClock.unix_millis() + 3_600_000,
         };
         registers.members().advertise_member(&Pool::new("pool"), &MemberNode::new(identity.node().to_string()), &record).await.unwrap();
     }

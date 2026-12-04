@@ -28,7 +28,8 @@ use rtdb_db::{
     ChildBirth, ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, JobPacing, LogEnded, MultiDatabase, Reclamation, ResealRefused,
     Roll, SourceBinding, SourceCursor, SourceFactories, SourceStart, Withdrawn, Won, unknown_source_kind,
 };
-use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
+use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers};
+use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_directory::registers::member::{MemberKey, MemberRecord};
 use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_directory::registers::ring_position;
@@ -439,7 +440,7 @@ impl Agent {
             Ok(Versioned { value: Head::Hot { writer, .. }, .. }) if writer != self.writer_key => writer,
             _ => return Ok(false),
         };
-        let now = now_ms();
+        let now = SystemClock.unix_millis();
         let advertised = self.registers.members().member_by_writer(&self.pool, &writer_digest(writer)).await.ok().flatten();
         Ok(!advertised.is_some_and(|(_, record)| record.expires_at > now))
     }
@@ -727,7 +728,7 @@ impl Agent {
     async fn move_all(&self) {
         let pace = Duration::from_secs(1) / self.options.drain_per_second.max(1);
         for db in self.cell.storm_order() {
-            let now = now_ms();
+            let now = SystemClock.unix_millis();
             let ranked = rank::successors(&self.registers, &self.pool, &db.to_string(), &self.member, now).await.unwrap_or_default();
             let successor = ranked.iter()
                 .find_map(|candidate| Some((parse_writer(&candidate.record.key_digest)?, candidate.record.addr.clone())));
@@ -767,13 +768,13 @@ impl Agent {
     }
 
     async fn dispose_step(&self, ended: LogEnded) -> Result<Option<Millis>> {
-        if let Some(retry) = disposal_deferred(self.databases.dispose(ended).await, now_ms())? {
+        if let Some(retry) = disposal_deferred(self.databases.dispose(ended).await, SystemClock.unix_millis())? {
             return Ok(Some(retry));
         }
         match Reclamation::over(&self.databases.storage()).collect_disposed(ended.db()).await {
             Ok(DisposalProgress::Gone) => Ok(None),
-            Ok(DisposalProgress::Remaining { until }) => Ok(Some(until.0.div_euclid(1_000).max(now_ms() + 1_000))),
-            Err(error) if error.code == "rtdb/not-disposed" || error.code == rtdb_db::DISPOSAL_AWAITS_DESTROY => Ok(Some(now_ms() + DISPOSAL_RETRY_MS)),
+            Ok(DisposalProgress::Remaining { until }) => Ok(Some(until.0.div_euclid(1_000).max(SystemClock.unix_millis() + 1_000))),
+            Err(error) if error.code == "rtdb/not-disposed" || error.code == rtdb_db::DISPOSAL_AWAITS_DESTROY => Ok(Some(SystemClock.unix_millis() + DISPOSAL_RETRY_MS)),
             Err(error) => Err(error),
         }
     }
@@ -790,7 +791,7 @@ impl Agent {
             reads_up_to: rtdb_db::FormatFloor::READ.v as u32,
             draining: self.is_draining(),
             utilization: (held as f64 / self.options.admission.max_open.max(1) as f64).min(1.0),
-            expires_at: now_ms() + self.options.member_ttl.as_millis() as i64,
+            expires_at: SystemClock.unix_millis() + self.options.member_ttl.as_millis() as i64,
         }
     }
 }

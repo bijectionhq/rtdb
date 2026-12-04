@@ -13,7 +13,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use rtdb_directory::{Millis, NodeId as MemberNode, Pool, Registers, now_ms};
+use rtdb_directory::{Millis, NodeId as MemberNode, Pool, Registers};
+use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_directory::registers::member::MemberRecord;
 use rtdb_storage::peer_cache::{NodeId, ZonePeers};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -125,7 +126,7 @@ impl ZonePeers for RosterPeers {
     fn peers(&self) -> Vec<(NodeId, SocketAddr)> {
         let (stale, peers): (bool, Vec<(NodeId, SocketAddr)>) = {
             let snapshot = self.snapshot.lock();
-            let now = now_ms();
+            let now = SystemClock.unix_millis();
             let stale = snapshot.read_at.is_none_or(|at| at.elapsed() >= PEERS_FRESH);
             (stale, snapshot.peers.iter().filter(|(_, _, expires_at)| *expires_at > now).map(|(id, addr, _)| (*id, *addr)).collect())
         };
