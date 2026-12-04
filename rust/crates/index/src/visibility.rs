@@ -14,6 +14,7 @@ pub fn project<T>(winner: T, can_read: bool) -> Option<T> {
     }
 }
 
+#[path = "visibility/winner.rs"]
 mod winner;
 
 #[cfg(not(verus_keep_ghost))]
