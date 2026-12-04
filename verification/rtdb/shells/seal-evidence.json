@@ -73,7 +73,7 @@
       ],
       "require": {
         "a fresh erase faults rather than replying without evidence": "if\\s+fresh\\s+\\&\\&\\s+seal\\s+==\\s+EraseSeal::Unavailable\\s+\\{\\s+return\\s+Err\\(Anomaly::fault\\(\"rtdb\\.adapter/erase\\-unsealed\",",
-        "an erase retries from its kept seal and returns the winning bytes": "if\\s+let\\s+Some\\(kept\\)\\s+=\\s+super::erase_progress::seal\\(store,\\s+domain,\\s+database,\\s+key\\)\\.await\\?\\s+\\{\\s+return\\s+crate::erasure_writer::WriterSeal::decode\\(\\&kept\\)\\.map\\(EraseSeal::Exact\\)[\\s\\S]*?self\\.db\\.write_view\\(\\)\\.exact_seal\\(position\\)\\.await\\?[\\s\\S]*?super::erase_progress::record_seal\\(publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+key,\\s+bytes::Bytes::from\\(bytes\\)\\)\\.await\\?;\\s+publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+let\\s+kept\\s+=\\s+super::erase_progress::seal\\(store,\\s+domain,\\s+database,\\s+key\\)\\.await\\?"
+        "an erase retries from its kept seal and returns the winning bytes": "if\\s+let\\s+Some\\(kept\\)\\s+=\\s+super::erase_progress::seal\\(store,\\s+domain,\\s+database,\\s+key\\)\\.await\\?\\s+\\{\\s+return\\s+rtdb_log::WriterSeal::decode\\(\\&kept\\)\\.map\\(EraseSeal::Exact\\)[\\s\\S]*?self\\.db\\.write_view\\(\\)\\.exact_seal\\(position\\)\\.await\\?[\\s\\S]*?super::erase_progress::record_seal\\(publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+key,\\s+bytes::Bytes::from\\(bytes\\)\\)\\.await\\?;\\s+publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+let\\s+kept\\s+=\\s+super::erase_progress::seal\\(store,\\s+domain,\\s+database,\\s+key\\)\\.await\\?"
       }
     },
     {

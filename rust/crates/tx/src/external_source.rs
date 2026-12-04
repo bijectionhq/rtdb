@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_index::fold_meta::{CredentialRef, FoldMeta, SourceBinding, SourceCursor, SourcePosition};
+use rtdb_index_meta::{CredentialRef, FoldMeta, SourceBinding, SourceCursor, SourcePosition};
 use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 

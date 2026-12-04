@@ -5,7 +5,6 @@ pub mod catalog;
 pub mod derived;
 pub mod erase_inflight;
 mod event_revision;
-pub mod fold_meta;
 pub mod footprint;
 pub mod head;
 mod live;
@@ -24,7 +23,7 @@ mod trie_catalog;
 pub mod visibility;
 
 pub use catalog::{BoundedCatalog, DefinitionKey, SketchDrop, SketchGeneration, TableCatalog, TableMeta, absent_type, declare_column_types, merge_column_types};
-pub use head::{Cut, HeadState};
+pub use head::HeadState;
 pub use live::{DEFINITION_ORDINAL, holds_definitions, BlockPages, FrozenLive, IndexBatch, LiveBatch, LiveIndex, LiveRowLineage, LiveRowProof, LiveTable, LocatedRows, PreparedSearchDelta, RowSource, SearchDelta, ServingSearch, StagedWrite, TableWrite, TransactionBuffer};
 pub use partition::{PartitionState, PartitionValue, PreparedWrite, TrieCollection};
 pub use rtdb_types::CatalogCut;

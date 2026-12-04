@@ -10,7 +10,7 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_tx::TransactionAuthorization;
 use rtdb_tx::{TxOp};
-use rtdb_index::fold_meta::{RankedIndexDefinition, RankedIndexKind};
+use rtdb_index_meta::{RankedIndexDefinition, RankedIndexKind};
 use rtdb_tx::transact::{Cell, Declaration, Op, Outcome, Receipt, Row, ValidTime};
 use rtdb_types::{EntityId, Interval, Result, StructFields, TableRef, Timestamp, Value};
 

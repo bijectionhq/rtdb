@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use rtdb_types::{Anomaly, Iid, Result, TableRef, Timestamp, kernel::Pos};
 
 use super::CatalogEvent;
-use crate::fold_meta::{CustodyGroupId, FoldMeta};
+use rtdb_index_meta::{CustodyGroupId, FoldMeta};
 
 /// One table's step of `last_erase` to `at`.
 #[derive(Clone, Debug, PartialEq, Eq)]

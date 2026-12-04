@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/crates/index/src/fold_meta/missing_key.rs"
+        "rust/crates/index-meta/src/fold_meta/missing_key.rs"
       ],
       "require": {
         "an unexplained missing key is a fault": "if erased \\{ return Ok\\(Absence::Erased\\); \\}\\s*if group\\.is_some_and\\(\\|group\\| self\\.revocation\\(group\\)\\.is_some\\(\\)\\) \\{ return Ok\\(Absence::Revoked\\); \\}\\s*Err\\(unit_unreadable\\(\\)\\)"
@@ -74,7 +74,7 @@
         "rust/crates/writer/src/multi/obligation_sink.rs"
       ],
       "require": {
-        "custody revocation detection covers the ordinary and alternate branches": "pub\\(super\\)\\s+fn\\s+revoked_groups\\(request:\\s+\\&rtdb_tx::transact::Transact\\)\\s+\\->\\s+std::collections::BTreeSet<rtdb_tx::transact::CustodyGroupId>\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(\\&request\\.otherwise\\)\\s+\\.filter_map\\(\\|op\\|\\s+match\\s+op\\s+\\{\\s+rtdb_tx::transact::Op::RevokeCustodyGroup\\s+\\{\\s+group,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(\\*group\\),\\s+_\\s+=>\\s+None,\\s+\\}\\)\\s+\\.collect\\(\\)\\s+\\}"
+        "custody revocation detection covers the ordinary and alternate branches": "pub\\(super\\)\\s+fn\\s+revoked_groups\\(request:\\s+\\&rtdb_tx::transact::Transact\\)\\s+\\->\\s+std::collections::BTreeSet<rtdb_index_meta::CustodyGroupId>\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(\\&request\\.otherwise\\)\\s+\\.filter_map\\(\\|op\\|\\s+match\\s+op\\s+\\{\\s+rtdb_tx::transact::Op::RevokeCustodyGroup\\s+\\{\\s+group,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(\\*group\\),\\s+_\\s+=>\\s+None,\\s+\\}\\)\\s+\\.collect\\(\\)\\s+\\}"
       }
     }
   ]

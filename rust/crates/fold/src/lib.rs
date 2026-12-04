@@ -46,3 +46,9 @@ mod owned_changes;
 
 pub use fixed_range::{FixedRangeEvidence, FixedRangeKey, FixedRangeRule, FIXED_RANGE_COMPONENT_BYTES, FIXED_RANGE_MAX_GROUPS, FIXED_RANGE_MAX_IDS};
 pub use owned_changes::{OwnedChange, EntityRegion, RangeEvidence, OWNED_CHANGE_PAGE_GROUPS, change_feed_uncovered};
+
+/// The table registry lookup used to address folded rows.
+pub trait TableOids {
+    fn oid(&self, table: &rtdb_types::TableRef) -> Option<u32>;
+    fn table_of(&self, oid: u32) -> Option<&rtdb_types::TableRef>;
+}

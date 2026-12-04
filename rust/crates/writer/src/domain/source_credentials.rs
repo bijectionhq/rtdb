@@ -11,7 +11,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use bytes::{Bytes, BytesMut, BufMut};
 use keyhome::{Key32, KeyBucket, Kms};
-use rtdb_index::fold_meta::CredentialRef;
+use rtdb_index_meta::CredentialRef;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use rtdb_tx::external_source::{SourceCredentials, SourceSecret};

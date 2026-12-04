@@ -32,7 +32,7 @@ pub(super) struct Candidate<'a> {
     /// The store balances this arm moved, as they stand after its writes; written as rows by [`Self::into_effects`].
     sizes: BTreeMap<rtdb_index::store::sizes::SizeBucket, rtdb_index::store::sizes::SizeBalance>,
     /// The grouped counts this arm moved or recounted, as they stand after its writes.
-    counts: BTreeMap<rtdb_index::fold_meta::CountedGroup, rtdb_index::fold_meta::GroupCount>,
+    counts: BTreeMap<rtdb_index_meta::CountedGroup, rtdb_index_meta::GroupCount>,
     /// The head's table catalog with an oid for each table a custody or hold effect of this arm names that the head
     /// does not hold yet, assigned as the arm first names it.
     /// Staging the record assigns the oids it folds; these only keep the arm's own checks consistent.
@@ -113,7 +113,7 @@ impl<'a> Candidate<'a> {
         if let Some(table) = effect.addressed_table() { self.provision(table)?; }
         let snapshot = &self.view.head.snapshot;
         let catalog = self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog());
-        let addresses = rtdb_index::fold_meta::Addresses::new(catalog, snapshot.lineage_keys());
+        let addresses = rtdb_index_meta::Addresses::new(catalog, snapshot.lineage_keys());
         self.meta = self.meta.apply_above(effect.clone(), self.view.head.catalog.fold().read_floor(), &addresses)?;
         self.effects.push(Effect::Meta(effect));
         Ok(())
@@ -128,9 +128,9 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn addresses(&self) -> rtdb_index::fold_meta::Addresses<'_> {
+    fn addresses(&self) -> rtdb_index_meta::Addresses<'_> {
         let snapshot = &self.view.head.snapshot;
-        rtdb_index::fold_meta::Addresses::new(self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog()), snapshot.lineage_keys())
+        rtdb_index_meta::Addresses::new(self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog()), snapshot.lineage_keys())
     }
 
     fn own(&mut self, table: &TableRef, id: &EntityId) -> &mut Own {

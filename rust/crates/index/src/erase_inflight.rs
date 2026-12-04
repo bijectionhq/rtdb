@@ -7,7 +7,8 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 
-use crate::{HeadState, fold_meta::LEGAL_ERASURE_BOUND, read::Read};
+use crate::{HeadState, read::Read};
+use rtdb_index_meta::LEGAL_ERASURE_BOUND;
 use rtdb_index_mask::LineageErasures;
 
 /// Retryable: a re-opened read holds every erase acknowledged so far.

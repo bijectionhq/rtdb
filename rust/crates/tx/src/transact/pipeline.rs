@@ -924,9 +924,9 @@ mod reclaim_tests {
         }
         assert_eq!(encoded_len(&pipeline.meta), declared, "a thousand groups add nothing to fold metadata");
 
-        let table = rtdb_index::fold_meta::group_counts_table();
+        let table = rtdb_index_meta::group_counts_table();
         let head = pipeline.read_head(&declare).unwrap();
-        let group = rtdb_index::fold_meta::CountedGroup::keyed(head.snapshot.lineage_keys(), &seats(), "per_room", 1, &7u32.to_be_bytes());
+        let group = rtdb_index_meta::CountedGroup::keyed(head.snapshot.lineage_keys(), &seats(), "per_room", 1, &7u32.to_be_bytes());
         let iid = head.snapshot.iids(&table).of(&group.id());
         let storage = Arc::new(rtdb_storage::cache::BufferPool::new(Arc::clone(&store), 1 << 20));
         let budget = MemoryBudget::new(1 << 20);
@@ -935,7 +935,7 @@ mod reclaim_tests {
         let reads = rtdb_index::read_set::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
         let events = rtdb_index::store::StoreReads::point(&reads, &table, iid).unwrap();
         let rtdb_format::data::StoredOperation::Put(cells) = &events[0].operation else { panic!("a count row") };
-        assert_eq!(rtdb_index::fold_meta::GroupCount::from_cells(Some(cells)).unwrap().at(Timestamp::MAX), 1,
+        assert_eq!(rtdb_index_meta::GroupCount::from_cells(Some(cells)).unwrap().at(Timestamp::MAX), 1,
             "the group's count is read back from its row");
     }
 

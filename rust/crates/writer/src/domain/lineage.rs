@@ -16,12 +16,12 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use rtdb_index::fold_meta::MAX_FORK_DEPTH;
+use rtdb_index_meta::MAX_FORK_DEPTH;
 
 use super::versioned::{Versioned, framed, unframed};
 
 /// The most fork children one database may have: a fork past it is refused, so with
-/// [`MAX_FORK_DEPTH`](rtdb_index::fold_meta::MAX_FORK_DEPTH) it bounds the
+/// [`MAX_FORK_DEPTH`](rtdb_index_meta::MAX_FORK_DEPTH) it bounds the
 /// lineage a collection pass reads. A pass that finds more refuses, and deletes nothing.
 pub const MAX_FORK_FANOUT: usize = 256;
 

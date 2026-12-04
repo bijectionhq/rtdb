@@ -119,7 +119,7 @@ pub(crate) struct LineageSuccessors {
 impl LineageSuccessors {
     /// The successors `database` follows, whose ancestors `meta`, its fold metadata, records: a pre-loss sibling fork
     /// of a lost database follows the successors its declared successor's erases scope to it.
-    pub(crate) fn of(store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, meta: &rtdb_index::fold_meta::FoldMeta) -> Self {
+    pub(crate) fn of(store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, meta: &rtdb_index_meta::FoldMeta) -> Self {
         let ancestors = meta.lineage().ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         Self { store, units, database, ancestors, lineage: tokio::sync::OnceCell::new(), read: KeyringRead::Leased }
     }
@@ -219,7 +219,7 @@ impl LineageScope {
 }
 
 impl crate::erasure_writer::FollowedSuccessors for LineageScope {
-    fn of(&self, meta: &rtdb_index::fold_meta::FoldMeta) -> Arc<dyn Successors> {
+    fn of(&self, meta: &rtdb_index_meta::FoldMeta) -> Arc<dyn Successors> {
         Arc::new(LineageSuccessors::of(Arc::clone(&self.store), self.units.clone(), self.database, meta))
     }
 }

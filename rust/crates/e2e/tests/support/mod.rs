@@ -44,7 +44,7 @@ use rtdb_server::config::NodeConfiguration;
 use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_storage::MemoryStore;
 use rtdb_storage::sealing::keyrings::UnitKeyrings;
-use rtdb_index::fold_meta::{RankedIndexDefinition, RankedIndexKind};
+use rtdb_index_meta::{RankedIndexDefinition, RankedIndexKind};
 use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Receipt, Row, Transact, Window};
 use rtdb_node::serving::{QuerySource, cut::Reads};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::{At, RANKED_INDEX_DECLARATIONS}};
@@ -420,7 +420,7 @@ impl Cell {
         let options = DomainOptions {
             drift_micros: 1_000,
             limits: rtdb_index::catalog::pressure::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits::default(),
+            fold_meta_limits: rtdb_index_meta::FoldMetaLimits::default(),
             // Every acknowledged batch is due a flush at once, so roots follow writes closely.
             flush_max_age: Duration::ZERO,
             cache_bytes: 16 << 20,
@@ -758,7 +758,7 @@ impl Node {
 
     /// Creates the database `name`, born parked.
     pub async fn create(&self, name: &str) -> Result<Db> {
-        match self.lifecycle().create(name, rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).await? {
+        match self.lifecycle().create(name, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await? {
             Outcome::Created { db } => Ok(db),
             other => Err(unexpected("create", &other)),
         }

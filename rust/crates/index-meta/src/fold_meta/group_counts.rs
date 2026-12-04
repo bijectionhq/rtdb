@@ -18,14 +18,13 @@ use rtdb_types::{Anomaly, AnomalyCategory, EntityId, LineageKeys, Result, Struct
 use serde::{Deserialize, Serialize};
 
 use super::{BranchTable, Definitions};
-use crate::store::STORE_SCHEMA;
 
 /// The most steps one group's row holds; a write that would exceed it is refused `Busy`.
 pub const MAX_GROUP_COUNT_STEPS: usize = 4096;
 
 const STEPS_COLUMN: &str = "steps";
 
-pub fn group_counts_table() -> TableRef { TableRef::new(STORE_SCHEMA, "group_counts") }
+pub fn group_counts_table() -> TableRef { TableRef::new("store", "group_counts") }
 
 pub const GROUP_COUNT_COLUMNS: [&str; 2] = ["_id", STEPS_COLUMN];
 
@@ -153,7 +152,8 @@ mod tests {
     use rtdb_types::rtdb_v1::Basis;
 
     use super::*;
-    use crate::fold_meta::{Cut, FoldMeta, FoldMetaEffect, GroupedCount};
+    use crate::fold_meta::{FoldMeta, FoldMetaEffect, GroupedCount};
+    use crate::Cut;
 
     const DATABASE_ID: [u8; 16] = [3; 16];
 

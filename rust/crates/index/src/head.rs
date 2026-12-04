@@ -3,17 +3,10 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_storage::ObjectStore;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, LineageKeys, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{DatabaseId, ObjectRef, Pos}, rtdb_v1::Basis};
-use serde::{Deserialize, Serialize};
 
-use crate::{CatalogTrie, LiveIndex, Snapshot, TrieCatalog, catalog::{BoundedCatalog, CatalogEvent, CatalogRefusal, pages::read::PageCache, TableTries}, fold_meta::{FoldMeta, FoldMetaLimits, RestoreRecord}};
+use crate::{CatalogTrie, LiveIndex, Snapshot, TrieCatalog, catalog::{BoundedCatalog, CatalogEvent, CatalogRefusal, pages::read::PageCache, TableTries}};
 use rtdb_index_catalog::TableCatalog;
-
-/// An applied transaction cut: the position a request reads or writes at, and its system time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Cut {
-    pub basis: Basis,
-    pub system_time: Timestamp,
-}
+use rtdb_index_meta::{Cut, FoldMeta, FoldMetaLimits, RestoreRecord};
 
 /// Everything a writer decides against at its head: the live index over the current catalog, the catalog itself and the
 /// bounded non-row metadata.

@@ -19,11 +19,11 @@
 
 use std::{collections::BTreeSet, ops::Deref, sync::Arc};
 
-use parking_lot::Mutex;
 use rtdb_format::{custody_group, data::{StoredEvent, StoredOperation}};
 use rtdb_types::{Anomaly, HISTORY_WINDOW, Result, TableRef, Timestamp};
 
-use crate::{HeadState, Snapshot, StagedWrite, TransactionBuffer, fold_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE}, head::Cut};
+use crate::{HeadState, Snapshot, StagedWrite, TransactionBuffer};
+use rtdb_index_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE, Cut};
 use rtdb_index_catalog::TableCatalog;
 use rtdb_index_mask::{LineageErasures, MissingPage, RevokedVersion};
 
@@ -58,7 +58,7 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
             (snapshot.with_staged(suffix.writes)?, Arc::clone(suffix.meta))
         }
     };
-    let masks = meta.read_masks.masks(snapshot.lineage_erasures(), &meta, snapshot.shared_table_catalog());
+    let masks = read_masks(snapshot.lineage_erasures(), &meta, snapshot.shared_table_catalog());
     let snapshot = snapshot.with_lineage_erasures(masks);
     Ok(Read { head: HeadState { snapshot, catalog: Arc::clone(&root.catalog), meta }, cut })
 }
@@ -73,7 +73,7 @@ pub fn with_own_writes(base: &Read, buffer: &TransactionBuffer) -> Result<Read> 
 /// The masks of filters 4 and 5 a read of `root` applies at any cut: its lineage erasures with every custody revocation
 /// of its fold metadata, for a path that reads events from `root` without a [`Read`].
 pub fn masks(root: &HeadState) -> Arc<LineageErasures> {
-    root.meta.read_masks.masks(root.snapshot.lineage_erasures(), &root.meta, root.snapshot.shared_table_catalog())
+    read_masks(root.snapshot.lineage_erasures(), &root.meta, root.snapshot.shared_table_catalog())
 }
 
 /// Applies lineage and custody masks to a decoded event while retaining erase markers.
@@ -162,40 +162,22 @@ pub(crate) fn history_window(floor: Timestamp) -> Anomaly {
         .with_context("earliest-system-time", floor.0.into())
 }
 
-/// The masks of the reads over one fold-metadata version: built on the first read, and rebuilt only when a read brings
-/// another erase set or table catalog.
-#[derive(Default)]
-pub(crate) struct MaskMemo(Mutex<Option<BuiltMasks>>);
-
 struct BuiltMasks {
     erased: Arc<LineageErasures>,
     catalog: Arc<TableCatalog>,
     masks: Arc<LineageErasures>,
 }
 
-impl Clone for MaskMemo {
-    fn clone(&self) -> Self { Self::default() }
-}
-
-impl std::fmt::Debug for MaskMemo {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("MaskMemo") }
-}
-
-impl MaskMemo {
-    /// `erased`, with every version a revoked custody group of `meta` placed; `meta` is the version this memo is on.
-    fn masks(&self, erased: &Arc<LineageErasures>, meta: &FoldMeta, catalog: &Arc<TableCatalog>) -> Arc<LineageErasures> {
-        if meta.custody().revocations().next().is_none() { return Arc::clone(erased); }
-        let mut built = self.0.lock();
-        if let Some(built) = built.as_ref().filter(|built| Arc::ptr_eq(&built.erased, erased) && Arc::ptr_eq(&built.catalog, catalog)) {
-            return Arc::clone(&built.masks);
+fn read_masks(erased: &Arc<LineageErasures>, meta: &FoldMeta, catalog: &Arc<TableCatalog>) -> Arc<LineageErasures> {
+    if meta.custody().revocations().next().is_none() { return Arc::clone(erased); }
+    meta.memoize_read_masks(|built: Option<&BuiltMasks>| {
+        if let Some(built) = built.filter(|built| Arc::ptr_eq(&built.erased, erased) && Arc::ptr_eq(&built.catalog, catalog)) {
+            return (None, Arc::clone(&built.masks));
         }
         let masks = Arc::new(revoked_masks(erased, meta, catalog));
-        *built = Some(BuiltMasks { erased: Arc::clone(erased), catalog: Arc::clone(catalog), masks: Arc::clone(&masks) });
-        masks
-    }
-
-    #[cfg(test)]
-    fn built(&self) -> Option<Arc<LineageErasures>> { self.0.lock().as_ref().map(|built| Arc::clone(&built.masks)) }
+        let built = BuiltMasks { erased: Arc::clone(erased), catalog: Arc::clone(catalog), masks: Arc::clone(&masks) };
+        (Some(built), masks)
+    })
 }
 
 /// `erased`, with every version a revoked custody group placed.
@@ -274,7 +256,8 @@ mod tests {
 
     #[test]
     fn index_resolution_at_a_past_cut_uses_that_cuts_definitions() -> Result<()> {
-        use crate::{LiveIndex, fold_meta::FoldMetaEffect};
+        use crate::LiveIndex;
+        use rtdb_index_meta::FoldMetaEffect;
         use rtdb_types::{TransactionKey, TxId};
         let timed = |position, time| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
         let old = BranchTable { generation: 1, ..BranchTable::default() };
@@ -321,7 +304,8 @@ mod tests {
     fn revoked_root() -> Result<(HeadState, Iid)> {
         use rtdb_types::{EntityId, Interval};
         use sha2::{Digest, Sha256};
-        use crate::{LiveIndex, fold_meta::{Addresses, CustodyTarget, FoldMetaEffect, PlacedOccurrence}};
+        use crate::LiveIndex;
+        use rtdb_index_meta::{Addresses, CustodyTarget, FoldMetaEffect, PlacedOccurrence};
         use rtdb_index_catalog::TableCatalog;
         let catalog = TableCatalog::default().with_entries_for([docs()])?;
         let keys = LineageKeys::for_tests();
@@ -361,7 +345,8 @@ mod tests {
     fn the_masks_are_built_once_across_many_reads_of_one_fold_version() -> Result<()> {
         let (root, _) = revoked_root()?;
         let first = read(&root, None, root.cut())?;
-        let built = root.meta.read_masks.built().expect("the first read builds the masks");
+        let built = root.meta.memoize_read_masks(|built: Option<&BuiltMasks>| (None, built.map(|built| Arc::clone(&built.masks))))
+            .expect("the first read builds the masks");
         assert!(Arc::ptr_eq(first.lineage_erasures(), &built));
         for _ in 0..64 {
             let again = read(&root, None, root.cut())?;

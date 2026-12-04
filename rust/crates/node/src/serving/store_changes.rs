@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
-use rtdb_index::{fold_meta::RestoreMark, store::{KeyRange, MAX_PAGE_ENTRIES}};
+use rtdb_index::store::{KeyRange, MAX_PAGE_ENTRIES};
+use rtdb_index_meta::RestoreMark;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 
 const MAX_RANGES: usize = 256;

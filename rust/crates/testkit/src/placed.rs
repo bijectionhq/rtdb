@@ -63,7 +63,7 @@ impl TestCell {
         let options = DomainOptions {
             drift_micros: 1,
             limits: Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
-            fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits::default(),
+            fold_meta_limits: rtdb_index_meta::FoldMetaLimits::default(),
             flush_max_age: Duration::from_secs(60),
             cache_bytes: 1 << 20,
             memory: Arc::clone(&memory),

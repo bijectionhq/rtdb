@@ -25,7 +25,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_writer::{ChildBirth, ColdImage, ColdParked, ColdRoot, ForkFrom, FreshProbe, JobDispatcher, JobPacing, LogEnded, MultiDatabase, ResealRefused, Roll, Withdrawn, Won};
-use rtdb_index::fold_meta::{SourceBinding, SourceCursor};
+use rtdb_index_meta::{SourceBinding, SourceCursor};
 use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers};
 use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_erasure::{Collector, DisposalProgress, Reclamation};

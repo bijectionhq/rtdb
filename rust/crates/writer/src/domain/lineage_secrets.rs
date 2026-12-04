@@ -85,7 +85,7 @@ pub async fn lineage_of(store: &dyn ObjectStore, database: Uuid) -> Result<Uuid>
         format!("{database} has no birth record, so its fork family and lineage secret are unknown"));
     let mut at = database;
     // Each record steps one fork shallower, so a longer chain is a corrupt one.
-    for _ in 0..=rtdb_index::fold_meta::MAX_FORK_DEPTH {
+    for _ in 0..=rtdb_index_meta::MAX_FORK_DEPTH {
         let parent = birth_parent(store, at).await?.ok_or_else(unresolved)?;
         if parent == at {
             return Ok(at);
@@ -270,7 +270,7 @@ mod tests {
     fn fork_of(parent: Uuid, depth: u32) -> ColdRoot {
         ColdRoot::Fork(ForkRoot {
             parent, at: 1, root: [7; 32], cut: ForkCut::Head, depth,
-            window: rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW,
+            window: rtdb_index_meta::DEFAULT_HISTORY_WINDOW,
         })
     }
 
@@ -285,7 +285,7 @@ mod tests {
     #[tokio::test]
     async fn every_descendant_of_a_founder_derives_its_secret_and_its_iids() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        record_birth(store.as_ref(), ROOT, &ColdRoot::Empty { window: rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW, lost: None }).await.unwrap();
+        record_birth(store.as_ref(), ROOT, &ColdRoot::Empty { window: rtdb_index_meta::DEFAULT_HISTORY_WINDOW, lost: None }).await.unwrap();
         record_birth(store.as_ref(), CHILD, &fork_of(ROOT, 1)).await.unwrap();
         record_birth(store.as_ref(), GRANDCHILD, &fork_of(CHILD, 2)).await.unwrap();
         let secrets = secrets(store).await;
@@ -298,8 +298,8 @@ mod tests {
     #[tokio::test]
     async fn two_founders_derive_different_secrets() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        record_birth(store.as_ref(), ROOT, &ColdRoot::Empty { window: rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW, lost: None }).await.unwrap();
-        record_birth(store.as_ref(), OTHER, &ColdRoot::Empty { window: rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW, lost: None }).await.unwrap();
+        record_birth(store.as_ref(), ROOT, &ColdRoot::Empty { window: rtdb_index_meta::DEFAULT_HISTORY_WINDOW, lost: None }).await.unwrap();
+        record_birth(store.as_ref(), OTHER, &ColdRoot::Empty { window: rtdb_index_meta::DEFAULT_HISTORY_WINDOW, lost: None }).await.unwrap();
         let secrets = secrets(store).await;
         assert_ne!(secret(&secrets, OTHER).await.unwrap(), secret(&secrets, ROOT).await.unwrap());
         assert_ne!(iid(&secrets, OTHER).await, iid(&secrets, ROOT).await);
@@ -322,7 +322,7 @@ mod tests {
         assert_eq!(secret(&secrets, OTHER).await.unwrap_err().code, "rtdb/lineage-unresolved");
         secrets.found(OTHER).await.unwrap();
         secrets.found(OTHER).await.unwrap();
-        record_birth(store.as_ref(), ROOT, &ColdRoot::Empty { window: rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW, lost: None }).await.unwrap();
+        record_birth(store.as_ref(), ROOT, &ColdRoot::Empty { window: rtdb_index_meta::DEFAULT_HISTORY_WINDOW, lost: None }).await.unwrap();
         assert_ne!(secret(&secrets, OTHER).await.unwrap(), secret(&secrets, ROOT).await.unwrap());
         record_birth(store.as_ref(), CHILD, &fork_of(ROOT, 1)).await.unwrap();
         assert_eq!(secrets.found(CHILD).await.unwrap_err().code, "rtdb/birth-record");
@@ -333,6 +333,6 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         record_birth(store.as_ref(), CHILD, &fork_of(ROOT, 1)).await.unwrap();
         record_birth(store.as_ref(), CHILD, &fork_of(ROOT, 1)).await.unwrap();
-        assert_eq!(record_birth(store.as_ref(), CHILD, &ColdRoot::Empty { window: rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW, lost: None }).await.unwrap_err().code, "rtdb/birth-record");
+        assert_eq!(record_birth(store.as_ref(), CHILD, &ColdRoot::Empty { window: rtdb_index_meta::DEFAULT_HISTORY_WINDOW, lost: None }).await.unwrap_err().code, "rtdb/birth-record");
     }
 }

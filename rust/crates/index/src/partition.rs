@@ -6,7 +6,8 @@ use rtdb_types::object_keys::TrieKey;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, CatalogCheckpoint, LineageKeys, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
 
-use crate::{CatalogCut, CatalogTrie, FrozenLive, LiveIndex, ServingSearch, Snapshot, StagedWrite, TrieCatalog, TrieState, catalog::BoundedCatalog, fold_meta::FoldMeta, head::HeadState, snapshot::CatalogPublication};
+use crate::{CatalogCut, CatalogTrie, FrozenLive, LiveIndex, ServingSearch, Snapshot, StagedWrite, TrieCatalog, TrieState, catalog::BoundedCatalog, head::HeadState, snapshot::CatalogPublication};
+use rtdb_index_meta::FoldMeta;
 use rtdb_index_catalog::TableCatalog;
 use rtdb_index_mask::LineageErasures;
 
@@ -428,7 +429,7 @@ mod tests {
             LineageKeys::for_tests().object_names().clone(), crate::catalog::pages::read::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
         ).with_fold(fold);
         let meta = FoldMeta::new([7; 16])
-            .advance(crate::head::Cut { basis: rtdb_types::rtdb_v1::Basis::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();
+            .advance(rtdb_index_meta::Cut { basis: rtdb_types::rtdb_v1::Basis::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();
         state.install_head(Arc::new(catalog), Arc::new(meta), Arc::clone(state.value().trie_catalog()));
         let read = state.read(state.snapshot()).unwrap();
         assert_eq!(read.clone().with_system_time_cap(Some(Timestamp(499))).unwrap_err().code, rtdb_types::HISTORY_WINDOW,

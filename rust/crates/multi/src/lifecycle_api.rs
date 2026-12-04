@@ -1516,13 +1516,13 @@ fn declaration(spec: &proto::SourceSpec) -> Result<SourceDeclaration> {
     if spec.kind.is_empty() {
         return Err(Anomaly::incorrect("rtdb.multi/source-spec", "A source names its kind"));
     }
-    Ok(SourceDeclaration { kind: spec.kind.clone(), settings: spec.settings.to_vec(), credential: rtdb_index::fold_meta::CredentialRef::new(spec.credential.clone())? })
+    Ok(SourceDeclaration { kind: spec.kind.clone(), settings: spec.settings.to_vec(), credential: rtdb_index_meta::CredentialRef::new(spec.credential.clone())? })
 }
 
 /// An explicit `SourceCursor` as the fold holds it.
-fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_index::fold_meta::SourceCursor> {
+fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_index_meta::SourceCursor> {
     use proto::source_cursor::Position;
-    use rtdb_index::fold_meta::{PgPosition, SourceCursor};
+    use rtdb_index_meta::{PgPosition, SourceCursor};
     Ok(match cursor.position.as_ref().ok_or_else(|| Anomaly::incorrect("rtdb.multi/source-cursor", "An explicit cursor names a position"))? {
         Position::PgSnapshot(at) => SourceCursor::Pg(PgPosition::Snapshot { lsn: at.lsn, batch_seq: at.batch_seq }),
         Position::PgStream(at) => SourceCursor::Pg(PgPosition::Stream { lsn: at.lsn }),

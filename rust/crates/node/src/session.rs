@@ -53,7 +53,7 @@ pub struct TransactionCapture {
     pub(crate) read: rtdb_index::read::Read,
     /// What delivery is held to, as for any SQL read: the snapshot without the transaction's writes.
     pub(crate) inflight: rtdb_index::erase_inflight::InflightBasis,
-    pub(crate) groups: std::collections::BTreeSet<rtdb_tx::transact::CustodyGroupId>,
+    pub(crate) groups: std::collections::BTreeSet<rtdb_index_meta::CustodyGroupId>,
     pub(crate) claim_reads: Arc<rtdb_query::ClaimReads>,
     /// The stand-in for the writer's system time the transaction's writes resolve at, which its reads take as their clock.
     pub(crate) current_time: Timestamp,
@@ -99,12 +99,8 @@ mod capture_tests {
     use rtdb_columnar::MemoryBudget;
     use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, log::proto::publication};
     use rtdb_types::object_keys::TrieKey;
-    use rtdb_index::{
-        IndexBatch, LiveIndex, StagedWrite, TableWrite,
-        catalog::{CatalogEvent, pages::read::PageCache},
-        fold_meta::FoldMeta,
-        head::HeadState,
-    };
+    use rtdb_index::{IndexBatch, LiveIndex, StagedWrite, TableWrite, catalog::{CatalogEvent, pages::read::PageCache}, head::HeadState};
+    use rtdb_index_meta::FoldMeta;
     use rtdb_query::StatementResidency;
     use rtdb_storage::{MemoryStore, ObjectStore};
     use rtdb_trie::TrieConfig;

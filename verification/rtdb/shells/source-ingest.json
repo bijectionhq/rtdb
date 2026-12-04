@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/index/src/fold_meta/source.rs"
+        "rust/crates/index-meta/src/fold_meta/source.rs"
       ],
       "require": {
         "cursor admission includes the next unread position": "\\(Self::Pg\\(next\\), SourcePosition::Pg\\(at\\)\\) => Ok\\(at >= \\*next\\),\\s*\\(Self::Partitions\\(next\\), SourcePosition::Offset \\{ partition, offset \\}\\) =>\\s*Ok\\(next\\.get\\(&partition\\)\\.is_none_or\\(\\|next\\| offset >= \\*next\\)\\),",
@@ -15,7 +15,7 @@
     },
     {
       "paths": [
-        "rust/crates/index/src/fold_meta/fork_child.rs"
+        "rust/crates/index-meta/src/fold_meta/fork_child.rs"
       ],
       "require": {
         "a fork inherits the parent's source owner": "source: source\\.clone\\(\\),\\s*\\.\\.fresh"
@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/index/src/fold_meta/restore.rs"
+        "rust/crates/index-meta/src/fold_meta/restore.rs"
       ],
       "require": {
         "restoring rewinds the existing source binding": "let source = Source \\{ binding: source\\.binding\\.map\\(\\|binding\\| SourceBinding \\{ rewound: true, \\.\\.binding \\}\\), \\.\\.source \\};"

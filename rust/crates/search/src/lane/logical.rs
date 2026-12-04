@@ -1076,7 +1076,8 @@ mod tests {
     use super::*;
     use rtdb_format::{PublishRecord, data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, log::proto::publication};
     use rtdb_types::object_keys::PhysicalObjectName;
-    use rtdb_index::{BoundedCatalog, CatalogTrie, DerivedPublisher, PartitionState, TrieCatalog, catalog::pages::read::PageCache, fold_meta::FoldMeta};
+    use rtdb_index::{BoundedCatalog, CatalogTrie, DerivedPublisher, PartitionState, TrieCatalog, catalog::pages::read::PageCache};
+    use rtdb_index_meta::FoldMeta;
     use rtdb_index_catalog::{TableCatalog, TableMeta};
     use rtdb_index::table_history::{HistoryVisitor, TableHistorySource};
     use rtdb_storage::{LocalStore, MemoryStore, ObjectStore, cache::BufferPool};

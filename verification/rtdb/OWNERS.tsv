@@ -79,9 +79,10 @@ rust/crates/index-io/**	r-w5-compaction
 rust/crates/index-mask/**	r-w7-erase
 rust/crates/index-catalog/**	r-w5-compaction
 rust/crates/index-writer/**	r-w9-retire-docs
+rust/crates/index-meta/**	r-w2-fold
 rust/crates/index/**	r-w5-compaction
 rust/crates/index/src/store/**	r-w9-retire-docs
-rust/crates/index/src/fold_meta/custody*	r-w7-erase
+rust/crates/index-meta/src/fold_meta/custody*	r-w7-erase
 rust/crates/index/src/visibility.rs	r-w4-query
 rust/crates/index/src/live.rs	r-w4-query
 rust/crates/index/src/trie_catalog/edges.rs	r-w3-storage

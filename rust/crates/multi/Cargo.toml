@@ -23,6 +23,7 @@ kafka-connect = ["rtdb-server/kafka-connect"]
 
 [dependencies]
 rtdb-adapter-server.workspace = true
+rtdb-index-meta.workspace = true
 rtdb-native-api.workspace = true
 aws-config = { version = "=1.13.0", optional = true }
 rtdb-adapter.workspace = true

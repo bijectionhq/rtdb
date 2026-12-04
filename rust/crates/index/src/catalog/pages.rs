@@ -865,7 +865,7 @@ mod tests {
 
     use super::*;
     use super::sketch_images::SketchImage;
-    use crate::fold_meta::FoldMeta;
+    use rtdb_index_meta::FoldMeta;
     use rtdb_index_catalog::TableMeta;
     use rtdb_storage::ReservedReads;
 
@@ -1298,8 +1298,8 @@ mod tests {
     /// `catalog` with each of `groups` revoked in turn, the first at position `from`, under fold metadata that created
     /// them all at position 1.
     fn revoking(catalog: BoundedCatalog, groups: &[CustodyGroup], from: u64) -> BoundedCatalog {
-        use crate::fold_meta::FoldMetaEffect;
-        let cut = |position, time| crate::Cut { basis: rtdb_types::rtdb_v1::Basis::new([1; 16], position), system_time: rtdb_types::Timestamp(time) };
+        use rtdb_index_meta::FoldMetaEffect;
+        let cut = |position, time| rtdb_index_meta::Cut { basis: rtdb_types::rtdb_v1::Basis::new([1; 16], position), system_time: rtdb_types::Timestamp(time) };
         let mut meta = FoldMeta::new([1; 16]).advance(cut(1, 10)).unwrap();
         for group in groups { meta = meta.apply(FoldMetaEffect::CreateCustodyGroup { group: *group }).unwrap(); }
         let mut catalog = catalog;
@@ -1651,7 +1651,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_top_page_and_fold_metadata_hold_no_names_and_each_name_resolves_through_the_schema_page() {
-        use crate::fold_meta::{BranchTable, FoldMetaEffect, IndexDefinition};
+        use rtdb_index_meta::{BranchTable, FoldMetaEffect, IndexDefinition};
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let secret = TableRef::new("public", "secret_table");

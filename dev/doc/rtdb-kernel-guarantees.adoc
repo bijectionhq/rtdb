@@ -41,7 +41,7 @@ A page is a read at cut `through` admitted with `seen` set to the applied head.
 It uses the same label projection and erasure rules as Query.
 An erasure at or below `seen` hides the erased events at every page position.
 An explicit feed hold protects the log suffix required by a starting cut from trimming, including after the consumer's session ends.
-In Multi, the fold expires the hold when the keeper-witnessed lower bound reaches its recorded deadline. link:../../rust/crates/index/src/fold_meta/pins.rs[Multi hold expiry]
+In Multi, the fold expires the hold when the keeper-witnessed lower bound reaches its recorded deadline. link:../../rust/crates/index-meta/src/fold_meta/pins.rs[Multi hold expiry]
 See link:../../verification/rtdb/RTDB/Read/Changes.lean[change-feed laws] and link:../../verification/rtdb/RTDB/Reclaim/Policy.lean[hold and floor laws].
 The link:../../verification/rtdb/evidence/W2-changes-link.md[window admission link] checks equivalent Rust and Lean decisions and rejects omission of the logical history floor on either side.
 

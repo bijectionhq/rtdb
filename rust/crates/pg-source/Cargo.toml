@@ -10,6 +10,7 @@ default = ["ingest"]
 ingest = ["dep:rtdb-index", "dep:rtdb-tx"]
 
 [dependencies]
+rtdb-index-meta.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true
 arrow-select.workspace = true

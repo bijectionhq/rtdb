@@ -14,7 +14,8 @@ use super::{
     TOP_PAGE_SEQ, TopMeta, TopPage, WireRef,
     corrupt, decode, encode, root_name, sha256, tables::TopTables,
 };
-use crate::{catalog::NoSuccessors, fold_meta::FoldMeta};
+use crate::catalog::NoSuccessors;
+use rtdb_index_meta::FoldMeta;
 use rtdb_index_catalog::{TableCatalog, TableMeta};
 
 /// The serialized `FoldMeta`: inline in the top page while it is small, otherwise split over pages the top page names.

@@ -524,7 +524,7 @@ mod tests {
     #[tokio::test]
     async fn managed_original_control_requires_its_exact_issuer_authority_and_operation() {
         use crate::DatabaseAccess;
-        use rtdb_index::fold_meta::CustodyCarrierAuthority;
+        use rtdb_index_meta::CustodyCarrierAuthority;
         use crate::OriginalCustodyOperation;
 
         let memory = MemoryBudget::new(8 << 20);

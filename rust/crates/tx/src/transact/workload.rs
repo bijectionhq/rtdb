@@ -1,6 +1,6 @@
 use super::*;
 use super::state::View;
-use rtdb_index::fold_meta::Addresses;
+use rtdb_index_meta::Addresses;
 
 mod appointment;
 mod provision;

@@ -1,4 +1,4 @@
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
+use std::{any::Any, collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 /// Persistent ordered map: cloning is O(1) and an insert through a shared clone copies only the path to the changed
 /// leaf. Internal to this module; no signature exposes it.
@@ -20,7 +20,6 @@ mod definitions;
 mod erasure;
 mod fork_child;
 mod fork_pins;
-mod format_floor;
 mod missing_key;
 mod pins;
 mod lineage;
@@ -47,7 +46,7 @@ pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory};
 pub use custody::Custody;
 pub use lineage::Lineage;
 pub use definitions::Definitions;
-use format_floor::FormatFloor;
+use crate::format_floor::FormatFloor;
 pub use source::Source;
 pub use retention::Retention;
 pub use custody_placement::{
@@ -62,7 +61,7 @@ pub use source::{
 pub use scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
 use scoped_hold::HeldScope;
 pub use store_fence::StoreFence;
-pub use crate::head::Cut;
+use crate::Cut;
 use rtdb_index_writer::{StoreWriterFence, StoreWriterHandoff, WriterHistory};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -479,9 +478,8 @@ pub struct FoldMeta {
     source: Source,
     #[serde(skip)]
     limits: FoldMetaLimits,
-    /// The read masks [`crate::read::read`] built over this version, which no clone inherits.
     #[serde(skip)]
-    pub(crate) read_masks: crate::read::MaskMemo,
+    read_masks: ReadMaskMemo,
 }
 
 /// FoldMeta as it is encoded in a root, field for field, so that its CBOR bytes do not depend on how FoldMeta groups
@@ -557,7 +555,29 @@ impl From<FoldMetaWire> for FoldMeta {
     }
 }
 
+/// A reader's masks for one metadata version, built only if it reads through a custody revocation.
+#[derive(Default)]
+struct ReadMaskMemo(parking_lot::Mutex<Option<Box<dyn Any + Send + Sync>>>);
+
+impl Clone for ReadMaskMemo {
+    fn clone(&self) -> Self { Self::default() }
+}
+
+impl std::fmt::Debug for ReadMaskMemo {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("ReadMaskMemo") }
+}
+
 impl FoldMeta {
+    /// Retains a read's mask cache with this metadata version and clears it on a metadata clone.
+    pub fn memoize_read_masks<T: Any + Send + Sync, R>(&self, update: impl FnOnce(Option<&T>) -> (Option<T>, R)) -> R {
+        let mut masks = self.read_masks.0.lock();
+        let (updated, result) = update(masks.as_deref().and_then(|previous| previous.downcast_ref()));
+        if let Some(updated) = updated {
+            *masks = Some(Box::new(updated));
+        }
+        result
+    }
+
     pub fn new(database_id: [u8; 16]) -> Self {
         Self {
             head: Head { cut: Cut { basis: Basis::new(database_id, 0), system_time: Timestamp::MIN }, witnessed_lo: None },
@@ -565,7 +585,7 @@ impl FoldMeta {
             definitions: Definitions::default(), custody: Custody::default(),
             retention: Retention::default(),
             format_floor: FormatFloor::default(), erasure: Erasure::default(), source: Source::default(),
-            limits: FoldMetaLimits::default(), read_masks: crate::read::MaskMemo::default(),
+            limits: FoldMetaLimits::default(), read_masks: ReadMaskMemo::default(),
         }
     }
 
@@ -656,7 +676,7 @@ impl FoldMeta {
     }
 
     /// Applies one resolved effect at the head above the image's history floor `floor`
-    /// ([`crate::catalog::FoldImage::read_floor`]), which a full definition history may evict below.
+    /// (the catalog root's read floor), which a full definition history may evict below.
     /// The leader's resolve and every replica's apply pass the floor of the head they apply over, so they evict alike.
     /// `addresses` keys the rows the effect names, over the catalog of the write that carries it.
     pub fn apply_above(&self, effect: FoldMetaEffect, floor: Timestamp, addresses: &Addresses<'_>) -> Result<Self> {

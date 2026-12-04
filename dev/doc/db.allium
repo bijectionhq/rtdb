@@ -2506,7 +2506,7 @@ value FoldMeta {
     -- An evicted definition leaves its index versions and counting epochs on its oldest retained successor, so eviction moves no run's start.
     -- Only when every held definition can still be read at or after the floor is the new one refused as busy (`rtdb/definition-history-full`).
     -- The leader's resolve and every replica's apply evict against the history floor of the head they apply over, so writer, followers and roots hold the same definitions.
-    -- See: index/src/fold_meta.rs
+    -- See: index-meta/src/fold_meta.rs
     encoded: Bytes
 }
 
@@ -2529,7 +2529,7 @@ value TallyEffect {
     -- A grouped constraint is checked against the count rows of the groups the transaction moved, each a point read.
     -- `StoreKey` nominates a store key that became live in the key index: a put into `store.keys`, addressed by the IID of the key's store row under the lineage's key, so that the IID reveals neither the key nor its place in key order.
     -- Key order lives only inside the index's sealed meta files: each page's statistics carry the least and greatest 64-byte prefix of the keys it holds, and a range read decodes only the pages whose bounds meet the range.
-    -- See: index/src/store/sizes.rs, index/src/fold_meta/group_counts.rs, index/src/store.rs, tx/src/transact/candidate/tally.rs, tx/src/transact/db_writer.rs, node/src/serving/sizes.rs
+    -- See: index/src/store/sizes.rs, index-meta/src/fold_meta/group_counts.rs, index/src/store.rs, tx/src/transact/candidate/tally.rs, tx/src/transact/db_writer.rs, node/src/serving/sizes.rs
     kind: StoreSize | CountGroup | StoreKey
 }
 
@@ -2815,7 +2815,7 @@ rule ForkDepthBounded {
     -- A fork child is one fork deeper than its parent, as the parent's fold carries it: a child woken and forked again before it cut a root of its own counts its own fork.
     -- The depth is a fold field, so a replay from any root keeps it, and opening a root whose depth is not its fold's is a fault.
     -- A fork deeper than eight is refused `rtdb/fork-depth`; a restore reads a fork point but forks nothing, and is not refused.
-    -- See: index/src/fold_meta/fork_child.rs, writer/src/multi/fork.rs (Forks::fork_root, cold_fork_point, fork_cold)
+    -- See: index-meta/src/fold_meta/fork_child.rs, writer/src/multi/fork.rs (Forks::fork_root, cold_fork_point, fork_cold)
     when: ForkRequested(parent, child)
 
     requires: parent.fold_meta.fork_depth + 1 <= 8
@@ -2917,16 +2917,16 @@ rule WriterCoversRolledSegments {
     ensures: database.rolled_segments_covered
 }
 
-deferred restored -- see: ../../rust/crates/index/src/fold_meta/restore.rs
+deferred restored -- see: ../../rust/crates/index-meta/src/fold_meta/restore.rs
   -- A fold restored in place to its batch at a position and time (RestoreInPlace).
-  -- See: index/src/fold_meta/restore.rs (FoldMeta::restored), index/src/head.rs (HeadState::restored), writer/src/multi/restore.rs (Forks::restore_to)
+  -- See: index-meta/src/fold_meta/restore.rs (FoldMeta::restored), index/src/head.rs (HeadState::restored), writer/src/multi/restore.rs (Forks::restore_to)
 
 deferred write_root -- see: ../../rust/crates/writer/src/flush_cut.rs
   -- Write the pages the catalog named since the previous root, ending with its top page named for `through`, and return the root an RootPublish names.
   -- See: writer/src/flush_cut.rs (write_root), index/src/catalog/pages/root.rs (BoundedCatalog::write_delta)
-deferred fork_child -- see: ../../rust/crates/index/src/fold_meta/fork_child.rs
+deferred fork_child -- see: ../../rust/crates/index-meta/src/fold_meta/fork_child.rs
   -- A fork child's fold metadata at the fork cut, from its parent's at the pinned root (ForkReincarnatesCatalog).
-  -- See: index/src/fold_meta/fork_child.rs (FoldMeta::fork_child), writer/src/head.rs (open_fork)
+  -- See: index-meta/src/fold_meta/fork_child.rs (FoldMeta::fork_child), writer/src/head.rs (open_fork)
 deferred sigma_cat -- see: ../../rust/crates/fold/src/digest.rs
   -- The Fold digest: the image's top-page digest bound with its intake watermarks, history floor and armed keys.
   -- See: fold/src/digest.rs (sigma_cat), index/src/catalog/pages/root.rs (BoundedCatalog::fold_digest)

@@ -1,5 +1,6 @@
 use async_trait::async_trait;
-use rtdb_index::{catalog::Admission, fold_meta::{CustodyGroupId, CustodyRelease, FoldMeta}, head::HeadState};
+use rtdb_index::{catalog::Admission, head::HeadState};
+use rtdb_index_meta::{CustodyGroupId, CustodyRelease, FoldMeta};
 use rtdb_tx::transact::{CustodyWriterFence, Lookup, Outcome, Receipt, TrustedCustodyCommand, TrustedCustodyRelease, read_until};
 use rtdb_index::read_set::{ReadKey, ReadSet};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
@@ -39,9 +40,7 @@ pub use original::{
 };
 pub use survivor_readiness::{ClosureSurvivorAttestation, ClosureSurvivorRequest, DerivativeEnrollmentSeal, PredecessorEnrollmentSeal};
 
-pub use rtdb_index::fold_meta::{
-    CustodyCarrierAuthority, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart,
-};
+pub(crate) use rtdb_index_meta::{CustodyCarrierAuthority, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CarrierObservation {

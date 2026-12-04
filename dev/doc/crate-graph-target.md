@@ -304,6 +304,10 @@ Mutable binder state is scoped to the preparation call.
 
 ## Fold crate cuts
 
+`rtdb-index-meta` owns the passive applied cut and the fold-metadata product with its lineage, custody, retention, erasure, definitions, source and Store sub-folds.
+The fold addresses rows through the table registry's passive oid lookup.
+A read keeps its typed mask memo with the fold-metadata version it read.
+
 `rtdb-index-writer` is the passive sub-fold of Store writer claims, fences and handoffs.
 Its history encodes as the position-keyed map in the fold-metadata wire image.
 The writer admission predicate keeps its mounted source path until its Verus bindings move together.

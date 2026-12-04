@@ -22,7 +22,7 @@ use rtdb_index::erase_inflight::InflightBasis;
 use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, serving::{CustodyScan, QuerySource, QueryView, ScopedLabels, cut::Reads, ServingDriver, ServingScope, ranked_ivf, restart::{READ_RESTARTS, after_delivery, restarts_exhausted}}};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_storage::cache::BufferPool;
-use rtdb_tx::transact::CustodyGroupId;
+use rtdb_index_meta::CustodyGroupId;
 use rtdb_types::{LogicalType, TableRef, Timestamp, Value, rtdb_v1::{At, Basis, ClaimEvidence, ClaimFootprint, LabelScope}};
 use sha2::{Digest, Sha256};
 use tonic::{Response, Status};
@@ -1545,7 +1545,8 @@ mod tests {
     async fn a_label_scoped_view_reads_only_the_rows_its_scope_reads() {
         use std::collections::BTreeMap;
 
-        use rtdb_index::{PartitionState, TransactionBuffer, fold_meta::Visibility};
+        use rtdb_index::{PartitionState, TransactionBuffer};
+        use rtdb_index_meta::Visibility;
         use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
         use rtdb_storage::object_store::MemoryStore;
         use rtdb_types::{Interval, StructFields, TransactionKey, TxId};

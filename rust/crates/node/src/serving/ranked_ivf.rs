@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_index::fold_meta::RankedIndexDeclaration;
+use rtdb_index_meta::RankedIndexDeclaration;
 use rtdb_plan::Catalog as _;
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_storage::cache::BufferPool;
@@ -126,7 +126,7 @@ impl Catalog {
         #[cfg(feature = "search")]
         {
             use rtdb_columnar::EntityIdRef;
-            use rtdb_index::fold_meta::RankedIndexKind;
+            use rtdb_index_meta::RankedIndexKind;
             use rtdb_vector::{HeldVectorOverlay, NativeNearest, NearestQuery};
 
             if request.target != self.target {

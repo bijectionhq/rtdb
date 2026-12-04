@@ -1,6 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_index::{Cut, StoredOperation, catalog::{Limits, UnpublishedBudget}, read::Read, read_set::{CountRange, ReadKey, prefetch}, store::StoreReads};
+use rtdb_index::{StoredOperation, catalog::{Limits, UnpublishedBudget}, read::Read, read_set::{CountRange, ReadKey, prefetch}, store::StoreReads};
+use rtdb_index_meta::Cut;
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Value};
 

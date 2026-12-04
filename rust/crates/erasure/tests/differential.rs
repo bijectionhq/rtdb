@@ -63,7 +63,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let options = DomainOptions {
         drift_micros: 5,
         limits: rtdb_index::catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-        fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits::default(),
+        fold_meta_limits: rtdb_index_meta::FoldMetaLimits::default(),
         flush_max_age: Duration::ZERO,
         cache_bytes: 1 << 20,
         memory: Arc::clone(&memory),

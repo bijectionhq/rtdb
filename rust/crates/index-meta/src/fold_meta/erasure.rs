@@ -90,7 +90,7 @@ mod tests {
     use rtdb_types::rtdb_v1::Basis;
 
     use super::*;
-    use crate::fold_meta::Cut;
+    use crate::Cut;
 
     const INC: [u8; 16] = [3; 16];
 

@@ -2,7 +2,7 @@
 //! erase is acknowledged, and a writer that stopped between the two writes it on its next pass.
 
 use rtdb_directory::registers::masking_mark::MaskingMark;
-use rtdb_index::fold_meta::EraseBy;
+use rtdb_index_meta::EraseBy;
 use rtdb_types::{Anomaly, Result};
 
 use super::erasure::ErasureView;

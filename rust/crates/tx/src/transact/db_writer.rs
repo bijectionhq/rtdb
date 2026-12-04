@@ -9,9 +9,10 @@
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-pub use rtdb_index::fold_meta::{FoldMeta, FoldMetaEffect};
-use rtdb_index::fold_meta::{CountRange, CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, IndexDefinition, group_counts_table};
-pub use rtdb_index::head::{Cut, HeadState};
+pub(crate) use rtdb_index_meta::{FoldMeta, FoldMetaEffect};
+use rtdb_index_meta::{CountRange, CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, IndexDefinition, group_counts_table};
+pub use rtdb_index::head::HeadState;
+pub(crate) use rtdb_index_meta::Cut;
 use rtdb_index::{StagedWrite, TransactionBuffer};
 use rtdb_index_catalog::TableCatalog;
 use rtdb_index_mask::LineageErasures;
@@ -322,7 +323,7 @@ pub(crate) fn stage(
 fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_batch: bool,
 ) -> Result<Staged> {
-    let addresses = rtdb_index::fold_meta::Addresses::new(catalog, base.snapshot.lineage_keys());
+    let addresses = rtdb_index_meta::Addresses::new(catalog, base.snapshot.lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot.clone(), tx_key(cut)?, Arc::clone(memory))?;
     let before = &*base.meta;
     let mut meta = before.advance(cut)?;
@@ -461,4 +462,4 @@ impl ReceiptRow {
     }
 }
 
-pub(crate) use rtdb_index::fold_meta::index_key;
+pub(crate) use rtdb_index_meta::index_key;

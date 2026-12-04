@@ -3,12 +3,8 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::db_log::Record;
-use rtdb_index::{
-    LiveIndex,
-    catalog::{BoundedCatalog, CatalogEvent, Limits, UnpublishedBudget, root_name},
-    fold_meta::FoldMeta,
-    head::{Cut, HeadState},
-};
+use rtdb_index::{LiveIndex, catalog::{BoundedCatalog, CatalogEvent, Limits, UnpublishedBudget, root_name}, head::HeadState};
+use rtdb_index_meta::{FoldMeta, Cut};
 use rtdb_index::read_set::{ReadKey, prefetch};
 use rtdb_storage::cache::BufferPool;
 use rtdb_temporal::time_map::batches_table;
@@ -32,7 +28,7 @@ pub struct Catalogs {
     /// The budget the transaction state's decisions charge.
     pub memory: Arc<rtdb_types::MemoryBudget>,
     /// The caps on the fold metadata's maps, which an installed root does not carry.
-    pub fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
+    pub fold_meta_limits: rtdb_index_meta::FoldMetaLimits,
     /// The key of the database's lineage, which every head it opens derives iids under.
     pub lineage_keys: rtdb_types::LineageKeys,
     /// The successors each head of the database reads its files through.
@@ -305,7 +301,8 @@ pub fn catalog_event(record: &Record) -> Option<CatalogEvent> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_index::{catalog::pages::read::PageCache, fold_meta::{BranchTable, CustodyGroupAt, FoldMetaEffect, FoldMetaLimits}, head::Cut};
+    use rtdb_index::catalog::pages::read::PageCache;
+    use rtdb_index_meta::{BranchTable, CustodyGroupAt, FoldMetaEffect, FoldMetaLimits, Cut};
     use crate::flush_cut::write_root;
     use rtdb_storage::MemoryStore;
     use rtdb_types::{MemoryBudget, TableRef, Timestamp, rtdb_v1::Basis};

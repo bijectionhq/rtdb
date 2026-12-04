@@ -153,7 +153,7 @@
     },
     {
       "paths": [
-        "rust/crates/index/src/fold_meta/erasure.rs"
+        "rust/crates/index-meta/src/fold_meta/erasure.rs"
       ],
       "require": {
         "an erase closed above the work basis forces the earliest timestamp": "if\\s+let\\s+Some\\(closed\\)\\s+=\\s+self\\.closed_through\\.filter\\(\\|closed\\|\\s+\\*closed\\s+>\\s+position\\)\\s+\\{\\s+return\\s+vec!\\[\\(closed,\\s+Timestamp::MIN\\)\\];\\s+\\}",

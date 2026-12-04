@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use rtdb_directory::registers::masking_mark::MaskingMark;
 use rtdb_format::db_log::Record;
-use rtdb_index::fold_meta::EraseBy;
+use rtdb_index_meta::EraseBy;
 use rtdb_tx::transact::{Erasure, Op, Receipt, ScopedTransact, Transact, Window};
 use rtdb_types::{Result, Timestamp, kernel::Pos};
 
@@ -164,7 +164,7 @@ impl ErasureView<'_> {
     /// and so rewrites its files: a parked descendant is woken for it. One record per position, create-only.
     /// Nothing is done once a pass has settled every revocation the fold holds, so each revocation arms its
     /// descendants at least once, from the pass that settles it.
-    async fn record_revocations(&self, meta: &rtdb_index::fold_meta::FoldMeta) -> Result<()> {
+    async fn record_revocations(&self, meta: &rtdb_index_meta::FoldMeta) -> Result<()> {
         let settled = self.database.custody.settled();
         if meta.custody().latest_revocation() == settled { return Ok(()); }
         let own = meta.head().basis.database_id();
@@ -210,7 +210,7 @@ impl ErasureView<'_> {
         sink.arm(self.database.options.database, &set).await
     }
 
-    async fn owe_custody_destroys(&self, meta: &rtdb_index::fold_meta::FoldMeta, groups: &[([u8; 16], rtdb_types::rtdb_v1::Basis)]) -> Result<()> {
+    async fn owe_custody_destroys(&self, meta: &rtdb_index_meta::FoldMeta, groups: &[([u8; 16], rtdb_types::rtdb_v1::Basis)]) -> Result<()> {
         let own = self.database.options.database;
         let deadlines: std::collections::BTreeMap<_, _> = meta.custody_erase_by().collect();
         for (group, revoked) in groups {
@@ -274,7 +274,7 @@ impl ErasureView<'_> {
 }
 
 /// Each custody group the database whose fold `meta` is created and has revoked, with the revocation's basis.
-fn own_revocations(meta: &rtdb_index::fold_meta::FoldMeta) -> impl Iterator<Item = ([u8; 16], rtdb_types::rtdb_v1::Basis)> + '_ {
+fn own_revocations(meta: &rtdb_index_meta::FoldMeta) -> impl Iterator<Item = ([u8; 16], rtdb_types::rtdb_v1::Basis)> + '_ {
     let own = meta.head().basis.database_id();
     meta.custody().revocations().filter(move |(group, _)| meta.custody().origin(*group) == Some(own))
 }

@@ -54,7 +54,7 @@ impl Lineage {
 
     pub fn fork_caps(&self) -> &[ForkCap] { &self.caps }
 
-    /// The system time above which the events of a file a cap judges at `capped_at` ([`crate::catalog::TableTries::capped_at`])
+    /// The system time above which the events of a file a cap judges at `capped_at`
     /// are invisible here: the lowest cap of a fork whose basis root holds the file. `None` for a file of this database
     /// id's own written since.
     pub fn inherited_cap(&self, capped_at: Pos) -> Option<Timestamp> {

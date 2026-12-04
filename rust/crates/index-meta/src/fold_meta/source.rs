@@ -257,7 +257,8 @@ mod tests {
     use rtdb_types::{Timestamp, rtdb_v1::Basis};
 
     use super::*;
-    use crate::fold_meta::{Cut, FoldMetaEffect};
+    use crate::fold_meta::FoldMetaEffect;
+    use crate::Cut;
     use rtdb_types::{Iid, TableRef};
 
     const ID: [u8; 16] = [7; 16];

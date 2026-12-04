@@ -407,7 +407,8 @@ mod tests {
     use rtdb_types::{LineageKeys, StructFields, Timestamp, Value};
 
     use super::*;
-    use crate::{fold_meta::FoldMetaEffect, head::Cut};
+    use crate::fold_meta::FoldMetaEffect;
+    use crate::Cut;
     use rtdb_format::{protected_row::CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, protected_row::CUSTODY_PAYLOAD_COLUMN};
     use rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN;
     use rtdb_index_catalog::TableCatalog;

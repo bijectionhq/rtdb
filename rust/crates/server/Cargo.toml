@@ -25,6 +25,7 @@ all-backends = ["kafka", "kafka-connect", "s3", "azure", "gcs", "pg-source", "cl
 [dependencies]
 rtdb-adapter-server = { workspace = true, optional = true }
 rtdb-native-api = { workspace = true, optional = true }
+rtdb-index-meta.workspace = true
 rtdb-observe.workspace = true
 dhat = { version = "=0.3.3", optional = true }
 mimalloc = { version = "=0.1.52", default-features = false }

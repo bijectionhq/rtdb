@@ -89,10 +89,10 @@ impl Cell {
     }
 
     pub fn with_limits(limits: Limits) -> Self {
-        Self::with_fold_meta_limits(limits, rtdb_index::fold_meta::FoldMetaLimits::default())
+        Self::with_fold_meta_limits(limits, rtdb_index_meta::FoldMetaLimits::default())
     }
 
-    pub fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits) -> Self {
+    pub fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_index_meta::FoldMetaLimits) -> Self {
         let lease = Arc::new(ManualClock::default());
         Self::with_secrets(limits, fold_meta_limits, Arc::new(rtdb_types::TestLineageSecret), leased_keyrings(&lease), lease)
     }
@@ -101,14 +101,14 @@ impl Cell {
     pub fn with_lineage_secrets(secrets: Arc<dyn rtdb_types::LineageSecrets>) -> Self {
         let lease = Arc::new(ManualClock::default());
         Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_index::fold_meta::FoldMetaLimits::default(), secrets, leased_keyrings(&lease), lease)
+            rtdb_index_meta::FoldMetaLimits::default(), secrets, leased_keyrings(&lease), lease)
     }
 
     /// A cell whose units are sealed under `keyrings`, leased on a clock of their own that [`Self::past_lease`] does not
     /// move.
     pub fn with_keyrings(keyrings: Arc<UnitKeyrings>) -> Self {
         Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_index::fold_meta::FoldMetaLimits::default(), Arc::new(rtdb_types::TestLineageSecret), keyrings, Arc::default())
+            rtdb_index_meta::FoldMetaLimits::default(), Arc::new(rtdb_types::TestLineageSecret), keyrings, Arc::default())
     }
 
     /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
@@ -117,7 +117,7 @@ impl Cell {
     }
 
     fn with_secrets(
-        limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
+        limits: Limits, fold_meta_limits: rtdb_index_meta::FoldMetaLimits,
         lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualClock>,
     ) -> Self {
         let store = Arc::new(MemoryStore::default());
@@ -175,16 +175,16 @@ impl Cell {
 
     /// Creates `CHILD` as `parent`'s declared-loss successor, on its root published through `at`.
     pub async fn loss_successor(&self, parent: Uuid, at: u64, root: [u8; 32]) {
-        self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss { lost: parent }, rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss { lost: parent }, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     }
 
     pub async fn child_for(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32]) {
-        self.logs.bear_fork(child, parent, at, root, ForkCut::Head, rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        self.logs.bear_fork(child, parent, at, root, ForkCut::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     }
 
     /// Creates `child` parked on `parent`'s root read as of `cap`.
     pub async fn capped_child(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cap: Timestamp) {
-        self.logs.bear_fork(child, parent, at, root, ForkCut::AsOf(cap), rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        self.logs.bear_fork(child, parent, at, root, ForkCut::AsOf(cap), rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     }
 
     /// Node `node`'s writer of `db_id`: it wakes `db_id`, or fails it over from the writer that holds it.

@@ -611,3 +611,11 @@ No prover runs until the final pass: a written task names its checker command in
 
 - Decide how schema erasure should handle field names that themselves contain personal data (c7, 2026-12-04).
   P8 can proceed under the page-value ruling.
+
+## Format floor source after the index split
+
+- status: todo
+- Move `rust/crates/index/src/fold_meta/format_floor.rs` to `rust/crates/index-meta/src/format_floor.rs` with its contents intact.
+- In `verification/verus/fold_format_floor/{proof.rs,area.json}`, replace every `rust/crates/index/src/fold_meta/format_floor.rs` with `rust/crates/index-meta/src/format_floor.rs`.
+- Remove `#[path = "../../index/src/fold_meta/format_floor.rs"]` from `rust/crates/index-meta/src/lib.rs` and keep `mod format_floor;`.
+- Run `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/shell_gate.py`.

@@ -187,7 +187,7 @@ The S3 adapter now executes and settles a removal addressed to an exact immutabl
 
 Multi checkpoint export records a named hold in the database's own history until release or until the folded keeper-witnessed lower bound reaches its expiry.
 The holder uses the requested expiry, capped at 35 days after the pinned time, and uses that cap when the request omits an expiry.
-While a pin holds, it bounds the history floor, the compaction horizon and the Store purge floor. [Pin fold](../rust/crates/index/src/fold_meta/pins.rs) · [Serving path](../rust/crates/node/src/multi_serving.rs)
+While a pin holds, it bounds the history floor, the compaction horizon and the Store purge floor. [Pin fold](../rust/crates/index-meta/src/fold_meta/pins.rs) · [Serving path](../rust/crates/node/src/multi_serving.rs)
 The 35-day bound applies to history pins.
 A fork edge retains the child's borrowed files until it registers its own root or is disposed, while the parent can advance its history floor. [Pin scope decision](kernel/6-erasure.md)
 The CBOR manifest carries the read cap, the table definitions at that time, the current sealed file identities and key generations, and the observed erase position.
@@ -212,7 +212,7 @@ A cursor at the cap can continue after the marker. A cursor that consumed undone
 The release gate needs the corresponding Bijection descriptor and a native exchange that derives the marker from the same admitted view as the page. [Published RTDB proto](https://github.com/bijectionhq/rtdb/commit/396a8616d8) · [Adapter takeover reply](https://github.com/bijectionhq/bijection/blob/cf007df22986525508194f2929712ed6501f08f1/llm-wiki/raw/2026-12-03-rtdb-logkeeper-endgame-ideal/ADAPTER-REPLY.md)
 The change-feed gate needs to cover a cursor exactly at the restore boundary, a selection with no visible groups, and multiple restores in the requested interval.
 The ordinary-page control needs an applied head beyond the requested end to distinguish the observed head from the inspected positions.
-The cursor controls need distinct outcomes for a position past the head and a position below the retained floor. [Restore append](../rust/crates/writer/src/multi/restore.rs) · [Resume check](../rust/crates/index/src/fold_meta/restore.rs) · [Native projection](../rust/crates/node/src/serving/batches.rs) · [Adapter Changes](../rust/crates/node/src/serving/adapter_changes.rs)
+The cursor controls need distinct outcomes for a position past the head and a position below the retained floor. [Restore append](../rust/crates/writer/src/multi/restore.rs) · [Resume check](../rust/crates/index-meta/src/fold_meta/restore.rs) · [Native projection](../rust/crates/node/src/serving/batches.rs) · [Adapter Changes](../rust/crates/node/src/serving/adapter_changes.rs)
 Bijection TK6-2 keeps the RTDB database identity, advances the Bijection installation incarnation on a fresh restore marker and fences dispatch until the sent inventory is reconciled.
 Bijection's composition law binds that fence to rebuilding the change feed at the restore cap.
 Bijection's pinned restore checks keep the original cursor when the acknowledgement is at a later position.

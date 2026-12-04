@@ -1,11 +1,9 @@
 //! The tallies a candidate's row writes move: the store's byte balances and the counts of grouped constraints, each
 //! kept as a row that the candidate reads by point lookup and rewrites once per record.
 
-use rtdb_index::{
-    fold_meta::{BranchTable, CountedGroup, GroupCount, GroupedCount, keeps_group_counts},
-    store::{VALUE_COLUMN, sizes::{SizeBalance, SizeBucket, SizeDelta, size_change, store_sizes_table}, store_table},
-};
-use rtdb_index::fold_meta::group_counts_table;
+use rtdb_index::store::{VALUE_COLUMN, sizes::{SizeBalance, SizeBucket, SizeDelta, size_change, store_sizes_table}, store_table};
+use rtdb_index_meta::{BranchTable, CountedGroup, GroupCount, GroupedCount, keeps_group_counts};
+use rtdb_index_meta::group_counts_table;
 use rtdb_types::{EntityId, Result, TableRef, Timestamp, Value};
 
 use super::super::db_writer::{Version, visible};

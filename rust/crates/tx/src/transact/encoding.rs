@@ -45,7 +45,7 @@ pub(super) fn decode_prefix<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T
 
 #[cfg(test)]
 mod tests {
-    use rtdb_index::fold_meta::{BranchTable, FoldMetaEffect};
+    use rtdb_index_meta::{BranchTable, FoldMetaEffect};
     use rtdb_types::{TableRef, Timestamp};
 
     use super::super::Effect;

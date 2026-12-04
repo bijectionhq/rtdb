@@ -1,11 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use crate::{
-    CatalogTrie, Snapshot, StoredEvent, StoredOperation,
-    catalog::pressure::Admission,
-    head::{Cut, HeadState},
-    store::{StoreReads, store_keys_table, store_table},
-};
+use crate::{CatalogTrie, Snapshot, StoredEvent, StoredOperation, catalog::pressure::Admission, head::HeadState, store::{StoreReads, store_keys_table, store_table}};
+use rtdb_index_meta::Cut;
 use rtdb_storage::cache::BufferPool;
 use rtdb_temporal::time_map::{self, TimeLookup, batch_iid, batches_table, receipt_id, receipts_table};
 use rtdb_types::{

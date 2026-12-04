@@ -1,6 +1,7 @@
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
-use rtdb_index::{Snapshot, head::{Cut, HeadState}, read::Read};
+use rtdb_index::{Snapshot, head::HeadState, read::Read};
+use rtdb_index_meta::Cut;
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, OverloadCause, Result, TableRef, rtdb_v1::{At, Basis}};
@@ -185,7 +186,8 @@ pub(crate) fn basis_ahead() -> Anomaly {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_index::{catalog::pages::read::PageCache, fold_meta::FoldMeta, head::HeadState};
+    use rtdb_index::{catalog::pages::read::PageCache, head::HeadState};
+    use rtdb_index_meta::FoldMeta;
     use rtdb_storage::{MemoryStore, ObjectStore, reclaim::names::legacy_database_id};
 
 

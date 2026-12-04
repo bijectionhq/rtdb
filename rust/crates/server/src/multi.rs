@@ -9,7 +9,8 @@ mod storage {
 
     use rtdb_writer::{DomainOptions, DomainStorage, KeyHomeLineageSecrets};
     use rtdb_erasure::ByReachability;
-    use rtdb_index::{catalog::Limits, erase_inflight::{ERASE_REWRITE_BOUND, EraseInflight}, fold_meta::FoldMetaLimits};
+    use rtdb_index::{catalog::Limits, erase_inflight::{ERASE_REWRITE_BOUND, EraseInflight}};
+    use rtdb_index_meta::FoldMetaLimits;
     use rtdb_storage::{
         IoRegion, LocalStore, ObjectKey, ObjectStore, disk_cache::DiskCache,
         sealing::plaintext_cache::{PlaintextCache, PlaintextCacheConfig, SpillConfig, SystemPageLock},

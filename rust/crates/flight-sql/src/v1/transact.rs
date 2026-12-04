@@ -1,12 +1,8 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{ArrowCell, ColumnReader, MemoryBudget};
-use rtdb_tx::transact::{
-    self as tx, Cell, CountRange, Declaration, GroupedCount, Guard, IndexDefinition, Op, Row, Transact, Version,
-    CustodyPlacement, CustodyReservation, CustodyTarget, DerivedCustodyReservation, ReservationRequest,
-    ValidTime, ValidTimeBound, When, Window,
-    RankedIndexDefinition, RankedIndexKind,
-};
+use rtdb_tx::transact::{self as tx, Cell, Declaration, Guard, Op, Row, Transact, Version, CustodyPlacement, ValidTime, ValidTimeBound, When, Window};
+use rtdb_index_meta::{CountRange, GroupedCount, IndexDefinition, CustodyReservation, CustodyTarget, DerivedCustodyReservation, ReservationRequest, RankedIndexDefinition, RankedIndexKind};
 use rtdb_types::{
     EntityId, TableRef, Timestamp, Value,
     rtdb_v1::{Basis, Claim},
@@ -318,7 +314,7 @@ fn declaration(
                 Declaration::Constraint { name: constraint.name, range }
             }
             Change::Drop(_) => Declaration::Drop,
-            Change::Visibility(value) => Declaration::Visibility(rtdb_tx::transact::Visibility { column: value.column }),
+            Change::Visibility(value) => Declaration::Visibility(rtdb_index_meta::Visibility { column: value.column }),
             Change::SingleLabelPerTx(_) => Declaration::SingleLabelPerTx,
             Change::Erasable(_) => Declaration::Erasable,
         },

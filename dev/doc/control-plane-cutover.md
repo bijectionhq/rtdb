@@ -576,7 +576,7 @@ verb's reply. `peer::admits` takes it from `node` and `control` certificates.
   after a flush), read as of the system time of the batch there, and refuses `rtdb/history-window` below the parent's
   restorable range, before the child exists.
 - **Restore marker.** `Writer::restore_to` and `Storage::cold_restore` answer the fold's newest restore as
-  `RestoreMark{cap, at}` (`rtdb_index::fold_meta::Restore{position, at}`), carried in `Acted.restored` to
+  `RestoreMark{cap, at}` (`rtdb_index_meta::Restore{position, at}`), carried in `Acted.restored` to
   `RestoreDone.restored`. A restore that undoes nothing (at or past the head's time) succeeds idempotently with
   `RestoreDone` and no marker.
 

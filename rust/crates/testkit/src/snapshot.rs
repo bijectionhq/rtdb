@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use rtdb_index::{HeadState, Snapshot, catalog::{BoundedCatalog, pages::read::PageCache}, fold_meta::FoldMeta, read::{Read, read}};
+use rtdb_index::{HeadState, Snapshot, catalog::{BoundedCatalog, pages::read::PageCache}, read::{Read, read}};
+use rtdb_index_meta::FoldMeta;
 
 /// A read of `snapshot` alone, under an empty catalog and fold metadata: no floor, definition, cap or revocation of a
 /// real database applies beyond what the snapshot carries.

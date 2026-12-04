@@ -252,14 +252,14 @@ Every lane uses these paths; the catalog lane creates them.
 
 | Today | After |
 | --- | --- |
-| [`BranchCut { basis, system_time }`](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/index/src/branches.rs#L33) | `rtdb_index::head::Cut { basis, system_time }` |
+| [`BranchCut { basis, system_time }`](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/index/src/branches.rs#L33) | `rtdb_index_meta::Cut { basis, system_time }` |
 | [branch Store module](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/index/src/branches/store.rs) (`KeyRange`, `StoreRead`, `StorePage`, `StoreWriterClaim`, `StoreWriterHandoff`, derive helpers) | `rtdb_index::store::*`, same names, reading a `ReadSet` and writing a `TransactionBuffer` |
-| custody, store-writer, scoped-hold, lineage and definition types in `branches.rs` and `branches/**` | `rtdb_index::fold_meta::*`, same names, held by `FoldMeta` |
+| custody, store-writer, scoped-hold, lineage and definition types in `branches.rs` and `branches/**` | `rtdb_index_meta::*`, same names, held by `FoldMeta` |
 | `visible_version`, `project` (`branches/visibility.rs`) | `rtdb_index::visibility::{visible_version, project}` |
 | `RowImage`, `BranchEvent` | deleted: rows are `StoredEvent` (`rtdb_format::data`) |
 | `BranchIndex`, `BranchView`, `BranchData`, `BranchEffect`, `Branch`, `MAIN_BRANCH`, `At`, `Layer`, `VisibleHistory` | deleted |
 | `BranchEffect::{Write, Erase, Declare}` | `TransactionBuffer::{put, delete, erase, declare_table}` |
-| other `BranchEffect` variants | `FoldMetaEffect` in `rtdb_index::fold_meta`, applied by `FoldMeta::apply` |
+| other `BranchEffect` variants | `FoldMetaEffect` in `rtdb_index_meta`, applied by `FoldMeta::apply` |
 | `rtdb_types::rtdb_v1::{Basis, MAIN_BRANCH}` | `Basis` stays; `MAIN_BRANCH` is deleted |
 
 ## 6. Entry points for park and wake

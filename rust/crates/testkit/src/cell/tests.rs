@@ -899,7 +899,7 @@ async fn lost_fork_child() -> (Registers, Arc<FakeStorage>, Node, Db, Db, RootBa
     let o = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(3)))], "o", key(3));
     let parent = created(&x, "n").await;
     parked_checkpoint(&x, parent).await;
-    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_index::fold_meta::MAX_HISTORY_WINDOW })
+    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_index_meta::MAX_HISTORY_WINDOW })
         .await.expect("fork") else { panic!("no child") };
     let Head::Cold { basis: born, .. } = head(&x.log, child).await.value else { panic!("a fork child is born parked") };
     let successor = lose_unflushed(&shared, &x, &o, "c", child).await;
@@ -1001,7 +1001,7 @@ async fn a_fork_whose_edge_close_failed_has_it_closed_by_its_fork_edge_timer() {
     parked_checkpoint(&x, parent).await;
 
     storage.refuse_close.store(true, Ordering::SeqCst);
-    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_index::fold_meta::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
+    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_index_meta::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
     assert!(storage.closed_edges.lock().is_empty());
     let armed = markers(&registers, &p, child, DueKind::ForkEdge).await;
     assert_eq!(armed.len(), 1, "the edge's timer stays armed while the edge is open");
@@ -1031,7 +1031,7 @@ async fn an_awake_parent_forks_without_parking_and_its_child_names_the_checkpoin
     let awake = head(&x.log, parent).await;
     let Head::Hot { genesis, .. } = &awake.value else { panic!("awake") };
 
-    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_index::fold_meta::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
+    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_index_meta::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
     assert_eq!(head(&x.log, parent).await, awake, "the parent kept its segment: nothing parked it");
     assert_eq!(x.lifecycle.writing(), vec![parent]);
     let born = head(&x.log, child).await;
@@ -1055,7 +1055,7 @@ async fn a_fork_that_closes_its_own_edge_clears_its_fork_edge_timer() {
     // Parked on a root of its own: a database forks once it has one.
     parked_checkpoint(&x, parent).await;
 
-    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_index::fold_meta::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
+    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_index_meta::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
     assert_eq!(*storage.closed_edges.lock(), vec![(parent, child)]);
     assert!(markers(&registers, &p, child, DueKind::ForkEdge).await.is_empty());
 }
@@ -1083,7 +1083,7 @@ async fn history_window_and_restore_points_run_on_the_writer() {
     assert_eq!(points.expect("points").readable_floor.history_window_secs, 86_400);
     let (outcome, points) = y.lifecycle.restore_points("n").await.expect("restore points on y");
     assert_eq!((outcome, points), (Outcome::Redirect { writer: key(1) }, None));
-    let refused = x.lifecycle.set_history_window("n", rtdb_index::fold_meta::MAX_HISTORY_WINDOW + Duration::from_secs(1)).await.unwrap_err();
+    let refused = x.lifecycle.set_history_window("n", rtdb_index_meta::MAX_HISTORY_WINDOW + Duration::from_secs(1)).await.unwrap_err();
     assert_eq!(refused.code, "rtdb.multi/history-window");
     assert_eq!(*storage.window.lock(), day);
 }
@@ -1175,8 +1175,8 @@ async fn a_downgrade_narrows_the_window_and_an_upgrade_allows_35_days() {
 
     assert_eq!(control.set_tier("n", Tier::Standard, x.lifecycle.as_ref()).await.expect("upgrade"), Outcome::Done);
     assert_eq!(*storage.window.lock(), DAY, "an upgrade leaves the window until it is set");
-    assert_eq!(x.lifecycle.set_history_window("n", rtdb_index::fold_meta::MAX_HISTORY_WINDOW).await.expect("35 d"), Outcome::Done);
-    assert_eq!(*storage.window.lock(), rtdb_index::fold_meta::MAX_HISTORY_WINDOW);
+    assert_eq!(x.lifecycle.set_history_window("n", rtdb_index_meta::MAX_HISTORY_WINDOW).await.expect("35 d"), Outcome::Done);
+    assert_eq!(*storage.window.lock(), rtdb_index_meta::MAX_HISTORY_WINDOW);
 }
 
 /// A route written before the tier existed reads as `standard`, and a repair or move keeps the tier it has.
@@ -1710,7 +1710,7 @@ async fn a_terminal_seals_database_is_disposed_only_after_its_drop() {
 
 /// `parent`'s fork `child` at its head, born parked in the parent's pool.
 async fn forked(node: &Node, parent: &str, child: &str) -> Db {
-    match node.lifecycle.fork(parent, child, None, ChildWindow { asked: None, cap: rtdb_index::fold_meta::MAX_HISTORY_WINDOW }).await.expect("fork") {
+    match node.lifecycle.fork(parent, child, None, ChildWindow { asked: None, cap: rtdb_index_meta::MAX_HISTORY_WINDOW }).await.expect("fork") {
         Outcome::Created { db } => db,
         other => panic!("the fork answered {other:?}"),
     }

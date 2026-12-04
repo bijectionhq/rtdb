@@ -61,7 +61,7 @@ pub struct DomainOptions {
     /// Visibility, expiry, deletion and admission take keeper-witnessed time (`Log::witness`), never this bound.
     pub drift_micros: i64,
     pub limits: rtdb_index::catalog::pressure::Limits,
-    pub fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
+    pub fold_meta_limits: rtdb_index_meta::FoldMetaLimits,
     pub flush_max_age: Duration,
     pub cache_bytes: u64,
     pub memory: Arc<rtdb_types::MemoryBudget>,

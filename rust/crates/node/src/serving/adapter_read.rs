@@ -7,7 +7,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::head::{Cut, HeadState};
+use rtdb_index::head::HeadState;
+use rtdb_index_meta::Cut;
 use rtdb_index::read_set::{KeySeek, OrderedWork, TableWork};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::adapter::Value as AdapterValue;

@@ -38,7 +38,7 @@ PURE = ['rtdb-index-catalog', 'rtdb-index-writer', 'rtdb-base', 'rtdb-types', 'r
 # The kernel crates of the log, store, keys, fold, writer, erasure and cell bands that are not in PURE (whose clock
 # reads the purity check already counts). The backend leaves (s3, gcs, azure, kafka, pg-source) may read the node's
 # clock for retries and backoff, and are not here.
-KERNEL = ['rtdb-logkeeper', 'rtdb-directory', 'rtdb-storage', 'rtdb-crypt', 'rtdb-index', 'rtdb-index-mask', 'rtdb-index-io',
+KERNEL = ['rtdb-logkeeper', 'rtdb-directory', 'rtdb-storage', 'rtdb-crypt', 'rtdb-index', 'rtdb-index-meta', 'rtdb-index-mask', 'rtdb-index-io',
           'rtdb-ordered-index', 'rtdb-maintenance', 'rtdb-tx', 'rtdb-writer', 'rtdb-log', 'rtdb-reclaim', 'rtdb-erasure', 'rtdb-multi', 'rtdb-cell', 'rtdb-edge']
 CLOCK_CHECKED = KERNEL + ['rtdb-adapter']
 CLOCK = re.compile(r'\b(?<!tokio::time::)(?:SystemTime|Instant|Utc|Local)\s*::\s*now\b|\bOffsetDateTime\s*::\s*now_(?:utc|local)\b')

@@ -2,12 +2,8 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::{database_keys::DatabaseKeys, token_keys::StoredTokenKeys, tokens::TokenAuthority};
 use rtdb_format::db_log::Record;
-use rtdb_index::{
-    catalog::pressure::{Limits, UnpublishedBudget},
-    fold_meta::FoldMetaEffect,
-    head::{Cut, HeadState},
-    store::KeyRange,
-};
+use rtdb_index::{catalog::pressure::{Limits, UnpublishedBudget}, head::HeadState, store::KeyRange};
+use rtdb_index_meta::{FoldMetaEffect, Cut};
 use rtdb_storage::{IoClass, IoRegion};
 use logkeeper_contract::Lsn;
 use rtdb_storage::ObjectStore;
@@ -233,7 +229,7 @@ pub struct MultiOptions {
     /// The bounds of this database's writer memory (bounded-writer-cutover §1).
     pub limits: Limits,
     /// The caps on the fold metadata's maps.
-    pub fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
+    pub fold_meta_limits: rtdb_index_meta::FoldMetaLimits,
     /// The oldest a live batch may grow before a flush cut writes it out.
     pub flush_max_age: Duration,
     /// This database's share of node `cache_bytes`, for its catalog pages.
@@ -478,7 +474,7 @@ impl MultiDatabase {
     pub fn token_authority(&self) -> TokenAuthority { self.custody.tokens().clone() }
 
     /// Has compaction keep the versions superseded within the last `window` of system time in this database's
-    /// current files, from the record this appends on; refuses a window past [`rtdb_index::fold_meta::MAX_HISTORY_WINDOW`].
+    /// current files, from the record this appends on; refuses a window past [`rtdb_index_meta::MAX_HISTORY_WINDOW`].
     pub async fn set_history_window(&mut self, window: Duration) -> Result<()> {
         self.require_admitted(false)?;
         let writer_epoch = self.authority()?;

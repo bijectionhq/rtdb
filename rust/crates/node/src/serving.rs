@@ -3,14 +3,16 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use rtdb_crypt::tokens::{PageToken, TokenAuthority};
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::{fold_meta::{FoldMeta, RestoreMark}, head::{Cut, HeadState}, read::Read, store::{KeyRange, StorePage, StoreRead, closure_fence::{ClosureMarkerReads, closure_marker_ranges, needs_closure_check}, sizes::StorageSizes}};
+use rtdb_index::{head::HeadState, read::Read, store::{KeyRange, StorePage, StoreRead, closure_fence::{ClosureMarkerReads, closure_marker_ranges, needs_closure_check}, sizes::StorageSizes}};
+use rtdb_index_meta::{FoldMeta, RestoreMark, Cut};
 use rtdb_index_writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_index::store::watch::StoreWatchIndex;
 use rtdb_index::store::{StoreReads, StoreView};
 use rtdb_query::{QueryContext};
 use rtdb_index::read_set::{ReadKey, ReadSet};
 use rtdb_storage::cache::BufferPool;
-use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
+use rtdb_tx::transact::{CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
+use rtdb_index_meta::CustodyGroupId;
 pub use rtdb_log::LogId;
 pub use rtdb_writer::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 use rtdb_types::{
@@ -39,7 +41,7 @@ mod visibility;
 pub use custody::{ConfirmedCustodyOccurrence, CustodyInventory, CustodyScan};
 pub use visibility::{ScopedLabels, ServingScope, ROW_VISIBILITY};
 pub use store_changes::{StoreChangedKeys, StoreChanges};
-pub use rtdb_index::fold_meta::ScopedHold;
+pub(crate) use rtdb_index_meta::ScopedHold;
 
 #[derive(Clone)]
 pub struct QuerySource {
@@ -181,7 +183,7 @@ pub struct StoreWatchResult {
 }
 
 /// The store keys each batch of a feed's page touched, the position the page reads through, and the restore marker
-/// [`rtdb_index::fold_meta::Lineage::feed_bound`] reports for it.
+/// [`rtdb_index_meta::Lineage::feed_bound`] reports for it.
 pub(crate) struct StoreTouches {
     pub index: StoreWatchIndex,
     pub through: Basis,
@@ -892,7 +894,7 @@ impl StoreReads for WholeStore<'_> {
     }
 }
 
-/// The store keys each batch of `(after, through]` touched, read through the page [`rtdb_index::fold_meta::Lineage::feed_bound`] allows: a
+/// The store keys each batch of `(after, through]` touched, read through the page [`rtdb_index_meta::Lineage::feed_bound`] allows: a
 /// page stops at the next restore's cap, and a cursor at a cap gets the restore's marker.
 pub(crate) async fn store_touches(
     head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, after: Basis, through: Basis,
@@ -901,7 +903,7 @@ pub(crate) async fn store_touches(
     let bound = if after.position() <= through.position() {
         head.meta.lineage().feed_bound(after.position(), through.position())?
     } else {
-        rtdb_index::fold_meta::FeedBound { restored: None, through: through.position(), stop: None }
+        rtdb_index_meta::FeedBound { restored: None, through: through.position(), stop: None }
     };
     let batches = batches::read(head, storage, memory, &store, after.position(), bound.through).await?;
     Ok(StoreTouches {

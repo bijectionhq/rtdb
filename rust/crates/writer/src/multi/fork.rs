@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_format::db_log::Record;
-use rtdb_index::fold_meta::{FoldMetaEffect, PinnedRoot};
+use rtdb_index_meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_lineage::{Digest, LineageDbId};
 use logkeeper_contract::{Checkpoint, Head, HeadVersion, Refusal, RootBasis, Versioned, WriteResult, root_digest};
 use rtdb_log::{DatabaseLog, fork_child};
@@ -42,7 +42,7 @@ impl ForkOrigin {
     /// The `Cold` head a fork child is born with: `Cold { ForkRoot(root, cut, depth, window) }` on [`Self::basis`]
     /// (IDEAL §7 step 3). `window` is the child's from its first cut, which its creator resolved from the parent's
     /// [`ForkPoint::window`] and the child's tier; refuses `rtdb.multi/history-window` for a zero window or one past
-    /// [`rtdb_index::fold_meta::MAX_HISTORY_WINDOW`].
+    /// [`rtdb_index_meta::MAX_HISTORY_WINDOW`].
     /// Its creator writes it as the child's root object with [`super::roots::put_birth_root`] before [`adopt_child`]
     /// creates the head.
     pub fn cold(&self, window: Duration) -> Result<ColdImage> {
@@ -357,8 +357,8 @@ impl Forks<'_> {
 
     /// The edge to `child` naming `root`, then `root` installed and the point cut `from` over it.
     async fn fork_over(&mut self, root: RootRef, child: Uuid, from: ForkFrom) -> Result<ForkPoint> {
-        let depth = root.depth.checked_add(1).filter(|depth| *depth <= rtdb_index::fold_meta::MAX_FORK_DEPTH)
-            .ok_or_else(rtdb_index::fold_meta::fork_too_deep)?;
+        let depth = root.depth.checked_add(1).filter(|depth| *depth <= rtdb_index_meta::MAX_FORK_DEPTH)
+            .ok_or_else(rtdb_index_meta::fork_too_deep)?;
         let point = (root.root_publish.through.0, root.root_publish.root);
         crate::domain::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, Some(point)).await?;
         crate::domain::root_edge(self.database.store.as_ref(), self.database.options.database, child, point.0, point.1).await?;
@@ -388,9 +388,9 @@ impl Forks<'_> {
 }
 
 /// How many forks deep a child of a database whose fold is `meta` is.
-fn child_depth(meta: &rtdb_index::fold_meta::FoldMeta) -> Result<u32> {
-    meta.lineage().fork_depth().checked_add(1).filter(|depth| *depth <= rtdb_index::fold_meta::MAX_FORK_DEPTH)
-        .ok_or_else(rtdb_index::fold_meta::fork_too_deep)
+fn child_depth(meta: &rtdb_index_meta::FoldMeta) -> Result<u32> {
+    meta.lineage().fork_depth().checked_add(1).filter(|depth| *depth <= rtdb_index_meta::MAX_FORK_DEPTH)
+        .ok_or_else(rtdb_index_meta::fork_too_deep)
 }
 
 /// A fork or restore cut below `floor`, the oldest system time the database's files still hold every version from.

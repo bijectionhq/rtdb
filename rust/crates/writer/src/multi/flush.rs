@@ -8,12 +8,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use rtdb_format::{PublishRecord, db_log::Record};
 use rtdb_types::object_keys::published_object_key;
 use rtdb_fold::digest::{Digest, chain_link, chain_seed, stored_frame_digest};
-use rtdb_index::{
-    catalog::{BoundedCatalog, CatalogEvent, Decision, pages::read::PageCache, pages::root_key, pressure::Limits},
-    FrozenLive,
-    fold_meta::FoldMeta,
-    head::HeadState,
-};
+use rtdb_index::{catalog::{BoundedCatalog, CatalogEvent, Decision, pages::read::PageCache, pages::root_key, pressure::Limits}, FrozenLive, head::HeadState};
+use rtdb_index_meta::FoldMeta;
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut, write_root};
 use rtdb_storage::{ObjectKey, ObjectStore, sealing::{keyrings::PublicationKeys, unit_store::{LineageStore, UploadTag}}};

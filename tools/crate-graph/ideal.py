@@ -45,6 +45,7 @@ MAP = {
     'rtdb-index-mask': ('fold', 2, 'lineage erase and revocation masks'),
     'rtdb-index-catalog': ('fold', 2, 'table definitions, identities and statistics'),
     'rtdb-index-writer': ('fold', 2, 'folded Store writer claims and fences'),
+    'rtdb-index-meta': ('fold', 2, 'fold metadata and its sub-folds'),
     'rtdb-index': ('fold', 2, 'catalog, fold meta, live index, snapshots'),
     'rtdb-plan': ('fold', 2, 'logical plan and catalog vocabulary'),
     'rtdb-xtql': ('fold', 3, 'XTQL front end'),

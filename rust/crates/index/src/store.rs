@@ -19,7 +19,8 @@ use ::store::{derive, persistence::derive_work};
 use rtdb_format::data::StoredEvent;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, EntityId, Iid, LineageKeys, Interval, Result, StructFields, TableIids, TableRef, Timestamp, Value, rtdb_v1::Basis};
 
-use crate::{fold_meta::{Cut, FoldMeta}, visibility::visible_version};
+use crate::visibility::visible_version;
+use rtdb_index_meta::{Cut, FoldMeta};
 use rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN;
 use rtdb_format::protected_row::{cells, written_basis};
 

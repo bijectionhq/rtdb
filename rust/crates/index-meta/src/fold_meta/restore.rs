@@ -142,7 +142,7 @@ impl FoldMeta {
             erasure,
             source,
             limits,
-            read_masks: super::super::read::MaskMemo::default(),
+            read_masks: super::ReadMaskMemo::default(),
         })
     }
 }
@@ -216,7 +216,7 @@ impl Lineage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::head::Cut;
+    use crate::Cut;
     use rtdb_types::rtdb_v1::Basis;
 
     fn at(position: u64, time: i64) -> FoldMeta {
