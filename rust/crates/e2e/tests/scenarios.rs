@@ -426,8 +426,7 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
         assert_eq!(cell.segment_key(POOL, s1).await.unwrap(), SegmentKey::Retired, "and no key opens it");
     }
 
-    let session = node.session(db).await.unwrap();
-    assert_eq!(written(&session).await, docs(&[(1, "plaintext-one"), (2, "plaintext-two")]), "every row still reads");
+    assert_eq!(written(&node, db).await, docs(&[(1, "plaintext-one"), (2, "plaintext-two")]), "every row still reads");
     node.kill().await;
 }
 
@@ -632,8 +631,7 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     assert_ne!(k1, k2, "a roll takes a fresh K_S");
     put_after_roll(&node, db, &[(2, "second segment")]).await;
     assert!(retired(&cell, s1).await, "S1's K_S is deleted once a checkpoint covers E(S1)");
-    let session = node.session(db).await.unwrap();
-    assert_eq!(written(&session).await, docs(&[(1, "first segment"), (2, "second segment")]));
+    assert_eq!(written(&node, db).await, docs(&[(1, "first segment"), (2, "second segment")]));
 
     let s3 = rolled_past(&node, db, s2).await;
     assert_eq!(node.head_version(db).await.unwrap().1, HeadVersion(4));
@@ -641,8 +639,7 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     put_after_roll(&node, db, &[(3, "third segment")]).await;
     assert!(retired(&cell, s2).await, "S2's K_S is deleted under its own covering checkpoint");
     // The roll reopened the database on a fresh residence, which a client reconnects to.
-    let session = node.session(db).await.unwrap();
-    assert_eq!(written(&session).await, docs(&[(1, "first segment"), (2, "second segment"), (3, "third segment")]));
+    assert_eq!(written(&node, db).await, docs(&[(1, "first segment"), (2, "second segment"), (3, "third segment")]));
     node.kill().await;
 }
 
@@ -655,7 +652,6 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
 //    through the log is `Punctured`: the erased row's log copy is gone with no further write and no park.
 // Must NOT happen: S1's K_S kept until the database's next write or its park; the erased row read back.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the roll to cover S1 on its own: the reseal's flush (multi Agent::reseal) cuts its pending root with a `through` in the sealed S1, which Logkeeper's checkpoint refuses NotFound (rtdb/unknown-database) until it accepts a sealed predecessor's position"]
 async fn an_idle_awake_databases_roll_drops_the_old_segment_and_its_log_copy() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
@@ -669,16 +665,50 @@ async fn an_idle_awake_databases_roll_drops_the_old_segment_and_its_log_copy() {
     assert!(retired(&cell, s1).await, "the roll's flush covers and drops S1, with no write after it");
     assert!(matches!(cell.segment_key(POOL, s2).await.unwrap(), SegmentKey::Present(_)), "S2 keeps its K_S");
     assert_eq!(node.read_segment(&SegmentRef::new(g1), Lsn(1)).await, Err(LogError::Punctured), "the erased row's log copy is unreadable");
-    let session = node.session(db).await.unwrap();
-    assert_eq!(written(&session).await, BTreeMap::new(), "the erased row reads absent, from the root");
+    assert_eq!(written(&node, db).await, BTreeMap::new(), "the erased row reads absent, from the root");
     node.kill().await;
 }
 
-/// `docs` as `session` reads it, without row 100, which [`rolled_past`] keeps rewriting.
-async fn written(session: &rtdb_e2e::Session) -> BTreeMap<i64, String> {
-    let mut read = session.docs(None).await.unwrap();
-    read.remove(&100);
-    read
+/// How many system-time versions of row `id` a fresh session on `node` reads, reconnecting as [`written`] does.
+async fn versions(node: &Node, db: Db, id: i64) -> usize {
+    for _ in 0..100 {
+        let read = match node.session(db).await {
+            Ok(session) => session.versions(id).await,
+            Err(error) => Err(error),
+        };
+        match read {
+            Ok(versions) => return versions,
+            Err(error) if moved_off(&error) => tokio::time::sleep(Duration::from_millis(100)).await,
+            Err(error) => panic!("{error:?}"),
+        }
+    }
+    panic!("no session on {db} read row {id}'s versions within 10s");
+}
+
+/// Whether a session's refusal is a roll moving the database off this node's residence, which a client reconnects past.
+fn moved_off(error: &rtdb_types::Anomaly) -> bool {
+    error.code == "rtdb.e2e/not-accepted" || error.message.as_deref().is_some_and(|message| message.contains("no longer holds the database"))
+}
+
+/// `docs` as a fresh session on `node` reads it, without row 100, which [`rolled_past`] keeps rewriting. A session the
+/// next roll moves off this node's residence mid-read is refused as no longer held, and a client reconnects: so does
+/// this, within 10s.
+async fn written(node: &Node, db: Db) -> BTreeMap<i64, String> {
+    for _ in 0..100 {
+        let read = match node.session(db).await {
+            Ok(session) => session.docs(None).await,
+            Err(error) => Err(error),
+        };
+        match read {
+            Ok(mut read) => {
+                read.remove(&100);
+                return read;
+            }
+            Err(error) if moved_off(&error) => tokio::time::sleep(Duration::from_millis(100)).await,
+            Err(error) => panic!("{error:?}"),
+        }
+    }
+    panic!("no session on {db} read docs within 10s");
 }
 
 /// Waits for `db`'s writer to roll off `from`, rewriting row 100 meanwhile (a rewrite the roll interrupts is let go), and returns the segment it rolled to.
@@ -689,10 +719,10 @@ async fn rolled_past(node: &Node, db: Db, from: rtdb_logkeeper::log::SegmentId) 
         }
         let value = format!("while rolling {at}");
         // A write the self-seal fences mid-flight, or one a lost member leaves short of a quorum, is interrupted with
-        // its outcome unknown, and one sent while the node reopens the database on the new segment finds no writer: a
-        // client recovers or retries each.
+        // its outcome unknown, one the pipeline speculated on is withdrawn when the segment seals, and one sent while
+        // the node reopens the database on the new segment finds no writer: a client recovers or retries each.
         if let Err(error) = node.put(db, &[(100, value.as_str())]).await {
-            assert!(["rtdb/writer-fenced", "rtdb/log-unavailable", "rtdb/no-writer"].contains(&error.code.as_ref()), "{error:?}");
+            assert!(["rtdb/writer-fenced", "rtdb/log-unavailable", "rtdb/no-writer", "rtdb/speculative-write-withdrawn"].contains(&error.code.as_ref()), "{error:?}");
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -701,12 +731,23 @@ async fn rolled_past(node: &Node, db: Db, from: rtdb_logkeeper::log::SegmentId) 
 
 /// Writes `rows` to `db` just after a roll, retrying within 10s: one sent while the node reopens the database on the new
 /// segment finds no writer, and one the next roll's self-seal fences mid-flight is interrupted with its outcome unknown.
-/// A client retries each, and rewriting the same rows is idempotent.
+/// A client retries each under the same idempotency key, so an interrupted attempt that did commit is answered from its
+/// receipt rather than applied again: a further retry of the acknowledged key changes no row.
 async fn put_after_roll(node: &Node, db: Db, rows: &[(i64, &str)]) {
     const RETRIED: [&str; 4] = ["rtdb/no-writer", "rtdb/writer-fenced", "rtdb/log-unavailable", "rtdb/speculative-write-withdrawn"];
+    let key = uuid::Uuid::new_v4().into_bytes();
     for _ in 0..100 {
-        match node.put(db, rows).await {
-            Ok(_) => return,
+        match node.put_keyed(db, rows, key).await {
+            Ok(()) => {
+                let id = rows[0].0;
+                let landed = versions(node, db, id).await;
+                while let Err(error) = node.put_keyed(db, rows, key).await {
+                    assert!(RETRIED.contains(&error.code.as_ref()), "{error:?}");
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                assert_eq!(versions(node, db, id).await, landed, "a retry of the acknowledged key applies nothing");
+                return;
+            }
             Err(error) if RETRIED.contains(&error.code.as_ref()) => tokio::time::sleep(Duration::from_millis(100)).await,
             Err(error) => panic!("{error:?}"),
         }

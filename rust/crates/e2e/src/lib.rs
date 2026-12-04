@@ -633,6 +633,11 @@ impl Node {
     /// Puts `rows` into `docs` as one transaction through `rtdb.v1.Transact`'s serving call, once `db` is activated
     /// here. Returns once the write is acknowledged.
     pub async fn put(&self, db: Db, rows: &[(i64, &str)]) -> Result<()> {
+        self.put_keyed(db, rows, uuid::Uuid::new_v4().into_bytes()).await
+    }
+
+    /// [`Node::put`] under the idempotency key `key`, as a client retrying one write sends it.
+    pub async fn put_keyed(&self, db: Db, rows: &[(i64, &str)], key: [u8; 16]) -> Result<()> {
         let rows = rows.iter().map(|(id, v)| Row {
             id: EntityId::Integer(*id),
             valid: None,
@@ -641,15 +646,16 @@ impl Node {
             custody_payload: None,
             cells: StructFields::from([("v".into(), TxCell::Value(Value::Utf8((*v).into())))]),
         }).collect();
-        self.transact(db, Op::Put { table: docs(), rows, if_absent: false }).await
+        self.transact(db, Op::Put { table: docs(), rows, if_absent: false }, key).await
     }
 
     /// Erases the `docs` entities `ids`, every version of them, as one transaction.
     pub async fn erase(&self, db: Db, ids: &[i64]) -> Result<()> {
-        self.transact(db, Op::Erase { table: docs(), ids: ids.iter().copied().map(EntityId::Integer).collect(), permit_digest: None }).await
+        self.transact(db, Op::Erase { table: docs(), ids: ids.iter().copied().map(EntityId::Integer).collect(), permit_digest: None },
+            uuid::Uuid::new_v4().into_bytes()).await
     }
 
-    async fn transact(&self, db: Db, op: Op) -> Result<()> {
+    async fn transact(&self, db: Db, op: Op, key: [u8; 16]) -> Result<()> {
         match self.activate(db).await? {
             Verdict::Accept { .. } => {}
             other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-accepted", format!("{other:?}"))),
@@ -659,7 +665,7 @@ impl Node {
         let request = Transact {
             custody_request_digest: None,
             request_memory: None,
-            key: uuid::Uuid::new_v4().as_bytes().to_vec(),
+            key: key.to_vec(),
             require: vec![],
             window: Window::default(),
             guards: vec![],
@@ -742,6 +748,11 @@ impl Session {
             tokio_postgres::SimpleQueryMessage::Row(row) => Some((0..row.len()).map(|i| row.get(i).map(str::to_owned)).collect()),
             _ => None,
         }).collect())
+    }
+
+    /// How many system-time versions of the `docs` row `id` there are.
+    pub async fn versions(&self, id: i64) -> Result<usize> {
+        Ok(self.rows(&format!("SELECT _system_from FROM docs FOR ALL SYSTEM_TIME WHERE _id = {id}")).await?.len())
     }
 
     /// `_id → v` of `docs`, as of `system_time` when given.
