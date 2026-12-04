@@ -10,7 +10,7 @@ use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, Comp
 use rtdb_storage::{Error as StorageError, MemoryStore, ObjectKey, ObjectStore, StoredObject};
 use rtdb_storage::ReservedReads;
 use rtdb_trie::TrieConfig;
-use rtdb_types::{Anomaly, AnomalyCategory, Iid, Interval, LogicalType, Result, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp, Value,
+use rtdb_types::{Anomaly, AnomalyCategory, Iid, Interval, LogicalType, Result, ScalarType, TableRef, Timestamp, Value,
     kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication}};
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
@@ -347,7 +347,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         let catalog = flushed_catalog(&objects, tables.clone(), file);
         let state = Arc::new(PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), tables, None, TrieConfig::default(), rtdb_types::LineageKeys::for_tests())));
         let memory = MemoryBudget::new(64 << 20);
-        let executor = Arc::new(SegmentCompactor::new(objects, state, memory.clone(), StorageVersion(6), StorageEpoch(0),
+        let executor = Arc::new(SegmentCompactor::new(objects, state, memory.clone(),
             MergeConfig { temporary_directory: temporary.path().into(), ..Default::default() }).unwrap());
         let observer = Arc::new(Recorder::default());
         let (driver, handle) = CompactionDriver::new(catalog, executor, Arc::new(RejectPublication), 1, 1, false).unwrap();

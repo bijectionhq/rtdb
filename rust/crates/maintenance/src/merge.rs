@@ -26,7 +26,7 @@ use rtdb_format::{data::{EncodedEvent, EventBatch, PageEvent, compacted_event_sc
     metadata::MetadataFile};
 use rtdb_index::PartitionValue;
 use rtdb_storage::{ExpectedObject, HeldView, IoRegion, LocalFile, ObjectKey, ObjectStore, ReadReservation, RetainedBytes};
-use rtdb_types::{AnomalyKind, EventOp, Iid, LogicalType, Result, RunEndWidth, ScalarType, StatsSeed, StorageEpoch, StorageVersion, TableRef, Timestamp};
+use rtdb_types::{AnomalyKind, EventOp, Iid, LogicalType, Result, RunEndWidth, ScalarType, StatsSeed, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode};
 use rtdb_index::artefact::SnapshotSource;
@@ -55,16 +55,14 @@ pub struct SegmentCompactor {
     store: Arc<dyn ObjectStore>,
     snapshots: Arc<dyn SnapshotSource>,
     memory: Arc<MemoryBudget>,
-    version: StorageVersion,
-    epoch: StorageEpoch,
     config: MergeConfig,
 }
 
 impl SegmentCompactor {
     pub fn new(store: Arc<dyn ObjectStore>, snapshots: Arc<dyn SnapshotSource>, memory: Arc<MemoryBudget>,
-        version: StorageVersion, epoch: StorageEpoch, config: MergeConfig) -> Result<Self> {
+        config: MergeConfig) -> Result<Self> {
         if config.page_size == 0 || config.temporary_byte_limit == 0 { return Err(crate::invalid("Compaction page size and temporary byte limit must be positive")); }
-        Ok(Self { store, snapshots, memory, version, epoch, config })
+        Ok(Self { store, snapshots, memory, config })
     }
 }
 
@@ -953,8 +951,6 @@ mod tests {
             Arc::new(rtdb_storage::MemoryStore::default()),
             Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::LineageKeys::for_tests())?),
             Arc::clone(&memory),
-            rtdb_storage::layout::CURRENT_STORAGE_VERSION,
-            StorageEpoch(0),
             MergeConfig::default(),
         )?;
         let rows = [(3, StoredOperation::Delete), (2, StoredOperation::Erase), (1, StoredOperation::Delete)].map(|(time, operation)| StoredEvent {
@@ -1011,8 +1007,6 @@ mod tests {
             Arc::new(rtdb_storage::MemoryStore::default()),
             Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::LineageKeys::for_tests())?),
             Arc::clone(&memory),
-            rtdb_storage::layout::CURRENT_STORAGE_VERSION,
-            StorageEpoch(0),
             MergeConfig::default(),
         )?;
         let batch = build_event_batch(rows, None, None)?;
@@ -1055,8 +1049,6 @@ mod tests {
             Arc::new(rtdb_storage::MemoryStore::default()),
             Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::LineageKeys::for_tests())?),
             Arc::clone(&memory),
-            rtdb_storage::layout::CURRENT_STORAGE_VERSION,
-            StorageEpoch(0),
             MergeConfig::default(),
         )?;
         let fields = StructFields::from([

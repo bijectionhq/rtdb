@@ -198,7 +198,7 @@ impl DomainStorage {
         let job = job.with_scoped_erases(self.scoped_erases(db_id, &catalog, ledger, table).await?);
         let Some(value) = self.root_partition(db_id, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
         let compactor = SegmentCompactor::new(Arc::clone(store), Arc::new(AtRoot(value)),
-            Arc::clone(&self.options.memory), CURRENT_STORAGE_VERSION, StorageEpoch(0), MergeConfig::default())?;
+            Arc::clone(&self.options.memory), MergeConfig::default())?;
         compactor.execute(&job, cancellation).await.map(Some)
     }
 

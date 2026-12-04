@@ -15,7 +15,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Bisect: 7b43db44ab (pin Logkeeper c6d2447f) and the 9646818f pin (SCALE-v1.1) do not compile on their own; a final-pass bisect skips them.
 - Final pass must include a cross-node segment-read e2e: a node reads and fences a segment another node placed (from Logkeeper 9646818f, RTDB resolves such members through Logkeeper's `MemberLookup`; its own one-GET-per-zone fallback is deleted).
 - Bisect: eef2d6edbc (sql_write calls the deleted `FoldMeta::tables`) does not compile until 462389a831 (`meta.definitions().tables(..)`); a final-pass bisect skips the commits between them.
-- Clippy `-D warnings` fails outside multi and e2e: plain warnings in maintenance, tls and trie (reported by logkeeper-04).
+- Clippy `-D warnings` fails outside multi and e2e: plain warnings in tls and trie (reported by logkeeper-04).
 - Joint M4 e2e ×5 and the full `verification/run.py` sweep, at the final SHA pair.
 - Bijection-side changes since 6fd9daa92fb (CC-RV-37, CC-RV-40) were reviewed from source only.
 - The source-lane tests of `4c0c8435b4`, `4426878162` and `fix(cell): a decided create answers its receipt while its head is awake on another node` compile only after logkeeper-04's cell repin port (`rtdb_cell::testing` onto Logkeeper API-v1, `SourceFold` and `refuse_park` included); the final pass builds and runs them after it.
@@ -40,6 +40,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(maintenance): drop unused storage coordinates from SegmentCompactor` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-maintenance -p rtdb-db --tests`, `cargo test --locked -p rtdb-maintenance --lib compact_retains_erase_in_current_without_an_admitted_floor` and `cargo test --locked -p rtdb-maintenance --test failures actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_requested_relative_key`.
 - `test(maintenance): make the artefact publisher stub stateless` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-maintenance --test artefacts` and `cargo test --locked -p rtdb-maintenance --test artefacts`.
 - `tidy(maintenance): remove imports left behind by publication cleanup` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-maintenance --tests` and `cargo test --locked -p rtdb-maintenance --test artefacts building_all_records_every_available_artefact_once`.
 - `tidy(storage): compile retired terminal CAS helpers for unit tests` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-storage --tests`, `cargo test --locked -p rtdb-storage --lib ledger_terminal_arm_emits_only_the_prepared_ledger_record`, `cargo test --locked -p rtdb-storage --lib ledger_commits_erasure_and_key_birth_without_replacing_existing_grants` and `cargo test --locked -p rtdb-storage --lib reclaim::trace::tests`.
