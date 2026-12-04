@@ -414,6 +414,19 @@ impl Agent {
         }
     }
 
+    /// After a writer opens above its own fenced segment (a roll, by a reseal or a self-seal through a wake), runs its
+    /// flush at once (IDEAL §0.1): it cuts a root over that segment if none covers it yet, and drops it, so an idle
+    /// awake database keeps no rolled segment's `K_S` until its next write or its park. A failure is logged: the next
+    /// flush, park or roll drops it.
+    async fn cover_rolled(&self, db: Db) {
+        let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
+        let Some(serving) = serving else { return };
+        let flushed = Box::pin(async { serving.database().lock().await.flush().await }).await;
+        if let Err(error) = flushed {
+            tracing::warn!(%db, code = %error.code, "The rolled segment was not covered and dropped; the next flush drops it");
+        }
+    }
+
     /// The successor `parent`'s head names as the one it was lost to: `Some` only for a lost `End` that passes
     /// `checked`. A declaration Logkeeper refused leaves `parent` un-ended, so its successor is named by nothing.
     async fn lost_to(&self, parent: uuid::Uuid) -> Result<Option<uuid::Uuid>> {
@@ -481,6 +494,9 @@ impl Agent {
     async fn open_won(&self, db: Db, won: Won) -> Result<Arc<dyn Writer>> {
         let db_id = LineageDbId(db.0);
         let version = won.version;
+        // A roll: this node wrote the segment the new one continues. After a failover or a move the segments below are
+        // another writer's, whose pending cut the new writer cannot checkpoint yet; its next flush drops them.
+        let rolled = won.tail.last().is_some_and(|older| older.genesis.writer == self.writer_key.0);
         let permit = self.node.try_reserve_placed_open()?.ok_or_else(|| {
             Anomaly::overloaded_with(OverloadCause::AwakeState, "The node has no free database open slot")
         })?;
@@ -497,6 +513,9 @@ impl Agent {
         self.holdings.lock().insert(db_id, Tenancy {
             version: version.0, serving: Arc::clone(&serving), last_used: Instant::now(), in_use: 0,
         });
+        if rolled && let Some(agent) = self.me.upgrade() {
+            tokio::spawn(async move { agent.cover_rolled(db).await });
+        }
         Ok(Arc::new(NodeWriter { agent: self.me.clone(), db_id, serving, parked: Mutex::new(None) }))
     }
 
