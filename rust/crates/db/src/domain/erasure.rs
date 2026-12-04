@@ -361,6 +361,9 @@ pub enum ErasureIncident {
     /// The disposal of `database` is still deferred within [`DEADLINE_MARGIN`] of `deadline`, by which its fork family
     /// owes the destroy of `origin`'s custody key for `group`, which no pass has executed yet.
     DisposalAwaitsDestroy { database: Uuid, origin: Uuid, group: [u8; 16], deadline: Timestamp },
+    /// The disposal of the dropped `database` is still unfinished within [`DEADLINE_MARGIN`] of `unreadable_by`, its
+    /// drop's legal deadline.
+    DropUnreadableLate { database: Uuid, unreadable_by: Timestamp },
 }
 
 pub const ERASURE_INCIDENT: &str = "rtdb.multi/erasure-incident";
@@ -373,7 +376,8 @@ pub const DISPOSAL_AWAITS_DESTROY: &str = "rtdb.multi/disposal-awaits-destroy";
 
 /// How long before an erase's deadline work still owed to it raises an incident: a disposal waiting for its
 /// resolution, [`ErasureIncident::DisposalUnresolved`], or an owed custody key destroy,
-/// [`ErasureIncident::DisposalAwaitsDestroy`], or a pass that fails,
+/// [`ErasureIncident::DisposalAwaitsDestroy`], or a dropped database's unfinished disposal,
+/// [`ErasureIncident::DropUnreadableLate`], or a pass that fails,
 /// [`ErasureIncident::PassContended`] and [`ErasureIncident::PassFailedNearDeadline`].
 pub const DEADLINE_MARGIN: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
 
@@ -426,6 +430,11 @@ impl ErasureIncident {
                 erasure_incidents::record_disposal_awaits_destroy();
                 tracing::error!(metric = erasure_incidents::DISPOSAL_AWAITS_DESTROY_TOTAL, %database, %origin, ?group, deadline = deadline.0,
                     "A disposal deferred while its fork family owes a custody key destroy is within the margin of the destroy's deadline");
+            }
+            Self::DropUnreadableLate { database, unreadable_by } => {
+                erasure_incidents::record_drop_unreadable_late();
+                tracing::error!(metric = erasure_incidents::DROP_UNREADABLE_LATE_TOTAL, %database, unreadable_by = unreadable_by.0,
+                    "A dropped database's disposal is unfinished within the margin of the drop's legal deadline");
             }
         }
     }

@@ -1401,6 +1401,20 @@ rule DeploymentAdministrationIsTheLifecycleApi {
         ServedAsTheLifecycleVerb(name, verb)
 }
 
+rule DroppedDatabaseIsPagedBeforeItsDeadline {
+    -- A drop through the lifecycle API writes its legal deadline to the database's `named/` record before it acts, keeping the earliest of its drops' deadlines, so the deadline outlives the drop's retry record.
+    -- Every pass a `dispose` timer runs that leaves the database's disposal unfinished, whether deferred on a resolution or a destroy, kept by a live reader, or failed, judges that deadline: within `DEADLINE_MARGIN` of it by the upper bound of a fresh keeper witness, or with no witness to judge, it raises `rtdb_erasure_drop_unreadable_late_total` and pages.
+    -- The timer fires in the database's pool whether or not the database is ever woken, and the judgement wakes nothing and changes nothing the pass does.
+    -- A drop the operator or a timer makes records no deadline and is judged by none.
+    -- See: multi/src/lifecycle_api.rs (drop_database), multi/src/agent.rs (dispose_until), db/src/domain/collector.rs (page_unfinished_drop)
+    when: DisposalPassLeftUnfinished(database)
+
+    requires: DropDeadlineRecorded(database)
+
+    ensures:
+        PagedWithinTheMarginOfTheDeadline(database)
+}
+
 rule SourceCredentialIsDereferencedFromTheKeyHome {
     -- A binding's credential reference names an entry of its storage domain's key home, kept in the home's two buckets beside its own objects: a data key wrapped by the home's KMS and the credential sealed under it, both bound to the domain and the name.
     -- The entry belongs to the domain, not to a lineage, since a create names its source's credential before the database exists.
@@ -1468,5 +1482,3 @@ deferred PageKeysFromGgmSeed
   -- L_key bounds when an erasure is final; no read's correctness depends on it.
   -- Every sealing of a page has its own key, derived from the page key and a fresh salt, so a counter nonce never repeats under one key.
   -- Every unit is sealed under its publication's keyring in the key home, and an RootPublish names no keys.
-
-open question "What pages a dropped database whose disposal is still deferred as its legal deadline nears? An erase pages within `DEADLINE_MARGIN` of its deadline, but a drop answers its deadline with nothing judging it."

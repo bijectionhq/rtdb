@@ -670,6 +670,11 @@ impl LifecycleApi {
             }
             Err(reason) => return Ok(Err(reason)),
         };
+        // Before the act: a disposal that outlives the drop's deadline pages against what `named/` records.
+        let deadline = unreadable_by(admitted);
+        update_named(self.registers(), self.cell(), resolved.db, &resolved.name, |record| {
+            record.unreadable_by_micros = Some(record.unreadable_by_micros.map_or(deadline, |recorded| recorded.min(deadline)));
+        }).await?;
         let acted = self.acts.act(&resolved.pool, Some(resolved.db), &Act::Drop { name: resolved.name.clone() }).await?;
         Ok(match self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await? {
             Ok(_) => {

@@ -736,8 +736,25 @@ impl Agent {
     }
 
     /// Disposal by reachability of the database whose log `ended`, as its `dispose` timer asks. `Some(at)`: files
-    /// remain, fire again at `at` (milliseconds).
+    /// remain, fire again at `at` (milliseconds). A disposal left unfinished pages near its drop's legal deadline.
     pub async fn dispose_until(&self, ended: LogEnded) -> Result<Option<Millis>> {
+        let step = self.dispose_step(ended).await;
+        if !matches!(step, Ok(None)) { self.page_unfinished_drop(ended.db()).await; }
+        step
+    }
+
+    /// Pages `db`'s unfinished disposal against the deadline its `named/` record keeps, which only a drop through the
+    /// lifecycle API records.
+    async fn page_unfinished_drop(&self, db: uuid::Uuid) {
+        match self.registers.named_records().named(self.cell.cell(), Db(db)).await {
+            Ok(named) => if let Some(at) = named.and_then(|named| named.value.unreadable_by_micros) {
+                Collector::over(&self.databases.storage()).page_unfinished_drop(db, Timestamp(at)).await;
+            },
+            Err(error) => tracing::warn!(%db, code = %error.code, "A drop's deadline is unread; the next disposal pass judges it"),
+        }
+    }
+
+    async fn dispose_step(&self, ended: LogEnded) -> Result<Option<Millis>> {
         match self.databases.dispose(ended).await {
             Ok(()) => {}
             // Only the disposal waits; the erase's other obligations run on their own timers.

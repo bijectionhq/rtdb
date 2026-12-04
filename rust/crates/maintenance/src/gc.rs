@@ -33,6 +33,8 @@ pub mod erasure_incidents {
     /// Erase passes that failed, for any reason but a lost swap or another incident, within the margin of the deadline
     /// of an erase they still owed.
     pub const PASS_FAILED_NEAR_DEADLINE_TOTAL: &str = "rtdb_erasure_pass_failed_near_deadline_total";
+    /// Dropped databases whose disposal was still unfinished within the margin of their drop's legal deadline.
+    pub const DROP_UNREADABLE_LATE_TOTAL: &str = "rtdb_erasure_drop_unreadable_late_total";
     /// Reads refused because they had to resolve a predicate whose key was destroyed before their chain resolved it.
     pub const PREDICATE_SPENT_TOTAL: &str = "rtdb_erasure_predicate_spent_total";
 
@@ -51,9 +53,10 @@ pub mod erasure_incidents {
     static PASS_CONTENDED: AtomicU64 = AtomicU64::new(0);
     static PASS_FAILED_NEAR_DEADLINE: AtomicU64 = AtomicU64::new(0);
     static PREDICATE_SPENT: AtomicU64 = AtomicU64::new(0);
+    static DROP_UNREADABLE_LATE: AtomicU64 = AtomicU64::new(0);
 
     /// Every incident counter by the name `CollectionMetrics` exports it under.
-    pub const COUNTERS: [(&str, fn() -> u64); 11] = [
+    pub const COUNTERS: [(&str, fn() -> u64); 12] = [
         (PUNCTURE_LATE_TOTAL, puncture_late),
         (PUNCTURE_UNJUDGED_TOTAL, puncture_unjudged),
         (REACHED_PAST_DEADLINE_TOTAL, reached_past_deadline),
@@ -65,6 +68,7 @@ pub mod erasure_incidents {
         (PASS_CONTENDED_TOTAL, pass_contended),
         (PASS_FAILED_NEAR_DEADLINE_TOTAL, pass_failed_near_deadline),
         (PREDICATE_SPENT_TOTAL, predicate_spent),
+        (DROP_UNREADABLE_LATE_TOTAL, drop_unreadable_late),
     ];
 
     pub fn puncture_late() -> u64 { PUNCTURE_LATE.load(Ordering::Relaxed) }
@@ -89,4 +93,6 @@ pub mod erasure_incidents {
     pub fn record_pass_failed_near_deadline() { PASS_FAILED_NEAR_DEADLINE.fetch_add(1, Ordering::Relaxed); }
     pub fn predicate_spent() -> u64 { PREDICATE_SPENT.load(Ordering::Relaxed) }
     pub fn record_predicate_spent() { PREDICATE_SPENT.fetch_add(1, Ordering::Relaxed); }
+    pub fn drop_unreadable_late() -> u64 { DROP_UNREADABLE_LATE.load(Ordering::Relaxed) }
+    pub fn record_drop_unreadable_late() { DROP_UNREADABLE_LATE.fetch_add(1, Ordering::Relaxed); }
 }

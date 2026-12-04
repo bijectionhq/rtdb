@@ -100,6 +100,7 @@ mod tests {
             erasure_incidents::DISPOSAL_UNRESOLVED_TOTAL, erasure_incidents::DISPOSAL_AWAITS_DESTROY_TOTAL,
             erasure_incidents::PASS_CONTENDED_TOTAL,
             erasure_incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL, erasure_incidents::PREDICATE_SPENT_TOTAL,
+            erasure_incidents::DROP_UNREADABLE_LATE_TOTAL,
         ] {
             assert!(counted(&rows, incident).is_some(), "{incident}");
         }

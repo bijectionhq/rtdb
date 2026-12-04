@@ -3005,6 +3005,24 @@ async fn a_disposal_deferred_on_an_owed_destroy_raises_an_incident_within_the_ma
 }
 
 #[tokio::test]
+async fn a_dropped_databases_unfinished_disposal_pages_only_within_the_margin_of_the_drops_deadline() {
+    use rtdb_maintenance::gc::erasure_incidents;
+    let (cell, ended, _) = an_ended_founder_owing_a_stuck_destroy(Timestamp(i64::MAX)).await;
+    assert_eq!(Collector::over(&cell.storage).dispose(ended).await.unwrap_err().code, crate::DISPOSAL_AWAITS_DESTROY);
+    let unreadable_by = Timestamp(1_000_000_000_000_000);
+    let margin = i64::try_from(crate::domain::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
+    let paging_from = unreadable_by.0 - margin;
+
+    cell.time_witnesses.sign(&[(paging_from - 2, paging_from - 1)]);
+    let before = erasure_incidents::drop_unreadable_late();
+    assert!(!Collector::over(&cell.storage).page_unfinished_drop(DATABASE, unreadable_by).await);
+    assert_eq!(erasure_incidents::drop_unreadable_late(), before, "an unfinished disposal clear of the margin waits without paging");
+    cell.time_witnesses.sign(&[(paging_from, paging_from + 1)]);
+    assert!(Collector::over(&cell.storage).page_unfinished_drop(DATABASE, unreadable_by).await);
+    assert!(erasure_incidents::drop_unreadable_late() > before, "an unfinished disposal within the margin of the drop's deadline pages");
+}
+
+#[tokio::test]
 async fn a_disposal_deferred_on_an_owed_destroy_completes_once_the_destroy_is_discharged() {
     let (cell, ended, stuck) = an_ended_founder_owing_a_stuck_destroy(Timestamp(i64::MAX)).await;
     assert_eq!(Collector::over(&cell.storage).dispose(ended).await.unwrap_err().code, crate::DISPOSAL_AWAITS_DESTROY);

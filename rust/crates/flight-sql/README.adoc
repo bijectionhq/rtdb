@@ -279,6 +279,7 @@ Whether an id may be born is judged only from its head, birth root and tombstone
 DeleteDeployment drops the database the name binds; afterwards the name serves nothing, and disposal deletes what no live root reaches.
 It replies with an `ErasureProof` whose `proof` is the encoded `rtdb.adapter.v1.Dropped` the control process recorded under the drop's retry key, and whose `unreadable_by_micros` is the drop's legal deadline: its admission time plus 30 days.
 A resent delete answers the same proof for 24 hours, and refuses `rtdb.multi/deployment-gone` after that.
+The drop records that deadline on the database's `named/` record before it acts, and every disposal pass left unfinished within seven days of it raises `rtdb_erasure_drop_unreadable_late_total`.
 
 `rtdb.admin.v1.ReclaimKeys` runs one key reclamation pass on the named deployment's Multi writer, and replies with the revoked custody groups whose keys it destroyed in the key home.
 It needs the same verified, unscoped credential and deployment administration grant as the other `rtdb.admin.v1` actions.

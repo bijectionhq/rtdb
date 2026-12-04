@@ -1,4 +1,5 @@
-use rtdb_types::Result;
+use rtdb_types::{Result, Timestamp};
+use uuid::Uuid;
 
 use super::{collection::Reclamation, erasure::plan::ErasePlan};
 
@@ -33,5 +34,14 @@ impl Collector {
         reclamation.seal_disposal(db_id).await?;
         reclamation.collect_disposed(db_id).await?;
         Ok(())
+    }
+
+    /// Raises [`ErasureIncident::DropUnreadableLate`](super::erasure::ErasureIncident::DropUnreadableLate) for the
+    /// dropped `database`, whose disposal its caller found unfinished, once [`within_margin`](super::erasure::within_margin)
+    /// of `unreadable_by`, its drop's legal deadline; whether it did.
+    pub async fn page_unfinished_drop(&self, database: Uuid, unreadable_by: Timestamp) -> bool {
+        let late = super::erasure::within_margin(&self.storage, unreadable_by).await;
+        if late { super::erasure::ErasureIncident::DropUnreadableLate { database, unreadable_by }.raise(); }
+        late
     }
 }

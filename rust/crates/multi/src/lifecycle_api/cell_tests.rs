@@ -1114,3 +1114,15 @@ async fn a_drop_by_id_from_another_pool_is_refused_even_when_the_hint_points_int
     assert!(matches!(refused, Err(Reason::Gone(_))), "{refused:?}");
     assert_eq!(registers.names().name(&pool("p"), "ledger").await.unwrap().unwrap().value.serving(), Some(ledger));
 }
+
+#[tokio::test]
+async fn a_drop_records_its_deadline_on_the_databases_named_record_before_it_acts() {
+    let registers = registers();
+    let (api, _) = local(&registers);
+    api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
+    let Ok(Done::Dropped(dropped)) = api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await else {
+        panic!("expected the deployment dropped");
+    };
+    let named = registers.named_records().named(&Cell::new("c"), db_of(&LEDGER)).await.unwrap().expect("named/").value;
+    assert_eq!(named.unreadable_by_micros, Some(dropped.unreadable_by_micros), "what the disposal pages against");
+}
