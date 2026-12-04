@@ -239,9 +239,13 @@ async fn a_flush_cut_publishes_the_live_rows_and_a_fresh_residence_opens_from_it
     assert!(writer.head().live().last_writes().is_empty(), "read-back absorbed the flushed rows");
     assert_eq!(writer.flush().await.unwrap(), None, "nothing is left to cut");
 
+    let published = writer.state().newest_root().cloned().expect("the flush published a root");
+    assert_eq!(published.at, root_published);
+
     let reader = cell.reader(DATABASE).await;
     assert_eq!(reader.head().cut().basis, last.basis);
-    assert!(reader.state().root.as_ref().is_some_and(|root| root.at == root_published));
+    let opened = reader.state().root.clone().expect("the residence opens from a root");
+    assert_eq!((opened.root_publish.through, opened.root), (published.root_publish.through, published.root));
 }
 
 #[tokio::test]
