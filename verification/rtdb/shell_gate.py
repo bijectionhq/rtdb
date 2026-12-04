@@ -91,10 +91,17 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_captured_erases_cannot_be_bounded_by_the_read_cut(self):
-        admitted = "self.erasures.iter().filter(|erase| erase.at <= self.seen)"
+        admitted = "|erase| erase.at <= self.seen"
         self.check_rejected_replacements(
             "captured-erasure", "the capture admits erase positions through the seen head",
-            admitted, (admitted.replace("self.seen", "self.cut"),),
+            admitted, (admitted.replace("self.seen", "self.cut.through"),),
+        )
+
+    def test_captured_erases_cannot_be_widened_to_the_whole_time(self):
+        mark = "EraseMark { time: erase.time, ordinal: erase.ordinal }"
+        self.check_rejected_replacements(
+            "captured-erasure", "the capture carries the erase ordinal into the mask",
+            mark, ("EraseMark::through(erase.time)",),
         )
 
     def test_reopened_reads_cannot_drop_the_admitted_mask(self):
@@ -103,11 +110,11 @@ class ShellTests(unittest.TestCase):
             "captured-erasure", "reopened reads get the same captured erases", apply, ("",),
         )
 
-    def test_the_mask_includes_the_erase_admission_time(self):
-        includes = "self.erased.get(&iid).is_some_and(|t_e| system_from <= *t_e)"
+    def test_the_mask_uses_both_coordinates_and_includes_the_erase_boundary(self):
+        includes = "(system_from, ordinal) <= (self.time, self.ordinal)"
         self.check_rejected_replacements(
-            "captured-erasure", "an erase covers the matching IID through its admission time",
-            includes, (includes.replace("<=", "<"),),
+            "captured-erasure", "an erase covers a version through its event coordinate",
+            includes, (includes.replace("<=", "<"), "system_from <= self.time"),
         )
 
     def test_sealing_cannot_reuse_the_creation_assignment(self):

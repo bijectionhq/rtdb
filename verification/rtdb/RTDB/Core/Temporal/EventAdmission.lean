@@ -32,25 +32,41 @@ theorem genesis_applies_only_an_observed_erase (time : Int) (erase : Bool) (seen
 structure CapturedErase where
   position : Nat
   time : Int
+  ordinal : Nat
   iid : Nat
 
-def hidesVersion (erases : List CapturedErase) (seen iid : Nat) (systemFrom : Int) : Bool :=
-  erases.any fun erase => decide (erase.position ≤ seen ∧ erase.iid = iid ∧ systemFrom ≤ erase.time)
+abbrev CapturedErase.covers (erase : CapturedErase) (systemFrom : Int) (ordinal : Nat) : Prop :=
+  systemFrom < erase.time ∨ systemFrom = erase.time ∧ ordinal ≤ erase.ordinal
 
-theorem a_captured_erase_masks_versions_through_its_time {erases : List CapturedErase}
-    {erase : CapturedErase} {seen : Nat} {systemFrom : Int} (recorded : erase ∈ erases)
-    (admitted : erase.position ≤ seen) (covered : systemFrom ≤ erase.time) :
-    hidesVersion erases seen erase.iid systemFrom = true := by
-  exact List.any_eq_true.mpr ⟨erase, recorded, by simp [admitted, covered]⟩
+def hidesVersion (erases : List CapturedErase) (seen iid : Nat) (systemFrom : Int)
+    (ordinal : Nat) : Bool :=
+  erases.any fun erase => decide (erase.position ≤ seen ∧ erase.iid = iid ∧ erase.covers systemFrom ordinal)
+
+theorem hides_version_iff (erases : List CapturedErase) (seen iid : Nat) (systemFrom : Int)
+    (ordinal : Nat) : hidesVersion erases seen iid systemFrom ordinal = true ↔
+      ∃ erase ∈ erases, erase.position ≤ seen ∧ erase.iid = iid ∧ erase.covers systemFrom ordinal := by
+  simp [hidesVersion, List.any_eq_true, CapturedErase.covers]
+
+theorem a_captured_erase_masks_versions_through_its_coordinate {erases : List CapturedErase}
+    {erase : CapturedErase} {seen ordinal : Nat} {systemFrom : Int} (recorded : erase ∈ erases)
+    (admitted : erase.position ≤ seen) (covered : erase.covers systemFrom ordinal) :
+    hidesVersion erases seen erase.iid systemFrom ordinal = true :=
+  (hides_version_iff ..).mpr ⟨erase, recorded, admitted, rfl, covered⟩
 
 theorem versions_past_every_admitted_erase_remain_unmasked (erases : List CapturedErase)
-    (seen iid : Nat) (systemFrom : Int)
-    (later : ∀ erase ∈ erases, erase.position ≤ seen → erase.iid = iid → erase.time < systemFrom) :
-    hidesVersion erases seen iid systemFrom = false := by
-  cases masked : hidesVersion erases seen iid systemFrom
+    (seen iid : Nat) (systemFrom : Int) (ordinal : Nat)
+    (later : ∀ erase ∈ erases, erase.position ≤ seen → erase.iid = iid →
+      erase.time < systemFrom ∨ erase.time = systemFrom ∧ erase.ordinal < ordinal) :
+    hidesVersion erases seen iid systemFrom ordinal = false := by
+  cases masked : hidesVersion erases seen iid systemFrom ordinal
   · rfl
-  · obtain ⟨erase, recorded, covered⟩ := List.any_eq_true.mp masked
-    obtain ⟨admitted, same, before⟩ := of_decide_eq_true covered
-    exact False.elim (Int.not_lt_of_ge before (later erase recorded admitted same))
+  · obtain ⟨erase, recorded, admitted, same, covered⟩ := (hides_version_iff ..).mp masked
+    unfold CapturedErase.covers at covered
+    rcases covered with earlier | ⟨time, before⟩ <;>
+      rcases later erase recorded admitted same with after | ⟨sameTime, afterOrdinal⟩ <;> omega
+
+example : hidesVersion [⟨1, 32, 0, 7⟩] 1 7 32 0 = true := by decide
+example : hidesVersion [⟨1, 32, 0, 7⟩] 1 7 32 1 = false := by decide
+example : hidesVersion [⟨1, 32, 0, 7⟩] 0 7 31 0 = false := by decide
 
 end RTDB.Core.Temporal.EventAdmission

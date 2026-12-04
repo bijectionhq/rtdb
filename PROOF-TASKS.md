@@ -102,7 +102,10 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: resolve the cut on one head and check erasure on another; skip the erasure check.
 
 ## P11 A later erase masks; it no longer refuses
-- status: todo (event admission proof 1a4ff7f52d and retained feed laws written; row and trace laws open)
+- status: todo (event admission, retained feed, and captured ordinal mask written; reference rows and trace open)
+- claimed: codex-rtdb 2026-12-04T17:02:26+01:00
+- proof: a captured erase masks exactly the matching versions through its `(time, ordinal)` once the erase position is at or below the observed head.
+  The shell binds that pair from capture through every snapshot partition and the maximum mark for each table and IID.
 - answered: retained change feeds mask earlier groups covered by an erase admitted at the observed head, including when a page ends before the erase.
 - source: `594ff31602` masks those groups in `group_visible` and reserves `Refusal.erased_under_view = 2` in the adapter. The `changes_ignores_erasure` control targets the masking decision.
 - proof: `erasure_mask_projects` and `group_inside_the_latest_erasure_is_masked` replace the refusal laws. They prove masking for visible, unwithheld groups strictly before an erase at or below the observed head, including past the page's end. The Lean correspondence checks the same boundaries.

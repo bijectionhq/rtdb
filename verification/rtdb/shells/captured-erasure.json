@@ -5,9 +5,10 @@
         "rust/crates/query/src/read_capture.rs"
       ],
       "require": {
-        "the capture admits erase positions through the seen head": "for\\s+erase\\s+in\\s+self\\.erasures\\.iter\\(\\)\\.filter\\(\\|erase\\|\\s+erase\\.at\\s+<=\\s+self\\.seen\\)\\s+\\{\\s+by_time\\s+\\.entry\\(erase\\.time\\)\\s+\\.or_insert_with\\(\\|\\|\\s+ErasedSubjects\\s+\\{\\s+t_e:\\s+erase\\.time,\\s+tables:\\s+BTreeMap::new\\(\\)\\s+\\}\\)\\s+\\.tables\\s+\\.entry\\(erase\\.table\\.clone\\(\\)\\)\\s+\\.or_default\\(\\)\\s+\\.insert\\(erase\\.iid\\);",
+        "the capture admits erase positions through the seen head": "self\\.erasures\\s*\\.iter\\(\\)\\s*\\.filter\\(\\|erase\\|\\s*erase\\.at\\s*<=\\s*self\\.seen\\)",
         "initial capture masks the snapshot using the admitted erases": "pub\\s+fn\\s+from_capture\\(mut\\s+snapshot:\\s+DatabaseSnapshot,\\s+admission:\\s+ReadAdmission\\)\\s+\\->\\s+Self\\s+\\{\\s+snapshot\\.mask\\(\\&admission\\.admitted_erasures\\(\\)\\);\\s+Self\\s+\\{\\s+snapshot,\\s+admission,\\s+\\}",
-        "reopened reads get the same captured erases": "Self::Admitted\\(database\\)\\s+=>\\s+\\{\\s+database\\.snapshot\\.set_reads\\(reads\\);\\s+database\\.snapshot\\.mask\\(\\&database\\.admission\\.admitted_erasures\\(\\)\\);\\s+\\}"
+        "reopened reads get the same captured erases": "Self::Admitted\\(database\\)\\s+=>\\s+\\{\\s+database\\.snapshot\\.set_reads\\(reads\\);\\s+database\\.snapshot\\.mask\\(\\&database\\.admission\\.admitted_erasures\\(\\)\\);\\s+\\}",
+        "the capture carries the erase ordinal into the mask": "\\.map\\(\\|erase\\|\\s*\\(erase\\.table\\.clone\\(\\),\\s*erase\\.iid,\\s*EraseMark\\s*\\{\\s*time:\\s*erase\\.time,\\s*ordinal:\\s*erase\\.ordinal\\s*\\}\\)\\)"
       }
     },
     {
@@ -15,7 +16,7 @@
         "rust/crates/query/src/context.rs"
       ],
       "require": {
-        "the captured erases are added to every snapshot partition": "for\\s+partition\\s+in\\s+\\&mut\\s+self\\.partitions\\s+\\{\\s+let\\s+mut\\s+masks\\s+=\\s+LineageErasures::clone\\(partition\\.lineage_erasures\\(\\)\\);\\s+for\\s+erasure\\s+in\\s+erasures\\s+\\{\\s+masks\\.add\\(erasure\\);\\s+\\}\\s+\\*partition\\s+=\\s+partition\\.clone\\(\\)\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\);"
+        "the captured erases are added to every snapshot partition": "for\\s+partition\\s+in\\s+\\&mut\\s+self\\.partitions\\s+\\{\\s*let\\s+mut\\s+masks\\s+=\\s+LineageErasures::clone\\(partition\\.lineage_erasures\\(\\)\\);\\s*for\\s+\\(table,\\s*iid,\\s*mark\\)\\s+in\\s+erasures\\s+\\{\\s*masks\\.erase_through\\(table,\\s*\\*iid,\\s*\\*mark\\);\\s*\\}\\s*\\*partition\\s+=\\s+partition\\.clone\\(\\)\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\);"
       }
     },
     {
@@ -23,7 +24,9 @@
         "rust/crates/index/src/lineage_erasures.rs"
       ],
       "require": {
-        "an erase covers the matching IID through its admission time": "pub\\s+fn\\s+erases\\(\\&self,\\s+iid:\\s+Iid,\\s+system_from:\\s+Timestamp\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.erased\\.get\\(\\&iid\\)\\.is_some_and\\(\\|t_e\\|\\s+system_from\\s+<=\\s+\\*t_e\\)\\s+\\}"
+        "an erase covers a version through its event coordinate": "pub\\s+fn\\s+covers\\(self,\\s*system_from:\\s*Timestamp,\\s*ordinal:\\s*u64\\)\\s*->\\s*bool\\s*\\{\\s*\\(system_from,\\s*ordinal\\)\\s*<=\\s*\\(self\\.time,\\s*self\\.ordinal\\)\\s*\\}",
+        "the matching IID uses the version coordinate": "pub\\s+fn\\s+erases\\(\\&self,\\s*iid:\\s*Iid,\\s*system_from:\\s*Timestamp,\\s*ordinal:\\s*u64\\)\\s*->\\s*bool\\s*\\{\\s*self\\.erased\\.get\\(\\&iid\\)\\.is_some_and\\(\\|mark\\|\\s*mark\\.covers\\(system_from,\\s*ordinal\\)\\)\\s*\\}",
+        "each table and IID retain their maximum erase coordinate": "let\\s+latest\\s+=\\s+self\\.tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.erased\\.entry\\(iid\\)\\.or_insert\\(mark\\);\\s*\\*latest\\s+=\\s*\\(\\*latest\\)\\.max\\(mark\\);"
       }
     }
   ]
