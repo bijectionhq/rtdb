@@ -28,8 +28,9 @@ Collection judges retention against the greater of the folded and freshly obtain
 A failed witness round leaves the folded bound in force, and collection can proceed while the database stays parked.
 Upstream Logkeeper's write-free witness binds the challenge, cell, keeper and zone to each signed clock sample and verifies replies from a quorum of distinct zones.
 Each keeper preserves its last signed sample across restart, clamps backward readings and refuses a forward jump above its allowed step. [Write-free keeper witness](https://github.com/bijectionhq/logkeeper/commit/06678a901957e2f762e3f56547fe21ac05350863) · [Monotone signed samples](https://github.com/bijectionhq/logkeeper/commit/c212294ed8855b0dfb1604a9e20619a288404e55)
-The RTDB cutover needs to wire that operation to collection for parked databases whose sealed segment is unavailable.
-For a previously armed pin-expiry marker, the timer asks the sealed segment's keepers for a fresh fence witness and schedules a retry if the earliest keeper time has yet to pass the expiry. [Collection and pin deadlines](https://github.com/bijectionhq/rtdb/commit/08fc9fa5543c3b7112cfe7f7cdbd57240d068ebe) · [Previously armed timers](https://github.com/bijectionhq/rtdb/commit/e54b9b0b0978e13e4b15c330d300e0e7f1d14ae8)
+Format 50 pins the witness API and directs previously armed pin-expiry markers to collection for parked databases.
+The timer still needs to take a fresh witness and re-arm an early marker.
+The useful lower bound subtracts clock uncertainty from the signed minimum. The signed maximum plus that uncertainty bounds the invocation from above. [Format 50 timer](https://github.com/bijectionhq/rtdb/commit/1bcb7de265a391b495d544d8f687b50c491df64c) · [Keeper witness bounds](../../verification/rtdb/RTDB/System/Assumptions/RecordedTime.lean)
 
 **Handoff and park.** The departing writer fences its segment and withdraws.
 The adapter reply identifies the departing writer, its recorded applied cut and the successor head version.
@@ -40,10 +41,10 @@ Parking seals an authenticated `Cold` root at the recovered end. [Departure](../
 **Activation and lineage.** A created database starts at a `Cold` head.
 A lossless cross-pool move continues after the exact predecessor `End` version and preserves its certified root and chain.
 A declared-loss successor records its loss birth against the checked terminal predecessor.
-Sharing forks adopt a checked `Fork` basis naming the parent's Logkeeper root.
-An awake parent can supply a newer retained root and an application cut inside it while continuing to serve.
-The child records its inherited root and cut and maps keeper positions to application positions when the two roots differ.
-The live release proof must bind the newer root and its cap to the named Logkeeper basis. [Fork basis and capture](../../rust/crates/db/src/multi/fork.rs) · [Position mapping](../../rust/crates/db/src/replay.rs)
+Sharing forks adopt a checked `Fork` basis with the inherited root's checkpoint and its covered position as the cap.
+The child starts its chain at that cap and uses the same positions for its log and fold.
+A cold root without a checked checkpoint refuses adoption.
+The release proof must bind the selected application cut and the inherited root to the checkpoint used by Logkeeper. [Fork basis and capture](../../rust/crates/db/src/multi/fork.rs)
 Fresh reads and subsequent writers use the authenticated head and its committed history.
 RTDB records application effects and holds in that history. [Lineage, recovery and availability guarantees](rtdb-kernel-guarantees.adoc)
 

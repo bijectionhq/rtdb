@@ -582,19 +582,14 @@ The Flight Read route serves attached byte-table ranges from one admitted cut an
 When requested, it sends the digest of the stored frame at the selected position, or a genesis anchor at zero.
 The backend refuses a requested frame below the journal floor.
 It sends row origins in Arrow order and includes the ancestor's database ID for a retained ancestor write stamp. [Read evidence and origins](https://github.com/bijectionhq/rtdb/commit/4592ba014764fac4e1c1bab8c35f7047b8f05f9d)
-Fork adoption names the parent's checked Logkeeper root, and an awake parent can supply a newer application root without parking.
-The child's fold maps keeper positions to application positions using the difference between the two roots.
-The release position witness needs a fork where the keeper basis ends at position 10 and the inherited application root ends at 20, followed by a new child write.
-It must check the requested parent origins and the child's new frame against their own authenticated positions and the retained cap. [Fork capture and position mapping](https://github.com/bijectionhq/rtdb/commit/829cb8554fa2b34bb50359bff05c6c18284a20f9)
+Format 50 pins Logkeeper `06678a90` and uses the inherited root's checked checkpoint and its covered position for the fork basis.
+The child's log and fold use the same positions.
+The earlier split-root position mapping remains in the historical result. [Format 50 source](https://github.com/bijectionhq/rtdb/commit/1bcb7de265a391b495d544d8f687b50c491df64c) · [Earlier position mapping](https://github.com/bijectionhq/rtdb/commit/829cb8554fa2b34bb50359bff05c6c18284a20f9)
 The parent-root fetch helper remembers a verified root by database and digest when it is available during fork creation or child open.
 On a cache miss the helper reads the parent's current Cold head.
 A release test needs to fetch an inherited frame after a parent advance with an empty verification cache. [Parent-root fetch](../rust/crates/db/src/multi/parent_roots.rs)
-RTDB's `dda679a9` pin first supplied the newer Logkeeper contract, and `5645e66c` adds the staged segment-key interface.
-The contract carries a cap and checks either a named root or a committed, writer-sealed flush at adoption and first wake.
-Checkpoint evidence in successor segment links bounds the anchor's basis walk.
-Proof version 11 extends the inherited chain to the parent root the covering fork names.
-RTDB's fork callers have to supply the cap and immutable root after restart, including when the parent is now awake or has advanced. [Current RTDB pin](https://github.com/bijectionhq/rtdb/commit/b93217c16a8198d8709720b5d15a823bd5255271) · [Fork and cap](https://github.com/bijectionhq/logkeeper/commit/e78fef07c3f6cb9c83cfec194ce00d218b0528b4) · [Parent root admission](https://github.com/bijectionhq/logkeeper/commit/a3792c17e31e0d7cc783024a1a41ebc80e06e6dd) · [Single-root proof](https://github.com/bijectionhq/logkeeper/commit/166e34298bf2bb28300071963be117d0553c6613)
-The serving capture has to supply its folded read floor in the same journal coordinates as the proof, using the fork's position mapping.
+The version 13 inclusion verifier takes the caller's minimum position and checks the sealed ciphertext and its masking class.
+RTDB's held Read must use the same captured cut to authenticate the opened RTDB frame and its row origins. [Version 13 proof source](https://github.com/bijectionhq/logkeeper/blob/06678a901957e2f762e3f56547fe21ac05350863/history/src/proof.rs)
 The release case needs a valid frame proof below the captured floor that refuses `HistoryWindow`, and a retained frame exactly at that floor that verifies. [Caller read floor](../dev/doc/rtdb-kernel-guarantees.adoc)
 The live authenticated path must bind that same cut through the segment or Cold-head observation, check a fork's exact inherited origins, and exercise the grouped fallback in the Bijection release gate. [Read route](https://github.com/bijectionhq/rtdb/commit/5d547a86730f3ecd2aa47af2ab3c3a01fc82932e) · [Held-cut binding](../rust/crates/adapter/src/held.rs)
 
@@ -614,7 +609,8 @@ The enabled cases exercise a fresh session after an acknowledged write and retai
 The park path withdraws its writer after sealing the Cold head.
 The park case still reaches `rtdb/writer-fenced` during its own park transition. [Park ordering and remaining refusal](https://github.com/bijectionhq/rtdb/commit/ce95709a1e4316944686573ae0944f8905a3b644)
 The historical fork, restore, declared-loss and erase cases await a writer-published application root.
-The segment-drop case awaits the production segment-key path. [Multi scenario suite and pending cases](https://github.com/bijectionhq/rtdb/commit/0c4e8c289ae43e61e4c1f2b4a94f739c330746b9)
+Format 50 installs the production segment-key path.
+The scenario still has to exercise the drop through that path and check unreadability of the original keeper bytes. [Multi scenario suite](https://github.com/bijectionhq/rtdb/commit/0c4e8c289ae43e61e4c1f2b4a94f739c330746b9) · [Format 50 runtime pin](https://github.com/bijectionhq/rtdb/commit/1bcb7de265a391b495d544d8f687b50c491df64c)
 
 | Earlier obligation | Current coverage |
 | --- | --- |

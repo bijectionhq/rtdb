@@ -62,8 +62,9 @@ If the loss declaration reaches a keeper quorum, Multi replies with `rtdb.multi/
 The release gate includes a genuinely lost current segment whose keeper roster overlaps a sealed predecessor. link:https://github.com/bijectionhq/rtdb/commit/dc43d0ba5516fe44550ac546f7a99424ae59895a[Reachable-quorum loss refusal]
 The loss successor stays parked until its predecessor's checked `End` names it.
 The paired lineage manifests record which database it succeeds and retain that link after the successor's birth root is collected. link:https://github.com/bijectionhq/rtdb/commit/590b60a9a839cc5815c637ffa7085652b2e49e00[Loss successor identity]
-The newer Logkeeper contract can admit the latest durable flush root using the lost segment writer's seal over its committed position and chain.
-RTDB's adapter must carry that witness before the release gate can authenticate the newer root through the loss declaration. link:https://github.com/bijectionhq/logkeeper/commit/c51d4f1b228972960cab7090677fe4807866ffe0[Durable loss basis]
+Format 50 can build the declared-loss successor only from a durable checkpoint.
+With no durable checkpoint, a successful loss declaration records a terminal head with no successor and returns `Gone`.
+The release gate has to verify both terminal outcomes and show that the successor uses the newest eligible durable cut. link:https://github.com/bijectionhq/rtdb/commit/1bcb7de265a391b495d544d8f687b50c491df64c[Checkpoint-based loss path]
 In default mode the evidence is a verified checkpoint or backup.
 The declaration names `s`, outcomes above it are unknown, and affected read and await tokens refuse with `rtdb/history-truncated`.
 
@@ -143,15 +144,13 @@ The platform supplies the keys.
 RTDB now uses Logkeeper's KeyHome package for lineage keys, publication keyrings and custody, with two regional KMS clients in the S3 configuration.
 The node checks that each key bucket has never had versioning enabled and is distinct from the data bucket.
 The provider gate needs to exercise these checks under the deployed node role, including refusal of a suspended bucket that can still contain older key versions. link:https://github.com/bijectionhq/rtdb/commit/c7713ade666ca0e7e04034f52f9df3a254c0a59d[Key bucket admission]
-The shared KeyHome package scopes an epoch object, its wrapping context and cached lease to the keeper's cell and pool within the domain.
-The RTDB epoch caller still supplies the domain in the cell field, so that path needs the authenticated cell to share the keeper's per-cell key identity. link:https://github.com/bijectionhq/rtdb/commit/b93217c16a8198d8709720b5d15a823bd5255271[Shared KeyHome pin] · link:../../rust/crates/server/src/multi.rs[RTDB epoch caller]
-On the keeper's clock, after a forget returns a previously issued lease expires by `L_KEY` and then refuses the forgotten epoch.
+Format 50 uses Logkeeper's `06678a90` pin, and the Multi log client obtains per-segment keys from the domain key home. link:https://github.com/bijectionhq/rtdb/commit/1bcb7de265a391b495d544d8f687b50c491df64c[IDEAL log cutover] · link:../../rust/crates/server/src/resources.rs[Segment key home]
+The original forget-relative law bounds a previously issued lease using the elapsed time since key destruction.
 With a 30-second local lease, 1,000 ppm rate error and microsecond sample truncation, the system law gives a sufficient shared elapsed bound of 30,030,032 microseconds from the forget return.
 Applying that bound requires checking the lease at each use and excluding issuance for the forgotten key. link:../../verification/rtdb/RTDB/System/Assumptions/KeyLease.lean[Forget-relative elapsed bound]
 The segment-key law applies the bound at ciphertext decryption using the start of the original request to the key home.
 The checkout-boundary control accepts checkout one nanosecond before expiry and rejects use exactly at expiry.
 The release check needs the runtime to carry the original lease start through a cache hit and sample the suspend-aware clock immediately before decryption. link:../../verification/rtdb/RTDB/System/Assumptions/KeyLease.lean[Use-time lease law and checkout control]
-For any deployment serving epoch-key records, the release gate has to preserve the original key identity through settlement and reopen while another cell's epoch remains live. link:https://github.com/bijectionhq/logkeeper/commit/182ff4f5b28f64be591b980c95967235e13de0c7[Keeper key home] · link:https://github.com/bijectionhq/logkeeper/commit/71dd973f089039c9ea52abdb2b5629683397c2b8[Cell and pool scope] · link:https://github.com/bijectionhq/logkeeper/commit/b87a2f904c37d713f5c570756717265c8f25f840[Forget-relative lease check]
 The newer Terraform deployment grants segment-key operations to node roles and removes key-home and KMS access from keeper roles.
 Upstream Logkeeper seals each payload on append, binding the segment, position and masking class.
 Dropping a fenced, displaced segment requires a verified checkpoint covering its end, then deletes the key before asking keepers to remove the ciphertext. link:https://github.com/bijectionhq/logkeeper/commit/d23ae83039587ff353679a841acce0c4ff3ba08d[Segment-key implementation]
@@ -160,8 +159,7 @@ A later successful installation gives orphan-key collection a chain and a base t
 The release gate needs an unreadable predecessor to preserve the candidate key until the chain establishes that the segment is outside it.
 If key deletion fails, segment drop returns unavailable and leaves keeper ciphertext for retry.
 The `2^30` limit counts every encryption under the key, including writes that were never acknowledged. link:https://github.com/bijectionhq/logkeeper/commit/50cf34e19ecbe8d8e207c99cadb6868f1da97e89[Head installation, encryption count and drop controls]
-RTDB's `5645e66c` pin precedes that implementation.
-The segment-key release gate needs the native writer and reader on that identity, and a drop that removes both wrapped copies and drains every opened copy within the declared bound. link:https://github.com/bijectionhq/rtdb/commit/ca78bd32db7c5153f6870780b22c7d72f3cad94f[Segment-key deployment]
+The segment-key release gate needs to drop one ended segment under its covering checkpoint, preserve another segment's access, remove both wrapped copies and drain every opened copy within the declared bound. link:https://github.com/bijectionhq/rtdb/commit/ca78bd32db7c5153f6870780b22c7d72f3cad94f[Segment-key deployment]
 Default-mode physical erasure requires sealed log frames.
 Disposal applies the corresponding bound to the whole database id, accounting for keys retained by sharing forks.
 The engine records an erasure receipt in a system batch.
@@ -238,24 +236,16 @@ The signed inclusion binds the frame bytes and the masking class to its exact po
 The revision-3 inclusion controls reject a changed frame and an unchanged frame paired with the wrong masking class. link:../../rust/crates/logkeeper/evidence/masking-inclusion.md[Signed inclusion evidence]
 The upstream segment-key implementation commits to the masking class in the sealed bytes and rejects a conflicting class at keeper admission and inclusion verification.
 It also checks the writer's certificate cell and pool against the segment before accepting the writer key. link:https://github.com/bijectionhq/logkeeper/commit/66c21eff42d6b3995326274a1f32246949463f2b[Sealed masking controls] · link:https://github.com/bijectionhq/logkeeper/commit/ba6b00b64f61c1f201f77a7283d26c66b82c17e8[Writer scope controls]
-The revision-4 verifier checks the segment writer's seal and a chain rooted in a strongly consistent head observation.
-The inherited-record verifier fetches the parent's immutable root named by the fork and checks its digest, position, chain and basis.
-An awake parent can supply a newer application root than the Logkeeper root named in the child's basis.
-The live proof must bind both roots, the selected cap, and the mapping from the child's application positions to keeper positions. link:../../rust/crates/db/src/multi/fork.rs[Captured fork] · link:../../rust/crates/db/src/replay.rs[Position mapping]
-The newer Logkeeper contract can name a parent's fresh flush root and its cap.
-It checks the named parent root at adoption and first wake, and rejects inherited proof positions above the cap.
-RTDB first pinned that contract at `dda679a9` and moved to `5645e66c` for the additive segment-key interface.
-The adapter passes a checked named root through position two and adopts the child at cap one in its focused gate.
-The native fork path constructs the named-root basis with the keeper root's `through` as its cap.
-It still needs to bind the actual selected cut and a newer inherited flush basis. link:../../rust/crates/logkeeper/evidence/parent-root-fetch.md[Adapter adoption and wake checks] · link:https://github.com/bijectionhq/rtdb/commit/42ffeeb4a30d8a9724c5c99098bb680ad51e06cc[Native fork basis]
-The pool log shares its immutable parent-root cache with the node's residences.
-The focused fixture refuses adoption with an empty cache, then adopts and wakes using the exact cached root.
-A fresh process still needs to load the pinned parent root before its first seal. link:https://github.com/bijectionhq/rtdb/commit/e496bebb1436d06737125f6805fcf009feb21527[Shared pool and residence cache]
-Under that contract, a durable root has its own signature context.
-Proof version 11 extends the record's chain to one verified anchor, using the newest verified root for a database's own records or the parent root named by the first covering fork for inherited records.
-The verifier checks an immutable parent root by fetch and can establish a parent's flush root from its durable seal.
-RTDB must persist the flush basis and supply the retained roots and the database's folded read floor to the verifier. link:https://github.com/bijectionhq/logkeeper/commit/dfcb56092b3a060c95759a66de982077270cb734[Durable seal domain] · link:https://github.com/bijectionhq/logkeeper/commit/166e34298bf2bb28300071963be117d0553c6613[Single-root proof and caller floor]
-The RTDB release gate needs that verifier applied to the original frame and admitted cut, with a changed parent-root control and a case that reads an inherited frame after the parent's head advances. link:https://github.com/bijectionhq/logkeeper/commit/71f950dc0b525a6206dcf3d55199361ea9b853bd[Head-anchored inclusion] · link:https://github.com/bijectionhq/logkeeper/commit/c2e5905e6410cbf9dacf81241e8b675be096d768[Inherited-record inclusion]
+The pinned version 13 verifier checks the segment writer's seal, the committed position, the sealed record and a chain rooted in a strongly consistent head observation.
+It checks the ciphertext and masking bit as stored by the keepers and refuses proof positions below the caller's supplied floor. link:https://github.com/bijectionhq/logkeeper/blob/06678a901957e2f762e3f56547fe21ac05350863/history/src/proof.rs[Inclusion format and verifier]
+Format 50 stores the checked checkpoint in the published root object.
+A fork basis names the inherited root's checkpoint, and its cap is that checkpoint's covered position.
+The child's fold and log use those same positions, and the fork chain starts at the cap.
+A root without an eligible checkpoint refuses fork admission. link:https://github.com/bijectionhq/rtdb/commit/1bcb7de265a391b495d544d8f687b50c491df64c[Format 50 root and fork cutover]
+The parent-root fetcher indexes immutable roots by database and digest, and its fallback can fetch a matching current Cold head.
+The release case needs to open the pinned root after the parent advances and a new process starts with an empty cache. link:../../rust/crates/db/src/multi/parent_roots.rs[Parent-root fetcher]
+The live adapter must bind the proof's ciphertext to its authenticated opening at the same admitted cut before returning the original RTDB frame digest.
+The release cases need both an inherited frame after a parent advance and a valid frame below the caller's floor that refuses `HistoryWindow`. link:../../rust/crates/adapter/src/held.rs[Held-cut binding]
 
 G19.4 Label-scoped noninterference::
 Queries and Changes evaluate the label projection associated with the authenticated capability before they select results.
