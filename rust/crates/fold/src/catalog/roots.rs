@@ -202,7 +202,7 @@ pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoo
     let refused = |detail: &str| InstallRefusal::Refused.anomaly(detail);
     let tx_id = i64::try_from(fork.at).map(TxId).map_err(|_| refused("the fork position exceeds the transaction id range"))?;
     let mut catalog = BoundedCatalog::install(
-        fork.catalog_root(), Arc::clone(&catalogs.store), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
+        fork.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
     ).await?;
     let mut meta = catalog.fold_meta::<FoldMeta>()?.ok_or_else(|| refused("the filtered root records no fold metadata"))?;
     FormatFloor::require(meta.format_floor().into())?;
