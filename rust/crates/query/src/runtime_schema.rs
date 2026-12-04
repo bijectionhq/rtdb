@@ -114,7 +114,12 @@ impl EmittedRelation {
     }
 
     pub fn emit(relation: Arc<Relation>, catalog: &CatalogSnapshot, parameters: &[L], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<Self>> {
-        let bound = parameters.iter().try_fold(allocation_bound(&relation)?, |bytes, ty| add(bytes, add(multiply(ty.retained_bytes()?, 4)?, 512)?))?;
+        let bound = parameters.iter().try_fold(rtdb_plan::relation_allocation_bound(&relation)?, |bytes, ty| {
+            ty.retained_bytes()?.checked_mul(4)
+                .and_then(|size| size.checked_add(512))
+                .and_then(|size| bytes.checked_add(size))
+                .ok_or_else(|| invalid("runtime-schema-size", "Runtime schema allocation exceeds addressable memory"))
+        })?;
         let reservation = memory.reserve(bound)?;
         let parameters = parameters.iter().enumerate().map(|(index, ty)| (index, ty.clone())).collect();
         relation_types(&relation, &Emitter { catalog, mode, parameters: &parameters, outer: &[], reservation: &reservation })

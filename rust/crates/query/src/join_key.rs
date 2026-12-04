@@ -54,7 +54,8 @@ impl JoinLayout {
         let bound = rtdb_plan::schema_allocation_bound(left.schema())?.checked_add(rtdb_plan::schema_allocation_bound(right.schema())?)
             .and_then(|bytes| bytes.checked_mul(4)).and_then(|bytes| bytes.checked_add(4096))
             .ok_or_else(size_error)?;
-        let bound = bound.checked_add(condition.map(expression_bound).transpose()?.unwrap_or(0).checked_mul(8).ok_or_else(size_error)?).ok_or_else(size_error)?;
+        let condition_bound = condition.map(rtdb_plan::expression_allocation_bound).transpose()?.unwrap_or(0);
+        let bound = condition_bound.checked_mul(8).and_then(|bytes| bound.checked_add(bytes)).ok_or_else(size_error)?;
         let reservation = memory.reserve(bound)?;
         let mut next_id = maximum_id(left).max(maximum_id(right)).map_or(Some(0), |id| id.checked_add(1));
         let mut left = InputBuilder::new(left.schema());
