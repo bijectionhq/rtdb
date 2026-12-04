@@ -1801,7 +1801,7 @@ impl Writes<'_> {
     pub(super) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
         // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
         // position."
-        let definite = matches!(error, AttemptError::DbLog(DbLogError::Expired) | AttemptError::BeforeAppend(_));
+        let definite = matches!(error, AttemptError::DbLog(DbLogError::Expired | DbLogError::Ended { split: true, .. }) | AttemptError::BeforeAppend(_));
         let anomaly = match error {
             AttemptError::DbLog(
                 error @ (DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }),

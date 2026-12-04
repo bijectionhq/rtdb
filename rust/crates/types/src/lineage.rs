@@ -21,6 +21,21 @@ impl ForkFilter {
         Ok(())
     }
 
+    /// Canonical bytes of a split successor's selection in the Logkeeper head.
+    pub fn split_bytes(&self) -> Result<Vec<u8>> {
+        self.check()?;
+        serde_json::to_vec(self).map_err(|error| Anomaly::fault("rtdb/split-filter", error.to_string()))
+    }
+
+    pub fn from_split_bytes(bytes: &[u8]) -> Result<Self> {
+        let filter: Self = serde_json::from_slice(bytes)
+            .map_err(|error| Anomaly::fault("rtdb/split-filter", error.to_string()))?;
+        if filter.split_bytes()?.as_slice() != bytes {
+            return Err(Anomaly::fault("rtdb/split-filter", "A split filter has a noncanonical encoding"));
+        }
+        Ok(filter)
+    }
+
     pub fn contains(&self, key: &[u8]) -> bool {
         match self {
             Self::Prefix(prefix) => key.starts_with(prefix),

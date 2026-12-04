@@ -5,12 +5,12 @@
         "rust/crates/store/src/directory/registers/terminal.rs"
       ],
       "require": {
-        "only absent or refused can begin another decision": "pub fn begin\\(current: Option<&TerminalRecord>, decision: TerminalDecision\\) -> Begin \\{\\s*match current \\{\\s*None \\| Some\\(TerminalRecord::Refused \\{ \\.\\. \\}\\) => Begin::Decide,\\s*Some\\(TerminalRecord::Deciding\\(deciding\\)\\) if \\*deciding == decision => Begin::Resume,\\s*Some\\(TerminalRecord::Deciding\\(_\\)\\) => Begin::Busy,\\s*Some\\(TerminalRecord::Sealed\\(sealed\\) \\| TerminalRecord::Dropped\\(sealed\\)\\) => Begin::Stands\\(\\*sealed\\),\\s*\\}\\s*\\}",
+        "only absent or refused can begin another decision": "pub fn begin\\(current: Option<&TerminalRecord>, decision: &TerminalDecision\\) -> Begin \\{\\s*match current \\{\\s*None \\| Some\\(TerminalRecord::Refused \\{ \\.\\. \\}\\) => Begin::Decide,\\s*Some\\(TerminalRecord::Deciding\\(deciding\\)\\) if deciding == decision => Begin::Resume,\\s*Some\\(TerminalRecord::Deciding\\(_\\)\\) => Begin::Busy,\\s*Some\\(TerminalRecord::Sealed\\(sealed\\) \\| TerminalRecord::Dropped\\(sealed\\)\\) => Begin::Stands\\(sealed\\.clone\\(\\)\\),\\s*\\}\\s*\\}",
         "only sealed and dropped replay their recorded decision": "pub fn replay\\(&self\\) -> Option<&TerminalDecision> \\{\\s*match self \\{\\s*TerminalRecord::Sealed\\(sealed\\) \\| TerminalRecord::Dropped\\(sealed\\) => Some\\(sealed\\),\\s*TerminalRecord::Deciding\\(_\\) \\| TerminalRecord::Refused \\{ \\.\\. \\} => None,\\s*\\}\\s*\\}",
-        "only deciding can become sealed": "pub fn sealed\\(&self\\) -> Option<TerminalRecord> \\{\\s*match self \\{\\s*TerminalRecord::Deciding\\(decision\\) => Some\\(TerminalRecord::Sealed\\(\\*decision\\)\\),\\s*_ => None,\\s*\\}\\s*\\}",
-        "only deciding can become refused": "pub fn refused\\(&self, refusal: TerminalRefusal\\) -> Option<TerminalRecord> \\{\\s*match self \\{\\s*TerminalRecord::Deciding\\(decision\\) => Some\\(TerminalRecord::Refused \\{ decision: \\*decision, refusal \\}\\),\\s*_ => None,\\s*\\}\\s*\\}",
-        "only sealed and dropped produce a dropped record": "pub fn dropping\\(&self\\) -> Option<TerminalRecord> \\{\\s*match self \\{\\s*TerminalRecord::Sealed\\(decision\\) \\| TerminalRecord::Dropped\\(decision\\) => Some\\(TerminalRecord::Dropped\\(\\*decision\\)\\),\\s*TerminalRecord::Deciding\\(_\\) \\| TerminalRecord::Refused \\{ \\.\\. \\} => None,\\s*\\}\\s*\\}",
-        "only a dropped register produces the dropped witness": "fn dropped\\(&self\\) -> Option<TerminalDropped> \\{\\s*match self \\{\\s*TerminalRecord::Dropped\\(decision\\) => Some\\(TerminalDropped \\{ decision: \\*decision \\}\\),\\s*_ => None,\\s*\\}\\s*\\}",
+        "only deciding can become sealed": "pub fn sealed\\(&self\\) -> Option<TerminalRecord> \\{\\s*match self \\{\\s*TerminalRecord::Deciding\\(decision\\) => Some\\(TerminalRecord::Sealed\\(decision\\.clone\\(\\)\\)\\),\\s*_ => None,\\s*\\}\\s*\\}",
+        "only deciding can become refused": "pub fn refused\\(&self, refusal: TerminalRefusal\\) -> Option<TerminalRecord> \\{\\s*match self \\{\\s*TerminalRecord::Deciding\\(decision\\) => Some\\(TerminalRecord::Refused \\{ decision: decision\\.clone\\(\\), refusal \\}\\),\\s*_ => None,\\s*\\}\\s*\\}",
+        "only sealed and dropped produce a dropped record": "pub fn dropping\\(&self\\) -> Option<TerminalRecord> \\{\\s*match self \\{\\s*TerminalRecord::Sealed\\(decision\\) \\| TerminalRecord::Dropped\\(decision\\) => Some\\(TerminalRecord::Dropped\\(decision\\.clone\\(\\)\\)\\),\\s*TerminalRecord::Deciding\\(_\\) \\| TerminalRecord::Refused \\{ \\.\\. \\} => None,\\s*\\}\\s*\\}",
+        "only a dropped register produces the dropped witness": "fn dropped\\(&self\\) -> Option<TerminalDropped> \\{\\s*match self \\{\\s*TerminalRecord::Dropped\\(decision\\) => Some\\(TerminalDropped \\{ decision: decision\\.clone\\(\\) \\}\\),\\s*_ => None,\\s*\\}\\s*\\}",
         "dropping writes the new record with the observed tag before returning it": "(?s)pub async fn drop_terminal\\b(?:(?!\\n    \\}).)*?current\\.value\\.dropping\\(\\).*?self\\.put_terminal\\(cell, db, Some\\(&current\\.tag\\), &dropping\\)\\.await\\?\\s*\\{\\s*Put::Applied\\(_\\) => \\{\\}\\s*Put::Conflict => return Err\\(.*?Ok\\(dropping\\.dropped\\(\\)\\)"
       }
     },
@@ -28,11 +28,18 @@
     },
     {
       "paths": [
+        "rust/crates/store/src/directory/registers/terminal.rs"
+      ],
+      "require": {
+        "the register drop agrees on the memo identity and expected position": "if\\s*end\\.0\\s*!=\\s*self\\.expected\\.position\\s*\\{\\s*return\\s*false;\\s*\\}[\\s\\S]*?\\(TerminalCause::Successor\\(_\\),\\s*EndCause::Terminal\\s*\\{\\s*memo,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*self\\.memo\\(\\)\\.is_some_and\\(\\|expected\\|\\s*expected\\.encode\\(\\)\\.bytes\\(\\)\\s*==\\s*memo\\),[\\s\\S]*?\\(TerminalCause::Split\\s*\\{\\s*children\\s*\\},\\s*EndCause::Split\\s*\\{\\s*successors,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*successors\\.len\\(\\)\\s*==\\s*children\\.len\\(\\)\\s*\\&\\&\\s*successors\\.iter\\(\\)\\.zip\\(children\\)\\.all\\(\\|\\(\\(db,\\s*opaque\\),\\s*\\(child,\\s*filter\\)\\)\\|\\s*db\\.db\\.0\\s*==\\s*child\\.0\\.as_u128\\(\\)\\s*\\&\\&\\s*filter\\.split_bytes\\(\\)\\.is_ok_and\\(\\|bytes\\|\\s*bytes\\.as_slice\\(\\)\\s*==\\s*opaque\\.as_ref\\(\\)\\)\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/store/src/directory/log_ended.rs"
       ],
       "require": {
-        "disposal checks a terminal end and requires the recorded drop for a nonempty memo": "pub fn checked\\(db: Uuid, witness: EndWitness<'_>\\) -> Result<Self> \\{\\s*match witness \\{\\s*EndWitness::Drop\\(Head::End \\{ end, cause: EndCause::Terminal \\{ memo, \\.\\. \\}, \\.\\. \\}\\) if memo\\.is_empty\\(\\) => \\{\\s*Ok\\(Self \\{ db, end: \\*end \\}\\)\\s*\\}\\s*EndWitness::Terminal \\{ head: Head::End \\{ end, cause: EndCause::Terminal \\{ memo, \\.\\. \\}, \\.\\. \\}, dropped \\}\\s*if TerminalMemo::decode\\(memo\\)\\.is_some_and\\(\\|memo\\| decided\\(&memo, dropped, \\*end\\)\\) => Ok\\(Self \\{ db, end: \\*end \\}\\),\\s*_ => Err\\(not_ended\\(db\\)\\),\\s*\\}\\s*\\}",
-        "the register drop agrees on the memo identity and expected position": "let decision = dropped\\.decision\\(\\);\\s*memo\\.successor == decision\\.successor\\.0 && memo\\.capture_digest == decision\\.capture_digest && end\\.0 == decision\\.expected\\.position",
+        "disposal checks a terminal end and requires the recorded drop for a nonempty memo": "pub fn checked\\(db: Uuid, witness: EndWitness<'_>\\) -> Result<Self> \\{\\s*match witness \\{\\s*EndWitness::Drop\\(Head::End \\{ end, cause: EndCause::Terminal \\{ memo, \\.\\. \\}, \\.\\. \\}\\) if memo\\.is_empty\\(\\) => \\{\\s*Ok\\(Self \\{ db, end: \\*end \\}\\)\\s*\\}\\s*EndWitness::Terminal \\{ head: head @ Head::End \\{ end, \\.\\. \\}, dropped \\}\\s*if dropped\\.decision\\(\\)\\.matches_head\\(head\\) => Ok\\(Self \\{ db, end: \\*end \\}\\),\\s*_ => Err\\(not_ended\\(db\\)\\),\\s*\\}\\s*\\}",
         "the witness comes from the same database's dropped register": "let dropped = registers\\.terminals\\(\\)\\.terminal_dropped\\(cell, Db\\(db\\)\\)\\.await\\?\\.ok_or_else\\(\\|\\| not_ended\\(db\\)\\)\\?;\\s*Self::checked\\(db, EndWitness::Terminal \\{ head, dropped: &dropped \\}\\)"
       }
     }

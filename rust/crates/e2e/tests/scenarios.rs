@@ -1853,7 +1853,7 @@ fn exact_seal(sealed: Option<Vec<u8>>, at: u64) -> logkeeper_contract::BatchSeal
 }
 
 async fn seal_terminal(node: &Node, name: &str, successor: Db, expected: rtdb_store::directory::registers::terminal::TerminalCut) -> rtdb_cell::wire::Acted {
-    let decision = rtdb_store::directory::registers::terminal::TerminalDecision { successor, expected, capture_digest: [5; 32] };
+    let decision = rtdb_store::directory::registers::terminal::TerminalDecision::successor(successor, expected, [5; 32]);
     wire::run(node.lifecycle(), Act::SealTerminal { name: name.into(), decision, replay: false }).await.unwrap()
 }
 

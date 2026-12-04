@@ -141,6 +141,7 @@ pub enum Act {
     /// TERM-v1: decide `decision` on the database's terminal register and seal its head terminally with it; with
     /// `replay`, change nothing and answer the decision that stands ([`CellLifecycle::seal_terminal`]).
     SealTerminal { name: String, decision: TerminalDecision, replay: bool },
+    ReplayTerminal { name: String, db: Db, decision: TerminalDecision },
     /// Suspend the database under `writer_epoch` on its suspension register and park it ([`CellLifecycle::suspend`]).
     Suspend { name: String, scope: ScopeRef, retry_key: Vec<u8> },
     /// Clear the suspension of the database under `writer_epoch` and admit a new writer epoch ([`CellLifecycle::resume`]).
@@ -188,10 +189,20 @@ pub enum TerminalAnswer {
     /// The successor is not a direct fork of the database at the expected cut; `fork_cut` is its actual cut in this
     /// database, when it forks this database at all. Nothing was decided.
     NotForkedAt { fork_cut: Option<TerminalCut> },
+    SplitChildRejected { child: Db, cause: SplitChildRefusal },
+    Ended,
     /// Dropped, moved or lost before any decision.
     Gone,
     /// A replay found no decision.
     NoDecision,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SplitChildRefusal {
+    NotReserved,
+    WrongCut,
+    WrongFilter,
 }
 
 /// The halves of a declared loss, which the control process records the loss between.
@@ -213,7 +224,7 @@ impl Act {
             | Self::AcceptQuarantine { name, .. } | Self::ResolveRestoreTime { name, .. } | Self::Restore { name, .. } | Self::MoveOut { name, .. }
             | Self::AdoptMoved { name, .. } | Self::MarkMoved { name, .. } | Self::DeclareLost { name, .. }
             | Self::SetHistoryWindow { name, .. } | Self::RestorePoints { name } | Self::BindSource { name, .. }
-            | Self::UnbindSource { name, .. } | Self::EditDeadline { name, .. } | Self::SealTerminal { name, .. } | Self::Suspend { name, .. } | Self::Resume { name, .. } => name,
+            | Self::UnbindSource { name, .. } | Self::EditDeadline { name, .. } | Self::SealTerminal { name, .. } | Self::ReplayTerminal { name, .. } | Self::Suspend { name, .. } | Self::Resume { name, .. } => name,
             Self::Fork { parent, .. } => parent,
             Self::PrepareFork { .. } | Self::PrepareFilteredFork { .. } | Self::ReadForkTime => "fork",
         }
@@ -438,6 +449,10 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             let (outcome, terminal) = lifecycle.seal_terminal(&name, decision, replay).await?;
             Acted { terminal, ..plain(outcome) }
         }
+        Act::ReplayTerminal { name, db, decision } => {
+            let terminal = lifecycle.replay_terminal(&name, db, decision).await?;
+            Acted { terminal: Some(terminal), ..plain(Outcome::Done) }
+        }
         Act::Suspend { name, scope, retry_key } => {
             let (outcome, suspension) = lifecycle.suspend(&name, scope, retry_key).await?;
             Acted { suspension, ..plain(outcome) }
@@ -498,14 +513,13 @@ mod tests {
 
     #[test]
     fn a_terminal_seal_and_its_answers_round_trip() {
-        let decision = TerminalDecision {
-            successor: Db(uuid::Uuid::from_u128(2)), expected: TerminalCut { position: 7, time_micros: Some(700) }, capture_digest: [9; 32],
-        };
-        let act = Act::SealTerminal { name: "n".into(), decision, replay: false };
+        let decision = TerminalDecision::successor(Db(uuid::Uuid::from_u128(2)),
+            TerminalCut { position: 7, time_micros: Some(700) }, [9; 32]);
+        let act = Act::SealTerminal { name: "n".into(), decision: decision.clone(), replay: false };
         assert_eq!(serde_json::from_str::<Act>(&serde_json::to_string(&act).unwrap()).unwrap(), act);
         assert_eq!(act.name(), "n");
         for answer in [
-            TerminalAnswer::Sealed { decision, evidence: Some(TerminalEvidence::Exact(vec![4; 8])) },
+            TerminalAnswer::Sealed { decision: decision.clone(), evidence: Some(TerminalEvidence::Exact(vec![4; 8])) },
             TerminalAnswer::Terminal(decision), TerminalAnswer::HeadMoved { position: 9, time_micros: None },
             TerminalAnswer::NotForkedAt { fork_cut: Some(TerminalCut { position: 3, time_micros: Some(300) }) }, TerminalAnswer::Gone,
             TerminalAnswer::NoDecision,

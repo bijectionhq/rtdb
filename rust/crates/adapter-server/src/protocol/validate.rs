@@ -697,17 +697,40 @@ fn legacy_drop_without_a_scope_is_refused() {
 }
 
 pub(super) fn seal_terminal(request: &proto::SealTerminalRequest) -> Result<(), Status> {
+    use proto::seal_terminal_request::Cause;
     database(&request.database_id)?;
-    database(&request.successor_database_id)?;
     retry_key(&request.retry_key)?;
     require(request.capture_digest.len() == 32, "adapter seal_terminal requires a 32-byte capture digest")?;
-    require(request.expected_head.is_some(), "adapter seal_terminal requires the expected head")?;
-    require(request.database_id != request.successor_database_id, "adapter seal_terminal names the database as its own successor")
+    let cut = request.expected_head.as_ref().filter(|cut| cut.database_id == request.database_id)
+        .ok_or_else(|| Status::invalid_argument("adapter seal_terminal requires the expected head of the same database"))?;
+    match &request.cause {
+        Some(Cause::SuccessorDatabaseId(successor)) => {
+            database(successor)?;
+            require(&request.database_id != successor, "adapter seal_terminal names the database as its own successor")
+        }
+        Some(Cause::Split(split)) => {
+            require(cut.position > 0 && cut.time_micros.is_some(), "adapter split requires a positive cut and its recorded time")?;
+            require((1..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&split.children.len()),
+                "adapter split has an invalid number of children")?;
+            let mut ids = std::collections::BTreeSet::new();
+            for child in &split.children {
+                reserved_uuid(&child.database_id)?;
+                require(child.database_id != request.database_id && ids.insert(&child.database_id),
+                    "adapter split requires distinct child databases")?;
+                let filter = child.filter.as_ref().ok_or_else(|| Status::invalid_argument("adapter split child requires a filter"))?;
+                let filter = rtdb_types::lineage::ForkFilter::from(filter);
+                require(filter.split_bytes().is_ok_and(|bytes| bytes.len() <= logkeeper_contract::MAX_SPLIT_FILTER_BYTES),
+                    "adapter split child requires a valid bounded filter")?;
+            }
+            Ok(())
+        }
+        None => Err(Status::invalid_argument("adapter seal_terminal requires a cause")),
+    }
 }
 
 /// A seal answers the decision asked for, with Exact or FenceBacked evidence at a positive cut.
 pub(super) fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::SealTerminalRequest) -> Result<(), Status> {
-    if sealed.database_id != asked.database_id || sealed.successor_database_id != asked.successor_database_id
+    if sealed.database_id != asked.database_id || sealed.cause != asked.cause.as_ref().map(proto::terminal_sealed::Cause::from)
         || sealed.capture_digest != asked.capture_digest || sealed.r#final != asked.expected_head
     {
         return Err(Status::internal("adapter seal_terminal answered another decision"));
@@ -716,7 +739,16 @@ pub(super) fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::Sea
     let at = sealed.r#final.as_ref().ok_or_else(|| Status::internal("adapter terminal decision has no cut"))?.position;
     let fence_context = sealed.writer_epoch.is_some() || !sealed.fenced_chain.is_empty();
     match &sealed.evidence {
-        Some(Evidence::Exact(evidence)) if !fence_context => custody_seal(Some(evidence), at),
+        Some(Evidence::Exact(evidence)) if !fence_context => {
+            if matches!(asked.cause, Some(proto::seal_terminal_request::Cause::Split(_))) {
+                let (genesis, _) = crate::protocol::seal_evidence::decode(evidence, None)
+                    .map_err(|_| Status::internal("adapter split receipt has invalid Exact evidence"))?;
+                if sealed.database_id.as_ref() != genesis.db.db.0.to_be_bytes() {
+                    return Err(Status::internal("adapter split receipt carries evidence of another database"));
+                }
+            }
+            custody_seal(Some(evidence), at)
+        }
         Some(Evidence::FenceBacked(_)) => crate::protocol::seal_evidence::terminal_fence(sealed).map(|_| ())
             .map_err(|_| Status::internal("adapter terminal decision has mismatched fence evidence")),
         None if at == 0 && !fence_context => Ok(()),
@@ -1020,7 +1052,7 @@ mod seal_terminal_tests {
     fn request() -> proto::SealTerminalRequest {
         proto::SealTerminalRequest {
             database_id: vec![1; 16].into(),
-            successor_database_id: vec![2; 16].into(),
+            cause: Some(proto::seal_terminal_request::Cause::SuccessorDatabaseId(vec![2; 16].into())),
             expected_head: Some(proto::Cut { database_id: vec![1; 16].into(), position: 4, time_micros: Some(40) }),
             capture_digest: vec![7; 32].into(),
             retry_key: vec![9; 16].into(),
@@ -1033,7 +1065,7 @@ mod seal_terminal_tests {
         assert!(seal_terminal(&request()).is_ok());
         assert!(seal_terminal(&proto::SealTerminalRequest { capture_digest: vec![7; 31].into(), ..request() }).is_err());
         assert!(seal_terminal(&proto::SealTerminalRequest { expected_head: None, ..request() }).is_err());
-        assert!(seal_terminal(&proto::SealTerminalRequest { successor_database_id: vec![1; 16].into(), ..request() }).is_err());
+        assert!(seal_terminal(&proto::SealTerminalRequest { cause: Some(proto::seal_terminal_request::Cause::SuccessorDatabaseId(vec![1; 16].into())), ..request() }).is_err());
         assert!(seal_terminal(&proto::SealTerminalRequest { retry_key: vec![9; 8].into(), ..request() }).is_err());
     }
 
@@ -1043,13 +1075,13 @@ mod seal_terminal_tests {
         asked.expected_head.as_mut().unwrap().position = 0;
         let sealed = proto::TerminalSealed {
             database_id: asked.database_id.clone(),
-            successor_database_id: asked.successor_database_id.clone(),
+            cause: asked.cause.as_ref().map(proto::terminal_sealed::Cause::from),
             r#final: asked.expected_head.clone(),
             capture_digest: asked.capture_digest.clone(),
             ..Default::default()
         };
         assert!(terminal_sealed(&sealed, &asked).is_ok());
-        assert!(terminal_sealed(&proto::TerminalSealed { successor_database_id: vec![3; 16].into(), ..sealed.clone() }, &asked).is_err());
+        assert!(terminal_sealed(&proto::TerminalSealed { cause: Some(proto::terminal_sealed::Cause::SuccessorDatabaseId(vec![3; 16].into())), ..sealed.clone() }, &asked).is_err());
         let moved = Some(proto::Cut { position: 5, ..asked.expected_head.clone().unwrap() });
         assert!(terminal_sealed(&proto::TerminalSealed { r#final: moved, ..sealed }, &asked).is_err());
     }
@@ -1069,7 +1101,7 @@ mod seal_terminal_tests {
         let asked = request();
         let sealed = proto::TerminalSealed {
             database_id: asked.database_id.clone(),
-            successor_database_id: asked.successor_database_id.clone(),
+            cause: asked.cause.as_ref().map(proto::terminal_sealed::Cause::from),
             r#final: asked.expected_head.clone(),
             capture_digest: asked.capture_digest.clone(),
             evidence: Some(Evidence::Exact(exact.clone())),
@@ -1124,7 +1156,7 @@ mod seal_terminal_tests {
         let asked = request();
         let reply = |batch: &logkeeper_contract::BatchSeal| proto::TerminalSealed {
             database_id: asked.database_id.clone(),
-            successor_database_id: asked.successor_database_id.clone(),
+            cause: asked.cause.as_ref().map(proto::terminal_sealed::Cause::from),
             r#final: asked.expected_head.clone(),
             capture_digest: asked.capture_digest.clone(),
             evidence: Some(Evidence::Exact(seal_evidence::seal_evidence(&segment, Some(batch), proto::SealKind::Exact))),
@@ -1181,7 +1213,7 @@ mod seal_terminal_tests {
         };
         let fence = |checkpoint: &Checkpoint| proto::FenceBacked { writer_epoch: 7, checkpoint: checkpoint.bytes().into() };
         let receipt = proto::TerminalSealed {
-            database_id: asked.database_id.clone(), successor_database_id: asked.successor_database_id.clone(),
+            database_id: asked.database_id.clone(), cause: asked.cause.as_ref().map(proto::terminal_sealed::Cause::from),
             r#final: asked.expected_head.clone(), capture_digest: asked.capture_digest.clone(),
             evidence: Some(Evidence::FenceBacked(fence(&checkpoint))), writer_epoch: Some(7), fenced_chain: chain.to_vec().into(),
         };

@@ -99,7 +99,7 @@ use rtdb_cell::seam::Fut;
 use rtdb_cell::seam::SourceDeclaration;
 use rtdb_cell::wire::{Act, Acted, LossStep, ServingScope, SuspensionAnswer, SuspensionRefusal, TerminalAnswer};
 use rtdb_store::directory::registers::suspension::{Resume, ScopeRef, Suspension, SuspensionRecord};
-use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalEvidence};
+use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence};
 use rtdb_cell::peer::{self, Answer, Dialer, LifecycleCall, NodeRef, Verb};
 
 /// A retry key reused for another request by the same principal. `KeyConflict` on the wire.
@@ -1217,31 +1217,46 @@ impl LifecycleApi {
         }))
     }
 
-    /// `rtdb.adapter.v1.seal_terminal` (TERM-v1): the database's node decides on the terminal register
-    /// `terminal/<cell>/<db>` and carries the decision out as Logkeeper's `Ending::Terminal` with the decision's memo
-    /// (`rtdb_cell::lifecycle::CellLifecycle::seal_terminal`), after checking what only it knows: the expected cut's recorded time and that the
-    /// successor is a direct fork of the database there. The decision is its own key: an identical request answers it
-    /// again, `REPLAY_ONLY` changes nothing and answers `NoDecision` unless a decision is sealed, and no retry record is
-    /// kept. A seal whose outcome Logkeeper could not settle is re-read before it answers, never reported refused.
+    /// The serving cell orders the terminal decision at the expected head and retains its evidence for replay.
     async fn seal_terminal(&self, caller: &Caller, request: &proto::SealTerminalRequest) -> Reply<proto::TerminalSealed> {
         let replay = match proto::LifecycleMode::try_from(request.mode) {
             Ok(mode) => mode == proto::LifecycleMode::ReplayOnly,
             Err(_) => return Err(Reason::Unsupported(Unsupported { feature: "mode".into() })),
         };
         let decision = terminal_decision(request).map_err(|error| refusal(&error))?;
-        let resolved = match self.resolve(caller, &request.database_id).await {
-            Ok(Ok(resolved)) => resolved,
+        let (resolved, act) = match self.resolve(caller, &request.database_id).await {
+            Ok(Ok(resolved)) => {
+                let act = Act::SealTerminal { name: resolved.name.clone(), decision, replay };
+                (resolved, act)
+            }
+            Ok(Err(reason @ Reason::Gone(_))) => {
+                let db = chosen_id(&request.database_id).map_err(|error| refusal(&error))?;
+                let named = self.registers().named_records().named(self.cell(), db).await.map_err(|error| refusal(&error))?
+                    .ok_or_else(|| reason.clone())?.value;
+                let name = named.name.clone();
+                let route = self.registers().routes().route(self.cell(), &name).await.map_err(|error| refusal(&error))?
+                    .filter(|route| caller.admits(&route.value.pool)).ok_or_else(|| reason.clone())?;
+                if !self.registers().terminals().terminal(self.cell(), db).await.map_err(|error| refusal(&error))?
+                    .is_some_and(|record| record.value.replay().is_some())
+                {
+                    return Err(reason);
+                }
+                let act = Act::ReplayTerminal { name: name.clone(), db, decision };
+                (Resolved { db, name, pool: route.value.pool, tier: route.value.tier, named }, act)
+            }
             Ok(Err(reason)) => return Err(reason),
             Err(error) => return Err(refusal(&error)),
         };
-        let act = Act::SealTerminal { name: resolved.name.clone(), decision, replay };
         let acted = self.acts.act(&resolved.pool, Some(resolved.db), &act).await.map_err(|error| refusal(&error))?;
         let cut = |position: u64, time_micros: Option<i64>| proto::Cut { database_id: request.database_id.clone(), position, time_micros };
-        let decided = |decision: &TerminalDecision| (Bytes::copy_from_slice(decision.successor.0.as_bytes()), cut(decision.expected.position, decision.expected.time_micros));
         match acted.terminal {
             Some(TerminalAnswer::Sealed { decision: sealed, evidence }) => {
                 use proto::terminal_sealed::Evidence;
-                let (successor_database_id, final_cut) = decided(&sealed);
+                let final_cut = cut(sealed.expected.position, sealed.expected.time_micros);
+                let cause = match &sealed.cause {
+                    TerminalCause::Successor(successor) => proto::terminal_sealed::Cause::SuccessorDatabaseId(wire(*successor)),
+                    TerminalCause::Split { children } => proto::terminal_sealed::Cause::Split(terminal_split(children)),
+                };
                 let (evidence, writer_epoch, fenced_chain) = match evidence {
                     Some(TerminalEvidence::Exact(sealed)) => (
                         custody_seal(Some(&sealed)).map_err(|error| refusal(&error))?.map(Evidence::Exact), None, Bytes::new(),
@@ -1253,13 +1268,14 @@ impl LifecycleApi {
                     None => (None, None, Bytes::new()),
                 };
                 Ok(proto::TerminalSealed {
-                    database_id: request.database_id.clone(), successor_database_id, r#final: Some(final_cut),
+                    database_id: request.database_id.clone(), cause: Some(cause), r#final: Some(final_cut),
                     capture_digest: Bytes::copy_from_slice(&sealed.capture_digest), evidence, writer_epoch, fenced_chain,
                 })
             }
             Some(TerminalAnswer::Terminal(stands)) => {
-                let (successor_database_id, final_cut) = decided(&stands);
-                Err(Reason::Terminal(proto::refusal::Terminal { successor_database_id, r#final: Some(final_cut) }))
+                let TerminalCause::Successor(successor) = stands.cause else { return Err(gone(GoneCause::Ended)); };
+                let final_cut = cut(stands.expected.position, stands.expected.time_micros);
+                Err(Reason::Terminal(proto::refusal::Terminal { successor_database_id: wire(successor), r#final: Some(final_cut) }))
             }
             Some(TerminalAnswer::HeadMoved { position, time_micros }) => {
                 Err(Reason::HeadMoved(proto::refusal::HeadMoved { head: Some(cut(position, time_micros)) }))
@@ -1267,6 +1283,17 @@ impl LifecycleApi {
             Some(TerminalAnswer::NotForkedAt { fork_cut }) => Err(Reason::NotForkedAt(proto::refusal::NotForkedAt {
                 fork_cut: fork_cut.map(|at| cut(at.position, at.time_micros)),
             })),
+            Some(TerminalAnswer::SplitChildRejected { child, cause }) => {
+                use proto::refusal::split_child_rejected::Cause;
+                use rtdb_cell::wire::SplitChildRefusal;
+                let cause = match cause {
+                    SplitChildRefusal::NotReserved => Cause::NotReserved,
+                    SplitChildRefusal::WrongCut => Cause::WrongCut,
+                    SplitChildRefusal::WrongFilter => Cause::WrongFilter,
+                };
+                Err(Reason::SplitChildRejected(proto::refusal::SplitChildRejected { child_database_id: wire(child), cause: cause.into() }))
+            }
+            Some(TerminalAnswer::Ended) => Err(gone(GoneCause::Ended)),
             Some(TerminalAnswer::Gone) => Err(gone(GoneCause::Unspecified)),
             Some(TerminalAnswer::NoDecision) => Err(Reason::NoDecision(Empty {})),
             // The act did not reach the decision: a redirect, a move, a drop, as any act answers them.
@@ -1913,17 +1940,51 @@ fn fork_evidence<'a>(cut: Option<&'a proto::Cut>, evidence: Option<&proto::SealE
 
 fn unavailable() -> Reason { Reason::Unavailable(Empty {}) }
 
-/// The decision a `seal_terminal` asks for: its successor, the expected cut with its recorded time, absent where no batch
-/// assigned one, and the caller's 32-byte digest. Refused `Incorrect` when any other part is missing or malformed.
-fn terminal_decision(request: &proto::SealTerminalRequest) -> Result<TerminalDecision> {
-    let incorrect = |message: &str| Anomaly::incorrect("rtdb.multi/seal-terminal", message.to_owned());
-    let successor = uuid::Uuid::from_slice(&request.successor_database_id).map_err(|_| incorrect("A successor id is 16 bytes"))?;
-    let expected = request.expected_head.as_ref().ok_or_else(|| incorrect("A terminal seal names the head it expects"))?;
-    if expected.database_id != request.database_id {
-        return Err(incorrect("The expected head is a cut of another database"));
+fn terminal_split(children: &[(Db, rtdb_types::lineage::ForkFilter)]) -> proto::TerminalSplit {
+    proto::TerminalSplit {
+        children: children.iter().map(|(db, filter)| proto::SplitChild {
+            database_id: wire(*db), filter: Some(proto::split_child::Filter::from(filter)),
+        }).collect(),
     }
+}
+
+fn terminal_decision(request: &proto::SealTerminalRequest) -> Result<TerminalDecision> {
+    use proto::seal_terminal_request::Cause;
+    use rtdb_types::lineage::ForkFilter;
+
+    let incorrect = |message: &str| Anomaly::incorrect("rtdb.multi/seal-terminal", message.to_owned());
+    let expected = request.expected_head.as_ref().filter(|cut| cut.database_id == request.database_id)
+        .ok_or_else(|| incorrect("A terminal seal names the expected head of the same database"))?;
     let capture_digest = <[u8; 32]>::try_from(request.capture_digest.as_ref()).map_err(|_| incorrect("A capture digest is 32 bytes"))?;
-    Ok(TerminalDecision { successor: Db(successor), expected: TerminalCut { position: expected.position, time_micros: expected.time_micros }, capture_digest })
+    let cause = match &request.cause {
+        Some(Cause::SuccessorDatabaseId(successor)) => {
+            let successor = chosen_id(successor)?;
+            if wire(successor) == request.database_id { return Err(incorrect("A successor is a distinct database")); }
+            TerminalCause::Successor(successor)
+        }
+        Some(Cause::Split(split)) => {
+            if expected.position == 0 || expected.time_micros.is_none()
+                || !(1..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&split.children.len())
+            {
+                return Err(incorrect("A split requires a positive timed cut and a bounded list of children"));
+            }
+            let mut ids = std::collections::BTreeSet::new();
+            let children = split.children.iter().map(|child| {
+                let db = chosen_id(&child.database_id)?;
+                if child.database_id == request.database_id || !ids.insert(db) {
+                    return Err(incorrect("The split children must be distinct from the parent and from one another"));
+                }
+                let filter = child.filter.as_ref().map(ForkFilter::from).ok_or_else(|| incorrect("A split child requires a filter"))?;
+                if filter.split_bytes()?.len() > logkeeper_contract::MAX_SPLIT_FILTER_BYTES {
+                    return Err(incorrect("A split child's filter exceeds the Logkeeper bound"));
+                }
+                Ok((db, filter))
+            }).collect::<Result<Vec<_>>>()?;
+            TerminalCause::Split { children }
+        }
+        None => return Err(incorrect("A terminal seal requires a cause")),
+    };
+    Ok(TerminalDecision { cause, expected: TerminalCut { position: expected.position, time_micros: expected.time_micros }, capture_digest })
 }
 
 fn unplanned() -> Anomaly { Anomaly::fault("rtdb.multi/unplanned", "A create or fork reached its act with no planned database") }

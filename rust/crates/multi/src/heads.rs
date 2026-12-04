@@ -196,6 +196,9 @@ impl HeadsBackend for BoundHeads {
             Err(Refusal::NotFound) => return Err(gone(GoneCause::Unspecified)),
             Err(error) => return Err(refusal(&log_error(error))),
         };
+        if matches!(head.value, Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {
+            return Err(gone(GoneCause::Ended));
+        }
         if matches!(head.value, Head::End { .. }) { return Err(gone(GoneCause::Unspecified)); }
         Ok(proto::ServingScope::placed(
             proto::ScopeRef { database_id, writer_epoch: epoch }, pool.as_str(), self.heads.cell.as_str(),
@@ -211,6 +214,9 @@ impl WorkloadScopeLookup for NodeHeads {
                 "The workload grant has no current database binding"))?;
         let log = self.logs.of(&pool)?.database(db.0);
         let (head, writer_epoch) = log.head_with_epoch().await.map_err(log_error)?;
+        if matches!(head.value, Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {
+            return Err(Anomaly::ended());
+        }
         if matches!(head.value, Head::End { .. }) { return Err(log_error(Refusal::NotFound)); }
         Ok(CurrentWorkloadScope { pool: pool.to_string(), database_id: *db.0.as_bytes(), writer_epoch })
     }

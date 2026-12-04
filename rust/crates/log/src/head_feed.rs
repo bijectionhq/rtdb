@@ -25,14 +25,14 @@ pub struct HeadFeed(Arc<dyn FeedRegisters>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-pub enum ChangeKind { Created = 1, Forked, Parked, Woken, Restored, Dropped, Lost, Moved, Suspended, Resumed, Continued, Due, RootsRotated }
+pub enum ChangeKind { Created = 1, Forked, Parked, Woken, Restored, Dropped, Lost, Moved, Suspended, Resumed, Continued, Due, RootsRotated, Split }
 
 impl ChangeKind {
     fn decode(value: u8) -> Option<Self> {
         use ChangeKind::*;
         Some(match value {
             1 => Created, 2 => Forked, 3 => Parked, 4 => Woken, 5 => Restored, 6 => Dropped,
-            7 => Lost, 8 => Moved, 9 => Suspended, 10 => Resumed, 11 => Continued, 12 => Due, 13 => RootsRotated, _ => return None,
+            7 => Lost, 8 => Moved, 9 => Suspended, 10 => Resumed, 11 => Continued, 12 => Due, 13 => RootsRotated, 14 => Split, _ => return None,
         })
     }
 
@@ -44,6 +44,7 @@ impl ChangeKind {
             Head::Hot { .. } => Self::Woken,
             Head::End { cause: logkeeper_contract::EndCause::Lost { .. }, .. } => Self::Lost,
             Head::End { cause: logkeeper_contract::EndCause::Moved { .. }, .. } => Self::Moved,
+            Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => Self::Split,
             Head::End { .. } => Self::Dropped,
         }
     }
@@ -514,6 +515,33 @@ mod tests {
         let idle = feed.pages(&scope, &intervals, &positions, 1).await.unwrap();
         assert!(idle.iter().all(|page| page.entries.is_empty()));
         assert!(raw.reads.lock().unwrap().iter().all(|read| read.starts_with("headfeed-state/")));
+    }
+
+    #[tokio::test]
+    async fn a_split_publishes_its_definite_lifecycle_kind_and_successors() {
+        use logkeeper_contract::EndCause;
+
+        let raw = Arc::new(Registers::default());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw);
+        registers.feed = Some(Arc::clone(&feed));
+        let scope = scope();
+        let initial = head(&scope, 1, b"a", 1);
+        let key = head_key(&initial.db);
+        let tag = registers.put(&key, initial.bytes().into(), Condition::Absent).await.unwrap();
+        let successors = vec![(head(&scope, 2, b"aa", 1).db, Bytes::from_static(b"filter"))];
+        let terminal = HeadRecord {
+            head: Head::End {
+                end: Lsn(0), chain: EMPTY_CHAIN, root: Some(Bytes::from_static(b"root")), basis: RootBasis::Empty,
+                last_masking: Lsn(0), cause: EndCause::Split { successors },
+            },
+            ..head(&scope, 1, b"a", 2)
+        };
+        registers.put(&key, terminal.bytes().into(), Condition::Matches(tag)).await.unwrap();
+        let pages = feed.pages(&scope, &[span(b"a", b"b")], &BTreeMap::new(), 2).await.unwrap();
+        let entry = &pages[0].entries[1];
+        assert_eq!(entry.kind, ChangeKind::Split);
+        assert_eq!(entry.head.as_ref().unwrap().head.value, terminal.head);
     }
 
     #[tokio::test]

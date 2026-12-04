@@ -40,8 +40,12 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         }));
     }
     if error.is_gone() {
+        let cause = match error.context.get("cause").and_then(|cause| cause.as_str()) {
+            Some("ended") => GoneCause::Ended,
+            _ => GoneCause::Unspecified,
+        };
         return Some(Reason::Gone(Gone {
-            cause: GoneCause::Unspecified.into(),
+            cause: cause.into(),
             rescope: None,
             current_scope: serving_scope(error),
         }));

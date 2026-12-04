@@ -2,41 +2,43 @@ mod order;
 
 use order::{TerminalMode, TerminalReply};
 use rtdb_store::directory::Db;
-use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalRefusal};
+use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalRefusal};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::{self, Outcome, Place, SuccessorFork};
-use crate::wire::TerminalAnswer;
+use crate::wire::{SplitChildRefusal, TerminalAnswer};
 
 use super::CellLifecycle;
 
 impl CellLifecycle {
-    /// `rtdb.adapter.v1.seal_terminal` (TERM-v1) on this node: the decision `decision` for the database `name` binds,
-    /// kept on its terminal register and carried out on its head as `Ending::Terminal` with the decision's memo
-    /// (`order::seal_terminal`). With `replay`, nothing changes: the decision that stands, or none.
-    ///
-    /// Before it asks, the node parks the database if it writes it, as a pool move does, so the head it checks is exact,
-    /// and checks what only RTDB knows, deciding nothing on a refusal:
-    /// - that the parked head is the expected cut, position and recorded time, the time absent where no batch at or
-    ///   below it assigned one (`HeadMoved` with the head and the time read there);
-    /// - that the successor is a direct fork of the database at the expected cut, read from the lineage manifests in the
-    ///   domain store wherever the successor is placed (`NotForkedAt` with its actual cut in this database), refusing
-    ///   [`decide::TERMINAL_SUCCESSOR_UNRECORDED`] where the manifests list it as a child but its cut is not recorded here.
-    ///
-    /// A head another node writes is answered `Redirect`, and a pool move's `Elsewhere`, as any act. The seal lands only
-    /// if the head is still the cut checked: Logkeeper refuses any other end.
+    pub async fn replay_terminal(&self, name: &str, db: Db, decision: TerminalDecision) -> Result<TerminalAnswer> {
+        let reply = order::seal_terminal(&self.registers, self.cell(), &self.db_log(db), decision, TerminalMode::ReplayOnly, None).await?;
+        self.answer(name, db, reply).await
+    }
+
+    /// Parks the parent at a confirmed cut and checks its children before ordering the end.
     pub async fn seal_terminal(&self, name: &str, decision: TerminalDecision, replay: bool) -> Result<(Outcome, Option<TerminalAnswer>)> {
         let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok((outcome, None)),
         };
         if replay {
-            let reply = order::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), decision, TerminalMode::ReplayOnly, None)
-                .await?;
-            return Ok((Outcome::Done, Some(self.answer(name, db, reply).await?)));
+            return Ok((Outcome::Done, Some(self.replay_terminal(name, db, decision).await?)));
+        }
+        if let TerminalCause::Split { children } = &decision.cause {
+            let mut ids = std::collections::BTreeSet::new();
+            if decision.expected.position == 0 || decision.expected.time_micros.is_none()
+                || !(1..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&children.len())
+                || children.iter().any(|(child, filter)| *child == db || child.0.is_nil() || !ids.insert(*child)
+                    || !filter.split_bytes().is_ok_and(|bytes| bytes.len() <= logkeeper_contract::MAX_SPLIT_FILTER_BYTES))
+            {
+                return Err(Anomaly::incorrect("rtdb.multi/seal-terminal", "A split requires a positive timed cut and bounded distinct filtered children"));
+            }
         }
         let Some(mut current) = self.head(db).await? else { return Ok((Outcome::Gone, None)) };
-        self.require_unsuspended(db).await?;
+        if !matches!(current.value, logkeeper_contract::Head::End { .. }) {
+            self.require_unsuspended(db).await?;
+        }
         if matches!(decide::place(&current, self.options.me), Place::Here) {
             if !self.held.lock().contains_key(&db) { self.wake(db, false).await?; }
             self.park(db).await?;
@@ -52,11 +54,11 @@ impl CellLifecycle {
                 format!("{name} was woken again before its terminal seal; retry"))),
             Place::Parked { .. } => {
                 let through = current.value.recorded().0;
-                let recorded = self.cut_time(name, through).await?;
+                let recorded = if through == 0 { None } else { self.storage.cold_cut_time(db, through).await? };
                 if through != decision.expected.position || !decide::expected_time_holds(decision.expected.time_micros, recorded) {
                     return Ok((Outcome::Done, Some(TerminalAnswer::HeadMoved { position: through, time_micros: recorded })));
                 }
-                if let Some(refused) = self.not_forked_at(name, db, &decision).await? {
+                if let Some(refused) = self.check_terminal_children(name, db, &decision).await? {
                     return Ok((Outcome::Done, Some(refused)));
                 }
             }
@@ -67,11 +69,63 @@ impl CellLifecycle {
         Ok((Outcome::Done, Some(self.answer(name, db, reply).await?)))
     }
 
-    /// The successor check of [`Self::seal_terminal`]: `NotForkedAt` unless the lineage manifests record the decision's
-    /// successor as a fork of `db` at the expected cut, its cut's time read here where its fork read none.
-    async fn not_forked_at(&self, name: &str, db: Db, decision: &TerminalDecision) -> Result<Option<TerminalAnswer>> {
-        let birth = self.storage.child_birth(db, decision.successor).await?;
-        Ok(match decide::successor_fork(birth, &decision.expected) {
+    async fn check_terminal_children(&self, name: &str, db: Db, decision: &TerminalDecision) -> Result<Option<TerminalAnswer>> {
+        match &decision.cause {
+            TerminalCause::Successor(successor) => self.not_forked_at(name, db, *successor, &decision.expected).await,
+            TerminalCause::Split { children } => {
+                for (child, filter) in children {
+                    let refused = |cause| Some(TerminalAnswer::SplitChildRejected { child: *child, cause });
+                    let named = self.registers.named_records().named(self.cell(), *child).await?;
+                    let Some(reservation) = named.and_then(|named| named.value.provisioned).filter(|reserved| reserved.is_fork) else {
+                        return Ok(refused(SplitChildRefusal::NotReserved));
+                    };
+                    if reservation.access == rtdb_types::tenant_access::TenantAccess::Hidden {
+                        let retry = self.registers.retries().retry(self.cell(), &reservation.owner).await?;
+                        let Some(retry) = retry.filter(|retry| retry.value.planned == Some(*child) && retry.value.request == reservation.request
+                            && retry.value.outcome.is_some() && retry.value.fork.as_ref().is_some_and(|fork| !fork.expired))
+                        else {
+                            return Ok(refused(SplitChildRefusal::NotReserved));
+                        };
+                        if self.fork_time().await?.0.div_euclid(1_000) >= retry.value.expires_at {
+                            return Ok(refused(SplitChildRefusal::NotReserved));
+                        }
+                    }
+                    let child_log = self.logs.of(&reservation.pool)?.database(child.0);
+                    match child_log.head().await {
+                        Ok(head) => {
+                            super::checked(&child_log, &head.value)?;
+                            if matches!(head.value, logkeeper_contract::Head::End { cause, .. }
+                                if !matches!(cause, logkeeper_contract::EndCause::Moved { .. }))
+                            {
+                                return Ok(refused(SplitChildRefusal::NotReserved));
+                            }
+                        }
+                        Err(logkeeper_contract::Refusal::NotFound) => return Ok(refused(SplitChildRefusal::NotReserved)),
+                        Err(error) => return Err(rtdb_log::log_error(error)),
+                    }
+                    if !matches!(self.storage.child_birth(db, *child).await?,
+                        rtdb_keys::storage::crypt::lineage::ChildBirth::Forked { .. })
+                    {
+                        return Ok(refused(SplitChildRefusal::NotReserved));
+                    }
+                    let Some(birth) = self.storage.filtered_fork_birth(db, *child).await? else {
+                        return Ok(refused(SplitChildRefusal::WrongFilter));
+                    };
+                    if birth.position != decision.expected.position || Some(birth.time_micros) != decision.expected.time_micros {
+                        return Ok(refused(SplitChildRefusal::WrongCut));
+                    }
+                    if &birth.filter != filter {
+                        return Ok(refused(SplitChildRefusal::WrongFilter));
+                    }
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    async fn not_forked_at(&self, name: &str, db: Db, successor: Db, expected: &TerminalCut) -> Result<Option<TerminalAnswer>> {
+        let birth = self.storage.child_birth(db, successor).await?;
+        Ok(match decide::successor_fork(birth, expected) {
             SuccessorFork::At => None,
             SuccessorFork::NotAt { fork: None } => Some(TerminalAnswer::NotForkedAt { fork_cut: None }),
             SuccessorFork::NotAt { fork: Some((position, as_of)) } => {
@@ -81,7 +135,7 @@ impl CellLifecycle {
                 };
                 Some(TerminalAnswer::NotForkedAt { fork_cut: Some(TerminalCut { position, time_micros }) })
             }
-            SuccessorFork::Unrecorded => return Err(decide::successor_unrecorded(decision.successor)),
+            SuccessorFork::Unrecorded => return Err(decide::successor_unrecorded(successor)),
         })
     }
 
@@ -89,7 +143,8 @@ impl CellLifecycle {
     async fn answer(&self, name: &str, db: Db, reply: TerminalReply) -> Result<TerminalAnswer> {
         Ok(match reply {
             TerminalReply::Sealed(decision) => TerminalAnswer::Sealed {
-                decision, evidence: order::terminal_evidence(&self.registers, &self.options.cell, &self.db_log(db), &decision).await?,
+                evidence: order::terminal_evidence(&self.registers, &self.options.cell, &self.db_log(db), &decision).await?,
+                decision,
             },
             TerminalReply::Terminal(decision) => TerminalAnswer::Terminal(decision),
             TerminalReply::Refused(TerminalRefusal::HeadMoved { position }) => {
@@ -97,6 +152,7 @@ impl CellLifecycle {
             }
             TerminalReply::Refused(TerminalRefusal::NotForkedAt { fork_cut }) => TerminalAnswer::NotForkedAt { fork_cut },
             TerminalReply::Refused(TerminalRefusal::Gone) => TerminalAnswer::Gone,
+            TerminalReply::Refused(TerminalRefusal::Ended) => TerminalAnswer::Ended,
             TerminalReply::NoDecision => TerminalAnswer::NoDecision,
         })
     }

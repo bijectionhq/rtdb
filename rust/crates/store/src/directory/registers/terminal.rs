@@ -15,10 +15,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Db, SEAL_REGISTER_FORMAT, Tagged, cas, cas_at, component, read, read_at};
+use super::{Db, SEAL_REGISTER_FORMAT, Tagged, cas_at, component, read_at};
 use crate::directory::Cell;
 use crate::directory::store::{ConditionalStore, Put, Tag};
-use rtdb_types::{Result, fence_backed::FenceBacked};
+use logkeeper_contract::{EndCause, Head};
+use rtdb_types::{Result, fence_backed::FenceBacked, lineage::ForkFilter, terminal_memo::TerminalMemo};
+
+const TERMINAL_REGISTER_FORMAT: u32 = 2;
 
 /// A position of the database's history and the time of its last batch at or below it: `None` where no batch at or below
 /// it assigned one, as an empty log or a root with no batch of its own reads.
@@ -29,11 +32,41 @@ pub struct TerminalCut {
 }
 
 /// One `seal_terminal` request, as the decision it asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalDecision {
-    pub successor: Db,
+    pub cause: TerminalCause,
     pub expected: TerminalCut,
     pub capture_digest: [u8; 32],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TerminalCause {
+    Successor(Db),
+    Split { children: Vec<(Db, ForkFilter)> },
+}
+
+impl TerminalDecision {
+    pub fn successor(successor: Db, expected: TerminalCut, capture_digest: [u8; 32]) -> Self {
+        Self { cause: TerminalCause::Successor(successor), expected, capture_digest }
+    }
+
+    pub fn memo(&self) -> Option<TerminalMemo> {
+        let TerminalCause::Successor(successor) = &self.cause else { return None };
+        Some(TerminalMemo { successor: successor.0, capture_digest: self.capture_digest })
+    }
+
+    pub fn matches_head(&self, head: &Head) -> bool {
+        let Head::End { end, cause, .. } = head else { return false };
+        if end.0 != self.expected.position { return false; }
+        match (&self.cause, cause) {
+            (TerminalCause::Successor(_), EndCause::Terminal { memo, .. }) =>
+                self.memo().is_some_and(|expected| expected.encode().bytes() == memo),
+            (TerminalCause::Split { children }, EndCause::Split { successors, .. }) =>
+                successors.len() == children.len() && successors.iter().zip(children).all(|((db, opaque), (child, filter))|
+                    db.db.0 == child.0.as_u128() && filter.split_bytes().is_ok_and(|bytes| bytes.as_slice() == opaque.as_ref())),
+            _ => false,
+        }
+    }
 }
 
 /// Why an attempt at a decision changed nothing.
@@ -45,10 +78,11 @@ pub enum TerminalRefusal {
     NotForkedAt { fork_cut: Option<TerminalCut> },
     /// The database was dropped, moved or lost before any decision.
     Gone,
+    Ended,
 }
 
 /// The value of `terminal/<cell>/<db>`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TerminalRecord {
     Deciding(TerminalDecision),
     Refused { decision: TerminalDecision, refusal: TerminalRefusal },
@@ -66,7 +100,7 @@ pub enum TerminalEvidence {
 }
 
 /// What an ordered request may do against the register as it stands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Begin {
     /// Write `Deciding(decision)` over what was observed, then seal.
     Decide,
@@ -81,7 +115,7 @@ pub enum Begin {
 /// The drop of a terminally sealed database, as its register records it, which a disposal of a sealed database requires
 /// besides its head. Only a read or a write of the register gives one ([`TerminalRegisters::terminal_dropped`],
 /// [`TerminalRegisters::drop_terminal`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TerminalDropped {
     decision: TerminalDecision,
 }
@@ -91,12 +125,12 @@ impl TerminalDropped {
 }
 
 impl TerminalRecord {
-    pub fn begin(current: Option<&TerminalRecord>, decision: TerminalDecision) -> Begin {
+    pub fn begin(current: Option<&TerminalRecord>, decision: &TerminalDecision) -> Begin {
         match current {
             None | Some(TerminalRecord::Refused { .. }) => Begin::Decide,
-            Some(TerminalRecord::Deciding(deciding)) if *deciding == decision => Begin::Resume,
+            Some(TerminalRecord::Deciding(deciding)) if deciding == decision => Begin::Resume,
             Some(TerminalRecord::Deciding(_)) => Begin::Busy,
-            Some(TerminalRecord::Sealed(sealed) | TerminalRecord::Dropped(sealed)) => Begin::Stands(*sealed),
+            Some(TerminalRecord::Sealed(sealed) | TerminalRecord::Dropped(sealed)) => Begin::Stands(sealed.clone()),
         }
     }
 
@@ -111,7 +145,7 @@ impl TerminalRecord {
     /// `Deciding → Sealed`; `None` from any other state.
     pub fn sealed(&self) -> Option<TerminalRecord> {
         match self {
-            TerminalRecord::Deciding(decision) => Some(TerminalRecord::Sealed(*decision)),
+            TerminalRecord::Deciding(decision) => Some(TerminalRecord::Sealed(decision.clone())),
             _ => None,
         }
     }
@@ -119,7 +153,7 @@ impl TerminalRecord {
     /// `Deciding → Refused`; `None` from any other state.
     pub fn refused(&self, refusal: TerminalRefusal) -> Option<TerminalRecord> {
         match self {
-            TerminalRecord::Deciding(decision) => Some(TerminalRecord::Refused { decision: *decision, refusal }),
+            TerminalRecord::Deciding(decision) => Some(TerminalRecord::Refused { decision: decision.clone(), refusal }),
             _ => None,
         }
     }
@@ -127,14 +161,14 @@ impl TerminalRecord {
     /// `Sealed → Dropped`, and `Dropped` again; `None` before a seal.
     pub fn dropping(&self) -> Option<TerminalRecord> {
         match self {
-            TerminalRecord::Sealed(decision) | TerminalRecord::Dropped(decision) => Some(TerminalRecord::Dropped(*decision)),
+            TerminalRecord::Sealed(decision) | TerminalRecord::Dropped(decision) => Some(TerminalRecord::Dropped(decision.clone())),
             TerminalRecord::Deciding(_) | TerminalRecord::Refused { .. } => None,
         }
     }
 
     fn dropped(&self) -> Option<TerminalDropped> {
         match self {
-            TerminalRecord::Dropped(decision) => Some(TerminalDropped { decision: *decision }),
+            TerminalRecord::Dropped(decision) => Some(TerminalDropped { decision: decision.clone() }),
             _ => None,
         }
     }
@@ -152,7 +186,7 @@ impl TerminalRegisters<'_> {
 
     /// `db`'s terminal register, as the serving node last wrote it.
     pub async fn terminal(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<TerminalRecord>>> {
-        read(self.store, &Self::terminal_key(cell, db)?).await
+        read_at(self.store, &Self::terminal_key(cell, db)?, TERMINAL_REGISTER_FORMAT).await
     }
 
     /// The drop `db`'s terminal register records, read now; `None` unless it records one.
@@ -176,7 +210,7 @@ impl TerminalRegisters<'_> {
 
     /// The serving node's CAS on `terminal/<cell>/<db>` (absent `observed`: create-only).
     pub async fn put_terminal(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &TerminalRecord) -> Result<Put> {
-        cas(self.store, &Self::terminal_key(cell, db)?, observed, record).await
+        cas_at(self.store, &Self::terminal_key(cell, db)?, observed, record, TERMINAL_REGISTER_FORMAT).await
     }
 
     pub fn terminal_seal_key(cell: &Cell, db: Db) -> Result<String> {
@@ -206,34 +240,39 @@ mod tests {
             "rtdb.directory/format-unsupported");
     }
 
+    #[test]
+    fn the_terminal_register_refuses_the_single_successor_format() {
+        let old = serde_json::json!({"format": 1, "value": {"Sealed": {
+            "successor": uuid::Uuid::from_u128(1), "expected": {"position": 0, "time_micros": null}, "capture_digest": vec![7; 32],
+        }}}).to_string();
+        assert_eq!(super::super::decode_at::<TerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code,
+            "rtdb.directory/format-unsupported");
+    }
+
     fn decision(successor: u128) -> TerminalDecision {
-        TerminalDecision {
-            successor: Db(uuid::Uuid::from_u128(successor)),
-            expected: TerminalCut { position: 4, time_micros: Some(40) },
-            capture_digest: [7; 32],
-        }
+        TerminalDecision::successor(Db(uuid::Uuid::from_u128(successor)), TerminalCut { position: 4, time_micros: Some(40) }, [7; 32])
     }
 
     #[test]
     fn a_refused_decision_stays_retryable_and_a_sealed_one_never_changes_but_to_dropped() {
         let ours = decision(1);
-        assert_eq!(TerminalRecord::begin(None, ours), Begin::Decide);
-        let deciding = TerminalRecord::Deciding(ours);
-        assert_eq!(TerminalRecord::begin(Some(&deciding), ours), Begin::Resume);
-        assert_eq!(TerminalRecord::begin(Some(&deciding), decision(2)), Begin::Busy);
+        assert_eq!(TerminalRecord::begin(None, &ours), Begin::Decide);
+        let deciding = TerminalRecord::Deciding(ours.clone());
+        assert_eq!(TerminalRecord::begin(Some(&deciding), &ours), Begin::Resume);
+        assert_eq!(TerminalRecord::begin(Some(&deciding), &decision(2)), Begin::Busy);
         let refused = deciding.refused(TerminalRefusal::Gone).unwrap();
         assert_eq!(refused.replay(), None, "a refused key replays NoDecision");
-        assert_eq!(TerminalRecord::begin(Some(&refused), decision(2)), Begin::Decide, "an ordered retry decides afresh");
+        assert_eq!(TerminalRecord::begin(Some(&refused), &decision(2)), Begin::Decide, "an ordered retry decides afresh");
         let sealed = deciding.sealed().unwrap();
         assert_eq!(sealed.replay(), Some(&ours));
         assert_eq!(sealed.refused(TerminalRefusal::Gone), None);
         assert_eq!(sealed.sealed(), None);
-        assert_eq!(TerminalRecord::begin(Some(&sealed), decision(2)), Begin::Stands(ours));
+        assert_eq!(TerminalRecord::begin(Some(&sealed), &decision(2)), Begin::Stands(ours.clone()));
         assert_eq!(sealed.dropped(), None, "a sealed database is not dropped until its drop");
         let dropped = sealed.dropping().unwrap();
-        assert_eq!(dropped.dropped().map(|dropped| *dropped.decision()), Some(ours));
-        assert_eq!(dropped.dropping(), Some(dropped));
-        assert_eq!(TerminalRecord::begin(Some(&dropped), ours), Begin::Stands(ours));
+        assert_eq!(dropped.dropped().map(|dropped| dropped.decision().clone()), Some(ours.clone()));
+        assert_eq!(dropped.dropping(), Some(dropped.clone()));
+        assert_eq!(TerminalRecord::begin(Some(&dropped), &ours), Begin::Stands(ours.clone()));
         assert_eq!(dropped.replay(), Some(&ours), "a replay after the drop answers the seal");
         assert_eq!(deciding.dropping(), None);
     }
@@ -245,8 +284,12 @@ mod tests {
             TerminalRecord::Refused { decision: decision(1), refusal: TerminalRefusal::HeadMoved { position: 5 } },
             TerminalRecord::Sealed(decision(1)),
             TerminalRecord::Dropped(decision(1)),
+            TerminalRecord::Sealed(TerminalDecision {
+                cause: TerminalCause::Split { children: vec![(Db(uuid::Uuid::from_u128(2)), ForkFilter::Prefix(b"a".to_vec()))] },
+                ..decision(1)
+            }),
         ] {
-            assert_eq!(super::super::decode::<TerminalRecord>(&super::super::encode(&record).unwrap()).unwrap(), record);
+            assert_eq!(super::super::decode_at::<TerminalRecord>(TERMINAL_REGISTER_FORMAT, &super::super::encode_at(TERMINAL_REGISTER_FORMAT, &record).unwrap()).unwrap(), record);
         }
     }
 }

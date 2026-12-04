@@ -102,6 +102,13 @@ pub struct FilteredFork {
 }
 
 impl ForkRoot {
+    pub fn filtered_child(&self, parent: Uuid, child: Uuid) -> Option<&FilteredFork> {
+        self.filtered.as_ref().filter(|birth| self.parent == parent && birth.owner == child)
+    }
+}
+
+
+impl ForkRoot {
     /// The parent system time the child reads its inherited root as of, within the cap its basis names.
     pub fn as_of(&self) -> Option<Timestamp> {
         match self.cut {

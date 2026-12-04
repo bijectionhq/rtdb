@@ -1,22 +1,18 @@
-//! TERM-v1 `seal_terminal` serving: the decision is kept under `terminal/<cell>/<db>` and carried out on Logkeeper's
-//! head as `Ending::Terminal` with the decision's memo.
-//!
-//! The control plane checks what only it knows before it asks: the expected head's recorded time, and that the successor
-//! is a direct fork of the database at the expected cut.
+//! Orders a terminal decision through the terminal register and settles it against the Logkeeper head.
 
-use logkeeper_contract::{Checkpoint, CheckpointEvidence, EndCause, Head, Lsn, Next, Versioned, WriteError};
+use logkeeper_contract::{Checkpoint, CheckpointEvidence, DbId, DbRef, EndCause, Ending, Head, Lsn, Next, PoolId,
+    Refusal, Versioned, WriteError};
 use rtdb_store::directory::{
     Cell, Db, Put, Registers, Tagged,
     registers::{
         parked_seal::ParkedSeal,
-        terminal::{Begin, TerminalDecision, TerminalEvidence, TerminalRecord, TerminalRefusal},
+        terminal::{Begin, TerminalCause, TerminalDecision, TerminalEvidence, TerminalRecord, TerminalRefusal},
     },
 };
 use rtdb_log::{
     DatabaseLog,
     terminal::{self, Answer},
 };
-use rtdb_types::terminal_memo::TerminalMemo;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TERMINAL_UNSEALED};
 
 use rtdb_types::writer_seal::WriterSeal;
@@ -30,7 +26,7 @@ pub(super) enum TerminalMode {
     ReplayOnly,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum TerminalReply {
     /// This decision stands.
     Sealed(TerminalDecision),
@@ -42,8 +38,27 @@ pub(super) enum TerminalReply {
     NoDecision,
 }
 
-fn memo(decision: &TerminalDecision) -> TerminalMemo {
-    TerminalMemo { successor: decision.successor.0, capture_digest: decision.capture_digest }
+fn standing(stands: TerminalDecision, asked: &TerminalDecision) -> TerminalReply {
+    if &stands == asked {
+        TerminalReply::Sealed(stands)
+    } else if matches!(stands.cause, TerminalCause::Split { .. }) {
+        TerminalReply::Refused(TerminalRefusal::Ended)
+    } else {
+        TerminalReply::Terminal(stands)
+    }
+}
+
+fn replayed(decision: &TerminalDecision, head: &Head) -> Option<Answer> {
+    if decision.matches_head(head) {
+        return Some(Answer::Sealed { end: Lsn(decision.expected.position) });
+    }
+    if matches!(head, Head::End { cause: EndCause::Split { .. }, .. }) {
+        return Some(Answer::Ended);
+    }
+    if let Some(memo) = decision.memo() {
+        return terminal::replayed(&memo, Lsn(decision.expected.position), head);
+    }
+    matches!(head, Head::End { .. }).then_some(Answer::Gone)
 }
 
 fn busy() -> Anomaly {
@@ -63,18 +78,16 @@ pub(super) async fn seal_terminal(
     let current = registers.terminals().terminal(cell, db).await?;
     if mode == TerminalMode::ReplayOnly {
         return Ok(match current.as_ref().and_then(|record| record.value.replay()) {
-            Some(stands) if *stands == decision => TerminalReply::Sealed(*stands),
-            Some(stands) => TerminalReply::Terminal(*stands),
+            Some(stands) => standing(stands.clone(), &decision),
             None => TerminalReply::NoDecision,
         });
     }
-    let deciding = match TerminalRecord::begin(current.as_ref().map(|record| &record.value), decision) {
-        Begin::Stands(stands) if stands == decision => return Ok(TerminalReply::Sealed(stands)),
-        Begin::Stands(stands) => return Ok(TerminalReply::Terminal(stands)),
-        Begin::Busy => return settle_other(registers, cell, log, current.ok_or_else(busy)?, parked).await,
+    let deciding = match TerminalRecord::begin(current.as_ref().map(|record| &record.value), &decision) {
+        Begin::Stands(stands) => return Ok(standing(stands, &decision)),
+        Begin::Busy => return settle_other(registers, cell, log, current.ok_or_else(busy)?, &decision, parked).await,
         Begin::Resume => current.ok_or_else(busy)?,
         Begin::Decide => {
-            let record = TerminalRecord::Deciding(decision);
+            let record = TerminalRecord::Deciding(decision.clone());
             match registers.terminals().put_terminal(cell, db, current.as_ref().map(|current| &current.tag), &record).await? {
                 Put::Applied(tag) => Tagged { value: record, tag },
                 Put::Conflict => return Err(busy()),
@@ -82,12 +95,13 @@ pub(super) async fn seal_terminal(
         }
     };
     let at = Lsn(decision.expected.position);
-    match seal(registers, cell, log, &memo(&decision), at).await? {
+    match seal(registers, cell, log, &decision).await? {
         Answer::Sealed { end } if end == at => {
             settle_sealed(registers, cell, log, &deciding, &decision, parked).await?;
             Ok(TerminalReply::Sealed(decision))
         }
         Answer::HeadMoved { position } => refuse(registers, cell, db, &deciding, TerminalRefusal::HeadMoved { position: position.0 }).await,
+        Answer::Ended => refuse(registers, cell, db, &deciding, TerminalRefusal::Ended).await,
         Answer::Gone => refuse(registers, cell, db, &deciding, TerminalRefusal::Gone).await,
         Answer::Sealed { .. } | Answer::Terminal { .. } | Answer::Redecide { .. } => Err(Anomaly::fault("rtdb/terminal-register",
             "The head's decision or cut disagrees with the terminal register")),
@@ -95,15 +109,16 @@ pub(super) async fn seal_terminal(
 }
 
 async fn settle_other(
-    registers: &Registers, cell: &Cell, log: &DatabaseLog, deciding: Tagged<TerminalRecord>, parked: Option<&WriterSeal>,
+    registers: &Registers, cell: &Cell, log: &DatabaseLog, deciding: Tagged<TerminalRecord>, asked: &TerminalDecision,
+    parked: Option<&WriterSeal>,
 ) -> Result<TerminalReply> {
-    let TerminalRecord::Deciding(other) = deciding.value else { return Err(busy()) };
+    let TerminalRecord::Deciding(other) = &deciding.value else { return Err(busy()) };
     let head = log.head().await.map_err(rtdb_log::log_error)?;
     let at = Lsn(other.expected.position);
-    match terminal::replayed(&memo(&other), at, &head.value) {
+    match replayed(other, &head.value) {
         Some(Answer::Sealed { end }) if end == at => {
-            settle_sealed(registers, cell, log, &deciding, &other, parked).await?;
-            Ok(TerminalReply::Terminal(other))
+            settle_sealed(registers, cell, log, &deciding, other, parked).await?;
+            Ok(standing(other.clone(), asked))
         }
         _ => Err(busy()),
     }
@@ -129,7 +144,7 @@ pub(super) async fn terminal_evidence(
     if at == Lsn(0) { return Ok(None); }
     let kept = registers.terminals().terminal_seal(cell, Db(log.database())).await?;
     if kept.as_ref().is_some_and(|kept| match kept {
-        TerminalEvidence::Exact(sealed) => WriterSeal::decode(sealed).is_some_and(|writer| exact(&writer, at)),
+        TerminalEvidence::Exact(sealed) => WriterSeal::decode(sealed).is_some_and(|writer| terminal_exact(log, decision, &writer, at)),
         TerminalEvidence::FenceBacked { writer_epoch, chain, parked } => parked
             .verify(log.db.db, *writer_epoch, at, *chain, log.verifier.as_ref())
             .is_some_and(|checkpoint| checkpoint.db.same_database(&log.db) && at < checkpoint.genesis().base),
@@ -142,6 +157,10 @@ pub(super) async fn terminal_evidence(
 fn exact(writer: &WriterSeal, at: Lsn) -> bool {
     writer.seal.is_some_and(|seal|
         seal.holds(at) && seal.span_valid(writer.genesis.base) && seal.verifies_batch(&writer.genesis.header()))
+}
+
+fn terminal_exact(log: &DatabaseLog, decision: &TerminalDecision, writer: &WriterSeal, at: Lsn) -> bool {
+    exact(writer, at) && (matches!(decision.cause, TerminalCause::Successor(_)) || writer.genesis.db.same_database(&log.db))
 }
 
 fn fence_only(head: &Head, at: Lsn) -> Option<&Checkpoint> {
@@ -158,11 +177,11 @@ async fn keep_seal(registers: &Registers, cell: &Cell, log: &DatabaseLog, decisi
     let terminals = registers.terminals();
     let at = Lsn(decision.expected.position);
     let head = log.head().await.map_err(rtdb_log::log_error)?;
-    if !matches!(terminal::replayed(&memo(decision), at, &head.value), Some(Answer::Sealed { end }) if end == at) {
+    if !decision.matches_head(&head.value) {
         return Err(undecided());
     }
     let check = |kept: &TerminalEvidence| match kept {
-        TerminalEvidence::Exact(sealed) => WriterSeal::decode(sealed).is_some_and(|writer| exact(&writer, at)),
+        TerminalEvidence::Exact(sealed) => WriterSeal::decode(sealed).is_some_and(|writer| terminal_exact(log, decision, &writer, at)),
         TerminalEvidence::FenceBacked { writer_epoch, chain, parked } => {
             fence_matches(log, &head, at, *writer_epoch, *chain, parked)
         }
@@ -170,7 +189,7 @@ async fn keep_seal(registers: &Registers, cell: &Cell, log: &DatabaseLog, decisi
     if let Some(kept) = terminals.terminal_seal(cell, db).await? {
         return Ok(check(&kept));
     }
-    let evidence = match parked.filter(|parked| exact(parked, at)) {
+    let evidence = match parked.filter(|parked| terminal_exact(log, decision, parked, at)) {
         Some(parked) => parked.bytes().map(TerminalEvidence::Exact),
         None if fence_only(&head.value, at).is_some() => {
             match registers.parked_seals().parked_seal(cell, db).await? {
@@ -185,7 +204,7 @@ async fn keep_seal(registers: &Registers, cell: &Cell, log: &DatabaseLog, decisi
         }
         None => log.seal_holding(at).await.map_err(rtdb_log::log_error)?
             .map(|(genesis, seal)| WriterSeal { genesis, seal: Some(seal) })
-            .filter(|writer| exact(writer, at))
+            .filter(|writer| terminal_exact(log, decision, writer, at))
             .and_then(|seal| seal.bytes())
             .map(TerminalEvidence::Exact),
     };
@@ -200,8 +219,9 @@ fn fence_matches(
     log: &DatabaseLog, head: &Versioned<Head>, at: Lsn, writer_epoch: u64, chain: [u8; 32],
     parked: &rtdb_types::fence_backed::FenceBacked,
 ) -> bool {
-    let Head::End { end, chain: settled_chain, cause: EndCause::Terminal { last: None, .. }, .. } = &head.value else { return false };
-    *end == at && *settled_chain == chain && head.version.0.checked_sub(1) == Some(writer_epoch)
+    let Head::End { end, chain: settled_chain, cause, .. } = &head.value else { return false };
+    matches!(cause, EndCause::Terminal { last: None, .. } | EndCause::Split { .. })
+        && *end == at && *settled_chain == chain && head.version.0.checked_sub(1) == Some(writer_epoch)
         && fence_only(&head.value, at).is_some_and(|checkpoint|
             parked.verify(log.db.db, writer_epoch, at, chain, log.verifier.as_ref()).as_ref() == Some(checkpoint))
 }
@@ -220,11 +240,40 @@ async fn settle(registers: &Registers, cell: &Cell, db: Db, observed: &Tagged<Te
     }
 }
 
+async fn ending(registers: &Registers, cell: &Cell, log: &DatabaseLog, decision: &TerminalDecision) -> Result<Ending> {
+    let expected_end = Lsn(decision.expected.position);
+    match &decision.cause {
+        TerminalCause::Successor(_) => Ok(terminal::decision(expected_end, decision.memo().ok_or_else(undecided)?.encode())),
+        TerminalCause::Split { children } => {
+            let mut successors = Vec::with_capacity(children.len());
+            for (child, filter) in children {
+                let named = registers.named_records().named(cell, *child).await?.ok_or_else(undecided)?;
+                let reservation = named.value.provisioned.filter(|reservation| reservation.is_fork).ok_or_else(undecided)?;
+                let pool = PoolId::new(reservation.pool.as_str()).ok_or_else(undecided)?;
+                let successor = DbRef { cell: log.db.cell.clone(), pool, db: DbId(child.0.as_u128()) };
+                successors.push((successor, filter.split_bytes()?.into()));
+            }
+            Ok(Ending::Split { expected_end, successors })
+        }
+    }
+}
+
+fn refused(decision: &TerminalDecision, refusal: Refusal) -> Option<Answer> {
+    match refusal {
+        Refusal::EndMismatch { actual } => Some(Answer::HeadMoved { position: actual }),
+        Refusal::Ended { current } | Refusal::HeadMoved { current } => {
+            replayed(decision, &current.value).or(Some(Answer::Redecide { current }))
+        }
+        _ => None,
+    }
+}
+
 /// Seals the head with the decision, re-reading the head after an unknown outcome or a head that moved while open.
-async fn seal(registers: &Registers, cell: &Cell, log: &DatabaseLog, memo: &TerminalMemo, expected_end: Lsn) -> Result<Answer> {
+async fn seal(registers: &Registers, cell: &Cell, log: &DatabaseLog, decision: &TerminalDecision) -> Result<Answer> {
+    let expected_end = Lsn(decision.expected.position);
     for _ in 0..SEAL_ATTEMPTS {
         let head = log.head().await.map_err(rtdb_log::log_error)?;
-        if let Some(answer) = terminal::replayed(memo, expected_end, &head.value) {
+        if let Some(answer) = replayed(decision, &head.value) {
             return Ok(answer);
         }
         log.check_head(&head.value).map_err(|_| rtdb_log::fence_refused())?;
@@ -232,19 +281,21 @@ async fn seal(registers: &Registers, cell: &Cell, log: &DatabaseLog, memo: &Term
         if fence_only(&head.value, expected_end).is_some() {
             super::super::keep_parked_fence(registers, cell, log, &head).await?;
         }
-        let next = Next::End(terminal::decision(expected_end, memo.encode()));
+        let ending = ending(registers, cell, log, decision).await?;
+        let next = Next::End(ending.clone());
         match log.heads.seal(&log.db, head.version, next).await {
             Ok(sealed) => {
                 let sealed = sealed.into_head();
-                return terminal::replayed(memo, expected_end, &sealed.value).ok_or_else(|| Anomaly::fault(
-                    "rtdb/terminal-seal", "Logkeeper's terminal seal installed another head"));
+                if ending.settled_by(&sealed.value) {
+                    return Ok(Answer::Sealed { end: expected_end });
+                }
+                return Err(Anomaly::fault("rtdb/terminal-seal", "Logkeeper's terminal seal installed another head"));
             }
-            Err(WriteError::Definite(refusal)) => match terminal::refused(memo, refusal.clone()) {
+            Err(WriteError::Definite(refusal)) => match refused(decision, refusal.clone()) {
                 Some(Answer::Redecide { .. }) => continue,
                 Some(answer) => return Ok(answer),
                 None => return Err(rtdb_log::log_error(refusal)),
             },
-            // The next read of the head settles whether the seal landed (API-v1 §5.3).
             Err(WriteError::Unknown(_)) => continue,
         }
     }
@@ -303,11 +354,7 @@ mod tests {
     }
 
     fn decision(successor: u128, position: u64) -> TerminalDecision {
-        TerminalDecision {
-            successor: Db(Uuid::from_u128(successor)),
-            expected: TerminalCut { position, time_micros: None },
-            capture_digest: [7; 32],
-        }
+        TerminalDecision::successor(Db(Uuid::from_u128(successor)), TerminalCut { position, time_micros: None }, [7; 32])
     }
 
     impl Fixture {
@@ -320,14 +367,14 @@ mod tests {
     async fn a_refused_seal_replays_no_decision_and_an_ordered_retry_seals_and_replays_the_seal() {
         let x = parked().await;
         let moved = decision(2, 5);
-        assert_eq!(x.ask(moved, TerminalMode::Order).await, TerminalReply::Refused(TerminalRefusal::HeadMoved { position: 0 }));
-        assert_eq!(x.ask(moved, TerminalMode::ReplayOnly).await, TerminalReply::NoDecision, "a refused key holds no decision");
+        assert_eq!(x.ask(moved.clone(), TerminalMode::Order).await, TerminalReply::Refused(TerminalRefusal::HeadMoved { position: 0 }));
+        assert_eq!(x.ask(moved.clone(), TerminalMode::ReplayOnly).await, TerminalReply::NoDecision, "a refused key holds no decision");
         assert!(matches!(x.log.head().await.unwrap().value, logkeeper_contract::Head::Cold { .. }), "a refusal changes nothing");
         let at_head = decision(2, 0);
-        assert_eq!(x.ask(at_head, TerminalMode::Order).await, TerminalReply::Sealed(at_head));
-        assert_eq!(x.ask(at_head, TerminalMode::ReplayOnly).await, TerminalReply::Sealed(at_head));
-        assert_eq!(x.ask(at_head, TerminalMode::Order).await, TerminalReply::Sealed(at_head), "an identical request answers again");
-        assert_eq!(x.ask(decision(3, 0), TerminalMode::Order).await, TerminalReply::Terminal(at_head), "the decision stands");
+        assert_eq!(x.ask(at_head.clone(), TerminalMode::Order).await, TerminalReply::Sealed(at_head.clone()));
+        assert_eq!(x.ask(at_head.clone(), TerminalMode::ReplayOnly).await, TerminalReply::Sealed(at_head.clone()));
+        assert_eq!(x.ask(at_head.clone(), TerminalMode::Order).await, TerminalReply::Sealed(at_head.clone()), "an identical request answers again");
+        assert_eq!(x.ask(decision(3, 0), TerminalMode::Order).await, TerminalReply::Terminal(at_head.clone()), "the decision stands");
     }
 
     #[tokio::test]
@@ -352,29 +399,29 @@ mod tests {
         x.log.maintenance.drop_segment(&segment, checkpoint).await.unwrap();
 
         let original = decision(2, at.0);
-        let deciding = TerminalRecord::Deciding(original);
+        let deciding = TerminalRecord::Deciding(original.clone());
         let terminals = x.registers.terminals();
         assert!(matches!(terminals.put_terminal(&x.cell, db, None, &deciding).await.unwrap(), Put::Applied(_)));
-        assert_eq!(seal(&x.registers, &x.cell, &x.log, &memo(&original), at).await.unwrap(), Answer::Sealed { end: at });
+        assert_eq!(seal(&x.registers, &x.cell, &x.log, &original).await.unwrap(), Answer::Sealed { end: at });
         assert!(x.log.seal_holding(at).await.unwrap().is_none());
         let contender = decision(3, 0);
 
         let mut damaged = exact.clone();
         damaged.seal.as_mut().unwrap().signature.0[0] ^= 1;
-        for (request, evidence) in [(original, None), (contender, None), (contender, Some(&damaged))] {
+        for (request, evidence) in [(original.clone(), None), (contender.clone(), None), (contender.clone(), Some(&damaged))] {
             let failure = seal_terminal(&x.registers, &x.cell, &x.log, request, TerminalMode::Order, evidence).await.unwrap_err();
             assert_eq!(failure.code, "rtdb/terminal-unsealed");
             assert_eq!(failure.category, AnomalyCategory::Unavailable);
             assert_eq!(terminals.terminal(&x.cell, db).await.unwrap().unwrap().value, deciding);
             assert!(terminals.terminal_seal(&x.cell, db).await.unwrap().is_none());
         }
-        assert_eq!(x.ask(original, TerminalMode::ReplayOnly).await, TerminalReply::NoDecision);
+        assert_eq!(x.ask(original.clone(), TerminalMode::ReplayOnly).await, TerminalReply::NoDecision);
 
         let reply = seal_terminal(&x.registers, &x.cell, &x.log, contender, TerminalMode::Order, Some(&exact)).await.unwrap();
-        assert_eq!(reply, TerminalReply::Terminal(original));
+        assert_eq!(reply, TerminalReply::Terminal(original.clone()));
         assert_eq!(terminal_evidence(&x.registers, &x.cell, &x.log, &original).await.unwrap(),
             Some(TerminalEvidence::Exact(exact.bytes().unwrap())));
-        assert_eq!(terminals.terminal(&x.cell, db).await.unwrap().unwrap().value, TerminalRecord::Sealed(original));
+        assert_eq!(terminals.terminal(&x.cell, db).await.unwrap().unwrap().value, TerminalRecord::Sealed(original.clone()));
     }
 
     #[tokio::test]
@@ -383,14 +430,14 @@ mod tests {
         let db = Db(x.log.database());
         let terminals = x.registers.terminals();
         let original = decision(2, 0);
-        let deciding = TerminalRecord::Deciding(original);
+        let deciding = TerminalRecord::Deciding(original.clone());
         assert!(matches!(terminals.put_terminal(&x.cell, db, None, &deciding).await.unwrap(), Put::Applied(_)));
-        assert_eq!(seal(&x.registers, &x.cell, &x.log, &memo(&original), Lsn(0)).await.unwrap(), Answer::Sealed { end: Lsn(0) });
+        assert_eq!(seal(&x.registers, &x.cell, &x.log, &original).await.unwrap(), Answer::Sealed { end: Lsn(0) });
         assert!(matches!(x.log.head().await.unwrap().value, Head::End { basis: RootBasis::Empty, .. }));
 
-        assert_eq!(x.ask(decision(3, 0), TerminalMode::Order).await, TerminalReply::Terminal(original));
-        assert_eq!(x.ask(original, TerminalMode::Order).await, TerminalReply::Sealed(original));
-        assert_eq!(terminals.terminal(&x.cell, db).await.unwrap().unwrap().value, TerminalRecord::Sealed(original));
+        assert_eq!(x.ask(decision(3, 0), TerminalMode::Order).await, TerminalReply::Terminal(original.clone()));
+        assert_eq!(x.ask(original.clone(), TerminalMode::Order).await, TerminalReply::Sealed(original.clone()));
+        assert_eq!(terminals.terminal(&x.cell, db).await.unwrap().unwrap().value, TerminalRecord::Sealed(original.clone()));
         assert!(terminals.terminal_seal(&x.cell, db).await.unwrap().is_none());
     }
 
@@ -436,23 +483,63 @@ mod tests {
             let original = decision(2, at.0);
             let terminals = x.registers.terminals();
             if recover.is_some() {
-                assert!(matches!(terminals.put_terminal(&x.cell, db, None, &TerminalRecord::Deciding(original)).await.unwrap(), Put::Applied(_)));
-                assert_eq!(seal(&x.registers, &x.cell, &x.log, &memo(&original), at).await.unwrap(), Answer::Sealed { end: at });
+                assert!(matches!(terminals.put_terminal(&x.cell, db, None, &TerminalRecord::Deciding(original.clone())).await.unwrap(), Put::Applied(_)));
+                assert_eq!(seal(&x.registers, &x.cell, &x.log, &original).await.unwrap(), Answer::Sealed { end: at });
             }
             if recover == Some(true) {
-                assert_eq!(x.ask(decision(3, at.0), TerminalMode::Order).await, TerminalReply::Terminal(original));
+                assert_eq!(x.ask(decision(3, at.0), TerminalMode::Order).await, TerminalReply::Terminal(original.clone()));
             } else {
-                assert_eq!(x.ask(original, TerminalMode::Order).await, TerminalReply::Sealed(original));
+                assert_eq!(x.ask(original.clone(), TerminalMode::Order).await, TerminalReply::Sealed(original.clone()));
             }
             let kept = terminal_evidence(&x.registers, &x.cell, &x.log, &original).await.unwrap().unwrap();
             let TerminalEvidence::FenceBacked { writer_epoch, chain, parked: fenced } = &kept else { panic!("a fence-backed terminal") };
             assert_eq!(fenced.checkpoint, checkpoint.bytes());
             assert_eq!(fenced.verify(x.log.db.db, *writer_epoch, at, *chain, x.log.verifier.as_ref()).as_ref(), Some(checkpoint));
-            assert_eq!(terminals.terminal(&x.cell, db).await.unwrap().unwrap().value, TerminalRecord::Sealed(original));
+            assert_eq!(terminals.terminal(&x.cell, db).await.unwrap().unwrap().value, TerminalRecord::Sealed(original.clone()));
             terminals.drop_terminal(&x.cell, db).await.unwrap().unwrap();
-            assert_eq!(x.ask(original, TerminalMode::ReplayOnly).await, TerminalReply::Sealed(original));
+            assert_eq!(x.ask(original.clone(), TerminalMode::ReplayOnly).await, TerminalReply::Sealed(original.clone()));
             assert_eq!(terminal_evidence(&x.registers, &x.cell, &x.log, &original).await.unwrap(), Some(kept));
         }
+    }
+
+    #[tokio::test]
+    async fn a_split_at_a_fence_only_cut_replays_the_verified_fence_and_requires_a_later_drop_for_disposal() {
+        use rtdb_store::directory::{
+            Pool, registers::{named::{NamedRecord, Provisioned}, retry::RetryId, route::Tier},
+        };
+        use rtdb_types::{lineage::ForkFilter, tenant_access::TenantAccess};
+
+        let (x, parked) = fence_only_park().await;
+        let checkpoint = parked.value.checkpoint().unwrap();
+        let db = Db(x.log.database());
+        let child = Db(Uuid::from_u128(2));
+        let decision = TerminalDecision {
+            cause: TerminalCause::Split { children: vec![(child, ForkFilter::Prefix(b"a".to_vec()))] },
+            expected: TerminalCut { position: checkpoint.through.0, time_micros: Some(50) },
+            capture_digest: [7; 32],
+        };
+        let named = NamedRecord {
+            provisioned: Some(Provisioned {
+                owner: RetryId::new("tenant", &[2; 16]), request: "fork".into(),
+                pool: Pool::new("pool"), tier: Tier::Standard, history: child.0, access: TenantAccess::Hidden, is_fork: true,
+            }),
+            ..NamedRecord::new(child.to_string())
+        };
+        x.registers.named_records().put_named(&x.cell, child, None, &named).await.unwrap();
+
+        assert_eq!(x.ask(decision.clone(), TerminalMode::Order).await, TerminalReply::Sealed(decision.clone()));
+        let ended = x.log.head().await.unwrap().value;
+        assert!(decision.matches_head(&ended));
+        let evidence = terminal_evidence(&x.registers, &x.cell, &x.log, &decision).await.unwrap().unwrap();
+        let TerminalEvidence::FenceBacked { writer_epoch, chain, parked: fenced } = &evidence else {
+            panic!("a split at a fence-only cut has FenceBacked evidence");
+        };
+        assert_eq!(fenced.verify(x.log.db.db, *writer_epoch, checkpoint.through, *chain, x.log.verifier.as_ref()).as_ref(), Some(checkpoint));
+        assert!(rtdb_store::directory::log_ended::LogEnded::read(&x.registers, &x.cell, db.0, &ended).await.is_err());
+        x.registers.terminals().drop_terminal(&x.cell, db).await.unwrap().unwrap();
+        assert_eq!(x.ask(decision.clone(), TerminalMode::ReplayOnly).await, TerminalReply::Sealed(decision.clone()));
+        assert_eq!(terminal_evidence(&x.registers, &x.cell, &x.log, &decision).await.unwrap(), Some(evidence));
+        assert!(rtdb_store::directory::log_ended::LogEnded::read(&x.registers, &x.cell, db.0, &ended).await.is_ok());
     }
 
     #[tokio::test]
@@ -465,7 +552,7 @@ mod tests {
         let chain = checkpoint.chain;
         let epoch = parked.version.0;
         let original = decision(2, at.0);
-        assert_eq!(seal(&x.registers, &x.cell, &x.log, &memo(&original), at).await.unwrap(), Answer::Sealed { end: at });
+        assert_eq!(seal(&x.registers, &x.cell, &x.log, &original).await.unwrap(), Answer::Sealed { end: at });
         let ended = x.log.head().await.unwrap();
         let backed = |writer_epoch, checkpoint: &Checkpoint| FenceBacked { writer_epoch, checkpoint: checkpoint.bytes() };
         let mut tampered = checkpoint.clone();
@@ -490,12 +577,12 @@ mod tests {
         let db = Db(x.log.database());
         let at = parked.value.recorded();
         let original = decision(2, at.0);
-        let deciding = TerminalRecord::Deciding(original);
+        let deciding = TerminalRecord::Deciding(original.clone());
         let terminals = x.registers.terminals();
         assert!(matches!(terminals.put_terminal(&x.cell, db, None, &deciding).await.unwrap(), Put::Applied(_)));
-        x.log.heads.seal(&x.log.db, parked.version, Next::End(terminal::decision(at, memo(&original).encode()))).await.unwrap();
+        x.log.heads.seal(&x.log.db, parked.version, Next::End(terminal::decision(at, original.memo().unwrap().encode()))).await.unwrap();
 
-        let refusal = seal_terminal(&x.registers, &x.cell, &x.log, original, TerminalMode::Order, None).await.unwrap_err();
+        let refusal = seal_terminal(&x.registers, &x.cell, &x.log, original.clone(), TerminalMode::Order, None).await.unwrap_err();
         assert_eq!((refusal.code.as_str(), refusal.category), (TERMINAL_UNSEALED, AnomalyCategory::Unavailable));
         assert_eq!(terminals.terminal(&x.cell, db).await.unwrap().unwrap().value, deciding);
         assert!(terminals.terminal_seal(&x.cell, db).await.unwrap().is_none());
@@ -505,9 +592,9 @@ mod tests {
     async fn a_replay_after_the_sealed_database_is_dropped_answers_the_seal() {
         let x = parked().await;
         let sealed = decision(2, 0);
-        assert_eq!(x.ask(sealed, TerminalMode::Order).await, TerminalReply::Sealed(sealed));
+        assert_eq!(x.ask(sealed.clone(), TerminalMode::Order).await, TerminalReply::Sealed(sealed.clone()));
         x.registers.terminals().drop_terminal(&x.cell, Db(x.log.database())).await.unwrap().expect("a sealed decision drops");
-        assert_eq!(x.ask(sealed, TerminalMode::ReplayOnly).await, TerminalReply::Sealed(sealed));
+        assert_eq!(x.ask(sealed.clone(), TerminalMode::ReplayOnly).await, TerminalReply::Sealed(sealed.clone()));
         let head = x.log.head().await.unwrap();
         assert!(rtdb_store::directory::log_ended::LogEnded::read(&x.registers, &x.cell, x.log.database(), &head.value).await.is_ok(),
             "a sealed database is disposed after its drop");
@@ -517,7 +604,7 @@ mod tests {
     async fn a_terminally_sealed_database_that_was_never_dropped_is_never_disposed() {
         let x = parked().await;
         let sealed = decision(2, 0);
-        assert_eq!(x.ask(sealed, TerminalMode::Order).await, TerminalReply::Sealed(sealed));
+        assert_eq!(x.ask(sealed.clone(), TerminalMode::Order).await, TerminalReply::Sealed(sealed.clone()));
         let head = x.log.head().await.unwrap();
         assert_eq!(rtdb_store::directory::log_ended::LogEnded::read(&x.registers, &x.cell, x.log.database(), &head.value).await.unwrap_err().code,
             rtdb_store::directory::log_ended::NOT_ENDED);

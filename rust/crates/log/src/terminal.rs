@@ -55,6 +55,8 @@ pub enum Answer {
     Terminal { successor: Uuid, end: Lsn },
     /// The database was dropped, moved or lost: no decision can be taken.
     Gone,
+    /// A split permanently ended the database.
+    Ended,
     /// The head moved to a version the seal did not expect and is still open: re-read and decide again.
     Redecide { current: Box<Versioned<Head>> },
 }

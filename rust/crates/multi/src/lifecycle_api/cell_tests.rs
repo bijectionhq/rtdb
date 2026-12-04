@@ -1209,7 +1209,7 @@ impl Acts for TerminalScripted {
 fn seal_terminal_request(db: Db, successor: Db, mode: proto::LifecycleMode) -> proto::SealTerminalRequest {
     proto::SealTerminalRequest {
         database_id: Bytes::copy_from_slice(db.0.as_bytes()),
-        successor_database_id: Bytes::copy_from_slice(successor.0.as_bytes()),
+        cause: Some(proto::seal_terminal_request::Cause::SuccessorDatabaseId(wire(successor))),
         expected_head: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: 7, time_micros: Some(700) }),
         capture_digest: Bytes::from(vec![9; 32]),
         retry_key: retry_key(1),
@@ -1226,17 +1226,17 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
     let registers = registers();
     let (db, successor) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)));
     bound(&registers, db).await;
-    let decision = TerminalDecision { successor, expected: TerminalCut { position: 7, time_micros: Some(700) }, capture_digest: [9; 32] };
+    let decision = TerminalDecision::successor(successor, TerminalCut { position: 7, time_micros: Some(700) }, [9; 32]);
     let api_answering = |answer: Option<wire::TerminalAnswer>| {
         let acts = Arc::new(TerminalScripted { answer, acts: Default::default() });
         (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), crate::process_runtime::process_clock()), acts)
     };
     let order = seal_terminal_request(db, successor, proto::LifecycleMode::Order);
 
-    let (api, acts) = api_answering(Some(wire::TerminalAnswer::Sealed { decision, evidence: None }));
+    let (api, acts) = api_answering(Some(wire::TerminalAnswer::Sealed { decision: decision.clone(), evidence: None }));
     let sealed = api.bind("a").seal_terminal(order.clone()).await.expect("sealed");
     assert_eq!((sealed.r#final, sealed.capture_digest.as_ref()), (order.expected_head.clone(), &[9; 32][..]), "the final cut is the expected head");
-    assert_eq!(db_of(&sealed.successor_database_id), successor);
+    assert_eq!(sealed.cause, order.cause.as_ref().map(proto::terminal_sealed::Cause::from));
     assert!(matches!(acts.acts.lock().unwrap().as_slice(), [Act::SealTerminal { decision: asked, replay: false, .. }] if *asked == decision));
     assert!(registers.retries().retry(&Cell::new("c"), &RetryId::new(&Caller::Control.principal("a"), &retry_key(1))).await.unwrap().is_none(),
         "the terminal register keeps the decision, not a retry record");
@@ -1251,13 +1251,14 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
     assert_eq!(api.bind("a").seal_terminal(order.clone()).await,
         Err(Reason::HeadMoved(proto::refusal::HeadMoved { head: Some(moved) })), "a moved head carries its recorded time");
 
-    let other = TerminalDecision { successor: Db(uuid::Uuid::from_u128(3)), ..decision };
+    let other_db = Db(uuid::Uuid::from_u128(3));
+    let other = TerminalDecision::successor(other_db, decision.expected, decision.capture_digest);
     let (api, _) = api_answering(Some(wire::TerminalAnswer::Terminal(other)));
     assert_eq!(api.bind("a").seal_terminal(order.clone()).await, Err(Reason::Terminal(proto::refusal::Terminal {
-        successor_database_id: Bytes::copy_from_slice(other.successor.0.as_bytes()), r#final: order.expected_head.clone(),
+        successor_database_id: wire(other_db), r#final: order.expected_head.clone(),
     })), "the decision that stands");
 
-    let (api, acts) = api_answering(Some(wire::TerminalAnswer::Sealed { decision, evidence: None }));
+    let (api, acts) = api_answering(Some(wire::TerminalAnswer::Sealed { decision: decision.clone(), evidence: None }));
     let short = proto::SealTerminalRequest { capture_digest: Bytes::from(vec![9; 31]), ..order };
     assert!(matches!(api.bind("a").seal_terminal(short).await, Err(Reason::Unsupported(_))), "a malformed decision is refused");
     assert!(acts.acts.lock().unwrap().is_empty(), "and reaches no node");
@@ -1271,8 +1272,8 @@ async fn a_terminal_seal_of_a_head_with_no_recorded_time_is_decided_with_none() 
     let registers = registers();
     let (db, successor) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)));
     bound(&registers, db).await;
-    let decision = TerminalDecision { successor, expected: TerminalCut { position: 0, time_micros: None }, capture_digest: [9; 32] };
-    let acts = Arc::new(TerminalScripted { answer: Some(wire::TerminalAnswer::Sealed { decision, evidence: None }), acts: Default::default() });
+    let decision = TerminalDecision::successor(successor, TerminalCut { position: 0, time_micros: None }, [9; 32]);
+    let acts = Arc::new(TerminalScripted { answer: Some(wire::TerminalAnswer::Sealed { decision: decision.clone(), evidence: None }), acts: Default::default() });
     let api = LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), crate::process_runtime::process_clock());
     let untimed = proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: 0, time_micros: None };
     let order = proto::SealTerminalRequest {
@@ -1282,6 +1283,82 @@ async fn a_terminal_seal_of_a_head_with_no_recorded_time_is_decided_with_none() 
     let sealed = api.bind("a").seal_terminal(order).await.expect("sealed");
     assert_eq!(sealed.r#final, Some(untimed), "the final cut is the expected head, with no time");
     assert!(matches!(acts.acts.lock().unwrap().as_slice(), [Act::SealTerminal { decision: asked, .. }] if *asked == decision));
+}
+
+#[tokio::test]
+async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its_receipt() {
+    use logkeeper_contract::{EndCause, Ending, Next, Record, Refusal, WriteError};
+    use proto::{fork_request, refusal::split_child_rejected::Cause, seal_terminal_request, split_child};
+    use rtdb_adapter_server::protocol::seal_evidence;
+
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let backend = api.bind("alice");
+    let parent = db_of(&backend.create(create("orders", 1)).await.unwrap().database_id);
+    let (left, right) = (Bytes::from_static(b"left/"), Bytes::from_static(b"right/"));
+
+    let mut early = exact_fork(&local.node, "orders", parent, 2).await;
+    early.filter = Some(fork_request::Filter::KeyPrefix(left.clone()));
+    backend.fork(early.clone()).await.unwrap();
+
+    local.node.lifecycle.wake(parent, false).await.unwrap();
+    let writer = local.node.writer_of(parent);
+    let advanced = writer.append(writer.segment().genesis.base,
+        vec![Record::plain(Bytes::from_static(b"closing batch"))]).await.unwrap().end;
+    let mut first = exact_fork(&local.node, "orders", parent, 3).await;
+    first.filter = Some(fork_request::Filter::KeyPrefix(left.clone()));
+    backend.fork(first.clone()).await.unwrap();
+
+    let mut second = first.clone();
+    second.child_database_id = Bytes::from_static(&[104; 16]);
+    second.retry_key = retry_key(4);
+    second.filter = Some(fork_request::Filter::KeyPrefix(right.clone()));
+    backend.fork(second.clone()).await.unwrap();
+
+    let child = |id, key| proto::SplitChild { database_id: id, filter: Some(split_child::Filter::KeyPrefix(key)) };
+    let request = |last| proto::SealTerminalRequest {
+        expected_head: first.parent_cut.clone(),
+        cause: Some(seal_terminal_request::Cause::Split(proto::TerminalSplit {
+            children: vec![child(first.child_database_id.clone(), left.clone()), last],
+        })),
+        ..seal_terminal_request(parent, parent, proto::LifecycleMode::Order)
+    };
+    for (id, filter, cause) in [
+        (Bytes::from_static(&[6; 16]), right.clone(), Cause::NotReserved),
+        (early.child_database_id, left.clone(), Cause::WrongCut),
+        (second.child_database_id.clone(), Bytes::from_static(b"other/"), Cause::WrongFilter),
+    ] {
+        let asked = request(child(id.clone(), filter));
+        assert_eq!(backend.seal_terminal(asked).await,
+            Err(Reason::SplitChildRejected(proto::refusal::SplitChildRejected { child_database_id: id, cause: cause.into() })));
+        assert!(matches!(head(&local.node.log, parent).await.value, Head::Cold { .. }));
+    }
+
+    let order = request(child(second.child_database_id, right.clone()));
+    let sealed = backend.seal_terminal(order.clone()).await.unwrap();
+    assert_eq!(sealed.r#final, order.expected_head);
+    assert_eq!(sealed.cause, order.cause.as_ref().map(proto::terminal_sealed::Cause::from));
+    let Some(proto::terminal_sealed::Evidence::Exact(exact)) = &sealed.evidence else { panic!("split receipt has Exact evidence"); };
+    let (genesis, batch) = seal_evidence::decode(exact, None).unwrap();
+    assert_eq!(genesis.db.db.0, parent.0.as_u128());
+    assert!(seal_evidence::verify(&genesis, &batch.unwrap()).unwrap().holds(advanced));
+
+    let log = local.node.db(parent);
+    let ended = log.head().await.unwrap();
+    let Head::End { end, cause: EndCause::Split { successors }, .. } = &ended.value else { panic!("parent has a split end"); };
+    assert_eq!((*end, successors.len()), (advanced, 2));
+    assert!(matches!(writer.append(logkeeper_contract::Lsn(advanced.0 + 1), vec![Record::plain(Bytes::from_static(b"too late"))]).await,
+        Err(WriteError::Definite(Refusal::Ended { .. }))));
+    let closing_again = Next::End(Ending::Split { expected_end: *end, successors: successors.iter().rev().cloned().collect() });
+    assert!(matches!(log.heads.seal(&log.db, ended.version, closing_again).await,
+        Err(WriteError::Definite(Refusal::Ended { .. }))));
+    assert!(matches!(log.maintenance.fence(writer.segment()).await, Err(WriteError::Definite(Refusal::Ended { .. }))));
+    assert_eq!(backend.seal_terminal(seal_terminal_request(parent, db_of(&first.child_database_id), proto::LifecycleMode::Order)).await,
+        Err(gone(GoneCause::Ended)));
+    let replay = proto::SealTerminalRequest { mode: proto::LifecycleMode::ReplayOnly.into(), ..order };
+    assert_eq!(backend.seal_terminal(replay.clone()).await, Ok(sealed.clone()));
+    assert_eq!(local.node.lifecycle.drop_name("orders").await.unwrap(), Outcome::Done);
+    assert_eq!(backend.seal_terminal(replay).await, Ok(sealed));
 }
 
 fn create_deployment(name: &str, id: Option<[u8; 16]>) -> admin::CreateDeploymentRequest {

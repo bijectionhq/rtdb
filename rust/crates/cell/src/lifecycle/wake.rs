@@ -57,6 +57,9 @@ impl CellLifecycle {
             if parked_version.is_some_and(|version| current.version.0 != version || !matches!(current.value, Head::Cold { .. })) {
                 return Ok(Outcome::Done);
             }
+            if matches!(current.value, Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {
+                return Err(Anomaly::ended());
+            }
             let place = decide::place(&current, self.options.me);
             if let Wake::Answer(outcome) = decide::wake(&place, failover) {
                 return Ok(outcome);

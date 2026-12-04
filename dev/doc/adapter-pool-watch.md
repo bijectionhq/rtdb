@@ -12,7 +12,8 @@ The birth register records it before the backend publishes the head. All segment
 A pool move retains the key.
 
 A page coalesces changes into each database's latest serving scope, committed cut and time, and chain-resume evidence.
-It also preserves that database's lifecycle events in source order, including create, fork, park, wake, segment succession, suspend, resume, restore, drop and declared loss.
+It also preserves that database's lifecycle events in source order, including create, fork, park, wake, segment succession, suspend, resume, restore, split, drop and declared loss.
+A split entry carries the ended head at the closing cut and the ordered filtered successors at their birth pools.
 A restore carries the durable Restored receipt and signed marker.
 Named deadline fires share the same range positions and carry a stable event ID.
 `roots-rotated` is a pool-level lifecycle event carrying the pool and the new root-set version. Pool nodes use it to replace their cached grant trust roots.

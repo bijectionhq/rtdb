@@ -147,6 +147,7 @@ impl SeatLifecycle<'_> {
                 database.db_log = database.db_log.seated(seat);
                 root
             }
+            Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => return Err(Anomaly::ended()),
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
         };
         let root = match opening {

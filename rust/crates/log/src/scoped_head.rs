@@ -283,7 +283,8 @@ fn encode(epoch: u64, cut: RecordedCut, record: &[u8]) -> Bytes {
 impl ScopedHeadRegisters {
     async fn cut(&self, next: &HeadRecord, before: Option<&(HeadRecord, u64, RecordedCut)>) -> Result<RecordedCut, RegisterError> {
         let at = next.head.recorded();
-        if matches!(next.head, Head::End { .. }) || at == Lsn(0) { return Ok(RecordedCut::default()); }
+        let split = matches!(next.head, Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. });
+        if at == Lsn(0) || matches!(next.head, Head::End { .. }) && !split { return Ok(RecordedCut::default()); }
         if let Some((current, _, cut)) = before {
             if let Ok(park) = PARK_CUT.try_with(|(db, version, position, cut)| {
                 (*db == next.db && *version == current.version && *position == at).then_some(*cut)
@@ -298,6 +299,11 @@ impl ScopedHeadRegisters {
                 let segment = log.predecessor(&SegmentRef::new(genesis.clone())).await.map_err(unreadable)?;
                 let segment = segment.ok_or_else(malformed)?;
                 if current.head.segment().is_none_or(|old| old.id != segment.id) { return Err(malformed()); }
+                recovered_cut(&log, codec, &segment, at, *cut).await
+            }
+            (Head::End { cause: logkeeper_contract::EndCause::Split { .. }, root: None, .. }, Some((current, _, cut))) => {
+                let log = log.upgrade().ok_or_else(malformed)?;
+                let segment = current.head.segment().ok_or_else(malformed)?;
                 recovered_cut(&log, codec, &segment, at, *cut).await
             }
             (Head::Cold { root, .. }, _) => Ok(RecordedCut { time_micros: (codec.root_time)(root), ..RecordedCut::default() }),
@@ -376,7 +382,8 @@ impl RegisterStore for ScopedHeadRegisters {
             let turn = restore_turn(&next.db);
             let roll = ROLLING_FROM.try_with(|segment| *segment).ok();
             let prior = match &condition {
-                Condition::Matches(expected) if turn.is_some() || roll.is_some() || matches!(next.head, Head::Hot { .. })
+                Condition::Matches(expected) if turn.is_some() || roll.is_some()
+                    || matches!(next.head, Head::Hot { .. } | Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. })
                     || next.head.recorded() != Lsn(0) && !matches!(next.head, Head::End { .. }) => {
                     let Some((before, tag)) = self.store.get(key).await? else { return Err(RegisterError::Lost); };
                     if &tag != expected { return Err(RegisterError::Lost); }

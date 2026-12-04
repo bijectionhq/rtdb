@@ -594,6 +594,7 @@ The register of formats:
 | 123 | Name and route registers use format 2 under versioned, SHA-256-sharded keys. Membership snapshots have conditional version reads. Readers refuse old route and name envelopes. |
 | 124 | Lineage manifests use format 3, with child membership in individually keyed, append-only index entries and disposal markers. Format 2 manifests with embedded children are refused. |
 | 125 | Checkpoint publications bind the Store writer-history cutoff. Cold roots use format 11 and fold metadata carries a digest of retired writer fences. Older publications and cold roots are refused. |
+| 126 | Terminal register format 2 carries a cause including a split's ordered filtered children. Logkeeper format 17 carries the split end, and the head-change feed publishes it as kind 14. Readers refuse format 125 stores and terminal registers written with format 1. |
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 3) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

@@ -395,7 +395,7 @@ impl Runner {
                 // once its drop moved its terminal register to `Dropped` (`LogEnded::read`). A refused head leaves the
                 // marker.
                 match self.head(db).await? {
-                    Some(head @ Head::End { cause: EndCause::Terminal { .. }, .. }) => {
+                    Some(head @ Head::End { cause: EndCause::Terminal { .. } | EndCause::Split { .. }, .. }) => {
                         let ended = rtdb_store::directory::log_ended::LogEnded::read(&self.registers, &self.cell(), db.0, &head).await?;
                         if let Some(at) = self.requests.dispose(ended).await? {
                             self.registers.timers().arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.node.as_str()).await?;
@@ -487,9 +487,12 @@ impl Runner {
     /// move's or a declared loss's `End`, and a disposed database, arm nothing. While storage cannot answer
     /// ([`super::seam::DISPOSED_UNKNOWN`]), it arms nothing and the marker that fired settles.
     async fn backstop_disposal(&self, db: Db, head: Option<&Head>) -> Result<()> {
-        let Some(Head::End { cause: EndCause::Terminal { memo, .. }, .. }) = head else { return Ok(()) };
-        // A terminal seal's decision is disposed of only after its drop: until its register reads `Dropped`, no marker.
-        if !memo.is_empty() && self.registers.terminals().terminal_dropped(&self.cell(), db).await?.is_none() { return Ok(()); }
+        let Some(head @ Head::End { cause: EndCause::Terminal { .. } | EndCause::Split { .. }, .. }) = head else { return Ok(()) };
+        match rtdb_store::directory::log_ended::LogEnded::read(&self.registers, &self.cell(), db.0, head).await {
+            Ok(_) => {}
+            Err(error) if error.code == rtdb_store::directory::log_ended::NOT_ENDED => return Ok(()),
+            Err(error) => return Err(error),
+        }
         match self.requests.disposed(db).await {
             Ok(true) => Ok(()),
             Ok(false) => self.registers.timers().arm(&disposal_marker(&self.pool, db), self.me.node.as_str()).await,

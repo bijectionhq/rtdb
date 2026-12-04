@@ -3,7 +3,7 @@
 
 use logkeeper_contract::{EndCause, Head, Lsn};
 use crate::directory::{Cell, Db, Registers, registers::terminal::TerminalDropped};
-use rtdb_types::{lost_end::LostEnd, terminal_memo::TerminalMemo};
+use rtdb_types::lost_end::LostEnd;
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -41,8 +41,8 @@ impl LogEnded {
             EndWitness::Drop(Head::End { end, cause: EndCause::Terminal { memo, .. }, .. }) if memo.is_empty() => {
                 Ok(Self { db, end: *end })
             }
-            EndWitness::Terminal { head: Head::End { end, cause: EndCause::Terminal { memo, .. }, .. }, dropped }
-                if TerminalMemo::decode(memo).is_some_and(|memo| decided(&memo, dropped, *end)) => Ok(Self { db, end: *end }),
+            EndWitness::Terminal { head: head @ Head::End { end, .. }, dropped }
+                if dropped.decision().matches_head(head) => Ok(Self { db, end: *end }),
             _ => Err(not_ended(db)),
         }
     }
@@ -50,7 +50,8 @@ impl LogEnded {
     /// [`LogEnded::checked`] on `head`, `db`'s head as read from its log, reading its terminal register in the same check
     /// when the head is a `seal_terminal` decision's.
     pub async fn read(registers: &Registers, cell: &Cell, db: Uuid, head: &Head) -> Result<Self> {
-        let decided = matches!(head, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty());
+        let decided = matches!(head, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty())
+            || matches!(head, Head::End { cause: EndCause::Split { .. }, .. });
         if !decided {
             return Self::checked(db, EndWitness::Drop(head));
         }
@@ -87,12 +88,6 @@ impl From<LostEnd> for Ended {
     fn from(lost: LostEnd) -> Self { Self::Lost(lost) }
 }
 
-/// Whether the decision `memo`, ending the head at `end`, is the one `dropped` records.
-fn decided(memo: &TerminalMemo, dropped: &TerminalDropped, end: Lsn) -> bool {
-    let decision = dropped.decision();
-    memo.successor == decision.successor.0 && memo.capture_digest == decision.capture_digest && end.0 == decision.expected.position
-}
-
 fn not_ended(db: Uuid) -> Anomaly {
     Anomaly::incorrect(NOT_ENDED, format!("{db} has not ended in a drop, so it is not disposed"))
 }
@@ -108,6 +103,7 @@ mod tests {
         registers::terminal::{TerminalCut, TerminalDecision, TerminalRecord},
     };
 
+    use rtdb_types::terminal_memo::TerminalMemo;
     use super::*;
 
     fn end(cause: EndCause) -> Head {
@@ -119,15 +115,11 @@ mod tests {
     }
 
     fn decision() -> TerminalDecision {
-        TerminalDecision {
-            successor: Db(Uuid::from_u128(9)),
-            expected: TerminalCut { position: 3, time_micros: Some(30) },
-            capture_digest: [7; 32],
-        }
+        TerminalDecision::successor(Db(Uuid::from_u128(9)), TerminalCut { position: 3, time_micros: Some(30) }, [7; 32])
     }
 
     fn decided_head() -> Head {
-        let memo = TerminalMemo { successor: decision().successor.0, capture_digest: decision().capture_digest };
+        let memo = decision().memo().unwrap();
         end(terminal(memo.encode().bytes().clone()))
     }
 

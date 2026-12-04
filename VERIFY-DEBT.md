@@ -53,6 +53,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(cell): update the local catalog incrementally` (idle-constants): built: no. Run `cargo test --locked -p rtdb-node --test native every_reader_of_one_catalog_version` and `cargo check --locked -p rtdb-ffi`.
 
 - `feat(adapter): stream database subscriptions from the pool feed` (pool-ingress): built: no. Run `cargo test --locked -p rtdb-adapter-server --lib a_subscription`, `cargo test --locked -p rtdb-host --features hosted --lib subscription`, and `cargo test --locked -p rtdb-host --features hosted --test edge_ingress`.
+- `feat(adapter): end a database with a reserved fork split`: run `cargo test --locked -p rtdb-host --features hosted --lib a_split_checks_each_reserved_birth`, `cargo test --locked -p rtdb-host --features hosted --lib pool_watch`, `cargo test --locked -p rtdb-cell --lib lifecycle::terminal`, `cargo test --locked -p rtdb-store --lib terminal`, `cargo test --locked -p rtdb-log --lib a_split_publishes`, `cargo test --locked -p rtdb-format --lib predates_split` and `cargo test --locked -p rtdb-adapter-server --lib seal_terminal`.
 
 - `refactor(cell): keep query residency on the captured head` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-session --lib capture_tests`, `cargo test --locked -p rtdb-query --test scan a_statement_reads_the_partitions_its_residency_makes_resident_for_its_scanned_tables` and `cargo check --locked -p rtdb-ffi --tests`.
 

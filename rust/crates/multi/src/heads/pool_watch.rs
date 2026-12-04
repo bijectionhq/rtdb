@@ -378,7 +378,7 @@ impl PoolWatch {
 }
 
 pub(super) fn wire_head(observed: &HeadObservation, db: &DbRef, id: &Bytes) -> Reply<proto::PoolWatchHead> {
-    use proto::{pool_watch_head::Head as WireHead, pool_watch_ended::{Cause, Destination, Loss, Terminal}};
+    use proto::{pool_watch_head::Head as WireHead, pool_watch_ended::{Cause, Destination, Loss, Split, Terminal, split}};
     let genesis_only = |genesis| seal_evidence(genesis, None, proto::SealKind::Covering);
     let at = observed.head.value.recorded().0;
     let head = match &observed.head.value {
@@ -404,6 +404,18 @@ pub(super) fn wire_head(observed: &HeadObservation, db: &DbRef, id: &Bytes) -> R
                 EndCause::Moved { to } => Cause::Moved(destination(to)),
                 EndCause::Lost { successor } => Cause::Lost(Loss { successor: successor.as_ref().map(destination) }),
                 EndCause::Terminal { last, .. } => Cause::Terminal(Terminal { last_segment: last.as_deref().map(genesis_only) }),
+                EndCause::Split { successors } => Cause::Split(Split {
+                    successors: successors.iter().map(|(db, bytes)| {
+                        let filter = rtdb_types::lineage::ForkFilter::from_split_bytes(bytes).map_err(|_| incomplete())?;
+                        Ok(split::Successor {
+                            pool: db.pool.as_str().into(),
+                            child: Some(proto::SplitChild {
+                                database_id: Bytes::copy_from_slice(&db.db.0.to_be_bytes()),
+                                filter: Some(proto::split_child::Filter::from(&filter)),
+                            }),
+                        })
+                    }).collect::<Reply<_>>()?,
+                }),
             };
             WireHead::Ended(proto::PoolWatchEnded {
                 root: root.clone(), chain: Bytes::copy_from_slice(chain), basis: basis_bytes(basis), last_masking: last_masking.0, cause: Some(cause),
@@ -427,6 +439,14 @@ fn links_head(log: &PoolWatchLog, db: &DbRef, state: &proto::PoolWatchDatabaseCu
     let previous = cursor_head(log, db, state)?;
     let last = last_seal(log, db, state)?;
     if change.kind == ChangeKind::Lost { return Ok(true); }
+    if let Some(Head::Cold { root, through, chain, basis, last_masking }) = &previous
+        && let Head::End { end, root: ended_root, chain: ended_chain, basis: ended_basis, last_masking: ended_masking,
+            cause: EndCause::Split { .. } } = next
+        && (end != through || ended_root.as_ref() != Some(root) || ended_chain != chain
+            || ended_basis != basis || ended_masking != last_masking)
+    {
+        return Err(incomplete());
+    }
     if let Some(Head::Cold { root, through, chain, basis, .. }) = &previous
         && let Head::Hot { genesis, .. } = next
     {
@@ -535,6 +555,24 @@ fn cursor_head(log: &PoolWatchLog, db: &DbRef, state: &proto::PoolWatchDatabaseC
                 Cause::Terminal(terminal) => EndCause::Terminal {
                     last: terminal.last_segment.as_ref().map(inline_genesis).transpose()?.map(Box::new), memo: Bytes::new(),
                 },
+                Cause::Split(split) => {
+                    let successors: Vec<(DbRef, Bytes)> = split.successors.iter().map(|successor| {
+                        let child = successor.child.as_ref().ok_or_else(incomplete)?;
+                        let id = u128_of(&child.database_id).map(DbId).ok_or_else(incomplete)?;
+                        let pool = PoolId::new(&successor.pool).ok_or_else(incomplete)?;
+                        let filter = child.filter.as_ref().map(rtdb_types::lineage::ForkFilter::from).ok_or_else(incomplete)?;
+                        let filter = filter.split_bytes().map_err(|_| incomplete())?;
+                        Ok((DbRef { cell: db.cell.clone(), pool, db: id }, filter.into()))
+                    }).collect::<Reply<Vec<_>>>()?;
+                    if !(1..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&successors.len())
+                        || successors.iter().any(|(successor, filter)| successor.same_database(db)
+                            || filter.len() > logkeeper_contract::MAX_SPLIT_FILTER_BYTES)
+                        || successors.iter().map(|(successor, _)| successor.db.0).collect::<std::collections::BTreeSet<_>>().len() != successors.len()
+                    {
+                        return Err(incomplete());
+                    }
+                    EndCause::Split { successors }
+                }
             };
             Head::End {
                 end: at, chain: ended.chain.as_ref().try_into().map_err(|_| incomplete())?,

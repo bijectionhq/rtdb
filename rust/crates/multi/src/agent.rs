@@ -1242,6 +1242,18 @@ impl Storage for NodeStorage {
         })
     }
 
+    fn filtered_fork_birth(&self, parent: Db, child: Db) -> Fut<'_, Option<ForkSelection>> {
+        Box::pin(async move {
+            use rtdb_fold::placed_roots::{ColdRoot, birth_object};
+            let agent = self.agent()?;
+            let Some(birth) = birth_object(agent.databases.storage().buffers().object_store().as_ref(), child.0).await? else { return Ok(None); };
+            let ColdRoot::Fork(fork) = birth.decode()? else { return Ok(None); };
+            Ok(fork.filtered_child(parent.0, child.0).map(|birth| ForkSelection {
+                filter: birth.filter.clone(), position: birth.position, time_micros: birth.time.0,
+            }))
+        })
+    }
+
     fn kept_fork_seal(&self, db: Db, position: u64) -> Fut<'_, Option<rtdb_types::writer_seal::WriterSeal>> {
         Box::pin(async move {
             let agent = self.agent()?;

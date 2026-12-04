@@ -89,7 +89,7 @@ pub enum DbLogError {
     /// Definite: nothing was accepted.
     Unauthorized,
     NotFound,
-    Ended { size: Lsn },
+    Ended { size: Lsn, split: bool },
     /// A mutation may have taken effect.
     Unavailable,
     /// Served data failed verification.
@@ -535,7 +535,10 @@ pub fn log_error(error: Refusal) -> DbLogError {
         Refusal::Expired => DbLogError::Expired,
         Refusal::Gap { accepted } => DbLogError::Conflict { head: accepted },
         Refusal::NotWriter | Refusal::NotInScope => DbLogError::Unauthorized,
-        Refusal::Ended { current } => DbLogError::Ended { size: current.value.recorded() },
+        Refusal::Ended { current } => DbLogError::Ended {
+            size: current.value.recorded(),
+            split: matches!(current.value, logkeeper_contract::Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }),
+        },
         Refusal::NotFound => DbLogError::NotFound,
         // A read maps them in `page`, which knows the position; no other call meets them.
         Refusal::Punctured => DbLogError::Unavailable,
@@ -735,7 +738,8 @@ pub fn db_log_error(error: DbLogError) -> Anomaly {
             (AnomalyCategory::Unavailable, "rtdb/writer-fenced")
         }
         DbLogError::Expired => (AnomalyCategory::Unavailable, SEGMENT_EXPIRED),
-        DbLogError::Ended { .. } => (AnomalyCategory::NotFound, "rtdb/database-ended"),
+        DbLogError::Ended { split: true, .. } => return Anomaly::ended(),
+        DbLogError::Ended { split: false, .. } => (AnomalyCategory::NotFound, "rtdb/database-ended"),
         DbLogError::Conflict { .. } => (AnomalyCategory::Conflict, "rtdb/log-conflict"),
         DbLogError::Trimmed { .. } => (AnomalyCategory::Incorrect, rtdb_types::HISTORY_WINDOW),
         DbLogError::TooLarge { .. } => {

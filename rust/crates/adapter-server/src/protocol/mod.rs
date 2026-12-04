@@ -11,6 +11,38 @@ pub mod proto {
         }
     }
 
+    impl From<&seal_terminal_request::Cause> for terminal_sealed::Cause {
+        fn from(cause: &seal_terminal_request::Cause) -> Self {
+            match cause {
+                seal_terminal_request::Cause::SuccessorDatabaseId(id) => Self::SuccessorDatabaseId(id.clone()),
+                seal_terminal_request::Cause::Split(split) => Self::Split(split.clone()),
+            }
+        }
+    }
+
+    impl From<&rtdb_types::lineage::ForkFilter> for split_child::Filter {
+        fn from(filter: &rtdb_types::lineage::ForkFilter) -> Self {
+            use rtdb_types::lineage::ForkFilter;
+            match filter {
+                ForkFilter::Prefix(key) => Self::KeyPrefix(key.clone().into()),
+                ForkFilter::Range { start, end } => Self::KeyRange(ByteRange {
+                    start: start.clone().into(), end: end.clone().map(Into::into),
+                }),
+            }
+        }
+    }
+
+    impl From<&split_child::Filter> for rtdb_types::lineage::ForkFilter {
+        fn from(filter: &split_child::Filter) -> Self {
+            match filter {
+                split_child::Filter::KeyPrefix(key) => Self::Prefix(key.to_vec()),
+                split_child::Filter::KeyRange(range) => Self::Range {
+                    start: range.start.to_vec(), end: range.end.as_ref().map(|end| end.to_vec()),
+                },
+            }
+        }
+    }
+
     impl From<&fork_request::Filter> for forked::Filter {
         fn from(filter: &fork_request::Filter) -> Self {
             match filter {

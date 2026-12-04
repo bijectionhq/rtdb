@@ -721,6 +721,17 @@ impl Storage for FakeStorage {
         })
     }
 
+    fn filtered_fork_birth(&self, parent: Db, child: Db) -> Fut<'_, Option<ForkSelection>> {
+        Box::pin(async move {
+            use rtdb_fold::placed_roots::{ColdRoot, birth_object};
+            let Some(birth) = birth_object(self.objects.as_ref(), child.0).await? else { return Ok(None); };
+            let ColdRoot::Fork(fork) = birth.decode()? else { return Ok(None); };
+            Ok(fork.filtered_child(parent.0, child.0).map(|birth| ForkSelection {
+                filter: birth.filter.clone(), position: birth.position, time_micros: birth.time.0,
+            }))
+        })
+    }
+
     fn cold_cut_time(&self, _db: Db, position: u64) -> Fut<'_, Option<i64>> { ok(cut_time_at(position)) }
 
     fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth> {

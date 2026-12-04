@@ -47,6 +47,9 @@ impl CellLifecycle {
         }
         let log = self.db_log(db);
         let (head, epoch) = log.head_with_epoch().await.map_err(log_error)?;
+        if matches!(head.value, Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {
+            return Err(Anomaly::ended());
+        }
         if matches!(head.value, Head::End { .. }) {
             return Err(Anomaly::gone("The database has ended"));
         }

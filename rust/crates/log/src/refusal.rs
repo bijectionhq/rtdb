@@ -1,6 +1,6 @@
 //! Logkeeper's refusals, and the outcome of its writes, as the anomalies the control plane reports.
 
-use logkeeper_contract::{Head, Refusal, WriteError};
+use logkeeper_contract::{EndCause, Head, Refusal, WriteError};
 use crate::DatabaseLog;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -19,6 +19,11 @@ pub fn fence_refused() -> Anomaly {
 
 /// A definite refusal: the call changed nothing it was asked to change.
 pub fn log_error(error: Refusal) -> Anomaly {
+    if matches!(&error, Refusal::Ended { current }
+        if matches!(current.value, Head::End { cause: EndCause::Split { .. }, .. }))
+    {
+        return Anomaly::ended();
+    }
     if let Refusal::InvalidFence | Refusal::InvalidBasis = &error {
         return fence_refused();
     }
@@ -98,6 +103,7 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::Fenced | Refusal::Expired | Refusal::NotWriter | Refusal::NotSilent { .. } => no_writer(),
         Refusal::NotInScope => Anomaly::fault("rtdb/log-scope", "The log refused this node's certificate for the database's cell and pool"),
         Refusal::UnprovenLoss => Anomaly::incorrect("rtdb/unproven-loss", "A declared loss needs evidence naming a lost quorum"),
+        Refusal::Ended { current } if matches!(current.value, Head::End { cause: EndCause::Split { .. }, .. }) => Anomaly::ended(),
         Refusal::Ended { .. } => Anomaly::gone("The database has ended"),
         Refusal::NotFound => Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-database", "The database has no head"),
         Refusal::Exists => Anomaly::new(AnomalyCategory::Conflict, "rtdb/database-exists", "The database already has a head"),

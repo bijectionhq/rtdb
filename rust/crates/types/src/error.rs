@@ -323,6 +323,10 @@ impl Anomaly {
         Self::new(AnomalyCategory::Busy, cause.code(), message)
     }
 
+    pub fn ended() -> Self {
+        Self::gone("The database has ended").with_context("cause", "ended".into())
+    }
+
     /// The named database or database id no longer exists here; the caller re-resolves the name.
     pub fn gone(message: impl Into<String>) -> Self {
         Self::new(AnomalyCategory::NotFound, GONE, message)

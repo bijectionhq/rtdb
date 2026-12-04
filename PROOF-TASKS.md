@@ -869,3 +869,11 @@ No prover runs until the final pass: a written task names its checker command in
   The call now obtains that predicate from `turn.deadline.is_live()` and obtains registration from `reader_leases.contains(&turn.lease)`.
 - Prove recovery grace from `expires <= admission.lower + MAX_LEASE_MICROS`, the predecessor's prefix confirmation after its admission sample, and the successor's `grace_until = takeover.upper + MAX_LEASE_MICROS`.
   The aggregate in the newest root bounds leases present at publication, and that root's history floor bounds leases admitted after it.
+
+
+## Terminal split correspondence
+
+- Status is todo.
+- In `verification/rtdb/RTDB/Serve/TerminalSuccessor.lean`, find `def expectedTime (expected recorded : Option Int) : Bool := decide (expected = recorded)`. Retain that definition and insert a split check immediately before it. The new check accepts exactly when a completed reservation, the parent and child lineage membership, the child's immutable filtered birth, equal closing position and time, and equal filter all hold. Preserve the existing single-successor time-floor theorem.
+- In `verification/rtdb/RTDB/Serve/Terminal.lean`, find `| terminal (endPosition : Nat) (bytes : List UInt8)` in `Head`. Retain that arm and add a split arm carrying the position and ordered child IDs and filters. In `checked`, insert a split arm before `| _ => none`. It returns the position exactly when the dropped decision names the same position and ordered child/filter pairs.
+- In `verification/rtdb/RTDB/Serve/SealEvidence.lean`, find `recoverTerminal verifiedUnderGenesis trusted quorum cut replayedEnd kept settledCheckpoint = .sealed`. Specialize its positive-cut evidence obligation to split receipt replay, with the same checked checkpoint and exact writer evidence requirements.

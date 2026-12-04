@@ -839,6 +839,7 @@ message PoolWatchLifecycle {
     CONTINUED = 11;
     DUE = 12;
     ROOTS_ROTATED = 13;
+    SPLIT = 14;
   }
   Kind kind = 1;
   PoolWatchHead head = 2;
@@ -880,6 +881,7 @@ message PoolWatchEnded {
     Destination moved = 5;
     Loss lost = 6;
     Terminal terminal = 7;
+    Split split = 8;
   }
   message Destination {
     string pool = 1;
@@ -887,7 +889,15 @@ message PoolWatchEnded {
   }
   message Loss { Destination successor = 1; }
   message Terminal { SealEvidence last_segment = 1; }
-  reserved 8 to 11;
+  // The split head retains its final cut and basis, and names each child at its birth pool.
+  message Split {
+    repeated Successor successors = 1;
+    message Successor {
+      string pool = 1;
+      SplitChild child = 2;
+    }
+  }
+  reserved 9 to 11;
 }
 
 // A named slot's elapsed deadline. Repeated delivery uses the same event id.
@@ -1231,58 +1241,53 @@ message RestoreReply {
   }
 }
 
-// rtdb.adapter.v1.seal_terminal. Seals the database terminally in favour of
-// a successor that was forked from it at its current head. One decision, made
-// atomically under the retry key: the database's head is expected_head, the
-// successor's direct fork parent is this database at exactly that cut, and
-// from then on the database accepts no append, erase, floor change, pin or
-// restore. Its history stays readable under its ordinary history window. The
-// decision never advances the database's position, and a later drop, move or
-// loss of either database does not annul it: an identical request, ordered or
-// replayed, answers the same TerminalSealed for as long as the retry key is
-// retained, and REPLAY_ONLY reaches it even when the database's own route is
-// gone. Erasures that reach the database's history reach the successor through
-// the fork, as they reach any descendant.
-//
-// Only a seal is a decision. A refusal changes nothing in the database's
-// history and leaves its retry key holding no decision: REPLAY_ONLY answers
-// NoDecision until a seal is decided, and an ordered retry, under any retry
-// key, decides afresh against the head as it then is. Once sealed, the seal
-// never changes.
-//
-// Changed: a database whose writer is awake is parked before its head is
-// checked, so the check reads an exact head. A refused seal_terminal leaves
-// the database parked, not awake; it wakes on its next use.
-//
-// A drop of the sealed database is a later lifecycle step and does not change
-// the decision: REPLAY_ONLY after the drop answers the same TerminalSealed.
-// Every ordered request publishes a positive-cut decision only after keeping its Exact or FenceBacked evidence.
-// At cut zero the log is empty and genesis-only evidence suffices.
-// A recoverable missing seal returns Unavailable, subject to the lifecycle retry limit.
-// REPLAY_ONLY answers NoDecision while the register stays in Deciding.
+// rtdb.adapter.v1.seal_terminal. Permanently ends the database at expected_head.
+// A single successor must be a direct fork at that cut.
+// A split names distinct reserved filtered forks at exactly that cut, including its recorded time.
+// Each child's immutable birth records the same parent cut and filter.
+// A mismatched child receives a definite SplitChildRejected before the end is ordered.
+// After a split, appends and further closing fences receive Gone{ENDED}.
+// History remains readable within its window, and erasure obligations reach the descendants.
+// A matching ordered retry or REPLAY_ONLY returns the identical receipt, including after a later drop.
+// REPLAY_ONLY reads the settled decision or returns NoDecision.
+// Before checking an awake writer's head, RTDB parks it at a confirmed cut.
+// A refused order leaves the log open, possibly parked.
 message SealTerminalRequest {
-  // The database being sealed.
   bytes database_id = 1;
-  // The successor, which must have been forked from database_id at
-  // expected_head. It may be placed in any pool, awake or not: RTDB reads its
-  // fork from the lineage records of database_id's storage domain, and refuses
-  // a successor those records list as a fork of database_id whose cut they do
-  // not hold with Unavailable, which a retry may clear.
-  bytes successor_database_id = 2;
-  // The head the caller observed: position and recorded time, the time absent
-  // where no Batch has assigned one at or below position. The seal is refused
-  // HeadMoved unless the head is exactly this cut, its time included.
+  oneof cause {
+    // A direct fork in the same storage domain.
+    bytes successor_database_id = 2;
+    TerminalSplit split = 7;
+  }
+  // The head the caller observed, including the last batch time at or below position.
+  // An order receives HeadMoved unless the recorded head matches both fields.
   Cut expected_head = 3;
-  // A 32-byte digest the caller binds into the decision. RTDB does not
-  // interpret it; it is returned unchanged in TerminalSealed.
+  // A 32-byte caller digest echoed in the receipt.
   bytes capture_digest = 4;
   bytes retry_key = 5;
   LifecycleMode mode = 6;
 }
 
+message TerminalSplit {
+  // Ordered list of 1 to 16 distinct children.
+  // Each filter occupies at most 256 bytes in the persisted Logkeeper encoding.
+  repeated SplitChild children = 1;
+}
+
+message SplitChild {
+  bytes database_id = 1;
+  oneof filter {
+    bytes key_prefix = 2;
+    ByteRange key_range = 3;
+  }
+}
+
 message TerminalSealed {
   bytes database_id = 1;
-  bytes successor_database_id = 2;
+  oneof cause {
+    bytes successor_database_id = 2;
+    TerminalSplit split = 9;
+  }
   // The database's final cut, equal to expected_head.
   Cut final = 3;
   bytes capture_digest = 4;
@@ -1635,6 +1640,7 @@ message Refusal {
     GONE_CAUSE_LOST = 3;
     // The name binds another database than the request's database_id.
     GONE_CAUSE_REBOUND = 4;
+    GONE_CAUSE_ENDED = 5;
   }
   message Gone {
     GoneCause cause = 1;
@@ -1672,6 +1678,17 @@ message Refusal {
   // database, absent when it is not a fork of this database. Nothing was
   // applied.
   message NotForkedAt { Cut fork_cut = 1; }
+  // A split child failed admission. No end was ordered.
+  message SplitChildRejected {
+    enum Cause {
+      CAUSE_UNSPECIFIED = 0;
+      CAUSE_NOT_RESERVED = 1;
+      CAUSE_WRONG_CUT = 2;
+      CAUSE_WRONG_FILTER = 3;
+    }
+    bytes child_database_id = 1;
+    Cause cause = 2;
+  }
   // The database is terminally sealed: it accepts no append, erase, floor
   // change, pin or restore, and a seal_terminal naming another successor or
   // cut is refused with the decision that stands. Reads of its history are
@@ -1764,6 +1781,7 @@ message Refusal {
     CutRetired cut_retired = 48;
     CutUnsealable cut_unsealable = 49;
     Empty fork_never_admitted = 50;
+    SplitChildRejected split_child_rejected = 51;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

@@ -1686,9 +1686,9 @@ async fn a_terminal_seals_database_is_disposed_only_after_its_drop() {
     parked_checkpoint(&x, db).await;
     let successor = forked(&x, "n", "s").await;
     let decision = TerminalDecision { successor, expected: parked_cut(&x, db).await, capture_digest: [5; 32] };
-    let (_, answer) = x.lifecycle.seal_terminal("n", decision, false).await.expect("seal_terminal");
+    let (_, answer) = x.lifecycle.seal_terminal("n", decision.clone(), false).await.expect("seal_terminal");
     assert!(matches!(&answer, Some(TerminalAnswer::Sealed { decision: sealed, .. }) if *sealed == decision));
-    let (_, replayed) = x.lifecycle.seal_terminal("n", decision, true).await.expect("replay");
+    let (_, replayed) = x.lifecycle.seal_terminal("n", decision.clone(), true).await.expect("replay");
     assert_eq!(replayed, answer, "a replay answers the decision that stands");
     assert!(matches!(head(&x.log, db).await.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()));
 
@@ -1758,7 +1758,7 @@ async fn forks() -> Forks {
 
 impl Forks {
     fn decision(&self, successor: Db) -> TerminalDecision {
-        TerminalDecision { successor, expected: self.cut, capture_digest: [5; 32] }
+        TerminalDecision::successor(successor, self.cut, [5; 32])
     }
 
     /// Moves `child` from pool `a` to pool `b`: `a` ends its head moved, `b` adopts it.
@@ -1778,7 +1778,7 @@ impl Forks {
         assert!(matches!(head(&self.x.log, self.parent).await.value, Head::Cold { .. }), "nothing was sealed");
 
         let decision = self.decision(self.exact);
-        let (_, sealed) = self.x.lifecycle.seal_terminal("n", decision, false).await.expect("seal_terminal");
+        let (_, sealed) = self.x.lifecycle.seal_terminal("n", decision.clone(), false).await.expect("seal_terminal");
         assert!(matches!(sealed, Some(TerminalAnswer::Sealed { decision: kept, .. }) if kept == decision));
         assert!(matches!(head(&self.x.log, self.parent).await.value, Head::End { cause: EndCause::Terminal { .. }, .. }));
     }
@@ -1817,7 +1817,7 @@ async fn a_terminal_seal_checks_the_expected_time_whether_or_not_a_batch_assigne
     let x = &forks.x;
     let empty = created(x, "e").await;
     let stranger = Db(uuid::Uuid::new_v4());
-    let at_empty = |time_micros| TerminalDecision { successor: stranger, expected: TerminalCut { position: 0, time_micros }, capture_digest: [5; 32] };
+    let at_empty = |time_micros| TerminalDecision::successor(stranger, TerminalCut { position: 0, time_micros }, [5; 32]);
     let (_, timed) = x.lifecycle.seal_terminal("e", at_empty(Some(5)), false).await.expect("seal_terminal");
     assert_eq!(timed, Some(TerminalAnswer::HeadMoved { position: 0, time_micros: None }), "an empty log recorded no time");
     let (_, untimed) = x.lifecycle.seal_terminal("e", at_empty(None), false).await.expect("seal_terminal");
@@ -1826,7 +1826,7 @@ async fn a_terminal_seal_checks_the_expected_time_whether_or_not_a_batch_assigne
 
     let cut = forks.cut;
     assert!(cut.time_micros.is_some(), "a batch assigned the parent's cut a time");
-    let decision = |time_micros| TerminalDecision { successor: forks.exact, expected: TerminalCut { time_micros, ..cut }, capture_digest: [5; 32] };
+    let decision = |time_micros| TerminalDecision::successor(forks.exact, TerminalCut { time_micros, ..cut }, [5; 32]);
     for wrong in [None, cut.time_micros.map(|time| time + 1)] {
         let (_, moved) = x.lifecycle.seal_terminal("n", decision(wrong), false).await.expect("seal_terminal");
         assert_eq!(moved, Some(TerminalAnswer::HeadMoved { position: cut.position, time_micros: cut.time_micros }), "expected {wrong:?}");
@@ -1850,14 +1850,14 @@ async fn a_terminal_seal_of_an_awake_database_parks_it_and_checks_the_exact_head
     assert_eq!(x.lifecycle.wake(parent, false).await.expect("wake"), Outcome::Writing { db: parent });
 
     let ahead = TerminalCut { position: cut.position + 1, time_micros: cut_time_at(cut.position + 1) };
-    let (_, moved) = x.lifecycle.seal_terminal("n", TerminalDecision { successor, expected: ahead, capture_digest: [5; 32] }, false)
+    let (_, moved) = x.lifecycle.seal_terminal("n", TerminalDecision::successor(successor, ahead, [5; 32]), false)
         .await.expect("seal_terminal");
     assert_eq!(moved, Some(TerminalAnswer::HeadMoved { position: cut.position, time_micros: cut.time_micros }));
     assert!(x.lifecycle.writing().is_empty(), "the seal parked it");
 
     assert_eq!(x.lifecycle.wake(parent, false).await.expect("wake"), Outcome::Writing { db: parent });
-    let decision = TerminalDecision { successor, expected: cut, capture_digest: [5; 32] };
-    let (_, sealed) = x.lifecycle.seal_terminal("n", decision, false).await.expect("seal_terminal");
+    let decision = TerminalDecision::successor(successor, cut, [5; 32]);
+    let (_, sealed) = x.lifecycle.seal_terminal("n", decision.clone(), false).await.expect("seal_terminal");
     assert!(matches!(sealed, Some(TerminalAnswer::Sealed { decision: kept, .. }) if kept == decision));
 }
 
@@ -2029,8 +2029,8 @@ mod suspension {
         let Suspended { x, y, db, answer, .. } = suspended().await;
         let SuspensionAnswer::Suspended { suspension } = answer else { panic!("{answer:?}") };
         let parked = head(&x.log, db).await;
-        let decision = TerminalDecision { successor: Db(uuid::Uuid::new_v4()), expected: suspension.fence, capture_digest: [5; 32] };
-        let terminal = x.lifecycle.seal_terminal("n", decision, false).await.unwrap_err();
+        let decision = TerminalDecision::successor(Db(uuid::Uuid::new_v4()), suspension.fence, [5; 32]);
+        let terminal = x.lifecycle.seal_terminal("n", decision.clone(), false).await.unwrap_err();
         assert_eq!(terminal.code, rtdb_types::SUSPENDED);
         let handoff = y.lifecycle.seal_handoff(db, parked.version, key(1)).await.unwrap_err();
         assert_eq!(handoff.code, rtdb_types::SUSPENDED);
