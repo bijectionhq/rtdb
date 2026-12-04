@@ -197,7 +197,8 @@ The format and trie codecs sit in the foundation band and supply the Arrow and t
 
 `rtdb-keys` owns the passive cipher and unit codec, the leased keyring reader and the publication keyring being assigned.
 The latter monitors assignment while the one publication acquires and renews its keyring.
-The composition that supplies unit I/O remains in `rtdb-storage`, above these key operations.
+`rtdb-unit-store` is the passive keys-band adapter for unit reads and writes through an object store.
+Its plaintext cache retains opened bytes and their charges under the read owner.
 
 ## God objects and the primitives that replace them
 

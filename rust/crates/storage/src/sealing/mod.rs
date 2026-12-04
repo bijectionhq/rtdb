@@ -1,9 +1,6 @@
 //! Sealed immutable objects with provider-owned data key slots.
 
 pub mod object;
-pub mod unit_store;
-pub mod view;
-pub mod plaintext_cache;
 mod local_erasure;
 mod delivery;
 mod passthrough;
@@ -658,8 +655,8 @@ impl ObjectStore for EncryptingStore {
             .map_err(|error| Error::Task(format!("cannot read {}: {error}", source.display())))?;
         self.put(key, Bytes::from(bytes)).await
     }
-    async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
 
     async fn write(
         &self,
@@ -1030,8 +1027,8 @@ mod tests {
         async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_store::Result<()> {
             self.inner.put_file(key, source).await
         }
-        async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
         async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_store::Result<Vec<StoredObject>> {
             self.inner.list(directory).await
         }

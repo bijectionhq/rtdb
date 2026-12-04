@@ -1094,8 +1094,8 @@ mod tests {
         async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> rtdb_store::Result<()> {
             self.inner.put_file(key, source).await
         }
-        async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
 
         async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_store::Result<Vec<rtdb_store::StoredObject>> {
             self.inner.list(prefix).await

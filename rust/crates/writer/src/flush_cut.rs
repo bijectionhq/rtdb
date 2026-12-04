@@ -13,7 +13,8 @@ use rtdb_index::{StoredEvent, StoredOperation};
 use rtdb_index_live::{BlockPages, FrozenLive, LiveTable, TableWrite};
 use rtdb_index_live::IndexBatch;
 use rtdb_store::ObjectKey;
-use rtdb_storage::{ObjectStore, StoredUnit, UnitName};
+use rtdb_storage::{ObjectStore, StoredUnit};
+use rtdb_keys::UnitName;
 use rtdb_types::object_keys::legacy_database_id;
 use rtdb_temporal::time_map::{
     BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table,

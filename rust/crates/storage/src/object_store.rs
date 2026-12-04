@@ -3,7 +3,7 @@ use crate::memory_store::MemoryStore;
 
 use crate::ledger::{Ledger, StoreLedgerRevision};
 use rtdb_types::kernel::Settled;
-use crate::sealing::unit_store::UnitName;
+use rtdb_keys::UnitName;
 use crate::{AppleSync, IoRegion, ReservedReads};
 use rtdb_store::{Error, ExpectedObject, ObjectKey, ObjectObservation, ObjectRead, ObservedRead, Precondition, Result, StoredObject, digest_mismatch, sha256, wrong_size};
 use async_trait::async_trait;

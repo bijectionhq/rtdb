@@ -27,18 +27,18 @@ impl ReadTiers {
     }
 
     /// The provider seen through the disk cache, which keeps what it reads.
-    pub(crate) fn store(&self) -> &Arc<dyn ObjectStore> { &self.cached }
+    pub fn store(&self) -> &Arc<dyn ObjectStore> { &self.cached }
 
     fn cache_key(&self, key: &ObjectKey) -> Result<ObjectKey> { ObjectKey::new(format!("{}/{key}", self.namespace)) }
 
     /// The whole of `key` as this node's cache holds it, unverified.
-    pub(crate) fn local(&self, key: &ObjectKey) -> Option<Bytes> {
+    pub fn local(&self, key: &ObjectKey) -> Option<Bytes> {
         let bytes = self.cache.cached_object(&self.cache_key(key).ok()?)?;
         Some(Bytes::copy_from_slice(bytes.as_slice()))
     }
 
     /// Whether this node's cache holds every byte of `key`.
-    pub(crate) fn holds(&self, key: &ObjectKey) -> bool {
+    pub fn holds(&self, key: &ObjectKey) -> bool {
         self.cache_key(key).is_ok_and(|cache_key| self.cache.holds_object(&cache_key))
     }
 
@@ -47,7 +47,7 @@ impl ReadTiers {
     /// staged in the cache's directory, within its capacity; the object is kept only once all of it hashes to
     /// `sha256`. Any range the peer does not answer abandons the fill, leaving the whole object to the provider.
     /// Answers whether the object was kept.
-    pub(crate) async fn fill_from_peer(&self, key: &ObjectKey, length: u64, sha256: &[u8; 32]) -> bool {
+    pub async fn fill_from_peer(&self, key: &ObjectKey, length: u64, sha256: &[u8; 32]) -> bool {
         match self.try_fill_from_peer(key, length, sha256).await {
             Ok(kept) => kept,
             Err(error) => {
@@ -81,22 +81,22 @@ impl ReadTiers {
     }
 
     /// The first `length` bytes of `key` as stored, from the zone peer its rank prefers, unverified.
-    pub(crate) async fn peer_prefix(&self, key: &ObjectKey, length: u64) -> Option<Bytes> {
+    pub async fn peer_prefix(&self, key: &ObjectKey, length: u64) -> Option<Bytes> {
         self.cache.peer_range(&self.cache_key(key).ok()?, 0..length).await.map(|chunk| chunk.bytes)
     }
 
     /// The whole of `key` as stored, from the zone peer its rank prefers, unverified.
-    pub(crate) async fn peer(&self, key: &ObjectKey) -> Option<Bytes> {
+    pub async fn peer(&self, key: &ObjectKey) -> Option<Bytes> {
         self.cache.peer_object(&self.cache_key(key).ok()?).await
     }
 
     /// Keeps `bytes`, the whole of `key` as stored, once its caller has verified them.
-    pub(crate) fn keep(&self, key: &ObjectKey, bytes: &Bytes) {
+    pub fn keep(&self, key: &ObjectKey, bytes: &Bytes) {
         if let Ok(cache_key) = self.cache_key(key) { self.cache.keep_object(&cache_key, bytes); }
     }
 
     /// Drops this node's copy of `key`, best-effort: a copy that outlives its object is only bytes no read names.
-    pub(crate) fn forget(&self, key: &ObjectKey) {
+    pub fn forget(&self, key: &ObjectKey) {
         if let Err(error) = self.cache_key(key).and_then(|cache_key| self.cache.invalidate(&cache_key)) {
             tracing::debug!(%key, %error, "The disk cache kept its copy of a removed or mismatched object");
         }
@@ -115,7 +115,8 @@ mod tests {
     use crate::ReservedReads;
     use crate::memory_store::MemoryStore;
     use rtdb_store::{Error, ObjectRead, StoredObject, ExpectedObject, sha256};
-    use crate::{disk_cache::Geometry, peer_cache::{MAX_PEER_RANGE_BYTES, NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection}, sealing::unit_store::UnitStore, test_keyrings::ManualClock};
+    use crate::{disk_cache::Geometry, peer_cache::{MAX_PEER_RANGE_BYTES, NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection}, test_keyrings::ManualClock};
+    use rtdb_unit_store::UnitStore;
     use rtdb_keys::{keyrings::UnitKeyrings, unit::UnitHeader};
 
     const LINEAGE: rtdb_types::kernel::LineageId = rtdb_types::kernel::LineageId([6; 16]);
@@ -150,8 +151,8 @@ mod tests {
         async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
         async fn put_file(&self, key: &ObjectKey, path: &Path) -> Result<()> { self.inner.put_file(key, path).await }
-        async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
         async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.inner.list(directory).await }
         async fn delete(&self, key: &ObjectKey) -> Result<()> { self.inner.delete(key).await }
     }
@@ -214,7 +215,7 @@ mod tests {
         async fn page(&self, node: &Node) -> (ObjectKey, Bytes, [u8; 32]) {
             let key = ObjectKey::new("catalog/aa/0000000000000001").unwrap();
             let body: Bytes = (0..3000u32).map(|byte| byte as u8).collect();
-            node.units.untagged_publication(LINEAGE).put_unit(&crate::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
+            node.units.untagged_publication(LINEAGE).put_unit(&rtdb_keys::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
             let digest = sha256(&body);
             (key, body, digest)
         }
@@ -237,7 +238,7 @@ mod tests {
         let node = domain.node().await;
         let key = ObjectKey::new("~objects/a/0").unwrap();
         let body: Bytes = (0..5000u32).map(|byte| byte as u8).collect();
-        node.units.untagged_publication(LINEAGE).put_unit(&crate::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
+        node.units.untagged_publication(LINEAGE).put_unit(&rtdb_keys::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
 
         assert_eq!(node.units.read_object(&key, ObjectRead::Whole).await.unwrap(), body);
         let first = domain.provider.reads();
@@ -271,7 +272,7 @@ mod tests {
     async fn data_file(domain: &Domain, node: &Node, length: u32) -> (ObjectKey, Bytes, ExpectedObject) {
         let key = ObjectKey::new("~objects/aa/0000000000000002").unwrap();
         let body: Bytes = (0..length).map(|byte| (byte * 7) as u8).collect();
-        let stored = node.units.untagged_publication(LINEAGE).put_unit(&crate::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
+        let stored = node.units.untagged_publication(LINEAGE).put_unit(&rtdb_keys::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
         let at_rest = domain.provider.inner.read_object(&key, ObjectRead::Whole).await.unwrap();
         let header = UnitHeader::parse(&key, &at_rest).unwrap();
         assert_eq!((stored.sha256, header.sealed_length()), (sha256(&at_rest), at_rest.len() as u64));

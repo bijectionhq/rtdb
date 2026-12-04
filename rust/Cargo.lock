@@ -5149,6 +5149,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-expr",
  "rtdb-format",
+ "rtdb-keys",
  "rtdb-metrics",
  "rtdb-node",
  "rtdb-observe",
@@ -5249,6 +5250,7 @@ dependencies = [
  "rtdb-testkit",
  "rtdb-tx",
  "rtdb-types",
+ "rtdb-unit-store",
  "rtdb-writer",
  "tokio",
  "tokio-postgres",
@@ -5304,6 +5306,7 @@ dependencies = [
  "rtdb-testkit",
  "rtdb-tx",
  "rtdb-types",
+ "rtdb-unit-store",
  "rtdb-writer",
  "serde",
  "serde_json",
@@ -5431,6 +5434,7 @@ dependencies = [
  "rtdb-index-meta",
  "rtdb-index-store",
  "rtdb-index-writer",
+ "rtdb-keys",
  "rtdb-log",
  "rtdb-metrics",
  "rtdb-native-api",
@@ -5785,6 +5789,7 @@ dependencies = [
  "rtdb-index-artefact",
  "rtdb-index-catalog",
  "rtdb-index-inventory",
+ "rtdb-keys",
  "rtdb-storage",
  "rtdb-store",
  "rtdb-testkit",
@@ -5978,6 +5983,7 @@ dependencies = [
 name = "rtdb-keys"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bytes",
  "futures",
  "keyhome",
@@ -6052,6 +6058,7 @@ dependencies = [
  "rtdb-index-io",
  "rtdb-index-mask",
  "rtdb-index-meta",
+ "rtdb-keys",
  "rtdb-metrics",
  "rtdb-storage",
  "rtdb-store",
@@ -6247,6 +6254,7 @@ dependencies = [
  "rtdb-index-inventory",
  "rtdb-index-io",
  "rtdb-index-live",
+ "rtdb-keys",
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
@@ -6418,6 +6426,7 @@ dependencies = [
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-java-date",
+ "rtdb-keys",
  "rtdb-metrics",
  "rtdb-observe",
  "rtdb-plan",
@@ -6700,6 +6709,7 @@ dependencies = [
  "object_store",
  "ring",
  "rtdb-columnar",
+ "rtdb-keys",
  "rtdb-storage",
  "rtdb-store",
  "rtdb-types",
@@ -6738,6 +6748,7 @@ dependencies = [
  "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
+ "rtdb-keys",
  "rtdb-metrics",
  "rtdb-plan",
  "rtdb-query",
@@ -6879,6 +6890,7 @@ dependencies = [
  "rtdb-store",
  "rtdb-testkit",
  "rtdb-types",
+ "rtdb-unit-store",
  "serde",
  "serde_json",
  "tempfile",
@@ -7077,6 +7089,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-unit-store"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "keyhome",
+ "parking_lot",
+ "ring",
+ "rtdb-columnar",
+ "rtdb-keys",
+ "rtdb-storage",
+ "rtdb-store",
+ "rtdb-testkit",
+ "rtdb-types",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "rtdb-validation-json"
 version = "1.0.151"
 dependencies = [
@@ -7200,6 +7231,7 @@ dependencies = [
  "rtdb-trie",
  "rtdb-tx",
  "rtdb-types",
+ "rtdb-unit-store",
  "rustls 0.23.46",
  "serde",
  "serde_json",

@@ -18,7 +18,8 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_index::catalog::roots::write_root;
 use rtdb_store::ObjectKey;
-use rtdb_storage::{ObjectStore, sealing::unit_store::{LineageStore, UploadTag}};
+use rtdb_storage::ObjectStore;
+use rtdb_unit_store::{LineageStore, UploadTag};
 use rtdb_keys::keyrings::PublicationKeys;
 use logkeeper_contract::Lsn;
 use rtdb_types::{

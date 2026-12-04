@@ -33,7 +33,8 @@ use rtdb_index::catalog::{BoundedCatalog, Successors, pages::read::reachable_pag
 use rtdb_store::ObjectKey;
 use rtdb_storage::ObjectStore;
 use rtdb_store::Error as StorageError;
-use rtdb_storage::sealing::{Passthrough, unit_store::UnitStore};
+use rtdb_storage::sealing::Passthrough;
+use rtdb_unit_store::UnitStore;
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
 use rtdb_log::{DatabaseLog, WitnessSource as _};
 use uuid::Uuid;
@@ -575,7 +576,7 @@ impl Reclamation<'_> {
     /// The seal of `key` while it is stored, read before the collector deletes it: `None` for an object sealed under
     /// no keyring, or one already gone.
     async fn seal_of(&self, key: &ObjectKey) -> Result<Option<UnitSeal>> {
-        if !rtdb_storage::sealing::unit_store::is_unit(key) {
+        if !rtdb_keys::is_unit(key) {
             return Ok(None);
         }
         match self.storage.units().seal_of(key).await {

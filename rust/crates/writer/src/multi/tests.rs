@@ -652,7 +652,7 @@ async fn an_unrooted_upload_survives_collection_until_its_writer_epoch_is_fenced
     writer.writes().transact(&put(1, 1, "rooted")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let upload = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(9).simple())).unwrap();
-    writer.flush_read().publications().publication().store.put_unit(&rtdb_storage::UnitName::new(upload.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
+    writer.flush_read().publications().publication().store.put_unit(&rtdb_keys::UnitName::new(upload.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
     assert_eq!(crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap()[&upload][0].db_writer,
         crate::domain::tags::TagWriter::Epoch(writer.authority().unwrap().epoch.0),
         "tagged before it was uploaded");
@@ -727,7 +727,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
 async fn unit_names(cell: &Cell) -> std::collections::BTreeSet<String> {
     let raw: Arc<dyn rtdb_storage::ObjectStore> = cell.store.clone();
     raw.list(None).await.unwrap().into_iter()
-        .filter(|object| rtdb_storage::sealing::unit_store::is_unit(&object.key))
+        .filter(|object| rtdb_keys::is_unit(&object.key))
         .map(|object| object.key.as_str().to_owned()).collect()
 }
 
@@ -746,7 +746,7 @@ async fn unit_rings(cell: &Cell) -> std::collections::BTreeMap<String, rtdb_type
 /// The units `cell`'s store holds that `before` did not, opened through the domain's keyrings.
 async fn opened_since(cell: &Cell, before: &std::collections::BTreeSet<String>) -> Vec<(String, bytes::Bytes)> {
     let raw: Arc<dyn rtdb_storage::ObjectStore> = cell.store.clone();
-    let units = rtdb_storage::sealing::unit_store::UnitStore::new(Arc::clone(&raw), Arc::clone(&cell.keyrings));
+    let units = rtdb_unit_store::UnitStore::new(Arc::clone(&raw), Arc::clone(&cell.keyrings));
     let mut opened = Vec::new();
     for name in unit_names(cell).await.difference(before) {
         let key = rtdb_store::ObjectKey::new(name.clone()).unwrap();
@@ -896,7 +896,7 @@ async fn a_unit_copied_to_another_name_does_not_open() {
     writer.writes().transact(&put(1, 1, "bound to its name")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let raw: Arc<dyn rtdb_storage::ObjectStore> = cell.store.clone();
-    let units = rtdb_storage::sealing::unit_store::UnitStore::new(Arc::clone(&raw), Arc::clone(&cell.keyrings));
+    let units = rtdb_unit_store::UnitStore::new(Arc::clone(&raw), Arc::clone(&cell.keyrings));
     let name = unit_names(&cell).await.into_iter().find(|name| name.starts_with("~objects/")).expect("a data unit");
     let (original, copy) = (rtdb_store::ObjectKey::new(name).unwrap(),
         rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(11).simple())).unwrap());
@@ -2558,12 +2558,12 @@ async fn a_disposed_childs_tombstone_stays_while_its_parents_registry_pins_it_an
 /// pass punctures those objects though they are gone: a copy taken before either pass no longer opens.
 #[tokio::test]
 async fn a_pass_that_failed_before_its_punctures_punctures_the_deleted_objects_on_the_next() {
-    use rtdb_storage::sealing::unit_store::UnitStore;
+    use rtdb_unit_store::UnitStore;
     let (keyrings, failing) = failing_keyrings().await;
     let cell = Cell::with_keyrings(Arc::clone(&keyrings));
     cell.create(DATABASE).await;
     let (_writer, _root, files) = flushed(&cell).await;
-    let unit = files.iter().find(|file| rtdb_storage::sealing::unit_store::is_unit(file)).expect("the flush sealed a data unit").clone();
+    let unit = files.iter().find(|file| rtdb_keys::is_unit(file)).expect("the flush sealed a data unit").clone();
     let copy = Arc::new(MemoryStore::default());
     copy.put(&unit, cell.store.read_object(&unit, ObjectRead::Whole).await.unwrap()).await.unwrap();
     let opened = || UnitStore::new(Arc::clone(&copy) as Arc<dyn rtdb_storage::ObjectStore>,
@@ -2588,7 +2588,8 @@ async fn a_pass_that_failed_before_its_punctures_punctures_the_deleted_objects_o
 #[tokio::test]
 async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_punctures_then_deletes() {
     use rtdb_keys::{keyrings::PublicationKeys, unit::UnitHeader};
-    use rtdb_storage::sealing::unit_store::{UnitStore, is_unit};
+    use rtdb_unit_store::UnitStore;
+    use rtdb_keys::is_unit;
     let (keyrings, failing) = failing_keyrings().await;
     let cell = Cell::with_keyrings(Arc::clone(&keyrings));
     cell.create(DATABASE).await;
@@ -2600,7 +2601,7 @@ async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_p
     let sealing = UnitStore::new(Arc::clone(&raw), Arc::clone(&keyrings))
         .sealing(Arc::clone(&keys), crate::domain::tags::WriterUploadTag::new(Arc::clone(&raw), DATABASE, Some(0)));
     let orphan = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
-    sealing.put_unit(&rtdb_storage::UnitName::new(orphan.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"uploaded under an ended writer epoch")).await.unwrap();
+    sealing.put_unit(&rtdb_keys::UnitName::new(orphan.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"uploaded under an ended writer epoch")).await.unwrap();
     keys.publish().await.unwrap();
     let copy = Arc::new(MemoryStore::default());
     copy.put(&orphan, cell.store.read_object(&orphan, ObjectRead::Whole).await.unwrap()).await.unwrap();
@@ -2625,7 +2626,8 @@ async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_p
 /// live unit's name. Deleting the orphan leaves the entry unpunctured, so the live unit still opens.
 #[tokio::test]
 async fn deleting_an_object_that_shares_a_reachable_objects_keyring_entry_does_not_puncture_it() {
-    use rtdb_storage::sealing::unit_store::{UnitStore, is_unit};
+    use rtdb_unit_store::UnitStore;
+    use rtdb_keys::is_unit;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (_writer, _root, files) = flushed(&cell).await;
@@ -3822,7 +3824,7 @@ fn owed(obligations: &[crate::Obligation], reason: crate::ObligationReason) -> O
 #[tokio::test]
 async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_keyrings_retirement_on_another() {
     use rtdb_keys::keyrings::L_KEY;
-    use rtdb_storage::sealing::{plaintext_cache::{PageLock, PlaintextCache, PlaintextCacheConfig}, unit_store::UnitStore};
+    use rtdb_unit_store::{plaintext_cache::{PageLock, PlaintextCache, PlaintextCacheConfig}, UnitStore};
     struct Granted;
     impl PageLock for Granted {
         fn lock(&self, _: &[u8]) -> std::io::Result<()> { Ok(()) }
@@ -3893,7 +3895,7 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     let file = rtdb_store::ObjectKey::new(format!("~objects/{}/{:016x}", Uuid::from_u128(7).simple(), 1)).unwrap();
     // Uploaded under a writer epoch that has since ended, so only the unrooted publication keeps it.
     let (keys, sealing) = writer.options.units.publication(crate::domain::WriterUploadTag::new(cell.store.clone(), DATABASE, Some(0)));
-    sealing.put_unit(&rtdb_storage::UnitName::new(file.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"published")).await.unwrap();
+    sealing.put_unit(&rtdb_keys::UnitName::new(file.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"published")).await.unwrap();
     keys.publish().await.unwrap();
     rtdb_storage::unrooted::record(cell.store.as_ref(), DATABASE, rooted + 1, std::slice::from_ref(&file)).await.unwrap();
 
@@ -4035,7 +4037,7 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
     let secrets = [(DATABASE, [1; 32]), (OTHER, [2; 32])];
     let cell = Cell::with_lineage_secrets(Arc::new(Lineages(secrets.into())));
     let store: Arc<dyn rtdb_storage::ObjectStore> =
-        Arc::new(rtdb_storage::sealing::unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings)));
+        Arc::new(rtdb_unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings)));
     let mut reached = Vec::new();
     let mut tops = Vec::new();
     for (db_id, secret) in secrets {

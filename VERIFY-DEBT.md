@@ -68,6 +68,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(log): own the bounded retained-prefix read` (codex-writer-split): built: no. Run cargo check --locked -p rtdb-log -p rtdb-writer --tests and cargo test --locked -p rtdb-writer --lib tests::seated.
 - `refactor(index-meta): own visible row selection` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-meta visibility::rows::tests` and `cargo check --locked -p rtdb-index --tests`.
+- `refactor(keys): extract the sealed unit store` (codex-split-storage): built: no. Run `cargo test --locked -p rtdb-unit-store unit_store::tests` and `cargo test --locked -p rtdb-storage read_tiers::tests`.
 
 - `docs(query): record the executor boundary and verification filters` (codex-split-query): documentation only. The comparison filter is recorded with its extraction below.
 

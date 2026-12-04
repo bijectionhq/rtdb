@@ -7,7 +7,8 @@ use bytes::Bytes;
 use imbl::OrdMap;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_store::ObjectKey;
-use rtdb_storage::{ObjectStore, UnitName};
+use rtdb_storage::ObjectStore;
+use rtdb_keys::UnitName;
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{ObjectName, ObjectRef}};
 use serde::{Deserialize, Serialize};
 

@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/storage/src/sealing/unit_store.rs"
+        "rust/crates/unit-store/src/unit_store.rs"
       ],
       "require": {
         "an overlay without a mapping reads the original bytes": "while\\s+end\\s+<\\s+range\\.end\\s+\\&\\&\\s+!view\\.pages\\(\\)\\.contains_key\\(\\&next\\)\\s+\\{\\s+end\\s+=\\s+range\\.end\\.min\\(page_range\\(\\&header,\\s+base,\\s+next\\)\\?\\.end\\);\\s+next\\s+\\+=\\s+1;\\s+\\}\\s+bytes\\.extend_from_slice\\(\\&self\\.read_object\\(base,\\s+ObjectRead::Range\\(at\\.\\.end\\)\\)\\.await\\?\\);",

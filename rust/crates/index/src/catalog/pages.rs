@@ -1865,7 +1865,7 @@ mod tests {
         }
         async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
         -> rtdb_store::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
-        async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> {
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> {
             let key = name.key();
             let secret = sha256(&[key.to_string().as_bytes(), b"secret"].concat());
             self.sealed.lock().insert(key.clone(), secret);
@@ -1875,7 +1875,7 @@ mod tests {
             Ok(rtdb_storage::StoredUnit { sha256, length: bytes.len() as u64, sealed: None })
         }
         async fn put_file(&self, key: &ObjectKey, file: &std::path::Path) -> rtdb_store::Result<()> { self.inner.put_file(key, file).await }
-        async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
         async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_store::Result<Vec<rtdb_store::StoredObject>> { self.inner.list(prefix).await }
         async fn delete(&self, key: &ObjectKey) -> rtdb_store::Result<()> { self.inner.delete(key).await }
     }

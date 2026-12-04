@@ -1221,8 +1221,8 @@ mod tests {
         }
         async fn write(&self, _: &ObjectKey, _: bytes::Bytes, _: rtdb_store::Precondition) -> rtdb_store::Result<Option<rtdb_types::PhysicalObjectPublication>> { unreachable!() }
         async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_store::Result<()> { unreachable!() }
-        async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
         async fn list(&self, _: Option<&ObjectKey>) -> rtdb_store::Result<Vec<rtdb_store::StoredObject>> { unreachable!() }
         async fn delete(&self, _: &ObjectKey) -> rtdb_store::Result<()> { unreachable!() }
     }

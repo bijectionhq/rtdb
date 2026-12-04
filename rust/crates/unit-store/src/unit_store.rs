@@ -12,7 +12,7 @@
 //! keyring that opened them (DEC-E6).
 
 use std::{ops::Range, path::Path, sync::Arc, time::Duration};
-use crate::ReservedReads;
+use rtdb_storage::ReservedReads;
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -24,101 +24,10 @@ use super::{
     keyrings::{ObjectErasure, PublicationKeys, UnitKeyrings},
     plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache},
     unit::{self, FIXED_BYTES, UnitHeader},
-    view::PageView,
 };
 use rtdb_store::{Error, ExpectedObject, ObjectKey, ObjectRead, Precondition, Result, StoredObject, digest_mismatch, sha256};
-use crate::{ObjectStore, SealedPages, StoredUnit, read_tiers::ReadTiers};
-
-/// The families of key a storage domain holds.
-/// Each family is either sealed, or plaintext with the reason it holds no data in its variant's name.
-/// A key in no family is refused rather than passed through, so a new kind of object cannot reach the provider unsealed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyFamily {
-    /// `~objects/`: data files, derived artefacts and directory pages, create-only.
-    Object,
-    /// `catalog/`: catalog pages and roots, create-only.
-    CatalogPage,
-    /// `data/<domain>/erase-ledger/`: a database's erase ledger, the subjects of each erase it admitted, create-only.
-    EraseLedger,
-    /// `data/<domain>/patches/`: an erase's patch objects, each holding the descriptors successors replace files by,
-    /// create-only.
-    ErasurePatch,
-    /// `~rtdb-v1/<db>/`: token keys wrapped by the key service.
-    WrappedTokenKey,
-    /// `roots/`: the root registry, object names and positions.
-    RegistryOfNames,
-    /// `db/<db>/roots/`: root objects, positions and the reference of a catalog top page.
-    RootOfPositions,
-    /// `lineage/`, `unrooted/` and `family/`: manifests of database ids and positions, and each database's parent id.
-    ManifestOfIds,
-    /// `disposed/`: disposal tombstones naming a database's parent.
-    DisposalTombstone,
-    /// `collection/`: collection candidates and condemned object names.
-    CollectionOfNames,
-    /// `tags/`: upload tags, empty objects named by a database id, an epoch and an object name.
-    UploadTag,
-}
-
-impl KeyFamily {
-    pub fn of(key: &ObjectKey) -> Result<Self> {
-        let path = key.as_str();
-        let (head, rest) = path.split_once('/').unwrap_or((path, ""));
-        let family = match (head, rest) {
-            (_, "") => None,
-            ("~objects", _) => Some(Self::Object),
-            ("catalog", _) => Some(Self::CatalogPage),
-            ("~rtdb-v1", _) => Some(Self::WrappedTokenKey),
-            ("roots", _) => Some(Self::RegistryOfNames),
-            ("db", rest) => rest.split_once('/').filter(|(_, path)| path.starts_with("roots/")).map(|_| Self::RootOfPositions),
-            ("lineage" | "unrooted" | "family", _) => Some(Self::ManifestOfIds),
-            ("disposed", _) => Some(Self::DisposalTombstone),
-            ("collection", _) => Some(Self::CollectionOfNames),
-            ("tags", _) => Some(Self::UploadTag),
-            ("data", rest) => match rest.split_once('/') {
-                Some((_, path)) if path.starts_with("erase-ledger/") => Some(Self::EraseLedger),
-                Some((_, path)) if path.starts_with("patches/") => Some(Self::ErasurePatch),
-                _ => None,
-            },
-            _ => None,
-        };
-        family.ok_or_else(|| Error::UnsealedKeyFamily { key: key.to_string() })
-    }
-
-    /// Whether the family's objects are units, sealed under a publication keyring.
-    pub fn sealed(self) -> bool {
-        match self {
-            Self::Object | Self::CatalogPage | Self::EraseLedger | Self::ErasurePatch => true,
-            Self::WrappedTokenKey | Self::RegistryOfNames
-            | Self::RootOfPositions | Self::ManifestOfIds | Self::DisposalTombstone
-            | Self::CollectionOfNames | Self::UploadTag => false,
-        }
-    }
-
-    /// Whether a copy of one of the family's objects may be read from a disk cache or a zone peer: only an object
-    /// that never changes once written may, and every such family is sealed.
-    pub fn cacheable(self) -> bool { self.sealed() }
-}
-
-/// The name of a unit: a key of a sealed family. Only [`UnitName::new`] and [`UnitName::of`] make one, so nothing names
-/// a plaintext family, or a key in no family, to be sealed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UnitName(ObjectKey);
-
-impl UnitName {
-    /// `key` as a unit's name: `None` for a key of a plaintext family, and a key in no family, or a page view's, which
-    /// is read and never stored, refused.
-    pub fn of(key: &ObjectKey) -> Result<Option<Self>> {
-        if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }
-        Ok(KeyFamily::of(key)?.sealed().then(|| Self(key.clone())))
-    }
-
-    /// `key` as a unit's name, refusing a key of a plaintext family or of no family.
-    pub fn new(key: ObjectKey) -> Result<Self> {
-        Self::of(&key)?.ok_or_else(|| Error::InvalidKey(key.to_string()))
-    }
-
-    pub fn key(&self) -> &ObjectKey { &self.0 }
-}
+use rtdb_keys::{KeyFamily, UnitName, view::PageView};
+use rtdb_storage::{ObjectStore, SealedPages, StoredUnit, read_tiers::ReadTiers};
 
 /// A unit sealed under a publication keyring leased for it, ready to store. Only a [`Sealer`] builds one, and
 /// [`UnitStore`] writes a unit's family to its inner store from nothing else.
@@ -200,9 +109,7 @@ fn lease_ended(key: &ObjectKey) -> Error {
     Error::Remote { key: key.to_string(), message: "The publication keyring's lease ended before the object was sealed".into() }
 }
 
-/// Whether `key` names a unit: a published object, a catalog page, an erase ledger entry or an erasure patch.
-/// A key in no family is not one.
-pub fn is_unit(key: &ObjectKey) -> bool { KeyFamily::of(key).is_ok_and(KeyFamily::sealed) }
+
 
 fn malformed(key: &ObjectKey, error: rtdb_types::Anomaly) -> Error {
     Error::MalformedUnit { key: key.to_string(), reason: error.message.unwrap_or(error.code) }
@@ -650,7 +557,7 @@ impl UnitStore {
     /// Reads a unit's stored bytes from this node's cache, then the zone peer its rank prefers, then the provider,
     /// taking the first copy that hashes to `expected` and dropping one that does not, and opens them.
     /// With its length known, the peer's copy is fetched in ranges by [`ObjectStore::prefetch_sealed`], whatever its
-    /// size; without it, in one request of at most [`crate::peer_cache::MAX_PEER_RANGE_BYTES`].
+    /// size; without it, in one request of at most [`rtdb_storage::peer_cache::MAX_PEER_RANGE_BYTES`].
     async fn read_sealed(
         &self,
         key: &ObjectKey,
@@ -715,7 +622,7 @@ impl ObjectStore for UnitStore {
             ObjectRead::Expecting(expected) => self.read_expecting(key, expected).await,
             ObjectRead::Sealed(expected) => self.read_sealed(key, expected).await,
             ObjectRead::Fresh => self.read_fresh(key).await,
-            ObjectRead::FreshExact(length) => crate::object_store::read_fresh_exact(self, key, length).await,
+            ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
             ObjectRead::Range(range) => self.read_range(key, range).await,
         }
     }
@@ -808,8 +715,9 @@ mod tests {
     use rtdb_types::kernel::LineageId;
 
     use super::*;
-    use crate::memory_store::MemoryStore;
-    use crate::{ledger::{CasOutcome, Ledger}, test_keyrings::ManualClock};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_storage::ledger::{CasOutcome, Ledger};
+    use rtdb_testkit::keyrings::ManualClock;
 
     const LINEAGE: LineageId = LineageId([6; 16]);
 
@@ -831,7 +739,7 @@ mod tests {
     async fn store() -> (Arc<MemoryStore>, UnitStore, Arc<ManualClock>) {
         let raw = Arc::new(MemoryStore::default());
         let clock = Arc::new(ManualClock::default());
-        let keys = crate::test_keyrings::memory_keyrings(clock.clone()).await.unwrap();
+        let keys = rtdb_testkit::keyrings::memory_keyrings(clock.clone()).await.unwrap();
         (raw.clone(), UnitStore::new(raw, keys), clock)
     }
 
@@ -1057,7 +965,7 @@ mod tests {
 
     /// A store whose keyrings lease on a clock the test moves, keeping plaintext in a cache.
     async fn cached_store() -> (Arc<MemoryStore>, UnitStore, Arc<ManualClock>) {
-        use super::super::plaintext_cache::{PageLock, PlaintextCache, PlaintextCacheConfig};
+        use crate::plaintext_cache::{PageLock, PlaintextCache, PlaintextCacheConfig};
         struct Granted;
         impl PageLock for Granted {
             fn lock(&self, _: &[u8]) -> std::io::Result<()> { Ok(()) }
@@ -1123,7 +1031,7 @@ mod tests {
         let (raw, store, clock) = cached_store().await;
         let unit = ObjectKey::new("~objects/e/0").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
-        let pool = crate::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20);
+        let pool = rtdb_storage::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20);
         assert_eq!(pool.get(&unit).await.unwrap().as_slice(), b"forgettable");
         assert!(!pool.holds(&unit) && pool.admit(1).is_none(), "the pool keeps neither the bytes nor a decoded view");
 
@@ -1138,7 +1046,7 @@ mod tests {
         let (raw, store, _clock) = cached_store().await;
         let unit = ObjectKey::new("~objects/f/0").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
-        let pool = crate::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20);
+        let pool = rtdb_storage::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20);
         assert_eq!(pool.read_object(&unit, ObjectRead::Whole).await.unwrap().as_slice(), b"forgettable");
 
         puncture(&store, &raw, &unit).await;

@@ -96,7 +96,7 @@ impl Cell {
 
     /// The cell's store as a node reads it: its units opened under their keyrings.
     pub fn units(&self) -> Arc<dyn rtdb_storage::ObjectStore> {
-        Arc::new(rtdb_storage::sealing::unit_store::UnitStore::new(self.store.clone(), Arc::clone(&self.keyrings)))
+        Arc::new(rtdb_unit_store::UnitStore::new(self.store.clone(), Arc::clone(&self.keyrings)))
     }
 
     pub fn new() -> Self {

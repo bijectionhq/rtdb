@@ -477,7 +477,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     let backup: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
     let mut units = Vec::new();
     for object in raw.list(None).await.unwrap() {
-        if rtdb_storage::sealing::unit_store::is_unit(&object.key) {
+        if rtdb_keys::is_unit(&object.key) {
             backup.put(&object.key, raw.read_object(&object.key, ObjectRead::Whole).await.unwrap()).await.unwrap();
             units.push(object.key);
         }
@@ -499,7 +499,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
         assert_eq!(forked.docs(at).await.unwrap(), docs(&[(2, "kept")]), "the fork child as of {at:?}");
     }
 
-    let copies = rtdb_storage::sealing::unit_store::UnitStore::new(backup, Arc::clone(node.keyrings()));
+    let copies = rtdb_unit_store::UnitStore::new(backup, Arc::clone(node.keyrings()));
     let mut unreadable = 0;
     for key in &units {
         if let Err(error) = copies.read_object(key, ObjectRead::Whole).await {

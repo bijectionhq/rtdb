@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/storage/src/sealing/unit_store.rs"
+        "rust/crates/unit-store/src/unit_store.rs"
       ],
       "require": {
         "in-memory sealing renews each attempt and publishes only a completed unit": "let\\s+mut\\s+assigned\\s+=\\s+self\\.keys\\.assign\\(key\\)\\.await\\?;\\s+for\\s+_\\s+in\\s+0\\.\\.SEAL_ATTEMPTS\\s+\\{\\s+assigned\\s+=\\s+self\\.keys\\.renewed\\(key,\\s+assigned\\)\\.await\\?;\\s+let\\s+seal\\s+=\\s+assigned\\.seal;\\s+let\\s+Ok\\(sealed\\)\\s+=\\s+unit::seal\\(\\&assigned,\\s+seal,\\s+key,\\s+\\&layout,\\s+plaintext\\)\\?\\s+else\\s+\\{\\s+continue\\s+\\};[\\s\\S]*?return\\s+Ok\\(SealedUnit\\s+\\{\\s+name,\\s+body:\\s+SealedBody::Bytes\\(sealed\\),\\s+stored\\s+\\}\\);\\s+\\}\\s+Err\\(lease_ended\\(key\\)\\)",

@@ -10,6 +10,7 @@ publish.workspace = true
 versioning = ["dep:rtdb-columnar", "dep:aws-sdk-s3", "dep:base64", "dep:bytes", "dep:ring"]
 
 [dependencies]
+rtdb-keys.workspace = true
 rtdb-store.workspace = true
 rtdb-columnar = { workspace = true, optional = true }
 rtdb-storage = { workspace = true, features = ["remote"] }

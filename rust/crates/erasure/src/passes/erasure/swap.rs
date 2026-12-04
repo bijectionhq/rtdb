@@ -5,7 +5,9 @@ use rtdb_format::log::proto::publication;
 use rtdb_index_inventory::CatalogTrie;
 use rtdb_index::{catalog::NoSuccessors, footprint::PageKind, footprint::Reach, footprint::Site, footprint::footprint};
 use rtdb_store::{ObjectKey, SUCCESSOR_MOVED};
-use rtdb_storage::{ObjectStore, sealing::{unit_store::UnitStore, view::PageView}};
+use rtdb_storage::ObjectStore;
+use rtdb_unit_store::UnitStore;
+use rtdb_keys::view::PageView;
 use rtdb_keys::keyrings::{L_KEY, ObjectErasure, PageSuccessor, PublicationKeys, Puncture, Successor};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, kernel::{KeyringId, UnitSeal}};
 use rtdb_log::WitnessSource as _;
@@ -103,7 +105,7 @@ impl<'a> EraseSwap<'a> {
             let lineage = member.catalog.fold_meta()?.map(|meta| meta.lineage().id())
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
             let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
-            let sealing = self.storage.units().sealing(Arc::clone(&keys), Arc::clone(&uploads) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
+            let sealing = self.storage.units().sealing(Arc::clone(&keys), Arc::clone(&uploads) as Arc<dyn rtdb_unit_store::UploadTag>);
             let seed = self.storage.lineage_keys(member.database).await?.stats_seed();
             let follows = follows(member.database, &member.chain);
             let mut written: Vec<WrittenPatch> = Vec::new();
@@ -279,7 +281,7 @@ impl<'a> EraseSwap<'a> {
             }
         }
         for object in pages {
-            if outside.contains(&object) || !rtdb_storage::sealing::unit_store::is_unit(&object) { continue; }
+            if outside.contains(&object) || !rtdb_keys::is_unit(&object) { continue; }
             match self.storage.store().read_object(&object, ObjectRead::Whole).await {
                 Ok(_) => {}
                 Err(rtdb_store::Error::KeyPunctured { .. }) => continue,

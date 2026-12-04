@@ -21,7 +21,8 @@ use uuid::Uuid;
 
 use crate::catalog::{pages::read::PageCache, Successors};
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_storage::{ObjectStore, UnitName};
+use rtdb_storage::ObjectStore;
+use rtdb_keys::UnitName;
 
 /// Where replay reads the catalog root it opens from.
 #[derive(Clone)]

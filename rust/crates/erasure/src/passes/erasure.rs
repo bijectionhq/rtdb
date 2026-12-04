@@ -22,7 +22,9 @@ use rtdb_types::object_keys::{TableSlug, published_object_key};
 use rtdb_index_inventory::CatalogTrie;
 use rtdb_index::catalog::Successors;
 use rtdb_store::{ObjectKey, SUCCESSOR_MOVED};
-use rtdb_storage::{ObjectStore, sealing::{unit_store::UnitStore, view::{PageView, PatchPage}}};
+use rtdb_storage::ObjectStore;
+use rtdb_unit_store::UnitStore;
+use rtdb_keys::view::{PageView, PatchPage};
 use rtdb_keys::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, Timestamp,
@@ -277,7 +279,7 @@ pub(crate) async fn with_successors(store: &dyn ObjectStore, units: &UnitStore, 
     let mut all = keys.clone();
     let mut pending = keys;
     while let Some(key) = pending.pop() {
-        if !rtdb_storage::sealing::unit_store::is_unit(&key) { continue; }
+        if !rtdb_keys::is_unit(&key) { continue; }
         let header = match units.header_of(&key).await {
             Ok(header) => header,
             Err(rtdb_store::Error::MissingObject(_)) => continue,
@@ -557,7 +559,7 @@ impl Collector {
         // The ledger's marks are units of the issuer's fork family like its entries, published once per erase.
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage().id()));
         let marking = self.storage.units().sealing(Arc::clone(&marks),
-            crate::erasure_writer::domain::tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
+            crate::erasure_writer::domain::tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_unit_store::UploadTag>);
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
         let lost = rtdb_crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);

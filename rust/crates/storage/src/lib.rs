@@ -41,7 +41,6 @@ pub use publication_batch::{LocalPublicationBatch, PreparedLocalObject};
 pub use object_store::{LocalFile, LocalFileReader, LocalStore, ObjectStore, ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredUnit, ObjectReadAllocation};
 
 pub const CELL_STORAGE_NAMESPACE_MARKER: &str = "~cell-namespace";
-pub use sealing::unit_store::UnitName;
 
 #[cfg(test)]
 extern crate self as rtdb_storage;

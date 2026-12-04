@@ -1,4 +1,4 @@
-//! Writes to the plaintext families of [`super::unit_store::KeyFamily`].
+//! Writes to the plaintext families of [`rtdb_keys::KeyFamily`].
 //! A [`Passthrough`] is built only by a constructor that fixes its family's root, so a plaintext write can name neither a
 //! sealed family nor a key in no family. Every plaintext object is a publication: a write repeats over identical bytes and
 //! conflicts over any other.
@@ -98,7 +98,7 @@ fn segment(name: &str) -> Result<&str> {
 mod tests {
     use super::*;
     use crate::memory_store::MemoryStore;
-    use crate::{sealing::unit_store::KeyFamily};
+    use rtdb_keys::KeyFamily;
 
     #[test]
     fn each_passthrough_names_its_plaintext_family() {
