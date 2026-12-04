@@ -317,7 +317,8 @@ Each slice reruns `ideal.py --check` and deletes the allowlist lines it clears.
 5. `refactor(storage,replication)`: move `replica_objects`, `publish_replica_payload` and the recovery-checkpoint methods out of `storage::log` into the writer.
 6. Dropped (2026-12-04): the classic replication writer that would hold the checkpoint key retirement port was deleted in `aaa96b6b2f`.
    `CheckpointKeyRetirement` and the local erasure implementation remain part of the classic log and have no Multi writer caller.
-7. `refactor(crypt,storage,kafka)`: the record-sealing wrapper in `rtdb-crypt`; the local, read-only and Kafka logs take sealed bytes, and the writer's record codec takes the `envelope` reads.
+7. Dropped (2026-12-04): placed databases use the Logkeeper writer after the classic replication writer was deleted in `aaa96b6b2f`.
+   The remaining classic Local and Kafka log fixtures and standalone tools still read their original record envelopes.
 8. `refactor(log,storage,kafka,replication,node)`: move the log backends and traits into `rtdb-log`, move `ReadReservation` to base, and switch `rtdb-kafka` to `rtdb-log`.
 
 The page projections leave `ObjectStore` with the five-primitive cut, not as a slice of this fix.

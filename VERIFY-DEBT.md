@@ -389,6 +389,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(e2e): segment-key creation entries have a shared type name` (codex-myclippy): built: no. Run `cargo check --locked -p rtdb-e2e --features test-util --test scenarios`, `cargo test --locked -p rtdb-e2e --features test-util --test scenarios every_segment_key_wraps_a_data_key_of_its_own` and `cargo clippy --locked -p rtdb-cell -p rtdb-edge -p rtdb-multi -p rtdb-e2e --features rtdb-e2e/test-util --tests -- -D warnings`.
 - `fix(log,db,maintenance): a writer equivocation is a paged incident with its own counter` (eg-s7/headsv1b): built: no. Run `cargo check --locked -p rtdb-log -p rtdb-maintenance -p rtdb-db --tests`, `cargo test --locked -p rtdb-db an_append_refused_as_equivocation_raises_the_incident`, `cargo test --locked -p rtdb-log an_unknown_write_is_never_reported_as_a_definite_refusal`. Logkeeper 2abbc898 surfaces neither seal (`refusal_error` folds `Equivocated { held }` into `Corrupted`) and its append path answers an `Equivocated` member reply as an unknown outcome (`writer_host.rs` `member_answer`), so in production the incident does not fire until Logkeeper reports a definite `Equivocated` with both seals to the writer (Standing).
 - `test(multi): a heads read refuses a seal path whose seals do not link` (eg-s7/headsv1b): built: no. Run `cargo test --locked -p rtdb-multi a_seal_path_whose_seals_do_not_link_is_refused_as_corrupted`.
+- `docs(crate-graph): drop fix 12 slice 7 after classic record sealing left serving` (codex-cg): built: no. Cargo check and test filters: none (documentation only).
+
 
 ## Regressions
 
