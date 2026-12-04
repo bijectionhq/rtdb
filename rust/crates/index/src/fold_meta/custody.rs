@@ -117,13 +117,14 @@ impl CustodyGroup {
     /// them as drained, so its own revocation does not wait on them.
     /// [`CustodyGroup::in_child`] for a fork at the parent's cut `(position, time)` below its basis root: `None` for a
     /// group created after the cut, and a group revoked after it is live in the child.
-    /// Its reservations and terminal releases are kept whatever their time: each only refuses a reuse of its placement.
+    /// It holds exactly the placements made at or before the cut ([`CustodyGroup::placed_as_of`]); its terminal releases
+    /// are kept whatever their time, since a release only withdraws.
     pub(super) fn in_child_at(&self, database_id: [u8; 16], position: u64, time: Timestamp) -> Option<Self> {
         let after = |basis: Option<Basis>, at: Option<Timestamp>| {
             basis.is_some_and(|basis| basis.position() > position) || at.is_some_and(|at| at > time)
         };
         if after(self.created, self.created_at) { return None; }
-        let mut child = self.in_child(database_id);
+        let mut child = self.in_child(database_id).placed_as_of(position, time);
         if after(self.revoked, self.revoked_at) {
             child.revoked = None;
             child.revoked_at = None;
@@ -132,12 +133,26 @@ impl CustodyGroup {
     }
 
     /// This group after a restore of its own database id to the cut `(position, time)`: `None` for a group created
-    /// after the cut that has been neither revoked nor released, and otherwise the group as it stands, its revocation and
-    /// releases included whatever their time.
+    /// after the cut that has been neither revoked nor released, and otherwise the group with exactly the placements made
+    /// at or before the cut, its revocation and releases included whatever their time.
     pub(super) fn restored_at(&self, position: u64, time: Timestamp) -> Option<Self> {
         let created_after = self.created.is_some_and(|created| created.position() > position)
             || self.created_at.is_some_and(|created| created > time);
-        (!created_after || self.revoked.is_some() || !self.releases.is_empty()).then(|| self.clone())
+        (!created_after || self.revoked.is_some() || !self.releases.is_empty()).then(|| self.clone().placed_as_of(position, time))
+    }
+
+    /// This group without the placements made after the cut `(position, time)`: an original or a reservation placed
+    /// after it is gone, and a reservation activated after it is pending again. The placement ids stay used, so the
+    /// fold that holds this group places afresh rather than reuse one.
+    fn placed_as_of(mut self, position: u64, time: Timestamp) -> Self {
+        let after = |basis: Basis, at: Option<Timestamp>| basis.position() > position || at.is_some_and(|at| at > time);
+        self.original = self.original.filter(|original| !after(original.written, Some(original.written_at)));
+        self.reservations = self.reservations.iter().filter(|(_, reserved)| !after(reserved.at, None)).map(|(id, reserved)| {
+            let mut reserved = reserved.clone();
+            reserved.occurrence = reserved.occurrence.filter(|occurrence| !after(occurrence.written, Some(occurrence.written_at)));
+            (*id, reserved)
+        }).collect();
+        self
     }
 
     pub(super) fn in_child(&self, database_id: [u8; 16]) -> Self {

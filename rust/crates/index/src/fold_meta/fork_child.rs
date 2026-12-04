@@ -264,6 +264,42 @@ mod tests {
         Ok(())
     }
 
+    /// A parent whose group `[5; 16]` gets its original placement at position 2, after the cut at position 1.
+    fn placed_after_the_cut() -> Result<FoldMeta> {
+        let secrets = TableRef::new("public", "secrets");
+        let catalog = crate::TableCatalog::default().with_entries_for([secrets.clone()])?;
+        let key = rtdb_types::LineageKeys::for_tests();
+        FoldMeta::new(PARENT).advance(timed(1, 100))?
+            .apply(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })?
+            .advance(timed(2, 200))?
+            .apply_above(FoldMetaEffect::ActivateCustodyOccurrence { group: [5; 16], occurrence: PlacedOccurrence {
+                placement_id: PLACEMENT, target: CustodyTarget { table: secrets, id: EntityId::Integer(1), valid: Interval::ALL },
+                written: Basis::new(PARENT, 2), written_at: Timestamp(200), receipt_key: Vec::new(), ordinal: 0, carrier_sha256: [1; 32], envelope_sha256: [2; 32],
+                reservation: None, link_sha256: None,
+            } }, Timestamp::MIN, &Addresses::new(&catalog, &key))?
+            .advance(timed(3, 300))
+    }
+
+    #[test]
+    fn a_fork_at_a_cut_below_its_root_holds_only_the_custody_placements_made_by_the_cut() -> Result<()> {
+        let parent = placed_after_the_cut()?;
+        assert_eq!(parent.custody_inventory([5; 16]).map(|inventory| inventory.placements), Some(1));
+        let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, Some(timed(1, 150)), lineage(3), FoldMetaLimits::default())?;
+        assert_eq!(child.custody_placements(child.head().basis).count(), 0, "the placement after the cut is invisible to the child");
+        assert_eq!(child.custody_inventory([5; 16]).map(|inventory| inventory.placements), Some(0));
+        let whole = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
+        assert_eq!(whole.custody_placements(whole.head().basis).count(), 1, "a fork at its root holds every placement");
+        Ok(())
+    }
+
+    #[test]
+    fn a_restore_to_a_cut_holds_only_the_custody_placements_made_by_the_cut() -> Result<()> {
+        let restore = crate::fold_meta::Restore { position: 1, cap: Timestamp(150), at: 4, through: 3, root: [9; 32], kept: None };
+        let restored = placed_after_the_cut()?.restored(restore)?;
+        assert_eq!(restored.custody_placements(restored.head().basis).count(), 0);
+        Ok(())
+    }
+
     #[test]
     fn a_fork_at_the_roots_own_head_caps_nothing() -> Result<()> {
         let child = FoldMeta::fork_child(&parent()?, PARENT, CHILD, 3, Some(timed(3, 300)), lineage(3), FoldMetaLimits::default())?;

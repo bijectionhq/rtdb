@@ -1,5 +1,5 @@
 {
- "format_version": 69,
+ "format_version": 70,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",

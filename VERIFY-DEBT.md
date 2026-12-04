@@ -60,6 +60,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(db): collection, disposal and erase passes are a Collector over the domain` (w2-db): not built; run `cargo check --locked -p rtdb-db -p rtdb-multi -p rtdb-e2e -p rtdb-flight-sql --tests`, `cargo check --locked -p rtdb-node --features multi --tests`, then `cargo test --locked -p rtdb-db collect`, `cargo test --locked -p rtdb-db dispose` and `cargo test --locked -p rtdb-db erasure`.
 - `refactor(metrics): the registry exposes its meters, its budget and its clock` (cgmove): not built; run `cargo check --locked -p rtdb-metrics --all-features --tests`.
 - `test(db,adapter): an erase refused key_expired is issued again under a new key` (w5-bij36): run `cargo test --locked -p rtdb-db an_erase_refused_key_expired`; nothing was compiled.
+- `fix(index): a fork or restore at a cut holds only the custody placements made by the cut` (w5-custody, D4, FORMAT 70): not built; run `cargo check --locked -p rtdb-index --tests`, `cargo test --locked -p rtdb-index holds_only_the_custody_placements_made_by_the_cut`, `cargo test --locked -p rtdb-index fork_child` and `cargo test --locked -p rtdb-index format_floor`; the decode refusal is `rtdb-format`'s `require_format` test over the bumped floor.
 
 ## Regressions
 
