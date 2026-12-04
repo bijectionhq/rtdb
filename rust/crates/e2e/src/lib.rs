@@ -269,10 +269,10 @@ struct DomainResidences {
 
 #[async_trait::async_trait]
 impl Residences for DomainResidences {
-    async fn residence(&self, inc: LineageDbId) -> Result<MultiDatabase> { self.storage.residence(inc.0).await }
-    async fn scratch(&self, inc: LineageDbId) -> Result<MultiDatabase> { self.storage.scratch(inc.0).await }
-    async fn dispose(&self, inc: LineageDbId) -> Result<()> { self.storage.dispose(inc.0).await }
-    async fn newest_root(&self, inc: LineageDbId) -> Result<Option<ColdImage>> { self.storage.newest_root(inc.0).await }
+    async fn residence(&self, db_id: LineageDbId) -> Result<MultiDatabase> { self.storage.residence(db_id.0).await }
+    async fn scratch(&self, db_id: LineageDbId) -> Result<MultiDatabase> { self.storage.scratch(db_id.0).await }
+    async fn dispose(&self, db_id: LineageDbId) -> Result<()> { self.storage.dispose(db_id.0).await }
+    async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>> { self.storage.newest_root(db_id.0).await }
     fn storage(&self) -> &DomainStorage { &self.storage }
     fn workers(&self) -> Option<Arc<MemberWorkers>> { Some(Arc::clone(&self.workers)) }
 }
