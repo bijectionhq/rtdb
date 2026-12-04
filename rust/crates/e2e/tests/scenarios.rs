@@ -453,7 +453,6 @@ async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_
 // Must NOT happen: two `Hot` writers acknowledging writes at once; B's claim at any version but 3; A writing after
 //    the fence; a member-record timeout being needed (no MEMBER_TTL wait).
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "regressed in db on main between 3791d26095 (passed there) and cd60464612: the successor's takeover after `move_writer` opens on S1's tail and refuses rtdb.format/invalid-log-envelope (Log record has no recognised kind)"]
 async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_version_while_the_old_node_redirects() {
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
