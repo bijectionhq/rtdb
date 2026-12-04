@@ -6,7 +6,7 @@ use rtdb_columnar::{MemoryBudget, OwnedBatch};
 use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, TemporalCast, TemporalKind, function_type_with_args};
 use rtdb_types::{IntervalUnit, LogicalType, ScalarType, TimeUnit, Timestamp, Value};
 
-use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn, owned_projection_bytes, plain_scalar}, super::{BatchExpressions, single_batch}};
+use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn, owned_projection_bytes, plain_scalar}, super::BatchExpressions, rtdb_query_columnar::single_batch};
 use rtdb_query_functions::parameters::BoundParameters;
 use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, context::{Execution, OuterRows}};
 

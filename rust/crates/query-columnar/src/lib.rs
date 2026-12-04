@@ -54,3 +54,11 @@ pub async fn poll_nested_batch(input: &mut dyn BatchCursor) -> rtdb_types::Resul
     let mut pull = input.next_batch();
     std::future::poll_fn(|context| stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || pull.as_mut().poll(context))).await
 }
+
+mod cursors;
+pub use cursors::{BatchProject, coalesce_pages, single_batch};
+
+#[cfg(test)]
+mod batch_contract;
+#[cfg(test)]
+mod apply_contract;

@@ -1,4 +1,4 @@
-use {crate::{QueryContext, invalid}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, gather_list_pages, retain_list_spans}, crate::columnar::single_batch, crate::context::Execution};
+use {crate::{QueryContext, invalid}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, gather_list_pages, retain_list_spans}, rtdb_query_columnar::single_batch, crate::context::Execution};
 use arrow_array::{
     Array, ArrayRef, NullArray,
     builder::{

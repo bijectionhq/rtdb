@@ -49,7 +49,7 @@ pub(crate) async fn open(
         return Err(Anomaly::unsupported("rtdb/label-scope-ranked", "A ranked scan of a label-governed table is not supported"));
     }
     if scan.table.columns.get(column).is_none() {
-        return Ok(crate::columnar::single_batch(None, Arc::clone(&execution.context)));
+        return Ok(rtdb_query_columnar::single_batch(None, Arc::clone(&execution.context)));
     }
     let width = scan.columns.len();
     let mut scoped = scan.clone();

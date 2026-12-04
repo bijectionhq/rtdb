@@ -1,5 +1,5 @@
 use super::*;
-use {rtdb_query_columnar::{BatchCursor, ColumnBatch}, crate::columnar::{BatchExpressions, BatchFilter, BatchProject}};
+use {rtdb_query_columnar::{BatchCursor, ColumnBatch}, crate::columnar::{BatchExpressions, BatchFilter}, rtdb_query_columnar::BatchProject};
 use rtdb_plan::{OwnedPage, OwnedRow, PageBuilder, PageCursor};
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field};
@@ -55,7 +55,7 @@ fn invalid_pattern() -> Expr {
 #[tokio::test]
 async fn utf8_concat_writes_join_selections_within_the_output_page_budget() {
     use arrow_array::{Array, RecordBatch, StringArray};
-    use {rtdb_query_columnar::Column, crate::columnar::single_batch};
+    use {rtdb_query_columnar::Column, rtdb_query_columnar::single_batch};
 
     let execution = execution();
     let memory = &execution.context.memory;
@@ -264,7 +264,7 @@ async fn projection_publishes_complete_rows_with_retained_cell_charges() {
 #[tokio::test]
 async fn passthrough_aliases_reuse_selections_and_charge_value_copies() {
     use arrow_array::StringArray;
-    use {rtdb_query_columnar::{Column, SelectedColumn}, crate::columnar::single_batch};
+    use {rtdb_query_columnar::{Column, SelectedColumn}, rtdb_query_columnar::single_batch};
 
     let execution = execution();
     let memory = &execution.context.memory;
@@ -313,7 +313,7 @@ async fn passthrough_aliases_reuse_selections_and_charge_value_copies() {
 #[tokio::test]
 async fn expression_structs_retain_each_source_charge_across_aliases() {
     use arrow_array::{StringArray, StructArray};
-    use {rtdb_query_columnar::Column, crate::columnar::single_batch};
+    use {rtdb_query_columnar::Column, rtdb_query_columnar::single_batch};
 
     let execution = execution();
     let memory = &execution.context.memory;
@@ -362,7 +362,7 @@ async fn nullable_struct_projection_admits_validity_and_keeps_child_payload() {
     use arrow_array::{Array, StringArray, StructArray};
     use arrow_buffer::NullBuffer;
     use arrow_schema::{DataType, Field as ArrowField};
-    use {rtdb_query_columnar::Column, crate::columnar::single_batch};
+    use {rtdb_query_columnar::Column, rtdb_query_columnar::single_batch};
 
     let execution = execution();
     let memory = &execution.context.memory;
@@ -443,7 +443,7 @@ async fn drained(mut filter: BatchFilter) -> Result<Vec<Vec<Value>>> {
 /// The conjunction's staged filter, and the row evaluation of the conjunction whole, over the same rows.
 async fn staged_and_whole(conjuncts: &[Expr], rows: &[ConjunctRow<'_>])
     -> (rtdb_query_operators::Predicates, Result<Vec<Vec<Value>>>, Result<Vec<Vec<Value>>>) {
-    use crate::columnar::single_batch;
+    use rtdb_query_columnar::single_batch;
     let execution = execution();
     let memory = &execution.context.memory;
     let (schema, batch) = conjunct_rows(rows, memory);
@@ -615,7 +615,7 @@ async fn arrow_wave4_selected_boolean_projection_and_filter_match_scalar_evaluat
     }
     let mask = crate::columnar::typed_predicate_mask(&batch, &predicate, &schema, execution.parameters.evaluator()).unwrap().unwrap();
     assert_eq!(mask, expected.iter().map(|value| *value == Value::Bool(true)).collect::<Vec<_>>());
-    let input = crate::columnar::single_batch(Some(batch), context.clone());
+    let input = rtdb_query_columnar::single_batch(Some(batch), context.clone());
     let mut projections = BatchExpressions::new(input, schema, vec![predicate], execution.clone());
     let output = projections.next_batch().await.unwrap().unwrap();
     assert!(matches!(&output.columns[0], Column::Arrow { array, .. } if array.data_type() == &arrow_schema::DataType::Boolean));
@@ -646,7 +646,7 @@ async fn arrow_wave4_selected_checked_arithmetic_falls_back_at_the_first_failing
     let expected = [Value::Null, Value::I64(42), Value::Null];
     assert_eq!((0..selected.len).map(|row| result.value(row).unwrap()).collect::<Vec<_>>(), expected);
     let selected = batch(vec![(0, 1), (0, 2), (0, 0)]);
-    let input = crate::columnar::single_batch(Some(selected), context.clone());
+    let input = rtdb_query_columnar::single_batch(Some(selected), context.clone());
     let mut projection = BatchExpressions::new(input, schema.clone(), vec![expression.clone(), invalid_pattern()], execution.clone());
     let scope = execution.scope().unwrap();
     let expected = execution.evaluate(&scope, &expression, &schema, &[Value::I64(i64::MAX)]).await.unwrap_err();

@@ -46,7 +46,7 @@ async fn computed_unnest_lends_reached_text_and_marks_only_outer_rows_without_or
     use arrow_array::{Array, ListArray, StringArray};
     use arrow_buffer::{NullBuffer, OffsetBuffer};
     use arrow_schema::{DataType, Field as ArrowField};
-    use {rtdb_query_columnar::Column, crate::columnar::single_batch};
+    use {rtdb_query_columnar::Column, rtdb_query_columnar::single_batch};
 
     let execution = execution(1);
     let memory = &execution.context.memory;
@@ -102,7 +102,7 @@ async fn computed_unnest_lends_reached_text_and_marks_only_outer_rows_without_or
 async fn computed_unnest_interleaves_compatible_text_columns_into_one_child_vector() {
     use arrow_array::StringArray;
     use arrow_schema::{DataType, Field as ArrowField};
-    use {rtdb_query_columnar::Column, crate::columnar::single_batch};
+    use {rtdb_query_columnar::Column, rtdb_query_columnar::single_batch};
 
     let execution = execution(1);
     let memory = &execution.context.memory;
@@ -675,7 +675,7 @@ async fn coalescing_keeps_semantic_batch_order_and_drops_partial_output_on_failu
     let context = &execution.context;
     let pages = (0..5).map(|page| (page * 60..(page + 1) * 60).collect::<Vec<i64>>()).collect::<Vec<_>>();
     let (input, _) = input(pages.clone(), &execution);
-    let mut cursor = crate::columnar::coalesce_pages(input, Arc::clone(context));
+    let mut cursor = rtdb_query_columnar::coalesce_pages(input, Arc::clone(context));
     for span in [0..60, 60..120, 120..240, 240..300] {
         let batch = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(values(batch), span.collect::<Vec<_>>());
@@ -687,7 +687,7 @@ async fn coalescing_keeps_semantic_batch_order_and_drops_partial_output_on_failu
         pages: pages.into(), polls: Arc::new(AtomicUsize::new(0)), failure: Some(3), memory: Arc::clone(&context.memory),
     });
     let baseline = context.memory.used_bytes();
-    let mut cursor = crate::columnar::coalesce_pages(input, Arc::clone(context));
+    let mut cursor = rtdb_query_columnar::coalesce_pages(input, Arc::clone(context));
     drop(cursor.next_batch().await.unwrap().unwrap());
     drop(cursor.next_batch().await.unwrap().unwrap());
     assert_eq!(cursor.next_batch().await.err().unwrap().code, "test/page");

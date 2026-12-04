@@ -66,7 +66,7 @@ async fn build_batches_at(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>, output: BatchOutput,
     count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>> {
-    use {rtdb_query_columnar::{BoxBatchCursor, ColumnBatch}, crate::columnar::single_batch, rtdb_query_sort::BatchSort};
+    use {rtdb_query_columnar::{BoxBatchCursor, ColumnBatch}, rtdb_query_columnar::single_batch, rtdb_query_sort::BatchSort};
 
     let relation = Arc::clone(runtime.relation());
     match relation.node() {
@@ -169,7 +169,7 @@ async fn build_batches_at(
             let context = Arc::clone(&execution.context);
             let filter = Box::new(crate::columnar::BatchFilter::admitted(batches, predicates, execution).observing_stages(stage_analysis));
             let filter = crate::columnar::retain_batch_state(filter, state);
-            let filter = if output.semantic_pages() { crate::columnar::coalesce_pages(filter, context) } else { filter };
+            let filter = if output.semantic_pages() { rtdb_query_columnar::coalesce_pages(filter, context) } else { filter };
             Ok(Some((filter, projected)))
         }
         RelationNode::Project { expressions,.. } | RelationNode::Rename { expressions,.. } => {
@@ -179,7 +179,7 @@ async fn build_batches_at(
             let pushdowns = pushdowns.map(|filters|filters.project(expressions,&execution.context.memory)).transpose()?;
             let Some((batches,_)) = build_batch_input(child,execution.child(0),pushdowns,output).await? else { return Ok(None) };
             let batches: rtdb_query_columnar::BoxBatchCursor = match positions {
-                Some(positions) => Box::new(crate::columnar::BatchProject::shared(batches,Arc::clone(positions),Arc::clone(&execution.context.memory))),
+                Some(positions) => Box::new(rtdb_query_columnar::BatchProject::shared(batches,Arc::clone(positions),Arc::clone(&execution.context.memory))),
                 None => Box::new(crate::columnar::BatchExpressions::admitted(batches,projections,execution)
                     .validating_input(projections.scalar_fallback)),
             };
@@ -245,7 +245,7 @@ async fn build_batches_at(
                 let positions = (0..width).chain(schema.len()..schema.len() + expressions.len()).collect();
                 let memory = Arc::clone(&execution.context.memory);
                 let window = crate::window::BatchWindow::new(input, schema, partition_by, order, expressions, true, execution)?;
-                let window = crate::columnar::BatchProject::new(Box::new(window), positions, memory);
+                let window = rtdb_query_columnar::BatchProject::new(Box::new(window), positions, memory);
                 return Ok(Some((Box::new(window), true)));
             }
             let input_order = if output.semantic_pages() { None } else {
@@ -325,7 +325,7 @@ async fn build_batches_at(
                 let Some((input, schema, order)) = project_sort_keys(batches, schema, order_by, &execution)? else { return Ok(None); };
                 let sort = BatchSort::new(input, schema, order, crate::sort::SortRuntime::new(execution), true, offset, limit)?;
                 let sort = Box::new(if output.semantic_pages() { sort.preserving_pages() } else { sort });
-                let output = Box::new(crate::columnar::BatchProject::new(sort, positions, memory));
+                let output = Box::new(rtdb_query_columnar::BatchProject::new(sort, positions, memory));
                 return Ok(Some((output, true)));
             }
             let sort = BatchSort::new(batches, schema, order_by.clone(), crate::sort::SortRuntime::new(execution), projected, offset, limit)?;
@@ -436,7 +436,7 @@ async fn build_batches_at(
                 let memory = Arc::clone(&sort_execution.context.memory);
                 let Some((input, schema, order)) = project_sort_keys(batches, schema, order_by, &sort_execution)? else { return Ok(None); };
                 let sort = BatchSort::new(input, schema, order, crate::sort::SortRuntime::new(sort_execution.clone()), true, 0, i64::MAX as u64)?.preserving_pages();
-                Box::new(crate::columnar::BatchProject::new(Box::new(sort), positions, memory))
+                Box::new(rtdb_query_columnar::BatchProject::new(Box::new(sort), positions, memory))
             };
             let batches = crate::analysis::wrap_batches(batches, sort_execution.analysis, &sort_execution.context.memory);
             let batches = crate::trace::wrap_batches(batches, sorted.relation(), &sort_execution.context);

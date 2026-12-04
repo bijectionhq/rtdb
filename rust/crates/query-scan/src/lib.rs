@@ -36,3 +36,6 @@ pub use candidates::{CandidateIids, IidScope, OrderedIidBuffer};
 pub use matches::{ConstantEvaluator, FileMatches, MatchAnswers, PreparedSearchQuery};
 pub use ordered::{OrderedBatches, OrderedCandidates, OrderedScan};
 pub use ranking::{QueryRanking, QueryWinners, RankOutcome, RankSource, RankWork, RankedRow, run_rank_partition};
+
+#[cfg(test)]
+mod fragment_contract;

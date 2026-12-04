@@ -272,7 +272,7 @@ mod tests {
         let array = copy_array(&actual, std::slice::from_ref(&value)).unwrap();
         let input = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![to_field("doc", &actual).unwrap()])), vec![array]).unwrap();
         let input = ColumnBatch::from_owned(OwnedBatch::new(input, &context.memory).unwrap()).unwrap();
-        let input = crate::columnar::single_batch(Some(input), Arc::clone(&context));
+        let input = rtdb_query_columnar::single_batch(Some(input), Arc::clone(&context));
         let scope = BindingScope::columns(Arc::clone(&definition), input, schema, None, Arc::clone(&context)).unwrap();
         let mut cursor = scope.open_columns(&definition).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
@@ -305,7 +305,7 @@ mod tests {
         let schema = definition.relation.schema().clone();
         let memory = &context.memory;
         let batch = ColumnBatch::settled(vec![Column::Values(Vec::new())], 0, memory.reserve(256).unwrap()).unwrap();
-        let input = crate::columnar::single_batch(Some(batch), Arc::clone(&context));
+        let input = rtdb_query_columnar::single_batch(Some(batch), Arc::clone(&context));
         let scope = BindingScope::columns(Arc::clone(&definition), input, schema, None, Arc::clone(&context)).unwrap();
         let mut reader = scope.open_columns(&definition).await.unwrap();
         let page = reader.next_batch().await.unwrap().unwrap();
@@ -375,7 +375,7 @@ mod tests {
             };
             let mut batch = ColumnBatch::settled(vec![], rows, memory.reserve(256).unwrap()).unwrap();
             batch.append_column(column, memory.reserve(shared_bytes).unwrap(), memory).unwrap();
-            let input = crate::columnar::single_batch(Some(batch), Arc::clone(&context));
+            let input = rtdb_query_columnar::single_batch(Some(batch), Arc::clone(&context));
             let scope = BindingScope::columns(
                 Arc::clone(&definition), input, definition.relation.schema().clone(), None, Arc::clone(&context),
             ).unwrap();
