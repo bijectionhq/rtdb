@@ -13,6 +13,7 @@ use rtdb_types::object_keys::{ORDERED_INDEX_ARTEFACT_KIND, published_object_key}
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos}};
 
+use rtdb_index_contract::SketchCatalog;
 use rtdb_index_mask::ErasedSubjects;
 
 /// The kinds of page a database's publications hold.
@@ -81,12 +82,6 @@ pub enum Site<'a> {
     File { table: &'a TableRef, file: &'a publication::File },
     /// The table-level pages a root names for `table`, read for the erase at `position` of `issuer`'s log.
     Catalog { table: &'a TableRef, catalog: &'a dyn SketchCatalog, issuer: DatabaseId, position: Pos },
-}
-
-/// Resolves the sketch page still exposed by a catalog at an erase's position.
-pub trait SketchCatalog: Send + Sync {
-    fn reached_sketch(&self, table: &TableRef, issuer: DatabaseId, position: Pos, t_e: Timestamp)
-        -> Result<Option<ObjectKey>>;
 }
 
 /// The page index a [`DataLocator`] routes subjects through, which its caller reads from storage.

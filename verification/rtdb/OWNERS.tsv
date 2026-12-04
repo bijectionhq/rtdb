@@ -77,6 +77,7 @@ rust/crates/gcs/**	r-w2-replication
 rust/crates/identity/**	eg-w8-access
 rust/crates/identity-issuer/**	eg-w8-access
 rust/crates/index-io/**	r-w5-compaction
+rust/crates/index-contract/**	r-w5-compaction
 rust/crates/index-footprint/**	r-w7-erase
 rust/crates/index-ledger/**	r-w7-erase
 rust/crates/index-mask/**	r-w7-erase

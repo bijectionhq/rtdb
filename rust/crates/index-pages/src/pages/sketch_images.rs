@@ -237,7 +237,7 @@ async fn read_sketch_page(store: &PageStore, page: PageRef) -> Result<(SketchIma
     }
 }
 
-impl rtdb_index_footprint::SketchCatalog for BoundedCatalog {
+impl rtdb_index_contract::SketchCatalog for BoundedCatalog {
     fn reached_sketch(
         &self, table: &TableRef, issuer: rtdb_types::kernel::DatabaseId, position: rtdb_types::kernel::Pos, t_e: Timestamp,
     ) -> Result<Option<ObjectKey>> {

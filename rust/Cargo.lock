@@ -5818,11 +5818,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-index-contract"
+version = "0.1.0"
+dependencies = [
+ "rtdb-types",
+]
+
+[[package]]
 name = "rtdb-index-footprint"
 version = "0.1.0"
 dependencies = [
  "async-trait",
  "rtdb-format",
+ "rtdb-index-contract",
  "rtdb-index-mask",
  "rtdb-types",
  "tokio",
@@ -5950,7 +5958,7 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index-catalog",
- "rtdb-index-footprint",
+ "rtdb-index-contract",
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-keys",
