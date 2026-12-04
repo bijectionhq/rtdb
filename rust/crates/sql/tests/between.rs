@@ -13,6 +13,7 @@ fn context() -> Arc<QueryContext> {
     QueryContext::new(catalog,MemoryBudget::new(1 << 27),Timestamp(0),"UTC",QueryOptions::default(),&CancellationToken::new()).unwrap()
 }
 async fn query(source: &str,arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
+    rtdb_session::install_expression_effects();
     let context = context();
     let result = async {
         let prepared = prepare(source,&context.catalog,&PrepareOptions::default())?;

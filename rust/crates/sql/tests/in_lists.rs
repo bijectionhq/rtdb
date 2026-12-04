@@ -15,6 +15,7 @@ fn context(cancellation: &CancellationToken, spill_limit_bytes: u64) -> Arc<Quer
 }
 
 async fn query_at(context: Arc<QueryContext>, sql: &str, arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
+    rtdb_session::install_expression_effects();
     let result = async {
         let options = PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, value.logical_type())).collect(), ..Default::default() };
         let Statement::Query(relation) = prepare(sql, &context.catalog, &options)?.statement else { panic!("query") };

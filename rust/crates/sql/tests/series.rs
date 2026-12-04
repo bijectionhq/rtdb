@@ -18,6 +18,7 @@ fn context() -> Arc<QueryContext> {
 }
 
 async fn query(source: &str, end_exclusive: bool) -> Result<Vec<Vec<V>>> {
+    rtdb_session::install_expression_effects();
     let context = context();
     let options = PrepareOptions { generate_series_end_exclusive: end_exclusive, ..Default::default() };
     let Statement::Query(relation) = prepare(source, &context.catalog, &options)?.statement else { panic!("query") };

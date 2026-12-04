@@ -14,6 +14,7 @@ fn context(batch_rows: usize) -> Arc<QueryContext> {
     QueryContext::new(catalog,MemoryBudget::new(1 << 27),Timestamp(0),"UTC",QueryOptions { batch_rows,..Default::default() },&CancellationToken::new()).unwrap()
 }
 async fn query(source: &str,parameters: Vec<V>,context: Arc<QueryContext>) -> Result<Vec<Vec<V>>> {
+    rtdb_session::install_expression_effects();
     let prepared = prepare(source,&context.catalog,&PrepareOptions::default())?;
     let prepared = PreparedQuery::from_prepared(prepared,&context.memory)?;
     let mut cursor = prepared.execute(context,parameters).await?;

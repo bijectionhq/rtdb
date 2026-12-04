@@ -6754,6 +6754,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
+ "rtdb-session",
  "rtdb-storage",
  "rtdb-testkit",
  "rtdb-trie",
