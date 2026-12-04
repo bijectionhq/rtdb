@@ -101,13 +101,24 @@ enum Emission {
     Compact,
 }
 
+/// One installed-path backfill of a live Root line: the derive applied over the line's `previous` manifest, the epoch
+/// `owner` and `path` that authorise it, and the `stamp` and `ordinal` it is stored at.
+pub(super) struct Backfill<'a> {
+    pub(super) derive: &'a Derive,
+    pub(super) previous: &'a Manifest,
+    pub(super) owner: &'a EpochOwner,
+    pub(super) path: EpochIndexPath,
+    pub(super) stamp: StoreStamp,
+    pub(super) ordinal: u64,
+}
+
 /// One validated installed path on an already authenticated live Root line.
 /// Register each effect independently so history length does not control the
 /// size of an individual closure inventory item.
 pub(super) fn apply(
-    view: &StoreView<'_>, work: &mut DeriveWorkBudget, derive: &Derive, previous: &Manifest, owner: &EpochOwner,
-    path: EpochIndexPath, stamp: StoreStamp, ordinal: u64, next_inventory: &mut u64, native: &mut Vec<ByteWrite>,
+    view: &StoreView<'_>, work: &mut DeriveWorkBudget, backfill: Backfill<'_>, next_inventory: &mut u64, native: &mut Vec<ByteWrite>,
 ) -> Result<Applied> {
+    let Backfill { derive, previous, owner, path, stamp, ordinal } = backfill;
     let carrier = Carrier::new(&derive.manifest_prefix, owner, path)?;
     view.require_closure_ready_for_key(&derive.manifest_prefix)?;
     if ordered_epoch(view, work, owner)? != u64::from_be_bytes(owner[80..].try_into().expect("fixed epoch"))

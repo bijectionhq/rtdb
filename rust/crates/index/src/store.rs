@@ -503,8 +503,8 @@ pub fn resolve_derives_capturing(
                 }
                 // Total: the outcome never depends on the manifest (P8).
                 let applied = if let (Some(path), Some(owner)) = (backfill_path, epoch_owner) {
-                    epoch_index_backfill::apply(view, work, derive, &previous, &owner, path, stamp, ordinal,
-                        &mut next_backfill_inventory, epoch_presence_writes)?
+                    let backfill = epoch_index_backfill::Backfill { derive, previous: &previous, owner: &owner, path, stamp, ordinal };
+                    epoch_index_backfill::apply(view, work, backfill, &mut next_backfill_inventory, epoch_presence_writes)?
                 } else { match &derive.mode {
                     derive::DeriveMode::Replace { interval, entries } => {
                         epoch_claim::prepare(view, work, &derive.manifest_prefix, &mut previous, entries)?;
