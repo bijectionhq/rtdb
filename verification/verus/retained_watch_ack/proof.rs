@@ -1,4 +1,4 @@
-#[path = "../../../rust/crates/db/src/acknowledged.rs"]
+#[path = "../../../rust/crates/writer/src/acknowledged.rs"]
 mod acknowledged;
 
 use acknowledged::{Cut, admits_entry, belongs_to, bind};

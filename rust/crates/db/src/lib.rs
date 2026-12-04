@@ -1,4 +1,3 @@
-mod acknowledged;
 pub mod domain;
 pub mod flush_cut;
 mod head;

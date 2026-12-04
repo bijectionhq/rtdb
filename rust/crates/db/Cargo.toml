@@ -11,6 +11,7 @@ dst = ["rtdb-metrics/dst"]
 test-util = ["dep:logkeeper-testkit", "rtdb-types/test-key"]
 
 [dependencies]
+rtdb-writer.workspace = true
 rtdb-index-mask.workspace = true
 rtdb-metrics.workspace = true
 arrow-array.workspace = true

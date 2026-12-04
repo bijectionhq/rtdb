@@ -32,7 +32,7 @@ use tokio::{
 };
 
 use crate::replay::LogCoordinates;
-use crate::acknowledged::{self, Acknowledged};
+use rtdb_writer::acknowledged::{self, Acknowledged};
 use rtdb_log::db_log::retained_charge;
 
 use crate::log_entry::RecordLog;

@@ -5207,6 +5207,7 @@ dependencies = [
  "rtdb-trie",
  "rtdb-tx",
  "rtdb-types",
+ "rtdb-writer",
  "rustls 0.23.46",
  "serde",
  "serde_json",
@@ -6741,6 +6742,10 @@ dependencies = [
  "tokio",
  "tokio-util",
 ]
+
+[[package]]
+name = "rtdb-writer"
+version = "0.1.0"
 
 [[package]]
 name = "rtdb-xtql"
