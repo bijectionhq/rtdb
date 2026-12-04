@@ -7226,6 +7226,7 @@ dependencies = [
 name = "rtdb-trace"
 version = "0.1.0"
 dependencies = [
+ "futures",
  "rtdb-types",
  "serde",
  "serde_json",
