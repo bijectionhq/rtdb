@@ -507,6 +507,7 @@ impl Agent {
     async fn open_won(&self, db: Db, won: Won) -> Result<Arc<dyn Writer>> {
         let db_id = LineageDbId(db.0);
         let version = won.version;
+        let segment = won.segment.id.0;
         // A roll, a failover or a move: fenced segments lie below the new one. A pending flush cut of another writer's
         // carries its committed seal, so the new writer covers and drops them as it would its own.
         let rolled = !won.tail.is_empty();
@@ -520,7 +521,7 @@ impl Agent {
             return Err(loss_undeclared(db));
         }
         let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory())));
-        let placement = ApplicationPlacement { installation: db_id.0, directory_epoch: version.0 };
+        let placement = ApplicationPlacement { installation: db_id.0, directory_epoch: version.0, segment };
         self.node.attach_multi(catalog_name(db_id), Arc::clone(&serving), placement, permit).await?;
         self.run_jobs(db_id, &serving).await;
         self.holdings.lock().insert(db_id, Tenancy {

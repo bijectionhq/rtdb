@@ -56,7 +56,7 @@ impl MultiSqlDelivery {
         let deadline = tokio::time::Instant::now() + crate::REOPEN_WAIT;
         loop {
             if let Ok(current) = self.catalog.database(&self.name)
-                && current.placement_token().is_some_and(|continued| Arc::ptr_eq(continued, token))
+                && current.placement_token().is_some_and(|continued| continued.continues(token))
             {
                 return Ok(current);
             }
@@ -3062,11 +3062,12 @@ mod tests {
         fn metrics(&self) -> Result<rtdb_plan::CatalogRows<rtdb_plan::CatalogMetric>> { Ok(rtdb_plan::CatalogRows::new(Vec::new(), Arc::new(()))) }
     }
 
-    /// Attaches a reader of `db_id` to `node` as `name`.
-    async fn attach(node: &crate::Node, cell: &TestCell, name: &str, db_id: Uuid) -> Arc<Database> {
+    /// Attaches a reader of `db_id` to `node` as `name`, as the head CAS to `version` installing `segment` placed it.
+    async fn attach(node: &crate::Node, cell: &TestCell, name: &str, db_id: Uuid, version: u64, segment: u128) -> Arc<Database> {
         let serving = Arc::new(MultiServing::new(cell.reader(db_id).await, Arc::clone(&cell.memory)));
         let permit = node.try_reserve_placed_open().unwrap().unwrap();
-        node.attach_multi(name.into(), serving, crate::ApplicationPlacement { installation: db_id, directory_epoch: 1 }, permit).await.unwrap()
+        let placement = crate::ApplicationPlacement { installation: db_id, directory_epoch: version, segment };
+        node.attach_multi(name.into(), serving, placement, permit).await.unwrap()
     }
 
     #[tokio::test]
@@ -3081,7 +3082,7 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let db_id = Uuid::from_u128(7);
         cell.create(db_id).await;
-        let produced = attach(&node, &cell, "tenant", db_id).await;
+        let produced = attach(&node, &cell, "tenant", db_id, 2, 1).await;
         let delivery = |attachment: &Arc<Database>| MultiSqlDelivery {
             catalog: Arc::clone(node.catalog()), name: "tenant".into(), attachment: Arc::downgrade(attachment),
             token: attachment.placement_token().cloned(), groups: BTreeSet::new(),
@@ -3092,13 +3093,13 @@ mod tests {
         let reopened = {
             let _reopen = node.reopen("tenant");
             node.detach_local("tenant".into()).await.unwrap();
-            attach(&node, &cell, "tenant", db_id).await
+            attach(&node, &cell, "tenant", db_id, 3, 2).await
         };
         assert!(Arc::ptr_eq(&under_a.delivering().await.unwrap(), &reopened), "a reopen continues the placement it was produced in");
 
         node.detach_local("tenant".into()).await.unwrap();
-        let placed_afresh = attach(&node, &cell, "tenant", db_id).await;
-        assert!(!Arc::ptr_eq(placed_afresh.placement_token().unwrap(), reopened.placement_token().unwrap()));
+        let placed_afresh = attach(&node, &cell, "tenant", db_id, 4, 3).await;
+        assert!(!placed_afresh.placement_token().unwrap().continues(reopened.placement_token().unwrap()));
         assert_eq!(under_a.delivering().await.err().map(|error| error.code), Some("rtdb/request-cancelled".into()),
             "an attachment placed afresh, as a park and a wake leave it, does not deliver what the old placement produced");
     }

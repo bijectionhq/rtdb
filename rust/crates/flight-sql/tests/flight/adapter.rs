@@ -517,7 +517,7 @@ mod erase {
         running.node.attach_multi(
             "tenant".into(),
             Arc::clone(&serving),
-            ApplicationPlacement { installation: DATABASE, directory_epoch: 1 },
+            ApplicationPlacement { installation: DATABASE, directory_epoch: 1, segment: 1 },
             permit,
         ).await.unwrap();
 

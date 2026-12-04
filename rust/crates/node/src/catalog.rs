@@ -43,11 +43,58 @@ impl DatabaseSet {
     }
 }
 
-/// One continuous placement of a database on this node, from the attach that opened it to the detach that ended it.
-/// A reopen ([`crate::Node::reopen`]) carries it over to the attachment that replaces the detached one, so a session
-/// pinned to it reads on; a move, a park or a drop ends it. Compared by identity.
-#[derive(Debug, Default)]
-pub struct PlacementToken(());
+/// The head CAS that installed a database's writer on this node: the database, the head version after it and the
+/// segment it installed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PlacementAt {
+    pub database: uuid::Uuid,
+    pub version: u64,
+    pub segment: u128,
+}
+
+/// A database's placement on this node, bound at its attach to the head CAS that installed the writer. Any head CAS
+/// changes it by construction: a wake, a failover, a handoff, a move, a restore, an End or a declared loss each place
+/// afresh, and a session or a delivery under the earlier placement refuses. One rule alone continues a placement across
+/// a head CAS: a roll of the same writer on this node, under [`crate::Node::reopen`].
+#[derive(Debug, PartialEq, Eq)]
+pub struct PlacementToken {
+    at: PlacementAt,
+    origin: PlacementOrigin,
+}
+
+/// How a placement came to be: placed by its own head CAS, or continued by a same-writer roll from the head CAS that
+/// placed it. Only [`PlacementToken::rolled`] builds the second.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PlacementOrigin {
+    Placed,
+    SameWriterRoll { placed: PlacementAt },
+}
+
+impl PlacementToken {
+    pub(crate) fn placed(at: PlacementAt) -> Self { Self { at, origin: PlacementOrigin::Placed } }
+
+    /// The placement a same-writer roll of `self` to `at` continues: refused, as a fresh placement, unless `at` is a
+    /// later head of the same database.
+    pub(crate) fn rolled(&self, at: PlacementAt) -> Self {
+        if at.database != self.at.database || at.version <= self.at.version { return Self::placed(at); }
+        Self { at, origin: PlacementOrigin::SameWriterRoll { placed: self.placed_at() } }
+    }
+
+    pub fn at(&self) -> PlacementAt { self.at }
+
+    fn placed_at(&self) -> PlacementAt {
+        match self.origin {
+            PlacementOrigin::Placed => self.at,
+            PlacementOrigin::SameWriterRoll { placed } => placed,
+        }
+    }
+
+    /// Whether `self`, a current attachment's placement, continues `earlier`: the same head CAS, or one that same-writer
+    /// rolls alone reached from the head CAS that placed it.
+    pub fn continues(&self, earlier: &PlacementToken) -> bool {
+        self.at == earlier.at || self.placed_at() == earlier.placed_at()
+    }
+}
 
 pub struct DatabaseCatalog {
     value: RwLock<Arc<DatabaseSet>>,
@@ -130,13 +177,17 @@ impl DatabaseCatalog {
         self.reopening.lock().remove(name);
         self.reopened.notify_waiters();
     }
-    /// The placement an attachment of `name` opened now continues: the reopened one's, or a new placement.
-    pub(crate) fn placement_for(&self, name: &str) -> Arc<PlacementToken> {
-        self.reopening.lock().get(name).cloned().unwrap_or_default()
+    /// The placement of an attachment of `name` opened now at `at`: a same-writer roll of the reopened one's, or a new
+    /// placement.
+    pub(crate) fn placement_for(&self, name: &str, at: PlacementAt) -> Arc<PlacementToken> {
+        Arc::new(match self.reopening.lock().get(name) {
+            Some(reopened) => reopened.rolled(at),
+            None => PlacementToken::placed(at),
+        })
     }
     /// Whether a reopen of `name` is under way that continues `token`'s placement.
-    pub(crate) fn reopens(&self, name: &str, token: &Arc<PlacementToken>) -> bool {
-        self.reopening.lock().get(name).is_some_and(|reopening| Arc::ptr_eq(reopening, token))
+    pub(crate) fn reopens(&self, name: &str, token: &PlacementToken) -> bool {
+        self.reopening.lock().get(name).is_some_and(|reopening| reopening.continues(token))
     }
     /// Waits, until `deadline`, for a reopen of `name` to end. Answers whether one was under way and ended in time.
     pub(crate) async fn reopen_settled(&self, name: &str, deadline: tokio::time::Instant) -> bool {
@@ -303,3 +354,44 @@ impl DatabaseEffects for CatalogEffects {
 fn no_database(name: &str) -> Anomaly { Anomaly::new(AnomalyCategory::NotFound, "xtdb/no-such-db", "Database does not exist").with_context("db-name", name.into()) }
 fn closed() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/node-closed", "Node is closed") }
 
+
+#[cfg(test)]
+mod placement_tests {
+    use super::{PlacementAt, PlacementToken};
+
+    /// Every head over two databases, three versions and three segments.
+    fn heads() -> Vec<PlacementAt> {
+        let mut heads = Vec::new();
+        for database in [uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2)] {
+            for version in 1..=3 {
+                for segment in 1..=3 {
+                    heads.push(PlacementAt { database, version, segment });
+                }
+            }
+        }
+        heads
+    }
+
+    #[test]
+    fn a_placement_is_continued_only_at_its_own_head_or_by_a_same_writer_roll() {
+        for minted in heads() {
+            let session = PlacementToken::placed(minted);
+            for current in heads() {
+                assert_eq!(PlacementToken::placed(current).continues(&session), current == minted,
+                    "a head CAS to {current:?} places afresh from {minted:?}");
+                let rolled = session.rolled(current);
+                let same_writer_roll = current.database == minted.database && current.version > minted.version;
+                assert_eq!(rolled.continues(&session), same_writer_roll || current == minted,
+                    "a reopen from {minted:?} to {current:?} continues it only as a same-writer roll");
+                let rolled_from = if same_writer_roll { minted } else { current };
+                for later in heads() {
+                    let twice = rolled.rolled(later);
+                    let rolls_on = later.database == current.database && later.version > current.version;
+                    let placed = if rolls_on { rolled_from } else { later };
+                    assert_eq!(twice.continues(&session), later == minted || placed == minted,
+                        "a second reopen {minted:?} -> {current:?} -> {later:?} continues it only through same-writer rolls");
+                }
+            }
+        }
+    }
+}

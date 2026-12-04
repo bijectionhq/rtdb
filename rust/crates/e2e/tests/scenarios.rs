@@ -944,6 +944,26 @@ async fn a_handoff_away_and_back_ends_a_sessions_placement() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_statement_prepared_before_a_handoff_away_and_back_is_not_delivered() {
+    let cell = Cell::new();
+    let first = cell.start_node().await.unwrap();
+    let second = cell.start_node().await.unwrap();
+    let db = first.create("orders").await.unwrap();
+    first.put(db, &[(1, "before")]).await.unwrap();
+    let session = first.session(db).await.unwrap();
+    let prepared = session.prepare("SELECT _id, v FROM docs").await.unwrap();
+    assert_eq!(session.run(&prepared).await.unwrap(), 1);
+    assert!(matches!(first.handoff(db, &second).await.unwrap(), Verdict::Accept { .. }));
+    assert!(matches!(second.handoff(db, &first).await.unwrap(), Verdict::Accept { .. }));
+    let refused = session.run(&prepared).await.expect_err("the handoff back is a new placement");
+    assert!(refused.message.as_deref().is_some_and(|message| message.contains("no longer holds") || message.contains("cancelled")),
+        "{refused:?}");
+    assert_eq!(written(&first, db).await, docs(&[(1, "before")]));
+    first.kill().await;
+    second.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_failover_back_ends_a_sessions_placement() {
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();

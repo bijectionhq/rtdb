@@ -29,6 +29,8 @@ type OrderedIndexCycle = watch::Sender<Option<CycleHandle>>;
 pub struct ApplicationPlacement {
     pub installation: uuid::Uuid,
     pub directory_epoch: u64,
+    /// The segment the head CAS at `directory_epoch` installed.
+    pub segment: u128,
 }
 
 pub(crate) struct PlacedServingAttachment {

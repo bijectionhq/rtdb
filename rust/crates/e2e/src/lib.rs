@@ -881,6 +881,16 @@ impl Session {
         }).collect())
     }
 
+    /// Prepares `sql` in the extended protocol, to be executed later by [`Session::run`].
+    pub async fn prepare(&self, sql: &str) -> Result<Prepared> {
+        self.client.prepare(sql).await.map(Prepared).map_err(pg_error)
+    }
+
+    /// Executes `prepared` with no parameters, answering how many rows it returned.
+    pub async fn run(&self, prepared: &Prepared) -> Result<usize> {
+        Ok(self.client.query(&prepared.0, &[]).await.map_err(pg_error)?.len())
+    }
+
     /// How many system-time versions of the `docs` row `id` there are.
     pub async fn versions(&self, id: i64) -> Result<usize> {
         Ok(self.rows(&format!("SELECT _system_from FROM docs FOR ALL SYSTEM_TIME WHERE _id = {id}")).await?.len())
@@ -897,6 +907,9 @@ impl Session {
         }).collect()
     }
 }
+
+/// A statement a [`Session`] prepared.
+pub struct Prepared(tokio_postgres::Statement);
 
 impl Drop for Session {
     fn drop(&mut self) { self.connection.abort(); }

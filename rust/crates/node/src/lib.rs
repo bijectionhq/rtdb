@@ -28,7 +28,7 @@ pub use session::*;
 pub use resources::*;
 mod placed_receipts;
 pub use placed_receipts::{AwaitAuthority, ClosedEpochRecovery, PlacedReceiptCodec};
-pub use catalog::{DatabaseCatalog, Membership, PlacementToken};
+pub use catalog::{DatabaseCatalog, Membership, PlacementAt, PlacementToken};
 pub use config::*;
 pub use database::{ApplicationPlacement, CompactionRelay, Database};
 pub mod serving;

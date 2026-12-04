@@ -697,7 +697,10 @@ contract HostedMulti {
         -- A scan that defers output columns fetches them for pages with rows that survive visibility and predicates.
         -- A catalog or erasure change after the checkpoint makes the read use the selected branch history.
         -- Protected reads use their existing custody authority.
-        -- Delivery checks the captured generation and the attachment that opened the view.
+        -- Delivery checks the captured generation and the placement that opened the view.
+        -- A placement is bound when its attachment opens to the head CAS that installed the writer on the node: the database id, the head version and the segment.
+        -- Any head CAS places afresh: a wake, a failover, a handoff, a pool move, a restore, an End and a declared loss each do, and a session or a delivery under the earlier placement refuses.
+        -- A roll of the same writer on the same node alone continues a placement across its head CAS, so a session and a delivery under it read on.
         -- A bounded delivery holds its admitted database through transport flush.
         -- Pgwire closes the connection if cancellation interrupts a result write.
 

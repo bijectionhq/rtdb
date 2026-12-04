@@ -1166,7 +1166,9 @@ impl Node {
             return Err(Anomaly::incorrect("rtdb/multi-attachment", "An attachment requires a reservation from this node"));
         }
         let budget = driver.placement_budget().map(|(memory, cpu)| (Arc::clone(memory), Arc::clone(cpu)));
-        let token = self.catalog.placement_for(&name);
+        let token = self.catalog.placement_for(&name, crate::PlacementAt {
+            database: placement.installation, version: placement.directory_epoch, segment: placement.segment,
+        });
         let serving = crate::database::PlacedServingAttachment { driver, placement, token, budget };
         self.attach_local_driver(name, rtdb_format::config::default_database_config(), Some(serving), Some(permit.0))
             .await?.ok_or_else(closed)
@@ -4487,7 +4489,7 @@ impl SessionPlacement {
     fn attachment(&self, current: Option<Arc<Database>>) -> Weak<Database> {
         let mut attachment = self.attachment.lock();
         if let (Some(current), Some(token)) = (current, &self.token)
-            && current.placement_token().is_some_and(|continued| Arc::ptr_eq(continued, token))
+            && current.placement_token().is_some_and(|continued| continued.continues(token))
         {
             *attachment = Arc::downgrade(&current);
         }
@@ -4614,7 +4616,7 @@ impl NativeSessionService {
         if self.node.catalog.reopen_settled(database, deadline).await { return true; }
         let Some(token) = self.placement.as_ref().and_then(|placement| placement.token.as_ref()) else { return false };
         let placed = self.node.catalog.database(database).is_ok_and(|current| {
-            current.placement_token().is_some_and(|continued| Arc::ptr_eq(continued, token))
+            current.placement_token().is_some_and(|continued| continued.continues(token))
         });
         placed && tokio::time::timeout_at(deadline, tokio::time::sleep(REOPEN_PAUSE)).await.is_ok()
     }

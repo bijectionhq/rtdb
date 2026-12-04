@@ -332,6 +332,7 @@ impl Mount {
                 ApplicationPlacement {
                     installation: database,
                     directory_epoch: db_writer.placement,
+                    segment: 0,
                 },
                 permit,
             )
