@@ -340,7 +340,7 @@ async fn park_leaves_no_live_rows_and_a_successor_opens_from_the_parked_root() {
     let parked = writer.park().await.unwrap();
     assert!(parked.through.0 > last.basis.position(), "the parked root covers the write and the publications after it");
     assert_eq!(parked.through.0 + 1, parked.publish_at.0);
-    assert_eq!(writer.retained_floor(), Some(Lsn(parked.publish_at.0)));
+    assert_eq!(writer.retained_floor(), Some(Lsn(1)), "a park trims nothing: its segment goes whole, under the parked root's checkpoint");
     assert!(writer.head().live().last_writes().is_empty());
     assert!(!writer.parking, "admission reopens once parking returns");
 
@@ -2964,7 +2964,6 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
 }
 
 #[tokio::test]
-#[ignore = "s0 lane: a reader's replay of a fork child never woken refuses rtdb/log-unavailable before it reads"]
 async fn a_pending_edge_pins_the_parents_newest_root_by_name_whatever_the_registry_says() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

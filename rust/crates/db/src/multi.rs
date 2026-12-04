@@ -1050,6 +1050,10 @@ impl MultiDatabase {
 
     async fn refresh(&mut self) -> Result<()> {
         Box::pin(async move {
+        // Opened from a Cold head with no seat: its root is its whole state, and there is no tail to ask the log for.
+        if self.stream.seat().is_none() && self.committed.is_some() {
+            return self.refresh_ledgers().await;
+        }
         match self.replay(None).await {
             // A successor fenced the seat: this residence keeps the prefix it has and no longer writes.
             Err(error) if error.code == "rtdb/writer-fenced" && self.committed.is_some() => {
