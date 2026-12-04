@@ -227,7 +227,7 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: `dev/doc/tx.allium` read basis and `dev/doc/fts.allium` `CapturedReadAdmission`
 
 ## P21 Per-page erase successors, punctures and the audit's coverage
-- status: written
+- status: written 235f19a931
 - claimed: codex-rtdb 2026-12-04T17:04:00+01:00
 - proof: `0322bfd981` covers page successors and stale derived files.
   The incident laws cover the retained inventory of listed erases, deadline rereads, unreadable deadlines, and the original returned error.
