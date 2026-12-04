@@ -46,6 +46,14 @@
       "require": {
         "each session attempt guards its resolved operations with its claim": "let\\s+resolved\\s+=\\s+match\\s+std::mem::replace\\(&mut first,\\s+FirstAttempt::None\\)\\s+\\{[\\s\\S]*?FirstAttempt::None\\s+=>\\s+match\\s+fresh\\.resolve\\(\\)\\.await\\s+\\{\\s+Ok\\(resolved\\)\\s+=>\\s+resolved,[\\s\\S]*?let\\s+request\\s+=\\s+request\\(key\\.clone\\(\\),\\s+resolved,\\s+fingerprint,\\s+memory\\)\\?;\\s+match\\s+send\\(writer,\\s+request,\\s+cancellation\\)\\.await\\?[\\s\\S]*?fn\\s+request\\(key:\\s+Vec<u8>,\\s+resolved:\\s+ResolvedWrite,[\\s\\S]*?guards:\\s+vec!\\[Guard::Unchanged\\(resolved\\.claim\\)\\],\\s+ops:\\s+resolved\\.ops,"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "the placed claim uses the retained time of its exact cut": "pub\\(crate\\)\\s+fn\\s+exact\\(reads:\\s*&Reads<'_>,\\s*head:\\s*Cut,\\s*basis:\\s*Basis\\)\\s*->\\s*Result<Cut>\\s*\\{\\s*if\\s+basis\\.database_id\\(\\)\\s*!=\\s*head\\.basis\\.database_id\\(\\)\\s*\\|\\|\\s*basis\\.position\\(\\)\\s*>\\s*head\\.basis\\.position\\(\\)\\s*\\{[^}]*return\\s+Err\\([^}]*\\);\\s*\\}\\s*if\\s+basis\\s*==\\s*head\\.basis\\s*\\{\\s*return\\s+Ok\\(head\\);\\s*\\}\\s*let\\s+position\\s*=\\s*basis\\.position\\(\\);\\s*let\\s+system_time\\s*=\\s*match\\s+reads\\.batch_time\\(position\\)\\?\\s*\\{\\s*Some\\(recorded\\)\\s*=>\\s*recorded,\\s*None\\s+if\\s+position\\s*==\\s*0\\s*=>\\s*Timestamp::MIN,\\s*None\\s*=>\\s*\\{\\s*return\\s+Err\\(Anomaly::new\\(\\s*AnomalyCategory::NotFound,\\s*\\\"rtdb/unknown-basis\\\","
+      }
     }
   ]
 }

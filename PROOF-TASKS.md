@@ -599,7 +599,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Classic source resolution after the placed cutover
 
-- status: todo (placed correspondence and guard laws written; remaining correspondence cleanup)
+- status: written
 - claimed: codex-rtdb 2026-12-04T18:02:15+01:00
 - proof: The Verus correspondence sources and funded shell bind placed transaction ordering, original booking and certificate checks, and tracked session claims.
   The writer replay regression regresses the clock after a takeover and checks that the new receipt advances the applied predecessor before replaying the committed head.
@@ -613,17 +613,15 @@ No prover runs until the final pass: a written task names its checker command in
 - proof: The placed claim laws cover half-open ranges, a prior key in the range and a valid-time expiry at the decision clock.
   The shell binds row erasure and generation, valid-time crossings, and the table-wide fallback for compound indexes.
   The standalone classic range validator mounts and controls are retired.
-- files: `verification/verus/system_time/proof.rs` and `verification/verus/temporal_admission/proof.rs` include `rust/crates/resolve/src/resolver.rs` as a whole-file correspondence source.
-  The deferred Rust items are `SqlResolve::head_receipt_time`, `Resolving::source_abort`, and the classic private-replay, bounded-retry and placed-attempt branches in `Resolving::build_source`.
-  Their dependencies include `Resolve::head_receipt_time` and `ResolveInput::SourceAbort` in `rust/crates/tx/src/resolve.rs` and the retry and retention helpers in `rust/crates/resolve/src/resolver/`.
-  The `idempotency_window` Verus area separately mounts `rust/crates/tx/src/idempotency_window.rs` and `rust/crates/tx/src/guard_attribution.rs`.
-  The P31 shell `verification/rtdb/shells/funded-clock-range.json` binds the funded slot and terms time, exclusive deadline, and changed-frontier range check to `resolver.rs`.
+- files: `verification/verus/system_time/proof.rs`, `verification/verus/temporal_admission/proof.rs`, and `verification/rtdb/shells/funded-clock-range.json`.
+- proof: The placed guard recovers the recorded time at its original cut.
+  An unavailable nonzero cut is refused, while the initial position uses the minimum timestamp.
+  The placed system-time driver uses the applied writer predecessor after a takeover.
 - obligation: Narrow the correspondence sources to the surviving funded writer clock and the placed claim's read and range checks before removing the classic resolver branches and their exclusive dependencies.
   Preserve the Multi SQL retry and refusal paths, system-time smoothing, and the admission of retained records.
 - maps-to: `allium/rtdb-multi.allium` `SessionWritesUseTheWriter`
 - mutation-controls: Rebind the P31 shell checks to the surviving funded clock and the placed claim's range checks.
-  The P7 `verify_system_time_replay` driver in `verification/run.py` mutates `self.smooth(log_time)` in `Resolving::source_abort` and runs `source_abort_stages_only_its_aborted_row_and_smooths_time`.
-  Retarget the control to writer ordering before removing that abort path or its fixture.
+  The P7 `verify_system_time_replay` driver in `verification/run.py` removes the predecessor from the placed writer's clock assignment and checks the takeover regression.
 
 ## Erasure crate source cutover (codex-erasure-crate)
 

@@ -313,6 +313,11 @@ class ShellTests(unittest.TestCase):
 
     def test_placed_claim_checks_point_erasure_valid_boundaries_and_compound_ranges(self):
         for law, original, replacement in (
+            ("the placed claim uses the retained time of its exact cut",
+             "Some(recorded) => recorded,\n        None if position == 0 => Timestamp::MIN,",
+             "Some(_) => head.system_time,\n        None if position == 0 => Timestamp::MIN,"),
+            ("the placed claim uses the retained time of its exact cut",
+             "None if position == 0 => Timestamp::MIN,", "None => Timestamp::MIN,"),
             ("a claimed point checks its erase and current generation before accepting",
              "rows.reads().erased_after(table, *iid, cut.system_time)?", "false"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
