@@ -61,6 +61,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let clock = Arc::clone(&time);
     let memory = MemoryBudget::new(64 << 20);
     let options = DomainOptions {
+        runtime_clock: &TestHostClock,
         drift_micros: 5,
         limits: rtdb_index::catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
         fold_meta_limits: rtdb_index_meta::FoldMetaLimits::default(),
@@ -138,3 +139,11 @@ async fn documents(head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<Mem
 }
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
+
+struct TestHostClock;
+
+impl rtdb_types::HostClock for TestHostClock {
+    fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
+    fn steady_now(&self) -> std::time::Instant { std::time::Instant::now() }
+    fn wall_now(&self) -> std::time::SystemTime { std::time::SystemTime::now() }
+}

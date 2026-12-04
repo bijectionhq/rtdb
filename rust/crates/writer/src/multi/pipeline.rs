@@ -1968,7 +1968,8 @@ impl WriteView<'_> {
         let floor = inherited.into_iter().chain(supplied).max();
         let clock = Arc::clone(&self.database.clock);
         let skew = self.database.options.drift_micros;
-        async move { rtdb_tx::transact::sample_store_clock(&*clock, floor, skew).await }
+        let runtime_clock = self.database.options.runtime_clock;
+        async move { rtdb_tx::transact::sample_store_clock(&*clock, runtime_clock, floor, skew).await }
     }
 
     pub(super) fn append_authority(&self, epoch: Epoch) -> Result<Authority> {

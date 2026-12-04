@@ -3,7 +3,7 @@ mod azure;
 mod cloudwatch;
 mod points;
 
-use std::{sync::Arc, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{sync::Arc, time::{Duration, UNIX_EPOCH}};
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_observe::{CatalogMetric, CatalogMetrics};
@@ -29,12 +29,13 @@ impl MetricExportHandle {
 }
 
 pub struct MetricsExporter {
+    clock: &'static dyn rtdb_types::HostClock,
     handle: MetricExportHandle, metrics: Arc<dyn CatalogMetrics>, publishers: Vec<Publisher>,
     _reservation: Arc<MemoryReservation>,
 }
 impl MetricsExporter {
     /// Initializes configured clients without starting a task; the server owns and joins `run`.
-    pub async fn open(modules: &[ModuleSettings], metrics: Arc<dyn CatalogMetrics>, memory: Arc<MemoryBudget>) -> Result<Option<(MetricExportHandle, Self)>> {
+    pub async fn open(modules: &[ModuleSettings], metrics: Arc<dyn CatalogMetrics>, memory: Arc<MemoryBudget>, clock: &'static dyn rtdb_types::HostClock) -> Result<Option<(MetricExportHandle, Self)>> {
         if modules.is_empty() { return Ok(None); }
         let reservation = memory.reserve(modules.len().checked_mul(4096).and_then(|size| size.checked_add(4096)).ok_or_else(|| invalid("Metric publisher allocation size overflow"))?)?;
         let mut publishers = Vec::with_capacity(modules.len());
@@ -48,20 +49,20 @@ impl MetricsExporter {
                     { let _ = namespace; return Err(Anomaly::unsupported("rtdb.metrics/cloudwatch-not-compiled", "CloudWatch metrics require the cloudwatch server feature")); }
                 }
             };
-            let now = wall_time_millis();
+            let now = wall_time_millis(clock);
             let random = uuid::Uuid::new_v4().as_u128() as u64;
             let offset = (random % 48_000).saturating_sub(2) as i64;
             let delay = STEP - now.rem_euclid(STEP) + 2 + offset;
-            publishers.push(Publisher { value, next: Instant::now() + Duration::from_millis(delay as u64), busy: false, last_published_step: 0 });
+            publishers.push(Publisher { value, next: Instant::from_std(clock.runtime_now()) + Duration::from_millis(delay as u64), busy: false, last_published_step: 0 });
         }
         let handle = MetricExportHandle { stop: CancellationToken::new() };
-        Ok(Some((handle.clone(), Self { handle, metrics, publishers, _reservation: reservation })))
+        Ok(Some((handle.clone(), Self { handle, metrics, publishers, clock, _reservation: reservation })))
     }
 
     /// Drives rollover and publication until the handle closes, then joins sends and exports the final partial step.
     pub async fn run(mut self) {
-        let now = wall_time_millis();
-        let mut roll = tokio::time::interval_at(Instant::now() + Duration::from_millis((STEP - now.rem_euclid(STEP) + 1) as u64), Duration::from_millis(STEP as u64));
+        let now = wall_time_millis(self.clock);
+        let mut roll = tokio::time::interval_at(Instant::from_std(self.clock.runtime_now()) + Duration::from_millis((STEP - now.rem_euclid(STEP) + 1) as u64), Duration::from_millis(STEP as u64));
         roll.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut pending = Publications::new();
         let mut last_polled_step = None;
@@ -70,14 +71,14 @@ impl MetricsExporter {
             tokio::select! {
                 biased;
                 _ = self.handle.stop.cancelled() => break,
-                _ = roll.tick() => { let now = wall_time_millis(); self.metrics.roll_step(now, false); last_polled_step = Some(now / STEP); }
+                _ = roll.tick() => { let now = wall_time_millis(self.clock); self.metrics.roll_step(now, false); last_polled_step = Some(now / STEP); }
                 Some((index, result)) = pending.next(), if !pending.is_empty() => { self.publishers[index].busy = false; report(result); }
                 _ = tokio::time::sleep_until(next) => {
-                    let now = Instant::now();
+                    let now = Instant::from_std(self.clock.runtime_now());
                     for (index, publisher) in self.publishers.iter_mut().enumerate() {
                         if publisher.next > now { continue; }
                         while publisher.next <= now { publisher.next += Duration::from_millis(STEP as u64); }
-                        if !publisher.busy { publisher.busy = true; publisher.last_published_step = wall_time_millis() / STEP; pending.push(publish(index, Arc::clone(&publisher.value), Arc::clone(&self.metrics))); }
+                        if !publisher.busy { publisher.busy = true; publisher.last_published_step = wall_time_millis(self.clock) / STEP; pending.push(publish(index, Arc::clone(&publisher.value), Arc::clone(&self.metrics), self.clock)); }
                     }
                 }
             }
@@ -87,23 +88,23 @@ impl MetricsExporter {
     async fn close_exports(&mut self, pending: &mut Publications, last_polled_step: Option<i64>) {
         let flush = self.publishers.iter().enumerate().filter_map(|(index, publisher)| (!publisher.busy && last_polled_step.is_some_and(|step| step > publisher.last_published_step)).then_some(index)).collect::<Vec<_>>();
         while let Some((index, result)) = pending.next().await { self.publishers[index].busy = false; report(result); }
-        for index in flush { pending.push(publish(index, Arc::clone(&self.publishers[index].value), Arc::clone(&self.metrics))); }
+        for index in flush { pending.push(publish(index, Arc::clone(&self.publishers[index].value), Arc::clone(&self.metrics), self.clock)); }
         while let Some((_, result)) = pending.next().await { report(result); }
-        self.metrics.roll_step(wall_time_millis(), true);
-        for (index, publisher) in self.publishers.iter().enumerate() { pending.push(publish(index, Arc::clone(&publisher.value), Arc::clone(&self.metrics))); }
+        self.metrics.roll_step(wall_time_millis(self.clock), true);
+        for (index, publisher) in self.publishers.iter().enumerate() { pending.push(publish(index, Arc::clone(&publisher.value), Arc::clone(&self.metrics), self.clock)); }
         while let Some((_, result)) = pending.next().await { report(result); }
     }
 }
 impl Drop for MetricsExporter { fn drop(&mut self) { self.handle.close(); } }
 
-fn publish(index: usize, publisher: Arc<dyn MetricPublisher>, metrics: Arc<dyn CatalogMetrics>) -> BoxFuture<'static, (usize, Result<()>)> {
+fn publish(index: usize, publisher: Arc<dyn MetricPublisher>, metrics: Arc<dyn CatalogMetrics>, clock: &'static dyn rtdb_types::HostClock) -> BoxFuture<'static, (usize, Result<()>)> {
     async move {
-        let work = async { let rows = metrics.sample_step().await?; publisher.publish(rows.rows(), wall_time_millis()).await };
+        let work = async { let rows = metrics.sample_step().await?; publisher.publish(rows.rows(), wall_time_millis(clock)).await };
         let result = tokio::time::timeout(Duration::from_secs(60), work).await.unwrap_or_else(|_| Err(invalid("Metric publication deadline expired")));
         (index, result)
     }.boxed()
 }
-fn wall_time_millis() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_millis().min(i64::MAX as u128) as i64).unwrap_or(0) }
+fn wall_time_millis(clock: &dyn rtdb_types::HostClock) -> i64 { clock.wall_now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_millis().min(i64::MAX as u128) as i64).unwrap_or(0) }
 fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.metrics/export", message) }
 fn report(result: Result<()>) { if let Err(error) = result { ::tracing::warn!("Metric export failed: {error}"); } }
 
@@ -125,7 +126,7 @@ mod tests {
     async fn configured_cloudwatch_requires_its_compiled_backend() {
         let memory = MemoryBudget::new(1 << 22);
         let registry = rtdb_metrics::Registry::new("fixture", Arc::clone(&memory)).unwrap();
-        let result = MetricsExporter::open(&[ModuleSettings::CloudWatch { namespace: "fixture".into() }], registry, memory).await;
+        let result = MetricsExporter::open(&[ModuleSettings::CloudWatch { namespace: "fixture".into() }], registry, memory, rtdb_node::process_clock()).await;
         assert!(matches!(result, Err(error) if error.code == "rtdb.metrics/cloudwatch-not-compiled"));
     }
     #[tokio::test]
@@ -135,7 +136,7 @@ mod tests {
         registry.record_error(ExecutionError::Transaction);
         let sink = Arc::new(Sink { samples: std::sync::Mutex::new(Vec::new()) });
         let handle = MetricExportHandle { stop: CancellationToken::new() };
-        let exporter = MetricsExporter { handle: handle.clone(), metrics: registry.clone(), publishers: vec![Publisher { value: sink.clone(), next: Instant::now() + Duration::from_secs(60), busy: false, last_published_step: i64::MAX }], _reservation: memory.reserve(4096).unwrap() };
+        let exporter = MetricsExporter { clock: rtdb_node::process_clock(), handle: handle.clone(), metrics: registry.clone(), publishers: vec![Publisher { value: sink.clone(), next: Instant::now() + Duration::from_secs(60), busy: false, last_published_step: i64::MAX }], _reservation: memory.reserve(4096).unwrap() };
         handle.close(); exporter.run().await;
         assert_eq!(*sink.samples.lock().unwrap(), vec![1.0]);
         assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, count, .. } if name == "tx.error" && *count == 1.0)));
@@ -153,7 +154,7 @@ mod tests {
         let metrics: Arc<dyn CatalogMetrics> = Arc::new(StepFixture { step: AtomicUsize::new(1), memory: Arc::clone(&memory) });
         let sink = Arc::new(Sink { samples: std::sync::Mutex::new(Vec::new()) });
         let handle = MetricExportHandle { stop: CancellationToken::new() };
-        let mut exporter = MetricsExporter { handle, metrics: Arc::clone(&metrics), publishers: vec![Publisher { value: sink.clone(), next: Instant::now(), busy: true, last_published_step: 0 }], _reservation: memory.reserve(4096).unwrap() };
+        let mut exporter = MetricsExporter { clock: rtdb_node::process_clock(), handle, metrics: Arc::clone(&metrics), publishers: vec![Publisher { value: sink.clone(), next: Instant::now(), busy: true, last_published_step: 0 }], _reservation: memory.reserve(4096).unwrap() };
         let mut pending = Publications::new(); pending.push(publish(0, sink.clone(), metrics));
         exporter.close_exports(&mut pending, Some(1)).await;
         assert_eq!(*sink.samples.lock().unwrap(), vec![1.0, 2.0]);

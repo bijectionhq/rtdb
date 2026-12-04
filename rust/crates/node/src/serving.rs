@@ -131,13 +131,13 @@ impl Changes {
     }
 
     pub async fn poll_workload<Admitted, E>(
-        &self, workload: Option<&dyn Workload>, cancellation: &CancellationToken,
+        &self, workload: Option<&dyn Workload>, clock: &dyn rtdb_types::HostClock, cancellation: &CancellationToken,
         mut admit: impl FnMut() -> Admitted, map_anomaly: impl Fn(Anomaly) -> E, cancelled: impl FnOnce() -> E,
     ) -> std::result::Result<(ChangePage, WorkloadReadCut), E>
     where
         Admitted: std::future::Future<Output = std::result::Result<WorkloadReadCut, E>>,
     {
-        let started = Instant::now();
+        let started = clock.runtime_now();
         let mut applied = match workload {
             Some(workload) => Some(workload.watch_applied().await),
             None => None,
@@ -147,13 +147,13 @@ impl Changes {
             let cut = admit().await?;
             let workload = workload.ok_or_else(|| map_anomaly(workload::denied()))?;
             let page = workload.changes_workload_root(self.clone(), cut.basis, cancellation).await.map_err(&map_anomaly)?;
-            let remaining = self.wait.saturating_sub(started.elapsed());
+            let remaining = self.wait.saturating_sub(clock.runtime_now().saturating_duration_since(started));
             let answered = !page.groups.is_empty() || page.restored.is_some()
                 || self.until.is_some() && page.complete || remaining.is_zero();
             let Some(applied) = applied.as_mut().filter(|_| !answered) else {
                 return Ok((page, cut));
             };
-            let change = applied.changed(Instant::now() + remaining);
+            let change = applied.changed(Instant::from_std(clock.runtime_now()) + remaining);
             let Some(changed) = cancellation.run_until_cancelled(change).await else {
                 return Err(cancelled());
             };

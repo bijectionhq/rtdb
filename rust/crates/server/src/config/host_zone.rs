@@ -4,8 +4,8 @@ use rtdb_java_date::LegacyTimeZone;
 
 /// The host's time zone, as XTDB's pgwire server takes it from `Clock/systemDefaultZone`:
 /// the startup environment's `TZ`, else the zone `/etc/localtime` links to or is a copy of under `/usr/share/zoneinfo`.
-pub(crate) fn host_timezone(environment: &impl Fn(&str) -> Option<String>) -> Result<String> {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX));
+pub(crate) fn host_timezone(environment: &impl Fn(&str) -> Option<String>, wall: SystemTime) -> Result<String> {
+    let now = wall.duration_since(UNIX_EPOCH).map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX));
     host_timezone_from(environment("TZ").as_deref(), Path::new("/etc/localtime"), Path::new("/usr/share/zoneinfo"), now)
 }
 

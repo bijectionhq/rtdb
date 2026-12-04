@@ -726,7 +726,7 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
     control.route_new("n", &p, Tier::Standard).await.expect("route");
     let db = created(&x, "n").await;
-    let edge = Edge::new(registers.clone(), Cell::new("c"), Duration::from_secs(60), None);
+    let edge = Edge::new(registers.clone(), Cell::new("c"), Duration::from_secs(60), None, &crate::TestHostClock);
     // The edge caches a ring in which only x exists.
     let resolved = edge.resolve("n").await.expect("resolve");
     assert_eq!(resolved.candidates.iter().map(|candidate| candidate.key.node.as_str()).collect::<Vec<_>>(), vec!["x"]);

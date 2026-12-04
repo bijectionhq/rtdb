@@ -29,7 +29,7 @@ impl CatalogUsers for CatalogFixtures {
 }
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 async fn placed() -> Placed {
-    Placed::start(NodeServices::local(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures))).await
+    Placed::start(NodeServices::local(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), crate::process_clock())).await
 }
 async fn rows(mut cursor: QueryCursor) -> Vec<Vec<Value>> {
     let mut rows = Vec::new();

@@ -36,7 +36,7 @@ use super::decide::Outcome;
 use super::lifecycle::{CellLifecycle, checked, millis};
 use super::rank::{self, K, Neighbourhood};
 use super::seam::{Fut, Owed, SourcePoll};
-use rtdb_identity::{Clock as _, SystemClock};
+use rtdb_identity::Clock as _;
 
 /// How long a parked database's `source` timer waits before it polls upstream again, while upstream is caught up.
 pub const SOURCE_POLL_EVERY: Duration = Duration::from_secs(60);
@@ -226,9 +226,9 @@ pub struct Runner {
 
 impl Runner {
     /// Runs passes every `every` until cancelled.
-    pub async fn run(self: Arc<Self>, every: Duration, cancellation: CancellationToken) {
+    pub async fn run(self: Arc<Self>, every: Duration, clock: &dyn rtdb_types::HostClock, cancellation: CancellationToken, clock: &'static dyn rtdb_types::HostClock) {
         loop {
-            if let Err(error) = self.pass(SystemClock.unix_millis()).await {
+            if let Err(error) = self.pass(clock.unix_millis()).await {
                 tracing::warn!(target: "rtdb_multi::timers", code = %error.code, "A timer pass failed; the next pass retries");
             }
             tokio::select! {

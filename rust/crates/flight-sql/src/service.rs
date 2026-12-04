@@ -22,10 +22,10 @@ use store_drain::{REQUEST_STORE_DRAIN_HEADER, STORE_DRAIN_PROOF_HEADER};
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
 
-fn routed_answer_deadline(grant: Option<DeliveryDeadline>, streaming: bool) -> Option<DeliveryDeadline> {
+fn routed_answer_deadline(grant: Option<DeliveryDeadline>, streaming: bool, clock: &'static dyn rtdb_types::HostClock) -> Option<DeliveryDeadline> {
     if !streaming { return grant; }
     // Later batches may load encrypted objects whose delivery grants last only one answer window.
-    let window = DeliveryDeadline::answer_window(&rtdb_metrics::ProcessClock);
+    let window = DeliveryDeadline::answer_window(clock);
     Some(grant.map_or(window, |grant| grant.earlier(window)))
 }
 
@@ -150,6 +150,7 @@ impl Drop for Call {
     fn drop(&mut self) { self.cancellation.cancel(); self._lease.take(); }
 }
 impl Call {
+    pub(crate) fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { self.service.0.node.runtime_clock() }
     #[cfg(feature = "multi")]
     pub(crate) fn hold_adapter_attachment(&mut self, database: &rtdb_node::Database) {
         if self._active_call.is_none() {
@@ -183,7 +184,7 @@ impl Call {
     ) -> Result<(tonic::metadata::MetadataMap, Option<DeliveryDeadline>), Status> {
         let mut headers = self.response(())?.metadata().clone();
         let cutoff = if self.routed_delivery {
-            routed_answer_deadline(grant.transport_deadline(), streaming)
+            routed_answer_deadline(grant.transport_deadline(), streaming, self.runtime_clock())
         } else { None };
         if let Some(cutoff) = cutoff {
             let wire = cutoff.wire_nanos().ok_or_else(|| Status::unavailable("Flight answer deadline cannot be routed"))?;
@@ -274,6 +275,7 @@ impl rtdb_flight_wire::ExchangeCall<rtdb_node::Database, rtdb_auth::Principal> f
     fn principal(&self) -> &Arc<rtdb_auth::Principal> { &self.call.session.caller.principal }
     fn database_name(&self) -> &str { &self.call.database }
     fn cancellation(&self) -> &CancellationToken { &self.call.cancellation }
+    fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { self.call.runtime_clock() }
     fn memory(&self) -> &Arc<MemoryBudget> { self.call.memory() }
 
     fn attachment(&mut self) -> Result<Arc<rtdb_node::Database>, Status> {
@@ -318,8 +320,9 @@ impl Service {
     pub fn new(node: Node, auth: Arc<Authenticator>, config: FlightConfig, clock: Arc<dyn Clock>, cancellation: CancellationToken, status: watch::Sender<ServerStatus>, binding: Binding) -> rtdb_types::Result<Self> {
         let memory = Arc::clone(node.memory());
         let clock: Arc<dyn Fn() -> rtdb_types::Timestamp + Send + Sync> = Arc::new(move || clock.now());
-        let exact_reads = Registry::new(clock.clone(), memory.clone());
-        Ok(Self(Arc::new(Inner { sessions: Registry::new(clock.clone(), memory.clone()), transactions: Registry::new(clock.clone(), memory.clone()), prepared: Registry::new(clock, memory), exact_read_slots: Arc::new(Semaphore::new(64)), exact_reads, v1: Default::default(), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(config.maximum_concurrent_calls)), node, config, binding, cancellation, status })))
+        let runtime_clock = node.runtime_clock();
+        let exact_reads = Registry::new(clock.clone(), memory.clone(), runtime_clock);
+        Ok(Self(Arc::new(Inner { sessions: Registry::new(clock.clone(), memory.clone(), runtime_clock), transactions: Registry::new(clock.clone(), memory.clone(), runtime_clock), prepared: Registry::new(clock, memory, runtime_clock), exact_read_slots: Arc::new(Semaphore::new(64)), exact_reads, v1: Default::default(), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(config.maximum_concurrent_calls)), node, config, binding, cancellation, status })))
     }
     pub(crate) fn standalone_custody_owner(&self) -> Option<&'static str> {
         matches!(&self.0.binding, Binding::Standalone).then_some("xtdb")
@@ -1167,7 +1170,7 @@ mod tests {
         let long = plaintext.grant().await.unwrap().holding(HeldView::recovery(Arc::new(())),
             Some(Arc::new(ReadLease::until(tokio::time::Instant::now() + Duration::from_secs(60), &rtdb_metrics::ProcessClock))));
         let long = long.transport_deadline().unwrap();
-        let selected = routed_answer_deadline(Some(long), true).unwrap();
+        let selected = routed_answer_deadline(Some(long), true, rtdb_node::process_clock()).unwrap();
         assert!(long.covers(selected));
         assert!(!selected.covers(long));
         assert!(DeliveryDeadline::answer_window(&rtdb_metrics::ProcessClock).covers(selected));
@@ -1175,8 +1178,8 @@ mod tests {
         let short = plaintext.grant().await.unwrap().holding(HeldView::recovery(Arc::new(())),
             Some(Arc::new(ReadLease::until(tokio::time::Instant::now() + Duration::from_secs(5), &rtdb_metrics::ProcessClock))));
         let short = short.transport_deadline().unwrap();
-        let selected = routed_answer_deadline(Some(short), true).unwrap();
+        let selected = routed_answer_deadline(Some(short), true, rtdb_node::process_clock()).unwrap();
         assert!(short.covers(selected) && selected.covers(short));
-        assert!(routed_answer_deadline(Some(long), false).unwrap().covers(long));
+        assert!(routed_answer_deadline(Some(long), false, rtdb_node::process_clock()).unwrap().covers(long));
     }
 }

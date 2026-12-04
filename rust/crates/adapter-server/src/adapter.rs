@@ -702,7 +702,7 @@ struct AdmittedChanges {
 
 #[async_trait::async_trait]
 impl ChangesBackend for AdmittedChanges {
-    fn clock(&self) -> &dyn rtdb_types::HostClock { &rtdb_metrics::ProcessClock }
+    fn clock(&self) -> &dyn rtdb_types::HostClock { self.call.clock }
 
     async fn changes(&self, request: &ChangesRequest, wait: ChangeWait) -> Outcome<ChangePoll> {
         self.call.bound_scope().await?;
@@ -768,6 +768,7 @@ impl RegisteredRoute {
 }
 
 pub struct AdapterCall {
+    clock: &'static dyn rtdb_types::HostClock,
     pub database: Arc<Database>,
     pub principal: Arc<Principal>,
     pub cancellation: CancellationToken,
@@ -874,6 +875,7 @@ impl AdapterServer {
         let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
 
         let admitted = AdapterCall {
+            clock: call.runtime_clock(),
             database,
             principal,
             cancellation: call.cancellation().clone(),

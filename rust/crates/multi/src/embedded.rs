@@ -40,9 +40,9 @@ struct Attached {
 
 impl EmbeddedNode {
     /// Starts the node `arguments` describe, serving `configuration`, and attaches the database `name`.
-    pub async fn open(arguments: &Arguments, configuration: NodeConfiguration, name: &str) -> Result<Self> {
+    pub async fn open(arguments: &Arguments, configuration: NodeConfiguration, name: &str, runtime_clock: &'static dyn rtdb_types::HostClock) -> Result<Self> {
         rtdb_lineage::validate_deployment_name(name)?;
-        let node = start_node(arguments, configuration).await?;
+        let node = start_node(arguments, configuration, runtime_clock).await?;
         match attach(&node, name).await {
             Ok(attached) => Ok(Self { node, attached }),
             Err(error) => {

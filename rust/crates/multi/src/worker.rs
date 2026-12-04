@@ -11,7 +11,7 @@
 use std::time::Duration;
 
 use rtdb_directory::{NodeId, Registers};
-use rtdb_identity::{Clock as _, SystemClock};
+use rtdb_identity::Clock as _;
 use rtdb_directory::registers::member::{MemberRecord, MemberRole};
 use rtdb_identity::NodeIdentity;
 use rtdb_types::Result;
@@ -21,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 use rtdb_cell::databases::JobService;
 
 pub struct WorkerSettings {
+    pub clock: &'static dyn rtdb_types::HostClock,
     pub identity: NodeIdentity,
     pub registers: Registers,
     pub jobs: std::sync::Arc<dyn JobService>,
@@ -36,7 +37,7 @@ pub struct WorkerSettings {
 
 /// Runs a worker until cancelled, then withdraws its member record.
 pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToken) -> Result<()> {
-    let WorkerSettings { identity, registers, jobs, listener, addr, zone, member_ttl, cache, peer_cache } = settings;
+    let WorkerSettings { clock, identity, registers, jobs, listener, addr, zone, member_ttl, cache, peer_cache } = settings;
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let node = NodeId::new(identity.node().to_string());
     // A worker has no writer key: no head ever names it.
@@ -44,7 +45,7 @@ pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToke
         role: MemberRole::Worker,
         zone: zone.clone(), addr: addr.clone(), key_digest: String::new(), peer_cache: peer_cache.clone(), cache: cache.clone(),
         reads_up_to: rtdb_writer::FormatFloor::READ.v as u32, draining, utilization: 0.0,
-        expires_at: SystemClock.unix_millis() + member_ttl.as_millis() as i64,
+        expires_at: clock.unix_millis() + member_ttl.as_millis() as i64,
     };
     let refresh = {
         let (registers, pool, node, cancellation, record) = (registers.clone(), pool.clone(), node.clone(), cancellation.clone(), record.clone());

@@ -68,6 +68,7 @@ pub struct DomainOptions {
     /// The bytes of the buffer pool every database of the domain reads its units through.
     pub buffer_bytes: usize,
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+    pub runtime_clock: &'static dyn rtdb_types::HostClock,
     /// How long a control plane waits before another pass over a disposal still in progress.
     pub disposal_pace: Duration,
     /// The derived artefacts the domain's jobs build, one builder per database.
@@ -316,6 +317,7 @@ impl DomainStorage {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
         let options = MultiOptions {
             database: db_id,
+            runtime_clock: self.options.runtime_clock,
             drift_micros: self.options.drift_micros,
             limits: self.options.limits,
             fold_meta_limits: self.options.fold_meta_limits,

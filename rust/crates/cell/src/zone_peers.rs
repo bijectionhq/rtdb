@@ -14,7 +14,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use rtdb_directory::{Millis, NodeId as MemberNode, Pool, Registers};
-use rtdb_identity::{Clock as _, SystemClock};
+use rtdb_identity::Clock as _;
 use rtdb_directory::registers::member::MemberRecord;
 use rtdb_storage::peer_cache::{NodeId, ZonePeers};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -70,6 +70,7 @@ pub fn cache_lifetime(root: &Path) -> Result<Uuid> {
 /// list is served while one refresh runs in the background, because `ZonePeers::peers` is called on the read path and
 /// never waits.
 pub struct RosterPeers {
+    clock: &'static dyn rtdb_types::HostClock,
     registers: Registers,
     pool: Pool,
     zone: String,
@@ -80,24 +81,24 @@ pub struct RosterPeers {
 
 #[derive(Default)]
 struct Snapshot {
-    read_at: Option<tokio::time::Instant>,
+    read_at: Option<std::time::Instant>,
     peers: Vec<(NodeId, SocketAddr, Millis)>,
 }
 
 impl RosterPeers {
-    pub fn new(registers: Registers, pool: Pool, zone: String) -> Arc<Self> {
+    pub fn new(registers: Registers, pool: Pool, zone: String, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> {
         Arc::new_cyclic(|this| Self {
-            registers, pool, zone, this: this.clone(), snapshot: parking_lot::Mutex::default(), refreshing: AtomicBool::new(false),
+            registers, pool, zone, clock, this: this.clone(), snapshot: parking_lot::Mutex::default(), refreshing: AtomicBool::new(false),
         })
     }
 
     /// Reads the roster now. A failed read keeps the previous list until the next refresh.
     pub async fn refresh(&self) {
         match self.read().await {
-            Ok(peers) => *self.snapshot.lock() = Snapshot { read_at: Some(tokio::time::Instant::now()), peers },
+            Ok(peers) => *self.snapshot.lock() = Snapshot { read_at: Some(self.clock.runtime_now()), peers },
             Err(error) => {
                 tracing::debug!(code = %error.code, "Could not read the zone's peer caches; keeping the previous list");
-                self.snapshot.lock().read_at = Some(tokio::time::Instant::now());
+                self.snapshot.lock().read_at = Some(self.clock.runtime_now());
             }
         }
     }
@@ -126,8 +127,8 @@ impl ZonePeers for RosterPeers {
     fn peers(&self) -> Vec<(NodeId, SocketAddr)> {
         let (stale, peers): (bool, Vec<(NodeId, SocketAddr)>) = {
             let snapshot = self.snapshot.lock();
-            let now = SystemClock.unix_millis();
-            let stale = snapshot.read_at.is_none_or(|at| at.elapsed() >= PEERS_FRESH);
+            let now = self.clock.unix_millis();
+            let stale = snapshot.read_at.is_none_or(|at| self.clock.runtime_now().saturating_duration_since(at) >= PEERS_FRESH);
             (stale, snapshot.peers.iter().filter(|(_, _, expires_at)| *expires_at > now).map(|(id, addr, _)| (*id, *addr)).collect())
         };
         if stale

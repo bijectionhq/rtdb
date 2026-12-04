@@ -21,6 +21,7 @@ pub(crate) const CLOSE: &str = "rtdb.v1.CloseExactRead";
 const MAX_TTL_MILLIS: u32 = 2_000;
 
 pub(crate) struct ExactRead {
+    clock: &'static dyn rtdb_types::HostClock,
     pub(crate) session: String,
     database: Arc<Database>,
     pub(super) basis: Basis,
@@ -35,7 +36,7 @@ pub(crate) struct ExactRead {
 
 impl ExactRead {
     pub(super) fn check(&self) -> Result<(), Status> {
-        if self.cancellation.is_cancelled() || Instant::now() >= self.deadline {
+        if self.cancellation.is_cancelled() || Instant::from_std(self.clock.runtime_now()) >= self.deadline {
             return Err(expired());
         }
         self.context.check_cancelled().map_err(error::anomaly)
@@ -107,7 +108,7 @@ impl Service {
             .basis
             .ok_or_else(|| error::incorrect("Exact read requires a Basis"))?;
         let ttl = Duration::from_millis(u64::from(request.ttl_millis));
-        let deadline = Instant::now() + ttl;
+        let deadline = self.0.node.runtime_now() + ttl;
         let permit = Arc::clone(&self.0.exact_read_slots)
             .try_acquire_owned()
             .map_err(|_| Status::resource_exhausted("All exact read scopes are in use"))?;
@@ -180,6 +181,7 @@ impl Service {
             }),
         };
         let read = Arc::new(ExactRead {
+            clock: self.0.node.runtime_clock(),
             session: call.session.id.clone(),
             database,
             basis,

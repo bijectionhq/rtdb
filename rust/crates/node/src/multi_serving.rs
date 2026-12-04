@@ -36,6 +36,7 @@ mod work_gate;
 pub use work_gate::WriterWorkGate;
 
 pub(crate) struct MultiSqlDelivery {
+    pub(crate) clock: &'static dyn rtdb_types::HostClock,
     pub(crate) catalog: Arc<DatabaseCatalog>,
     pub(crate) name: String,
     pub(crate) attachment: Weak<Database>,
@@ -57,7 +58,7 @@ impl MultiSqlDelivery {
             return Ok(attachment);
         }
         let token = &self.token;
-        let deadline = tokio::time::Instant::now() + crate::REOPEN_WAIT;
+        let deadline = Instant::from_std(self.clock.runtime_now()) + crate::REOPEN_WAIT;
         loop {
             if let Ok(current) = self.catalog.database(&self.name)
                 && current.placement_token().continues(token)
@@ -98,6 +99,7 @@ impl rtdb_storage::sealing::PlaintextReleaseCheck for MultiSqlDelivery {
 }
 
 pub struct MultiServing {
+    clock: &'static dyn rtdb_types::HostClock,
     database: Arc<Mutex<MultiDatabase>>,
     writes: Arc<WritePipeline>,
     jobs: std::sync::Mutex<Option<CancellationToken>>,
@@ -395,7 +397,7 @@ impl MultiServing {
                     crate::serving::require_store_closure_ready(&head, &self.storage, &watch.ranges, watch.after).await?;
                     let touches = crate::serving::store_touches(&head, &self.storage, &self.memory, watch.after, through).await?;
                     let result = watch.inspect_page(&touches, floor)?;
-                    if StoreWatch::answers(&result) || Instant::now() >= watch.deadline {
+                    if StoreWatch::answers(&result) || self.runtime_now() >= watch.deadline {
                         return Ok(result);
                     }
                     drop(head);
@@ -446,8 +448,11 @@ impl MultiServing {
     /// The writer this serves; the control plane drives its writer epoch through it.
     pub fn database(&self) -> &Arc<Mutex<MultiDatabase>> { &self.database }
 
+    fn runtime_now(&self) -> Instant { self.clock.runtime_now().into() }
+
     /// Serves `database`, reading its files through the database's own pool, confined to its fork family.
     pub fn new(database: MultiDatabase, memory: Arc<MemoryBudget>) -> Self {
+        let clock = database.runtime_clock();
         let buffers = database.buffers();
         let database_id = database.database_id();
         let tokens = database.token_authority();
@@ -462,6 +467,7 @@ impl MultiServing {
         let database = Arc::new(Mutex::new(database));
         let writes = Arc::new(WritePipeline::start(Arc::clone(&database)));
         Self {
+            clock,
             database_id,
             tokens,
             features,
@@ -762,7 +768,7 @@ impl MultiServing {
             return Ok(false);
         };
         kinds.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
-        let running = RunningSource { cancellation: CancellationToken::new(), activity: IngestActivity::new(Arc::clone(&self.writes)) };
+        let running = RunningSource { cancellation: CancellationToken::new(), activity: IngestActivity::new(Arc::clone(&self.writes), self.clock) };
         let port = Arc::clone(&running.activity) as Arc<dyn IngestPort>;
         tokio::spawn(source_ingest::run(
             Uuid::from_bytes(self.database_id), kinds.clone(), Arc::clone(&self.database), port, running.cancellation.clone(),
@@ -921,14 +927,14 @@ impl ServingDriver for MultiServing {
         cancellation.run_until_cancelled(async {
             let work = self.work_gate.as_ref().map(|gate| gate.enter()).transpose()?;
             let writer = self.writer_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
-            let started = Instant::now();
+            let started = self.runtime_now();
             if !groups.is_empty() {
                 let head = self.current_head().await?;
                 crate::serving::custody::check_delivery(&head.meta, &self.tokens.custody_vault(), groups).await?;
             }
             if work.is_none() && writer.is_none() { return Ok(None); }
             let deadline = started + rtdb_storage::sealing::PLAINTEXT_DELIVERY_WINDOW;
-            Ok(Some(rtdb_storage::sealing::ReleasePermit::new(deadline, (work, writer), &rtdb_metrics::ProcessClock)))
+            Ok(Some(rtdb_storage::sealing::ReleasePermit::new(deadline, (work, writer), self.clock)))
         }).await.ok_or_else(interrupted)?
     }
 }
@@ -968,7 +974,7 @@ impl Feed for MultiServing {
             }
             cancellation
                 .run_until_cancelled(async {
-                    let start = Instant::now();
+                    let start = self.runtime_now();
                     let mut applied = self.database.lock().await.watch_applied();
                     loop {
                         applied.mark_seen();
@@ -978,11 +984,11 @@ impl Feed for MultiServing {
                             scan.open_changes(&mut page).await?;
                         }
                         drop(head);
-                        let remaining = request.wait.saturating_sub(start.elapsed());
+                        let remaining = request.wait.saturating_sub(self.runtime_now().saturating_duration_since(start));
                         if !page.groups.is_empty() || page.restored.is_some() || request.until.is_some() && page.complete || remaining.is_zero() {
                             return Ok(page);
                         }
-                        applied.changed(Instant::now() + remaining).await?;
+                        applied.changed(self.runtime_now() + remaining).await?;
                     }
                 })
                 .await
@@ -1112,9 +1118,9 @@ impl Adapter for MultiServing {
         use rtdb_storage::{HeldView, IoRegion, ReadLease, sealing::{PLAINTEXT_DELIVERY_WINDOW, PlaintextView}};
 
         self.serve(async {
-            let deadline = Instant::now() + PLAINTEXT_DELIVERY_WINDOW;
-            let lease = Arc::new(ReadLease::until(deadline, &rtdb_metrics::ProcessClock));
-            let view = PlaintextView::new(Arc::clone(&self.memory), &rtdb_metrics::ProcessClock);
+            let deadline = self.runtime_now() + PLAINTEXT_DELIVERY_WINDOW;
+            let lease = Arc::new(ReadLease::until(deadline, self.clock));
+            let view = PlaintextView::new(Arc::clone(&self.memory), self.clock);
             let rows = cancellation.run_until_cancelled(view.reading(async {
                 let head = Arc::new(self.current_head().await?);
                 let held = HeldView::catalog_at(
@@ -1150,7 +1156,7 @@ impl Adapter for MultiServing {
             loop {
                 applied.mark_seen();
                 if self.current_head().await?.cut().basis.position() > observed { return Ok(()); }
-                applied.changed(Instant::now() + Duration::from_secs(30)).await?;
+                applied.changed(self.runtime_now() + Duration::from_secs(30)).await?;
             }
         }).await.unwrap_or_else(|| Err(Anomaly::new(AnomalyCategory::Interrupted, "xtdb/operation-cancelled", "Operation was cancelled")))
     }
@@ -1351,7 +1357,7 @@ impl Custody for MultiServing {
                 let head = self.current_head().await?;
                 let vault = self.tokens.custody_vault().with_origins(head.meta.custody().origins());
                 for &group in groups { vault.check_readable(group).await?; }
-                crate::serving::custody_release::check_release_cut(self, &head, writer, groups, crate::Clock::now(&crate::SystemClock), cancellation).await
+                crate::serving::custody_release::check_release_cut(self, &head, writer, groups, crate::Clock::now(&self.clock), cancellation).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1387,7 +1393,7 @@ impl RowVisibility for MultiServing {
                           scope: &ServingScope, cancellation: &CancellationToken) -> Result<QueryView> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let deadline = Instant::now() + Duration::from_secs(30);
+                let deadline = self.runtime_now() + Duration::from_secs(30);
                 let mut applied = self.database.lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
@@ -1399,7 +1405,7 @@ impl RowVisibility for MultiServing {
                             }
                             return Ok(view);
                         }
-                        Err(error) if error.is(AnomalyKind::BasisAhead) && Instant::now() < deadline => {
+                        Err(error) if error.is(AnomalyKind::BasisAhead) && self.runtime_now() < deadline => {
                             drop(head);
                             applied.changed(deadline).await?;
                         }
@@ -1428,7 +1434,7 @@ impl RowVisibility for MultiServing {
                             cancellation: &CancellationToken) -> Result<ChangePage> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let start = Instant::now();
+                let start = self.runtime_now();
                 let mut applied = self.database.lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
@@ -1438,11 +1444,11 @@ impl RowVisibility for MultiServing {
                         scan.open_changes(&mut page).await?;
                     }
                     drop(head);
-                    let remaining = request.wait.saturating_sub(start.elapsed());
+                    let remaining = request.wait.saturating_sub(self.runtime_now().saturating_duration_since(start));
                     if !page.groups.is_empty() || page.restored.is_some() || request.until.is_some() && page.complete || remaining.is_zero() {
                         return Ok(page);
                     }
-                    applied.changed(Instant::now() + remaining).await?;
+                    applied.changed(self.runtime_now() + remaining).await?;
                 }
             }).await.ok_or_else(interrupted)?
         }).await
@@ -3549,7 +3555,7 @@ mod tests {
 
     #[tokio::test]
     async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_placed_afresh() {
-        let services = crate::NodeServices::local(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed));
+        let services = crate::NodeServices::local(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed), crate::process_clock());
         let (node, driver) = crate::Node::open(crate::NodeOptions::default(), services)
             .await.unwrap();
         tokio::spawn(driver.run());
@@ -3558,6 +3564,7 @@ mod tests {
         cell.create(db_id).await;
         let produced = attach(&node, &cell, "tenant", db_id, 2, 1).await;
         let delivery = |attachment: &Arc<Database>| MultiSqlDelivery {
+            clock: node.runtime_clock(),
             catalog: Arc::clone(node.catalog()), name: "tenant".into(), attachment: Arc::downgrade(attachment),
             token: Arc::clone(attachment.placement_token()), groups: BTreeSet::new(), inflight: None,
         };

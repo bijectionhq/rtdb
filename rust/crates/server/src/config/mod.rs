@@ -180,28 +180,28 @@ impl NodeConfiguration {
         self
     }
 
-    pub fn from_yaml(text: &str) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), false) }
+    pub fn from_yaml(text: &str, wall: std::time::SystemTime) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), false, wall) }
     #[cfg(feature = "multi")]
-    pub fn from_hosted_yaml(text: &str) -> Result<Self> {
+    pub fn from_hosted_yaml(text: &str, wall: std::time::SystemTime) -> Result<Self> {
         let environment = |name: &str| std::env::var(name).ok();
         let mut value = parse_yaml(text)?;
         reject_retired_compactor_setting(&value)?;
         hosted::check(&value)?;
         resolve_env_vars(&mut value, &environment)?;
-        let config = Self::from_value(value, &environment, false)?;
+        let config = Self::from_value(value, &environment, false, wall)?;
         hosted::require_kms_key_home(config.domain_storage.as_ref())?;
         Ok(config)
     }
 
     /// A loopback Multi process persists both its objects and keys on local disk.
     #[cfg(feature = "multi")]
-    pub fn from_local_multi_yaml(text: &str) -> Result<Self> {
+    pub fn from_local_multi_yaml(text: &str, wall: std::time::SystemTime) -> Result<Self> {
         let environment = |name: &str| std::env::var(name).ok();
         let mut value = parse_yaml(text)?;
         reject_retired_compactor_setting(&value)?;
         hosted::check_local(&value)?;
         resolve_env_vars(&mut value, &environment)?;
-        let config = Self::from_value(value, &environment, false)?;
+        let config = Self::from_value(value, &environment, false, wall)?;
         if !matches!(config.domain_storage.as_ref().map(|settings| &settings.objects),
             Some(DomainObjects::Files(path)) if path.is_absolute())
         {
@@ -210,14 +210,14 @@ impl NodeConfiguration {
         Ok(config)
     }
 
-    pub fn from_ingest_yaml(text: &str) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), true) }
-    pub fn from_yaml_with_environment(text: &str, environment: &impl Fn(&str) -> Option<String>, ingest: bool) -> Result<Self> {
+    pub fn from_ingest_yaml(text: &str, wall: std::time::SystemTime) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), true, wall) }
+    pub fn from_yaml_with_environment(text: &str, environment: &impl Fn(&str) -> Option<String>, ingest: bool, wall: std::time::SystemTime) -> Result<Self> {
         let mut value = if text.trim().is_empty() { Yaml::Mapping(Default::default()) } else { parse_yaml(text)? };
         reject_retired_compactor_setting(&value)?;
         resolve_env_vars(&mut value, environment)?;
-        Self::from_value(value, environment, ingest)
+        Self::from_value(value, environment, ingest, wall)
     }
-    fn from_value(value: Yaml, environment: &impl Fn(&str) -> Option<String>, ingest: bool) -> Result<Self> {
+    fn from_value(value: Yaml, environment: &impl Fn(&str) -> Option<String>, ingest: bool, wall: std::time::SystemTime) -> Result<Self> {
         let mut fields = YamlFields::new(value, "node")?;
         let mut primary = default_database_config();
         let mut local_log_uses_clock = false;
@@ -246,7 +246,7 @@ impl NodeConfiguration {
         // As XTDB's `parse-long`, a value that is not a signed 64-bit integer keeps the default.
         let join_build_rows = environment("XTDB_JOIN_SPILL_THRESHOLD").and_then(|text| join_threshold(&text)).unwrap_or(100_000);
         let query_spill_limit_bytes = query_spill_limit(fields.take("query"), environment)?;
-        let host_timezone = host_zone::host_timezone(environment)?;
+        let host_timezone = host_zone::host_timezone(environment, wall)?;
         let key_vaults = KeyVaultSettings::decode(environment);
         let generate_series_end_exclusive = environment("XTDB_GENERATE_SERIES_END_EXCLUSIVE").is_some_and(|value|value.eq_ignore_ascii_case("true"));
         let default_erasure = DefaultErasureSettings {

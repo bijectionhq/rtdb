@@ -8,7 +8,7 @@ use super::{NodeConfiguration, invalid};
 impl NodeConfiguration {
     /// Decodes the data-only Clojure configuration surface and reports ignored top-level keys.
     /// Only `#env` is added to the EDN reader; JVM object constructors and reader evaluation are unavailable.
-    pub fn from_edn_with_environment(text: &str, environment: &impl Fn(&str) -> Option<String>) -> Result<(Self, Vec<String>)> {
+    pub fn from_edn_with_environment(text: &str, environment: &impl Fn(&str) -> Option<String>, wall: std::time::SystemTime) -> Result<(Self, Vec<String>)> {
         let mut root = rtdb_xtql::read(text)?;
         expand_environment(&mut root, environment)?;
         let mut output = Mapping::new();
@@ -47,7 +47,7 @@ impl NodeConfiguration {
             if converted != Yaml::Null || target == "server" { output.insert(Yaml::String(target.into()), converted); }
         }
         if !modules.is_empty() { output.insert("modules".into(), Yaml::Sequence(modules)); }
-        Ok((Self::from_value(Yaml::Mapping(output), environment, false)?, warnings))
+        Ok((Self::from_value(Yaml::Mapping(output), environment, false, wall)?, warnings))
     }
 }
 

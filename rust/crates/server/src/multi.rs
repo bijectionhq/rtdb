@@ -33,7 +33,7 @@ mod storage {
     /// are sealed by Logkeeper's client under each segment's own key `K_S`.
     pub async fn domain_storage(
         configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>,
-        cache: Option<&Arc<DiskCache>>,
+        cache: Option<&Arc<DiskCache>>, runtime_clock: &'static dyn rtdb_types::HostClock,
     ) -> Result<DomainStorage> {
         let settings = configuration.domain_storage.as_ref().ok_or_else(|| {
             Anomaly::incorrect("rtdb.multi/domain-storage", "A placed node requires a domainStorage section")
@@ -41,7 +41,7 @@ mod storage {
         let domain = settings.domain.clone();
         tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's storage domain");
         let store: Arc<dyn ObjectStore> = match &settings.objects {
-            DomainObjects::Files(directory) => Arc::new(LocalStore::open(directory.join("objects").join(domain.as_str()), &rtdb_metrics::ProcessClock)?),
+            DomainObjects::Files(directory) => Arc::new(LocalStore::open(directory.join("objects").join(domain.as_str()), runtime_clock)?),
             DomainObjects::S3 { bucket, prefix } => {
                 let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
                 let mut objects = rtdb_s3::S3Config::new(bucket.clone());
@@ -53,8 +53,9 @@ mod storage {
         let keys = crate::resources::domain_key_service(settings).await?;
         let keyrings = crate::resources::domain_keyrings(settings).await?;
         let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
-        let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(|| Timestamp(chrono::Utc::now().timestamp_micros()));
+        let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(move || rtdb_node::Clock::now(&runtime_clock));
         let options = DomainOptions {
+            runtime_clock,
             drift_micros: CLOCK_DRIFT_MICROS,
             limits: LIMITS,
             fold_meta_limits: FoldMetaLimits::default(),

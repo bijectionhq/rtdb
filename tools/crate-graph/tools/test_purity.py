@@ -23,7 +23,10 @@ with tempfile.TemporaryDirectory(prefix='purity-fixture-') as d:
         (root / f'rust/crates/{name}/src/lib.rs').write_text(src)
         return {'id': name, 'name': f'rtdb-{name}', 'manifest_path': str(root / f'rust/crates/{name}/Cargo.toml'),
                 'dependencies': [], 'targets': [{'kind': ['lib'], 'name': f'rtdb_{name}', 'src_path': str(root / f'rust/crates/{name}/src/lib.rs')}]}
-    pkgs = [crate('types', PURE), crate('storage', KERNEL), crate('node', KERNEL), crate('log', PACED), crate('adapter', PACED)]
+    pkgs = [crate('types', PURE), crate('storage', KERNEL), crate('node', 'mod runtime_clock;'), crate('log', PACED), crate('adapter', PACED)]
+    node = root / 'rust/crates/node/src'
+    injection = 'pub fn process_clock() -> HostClock { ProcessClock }\n'
+    (node / 'runtime_clock.rs').write_text(injection)
     meta = root / 'meta.json'
     meta.write_text(json.dumps({'workspace_root': str(root / 'rust'), 'workspace_members': [p['id'] for p in pkgs], 'packages': pkgs}))
     allow = root / 'allow'
@@ -86,6 +89,24 @@ with tempfile.TemporaryDirectory(prefix='purity-fixture-') as d:
     (root / 'rust/crates/java-date/src/lib.rs').write_text(PURE + 'fn more() { let _ = std::fs::read("x"); }\n')
     rc, out = run('--write-moves')
     checks.append(('--write-moves refuses a rise in a renamed crate', rc == 1 and 'rose' in out, out))
+
+    (root / 'rust/crates/java-date/src/lib.rs').write_text(PURE)
+    (node / 'lib.rs').write_text(
+        'mod runtime_clock;\nuse tokio::time::Instant as Tick;\n'
+        'fn p() { let t = Tick::now(); t.elapsed(); SystemTime::now(); }\n'
+        '#[tokio::test] async fn fixture() { Tick::now(); }\n'
+    )
+    rc, out = run('--check')
+    checks.append(('serving catches aliased samples and elapsed and skips standalone tests',
+                   rc == 1 and '2 ambient runtime-clock reads' in out and '1 ambient clock reads' in out
+                   and '(lines 3, 3)' in out and 'runtime_clock.rs' not in out, out))
+    rc, out = run('--write')
+    checks.append(('clock ports cannot be replaced with allowlist entries', rc == 1 and 'injected host clock' in out, out))
+    (node / 'lib.rs').write_text('mod runtime_clock;')
+    (node / 'runtime_clock.rs').write_text(injection + 'fn outside_wiring() { let _ = ProcessClock; }\n')
+    rc, out = run('--check')
+    checks.append(('the process adapter only belongs to the composition function',
+                   rc == 1 and 'runtime_clock.rs: 1 ambient runtime-clock' in out, out))
 
 failed = [(n, x) for n, ok, x in checks if not ok]
 for n, x in failed: print('FAIL:', n, x if x is not None else '')

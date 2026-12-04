@@ -54,20 +54,20 @@ impl ParsedYamlDocument {
     pub fn allocation_bound(&self) -> usize { *self.charges.bytes.borrow() }
 
     /// The same environment must be supplied for implicit settings as for explicit `!Env` expansion.
-    pub fn into_node_configuration(self, environment: &impl ConfigurationEnvironment, ingest: bool) -> Result<ParsedConfiguration> {
-        let configuration = NodeConfiguration::from_value(self.value, &|name| self.charges.environment(name, environment), ingest);
+    pub fn into_node_configuration(self, environment: &impl ConfigurationEnvironment, ingest: bool, wall: std::time::SystemTime) -> Result<ParsedConfiguration> {
+        let configuration = NodeConfiguration::from_value(self.value, &|name| self.charges.environment(name, environment), ingest, wall);
         self.charges.check()?;
         Ok(ParsedConfiguration { configuration: configuration?, warnings: Vec::new(), charges: self.charges })
     }
 }
 impl ParsedConfiguration {
-    pub fn from_yaml(text: &str, environment: &impl ConfigurationEnvironment, memory: &Arc<MemoryBudget>, ingest: bool) -> Result<Self> {
-        ParsedYamlDocument::from_yaml(text, environment, memory)?.into_node_configuration(environment, ingest)
+    pub fn from_yaml(text: &str, environment: &impl ConfigurationEnvironment, memory: &Arc<MemoryBudget>, ingest: bool, wall: std::time::SystemTime) -> Result<Self> {
+        ParsedYamlDocument::from_yaml(text, environment, memory)?.into_node_configuration(environment, ingest, wall)
     }
 
-    pub fn from_edn(text: &str, environment: &impl ConfigurationEnvironment, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn from_edn(text: &str, environment: &impl ConfigurationEnvironment, memory: &Arc<MemoryBudget>, wall: std::time::SystemTime) -> Result<Self> {
         let charges = Charges::new(text, memory)?;
-        let parsed = NodeConfiguration::from_edn_with_environment(text, &|name| charges.environment(name, environment));
+        let parsed = NodeConfiguration::from_edn_with_environment(text, &|name| charges.environment(name, environment), wall);
         charges.check()?;
         let (configuration, warnings) = parsed?;
         Ok(Self { configuration, warnings, charges })

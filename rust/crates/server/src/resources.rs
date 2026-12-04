@@ -8,7 +8,7 @@ use crate::config::NodeConfiguration;
 
 /// Opens the disk cache `config` names, with its metric registration; the caller closes the cache once its readers join.
 pub(crate) fn open_disk_cache(
-    config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>,
+    config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>, clock: &'static dyn rtdb_types::HostClock,
 ) -> Result<(Option<Arc<DiskCache>>, Vec<rtdb_metrics::MetricRegistration>)> {
     let Some(settings) = &config.disk_cache else { return Ok((None, Vec::new())) };
     std::fs::create_dir_all(&settings.path).map_err(disk_error)?;
@@ -16,7 +16,7 @@ pub(crate) fn open_disk_cache(
         Some(bytes) => bytes,
         None => (fs2::total_space(&settings.path).map_err(disk_error)? as f64 * settings.maximum_ratio) as u64,
     };
-    let cache = DiskCache::open(&settings.path, capacity, Arc::clone(memory), &rtdb_metrics::ProcessClock)?;
+    let cache = DiskCache::open(&settings.path, capacity, Arc::clone(memory), clock)?;
     let registration = rtdb_storage::cache_metrics::register_disk_cache(metrics, Arc::clone(&cache))?;
     Ok((Some(cache), vec![registration]))
 }
@@ -24,7 +24,9 @@ pub(crate) fn open_disk_cache(
 /// The external source kinds a Multi node runs, by binding kind, each dereferencing a binding's credential through
 /// `credentials`, its storage domain's key home.
 #[cfg(feature = "multi")]
-pub fn source_factories(credentials: &Arc<dyn rtdb_tx::external_source::SourceCredentials>, memory: &Arc<MemoryBudget>) -> rtdb_tx::external_source::SourceFactories {
+pub fn source_factories(credentials: &Arc<dyn rtdb_tx::external_source::SourceCredentials>, memory: &Arc<MemoryBudget>, clock: &'static dyn rtdb_types::HostClock) -> rtdb_tx::external_source::SourceFactories {
+    #[cfg(not(feature = "kafka-connect"))]
+    let _ = clock;
     #[allow(unused_mut)]
     let mut sources = rtdb_tx::external_source::SourceFactories::new();
     #[cfg(feature = "pg-source")]
@@ -34,7 +36,7 @@ pub fn source_factories(credentials: &Arc<dyn rtdb_tx::external_source::SourceCr
     }
     #[cfg(feature = "kafka-connect")]
     {
-        let factory = rtdb_node::KafkaConnectSourceFactory::new(Arc::clone(credentials), Arc::clone(memory), Arc::new(rtdb_node::SystemClock));
+        let factory = rtdb_node::KafkaConnectSourceFactory::new(Arc::clone(credentials), Arc::clone(memory), Arc::new(clock));
         sources.insert("xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig".into(), Arc::new(factory));
     }
     #[cfg(not(any(feature = "pg-source", feature = "kafka-connect")))]

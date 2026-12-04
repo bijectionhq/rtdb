@@ -44,6 +44,7 @@ impl ConnectionDriver {
         if let Some(observer) = self.node.execution_observer() { observer.connection_event(rtdb_observe::ConnectionEvent::Opened); }
         let sample = point_trace::selects_application(settings.parameters.get("application_name").map(String::as_str));
         let gateway = settings.gateway_session_state;
+        let clock = self.node.runtime_clock();
         let mut protocol = crate::protocol::ProtocolSession::new(session, self.node, self.config.clone(), settings, Arc::clone(&registration.slot));
         let (read, write) = tokio::io::split(rtdb_query::DeliveryIo::new(stream));
         let mut reader = Reader::new(read, Arc::clone(&memory)); let mut writer = Writer::new(tokio::io::BufWriter::with_capacity(64 * 1024, write), memory).through_gateway(gateway);
@@ -73,7 +74,7 @@ impl ConnectionDriver {
                         None => std::future::pending::<()>().await,
                     }
                 } => {
-                    protocol.expire_portals(tokio::time::Instant::now());
+                    protocol.expire_portals(clock.runtime_now().into());
                     continue;
                 },
                 _ = self.draining.cancelled(), if !protocol.extended() => break Ok(()),

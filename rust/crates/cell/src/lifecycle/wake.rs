@@ -1,7 +1,7 @@
 use rtdb_writer::Roll;
 use rtdb_directory::Db;
 use rtdb_directory::registers::suspension::WriterAdmission;
-use rtdb_identity::{Clock as _, SystemClock};
+use rtdb_identity::Clock as _;
 use rtdb_log::log_error;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -119,7 +119,7 @@ impl CellLifecycle {
             Reseal::Reseal => {}
         }
         // Timer before decision: a roll's CAS, in place or by teardown, installs a segment of this node.
-        let awake = awake_marker(&self.options.pool, db, SystemClock.unix_millis(), self.options.timing.awake);
+        let awake = awake_marker(&self.options.pool, db, self.clock.unix_millis(), self.options.timing.awake);
         self.arm(&awake, None).await?;
         match writer.roll().await? {
             Roll::InPlace(_) => {

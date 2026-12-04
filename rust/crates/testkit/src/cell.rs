@@ -997,7 +997,7 @@ pub fn node(registers: &Registers, storage: &Arc<FakeStorage>, logs: Vec<(Pool, 
     };
     let storage: Arc<dyn Storage> = Arc::clone(storage) as Arc<dyn Storage>;
     let pools = Pools(logs.into_iter().map(|(pool, (log, _))| (pool, log)).collect());
-    let lifecycle = CellLifecycle::new(registers.clone(), Arc::new(pools), storage, options).expect("lifecycle");
+    let lifecycle = CellLifecycle::new(registers.clone(), Arc::new(pools), storage, options, &crate::TestHostClock).expect("lifecycle");
     Node { lifecycle, log, handle }
 }
 

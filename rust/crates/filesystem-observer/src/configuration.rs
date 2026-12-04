@@ -26,7 +26,7 @@ pub fn validate_configuration(text: &str, environment: BTreeMap<String,String>) 
     if text.len()>1024*1024 || environment.len()>1024 || environment.iter().any(|(k,v)|k.len()>4096 || v.len()>65536) { return Err("configuration validation input limit exceeded".into()); }
     let memory=MemoryBudget::new(256*1024*1024);
     let environment_bytes=serde_json::to_vec(&environment)?;
-    let parsed=ParsedConfiguration::from_yaml(text,&Environment(environment),&memory,false)?;
+    let parsed=ParsedConfiguration::from_yaml(text,&Environment(environment),&memory,false,std::time::UNIX_EPOCH)?;
     let config=parsed.configuration();
     if config.fixed_databases.is_some() || config.playground || config.disk_cache.is_some() || !config.remotes.is_empty() {
         return Err("filesystem performance requires ordinary local-only node configuration without remote aliases or disk cache".into());

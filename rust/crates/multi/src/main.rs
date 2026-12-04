@@ -66,15 +66,16 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         use rtdb_metrics::logging::{LogConfig, LogOutput, install, process_environment};
         install(LogConfig::from_environment(process_environment())?, LogOutput::Stderr)?;
     }
+    let clock = rtdb_node::process_clock();
     match command.as_str() {
         "help" | "--help" | "-h" => { print!("{HELP}"); Ok(()) }
-        "node" => node(&arguments).await,
-        "worker" => worker(&arguments).await,
-        "ingress" => ingress(&arguments).await,
+        "node" => node(&arguments, clock).await,
+        "worker" => worker(&arguments, clock).await,
+        "ingress" => ingress(&arguments, clock).await,
         "control" => {
             let ready = local_ready_file(&arguments)?;
             if arguments.present("local") { local_process_arguments(&arguments, "listen")?; }
-            let (identity, _standing, _renewal) = identity(&arguments).await?;
+            let (identity, _standing, _renewal) = identity(&arguments, clock).await?;
             let registers = registers(arguments.required("registers")?).await?;
             let tier = match arguments.optional("lifecycle-tier") {
                 None | Some("standard") => rtdb_directory::registers::route::Tier::Standard,
@@ -94,30 +95,30 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                     "control": listener.local_addr().map_err(io)?,
                 }))?;
             }
-            rtdb_multi::control::run_control(identity, registers, listener, lifecycle, cancellation).await
+            rtdb_multi::control::run_control(identity, registers, listener, lifecycle, clock, cancellation).await
         }
         "admin" => {
             let request = serde_json::from_str(arguments.required("request")?)
                 .map_err(|error| usage(format!("--request is not an admin request: {error}")))?;
-            operator(&arguments, "control", Request::Admin(request)).await
+            operator(&arguments, clock, "control", Request::Admin(request)).await
         }
         "move" => {
             let to = arguments.optional("to").map(str::to_owned);
             let db_id = parse_db_id(arguments.required("db-id")?)?;
-            operator(&arguments, "node", Request::Move { db_id, to }).await
+            operator(&arguments, clock, "node", Request::Move { db_id, to }).await
         }
-        "drain" => operator(&arguments, "node", Request::Drain).await,
-        "source-credential" => source_credential(&arguments).await,
+        "drain" => operator(&arguments, clock, "node", Request::Drain).await,
+        "source-credential" => source_credential(&arguments, clock).await,
         _ => Err(usage(format!("Unknown command {command}"))),
     }
 }
 
 /// `node`: the agent, the relay and the serving engine. `SIGTERM` drains (OD-SP12); the agent's exit stops the process.
-async fn node(arguments: &Arguments) -> Result<()> {
+async fn node(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock) -> Result<()> {
     let ready = local_ready_file(arguments)?;
-    let configuration = configuration(arguments, "peer")?;
+    let configuration = configuration(arguments, "peer", clock)?;
     let cancellation = process_cancellation(arguments)?;
-    let started = start_node(arguments, configuration).await?;
+    let started = start_node(arguments, configuration, clock).await?;
     if let Some(path) = ready {
         let ready = publish_local_node(path, &started, &cancellation).await;
         if let Err(error) = ready {
@@ -167,9 +168,9 @@ async fn publish_local_node(
     }))
 }
 
-async fn worker(arguments: &Arguments) -> Result<()> {
-    let mut configuration = configuration(arguments, "listen")?;
-    let (identity, _standing, _renewal) = identity(arguments).await?;
+async fn worker(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock) -> Result<()> {
+    let mut configuration = configuration(arguments, "listen", clock)?;
+    let (identity, _standing, _renewal) = identity(arguments, clock).await?;
     let registers = registers(arguments.required("registers")?).await?;
     // `--cache`, like the node's, when the configuration names no disk cache.
     if configuration.disk_cache.is_none() && let Some(path) = arguments.optional("cache") {
@@ -182,10 +183,10 @@ async fn worker(arguments: &Arguments) -> Result<()> {
     // The worker's disk cache: its jobs read their inputs through it, its lifetime orders the worker in `rank`, and the
     // zone's peers read it over mTLS.
     let disk = match &configuration.disk_cache {
-        Some(settings) => Some(DiskCache::open(&settings.path, settings.maximum_bytes.unwrap_or(WORKER_CACHE_BYTES), Arc::clone(&memory), &rtdb_metrics::ProcessClock)?),
+        Some(settings) => Some(DiskCache::open(&settings.path, settings.maximum_bytes.unwrap_or(WORKER_CACHE_BYTES), Arc::clone(&memory), clock)?),
         None => None,
     };
-    let jobs = rtdb_cell::databases::jobs(rtdb_server::multi::domain_storage(&configuration, &identity.scope(), &memory, disk.as_ref()).await?);
+    let jobs = rtdb_cell::databases::jobs(rtdb_server::multi::domain_storage(&configuration, &identity.scope(), &memory, disk.as_ref(), clock).await?);
     let zone = arguments.optional("zone").unwrap_or("local").to_owned();
     let cancellation = cancel_on_signal();
     let mut peer_tasks = tokio::task::JoinSet::new();
@@ -194,6 +195,7 @@ async fn worker(arguments: &Arguments) -> Result<()> {
         let lifetime = zone_peers::cache_lifetime(&settings.path)?;
         cache = Some(lifetime.hyphenated().to_string());
         let peer = process::PeerCache {
+            clock: clock,
             identity: &identity, registers: registers.clone(), zone: zone.clone(),
             settings: &configuration.peer_cache, cache: Arc::clone(opened), lifetime, memory: &memory,
             bind: SocketAddr::new(listening.ip(), peer_cache_port(arguments)?), advertise_host: arguments.optional("advertise-host"),
@@ -201,6 +203,7 @@ async fn worker(arguments: &Arguments) -> Result<()> {
         peer_cache = process::join(peer, cancellation.clone(), &mut peer_tasks).await?;
     }
     let settings = WorkerSettings {
+        clock,
         identity, registers, jobs, listener, addr, zone,
         member_ttl: AgentOptions::default().member_ttl,
         cache, peer_cache,
@@ -218,7 +221,7 @@ async fn worker(arguments: &Arguments) -> Result<()> {
 const WORKER_CACHE_BYTES: u64 = 1 << 30;
 
 
-async fn ingress(arguments: &Arguments) -> Result<()> {
+async fn ingress(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock) -> Result<()> {
     let cell = rtdb_directory::Cell::new(arguments.required("cell")?);
     let registers = registers(arguments.required("registers")?).await?;
     let mut listeners = vec![tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?];
@@ -234,13 +237,13 @@ async fn ingress(arguments: &Arguments) -> Result<()> {
         node_client_port: arguments.number("node-client-port", defaults.node_client_port)?,
         ..defaults
     };
-    process::run_ingress(IngressSettings { cell, registers, listeners, options }, cancel_on_signal()).await
+    process::run_ingress(IngressSettings { cell, registers, listeners, options, clock }, cancel_on_signal()).await
 }
 
 /// `admin`, `move` and `drain`: one request to the process at `--<to>`, answered once.
-async fn operator(arguments: &Arguments, to: &str, request: Request) -> Result<()> {
-    let (identity, _standing, _renewal) = identity(arguments).await?;
-    let dialer = Dialer::new(identity, rtdb_multi::control::ACT_TIMEOUT)?;
+async fn operator(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock, to: &str, request: Request) -> Result<()> {
+    let (identity, _standing, _renewal) = identity(arguments, clock).await?;
+    let dialer = Dialer::new(identity, rtdb_multi::control::ACT_TIMEOUT, Arc::new(clock))?;
     match dialer.request(arguments.required(to)?, &request).await?.0 {
         Answer::Done => Ok(()),
         Answer::Admin(reply) => print(&reply),
@@ -258,9 +261,9 @@ fn print(answer: &impl serde::Serialize) -> Result<()> {
 
 
 /// `source-credential`: one credential stored in the storage domain's key home.
-async fn source_credential(arguments: &Arguments) -> Result<()> {
+async fn source_credential(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock) -> Result<()> {
     let yaml = std::fs::read_to_string(arguments.required("config")?).map_err(io)?;
-    let configuration = if arguments.present("local") { NodeConfiguration::from_local_multi_yaml(&yaml)? } else { NodeConfiguration::from_hosted_yaml(&yaml)? };
+    let configuration = if arguments.present("local") { NodeConfiguration::from_local_multi_yaml(&yaml, clock.wall_now())? } else { NodeConfiguration::from_hosted_yaml(&yaml, clock.wall_now())? };
     let settings = configuration.domain_storage.as_ref()
         .ok_or_else(|| usage("A source credential is kept in the key home of the configuration's domain storage".into()))?;
     let name = rtdb_index_meta::CredentialRef::new(arguments.required("name")?)?;

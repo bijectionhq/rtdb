@@ -86,7 +86,8 @@ impl Writes<'_> {
         let writer_epoch = self.database.authority()?;
         let admitted = self.database.write_view().admit_timed(decision_before, log_cutoff).await?;
         let remaining = decision_before.0.saturating_sub(admitted.lower.0).max(0) as u64;
-        let local_deadline = tokio::time::Instant::now().checked_add(Duration::from_micros(remaining))
+        let local_deadline = tokio::time::Instant::from_std(self.database.options.runtime_clock.runtime_now())
+            .checked_add(Duration::from_micros(remaining))
             .ok_or_else(authorization_expired)?;
 
         let mut admission = self.database.write_view().admit(&preview)?;

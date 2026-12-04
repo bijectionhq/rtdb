@@ -36,6 +36,7 @@ pub(crate) fn judge_store_clock(
 #[cfg(not(verus_keep_ghost))]
 pub async fn sample_store_clock(
     clock: &(dyn Fn() -> rtdb_types::Timestamp + Sync),
+    runtime_clock: &dyn rtdb_types::HostClock,
     floor: Option<rtdb_types::Timestamp>,
     skew_micros: i64,
 ) -> rtdb_types::Timestamp {
@@ -43,13 +44,13 @@ pub async fn sample_store_clock(
     use tokio::time::sleep;
 
     let Some(floor) = floor else { return clock(); };
-    let started = tokio::time::Instant::now();
+    let started = runtime_clock.runtime_now();
     let skew = Duration::from_micros(skew_micros.max(0) as u64);
     let mut fault_reported = false;
     loop {
         let sample = clock();
         if sample >= floor { return sample; }
-        if !fault_reported && started.elapsed() >= skew {
+        if !fault_reported && runtime_clock.runtime_now().saturating_duration_since(started) >= skew {
             tracing::error!("Store ordering clock has not caught up within its skew bound");
             fault_reported = true;
         }
@@ -60,7 +61,7 @@ pub async fn sample_store_clock(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
     use rtdb_types::Timestamp;
 
@@ -70,7 +71,18 @@ mod tests {
     async fn the_ordering_turn_resamples_until_it_reaches_the_inherited_reading() {
         let clock = AtomicI64::new(98);
         let read = || Timestamp(clock.fetch_add(1, Ordering::Relaxed));
-        assert_eq!(sample_store_clock(&read, Some(Timestamp(100)), 250_000).await, Timestamp(100));
+        struct Samples(AtomicUsize);
+        impl rtdb_types::HostClock for Samples {
+            fn runtime_now(&self) -> std::time::Instant {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                tokio::time::Instant::now().into_std()
+            }
+            fn steady_now(&self) -> std::time::Instant { unreachable!() }
+            fn wall_now(&self) -> std::time::SystemTime { unreachable!() }
+        }
+        let runtime = Samples(AtomicUsize::new(0));
+        assert_eq!(sample_store_clock(&read, &runtime, Some(Timestamp(100)), 250_000).await, Timestamp(100));
         assert_eq!(clock.load(Ordering::Relaxed), 101);
+        assert_eq!(runtime.0.load(Ordering::Relaxed), 3);
     }
 }

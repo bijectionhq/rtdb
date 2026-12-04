@@ -1,30 +1,31 @@
 //! A written database's external source: its driver reads upstream and the writer ingests each batch
 //! (`dev/doc/multi-external-sources.md`).
 
-use std::{sync::Arc, time::Duration};
+use std::{sync::Arc, time::{Duration, Instant}};
 
 use async_trait::async_trait;
 use rtdb_writer::{MultiDatabase, WritePipeline};
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceFactories, SourceStart, unknown_source_kind};
 use rtdb_index_meta::SourceCursor;
 use rtdb_types::Result;
-use tokio::{sync::Mutex, time::Instant};
+use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 /// The writer's ingest port as one running source sees it, which remembers when it last committed a batch: a database
 /// whose source still commits is not idle, so it parks only once upstream has gone quiet.
 pub(super) struct IngestActivity {
+    clock: &'static dyn rtdb_types::HostClock,
     writes: Arc<WritePipeline>,
     committed: std::sync::Mutex<Option<Instant>>,
 }
 
 impl IngestActivity {
-    pub(super) fn new(writes: Arc<WritePipeline>) -> Arc<Self> { Arc::new(Self { writes, committed: Default::default() }) }
+    pub(super) fn new(writes: Arc<WritePipeline>, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> { Arc::new(Self { writes, clock, committed: Default::default() }) }
 
     /// Whether no batch committed in the last `after`.
     pub(super) fn quiet_for(&self, after: Duration) -> bool {
-        self.committed.lock().expect("ingest activity lock").is_none_or(|at| at.elapsed() >= after)
+        self.committed.lock().expect("ingest activity lock").is_none_or(|at| self.clock.runtime_now().saturating_duration_since(at) >= after)
     }
 }
 
@@ -33,7 +34,7 @@ impl IngestPort for IngestActivity {
     async fn ingest(&self, batch: IngestBatch) -> Result<Ingested> {
         let ingested = self.writes.ingest(batch).await?;
         if matches!(ingested, Ingested::Committed { .. }) {
-            *self.committed.lock().expect("ingest activity lock") = Some(Instant::now());
+            *self.committed.lock().expect("ingest activity lock") = Some(self.clock.runtime_now());
         }
         Ok(ingested)
     }

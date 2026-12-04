@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, sync::{Arc, Weak}, time::{Duration, SystemTime}};
+use std::{collections::BTreeSet, sync::{Arc, Weak}, time::Duration};
 
 use rtdb_crypt::store_watch_drain::Proof as WatchDrainProof;
 use rtdb_format::db_log::{OrderedStoreHold, OrderedStoreWatchTurn, Record, StoreHoldChange, StoreWatchReceiver};
@@ -464,14 +464,15 @@ impl StoreRetention<'_> {
                 let upper = self.database.keeper_time().await?.upper.0;
                 // Time spent admitting and materializing the reply consumes this allowance. The local samples only
                 // carry it to the transport: the keepers' `upper` decided it.
-                let instant = tokio::time::Instant::now();
-                let wall = SystemTime::now();
+                let clock = self.database.options.runtime_clock;
+                let instant = clock.runtime_now().into();
+                let wall = clock.wall_now();
                 let expires_at = Timestamp(hold.expires_at_micros);
                 let remaining = u64::try_from(expires_at.0.saturating_sub(upper)).map_err(|_| watch_gap())?;
                 if remaining == 0 {
                     return Err(watch_gap());
                 }
-                let transport = DeliveryDeadline::from_clock_sample(instant, wall, Duration::from_micros(remaining), &rtdb_metrics::ProcessClock)
+                let transport = DeliveryDeadline::from_clock_sample(instant, wall, Duration::from_micros(remaining), clock)
                     .ok_or_else(watch_gap)?;
                 Some(StoreWatchDeadline { expires_at, transport })
             }

@@ -83,7 +83,7 @@ use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_adapter::{LifecycleBackend, Outcome as Reply, anomaly_refusal, gone};
 use rtdb_directory::{Cell, Db, Millis, Pool, Put, Registers, Tagged};
-use rtdb_identity::{Clock as _, SystemClock};
+use rtdb_identity::Clock as _;
 use rtdb_directory::registers::retry::{RetryId, RetryRecord, RetryTimer};
 use rtdb_directory::registers::named::{LossRecord, LossStage, NamedRecord};
 use rtdb_directory::registers::name::NameRecord;
@@ -179,6 +179,7 @@ impl Caller {
 
 /// The control process's lifecycle API.
 pub struct LifecycleApi {
+    clock: &'static dyn rtdb_types::HostClock,
     control: Control,
     acts: Arc<dyn Acts>,
     options: LifecycleOptions,
@@ -484,8 +485,8 @@ struct Resolved {
 }
 
 impl LifecycleApi {
-    pub fn new(registers: Registers, cell: Cell, acts: Arc<dyn Acts>, options: LifecycleOptions) -> Arc<Self> {
-        Arc::new(Self { control: Control { registers, cell }, acts, options })
+    pub fn new(registers: Registers, cell: Cell, acts: Arc<dyn Acts>, options: LifecycleOptions, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> {
+        Arc::new(Self { control: Control { registers, cell }, acts, options, clock })
     }
 
     /// The backend one exchange is served with, for the principal its router authenticated, acting for every pool.
@@ -666,7 +667,7 @@ impl LifecycleApi {
                     None => Begun::Drive { record, again: true },
                 }),
                 None => {
-                    let expires_at = SystemClock.unix_millis().saturating_add(millis(self.options.retry_for));
+                    let expires_at = self.clock.unix_millis().saturating_add(millis(self.options.retry_for));
                     // Timer before decision: a record never outlives its timer.
                     let timer = RetryTimer { cell: self.cell().clone(), at: expires_at, id: id.clone() };
                     self.registers().retries().arm_retry(&timer, &self.options.armed_by).await?;
@@ -1048,7 +1049,7 @@ impl LifecycleApi {
                 () = cancellation.cancelled() => return,
                 () = tokio::time::sleep(every) => {}
             }
-            if let Err(error) = self.expire_due(SystemClock.unix_millis()).await {
+            if let Err(error) = self.expire_due(self.clock.unix_millis()).await {
                 tracing::warn!(target: "rtdb_multi::lifecycle", code = %error.code, "Retry records did not expire; the next pass tries again");
             }
         }

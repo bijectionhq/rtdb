@@ -240,6 +240,7 @@ const MAX_OBSERVED: usize = 256;
 /// Monitor Object: the node's admission state, which queued requests wait on. One lock, and every release or refill
 /// is a reason to re-evaluate, so a waiter arriving later may reach a different verdict.
 pub struct Admission {
+    clock: &'static dyn rtdb_types::HostClock,
     options: AdmissionOptions,
     state: Mutex<State>,
     changed: Notify,
@@ -263,9 +264,10 @@ impl Drop for Admitted<'_> {
 }
 
 impl Admission {
-    pub fn new(options: AdmissionOptions) -> Self {
-        let now = tokio::time::Instant::now();
+    pub fn new(options: AdmissionOptions, clock: &'static dyn rtdb_types::HostClock) -> Self {
+        let now = Instant::from_std(clock.runtime_now());
         Self {
+            clock,
             state: Mutex::new(State {
                 activations: 0, queued: 0,
                 unwraps: Bucket::new(options.kms_unwraps_per_second, now),
@@ -299,7 +301,7 @@ impl Admission {
     pub async fn admit(&self, activation: Activation, lineage: Lineage, prefix: u8, load: impl Fn() -> Load)
         -> std::result::Result<Admitted<'_>, OverloadCause>
     {
-        let deadline = tokio::time::Instant::now() + self.options.queue_within;
+        let deadline = Instant::from_std(self.clock.runtime_now()) + self.options.queue_within;
         let mut queued = false;
         loop {
             let changed = self.changed.notified();
@@ -309,7 +311,7 @@ impl Admission {
                 Decision::Refuse(cause) => return Err(cause),
                 Decision::Queue(_) => {}
             }
-            let now = tokio::time::Instant::now();
+            let now = Instant::from_std(self.clock.runtime_now());
             if now >= deadline {
                 self.dequeue(&mut queued);
                 return Err(OverloadCause::WakesInFlight);
@@ -333,7 +335,7 @@ impl Admission {
     /// One decision under the lock, and its effect on the state.
     fn step(&self, activation: Activation, lineage: Lineage, prefix: u8, load: Load, queued: &mut bool) -> Decision {
         let options = &self.options;
-        let now = tokio::time::Instant::now();
+        let now = Instant::from_std(self.clock.runtime_now());
         let mut state = self.state.lock();
         let state = &mut *state;
         let unwrap = match state.unwrapped.get(&lineage) {
@@ -467,7 +469,7 @@ mod tests {
     #[tokio::test]
     async fn an_activation_past_the_default_open_cap_refuses_and_one_below_it_is_admitted() {
         let options = AdmissionOptions::for_memory(512 << 20);
-        let admission = Admission::new(options);
+        let admission = Admission::new(options, rtdb_node::process_clock());
         let at = |open| move || Load { memory_available: 1 << 30, open, writes_in_flight: 0 };
         for activation in [Activation::Wake, Activation::Failover] {
             assert_eq!(admission.admit(activation, Lineage(Uuid::from_u128(1)), 0, at(options.max_open)).await.err(),
@@ -478,7 +480,7 @@ mod tests {
 
     #[tokio::test]
     async fn activations_of_one_lineage_share_one_kms_unwrap() {
-        let admission = Admission::new(AdmissionOptions { kms_unwraps_per_second: 1.0, ..AdmissionOptions::default() });
+        let admission = Admission::new(AdmissionOptions { kms_unwraps_per_second: 1.0, ..AdmissionOptions::default() }, rtdb_node::process_clock());
         let family = Lineage(Uuid::from_u128(1));
         let first = admission.admit(Activation::Failover, family, 0, load).await.unwrap();
         let second = admission.admit(Activation::Failover, family, 1, load).await.unwrap();
@@ -490,7 +492,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_spent_unwrap_pace_refills_on_the_runtime_clock() {
-        let admission = Admission::new(AdmissionOptions { kms_unwraps_per_second: 1.0, ..AdmissionOptions::default() });
+        let admission = Admission::new(AdmissionOptions { kms_unwraps_per_second: 1.0, ..AdmissionOptions::default() }, rtdb_node::process_clock());
         drop(admission.admit(Activation::Failover, Lineage(Uuid::from_u128(1)), 0, load).await.unwrap());
         let started = tokio::time::Instant::now();
         drop(admission.admit(Activation::Failover, Lineage(Uuid::from_u128(2)), 1, load).await.unwrap());
@@ -506,7 +508,7 @@ mod tests {
         for (db, parent) in [(founder, founder), (child, founder), (grandchild, child), (stranger, stranger)] {
             store.put(&rtdb_storage::ObjectKey::new(format!("family/{}", db.simple())).unwrap(), Bytes::copy_from_slice(parent.as_bytes())).await.unwrap();
         }
-        let admission = Admission::new(AdmissionOptions { kms_unwraps_per_second: 1.0, ..AdmissionOptions::default() });
+        let admission = Admission::new(AdmissionOptions { kms_unwraps_per_second: 1.0, ..AdmissionOptions::default() }, rtdb_node::process_clock());
         assert_eq!(admission.family(&store, grandchild).await, Lineage(founder));
         assert_eq!(admission.family(&store, Uuid::from_u128(9)).await, Lineage(Uuid::from_u128(9)), "an unborn database paces alone");
         let first = admission.admit(Activation::Failover, admission.family(&store, child).await, 0, load).await.unwrap();
@@ -519,7 +521,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_queued_failover_is_admitted_once_an_activation_finishes() {
-        let admission = Admission::new(AdmissionOptions { max_activations: 1, failover_share: 0.0, ..AdmissionOptions::default() });
+        let admission = Admission::new(AdmissionOptions { max_activations: 1, failover_share: 0.0, ..AdmissionOptions::default() }, rtdb_node::process_clock());
         let held = admission.admit(Activation::Failover, Lineage(Uuid::from_u128(1)), 0, load).await.unwrap();
         let waiting = admission.admit(Activation::Failover, Lineage(Uuid::from_u128(1)), 0, load);
         let release = async { tokio::task::yield_now().await; drop(held); };
@@ -531,7 +533,7 @@ mod tests {
 
     #[tokio::test]
     async fn each_decision_is_observed_with_its_family() {
-        let admission = Admission::new(AdmissionOptions { max_activations: 1, failover_share: 0.0, ..AdmissionOptions::default() });
+        let admission = Admission::new(AdmissionOptions { max_activations: 1, failover_share: 0.0, ..AdmissionOptions::default() }, rtdb_node::process_clock());
         let (founder, stranger) = (Lineage(Uuid::from_u128(1)), Lineage(Uuid::from_u128(2)));
         let _held = admission.admit(Activation::Wake, founder, 0, load).await.unwrap();
         assert!(admission.admit(Activation::Wake, stranger, 1, load).await.is_err());
@@ -545,7 +547,7 @@ mod tests {
     async fn a_queued_request_refuses_after_its_wait() {
         let admission = Admission::new(AdmissionOptions {
             max_activations: 1, queue_within: Duration::from_millis(30), ..AdmissionOptions::default()
-        });
+        }, rtdb_node::process_clock());
         let _held = admission.admit(Activation::Failover, Lineage(Uuid::from_u128(1)), 0, load).await.unwrap();
         assert_eq!(admission.admit(Activation::Failover, Lineage(Uuid::from_u128(1)), 0, load).await.err(), Some(OverloadCause::WakesInFlight));
     }

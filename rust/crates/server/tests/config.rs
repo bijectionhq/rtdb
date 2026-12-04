@@ -3,7 +3,7 @@ use rtdb_auth::{AuthConfig, Method};
 use chrono::TimeDelta;
 use rtdb_server::config::{KeyVaultSettings, NodeConfiguration, RemoteConfig, host_timezone_from, parse_duration, parse_signed_duration};
 
-fn decode(yaml: &str) -> rtdb_types::Result<NodeConfiguration> { NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, false) }
+fn decode(yaml: &str) -> rtdb_types::Result<NodeConfiguration> { NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, false, std::time::UNIX_EPOCH) }
 
 const MANAGED_WORKLOAD_OIDC: &str = r#"
 authn: !ManagedWorkloadOidc
@@ -89,7 +89,7 @@ fn cluster_default_image_config_funds_the_required_remote_disk_cache() {
         _ => None,
     };
     let config = NodeConfiguration::from_yaml_with_environment(
-        include_str!("../../../release/cluster-default.yaml"), &environment, false,
+        include_str!("../../../release/cluster-default.yaml"), &environment, false, std::time::UNIX_EPOCH,
     ).unwrap();
     assert!(matches!(config.primary.storage, Some(rtdb_format::database::proto::database_config::Storage::RemoteStorage(_))));
     assert!(config.default_v1_serving);
@@ -101,9 +101,9 @@ fn cluster_default_image_config_funds_the_required_remote_disk_cache() {
 #[test]
 fn default_image_config_starts_without_a_password_and_takes_xtdb_password_like_upstream() {
     let image = include_str!("../../../release/default.yaml");
-    let config = NodeConfiguration::from_yaml_with_environment(image, &|_| None, false).unwrap();
+    let config = NodeConfiguration::from_yaml_with_environment(image, &|_| None, false, std::time::UNIX_EPOCH).unwrap();
     assert!(matches!(config.auth, AuthConfig::SingleRootUser { password: None }));
-    let config = NodeConfiguration::from_yaml_with_environment(image, &|name| (name == "XTDB_PASSWORD").then(|| "from-env".into()), false).unwrap();
+    let config = NodeConfiguration::from_yaml_with_environment(image, &|name| (name == "XTDB_PASSWORD").then(|| "from-env".into()), false, std::time::UNIX_EPOCH).unwrap();
     let AuthConfig::SingleRootUser { password: Some(password) } = config.auth else { panic!("XTDB_PASSWORD sets the root password") };
     assert_eq!(password.expose(), "from-env");
     assert_eq!(config.health.unwrap().port, 8080);
@@ -157,7 +157,7 @@ fn retired_classic_checkpoint_options_are_removed() {
         assert_ne!(name, "RTDB_MULTI_DEFERRED_CHECKPOINTS");
         None
     };
-    NodeConfiguration::from_yaml_with_environment("{}", &environment, false).unwrap();
+    NodeConfiguration::from_yaml_with_environment("{}", &environment, false, std::time::UNIX_EPOCH).unwrap();
 }
 
 #[test]
@@ -174,7 +174,7 @@ fn yaml_and_edn_preserve_the_difference_between_omitted_and_configured_timezones
     assert_eq!(utc.default_timezone.as_deref(), Some("UTC"));
     assert_eq!(utc.node_options(1 << 20).unwrap().default_timezone, "UTC");
     let (paris, _) = NodeConfiguration::from_edn_with_environment(
-        r#"{:default-tz "Europe/Paris"}"#, &|_| None,
+        r#"{:default-tz "Europe/Paris"}"#, &|_| None, std::time::UNIX_EPOCH,
     ).unwrap();
     assert_eq!(paris.node_options(1 << 20).unwrap().default_timezone, "Europe/Paris");
 }
@@ -182,7 +182,7 @@ fn yaml_and_edn_preserve_the_difference_between_omitted_and_configured_timezones
 #[test]
 fn a_configured_default_timezone_does_not_reach_the_pgwire_session_zone() {
     let environment = |name: &str| (name == "TZ").then(|| "Asia/Tokyo".to_owned());
-    let config = NodeConfiguration::from_yaml_with_environment("defaultTz: Europe/Paris", &environment, false).unwrap();
+    let config = NodeConfiguration::from_yaml_with_environment("defaultTz: Europe/Paris", &environment, false, std::time::UNIX_EPOCH).unwrap();
     assert_eq!(config.node_timezone(), "Europe/Paris");
     assert_eq!(config.pgwire_timezone(), "Asia/Tokyo");
 }
@@ -229,14 +229,14 @@ fn a_tz_the_jvm_does_not_know_starts_in_a_gmt_offset_rather_than_failing_startup
         let zone = host_timezone_from(Some(tz), paris, std::path::Path::new("/usr/share/zoneinfo"), 0).unwrap();
         assert!(zone.starts_with("GMT"), "{tz}: {zone}");
         let environment = |name: &str| (name == "TZ").then(|| tz.to_owned());
-        assert!(NodeConfiguration::from_yaml_with_environment("", &environment, false).unwrap().pgwire_timezone().starts_with("GMT"), "{tz}");
+        assert!(NodeConfiguration::from_yaml_with_environment("", &environment, false, std::time::UNIX_EPOCH).unwrap().pgwire_timezone().starts_with("GMT"), "{tz}");
     }
 }
 
 #[test]
 fn the_startup_environment_s_tz_is_the_pgwire_session_zone() {
     let environment = |name: &str| (name == "TZ").then(|| "Asia/Tokyo".to_owned());
-    assert_eq!(NodeConfiguration::from_yaml_with_environment("", &environment, false).unwrap().pgwire_timezone(), "Asia/Tokyo");
+    assert_eq!(NodeConfiguration::from_yaml_with_environment("", &environment, false, std::time::UNIX_EPOCH).unwrap().pgwire_timezone(), "Asia/Tokyo");
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn nonpositive_compactor_threads_disable_the_compactor() {
 #[test]
 fn startup_environment_resolves_inside_provider_properties_and_numeric_fields() {
     let environment = |name: &str| match name { "BROKERS" => Some("kafka:9092".into()), "PORT" => Some("8081".into()), "XTDB_PASSWORD" => Some("secret".into()), "XTDB_SKIP_TXS" => Some("9, 2".into()), _ => None };
-    let config = NodeConfiguration::from_yaml_with_environment("remotes:\n  kafka: !Kafka\n    bootstrapServers: !Env BROKERS\n    propertiesMap:\n      sasl.jaas.config: 'secret-config'\nhealthz:\n  port: !Env PORT\nserver: null\nflightSql: null", &environment, false).unwrap();
+    let config = NodeConfiguration::from_yaml_with_environment("remotes:\n  kafka: !Kafka\n    bootstrapServers: !Env BROKERS\n    propertiesMap:\n      sasl.jaas.config: 'secret-config'\nhealthz:\n  port: !Env PORT\nserver: null\nflightSql: null", &environment, false, std::time::UNIX_EPOCH).unwrap();
     assert!(config.server.is_none());
     assert!(config.flight_sql.is_none());
     assert_eq!(config.health.as_ref().unwrap().port, 8081);
@@ -345,11 +345,11 @@ fn a_domain_storage_section_names_t_inflight_and_refuses_one_outside_its_bounds(
 fn a_files_key_service_names_one_local_directory_and_nothing_else() {
     let files = "domainStorage:\n  domain: pool-a\n  keyService:\n    files: /var/lib/rtdb/keys\n";
     let local = rtdb_server::config::NodeConfiguration::from_local_multi_yaml(
-        &format!("{files}peerCache: {{enabled: false}}\n"),
+        &format!("{files}peerCache: {{enabled: false}}\n"), std::time::UNIX_EPOCH,
     ).unwrap();
     assert!(!local.peer_cache.enabled);
-    assert!(rtdb_server::config::NodeConfiguration::from_hosted_yaml(files).is_err());
-    assert!(rtdb_server::config::NodeConfiguration::from_local_multi_yaml(DOMAIN_STORAGE).is_err());
+    assert!(rtdb_server::config::NodeConfiguration::from_hosted_yaml(files, std::time::UNIX_EPOCH).is_err());
+    assert!(rtdb_server::config::NodeConfiguration::from_local_multi_yaml(DOMAIN_STORAGE, std::time::UNIX_EPOCH).is_err());
     let settings = decode(files).unwrap().domain_storage.unwrap();
     assert_eq!(settings.objects, rtdb_server::config::DomainObjects::Files("/var/lib/rtdb/keys".into()));
     assert_eq!(settings.key_service, rtdb_server::config::KeyServiceSettings::Files("/var/lib/rtdb/keys".into()));
@@ -463,7 +463,7 @@ fn startup_rejects_postgres_remote_configuration() {
 
     for tag in ["postgres", "xtdb.postgres/remote"] {
         let edn = format!("{{:remotes {{:source [:{tag} {{:host \"source\" :database \"source\" :username \"user\" :password \"fixture\"}}]}}}}");
-        let error = NodeConfiguration::from_edn_with_environment(&edn, &|_| None).unwrap_err();
+        let error = NodeConfiguration::from_edn_with_environment(&edn, &|_| None, std::time::UNIX_EPOCH).unwrap_err();
         let message = format!("Unknown native EDN backend type :{tag}");
         assert_eq!(error.message.as_deref(), Some(message.as_str()));
     }
@@ -471,10 +471,10 @@ fn startup_rejects_postgres_remote_configuration() {
 
 #[test]
 fn ingest_configuration_owns_a_fixed_database_set() {
-    let config = NodeConfiguration::from_yaml_with_environment("databases:\n  ingest: {log: !InMemory {}, storage: !InMemory {}}\nhealthz: {port: 0}", &|_| None, true).unwrap();
+    let config = NodeConfiguration::from_yaml_with_environment("databases:\n  ingest: {log: !InMemory {}, storage: !InMemory {}}\nhealthz: {port: 0}", &|_| None, true, std::time::UNIX_EPOCH).unwrap();
     assert!(config.fixed_databases.unwrap().contains_key("ingest"));
     assert!(config.server.is_none());
-    assert!(NodeConfiguration::from_yaml_with_environment("server: {port: 0}", &|_| None, true).is_err());
+    assert!(NodeConfiguration::from_yaml_with_environment("server: {port: 0}", &|_| None, true, std::time::UNIX_EPOCH).is_err());
 }
 
 #[test]
@@ -529,7 +529,7 @@ fn compactor_config_reads_scheduling_without_a_layout_environment_setting() {
         None
     };
     let config = NodeConfiguration::from_yaml_with_environment(
-        "compactor: {threads: 2}", &environment, false,
+        "compactor: {threads: 2}", &environment, false, std::time::UNIX_EPOCH,
     ).unwrap();
     assert_eq!(config.compactor.threads, 2);
 }
@@ -538,11 +538,11 @@ fn compactor_config_reads_scheduling_without_a_layout_environment_setting() {
 fn compactor_config_refuses_automatic_in_yaml() {
     let decoders: &[fn(&str) -> rtdb_types::Result<NodeConfiguration>] = &[
         decode,
-        NodeConfiguration::from_ingest_yaml,
+        |yaml| NodeConfiguration::from_ingest_yaml(yaml, std::time::UNIX_EPOCH),
         #[cfg(feature = "multi")]
-        NodeConfiguration::from_hosted_yaml,
+        |yaml| NodeConfiguration::from_hosted_yaml(yaml, std::time::UNIX_EPOCH),
         #[cfg(feature = "multi")]
-        NodeConfiguration::from_local_multi_yaml,
+        |yaml| NodeConfiguration::from_local_multi_yaml(yaml, std::time::UNIX_EPOCH),
     ];
     for value in ["true", "false", "null", "!Env RTDB_RETIRED_COMPACTOR_AUTOMATIC"] {
         let yaml = format!("compactor: {{threads: 2, automatic: {value}}}");
@@ -634,13 +634,13 @@ fn default_erasure_reads_yaml_then_its_historical_environment_variables() {
         "RTDB_DEFAULT_KAFKA_ERASURE" => Some("0".into()),
         _ => None,
     };
-    let from_environment = NodeConfiguration::from_yaml_with_environment("{}", &environment, false).unwrap().default_erasure;
+    let from_environment = NodeConfiguration::from_yaml_with_environment("{}", &environment, false, std::time::UNIX_EPOCH).unwrap().default_erasure;
     assert_eq!((from_environment.local, from_environment.kafka), (true, false));
-    let overridden = NodeConfiguration::from_yaml_with_environment("defaultLocalErasure: false", &environment, false).unwrap().default_erasure;
+    let overridden = NodeConfiguration::from_yaml_with_environment("defaultLocalErasure: false", &environment, false, std::time::UNIX_EPOCH).unwrap().default_erasure;
     assert!(!overridden.local);
     for value in ["true", "yes", " 1", "2"] {
         let environment = |name: &str| (name == "RTDB_DEFAULT_LOCAL_ERASURE").then(|| value.to_owned());
-        assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &environment, false).unwrap_err().code, "xtdb/invalid-node-config", "{value}");
+        assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &environment, false, std::time::UNIX_EPOCH).unwrap_err().code, "xtdb/invalid-node-config", "{value}");
     }
     assert!(decode("defaultKafkaErasure: 1").is_err());
 }
@@ -654,7 +654,7 @@ fn key_vaults_are_captured_from_the_startup_environment() {
     };
     let expected = KeyVaultSettings { classic: Some("/vaults/classic".into()), v1_checkpoint: Some("/vaults/checkpoint".into()) };
     for ingest in [false, true] {
-        assert_eq!(NodeConfiguration::from_yaml_with_environment("", &environment, ingest).unwrap().key_vaults, expected);
+        assert_eq!(NodeConfiguration::from_yaml_with_environment("", &environment, ingest, std::time::UNIX_EPOCH).unwrap().key_vaults, expected);
     }
     assert_eq!(decode("").unwrap().key_vaults, KeyVaultSettings::default());
 }
@@ -663,13 +663,13 @@ fn key_vaults_are_captured_from_the_startup_environment() {
 fn apple_sync_is_validated_from_the_startup_environment() {
     let typo = |name: &str| (name == rtdb_server::config::APPLE_SYNC_SETTING).then(|| "fsnyc".to_owned());
     assert_eq!(rtdb_server::config::apple_sync(&typo).unwrap_err().code, "rtdb.storage/apple-sync");
-    assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &typo, false).unwrap_err().code, "rtdb.storage/apple-sync");
+    assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &typo, false, std::time::UNIX_EPOCH).unwrap_err().code, "rtdb.storage/apple-sync");
     assert_eq!(rtdb_server::config::apple_sync(&|_| None).unwrap(), rtdb_storage::AppleSync::Full);
     let weaker = |name: &str| (name == rtdb_server::config::APPLE_SYNC_SETTING).then(|| "fsync".to_owned());
     assert_eq!(rtdb_server::config::apple_sync(&weaker).unwrap(), rtdb_storage::AppleSync::Fsync);
 
-    let full_config = NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &|_| None, false).unwrap();
-    let fsync_config = NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &weaker, false).unwrap();
+    let full_config = NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &|_| None, false, std::time::UNIX_EPOCH).unwrap();
+    let fsync_config = NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &weaker, false, std::time::UNIX_EPOCH).unwrap();
     assert_eq!(full_config.apple_sync, rtdb_storage::AppleSync::Full);
     assert_eq!(fsync_config.apple_sync, rtdb_storage::AppleSync::Fsync);
 
@@ -681,5 +681,5 @@ fn startup_does_not_read_the_retired_checkpoint_segments_setting() {
         assert_ne!(name, "RTDB_CHECKPOINT_SEGMENTS");
         None
     };
-    NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &environment, false).unwrap();
+    NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &environment, false, std::time::UNIX_EPOCH).unwrap();
 }

@@ -887,7 +887,7 @@ impl Service {
             };
             let (page, context) = if call.session.caller.principal.workload_grant().is_some() {
                 let (page, cut) = change.poll_workload(
-                    driver.workload(), &call.cancellation,
+                    driver.workload(), self.0.node.runtime_clock(), &call.cancellation,
                     || async {
                         let (admitted, cut) = self.workload_root_cut(&call).await?;
                         if !Arc::ptr_eq(&admitted, &database) || cut.custody_groups.is_some() {

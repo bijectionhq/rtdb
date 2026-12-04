@@ -16,6 +16,7 @@ pub trait ExchangeCall<D, P>: Send + Sync {
     fn database_name(&self) -> &str;
     fn cancellation(&self) -> &CancellationToken;
     fn memory(&self) -> &Arc<MemoryBudget>;
+    fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock;
     fn attachment(&mut self) -> Result<Arc<D>, Status>;
     fn check_attachment(&self, database: &Arc<D>) -> Result<(), Status>;
     fn response_metadata(&self) -> Result<MetadataMap, Status>;

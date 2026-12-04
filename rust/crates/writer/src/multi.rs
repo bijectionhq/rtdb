@@ -222,6 +222,7 @@ pub const DEFAULT_ERASE_LEDGER_BYTES: u64 = 64 << 20;
 pub const DEFAULT_ERASE_AUDIT_PAGES: usize = 16_384;
 
 pub struct MultiOptions {
+    pub runtime_clock: &'static dyn rtdb_types::HostClock,
     pub database: Uuid,
     /// The bound on this node's clock error, an ordering hint for the Store ordering clock and nothing else.
     /// Visibility, expiry, deletion and admission take keeper-witnessed time (`Log::witness`), never this bound.
@@ -431,7 +432,7 @@ impl MultiDatabase {
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::new(options.limits)?;
-        let witnessed = Arc::new(rtdb_log::WitnessedTime::new(&rtdb_metrics::ProcessClock));
+        let witnessed = Arc::new(rtdb_log::WitnessedTime::new(options.runtime_clock));
         let keepers = Arc::new(rtdb_log::signed_time::SeatedKeeperWitness::default());
         let time_witnesses = options.time_witnesses.clone().unwrap_or_else(|| Arc::clone(&keepers) as Arc<dyn rtdb_log::WitnessSource>);
         let decision_clock = Arc::new(rtdb_tx::WitnessDecisionClock::new(Arc::clone(&time_witnesses), *options.database.as_bytes()));
@@ -505,6 +506,8 @@ impl MultiDatabase {
         let erasure = Arc::clone(&self.options.domain_storage.options().adapter_erasure);
         erasure.erase(self, request).await
     }
+
+    pub fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { self.options.runtime_clock }
 
     pub fn database_id(&self) -> [u8; 16] {
         *self.options.database.as_bytes()

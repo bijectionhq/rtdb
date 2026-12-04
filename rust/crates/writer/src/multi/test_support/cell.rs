@@ -75,7 +75,7 @@ pub struct Cell {
 
 /// Keyrings in memory, leased on `clock`.
 fn leased_keyrings(clock: &Arc<ManualClock>) -> Arc<UnitKeyrings> {
-    futures::executor::block_on(UnitKeyrings::memory(clock.clone())).expect("a key home in memory opens")
+    futures::executor::block_on(UnitKeyrings::memory(clock)).expect("a key home in memory opens")
 }
 
 impl Cell {
@@ -126,6 +126,7 @@ impl Cell {
         let time_witnesses = Arc::new(Witnesses::default());
         let memory = rtdb_types::MemoryBudget::new(64 << 20);
         let options = DomainOptions {
+            runtime_clock: &rtdb_metrics::ProcessClock,
             drift_micros: 5,
             limits,
             fold_meta_limits,

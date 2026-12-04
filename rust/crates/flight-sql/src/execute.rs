@@ -26,7 +26,7 @@ struct Redemption {
 
 impl Redemption {
     async fn admit(&self, service: &Service, call: &Call) -> Result<(), Status> {
-        if self.deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline) {
+        if self.deadline.is_some_and(|deadline| service.0.node.runtime_now() >= deadline) {
             return Err(Status::not_found("query catalog lease expired"));
         }
         self.context.check_cancelled().map_err(status)?;

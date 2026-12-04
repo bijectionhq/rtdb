@@ -39,7 +39,7 @@ async fn a_postgres_source_opens_with_its_key_home_credential_and_never_a_node_r
     };
     let credentials: Arc<dyn SourceCredentials> = Arc::new(Credentials(BTreeMap::from([("upstream".into(), upstream.secret().unwrap())])));
     let memory = MemoryBudget::new(64 << 20);
-    let sources = source_factories(&credentials, &memory);
+    let sources = source_factories(&credentials, &memory, rtdb_node::process_clock());
     let kind = "xtdb.postgres.proto.PostgresSourceConfig";
     let factory = &sources[kind];
     let binding = |credential: &str| SourceBinding {

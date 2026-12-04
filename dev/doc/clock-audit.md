@@ -9,12 +9,21 @@ Lines are as of the commit that adds this file.
 
 ## How pacing reads the clock
 
+Node serving, Flight SQL, pgwire and the server use the process clock for local deadlines.
+The process supplies a wall sample for host timezone detection and a clock port for metric publication.
+
+Cell and Multi receive the process clock for cached rosters, admission pacing and writer visits.
+Register freshness and peer certificate checks receive the same process wall clock; keeper witnesses still govern database decisions.
+
+The Store writer takes the process clock for its ordering wait and its authorization timeout.
+A retained Store watch carries the keeper-authorized allowance to the transport using both samples from that port.
+
 The runtime's clock drives pacing and the monotonic half of a lease.
 The host clock port supplies it to the log, storage and adapter feed.
-The process implementation samples `tokio::time::Instant::now`.
-Tests pause and advance it (`#[tokio::test(start_paused = true)]`, `tokio::time::advance`) and so does the simulator, so it is the injected clock for pacing.
+The process adapter supplies Tokio time for pacing and a wall sample for relay and register times.
+Tests pause and advance the Tokio clock (`#[tokio::test(start_paused = true)]`, `tokio::time::advance`) and so does the simulator, so it is the injected clock for pacing.
 `purity.py` counts it as its own category, runtime clock (pacing), with its own allowlist, `tools/crate-graph/runtime-clock.allow`, under the same ratchet: counts only fall, and a new read fails `purity.py --check` until it is recorded there and in the table below.
-Certificate validity reads `rtdb_identity::Clock`, which the process root sets to `SystemClock` and the simulator replaces.
+Certificate validity reads `rtdb_identity::Clock`, backed by the injected process clock or the simulator clock.
 
 ## Classification
 
@@ -34,27 +43,10 @@ Status:
 
 | Site | Read | Kind | Why | Status |
 | --- | --- | --- | --- | --- |
-| `db/src/multi/store_hold.rs:448` | `Instant::now` | lease | Carries the hold's remaining allowance to the transport; the keepers' `upper` decided the allowance (`expires_at - upper`) and that it is above zero. | runtime clock |
-| `db/src/multi/store_hold.rs:449` | `SystemTime::now` | lease | The wall half of the same `DeliveryDeadline`, relayed to the gateway; it can only end delivery earlier. | kept: the runtime has no wall clock |
-| `db/src/multi/timed_store.rs:125` | `tokio::time::Instant::now` | pacing | Bounds the wait for the Kernel's authorization; every admission is judged again by `admit_timed` on a fresh witness. | runtime clock |
 | `adapter/src/feed/selected.rs` | `HostClock::runtime_now` | pacing | Caps a Changes exchange's wait for the next covered page. | injected runtime clock |
 | `log/src/signed_time.rs:49` | `Instant::now` | pacing | When a witness started waiting unfolded, so the writer appends a `Beacon` (`beacon_due`). | injected runtime clock |
 | Directory register callers | `Clock::unix_millis` | pacing | Members, keeper hints and retry records use Unix millisecond deadlines. | injected in the callers |
 | `log/src/seat_writer.rs` (`Stand::seated`) | `Instant::now` | pacing | When a segment's writer was seated or rolled in place, so the writer reseals one `roll_lead` before its lifetime (`needs_reseal`); lateness is judged by witness (ER-11). | injected runtime clock |
-| `multi/src/agent.rs:124` | `Instant::now` | pacing | A tenancy's last use, for parking an idle database (`watch.rs`). | runtime clock |
-| `multi/src/agent.rs:278` | `Instant::now` | pacing | Same. | runtime clock |
-| `multi/src/agent.rs:329` | `Instant::now` | pacing | Same. | runtime clock |
-| `multi/src/agent.rs:514` | `Instant::now` | pacing | Same, at install. | runtime clock |
-| `multi/src/agent/admission.rs:239` | `Instant::now` | pacing | Seeds the activation token buckets. | runtime clock |
-| `multi/src/agent/admission.rs:274` | `Instant::now` | pacing | How long an activation may queue. | runtime clock |
-| `multi/src/agent/admission.rs:284` | `Instant::now` | pacing | Same deadline, checked per tick. | runtime clock |
-| `multi/src/agent/admission.rs:308` | `Instant::now` | pacing | Refills the buckets and ages the unwrap lease. | runtime clock |
-| `multi/src/agent/watch.rs:45` | `tokio::time::Instant::now` | pacing | Which databases the writer tick visits now. | runtime clock |
-| `multi/src/agent/watch.rs:66` | `tokio::time::Instant::now` | pacing | A database used or appended to is visited a tick later. | runtime clock |
-| `multi/src/agent/watch.rs:74` | `tokio::time::Instant::now` | pacing | When a database last appended, so its witness beacon is visited β later. | runtime clock |
-| `multi/src/agent/watch.rs:115` | `tokio::time::Instant::now` | pacing | A visited database's next deadline. | runtime clock |
-| `cell/src/databases.rs:168` | `Instant::now` | pacing | How long a read of the worker records answers. | runtime clock |
-| `cell/src/format_gate.rs:65` | `Instant::now` | pacing | How long a read of the neighbourhood answers the format gate. | runtime clock |
 | `multi/src/command.rs:191` | `SystemTime::now` | decision | Certificate validity when the identity is loaded; X.509 is defined on wall time, and a keeper witness is only reachable over TLS. | injected |
 | `multi/src/command.rs:199` | `SystemTime::now` | decision | Same, for an issued identity. | injected |
 | `multi/src/command.rs:220` | `SystemTime::now` | decision | The standing of a certificate that is never renewed. | injected |
@@ -62,8 +54,6 @@ Status:
 | `multi/src/command.rs:226` | `SystemTime::now` | decision | The standing again. | injected |
 | `cell/src/peer.rs:225` | `SystemTime::now` | decision | A dialled peer's certificate validity. | injected (`Dialer::with_clock`) |
 | `cell/src/peer.rs:269` | `SystemTime::now` | decision | An accepted peer's certificate validity. | injected (`peer::serve`) |
-| `cell/src/zone_peers.rs:95` | `Instant::now` | pacing | When the zone's peer roster was read. | runtime clock |
-| `cell/src/zone_peers.rs:98` | `Instant::now` | pacing | Same, after a failed read. | runtime clock |
 | `replication/src/appender.rs:504` | `Utc::now` | pacing | The production `ReplicationClock` the driver is given; it stamps an ordering hint, and `store_clock` holds it above the inherited floor. | kept: it is the injected clock's production source |
 | `replication/src/driver/apply.rs:122` | `Instant::now` | metrics | The replica process timer. | kept |
 | `storage/src/cache.rs:481` | `Instant::now` | metrics | Scan-range read timing. | injected host clock |
@@ -88,7 +78,6 @@ Status:
 | `storage/src/sealing/delivery.rs:410` | `SystemTime::now` | lease | Its wall half. | injected host clock |
 | `storage/src/sealing/delivery.rs:573` | `Instant::now` | lease | Limits a release permit to its read lease. | injected host clock |
 | `storage/src/sealing/delivery.rs:574` | `SystemTime::now` | lease | Its wall half. | injected host clock |
-| `tx/src/transact/store_clock.rs:46` | `Instant::now` | pacing | How long the ordering turn waits before reporting a clock that has not caught up. | runtime clock |
 
 No read decides an expiry, a deadline, a pin or hold lifetime, or a condemned-past-deadline judgement.
 Those are judged by a keeper witness: pins by `FoldMeta::live_pins(witnessed)` (`db/src/domain/collection/root_objects.rs`), condemned files by `condemned_kept` (`db/src/domain/collection.rs`), punctures by `judge_punctures`, and Store holds by the keepers' `upper` (`store_hold.rs`).

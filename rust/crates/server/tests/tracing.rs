@@ -37,7 +37,7 @@ async fn configured_otlp_endpoint_receives_charged_spans_before_shutdown_returns
     let (address, server) = capture(Vec::new()).await;
     let memory = MemoryBudget::new(16 * 1024 * 1024);
     let settings = TracingSettings { enabled: true, endpoint: format!("http://{address}/v1/traces"), service_name: "configured-native".into(), query_tracing: true, transaction_tracing: false };
-    let (handle, exporter) = TraceExporter::open(&settings, Arc::clone(&memory)).unwrap();
+    let (handle, exporter) = TraceExporter::open(&settings, Arc::clone(&memory), rtdb_node::process_clock()).unwrap();
     drop(handle.recorder().start(None, "xtdb.query", &[("query.text", TraceValue::Text("SELECT 42"))]).unwrap());
     handle.close(); exporter.run().await;
     let request = server.await.unwrap();
@@ -60,7 +60,7 @@ async fn otlp_partial_rejection_is_counted_without_retrying_accepted_http_reques
     let (address, server) = capture(body).await;
     let memory = MemoryBudget::new(16 * 1024 * 1024);
     let settings = TracingSettings { enabled: true, endpoint: format!("http://{address}/v1/traces"), service_name: "test".into(), query_tracing: true, transaction_tracing: true };
-    let (handle, exporter) = TraceExporter::open(&settings, memory).unwrap();
+    let (handle, exporter) = TraceExporter::open(&settings, memory, rtdb_node::process_clock()).unwrap();
     drop(handle.recorder().start(None, "rejected", &[]).unwrap()); handle.close(); exporter.run().await; server.await.unwrap();
     assert_eq!(handle.recorder().stats().failed, 1); assert_eq!(handle.recorder().stats().exported, 0);
 }

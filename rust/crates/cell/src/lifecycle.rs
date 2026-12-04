@@ -37,7 +37,7 @@ use super::decide::{
 use super::seam::{RestorePoints, SourceDeclaration, Storage, Writer};
 use super::timers::{arm_owed, awake_marker, orphan_marker, segment_subject};
 use super::{Logs, pool_id};
-use rtdb_identity::{Clock as _, SystemClock};
+use rtdb_identity::Clock as _;
 
 mod create;
 pub use create::Planned;
@@ -97,6 +97,7 @@ struct Held {
 
 /// The lifecycle of one node of one pool.
 pub struct CellLifecycle {
+    clock: &'static dyn rtdb_types::HostClock,
     registers: Registers,
     logs: Arc<dyn Logs>,
     own: PoolLog,
@@ -107,9 +108,9 @@ pub struct CellLifecycle {
 }
 
 impl CellLifecycle {
-    pub fn new(registers: Registers, logs: Arc<dyn Logs>, storage: Arc<dyn Storage>, options: Options) -> Result<Arc<Self>> {
+    pub fn new(registers: Registers, logs: Arc<dyn Logs>, storage: Arc<dyn Storage>, options: Options, clock: &'static dyn rtdb_types::HostClock) -> Result<Arc<Self>> {
         let own = logs.of(&options.pool)?;
-        Ok(Arc::new(Self { registers, logs, own, storage, options, held: Mutex::default(), turns: Mutex::default() }))
+        Ok(Arc::new(Self { registers, logs, own, storage, options, clock, held: Mutex::default(), turns: Mutex::default() }))
     }
 
     pub fn pool(&self) -> &Pool { &self.options.pool }
@@ -147,7 +148,7 @@ impl CellLifecycle {
     }
 
     fn timer(&self, kind: DueKind, db: Db, after: Duration) -> DueMarker {
-        DueMarker::of_db(self.options.pool.clone(), SystemClock.unix_millis().saturating_add(millis(after)), kind, db)
+        DueMarker::of_db(self.options.pool.clone(), self.clock.unix_millis().saturating_add(millis(after)), kind, db)
     }
 
     async fn arm(&self, marker: &DueMarker, name: Option<&str>) -> Result<()> {
@@ -259,10 +260,10 @@ impl CellLifecycle {
     /// fails it over. A losing CAS leaves only these timers, which find another writer or a parked head and settle.
     async fn seal_me(&self, db: Db, current: &Versioned<Head>) -> Result<std::result::Result<Sealed, Refusal>> {
         if let Head::Hot { genesis, .. } = &current.value {
-            let orphan = orphan_marker(&self.options.pool, genesis, SystemClock.unix_millis(), self.options.timing.awake);
+            let orphan = orphan_marker(&self.options.pool, genesis, self.clock.unix_millis(), self.options.timing.awake);
             self.registers.timers().arm_segment(&orphan, self.options.node.as_str(), &segment_subject(db, genesis)).await?;
         }
-        let awake = awake_marker(&self.options.pool, db, SystemClock.unix_millis(), self.options.timing.awake);
+        let awake = awake_marker(&self.options.pool, db, self.clock.unix_millis(), self.options.timing.awake);
         self.arm(&awake, None).await?;
         // The log checks a `Cold` head's checkpoint against the root bytes it names before it seals `Hot` over it, and
         // the parking node, which alone cached them, may be gone.
@@ -712,7 +713,7 @@ impl CellLifecycle {
         let durable = self.storage.durable(db).await?
             .ok_or_else(|| Anomaly::fault("rtdb.multi/loss-durable", format!("{name} has a loss successor but no durable point")))?;
         // The timer carries the segment's members: an r4 fence addresses the segment by its genesis.
-        let fence = DueMarker::of_segment(self.options.pool.clone(), SystemClock.unix_millis(), DueKind::Fence, segment.0);
+        let fence = DueMarker::of_segment(self.options.pool.clone(), self.clock.unix_millis(), DueKind::Fence, segment.0);
         self.registers.timers().arm_segment(&fence, self.options.node.as_str(), &segment_subject(db, &genesis)).await?;
         let continued = Continued {
             successor: address::successor_ref(pool_id(&self.options.pool)?, successor.0),

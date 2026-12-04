@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use rtdb_writer::{ColdImage, DomainStorage, LogEnded, MultiDatabase, ParentRoots};
 use rtdb_directory::{Domain, Pool, Registers};
-use rtdb_identity::{Clock as _, SystemClock};
+use rtdb_identity::Clock as _;
+use rtdb_erasure::Collector;
 use rtdb_directory::registers::member::{MemberKey, MemberRecord, MemberRole};
 use rtdb_identity::{NodeIdentity, admit_pool};
 use rtdb_types::Result;
@@ -64,7 +65,7 @@ pub fn writer_databases(
     // A witness round names no database: the pool's clock, scope and verifier are all it reads.
     let witnesses = Arc::new(rtdb_log::KeeperWitness::new(&own_log.database(uuid::Uuid::nil())));
     let node = rtdb_directory::NodeId::new(identity.node().to_string());
-    let workers = MemberWorkers::new(registers.clone(), pool.clone());
+    let workers = MemberWorkers::new(registers.clone(), pool.clone(), storage.options().runtime_clock);
     let gate = crate::format_gate::PoolFormatGate::new(registers.clone(), pool.clone(), node, Arc::clone(&workers));
     let storage = storage
         .with_obligation_sink(obligation_sink)
@@ -144,6 +145,7 @@ const WORKERS_FRESH: std::time::Duration = std::time::Duration::from_secs(5);
 /// that pool's storage domain, so the domain a dispatch names is the pool's. The list is a hint: two writers may route
 /// one job differently, which is safe because a worker's output takes effect only through the writer's own `Publish`.
 pub struct MemberWorkers {
+    pub(crate) clock: &'static dyn rtdb_types::HostClock,
     registers: Registers,
     pool: Pool,
     /// Every worker record of the pool, draining or expired included, and when they were read.
@@ -151,17 +153,17 @@ pub struct MemberWorkers {
 }
 
 /// The pool's worker records and when they were read.
-type WorkersRead = (tokio::time::Instant, Vec<(MemberKey, MemberRecord)>);
+type WorkersRead = (std::time::Instant, Vec<(MemberKey, MemberRecord)>);
 
 impl MemberWorkers {
-    pub fn new(registers: Registers, pool: Pool) -> Arc<Self> {
-        Arc::new(Self { registers, pool, cache: parking_lot::Mutex::default() })
+    pub fn new(registers: Registers, pool: Pool, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> {
+        Arc::new(Self { registers, pool, clock, cache: parking_lot::Mutex::default() })
     }
 
     /// Every worker record of the pool, as the last listing within `WORKERS_FRESH` found them.
     pub async fn records(&self) -> Result<Vec<(MemberKey, MemberRecord)>> {
         if let Some((at, workers)) = self.cache.lock().as_ref()
-            && at.elapsed() < WORKERS_FRESH
+            && self.clock.runtime_now().saturating_duration_since(*at) < WORKERS_FRESH
         {
             return Ok(workers.clone());
         }
@@ -169,7 +171,7 @@ impl MemberWorkers {
             .into_iter()
             .filter(|(_, record)| record.role == MemberRole::Worker)
             .collect();
-        *self.cache.lock() = Some((tokio::time::Instant::now(), workers.clone()));
+        *self.cache.lock() = Some((self.clock.runtime_now(), workers.clone()));
         Ok(workers)
     }
 }
@@ -178,7 +180,7 @@ impl MemberWorkers {
 impl rtdb_writer::WorkerDirectory for MemberWorkers {
     /// The workers serving and unexpired by this node's clock.
     async fn workers(&self, _domain: &rtdb_writer::DomainId) -> Result<Vec<(rtdb_identity::NodeId, std::net::SocketAddr)>> {
-        let now = SystemClock.unix_millis();
+        let now = self.clock.unix_millis();
         Ok(self.records().await?
             .into_iter()
             .filter(|(_, record)| record.is_worker(now))

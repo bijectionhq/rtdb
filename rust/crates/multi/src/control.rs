@@ -36,7 +36,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_directory::{Cell, Db, Domain, Pool, Registers};
-use rtdb_identity::{Clock as _, SystemClock};
+use rtdb_identity::Clock as _;
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::Tier;
 use rtdb_identity::{Certified, NodeIdentity};
@@ -65,6 +65,7 @@ pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The control process: routes, and acts sent to the pools' nodes.
 pub struct ControlPlane {
+    clock: &'static dyn rtdb_types::HostClock,
     control: Control,
     edge: Edge,
     dialer: Dialer,
@@ -72,10 +73,11 @@ pub struct ControlPlane {
 
 impl ControlPlane {
     /// `dialer` presents the process's control pool certificate; nodes refuse an act from any other pool.
-    pub fn new(registers: Registers, cell: Cell, dialer: Dialer) -> Arc<Self> {
+    pub fn new(registers: Registers, cell: Cell, dialer: Dialer, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> {
         Arc::new(Self {
             control: Control { registers: registers.clone(), cell: cell.clone() },
-            edge: Edge::new(registers, cell, EDGE_TTL, None),
+            edge: Edge::new(registers, cell, EDGE_TTL, None, clock),
+            clock,
             dialer,
         })
     }
@@ -257,7 +259,7 @@ impl ControlPlane {
     /// the writer a `Redirect` names. `Elsewhere` is answered as is; the caller decides whether to follow the pool.
     async fn act(&self, pool: &Pool, db: Option<Db>, act: &Act) -> Result<Acted> {
         let key = db.map_or_else(|| act.name().to_owned(), |db| db.to_string());
-        let ranked = rank::rank(self.registers(), pool, &key, K, SystemClock.unix_millis(), None).await?;
+        let ranked = rank::rank(self.registers(), pool, &key, K, self.clock.unix_millis(), None).await?;
         let mut targets: Vec<Candidate> = ranked.into_iter().take(CANDIDATES).collect();
         targets.reverse();
         let request = peer::Request::Act(act.clone());
@@ -427,7 +429,7 @@ fn lifecycle_hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byt
 /// Runs the control process until cancelled: admin and lifecycle requests on `listener`, under `identity`'s control
 /// pool certificate, and the retry records' expiry.
 pub async fn run_control(
-    identity: NodeIdentity, registers: Registers, listener: TcpListener, mut lifecycle: LifecycleOptions, cancellation: CancellationToken,
+    identity: NodeIdentity, registers: Registers, listener: TcpListener, mut lifecycle: LifecycleOptions, clock: &'static dyn rtdb_types::HostClock, cancellation: CancellationToken,
 ) -> Result<()> {
     if !identity.scope().is_control() {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-pool", "The control process needs a certificate of the cell's control pool"));
@@ -435,11 +437,13 @@ pub async fn run_control(
     // The pool an operator's create lands in is configuration, and no database lives in a reserved pool.
     if let Some(pool) = &lifecycle.pool { peer::data_pool(pool.as_str())?; }
     let cell = Cell::new(identity.scope().cell.to_string());
-    let plane = ControlPlane::new(registers.clone(), cell.clone(), Dialer::new(identity.clone(), ACT_TIMEOUT)?);
+    let peer_clock = Arc::new(clock);
+    let dialer = Dialer::new(identity.clone(), ACT_TIMEOUT, peer_clock.clone())?;
+    let plane = ControlPlane::new(registers.clone(), cell.clone(), dialer, clock);
     lifecycle.armed_by = identity.node().to_string();
-    let api = LifecycleApi::new(registers, cell, Arc::clone(&plane) as Arc<dyn Acts>, lifecycle);
+    let api = LifecycleApi::new(registers, cell, Arc::clone(&plane) as Arc<dyn Acts>, lifecycle, clock);
     tokio::spawn(Arc::clone(&api).run_expiry(lifecycle_api::EXPIRE_EVERY, cancellation.clone()));
-    peer::serve(listener, identity, Arc::new(rtdb_identity::SystemClock), Arc::new(ControlHandler { plane, lifecycle: api }), cancellation).await
+    peer::serve(listener, identity, peer_clock, Arc::new(ControlHandler { plane, lifecycle: api }), cancellation).await
 }
 
 /// A pool move stays inside one storage domain: the destination's nodes open the database's objects and keys in the

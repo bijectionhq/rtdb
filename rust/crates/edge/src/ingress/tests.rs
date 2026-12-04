@@ -134,7 +134,7 @@ impl Cluster {
 
     fn ingress(&self, node_client_port: u16) -> Arc<Ingress> {
         let options = IngressOptions { k: 1, route_ttl: Duration::from_secs(600), node_within: Duration::from_secs(5), node_client_port, ..Default::default() };
-        Ingress::new(self.registers.clone(), self.cell.clone(), options).unwrap()
+        Ingress::new(self.registers.clone(), self.cell.clone(), options, &TestHostClock).unwrap()
     }
 }
 
@@ -220,4 +220,12 @@ async fn a_client_that_opens_with_ssl_request_is_closed_unrouted() {
     client.read_to_end(&mut answer).await.unwrap();
     assert!(answer.is_empty(), "the edge never answers 'S'");
     cancellation.cancel();
+}
+
+struct TestHostClock;
+
+impl rtdb_types::HostClock for TestHostClock {
+    fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
+    fn steady_now(&self) -> std::time::Instant { std::time::Instant::now() }
+    fn wall_now(&self) -> std::time::SystemTime { std::time::SystemTime::now() }
 }

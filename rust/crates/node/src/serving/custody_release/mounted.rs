@@ -129,6 +129,7 @@ impl DatabaseCatalog {
         self: &Arc<Self>,
         database: &str,
         installation: CustodyProviderInstallation,
+        clock: &dyn Clock,
         cancellation: &CancellationToken,
     ) -> Result<CustodyProviderMount> {
         let attachment = self.database(database)?;
@@ -146,7 +147,7 @@ impl DatabaseCatalog {
             .run_until_cancelled(async {
                 let writer = db_log.writer_fence(cancellation).await?;
                 let head = custody.current_custody(cancellation).await?;
-                if !writer_matches(custody, &head, &writer, crate::SystemClock.now(), cancellation).await? {
+                if !writer_matches(custody, &head, &writer, clock.now(), cancellation).await? {
                     return Err(release_unavailable());
                 }
                 Ok(())
@@ -203,6 +204,7 @@ impl CapturedCustodyRank {
 }
 
 pub struct MountedResponseRelease<'a> {
+    runtime_clock: &'static dyn rtdb_types::HostClock,
     owner: &'a CustodyResponseOwner,
     db_log: AttachedCustodyCarrierLog<'a>,
     clock: &'a dyn Clock,
@@ -341,6 +343,7 @@ impl CustodyResponseOwner {
     pub fn response_release<'a>(
         &'a self,
         clock: &'a dyn Clock,
+        runtime_clock: &'static dyn rtdb_types::HostClock,
         cancellation: &'a CancellationToken,
     ) -> Result<MountedResponseRelease<'a>> {
         let installed = &self.provider.installation;
@@ -355,6 +358,7 @@ impl CustodyResponseOwner {
         Ok(MountedResponseRelease {
             owner: self,
             db_log,
+            runtime_clock,
             clock,
             cancellation,
         })
@@ -733,7 +737,7 @@ impl<'mount> MountedResponseRelease<'mount> {
         u64::try_from(first.expires_at.0)
             .ok()
             .and_then(|micros| micros.checked_mul(1_000))
-            .and_then(|until| DeliveryDeadline::from_wire_nanos(until, &rtdb_metrics::ProcessClock))
+            .and_then(|until| DeliveryDeadline::from_wire_nanos(until, self.runtime_clock))
             .ok_or_else(release_unavailable)
     }
 

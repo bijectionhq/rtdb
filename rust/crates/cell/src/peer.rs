@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 
-use rtdb_identity::{CONTROL_POOL, Certified, Clock, NodeIdentity, Scope, SystemClock, Usage, admit_cell};
+use rtdb_identity::{CONTROL_POOL, Certified, Clock, NodeIdentity, Scope, Usage, admit_cell};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -203,13 +203,10 @@ pub type PeerStream = tokio_rustls::client::TlsStream<TcpStream>;
 
 impl Dialer {
     /// Peers outside this process's cell fail the handshake.
-    pub fn new(identity: NodeIdentity, timeout: Duration) -> Result<Self> {
+    pub fn new(identity: NodeIdentity, timeout: Duration, clock: Arc<dyn Clock>) -> Result<Self> {
         let config = identity.client_config(admit_cell(identity.scope().cell))?;
-        Ok(Self { connector: TlsConnector::from(config), identity, timeout, clock: Arc::new(SystemClock) })
+        Ok(Self { connector: TlsConnector::from(config), identity, timeout, clock })
     }
-
-    /// Judges the certificates of the peers it dials by `clock`.
-    pub fn with_clock(self, clock: Arc<dyn Clock>) -> Self { Self { clock, ..self } }
 
     pub fn identity(&self) -> &NodeIdentity { &self.identity }
 

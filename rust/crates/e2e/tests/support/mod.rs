@@ -246,13 +246,13 @@ impl Cell {
              domainStorage: {{domain: {DOMAIN}, keyService: {{files: '{}'}}}}",
             self.key_files.0.display(),
         );
-        let configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false)?;
+        let configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH)?;
         let memory = MemoryBudget::new(configuration.node_options(ALLOCATION_LIMIT)?.execution_memory_bytes);
         let placed = PlacedOptions { decision_clock: None, capabilities: None, flight_peer: None, exact_replicas: None };
-        let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed)).await?;
+        let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, rtdb_node::process_clock())).await?;
         let node_id = identity.node().to_string();
         let pool = Pool::new(options.pool.as_str());
-        let workers = MemberWorkers::new(self.registers.clone(), pool.clone());
+        let workers = MemberWorkers::new(self.registers.clone(), pool.clone(), rtdb_node::process_clock());
         let gate = PoolFormatGate::new(self.registers.clone(), pool.clone(), rtdb_directory::NodeId::new(node_id.clone()), Arc::clone(&workers));
         let (storage, keyrings) = self.domain_storage(&memory).await?;
         let storage = storage
@@ -264,6 +264,7 @@ impl Cell {
         let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::fault("rtdb.e2e/pgwire", "The node has no pgwire listener"))?.address();
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let agent = Agent::new(AgentParts {
+            clock: rtdb_node::process_clock(),
             identity: identity.clone(),
             registers: self.registers.clone(),
             logs,
@@ -418,6 +419,7 @@ impl Cell {
         let lineage_secrets = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
         let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(|| Timestamp(chrono::Utc::now().timestamp_micros()));
         let options = DomainOptions {
+            runtime_clock: rtdb_node::process_clock(),
             drift_micros: 1_000,
             limits: rtdb_index::catalog::pressure::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
             fold_meta_limits: rtdb_index_meta::FoldMetaLimits::default(),

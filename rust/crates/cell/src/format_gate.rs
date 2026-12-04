@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use rtdb_directory::{NodeId, Pool, Registers};
-use rtdb_identity::{Clock as _, SystemClock};
+use rtdb_identity::Clock as _;
 use rtdb_directory::registers::member::records_format_gate;
 
 use crate::rank::{K, Neighbourhood};
@@ -31,7 +31,7 @@ pub struct PoolFormatGate {
     workers: Arc<MemberWorkers>,
     every: Duration,
     /// The last read's answer and when it was taken.
-    read: Mutex<Option<(tokio::time::Instant, Option<u32>)>>,
+    read: Mutex<Option<(std::time::Instant, Option<u32>)>>,
 }
 
 impl PoolFormatGate {
@@ -51,7 +51,7 @@ impl PoolFormatGate {
         let around = Neighbourhood::of(&self.registers, &self.pool, &me, K).await?;
         let workers = self.workers.records().await?;
         let records = around.nodes().iter().map(|candidate| &candidate.record).chain(workers.iter().map(|(_, record)| record));
-        Ok(records_format_gate(records, SystemClock.unix_millis()))
+        Ok(records_format_gate(records, self.workers.clock.unix_millis()))
     }
 }
 
@@ -59,12 +59,12 @@ impl rtdb_writer::FormatGate for PoolFormatGate {
     fn pool_reads(&self) -> Fut<'_, Option<u32>> {
         Box::pin(async move {
             if let Some((at, reads)) = *self.read.lock()
-                && at.elapsed() < self.every
+                && self.workers.clock.runtime_now().saturating_duration_since(at) < self.every
             {
                 return Ok(reads);
             }
             let reads = self.neighbourhood_reads().await?;
-            *self.read.lock() = Some((tokio::time::Instant::now(), reads));
+            *self.read.lock() = Some((self.workers.clock.runtime_now(), reads));
             Ok(reads)
         })
     }
@@ -77,6 +77,7 @@ mod tests {
     use rtdb_directory::registers::member::{MemberRecord, MemberRole};
 
     use super::*;
+    use rtdb_identity::SystemClock;
 
     fn record(reads_up_to: u32) -> MemberRecord {
         MemberRecord {
@@ -86,7 +87,8 @@ mod tests {
     }
 
     fn gate(registers: &Registers, pool: &Pool, node: &NodeId, every: Duration) -> Arc<PoolFormatGate> {
-        let workers = MemberWorkers::new(registers.clone(), pool.clone());
+        let clock = &rtdb_testkit::TestHostClock;
+        let workers = MemberWorkers::new(registers.clone(), pool.clone(), clock);
         PoolFormatGate::every(registers.clone(), pool.clone(), node.clone(), workers, every)
     }
 

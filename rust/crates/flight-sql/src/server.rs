@@ -4,7 +4,7 @@ use std::net::IpAddr;
 use arrow_flight::flight_service_server::FlightServiceServer;
 use futures::{Stream, StreamExt, task::AtomicWaker};
 use rtdb_auth::Authenticator;
-use rtdb_node::{Clock, Node, SystemClock};
+use rtdb_node::{Clock, Node};
 use rtdb_storage::sealing::{DeliveryDeadline, PlaintextDelivery};
 use rtdb_types::{Anomaly, Result};
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, net::{TcpListener, TcpStream}, sync::watch};
@@ -47,7 +47,8 @@ impl ServerDriver {
     /// Binds the insecure Flight endpoint without spawning a task.
     /// The owner runs this driver and cancels its handle, then joins `run`, before closing the node.
     pub async fn bind(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
-        Self::bind_with_clock(config, node, authenticator, Arc::new(SystemClock)).await
+        let clock = node.clock().clone();
+        Self::bind_with_clock(config, node, authenticator, clock).await
     }
     /// Binds the private TLS listener for the installed native database.
     pub async fn bind_standalone(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, tls: rustls::ServerConfig) -> Result<(ServerHandle, Self)> {
@@ -84,7 +85,8 @@ impl ServerDriver {
     async fn bind_private_tls(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, mut tls: rustls::ServerConfig, binding: Binding) -> Result<(ServerHandle, Self)> {
         tls.alpn_protocols = vec![b"h2".to_vec()];
         let listener = TcpListener::bind(config.address).await.map_err(network)?;
-        Self::bind_listener(config, node, authenticator, Arc::new(SystemClock), Some(TlsAcceptor::from(Arc::new(tls))), listener, binding)
+        let clock = node.clock().clone();
+        Self::bind_listener(config, node, authenticator, clock, Some(TlsAcceptor::from(Arc::new(tls))), listener, binding)
     }
     pub async fn bind_with_clock(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn Clock>) -> Result<(ServerHandle, Self)> {
         config.validate(None)?;
@@ -108,7 +110,8 @@ impl ServerDriver {
         let route = crate::follower::FollowerRoute::new(assignment, endpoint, attachment, reader)?;
         route.current(&node)?;
         tls.alpn_protocols = vec![b"h2".to_vec()];
-        Self::bind_listener(config, node, authenticator, Arc::new(SystemClock), Some(TlsAcceptor::from(Arc::new(tls))), listener, Binding::Follower(route))
+        let clock = node.clock().clone();
+        Self::bind_listener(config, node, authenticator, clock, Some(TlsAcceptor::from(Arc::new(tls))), listener, Binding::Follower(route))
     }
     fn bind_listener(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn Clock>, tls: Option<TlsAcceptor>, listener: TcpListener, binding: Binding) -> Result<(ServerHandle, Self)> {
         #[cfg(feature = "multi")]

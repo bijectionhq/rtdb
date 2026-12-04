@@ -3,7 +3,7 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 use rtdb_auth::Authenticator;
 use rtdb_columnar::MemoryBudget;
 use rtdb_metrics::Registry;
-use rtdb_node::{Node, NodeDriver, NodeServices, SystemClock};
+use rtdb_node::{Node, NodeDriver, NodeServices};
 use rtdb_tx::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::task::{JoinError, JoinSet};
@@ -40,7 +40,7 @@ impl ServerHandle {
     pub async fn mount_original_custody_provider(
         &self, database: &str, installation: rtdb_node::serving::custody_release::CustodyProviderInstallation,
     ) -> Result<rtdb_node::serving::custody_release::CustodyProviderMount> {
-        self.node.catalog().mount_original_custody_provider(database, installation, &self.cancellation).await
+        self.node.catalog().mount_original_custody_provider(database, installation, self.node.clock().as_ref(), &self.cancellation).await
     }
 
     pub fn authenticator(&self) -> &Arc<Authenticator> { &self.auth }
@@ -86,6 +86,7 @@ impl ServerDriver {
     /// The supplied execution budget must match the cache/execution split of the process allocation ceiling.
     pub async fn open_placed_application(
         config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions,
+        clock: &'static dyn rtdb_types::HostClock,
     ) -> Result<(ServerHandle, Self)> {
         let tls = match config.flight_sql.as_ref().filter(|flight| flight.kernel_timed_store_principal.is_some()) {
             Some(settings) => {
@@ -95,27 +96,27 @@ impl ServerDriver {
             }
             None => None,
         };
-        Self::open_mode(config, allocation_limit_bytes, memory, placed, tls).await
+        Self::open_mode(config, allocation_limit_bytes, memory, placed, tls, clock).await
     }
 
-    async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions, placed_tls: Option<Tls>) -> Result<(ServerHandle, Self)> {
+    async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions, placed_tls: Option<Tls>, clock: &'static dyn rtdb_types::HostClock) -> Result<(ServerHandle, Self)> {
         let timed_store_writer = kernel_timed_store_writer(&config, placed_tls.as_ref())?;
         let options = config.node_options(allocation_limit_bytes)?;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::incorrect("rtdb.server/invalid-memory-budget", "Supplied execution budget differs from the configured allocation split")); }
         let metrics = Registry::new(&config.node_id, Arc::clone(&memory))?;
-        let metric_export = crate::metric_export::MetricsExporter::open(&config.modules, metrics.clone(), Arc::clone(&memory)).await?;
+        let metric_export = crate::metric_export::MetricsExporter::open(&config.modules, metrics.clone(), Arc::clone(&memory), clock).await?;
         let tracing = if config.tracing.enabled {
-            match crate::tracing::TraceExporter::open(&config.tracing, Arc::clone(&memory)) { Ok(tracing) => Some(tracing), Err(error) => { ::tracing::warn!("Failed to create tracer; tracing is disabled: {error}"); None } }
+            match crate::tracing::TraceExporter::open(&config.tracing, Arc::clone(&memory), clock) { Ok(tracing) => Some(tracing), Err(error) => { ::tracing::warn!("Failed to create tracer; tracing is disabled: {error}"); None } }
         } else { None };
         let tracer = tracing.as_ref().map(|(handle, _)| handle.recorder().clone() as Arc<dyn rtdb_observe::Tracer>);
         let auth = Authenticator::open_native(
-            config.auth.clone(), Arc::clone(&memory), Arc::new(SystemClock), Duration::from_secs(30), 4 * 1024 * 1024,
+            config.auth.clone(), Arc::clone(&memory), Arc::new(clock), Duration::from_secs(30), 4 * 1024 * 1024,
         ).await?;
         let authority: Arc<dyn TransactionAuthorization> = auth.clone();
-        let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics)?;
+        let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, clock)?;
         let PlacedOptions { decision_clock, capabilities, flight_peer, exact_replicas } = placed;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer, decision_clock,
-            ..NodeServices::local_with_search_format(authority, auth.clone(), metrics.clone(), config.search.write_format) };
+            ..NodeServices::local_with_search_format(authority, auth.clone(), metrics.clone(), config.search.write_format, clock) };
         if !config.search.enabled {
             services.scan_accelerators.clear();
             services.artefact_kinds.clear();
@@ -296,16 +297,16 @@ mod timed_store_configuration_tests {
     #[tokio::test]
     async fn timed_append_requires_a_certified_private_multi_writer() {
         assert!(NodeConfiguration::from_yaml_with_environment(
-            "flightSql: { port: 0, kernelTimedStore: true }", &|_| None, false,
+            "flightSql: { port: 0, kernelTimedStore: true }", &|_| None, false, std::time::UNIX_EPOCH,
         ).is_err());
         let config = NodeConfiguration::from_yaml_with_environment(
             "flightSql: { port: 0, kernelTimedStorePrincipal: xtdb }",
             &|_| None,
-            false,
+            false, std::time::UNIX_EPOCH,
         ).unwrap();
         assert_eq!(config.flight_sql.as_ref().unwrap().kernel_timed_store_principal.as_deref(), Some("xtdb"));
         let memory = MemoryBudget::new(config.node_options(128 * 1024 * 1024).unwrap().execution_memory_bytes);
-        let error = ServerDriver::open_placed_application(config, 128 * 1024 * 1024, memory, PlacedOptions::default()).await.err().unwrap();
+        let error = ServerDriver::open_placed_application(config, 128 * 1024 * 1024, memory, PlacedOptions::default(), rtdb_node::process_clock()).await.err().unwrap();
         assert_eq!(error.category, rtdb_types::AnomalyCategory::Unavailable);
         assert_eq!(error.code, "rtdb/funding-kernel-unavailable");
     }

@@ -27,7 +27,7 @@ use parking_lot::Mutex;
 use rtdb_writer::{ChildBirth, ColdImage, ColdParked, ColdRoot, ForkFrom, FreshProbe, JobDispatcher, JobPacing, LogEnded, MultiDatabase, ResealRefused, Roll, Withdrawn, Won};
 use rtdb_index_meta::{SourceBinding, SourceCursor};
 use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers};
-use rtdb_identity::{Clock as _, SystemClock};
+use rtdb_identity::Clock as _;
 use rtdb_erasure::{Collector, DisposalProgress, Reclamation};
 use rtdb_tx::external_source::{SourceFactories, SourceStart, unknown_source_kind};
 use rtdb_directory::registers::member::{MemberKey, MemberRecord};
@@ -197,7 +197,7 @@ impl Drop for InUse {
         let serving = match agent.holdings.lock().get_mut(&self.db_id).filter(|tenancy| tenancy.version == self.version) {
             Some(tenancy) => {
                 tenancy.in_use -= 1;
-                tenancy.last_used = tokio::time::Instant::now();
+                tenancy.last_used = agent.clock.runtime_now().into();
                 Arc::clone(&tenancy.serving)
             }
             None => return,
@@ -215,6 +215,7 @@ impl Drop for InUse {
 }
 
 pub struct Agent {
+    clock: &'static dyn rtdb_types::HostClock,
     me: Weak<Agent>,
     /// This node's id as its certificate names it.
     node_id: String,
@@ -252,6 +253,7 @@ pub struct Agent {
 }
 
 pub struct AgentParts {
+    pub clock: &'static dyn rtdb_types::HostClock,
     pub identity: NodeIdentity,
     pub registers: Registers,
     pub logs: Arc<dyn Logs>,
@@ -265,14 +267,14 @@ pub struct AgentParts {
 
 impl Agent {
     pub fn new(parts: AgentParts) -> Result<Arc<Self>> {
-        let AgentParts { identity, registers, logs, databases, sources, node, addr, standing, options } = parts;
+        let AgentParts { clock, identity, registers, logs, databases, sources, node, addr, standing, options } = parts;
         let node_id = identity.node().to_string();
         let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
         let writer_key: KeyDigest = identity.key().digest();
         let member = MemberNode::new(node_id.clone());
         let jobs = Arc::new(JobDispatcher::new(
             databases.storage().clone(),
-            databases.workers().unwrap_or_else(|| MemberWorkers::new(registers.clone(), pool.clone())),
+            databases.workers().unwrap_or_else(|| MemberWorkers::new(registers.clone(), pool.clone(), clock)),
             worker_client_tls(&identity)?,
         ));
         let storage = Arc::new(NodeStorage { agent: OnceLock::new() });
@@ -282,14 +284,14 @@ impl Agent {
             node: member.clone(),
             me: writer_key,
             timing: options.timing,
-        })?;
+        }, clock)?;
         let log = cell.log().clone();
-        let dialer = Dialer::new(identity.clone(), TAKEOVER_WITHIN)?;
-        let admission = Admission::new(options.admission);
+        let dialer = Dialer::new(identity.clone(), TAKEOVER_WITHIN, Arc::new(clock))?;
+        let admission = Admission::new(options.admission, clock);
         let agent = Arc::new_cyclic(|me| Self {
             me: me.clone(), node_id, pool, member, registers, dialer, databases, jobs, sources, node,
             fresh: FreshProbes::new(log.clone()), log, cell,
-            writer_key, addr, options, standing, holdings: Default::default(), rescheduled: Notify::new(), admission,
+            clock, writer_key, addr, options, standing, holdings: Default::default(), rescheduled: Notify::new(), admission,
             draining: AtomicBool::new(false), cover_failures: AtomicU64::new(0), exit: CancellationToken::new(),
         });
         let _ = storage.agent.set(Arc::downgrade(&agent));
@@ -334,7 +336,7 @@ impl Agent {
 
     async fn run_timers(self: Arc<Self>, cancellation: CancellationToken) {
         tokio::join!(
-            self.timer_runner().run(self.options.timers_every, cancellation.clone()),
+            self.timer_runner().run(self.options.timers_every, self.clock, cancellation.clone()),
             self.restore_drop_timers(cancellation),
         );
     }
@@ -382,7 +384,7 @@ impl Agent {
         let tenancy = holdings.get_mut(&db_id)?;
         if handed_off(&tenancy.serving) { return None; }
         tenancy.in_use += 1;
-        tenancy.last_used = tokio::time::Instant::now();
+        tenancy.last_used = self.clock.runtime_now().into();
         Some((InUse { agent: self.me.clone(), db_id, version: tenancy.version }, tenancy.version))
     }
 
@@ -438,7 +440,7 @@ impl Agent {
         let (epoch, serving) = {
             let mut holdings = self.holdings.lock();
             let tenancy = holdings.get_mut(&db_id)?;
-            tenancy.last_used = tokio::time::Instant::now();
+            tenancy.last_used = self.clock.runtime_now().into();
             (tenancy.version, Arc::clone(&tenancy.serving))
         };
         if !handed_off(&serving) { return Some(Ok(Verdict::Accept { epoch })); }
@@ -472,7 +474,7 @@ impl Agent {
             Ok(Versioned { value: Head::Hot { writer, .. }, .. }) if writer != self.writer_key => writer,
             _ => return Ok(false),
         };
-        let now = SystemClock.unix_millis();
+        let now = self.clock.unix_millis();
         let advertised = self.registers.members().member_by_writer(&self.pool, &writer_digest(writer)).await.ok().flatten();
         Ok(!advertised.is_some_and(|(_, record)| record.expires_at > now))
     }
@@ -648,7 +650,7 @@ impl Agent {
             self.run_source(db_id, &serving).await;
         }
         let appends = self.watch_appends(db_id, serving.watch_applied().await);
-        let now = tokio::time::Instant::now();
+        let now = Instant::from_std(self.clock.runtime_now());
         self.holdings.lock().insert(db_id, Tenancy {
             version: version.0, serving: Arc::clone(&serving), last_used: now, in_use: 0, due: None, appended: None,
             _appends: appends, jobs, planned,
@@ -760,7 +762,7 @@ impl Agent {
     async fn move_all(&self) {
         let pace = Duration::from_secs(1) / self.options.drain_per_second.max(1);
         for db in self.cell.storm_order() {
-            let now = SystemClock.unix_millis();
+            let now = self.clock.unix_millis();
             let ranked = rank::successors(&self.registers, &self.pool, &db.to_string(), &self.member, now).await.unwrap_or_default();
             let successor = ranked.iter()
                 .find_map(|candidate| Some((parse_writer(&candidate.record.key_digest)?, candidate.record.addr.clone())));
@@ -783,14 +785,14 @@ impl Agent {
             && matches!(self.log.database(db.0).head().await.map_err(log_error)?.value, Head::End { root: None, .. })
         {
             self.page_unfinished_drop(db.0).await;
-            return Ok(Some(SystemClock.unix_millis() + DISPOSAL_RETRY_MS));
+            return Ok(Some(self.clock.unix_millis() + DISPOSAL_RETRY_MS));
         }
         let step = self.dispose_step(ended).await;
         if !matches!(step, Ok(None)) {
             self.page_unfinished_drop(ended.db()).await;
             return step;
         }
-        let now = SystemClock.unix_millis();
+        let now = self.clock.unix_millis();
         if self.databases.storage().disposed(ended.db()).await? {
             return Ok(Some(now + DISPOSAL_RETRY_MS));
         }
@@ -824,7 +826,7 @@ impl Agent {
             }
             self.databases.dispose(ended).await
         }.await;
-        let now = SystemClock.unix_millis();
+        let now = self.clock.unix_millis();
         if let Some(retry) = disposal_deferred(disposed, now)? {
             return Ok(Some(retry));
         }
@@ -848,7 +850,7 @@ impl Agent {
             reads_up_to: rtdb_writer::FormatFloor::READ.v as u32,
             draining: self.is_draining(),
             utilization: (held as f64 / self.options.admission.max_open.max(1) as f64).min(1.0),
-            expires_at: SystemClock.unix_millis() + self.options.member_ttl.as_millis() as i64,
+            expires_at: self.clock.unix_millis() + self.options.member_ttl.as_millis() as i64,
         }
     }
 }

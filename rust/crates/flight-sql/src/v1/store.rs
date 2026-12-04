@@ -936,7 +936,7 @@ impl Service {
         reads_within(scope, &watched)?;
         let surface = store_surface(&database)?;
         let wait = Duration::from_millis(request.wait_millis).min(MAX_WAIT);
-        let deadline = tokio::time::Instant::now() + wait;
+        let deadline = self.0.node.runtime_now() + wait;
         let original = Basis::new(database_id, request.after);
         #[cfg(not(feature = "multi"))]
         if request.retention.is_some() {

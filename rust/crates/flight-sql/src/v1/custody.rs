@@ -7,7 +7,7 @@ use prost::Message as _;
 use rtdb_auth::{OriginalCustodyOperation, VerifiedWorkloadGrant};
 use rtdb_crypt::tokens::CustodyReadProof;
 use rtdb_node::{
-    Database, DatabaseAccess, SessionIdentity, SystemClock,
+    Database, DatabaseAccess, SessionIdentity,
     serving::ConfirmedCustodyOccurrence,
     serving::custody_release::{
         ClosureSurvivorAttestation, CustodyCarrierAuthority, CustodyContributors, CustodyProviderInstallation,
@@ -148,6 +148,7 @@ impl CustodyProviderRoute {
                 .mount_original_custody_provider(
                     &call.database,
                     self.installation.clone(),
+                    service.0.node.clock().as_ref(),
                     &call.cancellation,
                 )
                 .await
@@ -436,7 +437,7 @@ impl Service {
         let route = self.custody_route(call)?;
         let owner = route.acquire(self, call, database).await?;
         let release = owner
-            .response_release(&SystemClock, &call.cancellation)
+            .response_release(self.0.node.clock().as_ref(), call.runtime_clock(), &call.cancellation)
             .map_err(error::anomaly)?;
         release
             .require_original_writer()
@@ -485,7 +486,7 @@ impl Service {
         let route = self.authorize_scoped_custody(call)?;
         let scope = call.session.caller.principal.label_scope().ok_or_else(unavailable)?;
         let owner = route.acquire(self, call, database).await.map_err(|_| unavailable())?;
-        let release = owner.response_release(&SystemClock, &call.cancellation).map_err(|_| unavailable())?;
+        let release = owner.response_release(self.0.node.clock().as_ref(), call.runtime_clock(), &call.cancellation).map_err(|_| unavailable())?;
         release.require_original_writer().await.map_err(|_| unavailable())?;
         if source.database_id() != route.installation.authority.database_id
             || projected.database_id() != scope.labels().main_read_database_id(source.database_id())
@@ -603,7 +604,7 @@ impl Service {
             let service = self.clone();
             let stream: Output<flight::Result> = Box::pin(async_stream::try_stream! {
                 let _charge = charge;
-                let mounted = owner.response_release(&SystemClock, &call.cancellation)
+                let mounted = owner.response_release(service.0.node.clock().as_ref(), call.runtime_clock(), &call.cancellation)
                     .map_err(error::anomaly).map_err(|status| call.error(status))?;
                 let mut scan = service.with_custody_cutoff(deadline, async {
                     match request {
@@ -655,13 +656,13 @@ impl Service {
             if remaining <= 0 {
                 return Err(expired_custody_control());
             }
-            let deadline = Instant::now().checked_add(Duration::from_micros(remaining as u64)).ok_or_else(expired_custody_control)?;
+            let deadline = self.0.node.runtime_now().checked_add(Duration::from_micros(remaining as u64)).ok_or_else(expired_custody_control)?;
             Ok(CustodyCutoff { at, deadline })
         }).transpose()
     }
 
     fn require_custody_cutoff(&self, cutoff: Option<CustodyCutoff>) -> Result<(), Status> {
-        if cutoff.is_some_and(|cutoff| cutoff.at <= self.0.node.now() || cutoff.deadline <= Instant::now()) {
+        if cutoff.is_some_and(|cutoff| cutoff.at <= self.0.node.now() || cutoff.deadline <= self.0.node.runtime_now()) {
             return Err(expired_custody_control());
         }
         Ok(())
@@ -681,7 +682,7 @@ impl Service {
     ) -> Result<Reply, Status> {
         let owner = route.acquire(self, call, database).await?;
         let mounted = owner
-            .response_release(&SystemClock, &call.cancellation)
+            .response_release(self.0.node.clock().as_ref(), call.runtime_clock(), &call.cancellation)
             .map_err(error::anomaly)?;
         let release = mounted.release();
         let admit = matches!(&request, Request::Admit(_) | Request::AdmitScoped(_));

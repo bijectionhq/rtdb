@@ -1,11 +1,2 @@
 # Runtime-clock (tokio::time::Instant::now) reads in kernel crates, each pacing work or cutting a lease short;
 # dev/doc/clock-audit.md says which. check<TAB>file<TAB>kind<TAB>count; counts only fall. Regenerate with purity.py --write.
-pacing	rust/crates/cell/src/databases.rs	runtime-clock	1
-pacing	rust/crates/cell/src/format_gate.rs	runtime-clock	1
-pacing	rust/crates/cell/src/zone_peers.rs	runtime-clock	2
-pacing	rust/crates/writer/src/multi/store_hold.rs	runtime-clock	1
-pacing	rust/crates/writer/src/multi/timed_store.rs	runtime-clock	1
-pacing	rust/crates/multi/src/agent.rs	runtime-clock	4
-pacing	rust/crates/multi/src/agent/admission.rs	runtime-clock	4
-pacing	rust/crates/multi/src/agent/watch.rs	runtime-clock	4
-pacing	rust/crates/tx/src/transact/store_clock.rs	runtime-clock	1

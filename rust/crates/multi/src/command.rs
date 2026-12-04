@@ -11,7 +11,7 @@ use rtdb_cell::{KEEPER_HINTS_EVERY, LogkeeperLogs, Scale, Zones};
 use rtdb_cell::peer::Dialer;
 use rtdb_cell::zone_peers;
 use rtdb_directory::{ConditionalStore, Registers};
-use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, SystemClock, Trust};
+use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, Trust};
 use rtdb_log::{LogId, LogLimits};
 use rtdb_server::config::NodeConfiguration;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -91,8 +91,8 @@ impl StartedNode {
 
 /// Starts the node `arguments` describe, serving `configuration` (read with [`configuration`]): the agent, the relay
 /// and the serving engine.
-pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration) -> Result<StartedNode> {
-    let (identity, standing, renewal) = identity(arguments).await?;
+pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration, runtime_clock: &'static dyn rtdb_types::HostClock) -> Result<StartedNode> {
+    let (identity, standing, renewal) = identity(arguments, runtime_clock).await?;
     let store = register_store(arguments.required("registers")?).await?;
     let registers = Registers::new(Arc::clone(&store));
     let limits = LogLimits {
@@ -114,7 +114,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration)
     }
     // The adapter's lifecycle verbs on the node's Flight listener, relayed to the control process under the caller.
     let lifecycle = match arguments.optional("control") {
-        Some(control) => Some(LifecycleRelay::new(Dialer::new(identity.clone(), crate::control::ACT_TIMEOUT)?, control)),
+        Some(control) => Some(LifecycleRelay::new(Dialer::new(identity.clone(), crate::control::ACT_TIMEOUT, Arc::new(runtime_clock))?, control)),
         None => None,
     };
     let configuration = match &lifecycle {
@@ -122,7 +122,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration)
         None => configuration,
     };
     // An adapter handoff on this node asks the database's rank successor to seal over it.
-    let configuration = configuration.with_adapter_handoff(Arc::new(crate::handoff::HandToSuccessor::new(&identity, registers.clone())?));
+    let configuration = configuration.with_adapter_handoff(Arc::new(crate::handoff::HandToSuccessor::new(&identity, registers.clone(), runtime_clock)?));
     // The adapter's heads read reads every pool's head registers through this node's log tier, and asks the writers this
     // node holds once its agent runs.
     let heads = crate::heads::NodeHeads::new(
@@ -158,8 +158,9 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration)
     let peer = arguments.address("peer")?;
     let client_tls = client_tls(arguments.required("tls-certificate")?, arguments.required("tls-private-key")?)?;
     let client = SocketAddr::new(peer.ip(), arguments.number("client-port", rtdb_edge::ingress::NODE_CLIENT_PORT)?);
-    let sources = rtdb_server::source_factories(&credentials, &memory);
+    let sources = rtdb_server::source_factories(&credentials, &memory, runtime_clock);
     let running = process::start_node(NodeSettings {
+        runtime_clock,
         identity, registers: registers.clone(), logs, standing, configuration,
         allocation_limit_bytes, memory,
         peer, client, client_tls,
@@ -180,8 +181,8 @@ pub fn peer_cache_port(arguments: &Arguments) -> Result<u16> {
 }
 
 /// The process identity, its renewal standing, and the renewal task that must live as long as the process.
-pub async fn identity(arguments: &Arguments) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
-    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+pub async fn identity(arguments: &Arguments, runtime_clock: &'static dyn rtdb_types::HostClock) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
+    let clock: Arc<dyn Clock> = Arc::new(runtime_clock);
     let trust = Trust::from_pem(&std::fs::read(arguments.required("trust")?).map_err(io)?)?;
     if let Some(url) = arguments.optional("identity-url") {
         return issued(url, trust, clock).await;
@@ -275,11 +276,11 @@ pub fn execution_memory(configuration: &NodeConfiguration, allocation_limit_byte
     Ok(rtdb_types::MemoryBudget::new(configuration.node_options(allocation_limit_bytes)?.execution_memory_bytes))
 }
 
-pub fn configuration(arguments: &Arguments, bind_flag: &str) -> Result<NodeConfiguration> {
+pub fn configuration(arguments: &Arguments, bind_flag: &str, clock: &dyn rtdb_types::HostClock) -> Result<NodeConfiguration> {
     let yaml = std::fs::read_to_string(arguments.required("config")?).map_err(io)?;
-    if !arguments.present("local") { return NodeConfiguration::from_hosted_yaml(&yaml); }
+    if !arguments.present("local") { return NodeConfiguration::from_hosted_yaml(&yaml, clock.wall_now()); }
     local_process_arguments(arguments, bind_flag)?;
-    NodeConfiguration::from_local_multi_yaml(&yaml)
+    NodeConfiguration::from_local_multi_yaml(&yaml, clock.wall_now())
 }
 
 pub fn local_process_arguments(arguments: &Arguments, bind_flag: &str) -> Result<()> {

@@ -25,12 +25,13 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_session::{QueryBasis, Session, SessionService, is_placed_token};
 
-use crate::{AwaitAuthority, Clock, Database, DatabaseAccess, DatabaseCatalog, NodeOptions, OpenWrite, QueryCapture, SessionIdentity, SystemClock,
+use crate::{AwaitAuthority, Clock, Database, DatabaseAccess, DatabaseCatalog, NodeOptions, OpenWrite, QueryCapture, SessionIdentity,
     catalog::CatalogCommand, database::DatabaseFactory, placed_receipts::invalid_token, statement::prepare_query};
 
 
 #[derive(Clone)]
 pub struct NodeServices {
+    pub runtime_clock: &'static dyn rtdb_types::HostClock,
     pub transaction_authorization: Arc<dyn TransactionAuthorization>,
     pub clock: Arc<dyn Clock>,
     pub decision_clock: Option<Arc<dyn rtdb_tx::DecisionClock>>,
@@ -85,14 +86,14 @@ fn default_search(_format: SearchFileFormat) -> SearchServices {
 }
 struct SearchServices { artefact_kinds: Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>>, scan_accelerators: Vec<Arc<dyn rtdb_query::ScanAccelerator>> }
 impl NodeServices {
-    pub fn local(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>) -> Self {
-        Self::local_with_search_format(authorization, users, metrics, SearchFileFormat::default())
+    pub fn local(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, runtime_clock: &'static dyn rtdb_types::HostClock) -> Self {
+        Self::local_with_search_format(authorization, users, metrics, SearchFileFormat::default(), runtime_clock)
     }
 
     pub fn local_with_search_format(authorization: Arc<dyn TransactionAuthorization>,
-        users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, format: SearchFileFormat) -> Self {
+        users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, format: SearchFileFormat, runtime_clock: &'static dyn rtdb_types::HostClock) -> Self {
         let search = default_search(format);
-        Self { transaction_authorization: authorization, clock: Arc::new(SystemClock), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
+        Self { transaction_authorization: authorization, clock: Arc::new(runtime_clock), runtime_clock, catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
             decision_clock: None, scan_fragmenter: None,
             artefact_kinds: search.artefact_kinds.into_iter().chain([
                 Arc::new(rtdb_spatial::SpatialArtefacts) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
@@ -146,6 +147,7 @@ impl NodeRun {
 
 #[derive(Clone)]
 pub struct Node {
+    runtime_clock: &'static dyn rtdb_types::HostClock,
     catalog: Arc<DatabaseCatalog>,
     factory: Arc<DatabaseFactory>,
     commands: mpsc::Sender<CatalogCommand>,
@@ -202,7 +204,7 @@ impl Node {
         let run = Arc::new(NodeRun::new());
         let runtime = Arc::new(crate::runtime::RuntimeProviders { users: services.catalog_users, metrics: services.catalog_metrics,
             catalog: Arc::clone(&catalog), factory: Arc::clone(&factory), owner: run.token.clone() });
-        let node = Self { catalog, factory, commands, run, runtime, scan_fragmenter, placement_slots, shared_plans };
+        let node = Self { runtime_clock: services.runtime_clock, catalog, factory, commands, run, runtime, scan_fragmenter, placement_slots, shared_plans };
         Ok((node.clone(), NodeDriver { node, commands: receiver }))
     }
     pub fn catalog(&self) -> &Arc<DatabaseCatalog> { &self.catalog }
@@ -224,6 +226,9 @@ impl Node {
     }
 
     pub fn now(&self) -> Timestamp { self.factory.clock.now() }
+    pub fn clock(&self) -> &Arc<dyn Clock> { &self.factory.clock }
+    pub fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { self.runtime_clock }
+    pub fn runtime_now(&self) -> tokio::time::Instant { self.runtime_clock.runtime_now().into() }
     /// Captures the query clock without narrowing to the durable timestamp unit.
     pub fn query_instant(&self) -> rtdb_java_date::Instant { self.factory.clock.query_instant() }
     pub fn shutdown(&self) { self.run.end(); }
@@ -248,7 +253,7 @@ impl Node {
         let mut local = self.catalog.database(database).ok();
         // A placed node may stop holding a session's database at any moment; the command is refused before anything runs, so the gateway may resend it to the new writer.
         if local.is_none() {
-            if self.catalog.reopen_settled(database, tokio::time::Instant::now() + REOPEN_WAIT).await {
+            if self.catalog.reopen_settled(database, self.runtime_now() + REOPEN_WAIT).await {
                 local = self.catalog.database(database).ok();
             }
             if local.is_none() { return Err(lost_placement(database)); }
@@ -339,7 +344,7 @@ impl Node {
     pub async fn wire_await_time(&self, database: &str, identity: &dyn SessionIdentity, time: Timestamp, timeout: Duration, cancellation: &CancellationToken) -> Result<()> {
         self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
         let database = self.catalog.database(database)?;
-        await_applied_time(database.serving_driver(), time, self.now(), tokio::time::Instant::now() + timeout, cancellation).await
+        await_applied_time(database.serving_driver(), time, self.now(), self.runtime_now() + timeout, self.runtime_clock, cancellation).await
     }
 
     /// Reads `database` at `basis` through the Multi head its driver serves: the capture `basis` carries, or one this read
@@ -357,6 +362,7 @@ impl Node {
                 let context = self.placed_context(database, &held, capture.read.clone(), basis, cut, cancellation)?;
                 // The cap is the transaction's own system time, so that its writes are read with the snapshot below them.
                 let guard = Arc::new(crate::multi_serving::MultiSqlDelivery {
+                    clock: self.runtime_clock,
                     catalog: Arc::clone(&self.catalog), name: database.to_owned(), attachment: capture.attachment.clone(),
                     token: Arc::clone(held.placement_token()), groups: capture.groups.clone(), inflight: Some(capture.inflight.clone()),
                 });
@@ -373,6 +379,7 @@ impl Node {
         let unloaded = crate::serving::cut::read(&read.head, read.cut, &crate::serving::cut::Reads::Tables(Vec::new())).await?;
         let context = self.placed_context(database, &held, unloaded.clone(), basis, cut, cancellation)?;
         let guard = Arc::new(crate::multi_serving::MultiSqlDelivery {
+            clock: self.runtime_clock,
             catalog: Arc::clone(&self.catalog), name: database.to_owned(), attachment: capture.attachment.clone(),
             token: Arc::clone(held.placement_token()), groups: read.custody_groups.clone(),
             inflight: Some(rtdb_index::erase_inflight::InflightBasis::at(&read.head)),
@@ -512,7 +519,7 @@ impl Node {
     /// Waits up to [`REOPEN_WAIT`] for a reopen of `name` ([`Node::reopen`]) to attach the replacement: a connection
     /// that arrives while the reopen has no attachment at the name opens on the replacement.
     pub async fn reopen_settled(&self, name: &str) {
-        self.catalog.reopen_settled(name, tokio::time::Instant::now() + REOPEN_WAIT).await;
+        self.catalog.reopen_settled(name, self.runtime_now() + REOPEN_WAIT).await;
     }
 
     /// Stops serving a database this node holds: its attachment leaves the catalog and is cancelled.
@@ -795,7 +802,7 @@ impl NativeSessionService {
     /// [`REOPEN_WAIT`]: a reopen replacing the attachment ([`Node::reopen`]), or a writer recovering or about to roll,
     /// which answers `NoWriter` until it does, leaves the database here.
     async fn while_placed<T, F: Future<Output = Result<T>>>(&self, database: &str, mut read: impl FnMut() -> F) -> Result<T> {
-        let deadline = tokio::time::Instant::now() + REOPEN_WAIT;
+        let deadline = self.node.runtime_now() + REOPEN_WAIT;
         loop {
             match read().await {
                 Err(error) if error.code == rtdb_types::NOT_HELD && self.still_placed(database, deadline).await => {}
@@ -856,7 +863,8 @@ async fn open_log_sql(
 
 /// Waits until `driver`'s writer-confirmed head reaches `time`, or `deadline`.
 async fn await_applied_time(
-    driver: &dyn crate::serving::ServingDriver, time: Timestamp, now: Timestamp, deadline: tokio::time::Instant, cancellation: &CancellationToken,
+    driver: &dyn crate::serving::ServingDriver, time: Timestamp, now: Timestamp, deadline: tokio::time::Instant,
+    clock: &dyn rtdb_types::HostClock, cancellation: &CancellationToken,
 ) -> Result<()> {
     let workload = driver.workload().ok_or_else(|| Anomaly::unsupported("rtdb/applied-watch", "The attachment applies no log to watch"))?;
     let wait = async {
@@ -864,7 +872,7 @@ async fn await_applied_time(
         loop {
             applied.mark_seen();
             if driver.query_head(At::Latest, now, cancellation).await?.cut.system_time >= time { return Ok(()); }
-            if tokio::time::Instant::now() >= deadline { return Err(timeout_error()); }
+            if tokio::time::Instant::from_std(clock.runtime_now()) >= deadline { return Err(timeout_error()); }
             applied.changed(deadline).await?;
         }
     };

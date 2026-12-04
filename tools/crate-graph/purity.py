@@ -1,4 +1,4 @@
-"""purity.py: effects in the crates IDEAL §13 wants pure, and clock reads in the kernel and adapter crates.
+"""purity.py: effects in the crates IDEAL §13 wants pure, and clock reads in the kernel, serving and adapter crates.
 
 usage: purity.py [--meta META] [--allow PATH] [--pacing-allow PATH] (--print | --write | --write-moves | --check)
 
@@ -10,6 +10,8 @@ clock   In the kernel and adapter crates, production code may not read the node'
 pacing  In the same crates, each read of the runtime clock, `tokio::time::Instant::now`, which tests and the simulator
         pause and advance. Only pacing may read it; dev/doc/clock-audit.md says what each read paces, and
         `runtime-clock.allow` holds the counts, so a new read is recorded and reviewed like a node-clock read.
+The serving crates and the database writer, erasure and cell crates use injected clock ports.
+They cannot add entries to either clock allowlist.
 Test code and the test-only features are skipped. `purity.allow` (and `runtime-clock.allow` for pacing) holds today's
 counts, one `check<TAB>file<TAB>kind<TAB>count` per line; `--check` fails when a file has more of a kind than it lists, and reports the counts that fell, which
 `--write` records. After moving files, `--write-moves` re-records the allowlist only if no crate's total of any kind
@@ -40,7 +42,18 @@ PURE = ['rtdb-index-catalog', 'rtdb-index-writer', 'rtdb-base', 'rtdb-types', 'r
 # clock for retries and backoff, and are not here.
 KERNEL = ['rtdb-logkeeper', 'rtdb-directory', 'rtdb-storage', 'rtdb-crypt', 'rtdb-index', 'rtdb-index-meta', 'rtdb-index-mask', 'rtdb-index-io',
           'rtdb-ordered-index', 'rtdb-maintenance', 'rtdb-tx', 'rtdb-writer', 'rtdb-log', 'rtdb-reclaim', 'rtdb-erasure', 'rtdb-multi', 'rtdb-cell', 'rtdb-edge']
-CLOCK_CHECKED = KERNEL + ['rtdb-adapter']
+INJECTED = {
+    'rtdb-node', 'rtdb-cell', 'rtdb-multi', 'rtdb-flight-sql', 'rtdb-pgwire', 'rtdb-server',
+    'rtdb-edge', 'rtdb-tx', 'rtdb-writer', 'rtdb-erasure',
+}
+CLOCK_CHECKED = set(KERNEL) | INJECTED | {'rtdb-adapter'}
+INJECTED_DIRS = {name.removeprefix('rtdb-') for name in INJECTED}
+CLOCK_COMPOSITION = {
+    'rust/crates/node/src/runtime_clock.rs': 'process_clock',
+    'rust/crates/multi/src/main.rs': 'run',
+}
+TEST_ITEM = re.compile(r'#\s*\[\s*(?:tokio\s*::\s*)?test(?:\([^\]]*\))?\s*\]')
+CLOCK_ALIAS = re.compile(r'\b(Instant|SystemTime|Utc|Local|OffsetDateTime|SystemClock|ProcessClock)\s+as\s+(\w+)')
 CLOCK = re.compile(r'\b(?<!tokio::time::)(?:SystemTime|Instant|Utc|Local)\s*::\s*now\b|\bOffsetDateTime\s*::\s*now_(?:utc|local)\b')
 EFFECTS = {
     'runtime': re.compile(r'(?<![A-Za-z0-9_])tokio\s*::|\buse\s+tokio\b|\b(?:async_std|smol)\s*::'),
@@ -74,6 +87,35 @@ def matches(rx, code):
         yield from rx.finditer(code, lo, hi)
 
 
+def injected_clock_reads(file, path):
+    clocks = {kind: {kind} for kind in ('Instant', 'SystemTime', 'Utc', 'Local', 'OffsetDateTime', 'SystemClock', 'ProcessClock')}
+    for kind, alias in CLOCK_ALIAS.findall(file.code):
+        clocks[kind].add(alias)
+
+    def names(*kinds):
+        return '(?:' + '|'.join(sorted(set().union(*(clocks[kind] for kind in kinds)))) + ')'
+
+    elapsed = r'\.\s*elapsed\s*\('
+    monotonic = rf'\b{names("Instant")}\s*::\s*now\b|{elapsed}'
+    wall = (rf'\b{names("SystemTime", "Utc", "Local")}\s*::\s*now\b'
+            rf'|\b{names("OffsetDateTime")}\s*::\s*now_(?:utc|local)\b'
+            rf'|\b{names("SystemClock")}\s*\.\s*(?:now|unix_millis|query_instant|monotonic_micros)\b'
+            rf'|\b(?:new|now)\s*\(\s*&?\s*(?:\w+\s*::\s*)*{names("SystemClock")}\b'
+            r'|\bprocess_monotonic_micros\s*\(')
+    source = rf'\b{names("ProcessClock")}\b|\bprocess_clock\s*\('
+    pattern = re.compile(f'(?P<pacing>{monotonic}|{source})|(?P<clock>{wall})')
+    tests = [(m.start(), cg.item_end(file.code, m.end())) for m in TEST_ITEM.finditer(file.code)]
+    injection = CLOCK_COMPOSITION.get(path)
+    body = re.search(rf'\bfn\s+{injection}\s*\([^{{]*\{{', file.code) if injection else None
+    end = cg.match_close(file.code, body.end() - 1, '{', '}') if body else 0
+    for hit in pattern.finditer(file.code):
+        if any(start <= hit.start() < stop for start, stop in tests):
+            continue
+        if body and body.start() <= hit.start() < end and re.fullmatch(source, hit.group()):
+            continue
+        yield hit
+
+
 def counts(crates, repo):
     """{(check, file, kind): (count, [line numbers])} over production code."""
     out = collections.defaultdict(lambda: [0, []])
@@ -84,7 +126,8 @@ def counts(crates, repo):
             if f.region in (cg.TEST, cg.BUILD) or set(f.features) & TEST_FEATURES: continue
             rel = os.path.relpath(p, repo)
             rx = ALL if n in PURE else KERNEL_CLOCKS
-            for m in matches(rx, f.code):
+            sites = injected_clock_reads(f, rel) if n in INJECTED else matches(rx, f.code)
+            for m in sites:
                 region, feats = f.region_at(m.start())
                 if region in (cg.TEST, cg.BUILD) or set(feats) & TEST_FEATURES: continue
                 kind = m.lastgroup
@@ -144,12 +187,12 @@ def main(argv=None, loaded=None):
         for (check, f, kind), (k, _) in found.items():
             if check == 'purity': by_crate[f.split('/')[2]] += k
         print('  by crate: ' + ', '.join(f'{c} {k}' for c, k in by_crate.most_common()))
-        print(f"CLOCK: {t['clock']} reads of the node's clock in {len(CLOCK_CHECKED)} kernel and adapter crates")
+        print(f"CLOCK: {t['clock']} reads of the node's clock in {len(CLOCK_CHECKED)} clock-checked crates")
         by_crate = collections.Counter()
         for (check, f, kind), (k, _) in found.items():
             if check == 'clock': by_crate[f.split('/')[2]] += k
         print('  by crate: ' + ', '.join(f'{c} {k}' for c, k in by_crate.most_common()))
-        print(f"RUNTIME CLOCK (pacing): {t['pacing']} reads of tokio's clock in {len(CLOCK_CHECKED)} kernel and adapter crates")
+        print(f"RUNTIME CLOCK (pacing): {t['pacing']} reads of tokio's clock in {len(CLOCK_CHECKED)} clock-checked crates")
         by_crate = collections.Counter()
         for (check, f, kind), (k, _) in found.items():
             if check == 'pacing': by_crate[f.split('/')[2]] += k
@@ -159,6 +202,11 @@ def main(argv=None, loaded=None):
             for (c, f, kind), (k, lines) in sorted(found.items()):
                 if c == check: print(f'  {f} {kind} {k}: lines {", ".join(map(str, lines[:12]))}')
         return 0
+    injected = {key for key in found if key[1].split('/')[2] in INJECTED_DIRS}
+    if injected and (a.write or a.write_moves):
+        for _, path, kind in sorted(injected):
+            print(f'purity: {path}: {kind} must use the injected host clock')
+        return 1
     if a.write_moves:
         allowed = read_allow(a.allow, pacing_allow)
         renamed = renamed_crates({f for _, f, _ in allowed}, {f for _, f, _ in found}, a.repo)
@@ -187,11 +235,14 @@ def main(argv=None, loaded=None):
                 if key[0] == 'pacing': out.write('\t'.join(key) + f'\t{k}\n')
         print(f"purity: allowlisted {t['purity']} effects, {t['clock']} clock reads and {t['pacing']} runtime-clock reads"); return 0
     allowed = read_allow(a.allow, pacing_allow)
-    over = sorted((key, k, lines) for key, (k, lines) in found.items() if k > allowed.get(key, 0))
+    over = sorted((key, k, lines) for key, (k, lines) in found.items() if key in injected or k > allowed.get(key, 0))
     fell = sum(k - found.get(key, (0,))[0] for key, k in allowed.items() if found.get(key, (0,))[0] < k)
     if fell: print(f'purity: {fell} allowlisted effects or clock reads are gone; lower purity.allow with purity.py --write')
     if not over: return 0
     for (check, f, kind), k, lines in over:
+        if (check, f, kind) in injected:
+            print(f'purity: {f}: {k} ambient {kind} reads; use the injected host clock (lines {", ".join(map(str, lines))})')
+            continue
         scope = 'an adapter crate' if f.startswith('rust/crates/adapter/') else 'a kernel crate'
         what = (f'{kind} effect in a pure crate' if check == 'purity'
                 else f"read of the runtime clock in {scope}; pacing or a lease only, recorded in dev/doc/clock-audit.md" if check == 'pacing'

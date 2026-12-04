@@ -13,7 +13,7 @@ fn clojure_config_aliases_backends_millisecond_durations_and_env_are_decoded() {
        :indexer {:enabled? false :flush-duration 5000 :skip-txs [1 2]}
        :compactor {:threads 0}
        :ignored-option {:secret "must not be echoed"}}
-    "#, &|name| (name == "LOG_PATH").then(|| "logs".into())).unwrap();
+    "#, &|name| (name == "LOG_PATH").then(|| "logs".into()), std::time::UNIX_EPOCH).unwrap();
     assert!(matches!(config.primary.log, Some(database_config::Log::LocalLog(ref log)) if log.path.as_deref() == Some("logs") && log.epoch == Some(3)));
     assert!(config.local_log_uses_clock);
     assert_eq!(config.server.unwrap().host, "0.0.0.0");
@@ -27,12 +27,12 @@ fn clojure_config_aliases_backends_millisecond_durations_and_env_are_decoded() {
 
 #[test]
 fn edn_authentication_retains_its_default_differences_from_yaml() {
-    let (config, _) = NodeConfiguration::from_edn_with_environment("{:authn [:single-root-user {}]}", &|name| (name == "XTDB_PASSWORD").then(|| "environment-password".into())).unwrap();
+    let (config, _) = NodeConfiguration::from_edn_with_environment("{:authn [:single-root-user {}]}", &|name| (name == "XTDB_PASSWORD").then(|| "environment-password".into()), std::time::UNIX_EPOCH).unwrap();
     assert!(matches!(config.auth, AuthConfig::SingleRootUser { password: None }));
-    let (config, _) = NodeConfiguration::from_edn_with_environment(r#"{:authn [:openid-connect {:issuer-url "https://issuer.example" :client-id "client" :client-secret "secret"}]}"#, &|_| None).unwrap();
+    let (config, _) = NodeConfiguration::from_edn_with_environment(r#"{:authn [:openid-connect {:issuer-url "https://issuer.example" :client-id "client" :client-secret "secret"}]}"#, &|_| None, std::time::UNIX_EPOCH).unwrap();
     let AuthConfig::OpenIdConnect(config) = config.auth else { panic!("expected OIDC") };
     assert!(config.rules.is_empty());
-    let (config, _) = NodeConfiguration::from_edn_with_environment(r#"{:authn [:user-list {:users {"alice" [:argon2id "encoded"]} :rules [{:method :password :user "alice" :remote-addr "127.0.0.1"}]}]}"#, &|_| None).unwrap();
+    let (config, _) = NodeConfiguration::from_edn_with_environment(r#"{:authn [:user-list {:users {"alice" [:argon2id "encoded"]} :rules [{:method :password :user "alice" :remote-addr "127.0.0.1"}]}]}"#, &|_| None, std::time::UNIX_EPOCH).unwrap();
     let AuthConfig::UserList { users, rules, .. } = config.auth else { panic!("expected user list") };
     assert_eq!(users["alice"].encoded(), "encoded");
     assert_eq!(rules[0].method, Method::Password);
@@ -42,7 +42,7 @@ fn edn_authentication_retains_its_default_differences_from_yaml() {
 #[test]
 fn edn_config_ignores_the_retired_nested_compactor_layout_option() {
     let (config, warnings) = NodeConfiguration::from_edn_with_environment(
-        "{:compactor {:threads 2 :opt-in-221? [:unused]}}", &|_| None,
+        "{:compactor {:threads 2 :opt-in-221? [:unused]}}", &|_| None, std::time::UNIX_EPOCH,
     ).unwrap();
     assert_eq!(config.compactor.threads, 2);
     assert!(warnings.is_empty());
@@ -55,7 +55,7 @@ fn edn_remote_storage_nested_credentials_and_named_backends_preserve_values() {
        :log [:kafka {:cluster :broker :topic "source" :create-topic? false}]
        :remotes {:upstream [:postgres {:host "postgres" :database "source" :username "user" :password "secret"}]}
        :storage [:remote {:object-store [:s3 {:bucket "bucket" :credentials {:access-key "access" :secret-key "secret"}}]}]}
-    "#, &|_| None).unwrap();
+    "#, &|_| None, std::time::UNIX_EPOCH).unwrap();
     assert!(config.remotes.contains_key("broker"));
     assert!(config.remotes.contains_key("upstream"));
     assert!(!config.kafka_auto_create_topic);
@@ -64,7 +64,7 @@ fn edn_remote_storage_nested_credentials_and_named_backends_preserve_values() {
 
 #[test]
 fn config_rejects_reader_evaluation_and_non_data_backend_objects() {
-    assert!(NodeConfiguration::from_edn_with_environment("#=(System/exit 0)", &|_| None).is_err());
-    assert!(NodeConfiguration::from_edn_with_environment("{:log [:unknown {}]}", &|_| None).is_err());
-    assert!(NodeConfiguration::from_edn_with_environment("{:authn [:user-list {:users {\"alice\" [:unknown \"secret\"]}}]}", &|_| None).is_err());
+    assert!(NodeConfiguration::from_edn_with_environment("#=(System/exit 0)", &|_| None, std::time::UNIX_EPOCH).is_err());
+    assert!(NodeConfiguration::from_edn_with_environment("{:log [:unknown {}]}", &|_| None, std::time::UNIX_EPOCH).is_err());
+    assert!(NodeConfiguration::from_edn_with_environment("{:authn [:user-list {:users {\"alice\" [:unknown \"secret\"]}}]}", &|_| None, std::time::UNIX_EPOCH).is_err());
 }

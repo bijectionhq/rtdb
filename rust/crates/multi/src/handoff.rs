@@ -2,10 +2,10 @@
 //! (`SeatLifecycle::adapter_handoff`); this hook then asks the database's `rank` successor in the pool to seal over it
 //! (`Request::SealHandoff`, `CellLifecycle::seal_handoff`), so the adapter client never chooses where it lands.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use rtdb_directory::{Db, NodeId as MemberNode, Pool, Registers};
-use rtdb_identity::{Clock as _, SystemClock};
+use rtdb_identity::Clock as _;
 use rtdb_adapter_server::{AdapterHandoffHook, HandedOff};
 use rtdb_identity::NodeIdentity;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -18,6 +18,7 @@ const SEAL_WITHIN: Duration = Duration::from_secs(30);
 /// Asks a handed-off database's `rank` successor in this node's pool to seal over it. A successor that does not seal
 /// leaves the database to the `awake` timer, as a planned move's target that does not take over does.
 pub struct HandToSuccessor {
+    clock: &'static dyn rtdb_types::HostClock,
     registers: Registers,
     pool: Pool,
     member: MemberNode,
@@ -25,18 +26,19 @@ pub struct HandToSuccessor {
 }
 
 impl HandToSuccessor {
-    pub fn new(identity: &NodeIdentity, registers: Registers) -> Result<Self> {
+    pub fn new(identity: &NodeIdentity, registers: Registers, clock: &'static dyn rtdb_types::HostClock) -> Result<Self> {
         Ok(Self {
             registers,
             pool: rtdb_cell::peer::own_pool(&identity.scope())?,
             member: MemberNode::new(identity.node().to_string()),
-            dialer: Dialer::new(identity.clone(), SEAL_WITHIN)?,
+            dialer: Dialer::new(identity.clone(), SEAL_WITHIN, Arc::new(clock))?,
+            clock,
         })
     }
 
     async fn ask_seal(&self, handed: HandedOff) -> Result<()> {
         let db_id = LineageDbId(uuid::Uuid::from_bytes(handed.database.0));
-        let ranked = rank::successors(&self.registers, &self.pool, &Db(db_id.0).to_string(), &self.member, SystemClock.unix_millis()).await?;
+        let ranked = rank::successors(&self.registers, &self.pool, &Db(db_id.0).to_string(), &self.member, self.clock.unix_millis()).await?;
         let successor = ranked.into_iter().next().ok_or_else(|| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-successor", "No other node of the pool ranks for the database")
         })?;
@@ -102,7 +104,7 @@ mod tests {
         let record = MemberRecord {
             role: rtdb_directory::registers::member::MemberRole::Node, zone: "a".into(), addr,
             key_digest: writer_digest(identity.key().digest()), peer_cache: None, cache: None,
-            reads_up_to: 1, draining: false, utilization: 0.0, expires_at: SystemClock.unix_millis() + 3_600_000,
+            reads_up_to: 1, draining: false, utilization: 0.0, expires_at: rtdb_identity::SystemClock.unix_millis() + 3_600_000,
         };
         registers.members().advertise_member(&Pool::new("pool"), &MemberNode::new(identity.node().to_string()), &record).await.unwrap();
     }
@@ -121,7 +123,7 @@ mod tests {
         tokio::spawn(rtdb_cell::peer::serve(listener, successor.clone(), Arc::new(rtdb_identity::SystemClock), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
 
         let database = uuid::Uuid::from_u128(0x77);
-        let hook: Arc<dyn AdapterHandoffHook> = Arc::new(HandToSuccessor::new(&old, registers).unwrap());
+        let hook: Arc<dyn AdapterHandoffHook> = Arc::new(HandToSuccessor::new(&old, registers, rtdb_node::process_clock()).unwrap());
         hook.handed_off(HandedOff { database: DatabaseId(*database.as_bytes()), version: 7, last_writer: [1; 32] }).await;
         cancellation.cancel();
 

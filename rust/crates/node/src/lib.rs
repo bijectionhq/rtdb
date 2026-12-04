@@ -51,3 +51,6 @@ pub const WORKER_STACK_BYTES: usize = 16 << 20;
 mod signed_time;
 pub use signed_time::CertifiedDecisionClock;
 pub use rtdb_tx::{DecisionClock, DecisionObservation};
+
+mod runtime_clock;
+pub use runtime_clock::process_clock;

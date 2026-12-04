@@ -33,6 +33,7 @@ use rtdb_cell::zone_peers;
 pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
 
 pub struct NodeSettings {
+    pub runtime_clock: &'static dyn rtdb_types::HostClock,
     pub identity: NodeIdentity,
     /// The registers (`route/`, `name/`, `member/`, `due/`): `--registers`.
     pub registers: rtdb_directory::Registers,
@@ -98,7 +99,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         exact_replicas: None,
     };
     let (server, driver) = Box::pin(ServerDriver::open_placed_application(
-        settings.configuration, settings.allocation_limit_bytes, memory, placed,
+        settings.configuration, settings.allocation_limit_bytes, memory, placed, settings.runtime_clock,
     )).await?;
     // The writers' databases are built once the node is open. Their commit-time obligations become `due/` timers
     // before the commit is acknowledged (`cell::timers::TimerSink`).
@@ -106,7 +107,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let timer_sink = Agent::timer_sink(settings.registers.clone(), pool.clone(), &settings.identity.node().to_string());
     let opened = async {
         let own_log = settings.logs.of(&pool)?;
-        let storage = rtdb_server::multi::domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache()).await?;
+        let storage = rtdb_server::multi::domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache(), settings.runtime_clock).await?;
         Ok::<_, Anomaly>(rtdb_cell::databases::writer_databases(
             storage, &settings.identity, &settings.registers, &pool,
             timer_sink as Arc<dyn rtdb_writer::ObligationSink>, settings.logs.parent_roots(), own_log,
@@ -135,6 +136,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         agent_options.cache = Some(lifetime.hyphenated().to_string());
         if let Some(bind) = settings.peer_cache {
             let peer = PeerCache {
+                clock: settings.runtime_clock,
                 identity: &settings.identity, registers: settings.registers.clone(),
                 zone: agent_options.zone.clone(), settings: &peer_cache_settings, cache, lifetime, memory: &settings.memory,
                 bind, advertise_host: settings.advertise_host.as_deref(),
@@ -143,6 +145,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         }
     }
     let agent = Agent::new(AgentParts {
+        clock: settings.runtime_clock,
         identity: settings.identity.clone(), registers: settings.registers.clone(),
         logs: settings.logs, databases, sources: settings.sources, node: server.node().clone(), addr, standing: settings.standing,
         options: agent_options,
@@ -151,8 +154,8 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     let front = Arc::new(Front { holdings: Arc::clone(&agent) as Arc<dyn Holdings>, registers: settings.registers.clone(), tls: settings.client_tls, listeners });
     tasks.spawn(rtdb_edge::front::serve(client, front, cancellation.clone()));
-    let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, registers: settings.registers });
-    tasks.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::new(rtdb_identity::SystemClock), handler, cancellation.clone()));
+    let handler = Arc::new(NodeHandler { clock: settings.runtime_clock, node: Arc::clone(&agent) as Arc<dyn NodeActs>, registers: settings.registers });
+    tasks.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::new(settings.runtime_clock), handler, cancellation.clone()));
     Ok(RunningNode { server, agent, peer_address, client_address, cancellation, tasks })
 }
 
@@ -183,6 +186,7 @@ impl RunningNode {
 }
 
 pub struct IngressSettings {
+    pub clock: &'static dyn rtdb_types::HostClock,
     pub cell: rtdb_directory::Cell,
     /// The registers the edge resolves names over: `route/`, `name/`, `member/`, by IAM read grants.
     pub registers: rtdb_directory::Registers,
@@ -193,7 +197,7 @@ pub struct IngressSettings {
 
 /// Runs the edge until cancelled. It holds no certificate: it never terminates TLS or dials a peer.
 pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationToken) -> Result<()> {
-    let ingress = Ingress::new(settings.registers, settings.cell, settings.options)?;
+    let ingress = Ingress::new(settings.registers, settings.cell, settings.options, settings.clock)?;
     let mut served = JoinSet::new();
     for listener in settings.listeners {
         served.spawn(rtdb_edge::ingress::serve(listener, Arc::clone(&ingress), cancellation.clone()));
@@ -209,6 +213,7 @@ fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavaila
 
 /// What one process brings to its zone's peer cache.
 pub struct PeerCache<'a> {
+    pub clock: &'static dyn rtdb_types::HostClock,
     pub identity: &'a NodeIdentity,
     pub registers: Registers,
     pub zone: String,
@@ -230,7 +235,7 @@ pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &
     if !peer.settings.enabled { return Ok(None); }
     let pool = rtdb_cell::peer::own_pool(&peer.identity.scope())?;
     let admitted = || admit_pool(peer.identity.scope());
-    let peers = zone_peers::RosterPeers::new(peer.registers, pool, peer.zone);
+    let peers = zone_peers::RosterPeers::new(peer.registers, pool, peer.zone, peer.clock);
     peers.refresh().await;
     let client = peer.identity.client_config(admitted())?;
     rtdb_server::peer_cache::attach_peer_cache(peer.settings, &peer.cache, zone_peers::peer_node(peer.lifetime), peers, client, peer.memory)?;

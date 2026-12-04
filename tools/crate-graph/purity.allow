@@ -1,6 +1,5 @@
 # Effects in pure crates and node-clock reads in kernel crates that predate purity.py --check.
 # check<TAB>file<TAB>kind<TAB>count; counts only fall. Regenerate with purity.py --write.
-clock	rust/crates/writer/src/multi/store_hold.rs	clock	1
 purity	rust/crates/columnar/src/arrow_flow.rs	clock	1
 purity	rust/crates/columnar/src/arrow_flow.rs	env	1
 purity	rust/crates/expr/src/evaluate/reader.rs	runtime	3

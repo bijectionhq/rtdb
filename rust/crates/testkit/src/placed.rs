@@ -61,6 +61,7 @@ impl TestCell {
     ) -> Self {
         let memory = MemoryBudget::new(64 << 20);
         let options = DomainOptions {
+            runtime_clock: &crate::TestHostClock,
             drift_micros: 1,
             limits: Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
             fold_meta_limits: rtdb_index_meta::FoldMetaLimits::default(),

@@ -111,7 +111,7 @@ impl Agent {
                 () = self.rescheduled.notified() => continue,
                 () = due_at => {}
             }
-            let due = self.holdings.lock().take_due(tokio::time::Instant::now());
+            let due = self.holdings.lock().take_due(tokio::time::Instant::from_std(self.clock.runtime_now()));
             for db_id in self.storm_order(due) {
                 if cancellation.is_cancelled() || self.exit.is_cancelled() { return; }
                 self.visit(db_id).await;
@@ -132,7 +132,7 @@ impl Agent {
 
     /// Brings `db_id`'s visit forward to within a tick: a splice or call on it ended, or it appended.
     pub(crate) fn visit_soon(&self, db_id: LineageDbId) {
-        let at = tokio::time::Instant::now() + self.tick();
+        let at = tokio::time::Instant::from_std(self.clock.runtime_now()) + self.tick();
         if self.holdings.lock().schedule(db_id, at) {
             self.rescheduled.notify_one();
         }
@@ -140,7 +140,7 @@ impl Agent {
 
     fn appended(&self, db_id: LineageDbId) {
         if let Some(tenancy) = self.holdings.lock().get_mut(&db_id) {
-            tenancy.appended = Some(tokio::time::Instant::now());
+            tenancy.appended = Some(tokio::time::Instant::from_std(self.clock.runtime_now()));
         }
         self.visit_soon(db_id);
     }
@@ -182,7 +182,7 @@ impl Agent {
             if self.holdings.lock().get(&db_id).is_none() { return; }
         }
         let again = self.chores(db).await | self.plan_jobs(db_id);
-        let now = tokio::time::Instant::now();
+        let now = tokio::time::Instant::from_std(self.clock.runtime_now());
         let left = {
             let holdings = self.holdings.lock();
             let Some(tenancy) = holdings.get(&db_id) else { return };
@@ -227,7 +227,7 @@ impl Agent {
     /// Whether `db_id` is unused for `after` and its source committed nothing in it.
     fn idle_for(&self, db_id: LineageDbId, after: Duration) -> bool {
         self.holdings.lock().get(&db_id).is_some_and(|tenancy| {
-            tenancy.in_use == 0 && tenancy.last_used.elapsed() >= after && tenancy.serving.source_quiet_for(after)
+            tenancy.in_use == 0 && tokio::time::Instant::from_std(self.clock.runtime_now()).saturating_duration_since(tenancy.last_used) >= after && tenancy.serving.source_quiet_for(after)
         })
     }
 

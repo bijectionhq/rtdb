@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use rtdb_directory::{Pool, Registers};
-use rtdb_identity::{Clock as _, SystemClock};
+use rtdb_identity::Clock as _;
 use rtdb_directory::registers::member::MemberRole;
 use rtdb_identity::Certified;
 use logkeeper_contract::{HeadVersion, KeyDigest};
@@ -33,6 +33,7 @@ pub trait NodeActs: Send + Sync {
 }
 
 pub struct NodeHandler {
+    pub clock: &'static dyn rtdb_types::HostClock,
     pub node: Arc<dyn NodeActs>,
     /// The pool's member registers, where a peer handing a database over must be an unexpired node member.
     pub registers: Registers,
@@ -44,7 +45,7 @@ impl NodeHandler {
     async fn pool_node(&self, peer: &Certified) -> bool {
         if peer.scope.pool() != self.node.pool().as_str() { return false; }
         let digest = writer_digest(peer.key);
-        let now = SystemClock.unix_millis();
+        let now = self.clock.unix_millis();
         self.registers.members().members(self.node.pool()).await.is_ok_and(|members| members.iter().any(|(_, record)| {
             record.role == MemberRole::Node && record.key_digest == digest && record.expires_at > now
         }))
