@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
-use rtdb_query::{FragmentDepth, FragmentDispatch, FragmentReply, ScanFragment, ScanFragmenter};
+use rtdb_query_fragment::{FragmentDepth, FragmentDispatch, FragmentReply, ScanFragment, ScanFragmenter};
 use rtdb_types::{Anomaly, Result, TableRef};
 use tokio::task::JoinHandle;
 

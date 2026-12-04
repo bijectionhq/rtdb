@@ -59,6 +59,7 @@ MAP = {
     'rtdb-query-operators': ('fold', 4, 'Relational decorrelation, child rewrites and optimizer column identifiers.'),
     'rtdb-query-cursor': ('fold', 2, 'Funded rows and pages with passive cursor contracts and scan counters.'),
     'rtdb-query-explain': ('fold', 4, 'Funded logical plan descriptions and operator names.'),
+    'rtdb-query-fragment': ('fold', 4, 'Delegated scan requests and funded Arrow IPC framing.'),
     'rtdb-query-functions': ('fold', 4, 'Typed SQL predicate comparison kernels.'),
     'rtdb-query-columnar': ('fold', 3, 'Arrow predicate masks, layout checks and funded float-vector packing and relayout.'),
     'rtdb-query-aggregate': ('fold', 4, 'Aggregate result typing, scalar reducers and percentile ranks.'),

@@ -18,7 +18,7 @@ use rtdb_types::AnomalyKind;
 use rtdb_storage::spill::{OpenSpill, SpillDirectory, SpillStorage};
 use tokio_util::sync::CancellationToken;
 
-use {rtdb_query_columnar::ColumnBatch, crate::context::{QueryContext, cancelled}, crate::fragment::{FragmentBytes, decode_batches, encode_batch}, crate::invalid};
+use {rtdb_query_columnar::ColumnBatch, crate::context::{QueryContext, cancelled}, rtdb_query_fragment::{FragmentBytes, decode_batches, encode_batch}, crate::invalid};
 
 const IPC_ALIGNMENT: usize = 64;
 

@@ -6157,6 +6157,7 @@ dependencies = [
  "rtdb-pg-source",
  "rtdb-plan",
  "rtdb-query",
+ "rtdb-query-fragment",
  "rtdb-query-accelerate",
  "rtdb-query-functions",
  "rtdb-reclaim",
@@ -6385,6 +6386,7 @@ dependencies = [
  "rtdb-query-columnar",
  "rtdb-query-cursor",
  "rtdb-query-explain",
+ "rtdb-query-fragment",
  "rtdb-query-functions",
  "rtdb-query-operators",
  "rtdb-query-scan",
@@ -6481,6 +6483,28 @@ dependencies = [
  "rtdb-java-date",
  "rtdb-plan",
  "rtdb-types",
+]
+
+[[package]]
+name = "rtdb-query-fragment"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-data",
+ "arrow-ipc",
+ "arrow-schema",
+ "async-trait",
+ "bytes",
+ "futures",
+ "rtdb-base",
+ "rtdb-columnar",
+ "rtdb-format",
+ "rtdb-plan",
+ "rtdb-query-columnar",
+ "rtdb-types",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

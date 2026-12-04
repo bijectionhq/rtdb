@@ -26,7 +26,8 @@ fn timestamp(value: i64) -> Value { Value::Timestamp { value, unit: TimeUnit::Mi
 
 #[tokio::test]
 async fn delegated_scan_refuses_a_later_erase_horizon_and_falls_back() {
-    use rtdb_query::{FragmentDepth, ScanFragment, ScanFragmenter, evaluate_fragment};
+    use rtdb_query_fragment::{FragmentDepth, ScanFragment, ScanFragmenter};
+    use rtdb_query::evaluate_fragment;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Replica {
@@ -78,7 +79,7 @@ async fn delegated_scan_refuses_a_later_erase_horizon_and_falls_back() {
 
 #[tokio::test]
 async fn a_delegated_scan_preserves_definite_refusals() {
-    use rtdb_query::{FragmentDepth, ScanFragment, ScanFragmenter};
+    use rtdb_query_fragment::{FragmentDepth, ScanFragment, ScanFragmenter};
     use rtdb_types::{Anomaly, AnomalyCategory};
 
     enum Answer { Declined, Unavailable, Refused(&'static str), Faulted, Corrupt }
@@ -129,7 +130,8 @@ async fn a_delegated_scan_preserves_definite_refusals() {
 async fn a_cold_fragment_sends_selected_fixed_lists_as_arrow() {
     use arrow_array::{Array, cast::AsArray};
     use arrow_schema::DataType;
-    use rtdb_query::{ScanFragment, TriePrefix, evaluate_fragment};
+    use rtdb_query_fragment::{ScanFragment, TriePrefix};
+    use rtdb_query::evaluate_fragment;
 
     let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
@@ -181,7 +183,8 @@ async fn a_cold_fragment_sends_selected_fixed_lists_as_arrow() {
 
 #[tokio::test]
 async fn a_fragment_filters_visible_versions_before_copying_wide_payloads() {
-    use rtdb_query::{ScanFragment, TriePrefix, evaluate_fragment};
+    use rtdb_query_fragment::{ScanFragment, TriePrefix};
+    use rtdb_query::evaluate_fragment;
 
     let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let writes = MemoryBudget::new(1 << 27);
@@ -240,7 +243,8 @@ async fn a_fragment_filters_visible_versions_before_copying_wide_payloads() {
 
 #[tokio::test]
 async fn a_delegated_predicate_preserves_short_circuit_and_reached_errors() {
-    use rtdb_query::{ScanFragment, TriePrefix, evaluate_fragment};
+    use rtdb_query_fragment::{ScanFragment, TriePrefix};
+    use rtdb_query::evaluate_fragment;
 
     let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let writes = MemoryBudget::new(1 << 24);
@@ -340,7 +344,8 @@ async fn scan_trace_distinguishes_decoded_pages_from_surviving_payload() {
 
 #[tokio::test]
 async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain() {
-    use rtdb_query::{ScanFragment, TriePrefix, evaluate_fragment};
+    use rtdb_query_fragment::{ScanFragment, TriePrefix};
+    use rtdb_query::evaluate_fragment;
     use rtdb_storage::{IoRegion, ReservedReads, StoredObject};
     use std::{path::Path, sync::{Mutex, mpsc}, time::Duration};
     use tokio::sync::oneshot;

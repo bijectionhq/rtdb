@@ -40,7 +40,7 @@ pub struct NodeServices {
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
     /// Splits a placed database's large scans into fragments other nodes read; absent, every scan reads its tries here.
-    pub scan_fragmenter: Option<Arc<dyn rtdb_query::ScanFragmenter>>,
+    pub scan_fragmenter: Option<Arc<dyn rtdb_query_fragment::ScanFragmenter>>,
     /// The kinds of derived artefact the node's databases build; resolved writes record their events' origins when one reads
     /// entity history.
     pub artefact_kinds: Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>>,
@@ -153,7 +153,7 @@ pub struct Node {
     commands: mpsc::Sender<CatalogCommand>,
     run: Arc<NodeRun>,
     pub(crate) runtime: Arc<crate::runtime::RuntimeProviders>,
-    scan_fragmenter: Option<Arc<dyn rtdb_query::ScanFragmenter>>,
+    scan_fragmenter: Option<Arc<dyn rtdb_query_fragment::ScanFragmenter>>,
     placement_slots: Arc<Semaphore>,
     shared_plans: Arc<rtdb_query::SharedPlans>,
 }
@@ -194,7 +194,7 @@ impl Node {
         crate::arrow_flow::install(services.runtime_clock);
         let catalog = DatabaseCatalog::new();
         let scan_fragmenter = services.scan_fragmenter.take()
-            .map(|peer| Arc::new(crate::scan_dispatch::ScanDispatch(peer)) as Arc<dyn rtdb_query::ScanFragmenter>);
+            .map(|peer| Arc::new(crate::scan_dispatch::ScanDispatch(peer)) as Arc<dyn rtdb_query_fragment::ScanFragmenter>);
         services.scan_accelerators.insert(0, Arc::new(rtdb_ordered_index::OrderedIndexAccelerator));
         let write_event_origins = services.artefact_kinds.iter().any(|kind| kind.enables_event_history());
         let factory = Arc::new(DatabaseFactory { query_memory: memory.scope(), memory,
@@ -423,13 +423,13 @@ impl Node {
 
     /// Waits for this node's copy to reach the delegated fragment's transaction basis.
     /// The evaluator checks the exact snapshot it captures after the wait.
-    pub async fn scan_fragment(&self, fragment: &rtdb_query::ScanFragment, catch_up: Duration, cancellation: &CancellationToken) -> Result<Vec<u8>> {
+    pub async fn scan_fragment(&self, fragment: &rtdb_query_fragment::ScanFragment, catch_up: Duration, cancellation: &CancellationToken) -> Result<Vec<u8>> {
         Ok(self.scan_fragment_retained(fragment, catch_up, cancellation).await?.into_bytes())
     }
 
     /// Serves the fragment with a reservation for the response's retained bytes.
-    pub async fn scan_fragment_retained(&self, fragment: &rtdb_query::ScanFragment, catch_up: Duration,
-        cancellation: &CancellationToken) -> Result<rtdb_query::FragmentBytes> {
+    pub async fn scan_fragment_retained(&self, fragment: &rtdb_query_fragment::ScanFragment, catch_up: Duration,
+        cancellation: &CancellationToken) -> Result<rtdb_query_fragment::FragmentBytes> {
         self.ensure_open()?;
         let database = self.catalog.database(fragment.database())?;
         if fragment.origin.as_ref() != Some(database.fragment_origin()) {

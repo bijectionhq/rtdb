@@ -147,6 +147,7 @@ rust/crates/query-set-keys/**	r-w4-query
 rust/crates/query-operators/**	r-w4-query
 rust/crates/query-cursor/**	r-w4-query
 rust/crates/query-explain/**	r-w4-query
+rust/crates/query-fragment/**	r-w4-query
 rust/crates/query-functions/**	r-w4-query
 rust/crates/query-columnar/**	r-w4-query
 rust/crates/query-aggregate/**	r-w4-query

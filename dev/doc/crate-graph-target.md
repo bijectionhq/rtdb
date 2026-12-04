@@ -157,6 +157,9 @@ The `rtdb-multi` launcher and `rtdb-ffi` both call this library.
   Batch operators receive budget and cancellation checks from the caller.
 - `rtdb-query-explain` owns funded logical plan descriptions and the operator names shared with analysis and tracing.
   A published description is a passive value and its renderer builds it using caller-owned transients.
+- `rtdb-query-fragment` owns delegated scan requests, IID prefixes, dispatch ports and funded Arrow IPC frames.
+  The wire values are passive and frame writers are caller-owned transients.
+  The executor opens fragment scans at the admitted basis and the node supplies dispatch.
 - `rtdb-query-functions` owns typed vector expression binding, funded parameter bindings, calendar and period kernels, and evaluation.
   Bound kernels and comparable cells are passive values.
   Parameter bindings are passive, and a monitor protects each lazily decoded Arrow cell.

@@ -44,8 +44,9 @@ use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO,
     Anomaly, AnomalyKind, EntityId, EventHeader, EventOp, Iid, Interval, Result, TemporalBounds, TimeUnit, Timestamp, Value};
 
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::columnar::{BatchFilter, admitted_predicate_selection}};
+use rtdb_query_fragment::{FragmentDispatch, ScanFragment, ScanFragmenter};
 use crate::compiled::{Admission, Predicates};
-use crate::{DatabaseSnapshot, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, fragment::{FragmentDispatch, ScanFragment, ScanFragmenter},  invalid};
+use crate::{DatabaseSnapshot, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, invalid};
 use rtdb_query_cursor::{OwnedPage, PageBuilder};
 
 const POINT_READ_AHEAD_WORKSPACE: usize = 32 << 10;
@@ -800,8 +801,8 @@ impl Fragment {
                 let bytes = bytes.into_ipc_buffer();
                 let mut evidence = observe.then(ProjectionEvidence::default);
                 let batches = match &mut evidence {
-                    Some(evidence) => crate::fragment::decode_batches_observed(bytes, memory, |batch| evidence.decoded(batch))?,
-                    None => crate::fragment::decode_batches(bytes, memory)?,
+                    Some(evidence) => rtdb_query_fragment::decode_batches_observed(bytes, memory, |batch| evidence.decoded(batch))?,
+                    None => rtdb_query_fragment::decode_batches(bytes, memory)?,
                 };
                 Ok(FragmentState::Remote { batches: batches.into(), evidence })
             }

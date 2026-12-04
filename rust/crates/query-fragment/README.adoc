@@ -1,0 +1,3 @@
+= rtdb-query-fragment
+
+Delegated scan requests, IID prefixes, dispatch ports and funded Arrow IPC frames.
