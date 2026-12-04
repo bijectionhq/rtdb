@@ -9,7 +9,7 @@ use crate::log::proto;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    #[prost(oneof = "Kind", tags = "1, 3, 4, 5, 7, 8, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39")]
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39")]
     kind: Option<Kind>,
 }
 
@@ -17,8 +17,6 @@ pub(super) struct Record {
 enum Kind {
     #[prost(message, tag = "1")]
     Tx(Tx),
-    #[prost(message, tag = "3")]
-    Lease(Lease),
     #[prost(message, tag = "4")]
     Pin(Pin),
     #[prost(message, tag = "5")]
@@ -27,10 +25,6 @@ enum Kind {
     Settle(TimedDecision),
     #[prost(message, tag = "8")]
     Refuse(TimedDecision),
-    #[prost(message, tag = "10")]
-    WriterRelease(Lease),
-    #[prost(message, tag = "11")]
-    DeploymentRetirement(Lease),
     #[prost(message, tag = "14")]
     Commissioned(Commissioned),
     #[prost(message, tag = "15")]
@@ -43,8 +37,6 @@ enum Kind {
     Hold(Hold),
     #[prost(message, tag = "19")]
     Unhold(Unhold),
-    #[prost(message, tag = "20")]
-    HoldingRelease(HoldingRelease),
     #[prost(message, tag = "21")]
     Publish(proto::Publication),
     #[prost(message, tag = "22")]
@@ -207,14 +199,6 @@ struct Unhold {
 }
 
 #[derive(Message)]
-struct HoldingRelease {
-    #[prost(bytes, tag = "1")]
-    hold: Vec<u8>,
-    #[prost(sint64, tag = "2")]
-    lease_until: i64,
-}
-
-#[derive(Message)]
 struct Commissioned {}
 
 #[derive(Message)]
@@ -223,12 +207,6 @@ struct Tx {
     payload: Vec<u8>,
     #[prost(string, repeated, tag = "2")]
     objects: Vec<String>,
-}
-
-#[derive(Message)]
-struct Lease {
-    #[prost(sint64, tag = "1")]
-    until: i64,
 }
 
 #[derive(Message)]
@@ -340,18 +318,12 @@ impl TryFrom<&super::Record> for Record {
             Removed { names } => Kind::Removed(proto::Removed {
                 names: names.iter().copied().map(Into::into).collect(),
             }),
-            Lease { until } => Kind::Lease(self::Lease { until: *until }),
             Pin(pin) => Kind::Pin(pin.try_into()?),
             Unpin { id } => Kind::Unpin(self::Unpin {
                 id: id.as_bytes().to_vec(),
             }),
             Settle { tx_lsn } => Kind::Settle(TimedDecision { tx_lsn: *tx_lsn }),
             Refuse { tx_lsn } => Kind::Refuse(TimedDecision { tx_lsn: *tx_lsn }),
-            WriterRelease { lease_until } => Kind::WriterRelease(self::Lease { until: *lease_until }),
-            HoldingRelease { hold, lease_until } => Kind::HoldingRelease(self::HoldingRelease {
-                hold: hold.to_vec(), lease_until: *lease_until,
-            }),
-            DeploymentRetirement { lease_until } => Kind::DeploymentRetirement(self::Lease { until: *lease_until }),
             Commissioned => Kind::Commissioned(self::Commissioned {}),
             StorePurgeFloor { since, keep_from } => Kind::StorePurgeFloor(self::StorePurgeFloor {
                 since: since.to_bytes().to_vec(),
@@ -425,7 +397,6 @@ impl TryFrom<Record> for super::Record {
                 Kind::Removed(removed) => Self::Removed {
                     names: rtdb_types::kernel::Removed::try_from(removed)?.names,
                 },
-                Kind::Lease(lease) => Self::Lease { until: lease.until },
                 Kind::Pin(pin) => Self::Pin(pin.try_into()?),
                 Kind::Unpin(unpin) => Self::Unpin {
                     id: uuid(&unpin.id)?,
@@ -436,12 +407,6 @@ impl TryFrom<Record> for super::Record {
                 Kind::Refuse(decision) => Self::Refuse {
                     tx_lsn: decision.tx_lsn,
                 },
-                Kind::WriterRelease(release) => Self::WriterRelease { lease_until: release.until },
-                Kind::HoldingRelease(release) => Self::HoldingRelease {
-                    hold: release.hold.try_into().map_err(|_| invalid("A log hold ID has 16 bytes"))?,
-                    lease_until: release.lease_until,
-                },
-                Kind::DeploymentRetirement(retirement) => Self::DeploymentRetirement { lease_until: retirement.until },
                 Kind::Commissioned(_) => Self::Commissioned,
                 Kind::StorePurgeFloor(floor) => Self::StorePurgeFloor {
                     since: Basis::from_bytes(&floor.since)

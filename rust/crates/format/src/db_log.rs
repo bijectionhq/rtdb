@@ -173,9 +173,6 @@ pub enum Record {
     Removed {
         names: Vec<kernel::ObjectName>,
     },
-    Lease {
-        until: i64,
-    },
     Pin(Pin),
     Unpin {
         id: Uuid,
@@ -185,18 +182,6 @@ pub enum Record {
     },
     Refuse {
         tx_lsn: u64,
-    },
-    WriterRelease {
-        lease_until: i64,
-    },
-    /// Releases the writer lease while retaining this exact source position.
-    HoldingRelease {
-        hold: [u8; 16],
-        lease_until: i64,
-    },
-    /// Permanently closes the stream's RTDB admission under its current writer.
-    DeploymentRetirement {
-        lease_until: i64,
     },
     /// Establishes the activation scope of a fresh immutable application history.
     Commissioned,
@@ -335,7 +320,7 @@ impl Record {
     }
 
     pub fn permits_fresh_restore(&self) -> bool {
-        matches!(self, Self::Commissioned | Self::Lease { .. } | Self::WriterRelease { .. })
+        matches!(self, Self::Commissioned)
     }
 }
 

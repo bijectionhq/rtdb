@@ -24,13 +24,10 @@ fn record_kinds_round_trip_with_fixed_tags() {
             payload: vec![2, 4, 8],
             objects: vec![object(ObjectKind::File)],
         },
-        Record::Lease { until: i64::MIN },
         Record::Pin(pin.clone()),
         Record::Unpin { id: pin.id },
         Record::Settle { tx_lsn: 1 },
         Record::Refuse { tx_lsn: u64::MAX },
-        Record::WriterRelease { lease_until: i64::MAX },
-        Record::DeploymentRetirement { lease_until: i64::MAX },
         Record::Commissioned,
         Record::StorePurgeFloor {
             since: Basis::new([0xab; 16], u64::MAX),
@@ -50,7 +47,6 @@ fn record_kinds_round_trip_with_fixed_tags() {
         },
         Record::Hold(Hold { id: [6; 16], from: u64::MAX, until: Some(i64::MIN) }),
         Record::Unhold { id: [6; 16] },
-        Record::HoldingRelease { hold: [8; 16], lease_until: i64::MAX },
         Record::publish(&publication(), files()).unwrap(),
         Record::RootPublish(root_publish()),
         Record::Removed { names: vec![name(1), name(2)] },
@@ -72,8 +68,8 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 150 }, DroppedSketches { oid: 9, through: i64::MAX }] },
         Record::Punctured { issuer: Uuid::from_u128(11), erase: 4 },
     ];
-    // Fields 2, 6, 9, 12, 13 and 27 belonged to removed records and stay unused.
-    let fields = [1u32, 3, 4, 5, 7, 8, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 33, 34, 35, 35, 37, 38, 39];
+    // Fields 2, 3, 6, 9, 10, 11, 12, 13, 20 and 27 belonged to removed records and stay unused.
+    let fields = [1u32, 4, 5, 7, 8, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 33, 34, 35, 35, 37, 38, 39];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();
@@ -140,7 +136,7 @@ fn store_purge_census_requires_ordered_clock_coverage() {
 
 #[test]
 fn malformed_record_envelopes_are_refused() {
-    let mut bytes = Record::Lease { until: 10 }.encode().unwrap();
+    let mut bytes = Record::Settle { tx_lsn: 10 }.encode().unwrap();
     for end in 0..bytes.len() {
         assert!(Record::decode(&bytes[..end]).is_err());
     }
@@ -151,7 +147,7 @@ fn malformed_record_envelopes_are_refused() {
     unknown.extend_from_slice(&[0xc2, 0x01, 0]);
     assert!(Record::decode(&unknown).is_err());
     // A hold names its 16-byte ID.
-    for tag in [0x92, 0x9a, 0xa2] {
+    for tag in [0x92, 0x9a] {
         let mut short = RECORD_HEADER.to_vec();
         short.extend_from_slice(&[tag, 0x01, 3, 0x0a, 1, 7]);
         assert!(Record::decode(&short).is_err(), "{tag:#x}");
@@ -167,9 +163,10 @@ fn malformed_record_envelopes_are_refused() {
 
 #[test]
 fn a_record_of_a_retired_tag_is_refused_without_a_kind() {
-    for field in [2u32, 6, 9, 12, 13, 27, 30] {
+    for field in [2u32, 3, 6, 9, 10, 11, 12, 13, 20, 27, 30] {
         let mut retired = RECORD_HEADER.to_vec();
-        retired.extend_from_slice(&[((field << 3) | 2) as u8, 0]);
+        prost::encoding::encode_key(field, prost::encoding::WireType::LengthDelimited, &mut retired);
+        retired.push(0);
         assert_eq!(Record::decode(&retired).unwrap_err().code, "rtdb.format/invalid-log-envelope", "field {field}");
     }
 }

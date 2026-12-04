@@ -525,8 +525,7 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         Record::HistoryPin { .. } | Record::HistoryPinReleased { .. } => false,
         // A restore hides every version above its time from the cuts it reaches back over.
         Record::Restored { .. } => true,
-        Record::Lease { .. } | Record::WriterRelease { .. } | Record::HoldingRelease { .. }
-        | Record::DeploymentRetirement { .. } | Record::Commissioned | Record::Beacon => false,
+        Record::Commissioned | Record::Beacon => false,
     })
 }
 

@@ -815,8 +815,7 @@ impl Committed {
                     self.transactions.fold_control(FoldMetaEffect::SetHistoryWindow { micros: *micros })?;
                 }
             }
-            Record::Commissioned | Record::Lease { .. } | Record::WriterRelease { .. } | Record::HoldingRelease { .. }
-            | Record::DeploymentRetirement { .. } => {
+            Record::Commissioned => {
                 return Err(invalid("The log holds a record of a retired writer protocol"));
             }
             Record::Tx { payload, .. } => {
