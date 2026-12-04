@@ -229,6 +229,7 @@ The first ones have landed: `CacheRead` for the disk cache's read, `Backfill` fo
 `AppointmentResolve` is the passive value for judging a funded appointment command and its prior receipt at the assigned cut.
 `WriterChangeResolve` is the passive value for deciding or replaying one Store writer change at its reserved position.
 `FundedDecisionInput` is the passive value for staging a funded request with its frame, authority and record limit.
+`TimedStorePair` is the passive value for previewing a companion append and its timed effect at adjacent positions.
 Functions elsewhere in the workspace with eight or more explicit parameters take their value types as each subsystem changes.
 
 ### SQL binding composes passive objects

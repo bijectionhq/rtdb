@@ -667,6 +667,15 @@ pub struct FundedDecisionInput<'a> {
     pub record_limit: usize,
 }
 
+struct TimedStorePair<'a> {
+    position: u64,
+    companion: &'a Transact,
+    effect: &'a Transact,
+    now: Timestamp,
+    features: &'a [&'a str],
+    cutoff: TimedLogCutoff,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct TimedStoreEvidence {
     before: Timestamp,

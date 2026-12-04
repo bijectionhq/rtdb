@@ -383,15 +383,14 @@ impl TransactPipeline {
         claims: &dyn ClaimVerifier, cutoff: TimedLogCutoff,
     ) -> Result<(Decision, Decision)> {
         self.preview_timed_store_pair_with_derive_capacity(
-            position, companion, effect, reads, now, features, claims, cutoff, MAX_ORDERED_DERIVE_WORK,
+            TimedStorePair { position, companion, effect, now, features, cutoff }, reads, claims, MAX_ORDERED_DERIVE_WORK,
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn preview_timed_store_pair_with_derive_capacity(
-        &self, position: u64, companion: &Transact, effect: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str],
-        claims: &dyn ClaimVerifier, cutoff: TimedLogCutoff, derive_work_capacity: u64,
+        &self, pair: TimedStorePair<'_>, reads: &ReadSet, claims: &dyn ClaimVerifier, derive_work_capacity: u64,
     ) -> Result<(Decision, Decision)> {
+        let TimedStorePair { position, companion, effect, now, features, cutoff } = pair;
         self.require_store_pair_prefix()?;
         self.require_after_decided(position)?;
         if companion.key == effect.key || companion.readmission_epoch_seeds().is_some()
