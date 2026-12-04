@@ -1,6 +1,6 @@
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
-use rtdb_java_date::{DateClock, DateDisplay, DateEnvironment, DatePattern};
+use rtdb_java_date::{DateClock, DateDisplay, DateEnvironment, DateEnvironmentInput, DatePattern, DatePlatform};
 use rtdb_types::{Anomaly, MemoryBudget, Result};
 
 use crate::admission::Admission;
@@ -12,12 +12,40 @@ const INSTANT_PATTERN: &str = "yyyy-MM-dd'T'HH:mm:ss.SSS-00:00";
 static MEMORY: LazyLock<Arc<MemoryBudget>> = LazyLock::new(|| MemoryBudget::new(16 << 20));
 static INITIALIZATION: Mutex<()> = Mutex::new(());
 static DISPLAY: OnceLock<DateDisplay> = OnceLock::new();
+static FIXED_DISPLAY: OnceLock<DateDisplay> = OnceLock::new();
+static FIXED_PRINTED: OnceLock<Mutex<DatePattern>> = OnceLock::new();
 static PRINTED: OnceLock<Mutex<DatePattern>> = OnceLock::new();
 
-struct ProcessClock;
+static PLATFORM: OnceLock<(Arc<dyn DatePlatform>, Arc<dyn DateClock>)> = OnceLock::new();
 
-impl DateClock for ProcessClock {
-    fn now_millis(&self) -> i64 { chrono::Utc::now().timestamp_millis() }
+pub fn install_date_platform(platform: Arc<dyn DatePlatform>, clock: Arc<dyn DateClock>, language: Result<String>) {
+    super::super::string::set_case_language(language);
+    let _ = PLATFORM.set((platform, clock));
+}
+
+struct FixedDates;
+
+impl DatePlatform for FixedDates {
+    fn inputs(&self, initialized_at: i64, observed_at: i64) -> Result<DateEnvironmentInput> {
+        Ok(DateEnvironmentInput {
+            language: "en".into(), region: "US".into(), script: String::new(), variant: String::new(),
+            unicode: Default::default(), timezone: self.timezone(observed_at)?,
+            initialized_at, observed_at, constructed_at: observed_at,
+        })
+    }
+
+    fn timezone(&self, _: i64) -> Result<String> { Ok("GMT".into()) }
+}
+
+impl DateClock for FixedDates {
+    fn now_millis(&self) -> i64 { 0 }
+}
+
+fn platform(host: Option<&'static (Arc<dyn DatePlatform>, Arc<dyn DateClock>)>) -> (&'static dyn DatePlatform, Arc<dyn DateClock>) {
+    host.map_or_else(
+        || (&FixedDates as &dyn DatePlatform, Arc::new(FixedDates) as Arc<dyn DateClock>),
+        |(platform, clock)| (platform.as_ref(), Arc::clone(clock)),
+    )
 }
 
 fn captured<T>(slot: &'static OnceLock<T>, initialize: impl FnOnce() -> Result<T>) -> Result<&'static T> {
@@ -45,15 +73,22 @@ pub(crate) fn wire_millis(tag: &str, representation: &T) -> Result<i64> {
 }
 
 pub(crate) fn plain(millis: i64, admission: Admission<'_>) -> Result<String> {
-    let display = captured(&DISPLAY, || DateDisplay::capture_process(ProcessClock.now_millis(), &MEMORY))?;
+    let host = PLATFORM.get();
+    let slot = if host.is_some() { &DISPLAY } else { &FIXED_DISPLAY };
+    let display = captured(slot, || {
+        let (platform, clock) = platform(host);
+        DateDisplay::capture(platform, clock.now_millis(), &MEMORY)
+    })?;
     admission.reserve(display.maximum_output_bytes())?;
     display.format(millis)
 }
 
 pub(crate) fn readable(millis: i64, admission: Admission<'_>) -> Result<String> {
-    let pattern = captured(&PRINTED, || {
-        let clock = Arc::new(ProcessClock);
-        let environment = DateEnvironment::capture_process(&MEMORY, clock.now_millis(), clock)?;
+    let host = PLATFORM.get();
+    let slot = if host.is_some() { &PRINTED } else { &FIXED_PRINTED };
+    let pattern = captured(slot, || {
+        let (platform, clock) = platform(host);
+        let environment = DateEnvironment::capture(platform, &MEMORY, clock.now_millis(), clock)?;
         Ok(Mutex::new(DatePattern::compile(INSTANT_PATTERN, environment, true)?))
     })?;
     let mut pattern = pattern.lock().map_err(|_| lock_error())?;

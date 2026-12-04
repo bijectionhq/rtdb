@@ -439,7 +439,7 @@ A host with no readable locale starts normally and uses root Unicode case mappin
 
 **Where in the code.**
 - `RC/expr/src/string.rs` (`case_language`, `language_or_root`)
-- `RC/java-date/src/date_platform.rs` (`process_language`)
+- `RC/node/src/date_platform.rs` (`process_language`)
 
 ### 3.5 Extended scalar types and RTDB-specific error codes and SQLSTATEs
 

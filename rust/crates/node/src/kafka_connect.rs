@@ -114,7 +114,7 @@ impl SourceFactory for KafkaConnectSourceFactory {
         let reservation = self.memory.reserve(bound)?;
         let clock = Arc::new(ConnectDateClock(Arc::clone(&self.clock)));
         let (memory, initialized_at) = (Arc::clone(&self.memory), self.initialized_at);
-        let environment = tokio::task::spawn_blocking(move || DateEnvironment::capture_process(&memory, initialized_at, clock))
+        let environment = tokio::task::spawn_blocking(move || DateEnvironment::capture(&crate::date_platform::HostDatePlatform, &memory, initialized_at, clock))
             .await.map_err(|cause| Anomaly::fault("xtdb.kafka-connect-source/date-environment", cause.to_string()))??;
         let driver = SourceDriver::new(remote, source, self.options.clone(), self.plugins.clone(), indexer, Arc::clone(&self.memory), environment)?;
         let database = uuid::Uuid::from_bytes(binding.owner).to_string();

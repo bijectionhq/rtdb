@@ -4,7 +4,7 @@ use rtdb_base::{MemoryBudget, Result};
 use crate::java_date::{DateFields, MILLIS_PER_DAY};
 use crate::LegacyTimeZone;
 
-use super::{date_locale::{LocaleData, LocaleId}, date_platform, date_zone_names::ZoneDisplay};
+use super::{date_locale::{LocaleData, LocaleId}, date_zone_names::ZoneDisplay};
 
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -18,9 +18,9 @@ pub struct DateDisplay {
 impl DateDisplay {
     /// Captures the host default timezone, using raw epoch milliseconds for the fallback observation.
     /// The caller owns this blocking operation and the finite memory budget for locale resources.
-    pub fn capture_process(observed_at: i64, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn capture(platform: &dyn super::DatePlatform, observed_at: i64, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let _scratch = memory.reserve(4 << 20)?;
-        let default_zone = date_platform::host_timezone(observed_at)?;
+        let default_zone = platform.timezone(observed_at)?;
         Self::from_zone(LegacyTimeZone::parse(&default_zone)?, observed_at, memory)
     }
 

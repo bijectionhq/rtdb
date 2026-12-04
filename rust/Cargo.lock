@@ -5731,7 +5731,6 @@ version = "0.1.0"
 dependencies = [
  "arrow-buffer",
  "bigdecimal",
- "libc",
  "num-bigint",
  "num-rational",
  "num-traits",
@@ -5740,7 +5739,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "tempfile",
  "unicode-normalization",
 ]
 
@@ -6001,6 +5999,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "futures",
+ "libc",
  "parking_lot",
  "prost",
  "prost-types",

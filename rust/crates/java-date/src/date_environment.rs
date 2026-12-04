@@ -24,6 +24,11 @@ pub struct DateEnvironmentInput {
     pub constructed_at: i64,
 }
 
+pub trait DatePlatform: Send + Sync {
+    fn inputs(&self, initialized_at: i64, observed_at: i64) -> Result<DateEnvironmentInput>;
+    fn timezone(&self, observed_at: i64) -> Result<String>;
+}
+
 /// Immutable locale/provider data shared by a group of passive formatters.
 /// Construction reserves retained and temporary native allocations before resolving locale data.
 /// Formatting reads these captured values without changing process locale or timezone state.
@@ -37,16 +42,12 @@ pub struct DateEnvironment {
     charge: Arc<MemoryReservation>,
 }
 impl DateEnvironment {
-    /// Captures the process FORMAT locale and default timezone. No process locale is changed.
-    /// `initialized_at` is the provider's initialization time; `clock` is retained for subsequent formatter pivots and CLDR observations.
-    /// Capture samples the clock for host timezone fallback; errors release all capture/decoding reservations.
-    /// Linux and macOS capture are supported; other hosts must supply explicit inputs.
-    /// The caller owns the blocking call. Capture and construction are admitted to `memory`.
-    pub fn capture_process(memory: &Arc<MemoryBudget>,initialized_at: i64,clock: Arc<dyn DateClock>) -> Result<Arc<Self>> {
+    /// The caller owns the blocking capture. The retained clock supplies later formatter observations.
+    pub fn capture(platform: &dyn DatePlatform, memory: &Arc<MemoryBudget>, initialized_at: i64, clock: Arc<dyn DateClock>) -> Result<Arc<Self>> {
         let _scratch = memory.reserve(4 << 20)?;
         let observed_at = clock.now_millis();
-        let input = super::date_platform::capture(initialized_at,observed_at,observed_at)?;
-        Self::build(input,memory,DateClocks::Live(clock))
+        let input = platform.inputs(initialized_at, observed_at)?;
+        Self::build(input, memory, DateClocks::Live(clock))
     }
     /// Consumes explicitly captured inputs and returns a shared environment retaining its allocation charges.
     /// Locale/provider errors and exhausted memory are returned before publishing any environment.

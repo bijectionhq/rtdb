@@ -67,6 +67,7 @@ prost.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
 parking_lot.workspace = true
+libc = "0.2"
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

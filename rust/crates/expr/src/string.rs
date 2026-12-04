@@ -8,21 +8,19 @@ mod java_unicode;
 pub(crate) mod pattern;
 pub(crate) mod render;
 
-/// The case rules of the process's default locale, which upstream's `UPPER` and `LOWER` get from `String.toUpperCase()`
-/// and `toLowerCase()`; read once, as the JVM fixes `Locale.getDefault()` at startup.
-/// Never fails: the `Result` is kept for the evaluator's callers.
+static LANGUAGE: std::sync::OnceLock<rtdb_java_date::CaseLanguage> = std::sync::OnceLock::new();
+
 pub(crate) fn case_language() -> Result<rtdb_java_date::CaseLanguage> {
-    static LANGUAGE: std::sync::OnceLock<rtdb_java_date::CaseLanguage> = std::sync::OnceLock::new();
-    Ok(*LANGUAGE.get_or_init(|| language_or_root(rtdb_java_date::process_language())))
+    Ok(LANGUAGE.get().copied().unwrap_or(rtdb_java_date::CaseLanguage::Root))
 }
 
-/// A host locale the JVM cannot read leaves `Locale.getDefault()` at the root locale rather than refusing to start.
+pub(crate) fn set_case_language(language: Result<String>) {
+    let _ = LANGUAGE.set(language_or_root(language));
+}
+
 fn language_or_root(language: Result<String>) -> rtdb_java_date::CaseLanguage {
     language.map_or(rtdb_java_date::CaseLanguage::Root, |language| rtdb_java_date::CaseLanguage::of(&language))
 }
-
-/// Fixes the process defaults the evaluator reads at startup, as the JVM does.
-pub fn host_defaults() { let _ = case_language(); }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StringFunction {

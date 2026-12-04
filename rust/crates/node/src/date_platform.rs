@@ -1,20 +1,50 @@
-use std::{collections::BTreeMap,io::Read,path::{Path,PathBuf}};
-use rtdb_base::Result;
-use crate::LegacyTimeZone;
-use super::{date_environment::DateEnvironmentInput,error};
+use std::{collections::BTreeMap,io::Read,path::{Path,PathBuf},sync::Arc};
+use rtdb_java_date::{DateClock, DateEnvironmentInput, DatePlatform, LegacyTimeZone};
+use rtdb_types::{Anomaly, HostClock, Result};
 
-pub(super) fn capture(initialized_at: i64,observed_at: i64,constructed_at: i64) -> Result<DateEnvironmentInput> {
-    let locale = host_locale()?;
-    let (language,script,region,variant) = posix_parts(&locale);
-    let timezone = host_timezone(observed_at)?;
-    Ok(DateEnvironmentInput { language,script,region,variant,unicode: BTreeMap::new(),timezone,initialized_at,observed_at,constructed_at })
+pub(crate) struct HostDatePlatform;
+
+impl DatePlatform for HostDatePlatform {
+    fn inputs(&self, initialized_at: i64, observed_at: i64) -> Result<DateEnvironmentInput> {
+        let locale = host_locale()?;
+        let (language, script, region, variant) = posix_parts(&locale);
+        let timezone = self.timezone(observed_at)?;
+        Ok(DateEnvironmentInput { language, script, region, variant, unicode: BTreeMap::new(),
+            timezone, initialized_at, observed_at, constructed_at: observed_at })
+    }
+
+    fn timezone(&self, observed_at: i64) -> Result<String> {
+        default_timezone_id(std::env::var("TZ").ok().as_deref(), Path::new("/etc/localtime"),
+            Path::new("/usr/share/zoneinfo"), observed_at)
+    }
+}
+
+struct HostDateClock(&'static dyn HostClock);
+
+impl DateClock for HostDateClock {
+    fn now_millis(&self) -> i64 {
+        use std::time::UNIX_EPOCH;
+        let millis = match self.0.wall_now().duration_since(UNIX_EPOCH) {
+            Ok(after) => after.as_millis() as i128,
+            Err(before) => -(before.duration().as_nanos().div_ceil(1_000_000) as i128),
+        };
+        millis.clamp(i64::MIN.into(), i64::MAX.into()) as i64
+    }
+}
+
+pub(crate) fn install(clock: &'static dyn HostClock) {
+    rtdb_expr::install_date_platform(Arc::new(HostDatePlatform), Arc::new(HostDateClock(clock)), process_language());
+}
+
+fn error(code: &str, message: &str) -> Anomaly {
+    Anomaly::incorrect(format!("xtdb.kafka-connect-source/{code}"), message)
 }
 
 /// The language of the JVM's `Locale.getDefault()`, which `String.toUpperCase()` and `toLowerCase()` use.
 /// On Linux it comes from the startup environment's `LC_MESSAGES` category, so `LC_ALL`, then `LC_MESSAGES`, then `LANG`;
 /// a `C` or `POSIX` locale, or one the host cannot load, gives `en`. On macOS it is the first preferred language.
 /// - Errors: a host locale name over 4096 bytes or not UTF-8; on other hosts, always.
-pub fn process_language() -> Result<String> { display_locale().map(|locale|posix_parts(&locale).0) }
+fn process_language() -> Result<String> { display_locale().map(|locale|posix_parts(&locale).0) }
 
 #[cfg(target_os = "linux")]
 fn host_locale() -> Result<String> { category_locale(libc::LC_CTYPE) }
@@ -67,10 +97,6 @@ fn posix_parts(locale: &str) -> (String,String,String,String) {
         "Arab" | "Cyrl" | "Deva" | "Ethi" | "Hans" | "Hant" | "Latn" | "Sund" | "Syrc" | "Tfng" => modifier,_ => "",
     };
     (language.into(),script.into(),region.into(),if modifier == "nynorsk" { "NY".into() } else { String::new() })
-}
-
-pub(super) fn host_timezone(now: i64) -> Result<String> {
-    default_timezone_id(std::env::var("TZ").ok().as_deref(),Path::new("/etc/localtime"),Path::new("/usr/share/zoneinfo"),now)
 }
 
 /// The ID OpenJDK's `TimeZone.getDefault()` takes on Linux and macOS without `user.timezone`.
@@ -153,7 +179,7 @@ fn host_offset(now: i64) -> Result<String> {
 }
 #[cfg(not(unix))]
 fn host_offset(_now: i64) -> Result<String> { Err(error("unsupported-date-environment","Host timezone fallback requires a native platform adapter")) }
-fn limit() -> rtdb_base::Anomaly { error("invalid-date-environment","Host locale or timezone data exceeds its bounded capture limits") }
+fn limit() -> Anomaly { error("invalid-date-environment","Host locale or timezone data exceeds its bounded capture limits") }
 
 const ALIASES: &[(&str,&str)] = &[
     ("ar","ar_EG"),("be","be_BY"),("bg","bg_BG"),("br","br_FR"),("ca","ca_ES"),("cs","cs_CZ"),("cz","cs_CZ"),

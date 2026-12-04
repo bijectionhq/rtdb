@@ -15,8 +15,6 @@ mod date_number;
 #[cfg(feature = "legacy-date")]
 mod date_pattern;
 #[cfg(feature = "legacy-date")]
-mod date_platform;
-#[cfg(feature = "legacy-date")]
 mod date_zone_names;
 mod java_case;
 pub mod jvm_number;
@@ -38,15 +36,11 @@ mod locale_data;
 use crate::java_date as legacy_calendar;
 
 #[cfg(feature = "legacy-date")]
-pub use date_environment::{DateClock, DateEnvironment, DateEnvironmentInput};
+pub use date_environment::{DateClock, DateEnvironment, DateEnvironmentInput, DatePlatform};
 #[cfg(feature = "legacy-date")]
 pub use date_display::DateDisplay;
 #[cfg(feature = "legacy-date")]
 pub use date_pattern::DatePattern;
-#[cfg(feature = "legacy-date")]
-pub use date_platform::process_language;
-#[cfg(feature = "legacy-date")]
-pub use date_platform::default_timezone_id;
 pub use java_case::CaseLanguage;
 pub use legacy_zone::LegacyTimeZone;
 
