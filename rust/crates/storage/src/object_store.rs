@@ -8,6 +8,7 @@ use crate::reclaim::{
 use crate::sealing::cipher::Cipher;
 use crate::{AppleSync, Error, IoRegion, Result};
 use async_trait::async_trait;
+use rtdb_format::page_layout::ObjectForm;
 use bytes::Bytes;
 use parking_lot::RwLock;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -702,13 +703,14 @@ pub trait ObjectStore: Send + Sync {
         self.put_file(key, source).await?;
         Ok(None)
     }
-    /// Publishes a unit: a data file, catalog page or derived artefact, which a sealing store seals first.
-    async fn put_unit(&self, key: &ObjectKey, bytes: Bytes) -> Result<StoredUnit> {
+    /// Publishes a unit: a data file, catalog page or derived artefact, which a sealing store seals first, laid out in
+    /// pages as `form` declares. A plain `put` or `put_file` of a unit lays it out as [`ObjectForm::Opaque`].
+    async fn put_unit(&self, key: &ObjectKey, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> {
         let stored = StoredUnit { sha256: sha256(&bytes), length: bytes.len() as u64, sealed: None };
         self.put(key, bytes).await?;
         Ok(stored)
     }
-    async fn put_unit_file(&self, key: &ObjectKey, source: &Path) -> Result<StoredUnit> {
+    async fn put_unit_file(&self, key: &ObjectKey, _form: ObjectForm, source: &Path) -> Result<StoredUnit> {
         let path = source.to_path_buf();
         let (sha256, length) = tokio::task::spawn_blocking(move || file_sha256(&path)).await
             .map_err(|error| Error::Task(error.to_string()))??;

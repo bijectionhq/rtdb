@@ -5,6 +5,7 @@ use rtdb_format::{
     catalog::TableEntry,
     keys::TrieKey,
     log::proto::publication,
+    page_layout::ObjectForm,
 };
 use rtdb_types::{Result, StatsSeed, kernel::{ObjectRef, Publication}};
 use tokio_util::sync::CancellationToken;
@@ -60,11 +61,11 @@ impl SegmentCompactor {
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
-            let data = self.put_fresh(&mut names, &data_path).await?;
+            let data = self.put_fresh(&mut names, ObjectForm::ArrowIpc, &data_path).await?;
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
-            let meta = self.put_fresh(&mut names, &meta_path).await?;
+            let meta = self.put_fresh(&mut names, ObjectForm::Opaque, &meta_path).await?;
             files.push(publication::File {
                 data: Some(data),
                 metadata: Some(meta),

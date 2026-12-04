@@ -107,6 +107,7 @@ mod tests {
     use std::{net::SocketAddr, ops::Range, path::Path, sync::atomic::{AtomicUsize, Ordering}, time::Duration};
 
     use async_trait::async_trait;
+    use rtdb_format::page_layout::ObjectForm;
     use rtdb_types::MemoryBudget;
 
     use super::*;
@@ -265,7 +266,7 @@ mod tests {
     async fn data_file(domain: &Domain, node: &Node, length: u32) -> (ObjectKey, Bytes, ExpectedObject) {
         let key = ObjectKey::new("~objects/aa/0000000000000002").unwrap();
         let body: Bytes = (0..length).map(|byte| (byte * 7) as u8).collect();
-        let stored = node.units.untagged_publication(LINEAGE).put_unit(&key, body.clone()).await.unwrap();
+        let stored = node.units.untagged_publication(LINEAGE).put_unit(&key, ObjectForm::Opaque, body.clone()).await.unwrap();
         let at_rest = domain.provider.inner.get(&key).await.unwrap();
         let header = UnitHeader::parse(&key, &at_rest).unwrap();
         assert_eq!((stored.sha256, header.sealed_length()), (sha256(&at_rest), at_rest.len() as u64));

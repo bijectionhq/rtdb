@@ -1,8 +1,8 @@
 //! Units: the data files, catalog pages and derived artefacts of a database, each sealed under its publication's keyring.
 //!
 //! A unit is a fixed header, a chunk table, and then its plaintext as one AEAD frame per chunk, so a range read opens
-//! only the chunks it covers. Its pages are its plaintext's own ([`PageLayout`]): a columnar file's schema, blocks and
-//! footer, else 64 KiB runs. Page `p` is leaf `p` of the unit's object in its keyring, so a page is the unit of
+//! only the chunks it covers. Its pages are its plaintext's own ([`PageLayout`]): a declared Arrow IPC file's schema,
+//! blocks and footer, else 64 KiB runs. Page `p` is leaf `p` of the unit's object in its keyring, so a page is the unit of
 //! encryption, and a puncture of one leaf leaves the unit's other pages opening.
 //!
 //! A chunk of a page's own bytes is sealed under that page key's `seal_key` of the header's random salt; a chunk of
@@ -416,7 +416,7 @@ mod tests {
     }
 
     fn sealed(keys: &Keyring, name: &ObjectKey, body: &[u8]) -> Bytes {
-        seal(keys, SEAL, name, &PageLayout::of(body), body).unwrap()
+        seal(keys, SEAL, name, &PageLayout::fixed(body.len() as u64), body).unwrap()
     }
 
     /// A columnar layout: a schema page, `batches` pages of a metadata chunk and two column chunks, and a footer page.
@@ -490,7 +490,7 @@ mod tests {
         let (keys, name) = (keyring(), object("~objects/a/1"));
         let body = plaintext(FIXED_PAGE_BYTES as usize + 9);
         let mut sealed = Vec::new();
-        let (digest, length) = seal_stream(&keys, SEAL, &name, &PageLayout::of(&body), &mut &body[..], &mut sealed).unwrap();
+        let (digest, length) = seal_stream(&keys, SEAL, &name, &PageLayout::fixed(body.len() as u64), &mut &body[..], &mut sealed).unwrap();
         let expected: [u8; 32] = ring::digest::digest(&SHA256, &sealed).as_ref().try_into().unwrap();
         assert_eq!((digest, length), (expected, sealed.len() as u64));
         assert_eq!(&open(&keys, &name, &sealed).unwrap()[..], &body[..]);

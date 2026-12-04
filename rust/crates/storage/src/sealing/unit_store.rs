@@ -16,7 +16,7 @@ use std::{ops::Range, path::Path, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use bytes::Bytes;
 use keyhome::Keyring;
-use rtdb_format::page_layout::PageLayout;
+use rtdb_format::page_layout::{ObjectForm, PageLayout};
 use rtdb_types::kernel::{KeyringId, LineageId, UnitSeal};
 
 use super::{
@@ -104,6 +104,10 @@ impl KeyFamily {
 /// Whether `key` names a unit: a published object, a catalog page, an erase ledger entry or an erasure patch.
 /// A key in no family is not one.
 pub fn is_unit(key: &ObjectKey) -> bool { KeyFamily::of(key).is_ok_and(KeyFamily::sealed) }
+
+fn malformed(key: &ObjectKey, error: rtdb_types::Anomaly) -> Error {
+    Error::MalformedUnit { key: key.to_string(), reason: error.message.unwrap_or(error.code) }
+}
 
 /// Whether `key` names a unit, refusing a key in no family.
 fn sealed_family(key: &ObjectKey) -> Result<bool> { Ok(KeyFamily::of(key)?.sealed()) }
@@ -501,7 +505,7 @@ impl ObjectStore for UnitStore {
 
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
         if !sealed_family(key)? { return self.inner.put(key, bytes).await; }
-        self.put_unit(key, bytes).await.map(drop)
+        self.put_unit(key, ObjectForm::Opaque, bytes).await.map(drop)
     }
 
     async fn create_ledger_revision(
@@ -521,13 +525,13 @@ impl ObjectStore for UnitStore {
 
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
         if !sealed_family(key)? { return self.inner.put_file(key, source).await; }
-        self.put_unit_file(key, source).await.map(drop)
+        self.put_unit_file(key, ObjectForm::Opaque, source).await.map(drop)
     }
 
-    async fn put_unit(&self, key: &ObjectKey, bytes: Bytes) -> Result<StoredUnit> {
-        if !sealed_family(key)? { return self.inner.put_unit(key, bytes).await; }
+    async fn put_unit(&self, key: &ObjectKey, form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> {
+        if !sealed_family(key)? { return self.inner.put_unit(key, form, bytes).await; }
+        let layout = PageLayout::of(form, &bytes).map_err(|error| malformed(key, error))?;
         let (seal, keyring) = self.sealed_upload(key).await?.assign(key).await?;
-        let layout = PageLayout::of(&bytes);
         let sealed = unit::seal(&keyring, seal, key, &layout, &bytes)?;
         let pages = SealedPages { seal, pages: layout.page_count() as u32 };
         let stored = StoredUnit { sha256: sha256(&sealed), length: bytes.len() as u64, sealed: Some(pages) };
@@ -538,8 +542,8 @@ impl ObjectStore for UnitStore {
         }
     }
 
-    async fn put_unit_file(&self, key: &ObjectKey, source: &Path) -> Result<StoredUnit> {
-        if !sealed_family(key)? { return self.inner.put_unit_file(key, source).await; }
+    async fn put_unit_file(&self, key: &ObjectKey, form: ObjectForm, source: &Path) -> Result<StoredUnit> {
+        if !sealed_family(key)? { return self.inner.put_unit_file(key, form, source).await; }
         let (seal, keyring) = self.sealed_upload(key).await?.assign(key).await?;
         let (object, path) = (key.clone(), source.to_path_buf());
         let (sealed, sha256, length, pages) = tokio::task::spawn_blocking(move || -> Result<_> {
@@ -547,7 +551,7 @@ impl ObjectStore for UnitStore {
             let io = |error| Error::io(&path, error);
             let mut plaintext = std::fs::File::open(&path).map_err(io)?;
             let length = plaintext.metadata().map_err(io)?.len();
-            let layout = PageLayout::of_reader(&mut plaintext, length).map_err(|error| Error::Task(error.to_string()))?;
+            let layout = PageLayout::of_reader(form, &mut plaintext, length).map_err(|error| malformed(&object, error))?;
             plaintext.seek(SeekFrom::Start(0)).map_err(io)?;
             let mut sealed = tempfile::NamedTempFile::new().map_err(io)?;
             let (sha256, _) = unit::seal_stream(&keyring, seal, &object, &layout, &mut plaintext, sealed.as_file_mut())?;
@@ -673,7 +677,7 @@ mod tests {
         let writer = store.untagged_sealing(Arc::clone(&publication));
         let (unit, other) = (ObjectKey::new("~objects/a/0").unwrap(), ObjectKey::new("~objects/a/1").unwrap());
         let body: Vec<u8> = (0..100_000u32).map(|byte| byte as u8).collect();
-        let stored = writer.put_unit(&unit, Bytes::from(body.clone())).await.unwrap();
+        let stored = writer.put_unit(&unit, ObjectForm::Opaque, Bytes::from(body.clone())).await.unwrap();
         let seal = UnitSeal { lineage: LINEAGE, keyring: publication.keyring(), object: 0 };
 
         let at_rest = raw.get(&unit).await.unwrap();
@@ -683,16 +687,30 @@ mod tests {
         assert_eq!(&store.get(&unit).await.unwrap()[..], &body[..]);
         assert_eq!(&store.get_range(&unit, 70_000..70_100).await.unwrap()[..], &body[70_000..70_100]);
         assert_eq!(store.head(&unit).await.unwrap().size, body.len() as u64);
-        assert_eq!(writer.put_unit(&other, Bytes::from_static(b"x")).await.unwrap().sealed.map(|sealed| sealed.seal), Some(UnitSeal { object: 1, ..seal }),
+        assert_eq!(writer.put_unit(&other, ObjectForm::Opaque, Bytes::from_static(b"x")).await.unwrap().sealed.map(|sealed| sealed.seal), Some(UnitSeal { object: 1, ..seal }),
             "the publication's next object takes the next ordinal");
 
-        assert!(store.put_unit(&unit, Bytes::from_static(b"x")).await.is_err(), "a store without a publication writes no unit");
-        writer.put_unit(&unit, Bytes::from(body)).await.expect("a retry of the same plaintext is a completed write");
-        assert!(matches!(writer.put_unit(&unit, Bytes::from_static(b"other")).await, Err(Error::ConflictingObject(_))));
+        assert!(store.put_unit(&unit, ObjectForm::Opaque, Bytes::from_static(b"x")).await.is_err(), "a store without a publication writes no unit");
+        writer.put_unit(&unit, ObjectForm::Opaque, Bytes::from(body)).await.expect("a retry of the same plaintext is a completed write");
+        assert!(matches!(writer.put_unit(&unit, ObjectForm::Opaque, Bytes::from_static(b"other")).await, Err(Error::ConflictingObject(_))));
 
         let control = ObjectKey::new("roots/x").unwrap();
         store.put(&control, Bytes::from_static(b"plain")).await.unwrap();
         assert_eq!(&raw.get(&control).await.unwrap()[..], b"plain");
+    }
+
+    #[tokio::test]
+    async fn a_unit_declared_arrow_that_does_not_parse_is_refused_and_never_stored() {
+        let (raw, store, _) = store().await;
+        let writer = store.untagged_sealing(Arc::new(PublicationKeys::new(Arc::clone(store.keys()), LINEAGE)));
+        let unit = ObjectKey::new("~objects/a/0").unwrap();
+        let garbage = Bytes::from(vec![7; 4096]);
+        assert!(matches!(writer.put_unit(&unit, ObjectForm::ArrowIpc, garbage.clone()).await, Err(Error::MalformedUnit { .. })));
+        let staged = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(staged.path(), &garbage).unwrap();
+        assert!(matches!(writer.put_unit_file(&unit, ObjectForm::ArrowIpc, staged.path()).await, Err(Error::MalformedUnit { .. })));
+        assert!(matches!(raw.get(&unit).await, Err(Error::MissingObject(_))), "nothing reaches the provider");
+        assert_eq!(writer.put_unit(&unit, ObjectForm::Opaque, garbage).await.unwrap().sealed.map(|sealed| sealed.pages), Some(1));
     }
 
     #[tokio::test]
@@ -751,7 +769,7 @@ mod tests {
     async fn a_punctured_objects_units_refuse_as_erased_once_the_keyring_lease_ends() {
         let (raw, store, clock) = store().await;
         let unit = ObjectKey::new("~objects/b/0").unwrap();
-        store.untagged_publication(LINEAGE).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&unit, ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
 
         puncture(&store, &raw, &unit).await;
         assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable", "a leased keyring serves until its lease ends");
@@ -780,7 +798,7 @@ mod tests {
     async fn a_hot_unit_is_opened_once_within_its_keyring_lease() {
         let (raw, store, clock) = cached_store().await;
         let unit = ObjectKey::new("~objects/c/0").unwrap();
-        store.untagged_publication(LINEAGE).put_unit(&unit, Bytes::from_static(b"hot page")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&unit, ObjectForm::Opaque, Bytes::from_static(b"hot page")).await.unwrap();
         assert_eq!(&store.get(&unit).await.unwrap()[..], b"hot page");
         let sealed = raw.get(&unit).await.unwrap();
         raw.delete(&unit).await.unwrap();
@@ -798,7 +816,7 @@ mod tests {
         let (raw, store, _) = cached_store().await;
         let unit = ObjectKey::new("~objects/c/1").unwrap();
         let plaintext = Bytes::from_static(b"verified hot page");
-        let stored = store.untagged_publication(LINEAGE).put_unit(&unit, plaintext.clone()).await.unwrap();
+        let stored = store.untagged_publication(LINEAGE).put_unit(&unit, ObjectForm::Opaque, plaintext.clone()).await.unwrap();
         assert_eq!(store.get(&unit).await.unwrap(), plaintext);
         let expected = ExpectedObject { sha256: stored.sha256, length: Some(stored.length) };
         let wrong = ExpectedObject { sha256: [0; 32], ..expected };
@@ -814,7 +832,7 @@ mod tests {
     async fn a_punctured_objects_cached_plaintext_refuses_as_erased_once_the_lease_ends() {
         let (raw, store, clock) = cached_store().await;
         let unit = ObjectKey::new("~objects/d/0").unwrap();
-        store.untagged_publication(LINEAGE).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&unit, ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
         assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable");
 
         puncture(&store, &raw, &unit).await;

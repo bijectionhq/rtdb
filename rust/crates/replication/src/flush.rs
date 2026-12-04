@@ -13,6 +13,7 @@ use rtdb_format::{
     log::proto::{TemporalMetadata, publication},
     metadata::MetadataBuilder,
     page_directory::PageDirectory,
+    page_layout::ObjectForm,
 };
 use rtdb_index::catalog::BoundedCatalog;
 use rtdb_index::{
@@ -307,7 +308,7 @@ async fn write_l0(
     drop(file);
     let data_name = names.next();
     let data = store
-        .put_unit_file(&ObjectKey::new(data_name.to_string())?, temporary.path())
+        .put_unit_file(&ObjectKey::new(data_name.to_string())?, ObjectForm::ArrowIpc, temporary.path())
         .await?;
 
     let _serialization = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
@@ -318,6 +319,7 @@ async fn write_l0(
     let metadata = store
         .put_unit(
             &ObjectKey::new(metadata_name.to_string())?,
+            ObjectForm::Opaque,
             Bytes::from(bytes),
         )
         .await?;

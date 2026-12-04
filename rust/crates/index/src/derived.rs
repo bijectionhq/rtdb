@@ -5,7 +5,7 @@ use std::path::Path;
 
 use rtdb_format::{Retirement, derived_retirement, keys::{TrieKey, published_object_key}, log::proto::{ArtefactRecord, publication}};
 use rtdb_storage::{ObjectKey, ObjectStore, allocation::ObjectAllocator};
-use rtdb_format::catalog::TableEntry;
+use rtdb_format::{catalog::TableEntry, page_layout::ObjectForm};
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, ObjectName, Pos}};
 
 use crate::{TrieCatalog, TrieObjects, catalog::{Decision, DerivedPublisher}};
@@ -56,7 +56,7 @@ pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn Derive
         }
         (version, rtdb_storage::StoredUnit { sha256: staged.sha256, length: staged.length, sealed: None })
     } else {
-        (None, store.put_unit_file(&key, staged.file).await?)
+        (None, store.put_unit_file(&key, ObjectForm::Opaque, staged.file).await?)
     };
     let file = publication::DerivedFile {
         object: Some(publication::PhysicalObject {

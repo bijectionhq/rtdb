@@ -31,7 +31,7 @@ use bytes::Bytes;
 use imbl::OrdMap;
 use parking_lot::Mutex;
 use rtdb_fold::{digest::{CatalogMetadata, sigma_cat}, intake::Watermarks};
-use rtdb_format::{PublishRecord, catalog::TableEntry, keys::TableSlug, log::proto::publication};
+use rtdb_format::{PublishRecord, catalog::TableEntry, keys::TableSlug, log::proto::publication, page_layout::ObjectForm};
 use rtdb_storage::{ObjectKey, ObjectStore, reclaim::kernel::{Edge, Name}};
 use rtdb_trie::FileMeta;
 use rtdb_types::{
@@ -658,7 +658,7 @@ impl BoundedCatalog {
             let SketchImage::Unsealed { name, bytes } = image else { continue };
             let bytes = bytes.clone().ok_or_else(|| Anomaly::fault("rtdb.catalog/sketch-unreadable",
                 format!("Table oid {oid}'s sketch page changed since it was punctured, and this replica cannot encode it")))?;
-            let stored = store.put_unit(&page_key(name)?, bytes.clone()).await?;
+            let stored = store.put_unit(&page_key(name)?, ObjectForm::Opaque, bytes.clone()).await?;
             next.sketches.insert(*oid, SketchImage::Held { page: PageRef { name: *name, digest: stored.sha256 }, bytes });
         }
         Ok(next)
@@ -2588,7 +2588,7 @@ mod tests {
         }
         async fn get_range(&self, key: &ObjectKey, range: std::ops::Range<u64>) -> rtdb_storage::Result<Bytes> { self.inner.get_range(key, range).await }
         async fn put(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_storage::Result<()> { self.inner.put(key, bytes).await }
-        async fn put_unit(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> {
+        async fn put_unit(&self, key: &ObjectKey, _form: ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> {
             let secret = sha256(&[key.to_string().as_bytes(), b"secret"].concat());
             self.sealed.lock().insert(key.clone(), secret);
             let stored = Bytes::from([secret.as_slice(), &bytes].concat());
