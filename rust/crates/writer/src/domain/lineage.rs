@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use rtdb_index_meta::MAX_FORK_DEPTH;
 
-use super::versioned::{Versioned, framed, unframed};
+use rtdb_storage::versioned::{Versioned, framed, unframed};
 
 /// The most fork children one database may have: a fork past it is refused, so with
 /// [`MAX_FORK_DEPTH`](rtdb_index_meta::MAX_FORK_DEPTH) it bounds the

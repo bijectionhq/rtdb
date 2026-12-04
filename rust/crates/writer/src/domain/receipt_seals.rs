@@ -66,7 +66,7 @@ pub(crate) async fn hours(store: &dyn ObjectStore, domain: &str, database: Uuid)
 pub(crate) async fn sweep_hour(store: &dyn ObjectStore, domain: &str, database: Uuid, hour: u64) -> Result<usize> {
     let mut deleted = 0;
     for object in store.list(Some(&ObjectKey::new(format!("{}/{hour:016x}", prefix(domain, database)))?)).await? {
-        super::versioned::delete_missing_ok(store, &object.key).await?;
+        rtdb_storage::versioned::delete_missing_ok(store, &object.key).await?;
         deleted += 1;
     }
     Ok(deleted)

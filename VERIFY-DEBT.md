@@ -49,6 +49,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(query): move batch key indexes into the set key crate` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-set-keys --tests` and `cargo test --locked -p rtdb-query-set-keys --lib batch::tests`.
 
 - `refactor(query): move the vector expression evaluator into the functions crate` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-functions --tests`, `cargo test --locked -p rtdb-query-functions --lib evaluator::tests` and `cargo test --locked -p rtdb-query --lib columnar::range_tests`.
+- `refactor(storage): own revisioned object registers` (codex-writer-split): built: no. Run `cargo test --locked -p rtdb-storage --lib versioned::tests` and `cargo check --locked -p rtdb-writer -p rtdb-erasure --tests`.
 
 - `refactor(query): move funded batches and selections into the columnar crate` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-columnar --tests`, `cargo test --locked -p rtdb-query-columnar --lib apply::tests` and `cargo test --locked -p rtdb-query --lib columnar::`.
 

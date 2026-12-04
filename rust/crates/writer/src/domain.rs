@@ -34,7 +34,7 @@ pub mod unrooted;
 pub mod receipt_seals;
 pub mod tags;
 pub(crate) use tags::WriterUploadTag;
-pub mod versioned;
+use rtdb_storage::versioned;
 
 pub use lineage::{ChildBirth, MAX_FORK_FANOUT, child_birth};
 pub use lineage_secrets::{KeyHomeLineageSecrets, lineage_of};

@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use bytes::Bytes;
 use logkeeper_contract::{EndCause, Head};
 use rtdb_log::db_log::Epoch;
-use rtdb_storage::{ObjectKey, ObjectStore, sealing::Passthrough};
+use rtdb_storage::{ObjectKey, ObjectStore, sealing::Passthrough, versioned::delete_missing_ok};
 
 use crate::{
     LostEnd,
@@ -11,7 +11,6 @@ use crate::{
         DisposalTombstone, disposed, forget_left_child, lineage, lineage_secrets,
         retirements::{self, Retirement},
         root_registry::{RegisteredPin, deregister_roots, read_registry, register_roots},
-        versioned::delete_missing_ok,
     },
     erasure_test::collection::{Collected, Family, Reclamation},
     test_support::{Cell, CHILD, DATABASE},

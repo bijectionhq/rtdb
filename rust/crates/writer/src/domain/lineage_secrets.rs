@@ -61,7 +61,7 @@ pub(crate) async fn write_birth(store: &dyn ObjectStore, database: Uuid, parent:
 /// Removes the disposed `database`'s birth record, once no descendant walks through it. A missing record is a completed
 /// retry.
 pub async fn forget_birth(store: &dyn ObjectStore, database: Uuid) -> Result<()> {
-    super::versioned::delete_missing_ok(store, &record_key(database)?).await
+    rtdb_storage::versioned::delete_missing_ok(store, &record_key(database)?).await
 }
 
 /// Whether `database`'s birth record identifies it as its family's founder.

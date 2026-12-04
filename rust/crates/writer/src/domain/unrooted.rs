@@ -12,7 +12,7 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::versioned::{Versioned, framed, unframed};
+use rtdb_storage::versioned::{Versioned, framed, unframed};
 
 /// The manifest format; a node refuses a manifest of another (L8).
 const FORMAT: u8 = 1;

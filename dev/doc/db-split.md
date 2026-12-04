@@ -16,7 +16,7 @@ Its maximum depth is 14 and it has three existing band inversions.
 | Band | Cut for this lane |
 |---|---|
 | 1 · log | `rtdb-log` already owns the database log, record framing, writer seal and witnessed time. `log_entry` interprets database records and classifies masking, while `acknowledged` binds the writer's retained writes and byte charges. Both belong to the writer. |
-| 2 · store | Keep object I/O, conditional puts and the key-home port with their current owners. `domain::versioned` uses the named writer registers in the sealing layer and frames writer records. Pulling generic CAS out of it is a separate boundary change. |
+| 2 · store | `rtdb-storage::versioned` owns the revisioned registers over immutable objects. |
 | 3 · keys | Key material, keyrings and the KMS port already have owners. `lineage_secrets` records a database's lineage birth and gates custody destruction on the writer's ledger evidence. `source_credentials` implements the writer's source credential port. Keep these whole modules with the writer. |
 | 4 · fold | Keep pure decisions in `rtdb-fold` and catalog state with its current owner. `head` opens roots and asks for successors; `replay` reads and applies typed log records and uses the writer's transaction state. The writer owns both and uses the existing fold. |
 | 5 · writer | Create `rtdb-writer`. Start with whole modules whose consumers can switch independently, then move the connected writer and domain modules together. |
@@ -58,7 +58,7 @@ A Monitor Object holds progress that another task can wait on and re-read after 
 | `domain/source_credentials.rs` | `rtdb-writer` | Passive source credential lookup and secret storage. |
 | `domain/tags.rs` | `rtdb-writer` | Passive upload tags; `EraseUploads` is the erasure lane's part if it extracts that implementation. |
 | `domain/unrooted.rs` | `rtdb-writer` | Passive record of a publication whose root has yet to reach it. |
-| `domain/versioned.rs` | `rtdb-writer` | Passive versioned register, observed revision and writer record framing. |
+| `domain/versioned.rs` | `rtdb-storage::versioned` | Passive versioned register, observed revision and leading-byte framing. |
 | `flush_cut.rs` | `rtdb-writer` | Passive flush cut upload, publication policy and root write. |
 | `head.rs` | `rtdb-writer` | Passive catalog open, fork cap, format floor and successor port. |
 | `log_ended.rs` | `rtdb-writer` | Passive witnesses that a log ended in a drop or a declared loss. |

@@ -37,7 +37,8 @@ use rtdb_log::{DatabaseLog, WitnessSource as _};
 use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
-use crate::erasure_writer::domain::{DisposalTombstone, disposed, forget_left_child, forget_tombstones, lineage, lineage_secrets, versioned::delete_missing_ok};
+use crate::erasure_writer::domain::{DisposalTombstone, disposed, forget_left_child, forget_tombstones, lineage, lineage_secrets};
+use rtdb_storage::versioned::delete_missing_ok;
 use crate::erasure_writer::FollowedSuccessors;
 use crate::erasure_writer::domain::{loss_released, released};
 

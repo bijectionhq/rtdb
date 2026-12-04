@@ -130,7 +130,7 @@ impl EraseUploads {
         let uploaded = std::mem::take(&mut *self.uploaded.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         for (key, ring) in uploaded {
             put_tag(self.store.as_ref(), &tag_key(self.issuer, TagWriter::EraseNamed, Some(ring), &key)?).await?;
-            super::versioned::delete_missing_ok(self.store.as_ref(), tag_key(self.issuer, TagWriter::ErasePending, Some(ring), &key)?.key()).await?;
+            rtdb_storage::versioned::delete_missing_ok(self.store.as_ref(), tag_key(self.issuer, TagWriter::ErasePending, Some(ring), &key)?.key()).await?;
         }
         Ok(())
     }
@@ -182,7 +182,7 @@ pub(crate) async fn any_before(store: &dyn ObjectStore, database: Uuid, epoch: u
 /// Removes `tags`, once a root reaches their object or the object is gone.
 pub async fn untag(store: &dyn ObjectStore, tags: &[Tag]) -> Result<()> {
     for tag in tags {
-        super::versioned::delete_missing_ok(store, &tag.key).await?;
+        rtdb_storage::versioned::delete_missing_ok(store, &tag.key).await?;
     }
     Ok(())
 }

@@ -1,10 +1,8 @@
 //! A replaceable value over a store whose puts are create-only: each revision is its own object under `base`, and
 //! creating the next revision is the compare-and-swap.
 
-use rtdb_storage::ObjectRead;
 use bytes::Bytes;
-use rtdb_storage::{Error as StorageError, sealing::{Passthrough, Register}};
-use rtdb_storage::{ObjectKey, ObjectStore};
+use crate::{Error as StorageError, ObjectKey, ObjectRead, ObjectStore, sealing::{Passthrough, Register}};
 use rtdb_types::{Anomaly, Result};
 
 pub struct Versioned {
@@ -14,13 +12,13 @@ pub struct Versioned {
 
 /// One read of a versioned value; only it can be replaced.
 pub struct Observed {
-    pub(crate) revision: u64,
+    revision: u64,
     pub bytes: Option<Bytes>,
 }
 
 impl Versioned {
     /// The value `name` of `register`, its revisions under `<register>/<name>/`.
-    pub(crate) fn new(register: Register, name: impl Into<String>) -> Self {
+    pub fn new(register: Register, name: impl Into<String>) -> Self {
         Self { register, name: name.into() }
     }
 
@@ -86,7 +84,7 @@ pub async fn delete_missing_ok(store: &dyn ObjectStore, key: &ObjectKey) -> Resu
 }
 
 /// `body` behind the leading byte that names its record format (L8).
-pub(crate) fn framed(format: u8, body: &[u8]) -> Bytes {
+pub fn framed(format: u8, body: &[u8]) -> Bytes {
     let mut bytes = Vec::with_capacity(body.len() + 1);
     bytes.push(format);
     bytes.extend_from_slice(body);
@@ -94,7 +92,7 @@ pub(crate) fn framed(format: u8, body: &[u8]) -> Bytes {
 }
 
 /// The body of a record `what` framed at `format`, refusing a record of any other format before reading its body.
-pub(crate) fn unframed<'a>(bytes: &'a [u8], format: u8, code: &'static str, what: &str) -> Result<&'a [u8]> {
+pub fn unframed<'a>(bytes: &'a [u8], format: u8, code: &'static str, what: &str) -> Result<&'a [u8]> {
     match bytes.split_first() {
         Some((found, body)) if *found == format => Ok(body),
         Some((found, _)) => Err(Anomaly::unsupported(code, format!("{what} format {found} is not known to this node"))),
@@ -105,7 +103,7 @@ pub(crate) fn unframed<'a>(bytes: &'a [u8], format: u8, code: &'static str, what
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_storage::MemoryStore;
+    use crate::MemoryStore;
     use uuid::Uuid;
 
     fn register() -> Versioned { Versioned::new(Register::Lineage, "0000000000000000000000000000000a") }
