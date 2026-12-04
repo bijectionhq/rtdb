@@ -19,6 +19,7 @@
 | Held row admission correspondence | `node/src/node/owned_rows.rs` `OwnedRowReader::{open_point_at, open_historical_point, nominate_expired_identity, resolve_expiry_nomination, open_valid_during}` and `OwnedValidHistory::{next_batch, witness}` | `system_time` correspondence mount and `shells/held-rows.json` |
 | P22 terminal decision, replay, and disposal | `directory/src/registers/terminal.rs` `TerminalRecord` and `Registers::drop_terminal`, `log/src/terminal.rs` `TerminalMemo::{encode, decode}` and `recorded`, `db/src/log_ended.rs` `LogEnded::{checked, read}` | `RTDB.Serve.Terminal` and `shells/terminal-disposal.json` |
 | Held access path correspondence | `node/src/node/owned_paths.rs` `OwnedPathReader` covered, lifetime, and historical ordered range reads and release checks | `system_time` correspondence mount and `shells/held-paths.json` |
+| P23 ordered-index chain, structural replay, and erasure gate | `ordered-index/src/pack.rs` `PackSpan::decode`, `chain`, `PackPages::read`, `ordered-index/src/maintenance.rs` frontier, tail, replay and publication, and `ordered-index/src/tree.rs` `decode_opened_page` | `RTDB.Repr.OrderedPack` and `shells/ordered-packs.json` |
 
 P1's trigger uses `CustodyIndex::may_hold`, with P2 covering membership for the original listed and `Any` indexes.
 P16 extends the witness binding so an output must exclude the group through a listing or a plan-backed exclusion.
@@ -101,3 +102,13 @@ A lifetime range reads at the held present and checks the earlier of the verifie
 Release rechecks the live relation and excludes the cutoff itself before returning the page and evidence.
 Historical ordered ranges take the admitted system cut for their context.
 The controls admit the cutoff and take the latest row expiry instead of the earliest.
+
+P23 proves that same-scope spans matched by adjacent endpoints tile their source interval.
+The decoder requires strictly advancing spans with no endpoint below minus one, and the backward walk either reaches minus one in the head scope or rejects the candidate.
+Within that interval a page generation has exactly one covering pack.
+The read uses the directory entry for the generation and digest and checks the reference length, and the tree checks the bytes' length and digest before decoding.
+The replay model takes the catalog's live trie inventory in source order and requires every trie above the checkpoint to be level zero.
+Its selection preserves order and visits each selected trie once, using the catalog's uniqueness of trie keys and its partition of live events.
+Source checks bind the inventory to the advance and read loops, and bind the complete live inventory and all recorded pack retirements to rebuild publication.
+The erase fold makes the incremental guard fail on any input erase.
+The adopted-block row-count area remains valid for its helper, with the structural checks covering live publication and replay.

@@ -1,5 +1,5 @@
 {
-  "summary": "Local ordered replay consumes exact adopted table blocks and publishes only with complete block and row coverage.",
+  "summary": "The adopted-block helper checks an exact block inventory and row coverage. Live pack publication and reads use structural coverage, linked in TRACE.md under P23.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",

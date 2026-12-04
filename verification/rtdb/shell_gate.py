@@ -267,6 +267,41 @@ class ShellTests(unittest.TestCase):
             empty, (empty.replace(" if memo.is_empty()", ""),),
         )
 
+    def test_ordered_pack_tail_cannot_include_a_compacted_trie(self):
+        guard = "if trie.key.level() != 0 {\n            return None;\n        }"
+        self.check_rejected_replacements(
+            "ordered-packs", "the structural tail skips prior tries and rejects a compacted later trie",
+            guard, (guard.replace("!= 0", "> 1"),),
+        )
+
+    def test_ordered_pack_chain_rejects_another_scope_or_an_overlap(self):
+        link = "by_end.get(&(head.span.scope, after))"
+        self.check_rejected_replacements(
+            "ordered-packs", "a chain reaches the rebuild by matching endpoints within the head scope",
+            link, (link.replace("head.span.scope", "head.span.scope + 1"), link.replace("after)", "after + 1)")),
+        )
+
+    def test_ordered_pack_read_cannot_use_the_first_pack_as_a_default(self):
+        covering = "self.packs.iter().find(|pack| pack.span.after < generation && generation <= pack.span.through)"
+        self.check_rejected_replacements(
+            "ordered-packs", "the unique covering pack supplies the referenced page length",
+            covering, ("self.packs.first()",),
+        )
+
+    def test_ordered_pack_rebuild_publishes_all_retirements(self):
+        publish = "self.publish(value, definition, &tree, span, roots.archived, retires, publisher, cancellation).await"
+        self.check_rejected_replacements(
+            "ordered-packs", "a rebuild takes all live tries and publishes every recorded retirement with its rebuilt pack",
+            publish, (publish.replace("retires", "Vec::new()"),),
+        )
+
+    def test_ordered_pack_advance_cannot_ignore_an_erase(self):
+        scope = "if cuts.cuts.scope != 0 {"
+        self.check_rejected_replacements(
+            "ordered-packs", "an advance declines erases before applying any source",
+            scope, ("if false {",),
+        )
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
