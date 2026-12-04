@@ -9,7 +9,8 @@ mod job;
 pub mod jobs;
 mod merge;
 mod publication;
-pub mod rewrite;
+#[cfg(test)]
+mod rewrite;
 pub mod storage_requests;
 
 pub use artefact::{ArtefactDriver, ArtefactHandle};

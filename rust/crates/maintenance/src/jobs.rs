@@ -224,6 +224,9 @@ fn lost(message: impl std::fmt::Display) -> Anomaly {
 }
 
 #[cfg(test)]
+mod integration_tests;
+
+#[cfg(test)]
 mod tests {
     use std::sync::Mutex;
 

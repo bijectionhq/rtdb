@@ -234,7 +234,6 @@
    "rtdb.maintenance/derived-version-invalid",
    "rtdb.maintenance/invalid-state",
    "rtdb.maintenance/publication-table",
-   "rtdb.maintenance/rewrite-staging",
    "rtdb.metrics/allocation-overflow",
    "rtdb.metrics/azure-export",
    "rtdb.metrics/cloudwatch-export",

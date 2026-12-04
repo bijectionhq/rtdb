@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_format::{PublishRecord, keys::TrieKey, log::proto::publication};
 use rtdb_index::{TableCatalog, catalog::{BoundedCatalog, CatalogEvent, pages::read::PageCache, Taint}};
-use rtdb_maintenance::{ErasedSource, NoErasures, RecencyMode, available_jobs, available_jobs_erasing};
+use crate::{ErasedSource, NoErasures, RecencyMode, available_jobs, available_jobs_erasing};
 use rtdb_storage::{MemoryStore, ObjectStore, reclaim::{kernel::{Edge, Name}, names::legacy_database_id}};
 use rtdb_types::{TableRef, Timestamp, kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication}};
 
@@ -122,7 +122,7 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
     assert_eq!(jobs[0].names().collect::<Vec<_>>(), [name(4)]);
     let empty_store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     let cancellation = tokio_util::sync::CancellationToken::new();
-    let rewrite = rtdb_maintenance::rewrite::rewrite(&current, &empty_store, &table, &[name(4), name(1)], current.at(), &cancellation).await;
+    let rewrite = crate::rewrite::rewrite(&current, &empty_store, &table, &[name(4), name(1)], current.at(), &cancellation).await;
     assert!(rewrite.unwrap().is_none());
 }
 
@@ -203,7 +203,7 @@ async fn a_forks_inherited_files_above_level_zero_are_rewritten_alone_under_its_
     assert!(available_jobs(&inherited).await.unwrap().is_empty(), "an uncapped catalog has nothing to do");
 
     let capped = inherited.with_fold_meta(&capped_fold(4)).unwrap();
-    assert!(rtdb_maintenance::capped_files_remain(&capped, 4).await.unwrap());
+    assert!(crate::capped_files_remain(&capped, 4).await.unwrap());
     let jobs = available_jobs(&capped).await.unwrap();
     assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1], vec![2]]);
     for job in &jobs {
@@ -230,5 +230,5 @@ async fn a_forks_own_files_are_never_capped() {
     let capped = catalog(vec![file(1, 2, &[1]), file(2, 2, &[2])]).with_fold_meta(&capped_fold(2)).unwrap();
     let jobs = available_jobs(&capped).await.unwrap();
     assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1]]);
-    assert!(rtdb_maintenance::capped_files_remain(&capped, 2).await.unwrap());
+    assert!(crate::capped_files_remain(&capped, 2).await.unwrap());
 }
