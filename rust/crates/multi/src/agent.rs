@@ -556,11 +556,11 @@ impl Agent {
     /// The successor `parent`'s head names as the one it was lost to: `Some` only for a lost `End` that passes
     /// `checked`. A declaration Logkeeper refused leaves `parent` un-ended, so its successor is named by nothing.
     async fn lost_to(&self, parent: uuid::Uuid) -> Result<Option<uuid::Uuid>> {
-        Ok(self.lost_end(parent).await?.map(rtdb_log::LostEnd::successor))
+        Ok(self.lost_end(parent).await?.map(rtdb_types::lost_end::LostEnd::successor))
     }
 
     /// The witness of `db`'s declared loss, from its checked head: `None` unless its `End` names a successor.
-    async fn lost_end(&self, db: uuid::Uuid) -> Result<Option<rtdb_log::LostEnd>> {
+    async fn lost_end(&self, db: uuid::Uuid) -> Result<Option<rtdb_types::lost_end::LostEnd>> {
         let log = self.log.database(db);
         let head = match log.head().await {
             Ok(versioned) => versioned.value,
@@ -568,7 +568,7 @@ impl Agent {
             Err(error) => return Err(log_error(error)),
         };
         checked(&log, &head)?;
-        Ok(rtdb_log::LostEnd::checked(db, &head).ok())
+        Ok(rtdb_types::lost_end::LostEnd::checked(db, &head).ok())
     }
 
     /// Whether `db` may serve, given the parent it succeeds as a declared loss, if any (storage's

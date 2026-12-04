@@ -11,6 +11,8 @@ default = ["arrow"]
 arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:arrow-select"]
 
 [dependencies]
+logkeeper-contract.workspace = true
+bytes.workspace = true
 thiserror.workspace = true
 num-bigint.workspace = true
 num-rational.workspace = true

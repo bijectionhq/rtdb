@@ -17,7 +17,7 @@ use logkeeper_contract::{
     EndCause, Head, Head as Register, HeadRecord, HeadVersion, Lsn, Predecessor, Record, Refusal, RootBasis, SegmentId, SegmentRef,
     WriteError,
 };
-use rtdb_log::LostEnd;
+use rtdb_types::lost_end::LostEnd;
 use rtdb_index::placed_roots::{ColdRoot, ForkCut, ForkRoot};
 use rtdb_erasure::{Collector, LOSS_SUCCESSOR_UNROOTED, Reclamation};
 use rtdb_cell::decide::{LossEvidence, Outcome};

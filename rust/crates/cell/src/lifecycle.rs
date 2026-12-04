@@ -27,7 +27,8 @@ use rtdb_store::directory::registers::suspension::WriterAdmission;
 use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
 use rtdb_writer::{ReadTo, SegmentReading};
 use rtdb_log::WriterSeal;
-use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
+use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
+use rtdb_types::log_address;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::decide::{
@@ -716,7 +717,7 @@ impl CellLifecycle {
         let fence = DueMarker::of_segment(self.options.pool.clone(), self.clock.unix_millis(), DueKind::Fence, segment.0);
         self.registers.timers().arm_segment(&fence, self.options.node.as_str(), &segment_subject(db, &genesis)).await?;
         let continued = Continued {
-            successor: address::successor_ref(pool_id(&self.options.pool)?, successor.0),
+            successor: log_address::successor_ref(pool_id(&self.options.pool)?, successor.0),
             root: durable.root,
             durable: durable.point.checkpoint().cloned(),
         };

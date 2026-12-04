@@ -17,7 +17,7 @@ use logkeeper_contract::{
     Checkpoint, DbId, Digest32, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Member, Next, PoolId, Predecessor, Refusal,
     RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
-use rtdb_log::address;
+use rtdb_types::log_address;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::pool_of;
@@ -387,7 +387,7 @@ pub fn moved_in(head: Head, db: Db, from: &Pool, to: &Pool) -> Result<MovedIn> {
     let Head::End { end, root: Some(root), chain, basis, cause: EndCause::Moved { to: moved }, last_masking } = head else {
         return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} has not been moved out of {from}")));
     };
-    let (pool, successor) = address::successor(&moved);
+    let (pool, successor) = log_address::successor(&moved);
     if pool_of(&pool) != *to || successor != db.0 {
         return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} moved to {pool}, not to {to}")));
     }
@@ -431,7 +431,7 @@ pub fn loss(name: &str, db: Db, head: Head, successor: Db, evidence: &LossEviden
     match head {
         Head::Hot { genesis, .. } if sealed_by_quorum(&genesis.predecessor, &evidence.keepers) => Loss::SealedOnward,
         Head::Hot { segment, genesis, .. } => Loss::Declare { segment, genesis },
-        Head::End { cause: EndCause::Lost { successor: Some(named) }, .. } if address::successor(&named).1 == successor.0 => Loss::Declared,
+        Head::End { cause: EndCause::Lost { successor: Some(named) }, .. } if log_address::successor(&named).1 == successor.0 => Loss::Declared,
         // A retry after a refused declaration whose failover the database has since parked lands here too.
         Head::Cold { .. } => Loss::Refused(not_lost(name, db)),
         Head::End { .. } => Loss::Refused(not_hot(name)),

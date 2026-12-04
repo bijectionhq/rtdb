@@ -2,7 +2,8 @@ use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_store::directory::{Db, Pool};
 use rtdb_store::directory::registers::due::DueMarker;
 use rtdb_store::directory::registers::name::NameRecord;
-use rtdb_log::{address, log_error, write_error};
+use rtdb_log::{log_error, write_error};
+use rtdb_types::log_address;
 use rtdb_types::{Anomaly, Result};
 
 use crate::decide::{self, Outcome, Place};
@@ -25,7 +26,7 @@ impl CellLifecycle {
     /// [`CellLifecycle::move_out`] for `db`, whatever names it.
     pub async fn move_db_out(&self, db: Db, to: &Pool) -> Result<Outcome> {
         if *to == self.options.pool { return Ok(Outcome::Done); }
-        let successor = address::successor_ref(pool_id(to)?, db.0);
+        let successor = log_address::successor_ref(pool_id(to)?, db.0);
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };

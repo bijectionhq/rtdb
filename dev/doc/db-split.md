@@ -10,7 +10,7 @@ The writer dissolution used existing crates throughout.
 | Kernel band | Former writer source or responsibility | Current owner |
 |---|---|---|
 | 1 · log | `log_entry.rs` envelope, witnessed time and retained byte charge | `rtdb-log::db_log` |
-| 1 · log | `log_ended.rs` checked loss evidence | `rtdb-log::LostEnd` |
+| 1 · log | `log_ended.rs` checked loss evidence | `rtdb-types::lost_end::LostEnd` |
 | 1 · log | `multi/fresh.rs` raw head verification and concurrent fresh probes | `rtdb-log::checked_head` and `rtdb-log::FreshProbe` |
 | 1 · log | `replay.rs` bounded retained-prefix reads and `multi/suspension.rs` segment scans | `rtdb-log::db_log::DbLog` |
 | 1 · log | `multi/fork.rs` fork head adoption, recovered fence ends and local parked segment lookup | `rtdb-log::DatabaseLog` and `rtdb-log::fenced_end` |

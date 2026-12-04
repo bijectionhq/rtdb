@@ -3143,13 +3143,13 @@ async fn a_disposal_deferred_on_an_owed_destroy_completes_once_the_destroy_is_di
 }
 
 /// `lost`'s `End` naming `successor` as its declared-loss successor, as a checked head reads it.
-fn lost_to(lost: Uuid, successor: Uuid) -> rtdb_log::LostEnd {
-    let named = rtdb_log::address::successor_ref(logkeeper_contract::PoolId::new("pool").unwrap(), successor);
+fn lost_to(lost: Uuid, successor: Uuid) -> rtdb_types::lost_end::LostEnd {
+    let named = rtdb_types::log_address::successor_ref(logkeeper_contract::PoolId::new("pool").unwrap(), successor);
     let head = logkeeper_contract::Head::End {
         end: logkeeper_contract::Lsn(1), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
         cause: logkeeper_contract::EndCause::Lost { successor: Some(named) }, last_masking: logkeeper_contract::Lsn(0),
     };
-    rtdb_log::LostEnd::checked(lost, &head).unwrap()
+    rtdb_types::lost_end::LostEnd::checked(lost, &head).unwrap()
 }
 
 /// `DATABASE` with one row rooted at the root its declared-loss successor `CHILD` is born on, and `DATABASE`'s writer.

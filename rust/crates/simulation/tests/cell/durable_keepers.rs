@@ -16,7 +16,7 @@ use logkeeper_contract::{
 use logkeeper_keeper::{SegmentStore, StoreSettings};
 use logkeeper_proto::{SegReply, SegRequest};
 use logkeeper_testkit::{MemorySegmentKeys, TestIdentities};
-use rtdb_log::address::{db_ref, successor_ref};
+use rtdb_types::log_address::{db_ref, successor_ref};
 use rtdb_logkeeper::LogTier;
 use rtdb_simulation::{
     clock::VirtualClock,
@@ -441,7 +441,7 @@ fn cell_declared_loss_without_checkpoint_ends_on_its_birth_basis() {
                 keepers: vec![KeeperId(2), KeeperId(3)],
                 statement: Bytes::from_static(b"keeper retirement"),
             };
-            let named = successor_ref(caller.scope.pool.clone(), rtdb_log::address::database(&successor));
+            let named = successor_ref(caller.scope.pool.clone(), rtdb_types::log_address::database(&successor));
             let next = |evidence| {
                 Next::End(Ending::Lost { evidence, durable: None, successor: Some(named.clone()) })
             };

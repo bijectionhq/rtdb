@@ -1,5 +1,5 @@
 use logkeeper_contract::{EndCause, Head};
-use rtdb_types::{Anomaly, Result};
+use crate::{Anomaly, Result};
 use uuid::Uuid;
 
 /// The code of a loss witness asked of a head that is not a declared loss's `End` naming a successor.
@@ -9,7 +9,7 @@ pub const NOT_LOST: &str = "rtdb.multi/not-lost";
 /// [`LostEnd::checked`] builds one, so no caller can release a database's roots on its own belief that it was lost.
 ///
 /// ```compile_fail
-/// let lost = rtdb_log::LostEnd { db: uuid::Uuid::nil(), successor: uuid::Uuid::nil() };
+/// let lost = rtdb_types::lost_end::LostEnd { db: uuid::Uuid::nil(), successor: uuid::Uuid::nil() };
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LostEnd {
@@ -28,7 +28,7 @@ impl LostEnd {
     pub fn checked(db: Uuid, head: &Head) -> Result<Self> {
         match head {
             Head::End { cause: EndCause::Lost { successor: Some(successor) }, .. } => {
-                Ok(Self { db, successor: crate::address::successor(successor).1 })
+                Ok(Self { db, successor: crate::log_address::successor(successor).1 })
             }
             _ => Err(Anomaly::incorrect(NOT_LOST, format!("{db} has not ended in a declared loss naming a successor, so its roots stay"))),
         }
@@ -43,7 +43,7 @@ impl LostEnd {
 mod tests {
     use bytes::Bytes;
     use logkeeper_contract::{PoolId, Lsn, RootBasis};
-    use crate::terminal::TerminalMemo;
+    use crate::terminal_memo::TerminalMemo;
 
     use super::*;
 
@@ -64,7 +64,7 @@ mod tests {
     fn only_a_declared_loss_naming_a_successor_witnesses_a_release() {
         let db = Uuid::from_u128(1);
         let successor = Uuid::from_u128(2);
-        let named = crate::address::successor_ref(PoolId::new("pool").unwrap(), successor);
+        let named = crate::log_address::successor_ref(PoolId::new("pool").unwrap(), successor);
         let lost = LostEnd::checked(db, &end(EndCause::Lost { successor: Some(named.clone()) })).unwrap();
         assert_eq!((lost.db(), lost.successor()), (db, successor));
         let cold = Head::Cold { root: Bytes::new(), through: Lsn(3), chain: [0; 32], basis: RootBasis::Empty, last_masking: Lsn(0) };

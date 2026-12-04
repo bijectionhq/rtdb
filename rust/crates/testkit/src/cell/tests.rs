@@ -257,7 +257,7 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
     let Head::End { end, root: Some(root), chain, basis, cause: EndCause::Moved { to }, last_masking } = ended.value else {
         panic!("A's head is not End with a successor");
     };
-    assert_eq!(address::successor(&to), (pool_id(&b).expect("pool"), db.0));
+    assert_eq!(log_address::successor(&to), (pool_id(&b).expect("pool"), db.0));
     let adopted = head(&y.log, db).await;
     assert_eq!(adopted.value, Head::Cold { root, through: end, chain, basis, last_masking },
         "the adopted head carries the chain and root basis of the end it continues");

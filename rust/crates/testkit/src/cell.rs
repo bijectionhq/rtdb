@@ -32,7 +32,8 @@ use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 use rtdb_keys::storage::crypt::lineage::ChildBirth;
 use rtdb_index::placed_roots::recovery::Withdrawn;
 use rtdb_writer::Roll;
-use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
+use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
+use rtdb_types::log_address;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 #[cfg(test)]
@@ -609,7 +610,7 @@ impl Storage for FakeStorage {
             };
             rtdb_cell::lifecycle::checked(&log, &head)?;
             Ok(matches!(&head, Head::End { cause: logkeeper_contract::EndCause::Lost { successor: Some(named) }, .. }
-                if address::successor(named).1 == db.0))
+                if log_address::successor(named).1 == db.0))
         })
     }
 

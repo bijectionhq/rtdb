@@ -3,7 +3,7 @@
 
 use logkeeper_contract::{EndCause, Head, Lsn};
 use crate::directory::{Cell, Db, Registers, registers::terminal::TerminalDropped};
-use rtdb_log::{LostEnd, terminal::TerminalMemo};
+use rtdb_types::{lost_end::LostEnd, terminal_memo::TerminalMemo};
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 

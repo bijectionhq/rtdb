@@ -187,7 +187,7 @@ mod tests {
     }
 
     fn parent() -> DbRef {
-        rtdb_log::address::db_ref(&scope(), Uuid::from_u128(7))
+        rtdb_types::log_address::db_ref(&scope(), Uuid::from_u128(7))
     }
 
     /// A handle on a fresh register, and the verifier of its keepers' identities.
@@ -253,7 +253,7 @@ mod tests {
         assert_eq!((fetched.bytes, fetched.db, fetched.through, fetched.chain, fetched.basis),
             (image.root.clone(), parent(), image.through, image.chain(), RootBasis::Empty));
         assert!(roots.fetch_root(&parent(), &root_digest(b"other")).is_none(), "no root object has that digest");
-        assert!(roots.fetch_root(&rtdb_log::address::db_ref(&scope(), Uuid::from_u128(8)), &root_digest(&image.root)).is_none(),
+        assert!(roots.fetch_root(&rtdb_types::log_address::db_ref(&scope(), Uuid::from_u128(8)), &root_digest(&image.root)).is_none(),
             "another database's root objects are its own");
     }
 

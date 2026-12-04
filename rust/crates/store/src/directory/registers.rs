@@ -56,7 +56,7 @@ pub mod parked_seal;
 /// The format every record this module writes carries (L8).
 pub const FORMAT: u32 = 1;
 
-/// A database id: one history, never reused. The RTDB id `rtdb_log::address::db_ref` addresses Logkeeper by, as text in keys.
+/// A database id: one history, never reused. The RTDB id `rtdb_types::log_address::db_ref` addresses Logkeeper by, as text in keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Db(pub uuid::Uuid);

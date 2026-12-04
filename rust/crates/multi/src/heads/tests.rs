@@ -23,7 +23,7 @@ fn cell_id() -> CellId { CellId::new("cell").unwrap() }
 
 fn pool_id() -> PoolId { PoolId::new("pool").unwrap() }
 
-fn address(db: Db) -> DbRef { rtdb_log::address::db_ref(&Scope { cell: cell_id(), pool: pool_id() }, db.0) }
+fn address(db: Db) -> DbRef { rtdb_types::log_address::db_ref(&Scope { cell: cell_id(), pool: pool_id() }, db.0) }
 
 /// The one pool's log, as every pool's, its reads through [`BatchedReads`].
 struct OneLog {

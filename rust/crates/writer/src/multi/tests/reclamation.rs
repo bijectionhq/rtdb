@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use logkeeper_contract::{EndCause, Head};
-use rtdb_log::LostEnd;
+use rtdb_types::lost_end::LostEnd;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::{ObjectStore, sealing::Passthrough, versioned::delete_missing_ok};
 

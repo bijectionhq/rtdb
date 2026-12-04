@@ -142,7 +142,7 @@ struct SuccessorRooted {
 
 impl SuccessorRooted {
     /// Refuses [`LOSS_SUCCESSOR_UNROOTED`] while `lost`'s successor has no registered root.
-    async fn read(store: &dyn ObjectStore, lost: rtdb_log::LostEnd) -> Result<Self> {
+    async fn read(store: &dyn ObjectStore, lost: rtdb_types::lost_end::LostEnd) -> Result<Self> {
         if !has_registered_root(store, lost.successor()).await? {
             return Err(Anomaly::new(rtdb_types::AnomalyCategory::Busy, LOSS_SUCCESSOR_UNROOTED, format!(
                 "{} keeps its roots until its successor {} registers one of its own", lost.db(), lost.successor())));
@@ -431,7 +431,7 @@ impl Reclamation<'_> {
         let head = log.reads.head(&log.db).await.map_err(rtdb_log::log_error)?;
         let lost = if let Some(head) = head {
             log.check_head(&head.value).map_err(rtdb_log::log_error)?;
-            rtdb_log::LostEnd::is_lost(&head.value)
+            rtdb_types::lost_end::LostEnd::is_lost(&head.value)
         } else {
             false
         };
@@ -885,7 +885,7 @@ impl Reclamation<'_> {
     ///   log names beyond them, and its root objects), marks the database released and deregisters its roots, keeping
     ///   the pins a fork child still needs; a retry after the marker deregisters them again before it collects.
     ///   The record settles by reachability. Once no child or fork edge remains, disposal takes the prefixes and marker.
-    pub async fn release_lost(&self, lost: rtdb_log::LostEnd) -> Result<Collected> {
+    pub async fn release_lost(&self, lost: rtdb_types::lost_end::LostEnd) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let db_id = lost.db();
         match disposal(store, db_id).await? {
@@ -907,7 +907,7 @@ impl Reclamation<'_> {
     /// Releases the predecessor before disposing of the successor named by its loss decision.
     /// A checked drop suffices here because the successor can no longer publish a root.
     pub async fn release_lost_to_dropped(
-        &self, lost: rtdb_log::LostEnd, dropped: rtdb_store::directory::log_ended::LogEnded,
+        &self, lost: rtdb_types::lost_end::LostEnd, dropped: rtdb_store::directory::log_ended::LogEnded,
     ) -> Result<()> {
         let store = self.storage.store().as_ref();
         let db_id = lost.db();

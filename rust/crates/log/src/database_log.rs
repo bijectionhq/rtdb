@@ -10,7 +10,8 @@ use logkeeper_contract::{
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
-use crate::{LogLimits, address};
+use crate::LogLimits;
+use rtdb_types::log_address;
 
 /// One pool's log, as one node holds it: the four roles of the pool's log handle, the verifier every head read through
 /// it is checked under, and the cell's limits its databases are written under.
@@ -52,7 +53,7 @@ impl PoolLog {
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),
             limits: self.limits,
-            db: address::db_ref(&self.scope, db),
+            db: log_address::db_ref(&self.scope, db),
         }
     }
 }
@@ -99,7 +100,7 @@ impl DatabaseLog {
     }
 
     pub fn database(&self) -> Uuid {
-        address::database(&self.db)
+        log_address::database(&self.db)
     }
 
     pub fn scope(&self) -> Scope {

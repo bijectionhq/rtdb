@@ -10,7 +10,8 @@ use logkeeper_contract::{
     SegmentRef, UnknownCause, Versioned, WriteError, Writer, chain_fold_leaves, root_digest,
 };
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemoryLogWorld};
-use rtdb_log::{DatabaseLog, FENCE_CERTIFICATE, address::db_ref};
+use rtdb_log::{DatabaseLog, FENCE_CERTIFICATE};
+use rtdb_types::log_address::db_ref;
 
 use super::*;
 use rtdb_index::placed_roots::recovery::Won;

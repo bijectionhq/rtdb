@@ -11,8 +11,9 @@ use rtdb_store::directory::{
 };
 use rtdb_log::{
     DatabaseLog,
-    terminal::{self, Answer, TerminalMemo},
+    terminal::{self, Answer},
 };
+use rtdb_types::terminal_memo::TerminalMemo;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TERMINAL_UNSEALED, TERMINAL_UNSEALED_FENCE_ONLY};
 
 use rtdb_log::WriterSeal;

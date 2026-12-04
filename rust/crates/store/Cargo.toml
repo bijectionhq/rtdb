@@ -18,7 +18,6 @@ uuid.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 parking_lot.workspace = true
-rtdb-log.workspace = true
 logkeeper-contract.workspace = true
 rtdb-types.workspace = true
 async-trait.workspace = true

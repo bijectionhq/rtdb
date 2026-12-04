@@ -76,7 +76,7 @@ fn check_log_create(tape: Option<&[Decision]>) -> Vec<Decision> {
         WriteError,
     };
     use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
-    use rtdb_log::address::db_ref;
+    use rtdb_types::log_address::db_ref;
     use rtdb_logkeeper::LogTier;
 
     let run = run_seed(
