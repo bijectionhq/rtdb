@@ -18,6 +18,7 @@ ctr = "0.9"
 aes = "0.8"
 arrow-array.workspace = true
 arrow-schema.workspace = true
+arrow-select.workspace = true
 rtdb-format.workspace = true
 rtdb-query-columnar.workspace = true
 rtdb-columnar.workspace = true
