@@ -1,4 +1,3 @@
-pub mod directory_io;
 pub mod dst_trace;
 pub mod kernel;
 mod future;

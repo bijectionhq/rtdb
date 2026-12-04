@@ -6333,6 +6333,7 @@ dependencies = [
  "rtdb-affinity",
  "rtdb-columnar",
  "rtdb-crypt",
+ "rtdb-directory",
  "rtdb-format",
  "rtdb-metrics",
  "rtdb-observe",

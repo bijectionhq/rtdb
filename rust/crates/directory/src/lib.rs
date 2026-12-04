@@ -13,6 +13,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rtdb_types::{Anomaly, AnomalyCategory};
 use serde::{Deserialize, Serialize};
 
+mod directory_io;
+pub use directory_io::open_for_sync;
+
 pub mod registers;
 pub mod store;
 #[cfg(feature = "s3")]

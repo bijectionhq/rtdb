@@ -57,7 +57,6 @@ purity	rust/crates/spatial/src/lane.rs	fs	3
 purity	rust/crates/spatial/src/lane.rs	runtime	1
 purity	rust/crates/spatial/src/postings.rs	fs	1
 purity	rust/crates/types/src/authority_trace.rs	fs	1
-purity	rust/crates/types/src/directory_io.rs	fs	2
 purity	rust/crates/types/src/dst_trace.rs	fs	1
 purity	rust/crates/types/src/point_trace.rs	clock	1
 purity	rust/crates/types/src/point_trace.rs	env	1
