@@ -205,23 +205,23 @@ fn local_time_date_only_timestamps_and_region_offsets_follow_sql_timestamp_parse
 
 #[test]
 fn protocol_calendar_values_cover_wide_dates_and_future_region_rules() {
-    let day = rtdb_java_date::CivilDate::from_ymd(280_000,7,1).unwrap().epoch_day();
+    let day = rtdb_base::CivilDate::from_ymd(280_000,7,1).unwrap().epoch_day();
     let value = read_text(1184,"280000-07-01T00:00[Europe/Paris]").unwrap();
     assert_eq!(value,Value::Timestamp { value: day * 86_400_000_000 - 7_200_000_000,unit: TimeUnit::Microsecond,timezone: Some("Europe/Paris".into()) });
     assert_eq!(output(PgType::TimestampTz,Format::Text,&value),b"+280000-07-01 00:00:00+02:00");
     for days in [i32::MIN,i32::MAX] {
-        let text = rtdb_java_date::CivilDate::from_epoch_day(i64::from(days)).unwrap().to_string();
+        let text = rtdb_base::CivilDate::from_epoch_day(i64::from(days)).unwrap().to_string();
         assert_eq!(output(PgType::Date,Format::Text,&Value::DateDay(days)),text.as_bytes());
         assert_eq!(read_text(1082,&text).unwrap(),Value::DateDay(days));
     }
-    let date = rtdb_java_date::CivilDate::from_ymd(999_999_999,1,1).unwrap();
+    let date = rtdb_base::CivilDate::from_ymd(999_999_999,1,1).unwrap();
     let mut value = read_text(1082,&date.to_string()).unwrap();
-    assert_eq!(value,Value::calendar_date(date,rtdb_java_date::DateUnit::Day));
+    assert_eq!(value,Value::calendar_date(date,rtdb_base::DateUnit::Day));
     assert!(encode_value(PgType::Date,Format::Text,&value,&SessionEnvironment::default()).is_err());
     let error = rtdb_columnar::admit_execution_value(&mut value).unwrap_err();
     assert_eq!(error.category, rtdb_types::AnomalyCategory::Incorrect);
     assert_eq!(error.code, "xtdb/date-out-of-range");
-    assert_eq!(value,Value::calendar_date(date,rtdb_java_date::DateUnit::Day));
+    assert_eq!(value,Value::calendar_date(date,rtdb_base::DateUnit::Day));
 }
 
 #[test]

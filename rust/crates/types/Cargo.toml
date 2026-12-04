@@ -8,10 +8,9 @@ publish = false
 [features]
 # Kernel crates disable defaults to use the shared history types without Arrow.
 default = ["arrow"]
-arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:arrow-select", "rtdb-java-date/arrow"]
+arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:arrow-select"]
 
 [dependencies]
-rtdb-java-date.workspace = true
 rtdb-base.workspace = true
 arrow-array = { workspace = true, optional = true }
 arrow-buffer = { workspace = true, optional = true }

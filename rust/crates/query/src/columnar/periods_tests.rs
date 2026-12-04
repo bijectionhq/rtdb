@@ -52,7 +52,7 @@ mod tests {
     use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, TemporalCast, TemporalKind, function_type_with_args};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_storage::{cache::BufferPool};
-    use rtdb_java_date::CivilDate;
+    use rtdb_base::CivilDate;
     use rtdb_types::{LogicalType, Result, TimeUnit, Timestamp, Value};
     use tokio_util::sync::CancellationToken;
 

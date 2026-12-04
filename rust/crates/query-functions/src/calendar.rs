@@ -10,7 +10,7 @@ use rtdb_expr::kernels::{AgeOperand, DateBin, DateBinInput, admit_epoch_day, cal
     truncate_interval, truncate_timestamp};
 use rtdb_plan::{BinaryOp, CastTarget, CastTimezone, Expr, Schema, TemporalCast, TemporalField, TemporalKind, temporal_arithmetic_type, truncation_zone};
 use rtdb_types::{AnomalyKind, IntervalUnit, LogicalType, Result, ScalarType, TimeUnit, Value};
-use rtdb_java_date::{ZoneId, java_date::MILLIS_PER_DAY};
+use rtdb_base::{ZoneId, MILLIS_PER_DAY};
 
 use rtdb_query_columnar::{Column, ColumnBatch, observed_scalar_column, owned_projection_bytes, plain_scalar, size_error};
 use crate::parameters::BoundParameters;

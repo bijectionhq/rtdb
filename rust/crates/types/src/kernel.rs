@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{Anomaly, Iid, Result, TableRef, Timestamp};
-use rtdb_java_date::ZoneId;
+use rtdb_base::ZoneId;
 
 pub type Time = Timestamp;
 pub type Digest = [u8; 32];

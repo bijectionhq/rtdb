@@ -24,7 +24,7 @@ pub enum TransitValue {
 }
 
 impl TransitValue {
-    pub fn instant(value: rtdb_java_date::Instant) -> Result<Self> {
+    pub fn instant(value: rtdb_base::Instant) -> Result<Self> {
         Ok(Self::Tagged { tag: "time/instant".into(), representation: Box::new(Self::String(value.to_iso_string()?)) })
     }
 

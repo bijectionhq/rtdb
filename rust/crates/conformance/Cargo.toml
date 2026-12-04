@@ -7,8 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-base.workspace = true
 rtdb-session.workspace = true
-rtdb-java-date.workspace = true
 rtdb-observe.workspace = true
 rtdb-format.workspace = true
 rtdb-temporal.workspace = true

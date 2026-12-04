@@ -46,7 +46,7 @@ Durable Arrow schemas retain their existing physical date types.
 A replacement that cannot be read or decoded fails every region lookup with `xtdb/tzdb-unavailable`; fixed offsets still resolve.
 Overlaps prefer the earlier offset unless a valid preferred offset is supplied; gaps move forward, and start-of-day uses the first valid instant of the date.
 `ZoneId::offset_at` accepts every signed 64-bit second for fixed offsets and fixed-rule regions; regions with transitions retain Java Instant and calendar bounds.
-The default bundle, source archive checksum, license files and override contract are in link:../java-date/data/tzdb/README.adoc[timezone data provenance].
+The default bundle, source archive checksum, license files and override contract are in link:../base/data/tzdb/README.adoc[timezone data provenance].
 The bundled file's version and SHA-256 are embedded as constants; qualification must compare them with the actual reference JVM's installed data.
 Calendar, parser and zone regression sources remain unexecuted.
 

@@ -208,7 +208,7 @@ mod tests {
         TimeUnit,
         Value as V,
     };
-    use rtdb_java_date::{
+    use rtdb_base::{
         CalendarDate,
         CivilDate,
         DateUnit,

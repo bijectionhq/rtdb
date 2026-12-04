@@ -11,6 +11,7 @@ default = ["connect-ingest"]
 connect-ingest = ["dep:rtdb-index-meta", "dep:rtdb-tx"]
 
 [dependencies]
+rtdb-base.workspace = true
 rtdb-index-meta = { workspace = true, optional = true }
 arrow-array.workspace = true
 arrow-schema.workspace = true

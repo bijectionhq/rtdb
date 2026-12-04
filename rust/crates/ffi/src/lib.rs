@@ -267,7 +267,7 @@ unsafe fn optional_text<'a>(data: *const u8, length: usize) -> Result<Option<&'a
 
 enum ReadTime<'a> {
     Text(&'a str),
-    Instant(rtdb_java_date::Instant),
+    Instant(rtdb_base::Instant),
     TemporalText { text: &'a str, oid: u32 },
 }
 
@@ -276,7 +276,7 @@ impl<'a> ReadTime<'a> {
         let Some(input) = (unsafe { input.as_ref() }) else { return Ok(None); };
         Ok(Some(match input.kind {
             1 => Self::Text(unsafe { text(input.text.data, input.text.length) }?),
-            2 => Self::Instant(rtdb_java_date::Instant::new(input.seconds, input.nanos)?),
+            2 => Self::Instant(rtdb_base::Instant::new(input.seconds, input.nanos)?),
             3..=5 => Self::TemporalText {
                 text: unsafe { text(input.text.data, input.text.length) }?,
                 oid: match input.kind { 3 => 1082, 4 => 1114, _ => 1184 },
@@ -300,7 +300,7 @@ impl<'a> ReadTime<'a> {
 
 enum OwnedReadTime {
     Text(String),
-    Instant(rtdb_java_date::Instant),
+    Instant(rtdb_base::Instant),
     TemporalText { text: String, oid: u32 },
 }
 
@@ -312,7 +312,7 @@ impl OwnedReadTime {
             Self::TemporalText { text, oid } => rtdb_expr::timestamp_micros(&Self::temporal_value(*oid, text)?, timezone),
         }
     }
-    fn clock(&self, timezone: &str) -> Result<rtdb_java_date::Instant> {
+    fn clock(&self, timezone: &str) -> Result<rtdb_base::Instant> {
         match self {
             Self::Text(value) => rtdb_java_date::parse_query_clock(value, timezone),
             Self::Instant(instant) => Ok(*instant),

@@ -2,7 +2,7 @@ use rtdb_types::transit_value::AnomalyTransitContext;
 use rtdb_types::StructFields;
 use crate::{BinaryOp, Expr};
 use rtdb_types::{Anomaly, IntervalUnit, LogicalType as L, Result, ScalarType as S, TimeUnit, Value};
-use rtdb_java_date::ZoneId;
+use rtdb_base::ZoneId;
 use rtdb_types::transit_value::TransitValue as T;
 
 /// A parsed EXTRACT or DATE_TRUNC field; applicability also depends on the function and source type.
@@ -99,7 +99,7 @@ pub fn bind_clock_timezone(expr: Expr, timezone: Option<&str>) -> Result<Expr> {
     let name = name.to_lowercase().replace('-',"_");
     if canonical(&name) != "current_timestamp" { return Ok(expr); }
     let L::Scalar(S::Timestamp { unit,.. }) = return_type else { return Ok(expr); };
-    let zone = match timezone { Some(zone) => { rtdb_java_date::ZoneId::parse(zone)?;crate::CastTimezone::Explicit(zone.into()) },None => crate::CastTimezone::Session };
+    let zone = match timezone { Some(zone) => { rtdb_base::ZoneId::parse(zone)?;crate::CastTimezone::Explicit(zone.into()) },None => crate::CastTimezone::Session };
     let target = crate::TemporalCast { kind: crate::TemporalKind::TimestampZone(zone),unit: *unit,precision: None };
     Ok(Expr::Cast { expr: Box::new(expr),target: crate::CastTarget::Temporal(target) })
 }

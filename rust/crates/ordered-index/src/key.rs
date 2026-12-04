@@ -199,7 +199,7 @@ impl<'a> AtomRef<'a> {
             DataType::Utf8 => Self::Text(value!(StringArray)),
             DataType::Binary => Self::Binary(value!(BinaryArray)),
             DataType::Date32 => Self::Day(value!(Date32Array).into()),
-            DataType::Date64 => Self::Day(value!(Date64Array).div_euclid(rtdb_java_date::java_date::MILLIS_PER_DAY)),
+            DataType::Date64 => Self::Day(value!(Date64Array).div_euclid(rtdb_base::MILLIS_PER_DAY)),
             DataType::Timestamp(ArrowTimeUnit::Microsecond, Some(_)) => {
                 Self::InstantMicros(value!(TimestampMicrosecondArray))
             }

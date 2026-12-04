@@ -21,12 +21,8 @@ pub mod jvm_number;
 mod java_map;
 pub mod java_date;
 mod clojure_index;
-mod zone;
-mod tzdb;
-mod calendar;
 mod sql_time;
 mod duration_text;
-mod instant_text;
 pub mod java_text;
 mod legacy_zone;
 #[cfg(feature = "legacy-date")]
@@ -60,10 +56,6 @@ fn error(code: &str, message: impl std::fmt::Display) -> rtdb_base::Anomaly {
 }
 
 pub use java_map::{compute_if_absent_indices as java_hash_map_compute_if_absent_order, indices as java_hash_map_order, put_all_indices as java_hash_map_put_all_order};
-pub use clojure_index::{CheckedIndex,ClojureKeyIndex,DuplicateKey,KeySemantics,clojure_string_hasheq,clojure_symbol_hasheq};
-pub use zone::{FixedOffset, ZoneId, timezone_names, tzdb_version, TZDB_VERSION, TZDB_SHA256};
-pub use calendar::{CalendarDate, CivilDate, CivilDateTime, DateUnit, parse_iso_local_time, MIN_CALENDAR_YEAR, MAX_CALENDAR_YEAR, MIN_EPOCH_DAY, MAX_EPOCH_DAY, NANOS_PER_DAY};
+pub use clojure_index::{CheckedIndex,ClojureKeyIndex,DuplicateKey,KeySemantics};
 pub use sql_time::{parse_sql_timestamp_micros, parse_sql_timestamp_cast, parse_sql_timestamp_instant, parse_sql_local_datetime, parse_sql_zoned_datetime, parse_sql_date_literal, parse_query_clock, validate_sql_time_literal};
 pub use duration_text::{DurationLiteral, format_iso_duration};
-pub use tzdb::legacy::{LegacyRecurring, LegacyRules, LegacyTransition};
-pub use instant_text::Instant;

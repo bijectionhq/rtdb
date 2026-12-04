@@ -1,7 +1,6 @@
 //! Hybrid Julian/Gregorian fields for OpenJDK legacy dates.
 
-/// Milliseconds in a calendar day before timezone offsets.
-pub const MILLIS_PER_DAY: i64 = 86_400_000;
+use rtdb_base::MILLIS_PER_DAY;
 /// The first Gregorian day, October 15, 1582, relative to the Unix epoch.
 pub const CUTOVER_DAY: i64 = -141_427;
 

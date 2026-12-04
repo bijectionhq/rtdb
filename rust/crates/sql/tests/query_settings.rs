@@ -86,7 +86,7 @@ async fn clock_settings_preserve_exact_literals_strings_parameters_and_fallback(
         assert_eq!(query(context(),&format!("SETTING CLOCK_TIME={literal} SELECT CURRENT_TIMESTAMP(9),CURRENT_TIMESTAMP(6) AS test_output_2"),vec![]).await.unwrap(),[vec![nanos(999),timestamp(0)]]);
     }
     assert_eq!(query(context(),"SETTING CLOCK_TIME=? SELECT CURRENT_TIMESTAMP(9)",vec![nanos(-1)]).await.unwrap(),[vec![nanos(-1)]]);
-    let context = context().with_read_options(&basis(200),None,rtdb_java_date::Instant::new(0,123).unwrap()).unwrap();
+    let context = context().with_read_options(&basis(200),None,rtdb_base::Instant::new(0,123).unwrap()).unwrap();
     assert_eq!(query(Arc::clone(&context),"SETTING CLOCK_TIME=? SELECT CURRENT_TIMESTAMP(9)",vec![V::Null]).await.unwrap(),[vec![nanos(123)]]);
     assert_eq!(query(context,"SETTING CLOCK_TIME=NULL SELECT CURRENT_TIMESTAMP(9)",vec![]).await.unwrap(),[vec![nanos(25_000)]]);
 }
@@ -99,7 +99,7 @@ async fn exact_clock_is_narrowed_only_for_physical_default_valid_time() {
 
 #[tokio::test]
 async fn clock_literal_can_supply_a_calendar_date_beyond_the_microsecond_timestamp_domain() {
-    let date = rtdb_java_date::CivilDate::from_ymd(300_000,1,1).unwrap();
+    let date = rtdb_base::CivilDate::from_ymd(300_000,1,1).unwrap();
     assert_eq!(query(context(),"SETTING CLOCK_TIME=TIMESTAMP '300000-01-01T00:00:00.000000999Z' SELECT CURRENT_DATE",vec![]).await.unwrap(),[vec![V::DateDay(date.epoch_day() as i32)]]);
     assert_eq!(query(context(),"SETTING CLOCK_TIME=TIMESTAMP '300000-01-01T00:00:00.000000999Z' SELECT v FROM foo FOR ALL VALID_TIME FOR ALL SYSTEM_TIME",vec![]).await.unwrap().len(),2);
 }

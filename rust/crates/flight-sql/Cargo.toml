@@ -9,13 +9,13 @@ publish.workspace = true
 multi = ["dep:rtdb-log", "tonic/tls-ring", "tonic/tls-native-roots"]
 
 [dependencies]
+rtdb-base.workspace = true
 rtdb-index-meta.workspace = true
 rtdb-index-writer.workspace = true
 rtdb-flight-wire.workspace = true
 rtdb-native-api.workspace = true
 rtdb-store-api.workspace = true
 rtdb-session.workspace = true
-rtdb-java-date.workspace = true
 rtdb-metrics.workspace = true
 anyhow = "1"
 store.workspace = true

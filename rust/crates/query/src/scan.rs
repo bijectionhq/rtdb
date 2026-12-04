@@ -2980,7 +2980,7 @@ impl CachedPage {
 }
 impl Cached for CachedPage { fn in_use(&self) -> bool { Arc::strong_count(&self.batch) > 1 } }
 
-fn recency(date: Option<rtdb_java_date::CivilDate>) -> Result<Timestamp> {
+fn recency(date: Option<rtdb_base::CivilDate>) -> Result<Timestamp> {
     date.map(|date| date.epoch_day().checked_mul(86_400_000_000).map(Timestamp).ok_or_else(|| invalid("recency", "Trie recency exceeds microsecond range"))).unwrap_or(Ok(Timestamp::MAX))
 }
 

@@ -1,5 +1,5 @@
 use std::{fmt, sync::OnceLock};
-use rtdb_base::{Anomaly, Result};
+use crate::{Anomaly, Result};
 use crate::{CivilDate, CivilDateTime, Instant};
 use crate::tzdb::{self, Database, Rule, Rules, legacy::LegacyRules};
 

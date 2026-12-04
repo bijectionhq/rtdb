@@ -91,6 +91,16 @@ rust/crates/index/src/live.rs	r-w4-query
 rust/crates/index/src/trie_catalog/edges.rs	r-w3-storage
 rust/crates/index/src/trie_catalog/naming.rs	r-w3-storage
 rust/crates/index/src/trie_catalog/restore.rs	r-w2-replication
+rust/crates/base/build.rs	r-w2-replication
+rust/crates/base/data/tzdb/**	r-w2-replication
+rust/crates/base/src/calendar.rs	r-w2-replication
+rust/crates/base/src/clojure_hash.rs	r-w2-replication
+rust/crates/base/src/decimal_float.rs	r-w2-replication
+rust/crates/base/src/instant_text.rs	r-w2-replication
+rust/crates/base/src/tzdb.rs	r-w2-replication
+rust/crates/base/src/tzdb/**	r-w2-replication
+rust/crates/base/src/zone.rs	r-w2-replication
+rust/crates/base/tests/calendar.rs	r-w2-replication
 rust/crates/java-date/**	r-w2-replication
 rust/crates/kafka/**	r-w2-replication
 rust/crates/kafka-connect/src/environment_pattern.rs	r-w2-replication

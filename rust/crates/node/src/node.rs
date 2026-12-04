@@ -233,7 +233,7 @@ impl Node {
     pub fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { self.runtime_clock }
     pub fn runtime_now(&self) -> tokio::time::Instant { self.runtime_clock.runtime_now().into() }
     /// Captures the query clock without narrowing to the durable timestamp unit.
-    pub fn query_instant(&self) -> rtdb_java_date::Instant { self.factory.clock.query_instant() }
+    pub fn query_instant(&self) -> rtdb_base::Instant { self.factory.clock.query_instant() }
     pub fn shutdown(&self) { self.run.end(); }
     pub fn cancellation(&self) -> &CancellationToken { &self.run.token }
     fn ensure_open(&self) -> Result<()> { if self.run.ended() { Err(closed()) } else { Ok(()) } }
@@ -837,7 +837,7 @@ impl NativeSessionService {
         Ok(BTreeMap::from([(self.database.clone(), self.database()?)]))
     }
 
-    async fn fresh_snapshot_basis_once(&self, default_sql_clock: Option<rtdb_java_date::Instant>, cancellation: &CancellationToken)
+    async fn fresh_snapshot_basis_once(&self, default_sql_clock: Option<rtdb_base::Instant>, cancellation: &CancellationToken)
         -> Result<(TimeBasis, Option<crate::QueryCapture>)>
     {
         self.node.ensure_open()?;
@@ -897,21 +897,21 @@ impl SessionService<QueryCapture, OpenWrite> for NativeSessionService {
     }
     async fn revalidate(&self) -> Result<()> { self.check_open()?; self.identity.revalidate(self.node.now()).await }
     fn now(&self) -> Timestamp { self.node.now() }
-    fn query_instant(&self) -> rtdb_java_date::Instant { self.node.query_instant() }
+    fn query_instant(&self) -> rtdb_base::Instant { self.node.query_instant() }
     /// An uncapped basis: a fresh read of a writer-decided database captures its writer's head.
     fn snapshot_basis(&self) -> Result<TimeBasis> {
         self.node.ensure_open()?;
         self.database()?;
         Ok(TimeBasis { databases: BTreeMap::from([(self.database.clone(), vec![None])]) })
     }
-    async fn fresh_query_instant(&self) -> Result<rtdb_java_date::Instant> {
+    async fn fresh_query_instant(&self) -> Result<rtdb_base::Instant> {
         match &self.node.factory.decision_clock {
             Some(_) => Ok(self.node.receiver_time().await?.into()),
             None => Ok(self.node.query_instant()),
         }
     }
 
-    async fn fresh_snapshot_basis(&self, default_sql_clock: Option<rtdb_java_date::Instant>, cancellation: &CancellationToken)
+    async fn fresh_snapshot_basis(&self, default_sql_clock: Option<rtdb_base::Instant>, cancellation: &CancellationToken)
         -> Result<(TimeBasis, Option<crate::QueryCapture>)>
     {
         self.while_placed(&self.database, || self.fresh_snapshot_basis_once(default_sql_clock, cancellation)).await

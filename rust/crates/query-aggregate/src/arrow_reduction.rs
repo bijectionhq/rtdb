@@ -91,9 +91,9 @@ pub fn fixed_scalar_results(
         (A::Min | A::Max, S::Time { unit: TimeUnit::Microsecond, bit_width: 64 }) => primitive!(Time64MicrosecondType, time),
         (A::Min | A::Max, S::Time { unit: TimeUnit::Nanosecond, bit_width: 64 }) => primitive!(Time64NanosecondType, time),
         (A::Min | A::Max, S::DateDay) => primitive!(Date32Type, |state| {
-            date_result(state, rtdb_java_date::DateUnit::Day)?.map(i32::try_from).transpose().map_err(|_| state_error())
+            date_result(state, rtdb_base::DateUnit::Day)?.map(i32::try_from).transpose().map_err(|_| state_error())
         }),
-        (A::Min | A::Max, S::DateMilli) => primitive!(Date64Type, |state| date_result(state, rtdb_java_date::DateUnit::Millisecond)),
+        (A::Min | A::Max, S::DateMilli) => primitive!(Date64Type, |state| date_result(state, rtdb_base::DateUnit::Millisecond)),
         (A::Min | A::Max, S::Timestamp { unit, .. }) => match unit {
             TimeUnit::Second => primitive!(TimestampSecondType, timestamp),
             TimeUnit::Millisecond => primitive!(TimestampMillisecondType, timestamp),
@@ -138,13 +138,13 @@ pub fn fixed_scalar_results(
     }
 }
 
-fn date_result(state: &ScalarAccumulator, unit: rtdb_java_date::DateUnit) -> Result<Option<i64>> {
+fn date_result(state: &ScalarAccumulator, unit: rtdb_base::DateUnit) -> Result<Option<i64>> {
     match &state.accumulator {
         ScalarState::Empty => Ok(None),
         ScalarState::TemporalExtremum(value) => Ok(Some(*value)),
         state => {
             if let Some(Value::Date(value)) = state.retained() {
-                match rtdb_java_date::CalendarDate::new(value.date(), unit).object_value()? {
+                match rtdb_base::CalendarDate::new(value.date(), unit).object_value()? {
                     Value::DateDay(days) => return Ok(Some(i64::from(days))),
                     Value::DateMilli(millis) => return Ok(Some(millis)),
                     _ => {}

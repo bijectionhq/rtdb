@@ -271,7 +271,7 @@ async fn query_ticket_keeps_an_empty_cut_and_the_original_clock() {
 #[tokio::test]
 async fn a_query_ticket_one_nanosecond_ahead_of_the_indexed_head_is_refused() {
     use arrow_flight::{Ticket, sql::TicketStatementQuery};
-    use rtdb_java_date::Instant;
+    use rtdb_base::Instant;
 
     let running = Running::start(None, FlightConfig::default()).await;
     let mut client = Client::connect(&running.server, None).await;

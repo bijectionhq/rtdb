@@ -9,7 +9,7 @@ use arrow_array::{
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit, UnionMode};
 use crate::comparison::{Cell, scalar};
 use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
-use rtdb_java_date::java_date::MILLIS_PER_DAY;
+use rtdb_base::MILLIS_PER_DAY;
 
 use rtdb_query_columnar::{Column, SelectedRows, plain_scalar};
 use super::{Charged, Vector};

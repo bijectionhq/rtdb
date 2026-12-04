@@ -305,8 +305,9 @@ Mutable binder state is scoped to the preparation call.
 
 ### `rtdb-types`' domain records move with their owners
 
-- `rtdb-java-date` owns the OpenJDK and Clojure compatibility modules, timezone data, and SQL temporal literal parsing.
-  It takes errors, timestamps and allocation from `rtdb-base`.
+- `rtdb-base` owns civil dates, instants, time-zone rules and their pinned data, Clojure string and symbol hashes, and decimal rounding to binary64.
+  These primitives supply both the value vocabulary and compatibility code.
+- `rtdb-java-date` owns the legacy OpenJDK formatters, Clojure collection compatibility, and SQL temporal literal parsing.
   The `legacy-date` feature builds the locale tables for the legacy formatter and host-date consumers.
   Arrow calendar value admission lives with `Value`, and the SQL frontend adapts parsed date and timestamp literals into values.
 - `owned_world`, `owned_schema`, `owned_changes` and `fixed_range` live in `rtdb-fold`.

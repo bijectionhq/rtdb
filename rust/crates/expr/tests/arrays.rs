@@ -2,7 +2,7 @@ use std::time::Duration;
 use rtdb_columnar::MemoryBudget;
 use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async, function_type, scalar_call};
 use rtdb_plan::{CastTarget, Expr, Schema};
-use rtdb_java_date::{CivilDate, DateUnit};
+use rtdb_base::{CivilDate, DateUnit};
 use rtdb_types::{ListKind, LogicalType as L, ScalarType as S, TimeUnit, Value as V};
 
 fn call(name: &str, args: Vec<Expr>) -> Expr {

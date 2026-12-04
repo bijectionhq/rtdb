@@ -1,4 +1,4 @@
-use rtdb_java_date::CivilDate;
+use rtdb_base::CivilDate;
 use rtdb_types::Result;
 
 fn invalid() -> rtdb_types::Anomaly { crate::error("xtql/invalid-literal", "Invalid Clojure inst literal") }

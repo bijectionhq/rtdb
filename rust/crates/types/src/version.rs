@@ -13,7 +13,7 @@ pub struct BuildInfo {
 /// Identifies the compiled artifact and selected time-zone data, independently of runtime version overrides.
 /// The full revision is absent when the build did not supply `RTDB_REVISION`.
 pub fn compiled_build_info() -> BuildInfo {
-    BuildInfo { schema_version: 1, engine: "rust", version: env!("CARGO_PKG_VERSION"), revision: option_env!("RTDB_REVISION"), tzdb_version: rtdb_java_date::TZDB_VERSION, tzdb_sha256: rtdb_java_date::TZDB_SHA256 }
+    BuildInfo { schema_version: 1, engine: "rust", version: env!("CARGO_PKG_VERSION"), revision: option_env!("RTDB_REVISION"), tzdb_version: rtdb_base::TZDB_VERSION, tzdb_sha256: rtdb_base::TZDB_SHA256 }
 }
 
 /// The reference version this engine is compatible with: what the reference's own build of the tracked `main` reports.

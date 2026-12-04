@@ -40,7 +40,7 @@ impl<'a> Temporal<'a> {
         Some(match field.data_type() {
             DataType::Date32 => Self::Date(i64::from(get!(Date32Type))),
             DataType::Date64 => {
-                Self::Date(get!(Date64Type).div_euclid(rtdb_java_date::java_date::MILLIS_PER_DAY))
+                Self::Date(get!(Date64Type).div_euclid(rtdb_base::MILLIS_PER_DAY))
             }
             DataType::Time32(Second) => {
                 Self::Time(nanos(i64::from(get!(Time32SecondType)), TimeUnit::Second))

@@ -116,9 +116,9 @@ async fn observe_node(running: &Running, clock: &FixtureClock, fixture: &Fixture
 }
 
 pub(crate) async fn observe(fixture: &Fixture) -> Result<Vec<ObservationReceipt>, Error> {
-    let put_time = rtdb_java_date::Instant::parse_iso(&fixture.put_system_time)?.as_micros()?;
-    let erase_time = rtdb_java_date::Instant::parse_iso(&fixture.erase_system_time)?.as_micros()?;
-    let query_time = rtdb_java_date::Instant::parse_iso(&fixture.query_time)?.as_micros()?;
+    let put_time = rtdb_base::Instant::parse_iso(&fixture.put_system_time)?.as_micros()?;
+    let erase_time = rtdb_base::Instant::parse_iso(&fixture.erase_system_time)?.as_micros()?;
+    let query_time = rtdb_base::Instant::parse_iso(&fixture.query_time)?.as_micros()?;
     if fixture.schema_version != 1 || fixture.timezone != "UTC" || put_time >= erase_time || query_time != erase_time
         || fixture.put_keyword_ids[0] == fixture.put_keyword_ids[1] || !fixture.put_keyword_ids.contains(&fixture.erase_keyword_id)
     {

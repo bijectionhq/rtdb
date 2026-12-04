@@ -96,7 +96,7 @@ pub(crate) fn text(value: &Value) -> Result<String> {
         Value::F64(value) => super::float_text(*value, None),
         Value::Date(value) => value.date().to_string(),
         Value::DateDay(days) => date(i64::from(*days))?,
-        Value::DateMilli(millis) => date(millis.div_euclid(rtdb_java_date::java_date::MILLIS_PER_DAY))?,
+        Value::DateMilli(millis) => date(millis.div_euclid(rtdb_base::MILLIS_PER_DAY))?,
         Value::Time { value, unit, .. } => time(nanos(*value, *unit))?,
         Value::Timestamp { value, unit, timezone } => timestamp(nanos(*value, *unit), timezone.as_deref())?,
         Value::Duration { value, unit } => crate::temporal_text::duration_text(i128::from(i64::try_from(nanos(*value, *unit)).map_err(|_| overflow())?)),
@@ -124,7 +124,7 @@ fn reader(value: &Value, depth: usize) -> Result<String> {
         Value::Decimal(value) => format!("{}M", crate::decimal_text(value)),
         Value::Date(value) => tagged("time/date", &value.date().to_string()),
         Value::DateDay(days) => tagged("time/date", &date(i64::from(*days))?),
-        Value::DateMilli(millis) => tagged("time/date", &date(millis.div_euclid(rtdb_java_date::java_date::MILLIS_PER_DAY))?),
+        Value::DateMilli(millis) => tagged("time/date", &date(millis.div_euclid(rtdb_base::MILLIS_PER_DAY))?),
         Value::Time { value, unit, .. } => tagged("time/time", &time(nanos(*value, *unit))?),
         Value::Timestamp { value, unit, timezone } => tagged(if timezone.is_some() { "time/zoned-date-time" } else { "time/date-time" }, &timestamp(nanos(*value, *unit), timezone.as_deref())?),
         Value::Duration { value, unit } => tagged("time/duration", &crate::temporal_text::duration_text(nanos(*value, *unit))),
@@ -247,7 +247,7 @@ fn time(nanos: i128) -> Result<String> {
     Ok(value)
 }
 fn date(days: i64) -> Result<String> {
-    Ok(rtdb_java_date::CivilDate::from_epoch_day(days)?.to_string())
+    Ok(rtdb_base::CivilDate::from_epoch_day(days)?.to_string())
 }
 
 #[cfg(test)]

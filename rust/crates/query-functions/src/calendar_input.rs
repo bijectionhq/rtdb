@@ -4,7 +4,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_expr::kernels::{AgeOperand, DateBinInput, cast_date_timestamp_ticks, cast_timestamp_ticks};
-use rtdb_java_date::{ZoneId, java_date::MILLIS_PER_DAY};
+use rtdb_base::{ZoneId, MILLIS_PER_DAY};
 use rtdb_plan::{Expr, Schema};
 use rtdb_query_columnar::{Column, ColumnBatch, plain_scalar};
 use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};

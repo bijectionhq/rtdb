@@ -17,7 +17,7 @@ import graphlib
 BANDS = ['base', 'log', 'store', 'keys', 'fold', 'writer', 'erasure', 'cell', 'edge', 'serve', 'backend', 'process', 'test']
 MAP = {
     # crate: (band, sub, what it is)
-    'rtdb-base': ('base', 0, 'foundation errors, timestamps, budgets and scalar helpers'),
+    'rtdb-base': ('base', 0, 'foundation errors, allocation budgets, time, zones and scalar helpers'),
     'rtdb-types': ('base', 0, 'shared scalar and value vocabulary (and much that is not; see the report)'),
     'rtdb-text': ('base', 0, 'tokenizer shared by search index and residual check'),
     'rtdb-affinity': ('base', 0, 'rendezvous ranking primitive used by the peer cache and the cell'),
@@ -25,7 +25,7 @@ MAP = {
     'rtdb-temporal': ('base', 1, 'bitemporal history resolution'),
     'rtdb-lineage': ('base', 1, 'database id, root digests, name rule'),
     'rtdb-identity': ('base', 1, 'node certificates; the log authenticates with them, so they sit above log'),
-    'rtdb-java-date': ('base', 0, 'Java and Clojure compatibility: legacy dates, text and zones'),
+    'rtdb-java-date': ('base', 0, 'Java and Clojure compatibility: legacy date formatting, text and collections'),
     'rtdb-tls': ('base', 1, 'key stores'),
     'rtdb-observe': ('base', 1, 'observation vocabulary: metric rows, execution timers, trace spans and the traits that receive them'),
     'rtdb-metrics': ('base', 2, 'the metric registry and logging'),

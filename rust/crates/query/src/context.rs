@@ -63,7 +63,7 @@ impl DatabaseSnapshot {
     }
 
     /// Omitted token times read through the captured head, even if an earlier setting capped the partition.
-    pub(crate) fn at_token_times(&self, times: Option<&[Option<rtdb_java_date::Instant>]>) -> Result<Self> {
+    pub(crate) fn at_token_times(&self, times: Option<&[Option<rtdb_base::Instant>]>) -> Result<Self> {
         let partitions = self.partitions.iter().enumerate().map(|(index, snapshot)| {
             if snapshot.has_overlays() {
                 return Err(Anomaly::new(AnomalyCategory::Unsupported, "rtdb/snapshot-token-overlay", "A SQL snapshot token cannot name a read with world overlays"));
@@ -71,7 +71,7 @@ impl DatabaseSnapshot {
             let Some(time) = times.and_then(|times| times.get(index)).copied().flatten() else {
                 return snapshot.clone().with_system_time_cap(snapshot.tx_basis().map(|head| head.system_time));
             };
-            if snapshot.tx_basis().is_none_or(|head| rtdb_java_date::Instant::from(head.system_time) < time) {
+            if snapshot.tx_basis().is_none_or(|head| rtdb_base::Instant::from(head.system_time) < time) {
                 return Err(crate::unindexed_tx(time, snapshot.tx_basis()));
             }
             snapshot.clone().with_system_time_cap(Some(time.as_micros()?))
@@ -557,7 +557,7 @@ impl QueryTracing {
 pub struct QueryContext {
     pub catalog: CatalogSnapshot,
     pub memory: Arc<MemoryBudget>,
-    pub current_time: rtdb_java_date::Instant,
+    pub current_time: rtdb_base::Instant,
     pub timezone: String,
     pub options: QueryOptions,
     pub cancellation: CancellationToken,
@@ -589,12 +589,12 @@ pub trait QueryDeliveryGuard: Send + Sync {
 }
 
 impl QueryContext {
-    pub fn new(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_java_date::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken) -> Result<Arc<Self>> {
+    pub fn new(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_base::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken) -> Result<Arc<Self>> {
         Self::with_owner(catalog, memory, current_time, timezone, options, parent_cancellation, parent_cancellation)
     }
     /// Both cancellation sources end active pulls; cancelling a cursor leaves either parent unchanged.
     /// The query holds a child of each, so its per-row checks never contend on a token every query shares.
-    pub fn with_owner(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_java_date::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
+    pub fn with_owner(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_base::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
         if options.batch_rows == 0 || options.list_batch_rows == 0 || options.sort_memory_bytes == 0 {
             return Err(invalid("invalid-options", "Batch rows and sort bytes must be positive"));
         }

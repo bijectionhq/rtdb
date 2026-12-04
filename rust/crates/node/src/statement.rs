@@ -757,7 +757,7 @@ fn cast_arrow_timestamp(
     let raw = match cell.field.data_type() {
         DataType::Date32 => Some(i64::from(cell.array.as_primitive::<Date32Type>().value(cell.row))),
         DataType::Date64 => Some(cell.array.as_primitive::<Date64Type>().value(cell.row)
-            .div_euclid(rtdb_java_date::java_date::MILLIS_PER_DAY)),
+            .div_euclid(rtdb_base::MILLIS_PER_DAY)),
         _ => None,
     };
     let raw = if let Some(days) = raw {

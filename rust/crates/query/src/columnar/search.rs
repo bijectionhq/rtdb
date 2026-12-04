@@ -397,7 +397,7 @@ pub(super) fn funded_column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, p
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_java_date::Instant;
+    use rtdb_base::Instant;
     use rtdb_types::{ScalarType, Timestamp};
     use tokio_util::sync::CancellationToken;
 

@@ -84,7 +84,7 @@ impl PartialEq for QueryCapture {
 impl Eq for QueryCapture {}
 
 impl rtdb_session::SessionCapture for QueryCapture {
-    fn clock_floor(&self) -> Option<rtdb_java_date::Instant> {
+    fn clock_floor(&self) -> Option<rtdb_base::Instant> {
         match self {
             Self::DbLog(db_log) => Some(db_log.read.cut.system_time.into()),
             Self::Transaction(_) => None,

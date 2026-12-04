@@ -1,7 +1,8 @@
 use std::{collections::BTreeMap, fmt::Write, sync::Arc};
 
 use rtdb_base::{MemoryBudget, Result};
-use crate::java_date::{DateFields, MILLIS_PER_DAY};
+use crate::java_date::DateFields;
+use rtdb_base::MILLIS_PER_DAY;
 use crate::LegacyTimeZone;
 
 use super::{date_locale::{LocaleData, LocaleId}, date_zone_names::ZoneDisplay};

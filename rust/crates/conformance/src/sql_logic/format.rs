@@ -120,8 +120,8 @@ fn text(value: &Value, nested: bool) -> Result<String> {
         }
         Value::Keyword(value) => format!(":{}", value.as_str()),
         Value::Uuid(value) => uuid::Uuid::from_bytes(*value).to_string(), Value::Uri(value) => value.clone(),
-        Value::DateDay(day) => rtdb_java_date::CivilDate::from_epoch_day(i64::from(*day))?.to_string(),
-        Value::DateMilli(value) => rtdb_java_date::CivilDate::from_epoch_day(value.div_euclid(rtdb_java_date::java_date::MILLIS_PER_DAY))?.to_string(),
+        Value::DateDay(day) => rtdb_base::CivilDate::from_epoch_day(i64::from(*day))?.to_string(),
+        Value::DateMilli(value) => rtdb_base::CivilDate::from_epoch_day(value.div_euclid(rtdb_base::MILLIS_PER_DAY))?.to_string(),
         Value::Time { value, unit, .. } => {
             let nanos = nanos(*value, *unit);
             if !(0..86_400_000_000_000).contains(&nanos) { return Err(unsupported()); }
@@ -130,9 +130,9 @@ fn text(value: &Value, nested: bool) -> Result<String> {
         Value::Timestamp { value, unit, timezone } => {
             let nanos = nanos(*value, *unit);
             let seconds = i64::try_from(nanos.div_euclid(1_000_000_000)).map_err(|_| unsupported())?;
-            let zone = timezone.as_deref().map(rtdb_java_date::ZoneId::parse).transpose()?;
+            let zone = timezone.as_deref().map(rtdb_base::ZoneId::parse).transpose()?;
             let offset = zone.map(|zone| zone.offset_at(seconds)).transpose()?;
-            let local = rtdb_java_date::CivilDateTime::from_epoch_nanos(nanos + i128::from(offset.map_or(0, |offset| offset.seconds())) * 1_000_000_000)?;
+            let local = rtdb_base::CivilDateTime::from_epoch_nanos(nanos + i128::from(offset.map_or(0, |offset| offset.seconds())) * 1_000_000_000)?;
             let text = format!("{}T{}", local.date(), local_time(local.second_of_day(), local.nano()));
             match (zone, offset) {
                 (Some(zone), Some(offset)) => { let name = zone.to_string(); format!("{text}{offset}{}", if name == offset.to_string() { String::new() } else { format!("[{name}]") }) },
@@ -239,8 +239,8 @@ mod tests {
         assert_eq!(cell(b'T', &Value::Time { value: 123_000_000, unit: TimeUnit::Nanosecond, bit_width: 64 }).unwrap(), "00:00:00.123");
     }
     #[test] fn temporal_formatter_preserves_wide_dates_and_future_region_rules() {
-        let day = rtdb_java_date::CivilDate::from_ymd(300_000,7,1).unwrap().epoch_day();
-        assert_eq!(cell(b'T',&Value::DateDay(i32::MAX)).unwrap(),rtdb_java_date::CivilDate::from_epoch_day(i64::from(i32::MAX)).unwrap().to_string());
+        let day = rtdb_base::CivilDate::from_ymd(300_000,7,1).unwrap().epoch_day();
+        assert_eq!(cell(b'T',&Value::DateDay(i32::MAX)).unwrap(),rtdb_base::CivilDate::from_epoch_day(i64::from(i32::MAX)).unwrap().to_string());
         let timestamp = Value::Timestamp { value: day * 86_400 - 7200,unit: TimeUnit::Second,timezone: Some("Europe/Paris".into()) };
         assert_eq!(cell(b'T',&timestamp).unwrap(),"+300000-07-01T00:00+02:00[Europe/Paris]");
         assert!(cell(b'T',&Value::list(vec![timestamp])).is_err());

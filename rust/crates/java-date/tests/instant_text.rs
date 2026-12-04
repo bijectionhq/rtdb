@@ -1,4 +1,4 @@
-use rtdb_java_date::Instant;
+use rtdb_base::Instant;
 use rtdb_base::Timestamp;
 
 #[test]

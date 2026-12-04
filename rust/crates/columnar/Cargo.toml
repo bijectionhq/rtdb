@@ -6,7 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-rtdb-java-date.workspace = true
+rtdb-base.workspace = true
 rtdb-types.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true

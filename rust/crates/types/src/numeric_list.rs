@@ -230,7 +230,7 @@ impl NumericCell {
             Self::F16(v) => half::f16::from_bits(v).to_f64(),
             Self::F32(v) => f64::from(v),
             Self::F64(v) => v,
-            Self::Decimal(bytes, p) => rtdb_java_date::jvm_number::decimal_bytes_to_f64(&bytes, p.scale),
+            Self::Decimal(bytes, p) => rtdb_base::decimal_bytes_to_f64(&bytes, p.scale),
             integer => integer.integer()? as f64,
         })
     }

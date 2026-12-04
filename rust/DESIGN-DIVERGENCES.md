@@ -419,7 +419,7 @@ Time-zone transitions can differ from an XTDB node running on a JDK with a diffe
 An unreadable `RTDB_TZDB_FILE` fails with `xtdb/tzdb-unavailable` on the first region lookup rather than aborting startup.
 
 **Where in the code.**
-- `RC/java-date/src/zone.rs` (`install_tzdb_file`, `tzdb_version`)
+- `RC/base/src/zone.rs` (`install_tzdb_file`, `tzdb_version`)
 - `RC/types/build.rs`
 - `RC/server/src/config/mod.rs`
 - `RC/java-date/src/`

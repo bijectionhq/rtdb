@@ -235,7 +235,7 @@ fn mismatch() -> rtdb_base::Anomaly { error("transform-error","Timestamp does no
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::CivilDate;
+    use rtdb_base::CivilDate;
     use rtdb_base::MemoryBudget;
     use super::super::date_environment::DateEnvironmentInput;
     use std::collections::BTreeMap;

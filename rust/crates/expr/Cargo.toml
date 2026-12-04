@@ -6,11 +6,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-base.workspace = true
 stacker.workspace = true
 futures.workspace = true
 async-stream.workspace = true
 rtdb-types.workspace = true
-rtdb-java-date = { workspace = true, features = ["legacy-date"] }
+rtdb-java-date = { workspace = true, features = ["arrow", "legacy-date"] }
 rtdb-plan.workspace = true
 rtdb-text.workspace = true
 rtdb-columnar.workspace = true

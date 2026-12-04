@@ -1504,7 +1504,7 @@ fn jvm_read_settings_set_the_transaction_basis_and_await_token_directly() {
         session.region.run(move || async move { session_handle.state.lock().await.state_mut().read_basis().await })
     }.unwrap();
     assert_eq!(basis.timezone, "Europe/Paris");
-    assert_eq!(basis.current_time, rtdb_java_date::Instant::new(-1, 999_999_999).unwrap());
+    assert_eq!(basis.current_time, rtdb_base::Instant::new(-1, 999_999_999).unwrap());
     assert_eq!(basis.snapshot_time, Some(Timestamp(1_735_729_384_123_456)));
     ok(unsafe { rtdb_v1_session_action(native.session, operation, 7, &mut error) }, error);
     ok(unsafe { rtdb_v1_session_set_await_token(native.session, operation, std::ptr::null(), 0, &mut error) }, error);

@@ -11,7 +11,7 @@ impl TemporalLiteralKind {
         match self {
             Self::Interval => crate::interval_literal::parse(input).map_err(|error| error.message().map(str::to_owned)),
             Self::Date => rtdb_java_date::parse_sql_date_literal(input)
-                .map(|date| Value::calendar_date(date, rtdb_java_date::DateUnit::Day))
+                .map(|date| Value::calendar_date(date, rtdb_base::DateUnit::Day))
                 .map_err(|error| error.message),
             Self::Timestamp => rtdb_java_date::parse_sql_timestamp_micros(input)
                 .map(|(value, timezone)| Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone })

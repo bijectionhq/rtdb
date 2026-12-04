@@ -1,10 +1,11 @@
 use std::fmt;
-use rtdb_base::{Anomaly, Result};
+use crate::{Anomaly, Result};
 
 pub const MIN_CALENDAR_YEAR: i32 = -999_999_999;
 pub const MAX_CALENDAR_YEAR: i32 = 999_999_999;
 pub const MIN_EPOCH_DAY: i64 = -365_243_219_162;
 pub const MAX_EPOCH_DAY: i64 = 365_241_780_471;
+pub const MILLIS_PER_DAY: i64 = 86_400_000;
 pub const NANOS_PER_DAY: u64 = 86_400_000_000_000;
 
 fn invalid() -> Anomaly { Anomaly::incorrect("xtdb/invalid-date", "Date is outside the ISO proleptic Gregorian calendar") }
