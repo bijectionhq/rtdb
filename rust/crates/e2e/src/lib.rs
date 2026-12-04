@@ -724,7 +724,7 @@ impl Node {
 
     /// What a session for `db` is told when it reaches this node: the relay's wake verdict, which wakes a parked
     /// database, fails over one whose writer is silent, and otherwise redirects.
-    pub async fn wake(&self, db: Db) -> Result<Verdict> { self.agent.activate_verdict(LineageDbId(db.0)).await }
+    pub async fn wake(&self, db: Db) -> Result<Verdict> { self.agent.wake_verdict(LineageDbId(db.0)).await }
 
     /// Wakes `db` here and opens a pgwire session on it, as a splice through ingress would.
     pub async fn session(&self, db: Db) -> Result<Session> {

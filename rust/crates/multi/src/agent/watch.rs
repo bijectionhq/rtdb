@@ -6,7 +6,7 @@
 //!   keeper witness has waited β appends a `Beacon` that folds it (`CellLifecycle::witness_beacons`), and one whose
 //!   writer failed to destroy a revoked custody group's key runs a reclaim pass (`CellLifecycle::reclaims`), and one
 //!   whose fold owes a Store closure scan advances it (`CellLifecycle::closure_scans`).
-//! * The certificate's renewal standing (SPEC P6): at `Release` every database moves to its `rank` successor and no
+//! * The certificate's renewal standing (SPEC P6): at `Expiring` every database moves to its `rank` successor and no
 //!   wake is made until the standing returns to `Serving`; at `Expired` the node exits, since keepers refuse its key.
 
 use std::sync::Arc;
@@ -69,15 +69,15 @@ impl Agent {
         }
     }
 
-    /// Follows the identity's renewal standing. `activate_verdict`, `take_over` and `seal_handoff` refuse to seal while the standing may not hold.
+    /// Follows the identity's renewal standing. `wake_verdict`, `take_over` and `seal_handoff` refuse to seal while the standing may not hold.
     pub(crate) async fn run_standing(self: Arc<Self>, cancellation: CancellationToken) {
         let mut standing = self.standing.clone();
         loop {
             let current = *standing.borrow_and_update();
             match current {
                 Standing::Serving { .. } | Standing::Overdue { .. } => {}
-                Standing::Release { .. } => {
-                    tracing::error!("The node certificate is due to expire unrenewed; releasing every holding");
+                Standing::Expiring { .. } => {
+                    tracing::error!("The node certificate is due to expire unrenewed; handing off every holding");
                     self.move_all().await;
                 }
                 Standing::Expired => {

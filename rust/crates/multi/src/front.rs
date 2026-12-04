@@ -133,7 +133,7 @@ impl Front {
     /// Holds `db_id` in use while this node writes it, activating it here first if the head lets this node.
     async fn serving(&self, db_id: LineageDbId) -> Result<(InUse, u64)> {
         if let Some(held) = self.agent.use_holding(db_id) { return Ok(held); }
-        match self.agent.activate_verdict(db_id).await? {
+        match self.agent.wake_verdict(db_id).await? {
             Verdict::Accept { .. } => self.agent.use_holding(db_id).ok_or_else(|| refused("The database moved during activation")),
             _ => Err(refused("Another node writes this database")),
         }

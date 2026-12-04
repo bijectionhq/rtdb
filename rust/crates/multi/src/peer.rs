@@ -5,7 +5,7 @@
 //! chose. A certificate names no role: a node acts only for its own pool, and only the cell's control pool
 //! ([`CONTROL_POOL`]) sends operator requests and lifecycle acts.
 //!
-//! One connection carries one request, answered once. `Release` and `Drain` are operator requests to a node, `Act` the
+//! One connection carries one request, answered once. `Move` and `Drain` are operator requests to a node, `Act` the
 //! control process's lifecycle act on a node of a pool, and `Admin` an operator's request to the control process.
 //! Client traffic never comes this way: the edge splices it to the node's client front (`front`).
 
@@ -74,7 +74,7 @@ pub fn own_pool(scope: &Scope) -> Result<rtdb_directory::Pool> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
     /// Operator: a planned move of `db_id` to the node `to` (`Hot{me} → Hot{to}`), or without one a park.
-    Release { db_id: LineageDbId, to: Option<String> },
+    Move { db_id: LineageDbId, to: Option<String> },
     /// A planned move's second half, from the old writer of the same pool once it stopped and fenced its segment:
     /// seal the head to this node and serve. A seal installs only the sealer's own key, so the new writer seals.
     Takeover { db_id: LineageDbId },
@@ -134,7 +134,7 @@ impl Answer {
 pub fn admits(own: &Scope, peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Takeover { .. } | Request::SealHandoff { .. } => !own.is_control() && peer.scope.same_pool(own),
-        Request::Release { .. } | Request::Drain | Request::Act(_) | Request::Admin(_) => peer.scope.is_control(),
+        Request::Move { .. } | Request::Drain | Request::Act(_) | Request::Admin(_) => peer.scope.is_control(),
         Request::Lifecycle(_) => own.is_control(),
     }
 }
@@ -282,7 +282,7 @@ mod tests {
     #[test]
     fn only_the_control_pool_sends_operator_requests() {
         let pool_b = Scope::new("cell-a", "pool-b").unwrap();
-        for request in [Request::Drain, Request::Release { db_id: LineageDbId(uuid::Uuid::from_u128(7)), to: None }] {
+        for request in [Request::Drain, Request::Move { db_id: LineageDbId(uuid::Uuid::from_u128(7)), to: None }] {
             assert!(!admits(&pool_b, &certified("pool-b"), &request), "{request:?}");
             assert!(!admits(&pool_b, &certified("pool-a"), &request), "{request:?}");
             assert!(admits(&pool_b, &certified(CONTROL_POOL), &request), "{request:?}");

@@ -2083,7 +2083,7 @@ async fn hand_off(storage: &FakeStorage, node: &Node, db: Db) -> (HeadVersion, W
     (current.version, *writer, segment)
 }
 
-/// x hands off; its writer tick releases the withdrawn writer rather than reseal over the fenced segment. y seals over
+/// x hands off; its writer tick drops the withdrawn writer rather than reseal over the fenced segment. y seals over
 /// with the handed-off version: its seal installs `Hot{y}` at that version + 1, the epoch the handoff replied, and its
 /// writer opens on the head that CAS returned. A repeat seals nothing.
 #[tokio::test]
@@ -2099,7 +2099,7 @@ async fn a_handoffs_successor_seals_the_next_version() {
     let (handed, last_writer, old) = hand_off(&storage, &x, db).await;
     assert_eq!(last_writer, key(1));
 
-    assert!(!x.lifecycle.reseal(db).await.expect("tick"), "a withdrawn writer is released, not resealed");
+    assert!(!x.lifecycle.reseal(db).await.expect("tick"), "a withdrawn writer is dropped, not resealed");
     assert!(x.lifecycle.writing().is_empty());
     assert_eq!(head(&x.log, db).await.version, handed, "the head still names the old writer");
 
@@ -2146,7 +2146,7 @@ async fn a_concurrent_seal_wins_and_the_successor_redirects() {
 }
 
 /// y arms its seal's timers and dies before its seal. The head still names x, whose writer storage withdrew. The
-/// `awake` timer x's wake armed fires on x: the withdrawn writer is released and x seals the head onward to a fresh
+/// `awake` timer x's wake armed fires on x: the withdrawn writer is dropped and x seals the head onward to a fresh
 /// segment of its own, so the database serves again. y's seal, retried late, follows the head.
 #[tokio::test]
 async fn a_successor_that_dies_before_its_seal_leaves_the_database_to_the_awake_timer() {

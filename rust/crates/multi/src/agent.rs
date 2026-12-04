@@ -1,5 +1,5 @@
 //! The node side of serving a database (IDEAL draft 4 §2, SPEC r4 §3): wake, failover, park, planned move, drain and
-//! the certificate's release standing, all through the head register.
+//! the certificate's expiry standing, all through the head register.
 //!
 //! Authority is only the head register's: this node writes a database once its own CAS installed `Hot{segment, me}`
 //! ([`crate::cell::lifecycle::CellLifecycle`]), and its writer appends only to that segment (storage's
@@ -173,7 +173,7 @@ pub struct Agent {
     /// The peer address this node advertises on its member record.
     addr: String,
     options: AgentOptions,
-    /// The certificate's renewal standing (P6): `Release` moves everything away and refuses wakes until `Serving`.
+    /// The certificate's renewal standing (P6): `Expiring` moves everything away and refuses wakes until `Serving`.
     standing: Receiver<Standing>,
     holdings: Mutex<BTreeMap<LineageDbId, Tenancy>>,
     admission: Admission,
@@ -295,13 +295,13 @@ impl Agent {
 
     /// Serves `db_id` here if this node writes it, wakes it if it is parked, fails it over if its writer is silent, and
     /// otherwise redirects to its writer. `Accept{epoch}` carries the head version this node's CAS installed.
-    pub async fn activate_verdict(&self, db_id: LineageDbId) -> Result<Verdict> { self.activate_with(db_id, false).await }
+    pub async fn wake_verdict(&self, db_id: LineageDbId) -> Result<Verdict> { self.wake_with(db_id, false).await }
 
     /// A planned move's second half: the old writer stopped and fenced its segment and asks this node to seal the head
     /// to itself (`Hot{old} → Hot{me}`), since a seal installs only the sealer's own key.
-    pub async fn take_over(&self, db_id: LineageDbId) -> Result<Verdict> { self.activate_with(db_id, true).await }
+    pub async fn take_over(&self, db_id: LineageDbId) -> Result<Verdict> { self.wake_with(db_id, true).await }
 
-    async fn activate_with(&self, db_id: LineageDbId, takeover: bool) -> Result<Verdict> {
+    async fn wake_with(&self, db_id: LineageDbId, takeover: bool) -> Result<Verdict> {
         if self.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
         if let Some(verdict) = self.held_verdict(db_id).await { return verdict; }
         let db = Db(db_id.0);
@@ -334,7 +334,7 @@ impl Agent {
     /// The verdict for `db_id` when this node holds it: `Accept`, unless storage's adapter handoff withdrew its writer
     /// ([`handed_off`]). Then never `Accept`: a redirect to the writer the checked head names, once the successor
     /// sealed over it, else the retryable not-held refusal while the head still names this node. `handed_off` reads false
-    /// while the database's lock is busy, so this is a hint; the writer tick's release stays the backstop. `None` when
+    /// while the database's lock is busy, so this is a hint; the writer tick's drop stays the backstop. `None` when
     /// this node does not hold `db_id`.
     async fn held_verdict(&self, db_id: LineageDbId) -> Option<Result<Verdict>> {
         let (epoch, serving) = {
@@ -566,12 +566,12 @@ impl Agent {
     }
 
     /// A planned move (`Hot{me} → Hot{to}`), or with no `to`, a park. Nothing happens unless this node writes `db_id`.
-    pub async fn release(&self, db_id: LineageDbId, to: Option<String>) -> Result<()> {
+    pub async fn hand_off(&self, db_id: LineageDbId, to: Option<String>) -> Result<()> {
         let db = Db(db_id.0);
         match to {
             Some(to) => {
                 let (key, addr) = self.member_named(&to).await.ok_or_else(|| {
-                    Anomaly::incorrect("rtdb.multi/release-to", format!("{to} advertises no member record"))
+                    Anomaly::incorrect("rtdb.multi/move-to", format!("{to} advertises no member record"))
                 })?;
                 self.hand_over(db, key, &addr).await
             }

@@ -36,7 +36,7 @@ impl NodeHandler {
 impl Handler for NodeHandler {
     async fn handle(&self, peer: Certified, request: Request, mut stream: Box<dyn Transport>) {
         let answer = match request {
-            Request::Release { db_id, to } => done(self.agent.release(db_id, to).await),
+            Request::Move { db_id, to } => done(self.agent.hand_off(db_id, to).await),
             // Only a node of this pool hands a database over; the activation itself re-reads the head.
             Request::Takeover { db_id } if self.pool_node(&peer).await => {
                 match self.agent.take_over(db_id).await {

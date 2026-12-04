@@ -4,17 +4,17 @@
 //! the way in and retries until it succeeds. If it still has not succeeded a
 //! further `T_cert/3` later, the process is alarmed: the CA or the issuance
 //! function has been unreachable for longer than P6's liveness assumption.
-//! `release_lead` before expiry the watcher tells the agent to release its
+//! `expiry_lead` before expiry the watcher tells the agent to hand off its
 //! holdings, in order, while the certificate still admits it to keepers. A
 //! certificate error never ends a writer epoch; an expired certificate only stops
-//! new connections, so releasing first is what keeps failover immediate.
+//! new connections, so handing off first is what keeps failover immediate.
 //!
 //! A renewal is in place, over the same key. Every consumer that copied the
 //! chain (the keepers' transport, `LogkeeperLogs::renew`) registers an install
 //! hook with [`Renewal::on_renew`]; a renewal counts only once every hook has
-//! installed the new chain, so no node releases because of a renewal. The
+//! installed the new chain, so no node hands off because of a renewal. The
 //! standing follows the validity every consumer presents: while a hook keeps
-//! failing, it is the old chain's, and the release before its expiry is the
+//! failing, it is the old chain's, and the hand-off before its expiry is the
 //! fallback.
 
 use std::{
@@ -42,8 +42,8 @@ impl Clock for SystemClock {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Policy {
-    /// Time before expiry at which holdings are released.
-    pub release_lead: Duration,
+    /// Time before expiry at which holdings are handed off.
+    pub expiry_lead: Duration,
     /// Pause between failed renewals.
     pub retry: Duration,
 }
@@ -51,7 +51,7 @@ pub struct Policy {
 impl Default for Policy {
     fn default() -> Self {
         Self {
-            release_lead: Duration::from_secs(60 * 60),
+            expiry_lead: Duration::from_secs(60 * 60),
             retry: Duration::from_secs(30),
         }
     }
@@ -64,9 +64,9 @@ pub enum Standing {
     Serving { not_after: SystemTime },
     /// Serve, but renewal has failed for longer than `T_cert/3`. Alarmed.
     Overdue { not_after: SystemTime },
-    /// Release every holding now (`Agent::drain`), and claim nothing new
+    /// Hand off every holding now (`Agent::drain`), and claim nothing new
     /// until the standing returns to `Serving`.
-    Release { not_after: SystemTime },
+    Expiring { not_after: SystemTime },
     /// The certificate has expired. Keepers refuse new connections.
     Expired,
 }
@@ -119,7 +119,7 @@ impl Renewal {
         self.hooks.lock().push(hook);
     }
 
-    /// The agent watches this and calls `Agent::drain()` on `Release`.
+    /// The agent watches this and calls `Agent::drain()` on `Expiring`.
     pub fn standing(&self) -> watch::Receiver<Standing> {
         self.standing.clone()
     }
@@ -141,7 +141,7 @@ impl Validity {
 struct Schedule {
     renew_at: SystemTime,
     alarm_at: SystemTime,
-    release_at: SystemTime,
+    expiring_at: SystemTime,
     not_after: SystemTime,
 }
 
@@ -154,8 +154,8 @@ fn schedule(validity: Validity, policy: &Policy) -> Schedule {
     Schedule {
         renew_at: not_before + third,
         alarm_at: not_before + third * 2,
-        release_at: not_after
-            .checked_sub(policy.release_lead)
+        expiring_at: not_after
+            .checked_sub(policy.expiry_lead)
             .unwrap_or(not_before)
             .max(not_before + third * 2),
         not_after,
@@ -167,8 +167,8 @@ fn standing(validity: Validity, policy: &Policy, now: SystemTime, failing: bool)
     let not_after = schedule.not_after;
     if now >= not_after {
         Standing::Expired
-    } else if now >= schedule.release_at {
-        Standing::Release { not_after }
+    } else if now >= schedule.expiring_at {
+        Standing::Expiring { not_after }
     } else if failing && now >= schedule.alarm_at {
         Standing::Overdue { not_after }
     } else {
@@ -202,7 +202,7 @@ async fn run(
         });
         let schedule = schedule(presented, &policy);
         if now < schedule.renew_at {
-            let next = [schedule.renew_at, schedule.release_at, schedule.not_after]
+            let next = [schedule.renew_at, schedule.expiring_at, schedule.not_after]
                 .into_iter()
                 .filter(|at| *at > now)
                 .min()
@@ -240,7 +240,7 @@ async fn run(
                 } else {
                     tracing::warn!(node = %identity.node(), code = %error.code, "node certificate renewal failed");
                 }
-                let next = [now + policy.retry, schedule.release_at, schedule.not_after]
+                let next = [now + policy.retry, schedule.expiring_at, schedule.not_after]
                     .into_iter()
                     .filter(|at| *at > now)
                     .min()

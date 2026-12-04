@@ -1,7 +1,7 @@
 #![recursion_limit = "256"]
 
 //! The RTDB cell processes (SPEC §6.1, SPEC r4 §3.3): `node`, `worker`, `ingress` (the edge) and `control`, plus the operator's
-//! requests: `admin` to the control process, and `release` and `drain` to one node, each sent over the peer protocol
+//! requests: `admin` to the control process, and `move` and `drain` to one node, each sent over the peer protocol
 //! under a certificate of the cell's control pool (task role `rtdb.<cell>.control`).
 //!
 //! Every process but the edge holds one key for its life and presents its node certificate on every channel (P6); the
@@ -44,7 +44,7 @@ Usage: rtdb-multi --build-info\n\
                   [--k N] [--max-connections N] [--max-connections-per-database N] [--shutdown-grace SECONDS]\n\
        rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR [--lifecycle-pool POOL] [--lifecycle-tier TIER] [--local [--ready-file FILE] [--parent-stdin]]\n\
        rtdb-multi admin IDENTITY --control ADDR --request JSON\n\
-       rtdb-multi release IDENTITY --node ADDR --db-id UUID [--to NODE-ID]\n\
+       rtdb-multi move IDENTITY --node ADDR --db-id UUID [--to NODE-ID]\n\
        rtdb-multi drain IDENTITY --node ADDR\n\n\
 IDENTITY is --trust FILE and either --identity-url URL (the issuance function; needs the `aws` feature) or\n\
 --certificate FILE --private-key FILE (a PKCS#8 DER key; the certificate is not renewed).\n\
@@ -143,10 +143,10 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 .map_err(|error| usage(format!("--request is not an admin request: {error}")))?;
             operator(&arguments, "control", Request::Admin(request)).await
         }
-        "release" => {
+        "move" => {
             let to = arguments.optional("to").map(str::to_owned);
             let db_id = parse_db_id(arguments.required("db-id")?)?;
-            operator(&arguments, "node", Request::Release { db_id, to }).await
+            operator(&arguments, "node", Request::Move { db_id, to }).await
         }
         "drain" => operator(&arguments, "node", Request::Drain).await,
         _ => Err(usage(format!("Unknown command {command}"))),
@@ -348,7 +348,7 @@ async fn ingress(arguments: &Arguments) -> Result<()> {
     process::run_ingress(IngressSettings { cell, registers, listeners, options }, cancel_on_signal()).await
 }
 
-/// `admin`, `release` and `drain`: one request to the process at `--<to>`, answered once.
+/// `admin`, `move` and `drain`: one request to the process at `--<to>`, answered once.
 async fn operator(arguments: &Arguments, to: &str, request: Request) -> Result<()> {
     let (identity, _standing, _renewal) = identity(arguments).await?;
     let dialer = Dialer::new(identity, rtdb_multi::control::ACT_TIMEOUT)?;
@@ -393,22 +393,22 @@ async fn issued(_: &str, _: Trust) -> Result<(NodeIdentity, watch::Receiver<Stan
     Err(Anomaly::unsupported("rtdb.multi/identity", "This binary was built without the aws feature"))
 }
 
-/// A certificate that is never renewed still releases before it expires: `Release` one lead before `not_after`, then
+/// A certificate that is never renewed still hands off before it expires: `Expiring` one lead before `not_after`, then
 /// `Expired`.
 fn static_standing(identity: NodeIdentity) -> watch::Receiver<Standing> {
     let not_after = identity.not_after();
-    let lead = rtdb_identity::Policy::default().release_lead;
-    let release_at = not_after.checked_sub(lead).unwrap_or(identity.not_before()).max(identity.not_before());
+    let lead = rtdb_identity::Policy::default().expiry_lead;
+    let expiring_at = not_after.checked_sub(lead).unwrap_or(identity.not_before()).max(identity.not_before());
     let standing = move |now: SystemTime| {
         if now >= not_after { Standing::Expired }
-        else if now >= release_at { Standing::Release { not_after } }
+        else if now >= expiring_at { Standing::Expiring { not_after } }
         else { Standing::Serving { not_after } }
     };
     let (sender, receiver) = watch::channel(standing(SystemTime::now()));
     tokio::spawn(async move {
         loop {
             let now = SystemTime::now();
-            let next = if now < release_at { release_at } else if now < not_after { not_after } else { return };
+            let next = if now < expiring_at { expiring_at } else if now < not_after { not_after } else { return };
             tokio::time::sleep(next.duration_since(now).unwrap_or_default().min(Duration::from_secs(60))).await;
             let current = standing(SystemTime::now());
             sender.send_if_modified(|value| { let changed = *value != current; *value = current; changed });
@@ -571,7 +571,7 @@ impl Arguments {
             ],
             "control" => &["registers", "listen", "lifecycle-pool", "lifecycle-tier", "local", "ready-file", "parent-stdin"],
             "admin" => &["control", "request"],
-            "release" => &["node", "db-id", "to"],
+            "move" => &["node", "db-id", "to"],
             "drain" => &["node"],
             _ => return Err(usage(format!("Unknown command {command}"))),
         };

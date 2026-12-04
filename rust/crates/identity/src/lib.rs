@@ -14,7 +14,7 @@
 //! - [`issuance::Issuance`] is the stateless issuance function.
 //! - [`NodeIdentity`] is the process's chain and key, with rustls client and
 //!   server configurations that follow renewals.
-//! - [`Renewal`] renews at `T_cert/3` and tells the agent to release its
+//! - [`Renewal`] renews at `T_cert/3` and tells the agent to hand off its
 //!   holdings before expiry.
 //! - [`Signer`] signs grants with the process key; [`verify`] checks them
 //!   against the key's SPKI digest.

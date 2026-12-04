@@ -308,8 +308,8 @@ impl CellLifecycle {
                 return Ok(Outcome::Writing { db });
             }
             // A takeover or the `awake` timer finds a writer storage withdrew on its own (an adapter handoff whose
-            // successor never sealed): release it, and seal the head onward like any `Hot{me}` with no writer here.
-            self.release(db).await;
+            // successor never sealed): drop it, and seal the head onward like any `Hot{me}` with no writer here.
+            self.drop_writer(db).await;
         }
         for _ in 0..4 {
             let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
@@ -416,16 +416,16 @@ impl CellLifecycle {
         let Some(writer) = self.writer(db) else { return Ok(false) };
         if !writer.needs_reseal() { return Ok(false); }
         // Storage withdrew this writer on its own (an adapter handoff) and its segment is fenced: resealing would take
-        // the head back from under the successor's seal. Release it instead; if the successor never seals, the
+        // the head back from under the successor's seal. Drop it instead; if the successor never seals, the
         // `awake` timer seals the head onward ([`CellLifecycle::wake`] with `failover`).
         if writer.withdrawn() {
-            self.release(db).await;
+            self.drop_writer(db).await;
             return Ok(false);
         }
         // Timer before decision: the reseal's CAS installs a segment of this node.
         let awake = awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake);
         self.arm(&awake, None).await?;
-        self.release(db).await;
+        self.drop_writer(db).await;
         let (version, writer) = self.storage.reseal_writer(db, Arc::clone(&self.own)).await?;
         self.adopt_writer(db, version, writer).await?;
         Ok(true)
@@ -466,7 +466,7 @@ impl CellLifecycle {
         Ok(Outcome::Done)
     }
 
-    /// Park under the turn: the parked head, or an error with the writer released (its segment is fenced, so the head
+    /// Park under the turn: the parked head, or an error with the writer dropped (its segment is fenced, so the head
     /// stays `Hot{me}` and the next request or the `awake` timer seals it onward). Once the `Cold` head is confirmed,
     /// the parker drops the segment the `Hot` head named ([`CellLifecycle::drop_parked_segment`]).
     async fn park_locked(&self, db: Db) -> Result<Versioned> {
@@ -484,7 +484,7 @@ impl CellLifecycle {
             arm_owed(&self.registers, &self.options.pool, db, &due, self.options.node.as_str()).await?;
             writer.seal_parked().await
         }.await;
-        self.release(db).await;
+        self.drop_writer(db).await;
         if let (Ok(parked), Some(segment)) = (&parked, &segment) {
             self.drop_parked_segment(segment, parked).await?;
         }
@@ -506,7 +506,7 @@ impl CellLifecycle {
 
     /// Ends this node's writing of `db`: out of the map, then closed. Called after any seal that moves the head away
     /// from this node, and after a failed one (the head stays `Hot{me}` and the next request self-seals).
-    async fn release(&self, db: Db) {
+    async fn drop_writer(&self, db: Db) {
         let held = self.held.lock().remove(&db);
         if let Some(held) = held
             && let Err(error) = held.writer.close().await
@@ -540,7 +540,7 @@ impl CellLifecycle {
                 _ => Ok(()),
             },
         };
-        self.release(db).await;
+        self.drop_writer(db).await;
         fenced?;
         Ok(Outcome::Redirect { writer: to })
     }
@@ -1071,7 +1071,7 @@ impl CellLifecycle {
             let lost = Next::End { root: None, successor: None, lost: true, evidence: Some(log_evidence(evidence)), durable: None };
             return match self.own.seal(db_id(db), current.version, lost).await {
                 Ok(_) => {
-                    self.release(db).await;
+                    self.drop_writer(db).await;
                     Ok((Outcome::Gone, None))
                 }
                 Err(LogError::NotLost) => {
@@ -1162,7 +1162,7 @@ impl CellLifecycle {
                 return Err(log_error(error));
             }
         }
-        self.release(db).await;
+        self.drop_writer(db).await;
         // Step 4.
         let observed = self.registers.name(&self.options.pool, name).await?;
         if observed.as_ref().and_then(|observed| observed.value.serving()) == Some(db) {
@@ -1185,7 +1185,7 @@ impl CellLifecycle {
     /// takeover: this node's own writer of the fenced segment goes first, and the head seals onward to `Hot{me}`. A
     /// failure leaves the fenced head to the `fence` timer, which fails it over, and to the `awake` timer of its writer.
     async fn fail_over_not_lost(&self, db: Db) {
-        self.release(db).await;
+        self.drop_writer(db).await;
         match self.wake_locked(db, true).await {
             Ok(outcome) => tracing::info!(target: "rtdb_multi::cell", %db, ?outcome, "A declared loss reached a quorum; the database failed over"),
             Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code,
