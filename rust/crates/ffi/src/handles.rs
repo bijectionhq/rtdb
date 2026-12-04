@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::{Arc, LazyLock, atomic::{AtomicU64, Ordering}}};
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_tx::{RetainedAnomaly, RetainedBytes};
+use rtdb_format::transaction_result::{RetainedAnomaly, RetainedBytes};
 use rtdb_types::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 use crate::{auth::{DeviceHandle, PrincipalHandle}, region::DatabaseHandle, statement::{CursorHandle, SessionHandle, StatementHandle}};

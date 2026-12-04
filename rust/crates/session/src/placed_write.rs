@@ -12,7 +12,8 @@ use rtdb_query::ClaimReads;
 use rtdb_sql::PreparedDml;
 use rtdb_resolve::ScheduledOperation;
 use rtdb_resolve::ScheduledWrite;
-use rtdb_tx::{SubmitOptions, TransactionResult, TxOp, transact::Op};
+use rtdb_tx::{SubmitOptions, TxOp, transact::Op};
+use rtdb_format::transaction_result::TransactionResult;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, MemoryBudget, Result, Timestamp, rtdb_v1::{At, ClaimEvidence}};
 use tokio_util::sync::CancellationToken;
 

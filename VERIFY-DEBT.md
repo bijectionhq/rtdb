@@ -1625,3 +1625,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(testkit): remove the unused spatial dependency` (cut-wiring). Built: no. Run `cargo check --locked -p rtdb-testkit --tests`.
 
 - `refactor(format): own funded control source values` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-format --lib a_funded_authority_header_preserves_the_original_scope_and_time` and `cargo test --locked -p rtdb-session --lib requires_exactly_the_original_create_only_terminal`.
+
+- `refactor(format): retain transaction outcomes and encoded errors` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-format --lib empty_allocated_messages_retain_their_capacity_and_absent_messages_allocate_none`, `cargo test --locked -p rtdb-resolve --test submission historical_absent_and_empty_messages_keep_exact_wire_bytes` and `cargo test --locked -p rtdb-resolve --test submission retained_source_bytes_and_abort_results_hold_their_charge_through_transport_clones`.

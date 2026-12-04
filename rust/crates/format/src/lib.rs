@@ -28,6 +28,7 @@ mod publication;
 pub mod temporal_text;
 pub mod term_directory;
 pub mod transit;
+pub mod transaction_result;
 mod transit_cell;
 
 pub mod generated {

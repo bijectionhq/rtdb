@@ -13,7 +13,8 @@ use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, envelope::{Sou
 use rtdb_types::{Anomaly, EntityId, Iid, LogicalType, OrderedSet, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, Value};
 use rtdb_format::{PlacedAttempt, PlacedAttemptSeed};
 
-use crate::{ArrowDocumentWrite, ArrowDocuments, Documents, EntityIds, RetainedBytes, SqlArguments, SubmitOptions, TxOp, UserMetadata};
+use crate::{ArrowDocumentWrite, ArrowDocuments, Documents, EntityIds, SqlArguments, SubmitOptions, TxOp, UserMetadata};
+use rtdb_format::transaction_result::RetainedBytes;
 use crate::bounded_retry::{BOUNDED_RETRY_METADATA_KEY, BoundedRetry};
 use crate::replay_submission::ReplaySubmission;
 use crate::values::{DecodedDocumentLayout, contains_fixed_size_list};

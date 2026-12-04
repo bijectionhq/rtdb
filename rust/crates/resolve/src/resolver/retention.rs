@@ -5,11 +5,12 @@ use sha2::{Digest, Sha256};
 
 use rtdb_format::PlacedAttempt;
 use rtdb_tx::{
-    OrderedClockEvidence, RECEIPT_WINDOW_MICROS, TransactionResult, UserMetadata,
+    OrderedClockEvidence, RECEIPT_WINDOW_MICROS, UserMetadata,
     bounded_retry::bounded_receipts_table,
     idempotency_window::advance_retry_clock,
     replay_submission::{ReplaySubmission, duplicate_replay, replay_table},
 };
+use rtdb_format::transaction_result::TransactionResult;
 
 use super::{TransactionReads, TransactionWrites, interval, overflow, receipt_bucket, receipt_id, receipts_table, time_value};
 

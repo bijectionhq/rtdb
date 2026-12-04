@@ -10,7 +10,8 @@ use rtdb_session::node_runtime::Database;
 use rtdb_session::{OpenWrite, PlacedWrite, QueryCapture, QueryHead, Session, SessionService};
 use rtdb_session::{AccessSettings, AutonomousTxOptions, CommitMode, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings, TransactionStatus};
 use rtdb_plan::AccessMode;
-use rtdb_tx::{SqlArguments, SubmitOptions, SubmittedTx, TransactionResult, TxOp};
+use rtdb_tx::{SqlArguments, SubmitOptions, TxOp};
+use rtdb_format::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxBasis, TxId, Value};
 use rtdb_types::Instant;
 use tokio_util::sync::CancellationToken;
@@ -57,7 +58,7 @@ impl SessionService<QueryCapture<Database, QueryHead>, OpenWrite<PlacedWrite<Dat
     async fn await_transaction(&self, _: &str, tx_id: TxId, _: &CancellationToken) -> Result<TransactionResult> {
         let mut state = self.state.lock(); state.observations.push("apply");
         let tx_key = TransactionKey { tx_id, system_time: Timestamp(state.clock) };
-        Ok(match &state.abort { Some(error) => TransactionResult::Aborted { tx_key, error: Some(rtdb_tx::RetainedAnomaly::new(error.clone(), &rtdb_columnar::MemoryBudget::new(1_000_000)).unwrap()) }, None => TransactionResult::Committed { tx_key } })
+        Ok(match &state.abort { Some(error) => TransactionResult::Aborted { tx_key, error: Some(rtdb_format::transaction_result::RetainedAnomaly::new(error.clone(), &rtdb_columnar::MemoryBudget::new(1_000_000)).unwrap()) }, None => TransactionResult::Committed { tx_key } })
     }
 }
 fn operation() -> TxOp { TxOp::Sql { sql: "INSERT INTO foo (_id) VALUES (1)".into(), args: None } }

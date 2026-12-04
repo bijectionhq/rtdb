@@ -10,7 +10,7 @@ use rtdb_format::ipc::OwnedStream;
 use rtdb_types::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
-use crate::RetainedBytes;
+use rtdb_format::transaction_result::RetainedBytes;
 
 pub(crate) struct Output {
     data: Vec<u8>,

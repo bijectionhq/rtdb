@@ -99,7 +99,7 @@ unsafe fn attach_region(
 
 fn scope_handle(region: &region::EmbeddedRegion) -> Result<u64> {
     let memory = region.memory();
-    let value = rtdb_tx::RetainedBytes::new(region.serving_scope_json()?, memory)?;
+    let value = rtdb_format::transaction_result::RetainedBytes::new(region.serving_scope_json()?, memory)?;
     handles::insert(Handle::Bytes(Arc::new(handles::NativeBytes { value, memory: Arc::clone(memory) })))
 }
 
@@ -286,7 +286,7 @@ pub unsafe extern "C" fn rtdb_v1_session_await_token(handle: u64, out: *mut u64,
         let state = session.state.blocking_lock();
         if let Some(token) = state.state().effective_await_token() {
             let memory = session.region.memory(); let reservation = memory.reserve(add(token.len(), 256)?)?;
-            let value = rtdb_tx::RetainedBytes::with_reservation(token.as_bytes().to_vec(), reservation)?;
+            let value = rtdb_format::transaction_result::RetainedBytes::with_reservation(token.as_bytes().to_vec(), reservation)?;
             *out = handles::insert(Handle::Bytes(Arc::new(handles::NativeBytes { value, memory: Arc::clone(memory) })))?;
         } Ok(())
     }) }
@@ -756,7 +756,7 @@ fn next_row_bytes(handle: u64) -> Result<Option<(u64, RtdbSlice)>> {
         rtdb_format::transit::write_arrow_batch_json(&mut bytes, batch, memory)?;
         if bytes.capacity() > reservation.bytes() { return Err(invalid("Transit result exceeded its allocation bound")); }
         Arc::get_mut(&mut reservation).expect("cursor encoding owns its reservation").shrink_to(bytes.capacity())?;
-        let value = rtdb_tx::RetainedBytes::with_reservation(bytes, reservation)?;
+        let value = rtdb_format::transaction_result::RetainedBytes::with_reservation(bytes, reservation)?;
         let slice = RtdbSlice { data: value.as_ref().as_ptr(), length: value.as_ref().len() };
         let handle = handles::insert(Handle::Bytes(Arc::new(handles::NativeBytes { value, memory: Arc::clone(memory) })))?;
         Ok(Some((handle, slice)))
@@ -875,7 +875,7 @@ pub unsafe extern "C" fn rtdb_v1_database_catalog_status(database: u64, out: *mu
             let key = key.map_or(T::Null, |key| T::Array(vec![T::Integer(key.tx_id.0), T::Integer(key.system_time.0)]));
             (T::String(name), T::Array(vec![key]))
         }).collect());
-        let value = rtdb_tx::RetainedBytes::with_reservation(encode_json(&status)?, reservation)?;
+        let value = rtdb_format::transaction_result::RetainedBytes::with_reservation(encode_json(&status)?, reservation)?;
         *out = handles::insert(Handle::Bytes(Arc::new(handles::NativeBytes { value, memory: Arc::clone(memory) })))?;
         Ok(())
     }) }
@@ -921,7 +921,7 @@ pub unsafe extern "C" fn rtdb_v1_session_transact(session: u64, operation: u64, 
         let request = transit::TransactionInput::decode(bytes(request, length)?, memory)?;
         let value = transit::transaction_key(transit::transaction(&session, &token, request)?)?;
         let reservation = memory.reserve(add(mul(value.retained_bytes()?, 32)?, 8192)?)?;
-        let value = rtdb_tx::RetainedBytes::with_reservation(transit::encode(&value)?, reservation)?;
+        let value = rtdb_format::transaction_result::RetainedBytes::with_reservation(transit::encode(&value)?, reservation)?;
         *out = handles::insert(Handle::Bytes(Arc::new(handles::NativeBytes { value, memory: Arc::clone(memory) })))?; Ok(())
     }) }
 }

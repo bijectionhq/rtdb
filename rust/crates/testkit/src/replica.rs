@@ -15,7 +15,8 @@ use rtdb_fold::live::IndexBatch;
 use rtdb_types::{Anomaly, EntityId, EventOp, LineageKeys, Interval, LogicalType, PLACED_ATTEMPT_OUTCOME_TABLE, Result, ScalarType, SourcePosition, StructFields, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value};
 use rtdb_format::{PlacedAttempt, ipc::OwnedStream};
 
-use rtdb_tx::{RECEIPT_WINDOW_MICROS, RetainedAnomaly, TransactionResult};
+use rtdb_tx::RECEIPT_WINDOW_MICROS;
+use rtdb_format::transaction_result::{RetainedAnomaly, TransactionResult};
 use crate::placed_attempt::PlacedTerminal;
 
 const ADOPTED_HISTORY_METADATA: &str = "rtdb:adopted-history";
