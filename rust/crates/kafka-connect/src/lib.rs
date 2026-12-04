@@ -22,6 +22,11 @@ use rtdb_java_date::DatePattern;
 #[cfg(test)]
 mod date_environment;
 
+#[cfg(feature = "connect-ingest")]
+mod factory;
+#[cfg(feature = "connect-ingest")]
+pub use factory::{KafkaConnectSourceFactory, KafkaCredential, KafkaIndexerFactory};
+
 pub use config::{ConnectConfig, PluginSpec, SourceConfig, TransformSpec, DOCS_TYPE, SOURCE_TYPE, proto};
 pub use data::{ConnectData, ConnectField, ConnectSchema, SchemaKind, SinkRecord};
 pub use schema_graph::SchemaReference;

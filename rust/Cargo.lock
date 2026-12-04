@@ -5484,6 +5484,7 @@ dependencies = [
  "rtdb-index-meta",
  "rtdb-index-reader",
  "rtdb-java-date",
+ "rtdb-kafka-connect",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-metrics",
@@ -5765,6 +5766,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
+ "uuid",
  "zeroize",
 ]
 
@@ -5966,8 +5968,6 @@ dependencies = [
  "futures",
  "libc",
  "parking_lot",
- "prost",
- "prost-types",
  "rtdb-columnar",
  "rtdb-expr",
  "rtdb-fold",
@@ -5979,8 +5979,6 @@ dependencies = [
  "rtdb-index-meta",
  "rtdb-index-reader",
  "rtdb-java-date",
- "rtdb-kafka",
- "rtdb-kafka-connect",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-maintenance",

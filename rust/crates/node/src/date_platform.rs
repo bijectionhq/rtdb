@@ -2,7 +2,7 @@ use std::{collections::BTreeMap,io::Read,path::{Path,PathBuf},sync::Arc};
 use rtdb_java_date::{DateClock, DateEnvironmentInput, DatePlatform, LegacyTimeZone};
 use rtdb_types::{Anomaly, HostClock, Result};
 
-pub(crate) struct HostDatePlatform;
+pub struct HostDatePlatform;
 
 impl DatePlatform for HostDatePlatform {
     fn inputs(&self, initialized_at: i64, observed_at: i64) -> Result<DateEnvironmentInput> {

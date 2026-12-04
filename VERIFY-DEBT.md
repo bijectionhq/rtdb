@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(kafka-connect): Kafka ingestion owns its source factory` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-kafka-connect -p rtdb-host --all-features --tests`, `cargo check --locked -p rtdb-kafka-connect --no-default-features --lib` and `cargo test --locked -p rtdb-kafka-connect --lib factory::tests`.
+
 - `refactor(session): session owns held placement retry state` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node --tests` and `cargo test --locked -p rtdb-node --test native reopen`.
 - `refactor(index): own captured read snapshots` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-index --lib snapshot; cargo check --locked -p rtdb-session -p rtdb-query --tests.
 

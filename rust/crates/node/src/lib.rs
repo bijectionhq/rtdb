@@ -2,7 +2,7 @@
 
 mod arrow_flow;
 mod date_platform;
-pub use date_platform::default_timezone_id;
+pub use date_platform::{HostDatePlatform, default_timezone_id};
 mod session;
 mod catalog;
 mod config;
@@ -12,10 +12,6 @@ mod runtime;
 mod metrics;
 mod health;
 pub use health::{HealthChecks, HealthResponse};
-#[cfg(feature = "kafka-connect")]
-mod kafka_connect;
-#[cfg(feature = "kafka-connect")]
-pub use kafka_connect::{KafkaConnectSourceFactory, KafkaCredential, KafkaIndexerFactory};
 
 pub use session::PlacedQueryCapture;
 pub use sql_write::PlacedWrite;

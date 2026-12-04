@@ -36,12 +36,22 @@ pub fn source_factories(credentials: &Arc<dyn rtdb_keys::storage::crypt::source_
     }
     #[cfg(feature = "kafka-connect")]
     {
-        let factory = rtdb_node::KafkaConnectSourceFactory::new(Arc::clone(credentials), Arc::clone(memory), Arc::new(clock));
+        let factory = rtdb_kafka_connect::KafkaConnectSourceFactory::new(
+            Arc::clone(credentials), Arc::clone(memory), Arc::new(ConnectDateClock(clock)), &rtdb_node::HostDatePlatform,
+        );
         sources.insert("xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig".into(), Arc::new(factory));
     }
     #[cfg(not(any(feature = "pg-source", feature = "kafka-connect")))]
     let _ = (credentials, memory);
     sources
+}
+
+#[cfg(feature = "kafka-connect")]
+struct ConnectDateClock(&'static dyn rtdb_types::HostClock);
+
+#[cfg(feature = "kafka-connect")]
+impl rtdb_java_date::DateClock for ConnectDateClock {
+    fn now_millis(&self) -> i64 { rtdb_session::auth::Clock::now(&self.0).0.div_euclid(1000) }
 }
 
 /// The source credentials kept in the key home of `settings`' storage domain.
