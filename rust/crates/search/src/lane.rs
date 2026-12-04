@@ -13,7 +13,7 @@ use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool};
 use rtdb_types::{Anomaly, EventOp, Result, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
 
-use crate::{SearchRow, file::{BuildMode, IndexedRow, SearchPage, artefact_identity, write_group_as}, definitions::SearchDefinition};
+use crate::{SearchRow, file::{BuildMode, FileSpec, IndexedRow, SearchPage, artefact_identity, write_group_as}, definitions::SearchDefinition};
 use rtdb_index::input::{download, read_page};
 
 mod logical;
@@ -357,7 +357,7 @@ impl SearchBuilder {
                 rows
             });
             let mode = if history { BuildMode::History } else { BuildMode::Combined };
-            let (sections, _, tree) = write_group_as(&columns, members, &identity, Some(version), ceiling, file, Some(indexing), format, mode)?;
+            let (sections, _, tree) = write_group_as(&columns, members, FileSpec { identity: &identity, version: Some(version), ceiling, format }, file, Some(indexing), mode)?;
             match format {
                 crate::file::TREE_FORMAT_VERSION | crate::file::PACKED_FORMAT_VERSION | crate::file::LOGICAL_FORMAT_VERSION => {
                     let tree = tree.ok_or_else(|| fault("Search tree has no written root"))?;

@@ -15,7 +15,7 @@ use rtdb_types::AnomalyKind;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use crate::{SearchDefinition, file::{BuildMode, EncodedTreeLocator, FileDigestWriter, IndexedRow, LOGICAL_FORMAT_VERSION, LogicalDocument, SearchPage, SearchPosition, search_position, TextRevision, write_group_as}};
+use crate::{SearchDefinition, file::{BuildMode, EncodedTreeLocator, FileDigestWriter, FileSpec, IndexedRow, LOGICAL_FORMAT_VERSION, LogicalDocument, SearchPage, SearchPosition, search_position, TextRevision, write_group_as}};
 use super::{ArrowSearchPage, PageRows, SearchBuilder, fault, indexing_allowance, open_search_input};
 use super::forward::{ForwardFile, ForwardOutput};
 use crate::term_directory::{TermEdits, TermSummaries};
@@ -454,8 +454,7 @@ impl SearchBuilder {
                     Ok(PostingPage { page, number, columns: columns.len(), forward: &forward,
                         revisions: Vec::with_capacity(capacity), _scratch: scratch })
                 });
-                let (_, summaries, tree) = write_group_as(&columns, [counted], &identity, Some(version), None, &mut output,
-                    Some(indexing), LOGICAL_FORMAT_VERSION, BuildMode::Postings)?;
+                let (_, summaries, tree) = write_group_as(&columns, [counted], FileSpec { identity: &identity, version: Some(version), ceiling: None, format: LOGICAL_FORMAT_VERSION }, &mut output, Some(indexing), BuildMode::Postings)?;
                 let digest = output.into_digest();
                 let forward = forward.into_inner().and_then(|output| output.finish().ok());
                 let tree = tree.ok_or_else(|| fault("Logical search run has no written root"))?;
@@ -931,8 +930,7 @@ impl SearchBuilder {
         let (identity, columns, version) = (run_identity(slug, &index.id, index.version, &blocks, rebuild, &allocation), columns.to_vec(), index.version);
         let (locator, digest, summaries) = tokio::task::spawn_blocking(move || {
             let mut output = FileDigestWriter::new(BufWriter::new(File::create(&file).map_err(fault)?));
-            let (_, summaries, tree) = write_group_as(&columns, [[Ok(MergedRows(rows))]], &identity, Some(version), None, &mut output,
-                Some(indexing), LOGICAL_FORMAT_VERSION, BuildMode::Postings)?;
+            let (_, summaries, tree) = write_group_as(&columns, [[Ok(MergedRows(rows))]], FileSpec { identity: &identity, version: Some(version), ceiling: None, format: LOGICAL_FORMAT_VERSION }, &mut output, Some(indexing), BuildMode::Postings)?;
             let tree = tree.ok_or_else(|| fault("Logical search run has no written root"))?;
             Ok::<_, rtdb_types::Anomaly>((tree.encode(), output.into_digest(), summaries))
         }).await.map_err(fault)??;

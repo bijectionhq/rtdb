@@ -850,6 +850,7 @@ fn lower_bound(len: usize, before: impl Fn(usize) -> bool) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::FileSpec;
     use rtdb_format::{keys::TableSlug, log::proto::SearchRun};
     use rtdb_storage::{MemoryStore, ObjectStore};
     use rtdb_text::{Query, Scorer};
@@ -883,8 +884,7 @@ mod tests {
             op: EventOp::Put, values: vec![Some(tokens("invoice"))],
         }];
         let mut bytes = Vec::new();
-        let (_, _, written) = write_group_as(columns, [[Ok(Revised(rows))]], &identity, Some(1), None, &mut bytes, None,
-            LOGICAL_FORMAT_VERSION, BuildMode::Postings)?;
+        let (_, _, written) = write_group_as(columns, [[Ok(Revised(rows))]], FileSpec { identity: &identity, version: Some(1), ceiling: None, format: LOGICAL_FORMAT_VERSION }, &mut bytes, None, BuildMode::Postings)?;
         let encoded = written.unwrap().encode();
         let locator = TreeLocator::decode(&encoded.text).unwrap();
         let range = locator.root.range()?;
@@ -960,8 +960,7 @@ mod tests {
                 op: EventOp::Put, values: vec![Some(tokens(term))],
             }];
             let mut bytes = Vec::new();
-            let (sections, _, written) = write_group_as(&columns, [[Ok(rows)]], "erased", Some(1), None, &mut bytes, None,
-                PACKED_FORMAT_VERSION, BuildMode::Combined)?;
+            let (sections, _, written) = write_group_as(&columns, [[Ok(rows)]], FileSpec { identity: "erased", version: Some(1), ceiling: None, format: PACKED_FORMAT_VERSION }, &mut bytes, None, BuildMode::Combined)?;
             super::super::encode_tree_stats(&sections, written.unwrap().encode().text)
         };
         let erased = stats("salary")?;
@@ -1067,7 +1066,7 @@ mod tests {
         }).collect();
         rows.sort_unstable_by_key(|row| row.iid);
         let mut file = tempfile::tempfile().unwrap();
-        super::super::write_versioned_group(&columns, [[Ok(rows.clone())]], "tree", 42, None, &mut file, None, TREE_FORMAT_VERSION).unwrap();
+        super::super::write::write_group(&columns, [[Ok(rows.clone())]], FileSpec { identity: "tree", version: Some(42), ceiling: None, format: TREE_FORMAT_VERSION }, &mut file, None).unwrap();
         let encoded = EncodedTreeLocator::read(&mut file, TREE_FORMAT_VERSION).unwrap();
         let locator = TreeLocator::decode(&encoded.text).unwrap();
         assert_eq!(locator.encode(), encoded.text);
@@ -1122,7 +1121,7 @@ mod tests {
             }],
         }).collect::<Vec<_>>();
         let mut file = tempfile::tempfile().unwrap();
-        super::super::write_versioned_group(&columns, [[Ok(rows)]], "sparse", 1, None, &mut file, None, PACKED_FORMAT_VERSION)?;
+        super::super::write::write_group(&columns, [[Ok(rows)]], FileSpec { identity: "sparse", version: Some(1), ceiling: None, format: PACKED_FORMAT_VERSION }, &mut file, None)?;
         let encoded = EncodedTreeLocator::read(&mut file, PACKED_FORMAT_VERSION)?;
         let locator = TreeLocator::decode(&encoded.text).unwrap();
         file.rewind().unwrap();
@@ -1176,8 +1175,7 @@ mod tests {
             vec![Ok(vec![newer]), Ok(vec![older])],
             vec![Ok(vec![row(9, 2, EventOp::Put, Some("separate report"))])],
         ];
-        let (_, _, tree) = super::super::write_group_as(&columns, members, "pack", Some(1), None, &mut file, None,
-            PACKED_FORMAT_VERSION, super::super::BuildMode::Combined).unwrap();
+        let (_, _, tree) = super::super::write_group_as(&columns, members, FileSpec { identity: "pack", version: Some(1), ceiling: None, format: PACKED_FORMAT_VERSION }, &mut file, None, super::super::BuildMode::Combined).unwrap();
         let encoded = tree.unwrap().encode();
         let readback = EncodedTreeLocator::read(&mut file, PACKED_FORMAT_VERSION).unwrap();
         assert_eq!((encoded.length, &encoded.text), (readback.length, &readback.text));
@@ -1246,7 +1244,7 @@ mod tests {
             let columns = &all_columns[..field_count];
             let mut file = tempfile::tempfile().map_err(fault)?;
             let members = [[Ok(HistoryRows(0..before)), Ok(HistoryRows(before..after + 2))]];
-            write_group_as(columns, members, "history", Some(1), None, &mut file, None, LOGICAL_FORMAT_VERSION, BuildMode::History)?;
+            write_group_as(columns, members, FileSpec { identity: "history", version: Some(1), ceiling: None, format: LOGICAL_FORMAT_VERSION }, &mut file, None, BuildMode::History)?;
             let encoded = EncodedTreeLocator::read(&mut file, LOGICAL_FORMAT_VERSION)?;
             let locator = TreeLocator::decode(&encoded.text).unwrap();
             file.rewind().map_err(fault)?;

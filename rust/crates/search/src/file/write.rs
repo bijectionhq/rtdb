@@ -488,13 +488,23 @@ pub(super) fn coalesce(mut rectangles: Vec<[i64; 4]>) -> Vec<[i64; 4]> {
     merged
 }
 
+/// What a written search file is: its identity, the definition version it was built for, the recency ceiling its
+/// members share, and its format.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FileSpec<'a> {
+    pub(crate) identity: &'a str,
+    pub(crate) version: Option<i64>,
+    pub(crate) ceiling: Option<i64>,
+    pub(crate) format: i32,
+}
+
 pub(super) fn write_group<P, I>(
-    columns: &[String], members: impl IntoIterator<Item = P>, identity: &str, version: Option<i64>,
-    ceiling: Option<i64>, output: impl Write, reservation: Option<Arc<MemoryReservation>>, format: i32,
+    columns: &[String], members: impl IntoIterator<Item = P>, spec: FileSpec<'_>, output: impl Write,
+    reservation: Option<Arc<MemoryReservation>>,
 ) -> Result<Vec<Section>>
 where P: IntoIterator<Item = Result<I>>, I: SearchPage,
 {
-    write_group_as(columns, members, identity, version, ceiling, output, reservation, format, BuildMode::Combined).map(|(sections, _, _)| sections)
+    write_group_as(columns, members, spec, output, reservation, BuildMode::Combined).map(|(sections, _, _)| sections)
 }
 
 pub(crate) enum BuildError {
@@ -515,11 +525,12 @@ impl From<Anomaly> for BuildError {
 }
 
 pub(crate) fn write_group_as<P, I>(
-    columns: &[String], members: impl IntoIterator<Item = P>, identity: &str, version: Option<i64>,
-    ceiling: Option<i64>, output: impl Write, reservation: Option<Arc<MemoryReservation>>, format: i32, mode: BuildMode,
+    columns: &[String], members: impl IntoIterator<Item = P>, spec: FileSpec<'_>, output: impl Write,
+    reservation: Option<Arc<MemoryReservation>>, mode: BuildMode,
 ) -> Result<(Vec<Section>, TermSummaries, Option<super::tree_file::WrittenTree>)>
 where P: IntoIterator<Item = Result<I>>, I: SearchPage,
 {
+    let FileSpec { identity, version, ceiling, format } = spec;
     let builder = build_group(columns, members, ceiling, reservation, format, mode).map_err(BuildError::into_anomaly)?;
     let mut output = Output::File(Writer::new(output, format)?);
     let (sections, summaries, root) = builder.finish(columns, version, identity, &mut output)?;
@@ -670,8 +681,7 @@ mod tests {
 
         let mut actual = Vec::new();
         let memory = rtdb_columnar::MemoryBudget::new(1 << 16);
-        write_group_as(&columns, [[Ok(documents())]], "token-fixture", Some(1), None, &mut actual,
-            Some(memory.reserve(4096)?), format, BuildMode::Postings)?;
+        write_group_as(&columns, [[Ok(documents())]], FileSpec { identity: "token-fixture", version: Some(1), ceiling: None, format }, &mut actual, Some(memory.reserve(4096)?), BuildMode::Postings)?;
         assert_eq!(actual, expected);
         Ok(())
     }

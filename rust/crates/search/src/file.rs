@@ -55,7 +55,7 @@ pub(crate) use tree_file::{EncodedTreeLocator, MAX_ROOT_BYTES, TreeFile, TreeLoc
 pub(crate) use tree_file::LogicalDocument;
 pub(crate) use tree_rank::{TreeRankOrder, TreeRanked};
 pub(crate) use paged::PagedRanked;
-pub(crate) use write::{BuildMode, write_group_as};
+pub(crate) use write::{BuildMode, FileSpec, write_group_as};
 const NO_DOC: u32 = u32::MAX;
 const NULL_DOC: u32 = u32::MAX - 1;
 
@@ -351,17 +351,7 @@ pub(crate) fn build_query_pages<I: SearchPage>(
 pub fn write_group_search_file<P>(columns: &[String], members: impl IntoIterator<Item = P>, identity: &str, ceiling: Option<i64>, output: impl Write) -> Result<Vec<Section>>
 where P: IntoIterator<Item = Result<Vec<SearchRow>>>,
 {
-    write::write_group(columns, members, identity, None, ceiling, output, None, FORMAT_VERSION)
-}
-
-#[cfg(test)]
-pub(crate) fn write_versioned_group<P, I>(
-    columns: &[String], members: impl IntoIterator<Item = P>, identity: &str, version: i64,
-    ceiling: Option<i64>, output: impl Write, reservation: Option<Arc<rtdb_columnar::MemoryReservation>>, format: i32,
-) -> Result<Vec<Section>>
-where P: IntoIterator<Item = Result<I>>, I: SearchPage,
-{
-    write::write_group(columns, members, identity, Some(version), ceiling, output, reservation, format)
+    write::write_group(columns, members, FileSpec { identity, version: None, ceiling, format: FORMAT_VERSION }, output, None)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1000,7 +990,7 @@ mod tests {
         let tokens = vec!["term".to_string(); 79];
         let row = SearchRow { position: None, identity: None, iid: [1; 16], system_from: 1, valid_from: 1, valid_to: 10, op: EventOp::Put, values: vec![Some(tokens)] };
         let mut bytes = Vec::new();
-        write_versioned_group(&columns, [[Ok(vec![row])]], "owned-file", 13, None, &mut bytes, None, FORMAT_VERSION).unwrap();
+        write::write_group(&columns, [[Ok(vec![row])]], FileSpec { identity: "owned-file", version: Some(13), ceiling: None, format: FORMAT_VERSION }, &mut bytes, None).unwrap();
         let file = SearchFile::open(bytes, &columns).unwrap();
         assert!(file.matches_artefact("owned-file", 13));
         assert!(!file.matches_artefact("other-file", 13));
@@ -1314,7 +1304,7 @@ mod tests {
             ..row(1, 100, "tied", "search")
         });
         let mut bytes = Vec::new();
-        write_versioned_group(&columns, [[Ok(rows.to_vec())]], "positions", 1, None, &mut bytes, None, FORMAT_VERSION).unwrap();
+        write::write_group(&columns, [[Ok(rows.to_vec())]], FileSpec { identity: "positions", version: Some(1), ceiling: None, format: FORMAT_VERSION }, &mut bytes, None).unwrap();
         let file = SearchFile::open(bytes, &columns).unwrap();
         let events = file.events(&[1; 16]).unwrap();
         assert_eq!(events.iter().map(|event| event.position).collect::<Vec<_>>(), rows.iter().map(|row| row.position).collect::<Vec<_>>());
@@ -1458,7 +1448,7 @@ mod tests {
         }).collect();
         rows.sort_unstable_by_key(|row| row.iid);
         let mut on_disk = tempfile::tempfile().unwrap();
-        write_versioned_group(&columns, [[Ok(rows.clone())]], "remote-v14", 42, None, &mut on_disk, None, TREE_FORMAT_VERSION).unwrap();
+        write::write_group(&columns, [[Ok(rows.clone())]], FileSpec { identity: "remote-v14", version: Some(42), ceiling: None, format: TREE_FORMAT_VERSION }, &mut on_disk, None).unwrap();
         let encoded = EncodedTreeLocator::read(&mut on_disk, TREE_FORMAT_VERSION).unwrap();
         let locator = TreeLocator::decode(&encoded.text).unwrap();
         use std::io::{Read, Seek};
