@@ -23,14 +23,17 @@ theorem link_changes (trimmed floor entries after through seen : Nat) :
   simp [changes, Read.Changes.admitWindow, expired, retained, regressed, complete]
   split <;> rfl
 
-theorem link_changes_erasure_refused (cut seen : Nat) (erasure : Option Nat) (visible withheld : Bool) :
-    changes_erasure_refused cut seen erasure visible withheld ↔ RTDB.Read.Changes.erasureRefuses cut seen erasure visible withheld := by
+theorem link_changes_erasure_masks (atPosition seen : Nat) (erasure : Option Nat) (visible withheld : Bool) :
+    changes_erasure_masks atPosition seen erasure visible withheld ↔
+      RTDB.Read.Changes.erasureMasks atPosition seen erasure visible withheld := by
   cases erasure with
-  | none => cases visible <;> cases withheld <;> simp [changes_erasure_refused, RTDB.Read.Changes.erasureRefuses, RTDB.Read.Changes.groupVisible]
+  | none => cases visible <;> cases withheld <;>
+      simp [changes_erasure_masks, RTDB.Read.Changes.erasureMasks, RTDB.Read.Changes.groupVisible]
   | some position =>
     cases visible <;> cases withheld <;> by_cases withinSeen : position ≤ seen <;>
-      by_cases afterCut : cut < position <;>
-      simp [changes_erasure_refused, RTDB.Read.Changes.erasureRefuses, RTDB.Read.Changes.groupVisible, *]
+      by_cases atOrAfter : position ≤ atPosition <;>
+      simp [changes_erasure_masks, RTDB.Read.Changes.erasureMasks, RTDB.Read.Changes.groupVisible,
+        withinSeen, atOrAfter] <;> omega
 
 theorem link_pending (touches complete timeRemaining : Bool) :
     pending touches complete timeRemaining ↔ RTDB.Read.Changes.shouldWait touches complete timeRemaining = true := by

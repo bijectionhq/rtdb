@@ -35,7 +35,7 @@ theorem a_version_before_the_codec_window_is_unsupported :
     Recovery.Image.supported 4 2 ≠ true := by decide
 
 theorem a_change_group_cannot_ignore_an_erasure_after_its_cut :
-    RTDB.Read.Changes.groupVisible ⟨4, 6⟩ 4 ⟨true, false, some 5⟩ = .error .erasedUnderView := by
+    RTDB.Read.Changes.groupVisible ⟨4, 6⟩ 4 ⟨true, false, some 5⟩ = .ok false := by
   simp [RTDB.Read.Changes.groupVisible]
 
 theorem a_trace_cannot_acknowledge_unapplied_history :

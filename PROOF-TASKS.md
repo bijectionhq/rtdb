@@ -94,10 +94,10 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: resolve the cut on one head and check erasure on another; skip the erasure check.
 
 ## P11 A later erase masks; it no longer refuses
-- status: todo (event admission proof 1a4ff7f52d; row and retained feed laws open)
+- status: todo (event admission proof 1a4ff7f52d and retained feed laws written; row and trace laws open)
 - answered: retained change feeds mask earlier groups covered by an erase admitted at the observed head, including when a page ends before the erase.
-- source: `group_visible` masks those groups and the adapter reserves `Refusal.erased_under_view = 2`. The `changes_ignores_erasure` control targets the masking decision.
-- needs re-proof: `verification/verus/retained_change_history/kernel_laws.rs` `erasure_refusal_projects` and `group_inside_the_latest_erasure_is_refused` must prove masking against the new source.
+- source: `594ff31602` masks those groups in `group_visible` and reserves `Refusal.erased_under_view = 2` in the adapter. The `changes_ignores_erasure` control targets the masking decision.
+- proof: `erasure_mask_projects` and `group_inside_the_latest_erasure_is_masked` replace the refusal laws. They prove masking for visible, unwithheld groups strictly before an erase at or below the observed head, including past the page's end. The Lean correspondence checks the same boundaries.
 - answered: `Ref` omits the versions covered by an admitted erase (versions through that erase's admission time) and preserves later puts; the put at 30 is retained. The law text is fixed; the code is right.
 - question: The captured snapshot masks by `system_from <= t_e`, but the raw temporal fold processes same-time events by descending ordinal, before the erase at the lower ordinal becomes active (`rust/crates/temporal/src/lib.rs:183–221`).
   With an erase at `(32, 0)`, a put of the same IID at `(32, 1)`, and `cut = seen = 32`, `cap = 33`, the raw fold can emit the put while the captured mask omits it.

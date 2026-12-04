@@ -95,7 +95,7 @@ These names come from the current area manifests and their matching equivalence 
 | `readback_identity` | `link_matching_sequence` |
 | `reclaim_kernel` | `link_grantable`, `link_installed`, `link_may_install`, `link_interval_live`, `link_uncovered_beside`, `link_admit`, `link_classify_fault`, `link_clip_first`, `link_history_hold_due`, `link_history_floor_refuses`, `link_source_trim_bound`, `link_recovery_suffix` |
 | `replica_admission` | `link_confirm_barrier`, `link_fences_superseded` |
-| `retained_change_history` | `link_changes`, `link_changes_erasure_refused`, `link_pending` |
+| `retained_change_history` | `link_changes`, `link_changes_erasure_masks`, `link_pending` |
 | `search_member` | `link_begins_by` |
 | `search_visibility` | `link_merge_rule`, `link_can_shadow_rule` |
 | `search_windows` | `link_scans_document` |

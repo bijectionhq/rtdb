@@ -33,32 +33,31 @@ pub proof fn changes_projects_window(
         },
 {}
 
-pub open spec fn changes_erasure_refused(
-    cut: u64, seen: u64, erasure: Option<u64>, visible: bool, withheld: bool,
+pub open spec fn changes_erasure_masks(
+    at_position: u64, seen: u64, erasure: Option<u64>, visible: bool, withheld: bool,
 ) -> bool {
     visible && !withheld
-        && (erasure matches Some(position) && cut < position && position <= seen)
+        && (erasure matches Some(position) && at_position < position && position <= seen)
 }
 
-pub proof fn erasure_refusal_projects(
-    cut: u64, seen: u64, erasure: Option<u64>, visible: bool, withheld: bool,
+pub proof fn erasure_mask_projects(
+    cut: u64, seen: u64, at: u64, erasure: Option<u64>, visible: bool, withheld: bool,
 )
-    ensures changes_erasure_refused(cut, seen, erasure, visible, withheld) ==
-        (expected_visibility(Basis { cut, seen }, cut,
-            GroupAdmission { visible, withheld, latest_erasure: erasure })
-            == Err(Refusal::ErasedUnderView)),
+    ensures changes_erasure_masks(at, seen, erasure, visible, withheld) ==
+        (visible && !withheld && expected_visibility(Basis { cut, seen }, at,
+            GroupAdmission { visible, withheld, latest_erasure: erasure }) == Ok(false)),
 {}
 
-pub fn group_inside_the_latest_erasure_is_refused(
+pub fn group_inside_the_latest_erasure_is_masked(
     cut: u64, seen: u64, at: u64, erasure: u64,
 )
-    requires cut < erasure <= seen,
+    requires at <= cut < erasure <= seen,
 {
     let decision = group_visible(
         Basis { cut, seen }, at,
         GroupAdmission { visible: true, withheld: false, latest_erasure: Some(erasure) },
     );
-    assert(decision matches Err(refusal) && refusal is ErasedUnderView);
+    assert(decision == Ok(false));
 }
 
 pub fn group_before_an_applied_erasure_is_elided(
@@ -71,6 +70,26 @@ pub fn group_before_an_applied_erasure_is_elided(
         GroupAdmission { visible: true, withheld: false, latest_erasure: Some(erasure) },
     );
     assert(decision == Ok(false));
+}
+
+pub fn a_group_at_or_after_an_admitted_erase_remains_visible(cut: u64, seen: u64, at: u64, erasure: u64)
+    requires erasure <= at <= cut <= seen,
+{
+    let decision = group_visible(
+        Basis { cut, seen }, at,
+        GroupAdmission { visible: true, withheld: false, latest_erasure: Some(erasure) },
+    );
+    assert(decision == Ok(true));
+}
+
+pub fn an_erase_beyond_the_observed_head_cannot_mask(cut: u64, seen: u64, at: u64, erasure: u64)
+    requires at <= cut <= seen < erasure,
+{
+    let decision = group_visible(
+        Basis { cut, seen }, at,
+        GroupAdmission { visible: true, withheld: false, latest_erasure: Some(erasure) },
+    );
+    assert(decision == Ok(true));
 }
 
 pub fn admission_needs_every_position_through_the_observed_head(

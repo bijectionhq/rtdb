@@ -16,9 +16,11 @@
     "proof::changes::pending": "rust/crates/fold/src/changes.rs",
     "proof::kernel_laws::admission_needs_every_position_through_the_observed_head": "verification/verus/retained_change_history/kernel_laws.rs",
     "proof::kernel_laws::changes_projects_window": "verification/verus/retained_change_history/kernel_laws.rs",
-    "proof::kernel_laws::erasure_refusal_projects": "verification/verus/retained_change_history/kernel_laws.rs",
+    "proof::kernel_laws::erasure_mask_projects": "verification/verus/retained_change_history/kernel_laws.rs",
     "proof::kernel_laws::group_before_an_applied_erasure_is_elided": "verification/verus/retained_change_history/kernel_laws.rs",
-    "proof::kernel_laws::group_inside_the_latest_erasure_is_refused": "verification/verus/retained_change_history/kernel_laws.rs"
+    "proof::kernel_laws::group_inside_the_latest_erasure_is_masked": "verification/verus/retained_change_history/kernel_laws.rs",
+    "proof::kernel_laws::a_group_at_or_after_an_admitted_erase_remains_visible": "verification/verus/retained_change_history/kernel_laws.rs",
+    "proof::kernel_laws::an_erase_beyond_the_observed_head_cannot_mask": "verification/verus/retained_change_history/kernel_laws.rs"
   },
   "controls": {
     "wait_after_its_deadline": {

@@ -11,7 +11,6 @@ inductive Refusal
   | cursorExpired
   | regressed
   | incompleteHistory
-  | erasedUnderView
   | withheld
   deriving DecidableEq, Repr
 
@@ -26,9 +25,7 @@ def groupVisible (basis : Basis) (atPosition : Nat) (admission : GroupAdmission)
   else if admission.withheld then .error .withheld
   else match admission.latestErasure with
     | some erasure =>
-      if erasure ≤ basis.seen then
-        if basis.cut < erasure then .error .erasedUnderView
-        else .ok (decide (erasure ≤ atPosition))
+      if erasure ≤ basis.seen then .ok (decide (erasure ≤ atPosition))
       else .ok true
     | none => .ok true
 
@@ -71,17 +68,22 @@ theorem changes_exact (entries : List (Option (List G))) (admit : Basis → G �
     Nat.not_lt_of_ge applied, complete]
 
 theorem changes_erasure_basis (basis : Basis) (atPosition erasure : Nat)
-    (afterCut : basis.cut < erasure) (withinSeen : erasure ≤ basis.seen) :
-    groupVisible basis atPosition ⟨true, false, some erasure⟩ = .error .erasedUnderView := by
-  simp [groupVisible, withinSeen, afterCut]
+    (inPage : atPosition ≤ basis.cut) (afterCut : basis.cut < erasure) (withinSeen : erasure ≤ basis.seen) :
+    groupVisible basis atPosition ⟨true, false, some erasure⟩ = .ok false := by
+  have covered := Nat.lt_of_le_of_lt inPage afterCut
+  simp [groupVisible, withinSeen, Nat.not_le_of_lt covered]
 
 theorem pre_erase_groups_elided (basis : Basis) (atPosition erasure : Nat)
     (afterGroup : atPosition < erasure) (withinCut : erasure ≤ basis.cut) (applied : basis.cut ≤ basis.seen) :
     groupVisible basis atPosition ⟨true, false, some erasure⟩ = .ok false := by
-  simp [groupVisible, Nat.le_trans withinCut applied, Nat.not_lt_of_ge withinCut, Nat.not_le_of_lt afterGroup]
+  simp [groupVisible, Nat.le_trans withinCut applied, Nat.not_le_of_lt afterGroup]
 
-def erasureRefuses (cut seen : Nat) (erasure : Option Nat) (visible withheld : Bool) : Prop :=
-  groupVisible ⟨cut, seen⟩ cut ⟨visible, withheld, erasure⟩ = .error .erasedUnderView
+def erasureMasks (atPosition seen : Nat) (erasure : Option Nat) (visible withheld : Bool) : Prop :=
+  visible = true ∧ withheld = false ∧
+    groupVisible ⟨atPosition, seen⟩ atPosition ⟨visible, withheld, erasure⟩ = .ok false
+
+theorem erasure_mask_independent_of_page_end (cut anotherCut seen atPosition : Nat) (admission : GroupAdmission) :
+    groupVisible ⟨cut, seen⟩ atPosition admission = groupVisible ⟨anotherCut, seen⟩ atPosition admission := rfl
 
 structure KeyRange where
   start : List UInt8

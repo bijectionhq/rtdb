@@ -26,16 +26,16 @@
     "theorem": "link_pending"
   },
   {
-    "name": "rust_changes_erasure_refused_mismatch",
+    "name": "rust_changes_erasure_masks_group_at_the_erase_position",
     "file": "verification/verus/retained_change_history/kernel_laws.rs",
-    "find": "cut < position && position <= seen",
-    "replace": "cut <= position && position <= seen",
-    "theorem": "link_changes_erasure_refused"
+    "find": "at_position < position && position <= seen",
+    "replace": "at_position <= position && position <= seen",
+    "theorem": "link_changes_erasure_masks"
   },
   {
-    "name": "lean_changes_erasure_refused_mismatch",
-    "find": "erasureRefuses cut seen erasure visible withheld",
-    "replace": "erasureRefuses cut seen erasure false withheld",
-    "theorem": "link_changes_erasure_refused"
+    "name": "lean_changes_erasure_ignores_the_observed_head",
+    "find": "erasureMasks atPosition seen erasure visible withheld",
+    "replace": "erasureMasks atPosition 0 erasure visible withheld",
+    "theorem": "link_changes_erasure_masks"
   }
 ]
