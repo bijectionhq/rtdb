@@ -863,7 +863,7 @@ async fn every_object_of_a_replaced_file_is_punctured_whole_from_its_own_object_
     use rtdb_storage::sealing::keyrings::{Puncture, Successor};
     let (cell, writer, data) = one_row_of_many_erased().await;
     let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
-    let descriptor = catalog.tries(&table()).await.unwrap().descriptors()[0].clone();
+    let descriptor = catalog.tries(&table()).await.unwrap().descriptors().iter().find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
     let metadata = stored(descriptor.metadata.as_ref().expect("a flushed file has a metadata object"));
     assert!(opening_pages(&cell, &metadata).await.iter().all(|opens| *opens));
 
@@ -916,13 +916,13 @@ async fn a_sketch_page_is_found_through_its_locator() {
 }
 
 #[tokio::test]
-async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_ones() {
+async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_ones_and_the_job_refuses_to_rewrite_past_them() {
     use rtdb_storage::sealing::keyrings::{ObjectErasure, Puncture};
     let (cell, writer, data) = one_row_of_many_erased().await;
     let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
-    let descriptor = catalog.tries(&table()).await.unwrap().descriptors()[0].clone();
+    let descriptor = catalog.tries(&table()).await.unwrap().descriptors().iter().find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
     let holding = cell.storage.erased_data_pages(&catalog, &table(), &descriptor, &subjects).await.unwrap()
         .expect("the file has a page index");
     assert_eq!(holding.len(), 1, "one row is on one page: {holding:?}");
@@ -934,10 +934,10 @@ async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_one
     let audit = cell.storage.audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(audit.data_files > 0, "the page holding the erased row still opens: {audit:?}");
 
-    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
-    let opens = opening_pages(&cell, &data).await;
-    assert!(holding.iter().all(|page| !opens[*page as usize]), "the job punctured the leftover page: {opens:?}");
+    let refused = cell.storage.run_erasures(DATABASE).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_index::fold_meta::UNIT_UNREADABLE, "the whole-file rewrite cannot read the rows the wrong puncture lost: {refused:?}");
+    let audit = cell.storage.audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(audit.data_files > 0, "a refused pass records the leftover page clean nowhere: {audit:?}");
 }
 
 /// A writer with an armed erase at the deadline it records; returns the writer and the erase's receipt.
