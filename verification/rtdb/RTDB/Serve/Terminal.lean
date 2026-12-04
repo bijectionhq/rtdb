@@ -38,10 +38,17 @@ theorem decode_encode (memo : Memo) : decode (encode memo) = some memo := by
   have digestPart : (successor ++ digest).drop 16 = digest := List.drop_left' hs
   simp [decode, successorPart, digestPart, hs, hd]
 
+abbrev SplitChild := Nat × List UInt8
+
+inductive Cause where
+  | successor (memo : Memo)
+  | split (children : List SplitChild) (captureDigest : Bytes 32)
+  deriving DecidableEq
+
 structure Decision where
-  memo : Memo
+  cause : Cause
   position : Nat
-  systemTime : Int
+  systemTime : Option Int
   deriving DecidableEq
 
 inductive Record where
@@ -130,6 +137,7 @@ theorem only_a_dropped_register_produces_a_witness (record : Record) (decision :
 inductive Head where
   | hot | cold | moved | lost
   | terminal (endPosition : Nat) (bytes : List UInt8)
+  | split (endPosition : Nat) (children : List SplitChild)
 
 inductive Recorded where
   | openHead | otherEnd
@@ -138,23 +146,28 @@ inductive Recorded where
 
 def recorded : Head → Recorded
   | .hot | .cold => .openHead
-  | .moved | .lost => .otherEnd
+  | .moved | .lost | .split _ _ => .otherEnd
   | .terminal endPosition [] => .dropped endPosition
   | .terminal endPosition (first :: rest) =>
     match decode (first :: rest) with
     | some memo => .decided memo endPosition
     | none => .otherEnd
 
+def matchedEnd (decision : Decision) (head : Head) : Option Nat :=
+  match decision.cause, head with
+  | .successor expected, .terminal endPosition bytes =>
+    if decode bytes = some expected ∧ endPosition = decision.position then some endPosition else none
+  | .split expected _, .split endPosition children =>
+    if children = expected ∧ endPosition = decision.position then some endPosition else none
+  | _, _ => none
+
 def checked (head : Head) (witness : Option Decision) : Option Nat :=
   match head with
   | .terminal endPosition bytes =>
     match witness with
     | none => if bytes = [] then some endPosition else none
-    | some decision =>
-      match decode bytes with
-      | none => none
-      | some memo =>
-        if memo = decision.memo ∧ endPosition = decision.position then some endPosition else none
+    | some decision => matchedEnd decision head
+  | .split _ _ => witness.bind (fun decision => matchedEnd decision head)
   | _ => none
 
 theorem encoded_decision_reads_back (endPosition : Nat) (memo : Memo) :
@@ -168,33 +181,71 @@ theorem plain_drop_requires_an_empty_memo (endPosition reported : Nat) (bytes : 
   cases bytes <;> simp [checked]
 
 theorem terminal_drop_requires_the_same_memo_and_position
-    (endPosition reported : Nat) (bytes : List UInt8) (decision : Decision) :
+    (endPosition reported : Nat) (bytes : List UInt8) (decision : Decision) (memo : Memo)
+    (cause : decision.cause = .successor memo) :
     checked (.terminal endPosition bytes) (some decision) = some reported ↔
-      (decode bytes = some decision.memo ∧ endPosition = decision.position) ∧ endPosition = reported := by
-  cases decoded : decode bytes with
-  | none => simp [checked, decoded]
-  | some memo =>
-    by_cases same : memo = decision.memo ∧ endPosition = decision.position
-    · simp [checked, decoded, same]
-    · simp [checked, decoded, same]
+      (decode bytes = some memo ∧ endPosition = decision.position) ∧ endPosition = reported := by
+  by_cases same : decode bytes = some memo ∧ endPosition = decision.position <;>
+    simp [checked, matchedEnd, cause, same]
 
-theorem seal_needs_a_dropped_register (record : Record) (decision : Decision) :
-    checked (.terminal decision.position (encode decision.memo)) (droppedWitness record) =
-        some decision.position ↔
-      ∃ dropped, record = .dropped dropped ∧ decision.memo = dropped.memo ∧
-        decision.position = dropped.position := by
+theorem seal_needs_a_dropped_register (record : Record) (position : Nat) (memo : Memo) :
+    checked (.terminal position (encode memo)) (droppedWitness record) = some position ↔
+      ∃ dropped, record = .dropped dropped ∧ dropped.cause = .successor memo ∧
+        position = dropped.position := by
   cases record with
   | deciding _ => simp [droppedWitness, checked, encode]
   | refused _ _ => simp [droppedWitness, checked, encode]
   | sealed _ => simp [droppedWitness, checked, encode]
   | dropped actual =>
-    rw [droppedWitness, terminal_drop_requires_the_same_memo_and_position, decode_encode]
-    simp
+    cases cause : actual.cause with
+    | successor expected =>
+      rw [droppedWitness, terminal_drop_requires_the_same_memo_and_position _ _ _ _ _ cause, decode_encode]
+      simp [cause, eq_comm]
+    | split children digest => simp [droppedWitness, checked, matchedEnd, cause]
+
+theorem matched_split_end_has_the_same_ordered_children_and_position (decision : Decision)
+    (endPosition reported : Nat) (children : List SplitChild) :
+    matchedEnd decision (.split endPosition children) = some reported ↔
+      (∃ digest, decision.cause = .split children digest) ∧
+        endPosition = decision.position ∧ endPosition = reported := by
+  constructor
+  · intro checked
+    cases cause : decision.cause with
+    | successor memo => simp [matchedEnd, cause] at checked
+    | split expected digest =>
+      by_cases same : children = expected ∧ endPosition = decision.position
+      · have report : endPosition = reported := by simpa [matchedEnd, cause, same] using checked
+        have ordered : decision.cause = .split children digest :=
+          cause.trans (by rw [same.1])
+        exact ⟨⟨digest, ordered⟩, same.2, report⟩
+      · simp [matchedEnd, cause, same] at checked
+  · rintro ⟨⟨digest, cause⟩, position, report⟩
+    simp [matchedEnd, cause, position, report]
+
+theorem split_needs_a_matching_dropped_register (record : Record)
+    (endPosition reported : Nat) (children : List SplitChild) :
+    checked (.split endPosition children) (droppedWitness record) = some reported ↔
+      ∃ dropped digest, record = .dropped dropped ∧ dropped.cause = .split children digest ∧
+        endPosition = dropped.position ∧ endPosition = reported := by
+  cases record with
+  | deciding _ => simp [droppedWitness, checked]
+  | refused _ _ => simp [droppedWitness, checked]
+  | sealed _ => simp [droppedWitness, checked]
+  | dropped decision =>
+    change matchedEnd decision (.split endPosition children) = some reported ↔ _
+    rw [matched_split_end_has_the_same_ordered_children_and_position]
+    constructor
+    · rintro ⟨⟨digest, cause⟩, position, report⟩
+      exact ⟨decision, digest, rfl, cause, position, report⟩
+    · rintro ⟨dropped, digest, rfl, cause, position, report⟩
+      exact ⟨⟨digest, cause⟩, position, report⟩
 
 theorem nonterminal_head_cannot_witness_disposal (head : Head) (witness : Option Decision)
-    (nonterminal : ∀ position bytes, head ≠ .terminal position bytes) : checked head witness = none := by
+    (nonterminal : ∀ position bytes, head ≠ .terminal position bytes)
+    (nonsplit : ∀ position children, head ≠ .split position children) : checked head witness = none := by
   cases head with
   | terminal position bytes => exact False.elim (nonterminal position bytes rfl)
+  | split position children => exact False.elim (nonsplit position children rfl)
   | hot | cold | moved | lost => rfl
 
 #print axioms encoding_has_fixed_nonempty_length
@@ -208,6 +259,8 @@ theorem nonterminal_head_cannot_witness_disposal (head : Head) (witness : Option
 #print axioms plain_drop_requires_an_empty_memo
 #print axioms terminal_drop_requires_the_same_memo_and_position
 #print axioms seal_needs_a_dropped_register
+#print axioms matched_split_end_has_the_same_ordered_children_and_position
+#print axioms split_needs_a_matching_dropped_register
 #print axioms nonterminal_head_cannot_witness_disposal
 
 end RTDB.Serve.Terminal

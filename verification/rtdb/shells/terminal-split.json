@@ -1,0 +1,56 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/terminal.rs"
+      ],
+      "require": {
+        "each split child has an eligible completed fork reservation": "for \\(child, filter\\) in children \\{[\\s\\S]*?named\\.and_then\\(\\|named\\| named\\.value\\.provisioned\\)\\.filter\\(\\|reserved\\| reserved\\.is_fork\\) else \\{\\s*return Ok\\(refused\\(SplitChildRefusal::NotReserved\\)\\);\\s*\\};\\s*if reservation\\.access == rtdb_types::tenant_access::TenantAccess::Hidden \\{\\s*let retry = self\\.registers\\.retries\\(\\)\\.retry\\(self\\.cell\\(\\), &reservation\\.owner\\)\\.await\\?;\\s*let Some\\(retry\\) = retry\\.filter\\(\\|retry\\| retry\\.value\\.planned == Some\\(\\*child\\) && retry\\.value\\.request == reservation\\.request\\s*&& retry\\.value\\.outcome\\.is_some\\(\\) && retry\\.value\\.fork\\.as_ref\\(\\)\\.is_some_and\\(\\|fork\\| !fork\\.expired\\)\\)\\s*else \\{\\s*return Ok\\(refused\\(SplitChildRefusal::NotReserved\\)\\);\\s*\\};\\s*if self\\.fork_time\\(\\)\\.await\\?\\.0\\.div_euclid\\(1_000\\) >= retry\\.value\\.expires_at \\{\\s*return Ok\\(refused\\(SplitChildRefusal::NotReserved\\)\\);\\s*\\}\\s*\\}\\s*let child_log = self\\.logs\\.of\\(&reservation\\.pool\\)\\?\\.database\\(child\\.0\\);\\s*match child_log\\.head\\(\\)\\.await \\{\\s*Ok\\(head\\) => \\{\\s*super::checked\\(&child_log, &head\\.value\\)\\?;\\s*if matches!\\(head\\.value, logkeeper_contract::Head::End \\{ cause, \\.\\. \\}\\s*if !matches!\\(cause, logkeeper_contract::EndCause::Moved \\{ \\.\\. \\}\\)\\)\\s*\\{\\s*return Ok\\(refused\\(SplitChildRefusal::NotReserved\\)\\);\\s*\\}\\s*\\}\\s*Err\\(logkeeper_contract::Refusal::NotFound\\) => return Ok\\(refused\\(SplitChildRefusal::NotReserved\\)\\),",
+        "each split binds the fork lineage and birth to the closing cut and filter": "if !matches!\\(self\\.storage\\.child_birth\\(db, \\*child\\)\\.await\\?,\\s*rtdb_keys::storage::crypt::lineage::ChildBirth::Forked \\{ \\.\\. \\}\\)\\s*\\{\\s*return Ok\\(refused\\(SplitChildRefusal::NotReserved\\)\\);\\s*\\}\\s*let Some\\(birth\\) = self\\.storage\\.filtered_fork_birth\\(db, \\*child\\)\\.await\\? else \\{\\s*return Ok\\(refused\\(SplitChildRefusal::WrongFilter\\)\\);\\s*\\};\\s*if birth\\.position != decision\\.expected\\.position \\|\\| Some\\(birth\\.time_micros\\) != decision\\.expected\\.time_micros \\{\\s*return Ok\\(refused\\(SplitChildRefusal::WrongCut\\)\\);\\s*\\}\\s*if &birth\\.filter != filter \\{\\s*return Ok\\(refused\\(SplitChildRefusal::WrongFilter\\)\\);",
+        "replay addresses the decision register by database id": "pub async fn replay_terminal\\(&self, name: &str, db: Db, decision: TerminalDecision\\) -> Result<TerminalAnswer> \\{\\s*let reply = order::seal_terminal\\(&self\\.registers, self\\.cell\\(\\), &self\\.db_log\\(db\\), decision, TerminalMode::ReplayOnly, None\\)\\.await\\?;\\s*self\\.answer\\(name, db, reply\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/multi/src/agent.rs"
+      ],
+      "require": {
+        "a split reads the child birth object and selects its filtered fork": "fn filtered_fork_birth\\([\\s\\S]*?let Some\\(birth\\) = birth_object\\(agent\\.databases\\.storage\\(\\)\\.buffers\\(\\)\\.object_store\\(\\)\\.as_ref\\(\\), child\\.0\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s*let ColdRoot::Fork\\(fork\\) = birth\\.decode\\(\\)\\? else \\{ return Ok\\(None\\); \\};\\s*Ok\\(fork\\.filtered_child\\(parent\\.0, child\\.0\\)\\.map\\(\\|birth\\| ForkSelection \\{\\s*filter: birth\\.filter\\.clone\\(\\), position: birth\\.position, time_micros: birth\\.time\\.0,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold/src/placed_roots.rs"
+      ],
+      "require": {
+        "the filtered birth names both the parent and the child": "fn filtered_child\\(&self, parent: Uuid, child: Uuid\\) -> Option<&FilteredFork> \\{\\s*self\\.filtered\\.as_ref\\(\\)\\.filter\\(\\|birth\\| self\\.parent == parent && birth\\.owner == child\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/terminal/order.rs"
+      ],
+      "require": {
+        "split settlement and receipt replay use the same parent Exact check": "fn terminal_evidence\\([\\s\\S]*?TerminalEvidence::Exact\\(sealed\\) => WriterSeal::decode\\(sealed\\)\\.is_some_and\\(\\|writer\\| terminal_exact\\(log, decision, &writer, at\\)\\),[\\s\\S]*?fn keep_seal\\([\\s\\S]*?TerminalEvidence::Exact\\(sealed\\) => WriterSeal::decode\\(sealed\\)\\.is_some_and\\(\\|writer\\| terminal_exact\\(log, decision, &writer, at\\)\\),",
+        "the Exact evidence of a split verifies in the parent database": "fn terminal_exact\\([^\\n]*\\n\\s*exact\\(writer, at\\) && \\(matches!\\(decision\\.cause, TerminalCause::Successor\\(_\\)\\) \\|\\| writer\\.genesis\\.db\\.same_database\\(&log\\.db\\)\\)\\s*\\}",
+        "positive split settlement checks the actual fenced end": "matches!\\(cause, EndCause::Terminal \\{ last: None, \\.\\. \\} \\| EndCause::Split \\{ \\.\\. \\}\\)\\s*&& \\*end == at && \\*settled_chain == chain && head\\.version\\.0\\.checked_sub\\(1\\) == Some\\(writer_epoch\\)\\s*&& fence_only\\(&head\\.value, at\\)\\.is_some_and\\(\\|checkpoint\\|\\s*parked\\.verify\\(log\\.db\\.db, writer_epoch, at, chain, log\\.verifier\\.as_ref\\(\\)\\)\\.as_ref\\(\\) == Some\\(checkpoint\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/multi/src/lifecycle_api.rs"
+      ],
+      "require": {
+        "a dropped terminal database replays through its retained decision": "async fn seal_terminal\\([\\s\\S]*?Ok\\(Err\\(reason @ Reason::Gone\\(_\\)\\)\\) => \\{[\\s\\S]*?\\.filter\\(\\|route\\| caller\\.admits\\(&route\\.value\\.pool\\)\\)\\.ok_or_else\\(\\|\\| reason\\.clone\\(\\)\\)\\?;\\s*if !self\\.registers\\(\\)\\.terminals\\(\\)\\.terminal\\(self\\.cell\\(\\), db\\)\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?\\s*\\.is_some_and\\(\\|record\\| record\\.value\\.replay\\(\\)\\.is_some\\(\\)\\)\\s*\\{\\s*return Err\\(reason\\);\\s*\\}\\s*let act = Act::ReplayTerminal \\{ name: name\\.clone\\(\\), db, decision \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/validate.rs"
+      ],
+      "require": {
+        "a split receipt preserves the asked cause and verifies its parent Exact seal": "fn terminal_sealed\\([\\s\\S]*?sealed\\.cause != asked\\.cause\\.as_ref\\(\\)\\.map\\(proto::terminal_sealed::Cause::from\\)\\s*\\|\\| sealed\\.capture_digest != asked\\.capture_digest \\|\\| sealed\\.r#final != asked\\.expected_head[\\s\\S]*?if matches!\\(asked\\.cause, Some\\(proto::seal_terminal_request::Cause::Split\\(_\\)\\)\\) \\{\\s*let \\(genesis, _\\) = crate::protocol::seal_evidence::decode\\(evidence, None\\)[\\s\\S]*?if sealed\\.database_id\\.as_ref\\(\\) != genesis\\.db\\.db\\.0\\.to_be_bytes\\(\\) \\{[\\s\\S]*?custody_seal\\(Some\\(evidence\\), at\\)\\s*\\}"
+      }
+    }
+  ]
+}

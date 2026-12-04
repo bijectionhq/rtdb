@@ -12,6 +12,7 @@ structure Evidence where
   hasGenesis : Bool
   span : Option (Nat × Nat)
   genesisEnd : Nat
+  genesisDatabase : Nat
 
 def bindsCut (evidence : Evidence) (cut : Nat) : Prop :=
   match evidence.kind, evidence.span with
@@ -487,6 +488,69 @@ theorem a_terminal_register_replays_the_same_kept_evidence_after_drop
     (parked : Option ParkedFence) (otherSeal : Option Evidence) :
     replayKept (.dropped decision) (keepTerminalEvidence (some first) parked otherSeal) =
       replayKept (.sealed decision) (some first) := rfl
+
+open RTDB.Serve.Terminal in
+noncomputable def recoverSplit (verifiedUnderGenesis : Evidence → Prop)
+    (trusted : Nat → FenceReply → Prop) (quorum : Nat) (cut : FenceCut)
+    (decision : Decision) (head : Head) (kept : Option TerminalEvidence)
+    (settledCheckpoint : Option FenceCheckpoint) : TerminalRecovery :=
+  match decision.cause with
+  | .successor _ => .deciding
+  | .split _ _ =>
+    if 0 < cut.through ∧ decision.position = cut.through ∧ decision.systemTime.isSome = true then
+      recoverTerminal (fun seal => verifiedUnderGenesis seal ∧ seal.genesisDatabase = cut.database)
+        trusted quorum cut (matchedEnd decision head) kept settledCheckpoint
+    else .deciding
+
+open RTDB.Serve.Terminal in
+theorem split_recovery_requires_a_matching_timed_end_and_verified_evidence
+    {verifiedUnderGenesis : Evidence → Prop} {trusted : Nat → FenceReply → Prop}
+    {quorum : Nat} {cut : FenceCut} {decision : Decision} {head : Head}
+    {kept : Option TerminalEvidence} {settledCheckpoint : Option FenceCheckpoint}
+    (sealed : recoverSplit verifiedUnderGenesis trusted quorum cut decision head kept settledCheckpoint = .sealed) :
+    (∃ children digest, decision.cause = .split children digest) ∧
+      0 < cut.through ∧ decision.position = cut.through ∧ decision.systemTime.isSome = true ∧
+      matchedEnd decision head = some cut.through ∧
+      terminalEvidenceAdmitted (fun seal => verifiedUnderGenesis seal ∧ seal.genesisDatabase = cut.database)
+        trusted quorum cut settledCheckpoint kept := by
+  cases cause : decision.cause with
+  | successor memo => simp [recoverSplit, cause] at sealed
+  | split children digest =>
+    by_cases timed : 0 < cut.through ∧ decision.position = cut.through ∧ decision.systemTime.isSome = true
+    · have recovered : recoverTerminal
+          (fun seal => verifiedUnderGenesis seal ∧ seal.genesisDatabase = cut.database)
+          trusted quorum cut (matchedEnd decision head) kept settledCheckpoint = .sealed := by
+        simpa [recoverSplit, cause, timed] using sealed
+      obtain ⟨bound, ready⟩ := (terminal_recovery_requires_the_original_end_and_kept_evidence_at_a_positive_cut
+        _ trusted quorum cut _ kept settledCheckpoint).mp recovered
+      exact ⟨⟨children, digest, cause⟩, timed.1, timed.2.1, timed.2.2, bound,
+        ready.resolve_left (Nat.ne_of_gt timed.1)⟩
+    · simp [recoverSplit, cause, timed] at sealed
+
+open RTDB.Serve.Terminal in
+theorem a_split_receipt_replays_the_same_verified_positive_cut
+    {verifiedUnderGenesis : Evidence → Prop} {trusted : Nat → FenceReply → Prop}
+    {quorum : Nat} {cut : FenceCut} {decision : Decision} {head : Head}
+    {kept : Option TerminalEvidence} {settledCheckpoint : Option FenceCheckpoint}
+    (sealed : recoverSplit verifiedUnderGenesis trusted quorum cut decision head kept settledCheckpoint = .sealed) :
+    ∃ evidence, kept = some evidence ∧
+      replayKept (.sealed decision) kept = some (decision, evidence) ∧
+      replayKept (.dropped decision) kept = some (decision, evidence) ∧
+      match evidence with
+      | .exact seal => seal.genesisDatabase = cut.database ∧
+          custodyAdmitted verifiedUnderGenesis cut.through (some seal)
+      | .fenceBacked parked => settledCheckpoint = some parked.checkpoint ∧
+          terminalFenceAdmitted trusted quorum cut parked := by
+  obtain ⟨_, _, _, _, _, checked⟩ := split_recovery_requires_a_matching_timed_end_and_verified_evidence sealed
+  cases kept with
+  | none => exact False.elim checked
+  | some evidence =>
+    refine ⟨evidence, rfl, rfl, rfl, ?_⟩
+    cases evidence with
+    | exact seal =>
+      obtain ⟨kind, ⟨signature, database⟩, span⟩ := checked
+      exact ⟨database, kind, signature, span⟩
+    | fenceBacked parked => exact checked
 
 def hourMicros : Nat := 3600000000
 

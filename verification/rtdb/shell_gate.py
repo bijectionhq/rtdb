@@ -685,12 +685,56 @@ class ShellTests(unittest.TestCase):
             ("terminal expected time compares the full options", "-> bool { expected == recorded }",
              ("-> bool { recorded.is_none() || expected == recorded }",)),
             ("the successor check uses lineage and refuses an unrecorded cut",
-             "let birth = self.storage.child_birth(db, decision.successor).await?;",
-             ("let birth = self.same_pool_child_birth(db, decision.successor).await?;",)),
+             "let birth = self.storage.child_birth(db, successor).await?;",
+             ("let birth = self.same_pool_child_birth(db, successor).await?;",)),
             ("a cut with no batch time returns absence", "if position == 0 { return Ok(None); }",
              ("if position == 0 { return Err(unretained()); }",)),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, changes)
+
+    def test_split_children_require_their_reserved_fork_at_the_exact_cut(self):
+        for law, original, replacement in (
+            ("each split child has an eligible completed fork reservation",
+             "retry.value.request == reservation.request", "true"),
+            ("each split child has an eligible completed fork reservation",
+             "retry.value.outcome.is_some()", "true"),
+            ("each split child has an eligible completed fork reservation",
+             ">= retry.value.expires_at", "> retry.value.expires_at"),
+            ("each split binds the fork lineage and birth to the closing cut and filter",
+             "self.storage.child_birth(db, *child).await?", "ChildBirth::Forked { at: 0, as_of: None }"),
+            ("each split binds the fork lineage and birth to the closing cut and filter",
+             "birth.position != decision.expected.position || Some(birth.time_micros) != decision.expected.time_micros",
+             "birth.position != decision.expected.position"),
+            ("each split binds the fork lineage and birth to the closing cut and filter",
+             "if &birth.filter != filter {", "if false {"),
+            ("the filtered birth names both the parent and the child",
+             "self.parent == parent && birth.owner == child", "self.parent == parent"),
+        ):
+            self.check_rejected_replacements("terminal-split", law, original, (replacement,))
+
+    def test_split_disposal_and_replay_bind_the_ordered_decision_and_its_evidence(self):
+        self.check_rejected_replacements(
+            "terminal-disposal", "the register drop agrees on the memo identity and expected position",
+            "successors.len() == children.len() && successors.iter().zip(children)",
+            ("successors.iter().zip(children)",
+             "successors.len() == children.len() && successors.iter().zip(children.iter().rev())"),
+        )
+        self.check_rejected_replacements(
+            "terminal-disposal", "the register drop agrees on the memo identity and expected position",
+            "filter.split_bytes().is_ok_and(|bytes| bytes.as_slice() == opaque.as_ref())", ("true",),
+        )
+        for law, original, replacement in (
+            ("the Exact evidence of a split verifies in the parent database",
+             "writer.genesis.db.same_database(&log.db)", "true"),
+            ("positive split settlement checks the actual fenced end",
+             "EndCause::Terminal { last: None, .. } | EndCause::Split { .. }", "EndCause::Terminal { last: None, .. }"),
+            ("a split receipt preserves the asked cause and verifies its parent Exact seal",
+             "sealed.cause != asked.cause.as_ref().map(proto::terminal_sealed::Cause::from)", "false"),
+            ("a dropped terminal database replays through its retained decision",
+             "let act = Act::ReplayTerminal { name: name.clone(), db, decision };",
+             "let act = Act::SealTerminal { name: name.clone(), decision, replay };"),
+        ):
+            self.check_rejected_replacements("terminal-split", law, original, (replacement,))
 
     def test_feed_rejects_a_page_from_another_head(self):
         read = "let mut page = change_page(self.change_source(&head), request).await?;"
@@ -838,7 +882,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_terminal_register_cannot_refuse_a_sealed_decision(self):
-        deciding = "TerminalRecord::Deciding(decision) => Some(TerminalRecord::Refused { decision: *decision, refusal }),"
+        deciding = "TerminalRecord::Deciding(decision) => Some(TerminalRecord::Refused { decision: decision.clone(), refusal }),"
         self.check_rejected_replacements(
             "terminal-disposal", "only deciding can become refused",
             deciding, (deciding.replace("TerminalRecord::Deciding(decision)", "TerminalRecord::Deciding(decision) | TerminalRecord::Sealed(decision)"),),

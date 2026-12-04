@@ -37,6 +37,7 @@
 | Held row admission correspondence, retired at `6b28d62a2d` | `node/src/node/owned_rows.rs` and the owned row history API | Historical `system_time` mount and `shells/held-rows.json` at `6b28d62a2d^` |
 | P22 terminal decision, replay, and disposal | `directory/src/registers/terminal.rs` `TerminalRecord` and `TerminalRegisters::drop_terminal`, `log/src/terminal.rs` `TerminalMemo::{encode, decode}` and `recorded`, `directory/src/log_ended.rs` `LogEnded::{checked, read}` | `RTDB.Serve.Terminal` and `shells/terminal-disposal.json` |
 | P22 successor manifests and expected cut | `writer/src/{domain/lineage,multi/roots,head}.rs` and `cell/src/{decide,lifecycle/terminal}.rs` | `RTDB.Serve.TerminalSuccessor` and `shells/terminal-successor.json` |
+| Terminal split correspondence | `cell/src/lifecycle/terminal{.rs,/order.rs}`, `multi/src/{agent,lifecycle_api}.rs`, `fold/src/placed_roots.rs`, `store/src/directory/{log_ended.rs,registers/terminal.rs}`, and `adapter-server/src/protocol/validate.rs` | `RTDB.Serve.{TerminalSuccessor,Terminal,SealEvidence}` and `shells/{terminal-split,terminal-disposal,seal-evidence}.json` |
 | Held access path correspondence, retired at `6b28d62a2d` | `node/src/node/owned_paths.rs` and the owned path API | Historical `system_time` mount and `shells/held-paths.json` at `6b28d62a2d^` |
 | P23 ordered-index chain, structural replay, and erasure gate | `ordered-index/src/pack.rs` `PackSpan::decode`, `chain`, `PackPages::read`, `ordered-index/src/maintenance.rs` frontier, tail, replay and publication, and `ordered-index/src/tree.rs` `decode_opened_page` | `RTDB.Repr.OrderedPack` and `shells/ordered-packs.json` |
 | P24 in-writer roll | `log/src/{seat_writer,db_log}.rs`, `writer/src/multi/{seat,fork,fresh,park,adapter_submit}.rs`, and the Logkeeper revision pinned by `rust/Cargo.lock` | `RTDB.Writer.SeatRoll`, `shells/seat-roll.json`, and `dependencies/logkeeper-seat-roll.json` |
@@ -259,8 +260,15 @@ Offline terminal verification checks the certified cut against the receipt's dat
 Parked heads also bind the observation's scope, basis and root.
 The batch verifier accepts only the Exact arm.
 The terminal register preserves the kept evidence when it records Dropped.
-Public replay after name unbinding remains open under SEALREC-v1.
+Terminal split correspondence binds the new database-ID replay route when name resolution returns Gone and the authorized route and terminal decision are retained.
 
 P22 binds the fork witness to both lineage manifests and the exact coordinates written before the birth root.
 The parked path checks the recorded time, including absence, and the successor before ordering the terminal decision.
-The already-ended path can still reach the ordering call and remains open under the successor and expected-time obligation.
+A new order on an already-ended plain drop can still write a deciding register before it is refused.
+That case remains blocked under the successor and expected-time obligation.
+
+The split check reads each completed fork reservation, both lineage manifests and the immutable filtered birth.
+It compares the birth position, recorded time and filter with the order.
+The split disposal witness requires the exact end and ordered child IDs and filter bytes from the dropped decision.
+For a positive split cut, settlement and receipt replay use the parent's Exact writer evidence or the verified FenceBacked checkpoint.
+The same kept receipt is replayed from both the sealed and dropped register states.

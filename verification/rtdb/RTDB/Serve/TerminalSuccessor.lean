@@ -78,6 +78,53 @@ theorem a_mismatched_fork_names_its_own_cut (cut expected : Cut)
 
 theorem unrecorded_cannot_pass_as_a_fork (expected : Cut) : successor .unrecorded expected = .unrecorded := rfl
 
+inductive ForkReservation where
+  | missing
+  | attached
+  | hidden (retryMatches settled unexpired : Bool)
+
+def ForkReservation.completed : ForkReservation → Bool
+  | .missing => false
+  | .attached => true
+  | .hidden retryMatches settled unexpired => retryMatches && settled && unexpired
+
+structure FilteredBirth where
+  parent : Nat
+  child : Nat
+  position : Nat
+  time : Int
+  filter : List UInt8
+
+def splitChild (parent child : Nat) (filter : List UInt8) (closing : Cut)
+    (reservation : ForkReservation) (childEligible listed : Bool)
+    (lineage : Option Birth) (filtered : Option FilteredBirth) : Bool :=
+  reservation.completed && childEligible &&
+    match childBirth parent listed lineage, filtered with
+    | .forked _, some birth => decide
+        (birth.parent = parent ∧ birth.child = child ∧ birth.position = closing.position ∧
+          some birth.time = closing.time ∧ birth.filter = filter)
+    | _, _ => false
+
+theorem a_split_child_matches_the_completed_filtered_fork_at_the_exact_cut
+    (parent child : Nat) (filter : List UInt8) (closing : Cut)
+    (reservation : ForkReservation) (childEligible listed : Bool)
+    (lineage : Option Birth) (filtered : Option FilteredBirth) :
+    splitChild parent child filter closing reservation childEligible listed lineage filtered = true ↔
+      reservation.completed = true ∧ childEligible = true ∧
+        (∃ cut, listed = true ∧ lineage = some (.fork parent cut)) ∧
+        (∃ birth, filtered = some birth ∧ birth.parent = parent ∧ birth.child = child ∧
+          birth.position = closing.position ∧ some birth.time = closing.time ∧ birth.filter = filter) := by
+  have forkWitness : (∃ cut, childBirth parent listed lineage = .forked cut) ↔
+      ∃ cut, listed = true ∧ lineage = some (.fork parent cut) := by
+    constructor
+    · rintro ⟨cut, witness⟩
+      exact ⟨cut, (a_recorded_fork_requires_both_manifests parent listed lineage cut).mp witness⟩
+    · rintro ⟨cut, witness⟩
+      exact ⟨cut, (a_recorded_fork_requires_both_manifests parent listed lineage cut).mpr witness⟩
+  rw [← forkWitness]
+  cases observed : childBirth parent listed lineage <;> cases filtered <;>
+    simp [splitChild, observed, and_assoc]
+
 def expectedTime (expected recorded : Option Int) : Bool := decide (expected = recorded)
 
 theorem an_expected_time_checks_exactly_the_recorded_option (expected recorded : Option Int) :
