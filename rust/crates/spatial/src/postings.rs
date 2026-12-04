@@ -1,4 +1,3 @@
-use std::fs::File;
 use std::future::Future;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::ops::Range;
@@ -139,7 +138,7 @@ impl Postings {
 
     pub(crate) fn write(
         mut self,
-        file: File,
+        open_writer: impl FnOnce(&Schema, u64, &Arc<MemoryBudget>) -> Result<ArrowFileWriter>,
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<(u64, Vec<u8>)> {
         let schema = Arc::new(schema());
@@ -173,9 +172,7 @@ impl Postings {
         let directory_bytes = page_count * PAGE_ENTRY_BYTES;
         let _pages = memory.reserve(page_count * size_of::<Page>())?;
         let mut pages = Vec::with_capacity(page_count);
-        let mut writer = ArrowFileWriter::new_bounded_reserved(
-            file, &schema, MAX_FILE_BYTES - directory_bytes as u64, memory,
-        )?;
+        let mut writer = open_writer(&schema, MAX_FILE_BYTES - directory_bytes as u64, memory)?;
         for start in (0..count).step_by(BATCH_ROWS) {
             check()?;
             let length = (count - start).min(BATCH_ROWS);
@@ -432,7 +429,7 @@ fn posting_decoder(footer: &[u8], data_end: u64) -> Result<PageDecoder> {
 }
 
 fn write_directory(
-    mut file: File,
+    mut file: impl Read + Write + Seek,
     pages: &[Page],
     memory: &Arc<MemoryBudget>,
     check: &impl Fn() -> Result<()>,
@@ -612,6 +609,7 @@ mod tests {
     use bytes::Bytes;
     use geometry::KeyRange;
     use rtdb_columnar::MemoryBudget;
+    use rtdb_format::ipc::ArrowFileWriter;
     use rtdb_types::Iid;
     use tokio_util::sync::CancellationToken;
 
@@ -648,7 +646,11 @@ mod tests {
         postings.append(SELECTED, WANTED, &(SELECTED_CELL..2 * SELECTED_CELL).collect::<Vec<_>>()).unwrap();
         postings.append(OTHER, Iid([2; 16]), &[SELECTED_CELL]).unwrap();
         let file = tempfile::NamedTempFile::new().unwrap();
-        let (length, stats) = postings.write(file.reopen().unwrap(), &CancellationToken::new()).unwrap();
+        let output = file.reopen().unwrap();
+        let (length, stats) = postings.write(
+            |schema, limit, memory| ArrowFileWriter::new_bounded_reserved(output, schema, limit, memory),
+            &CancellationToken::new(),
+        ).unwrap();
         let bytes = std::fs::read(file.path()).unwrap();
         assert_eq!(length, bytes.len() as u64);
         let root = Root::decode(&stats, length).unwrap();
@@ -674,7 +676,11 @@ mod tests {
         postings.append(SELECTED, WANTED, &[9]).unwrap();
         postings.append(OTHER, Iid::MAX, &[1, 5, 9]).unwrap();
         let file = tempfile::NamedTempFile::new().unwrap();
-        let (length, stats) = postings.write(file.reopen().unwrap(), &CancellationToken::new()).unwrap();
+        let output = file.reopen().unwrap();
+        let (length, stats) = postings.write(
+            |schema, limit, memory| ArrowFileWriter::new_bounded_reserved(output, schema, limit, memory),
+            &CancellationToken::new(),
+        ).unwrap();
         let root = Root::decode(&stats, length).unwrap();
         let bytes = Bytes::from(std::fs::read(file.path()).unwrap());
         let ranges = [

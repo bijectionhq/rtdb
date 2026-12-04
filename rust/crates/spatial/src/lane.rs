@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use geometry::GeometryWork;
-use rtdb_format::{data::EventBatch, keys::ArtefactOwner, log::proto::ArtefactRecord};
+use rtdb_format::{data::EventBatch, ipc::ArrowFileWriter, keys::ArtefactOwner, log::proto::ArtefactRecord};
 use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactJob, ArtefactKind, ArtefactSource};
 use rtdb_index::input;
@@ -179,7 +179,10 @@ impl Builder {
                 .create_new(true)
                 .open(&bundle)
                 .map_err(fault)?;
-            let (size, root) = postings.write(writer, &cancel)?;
+            let (size, root) = postings.write(
+                |schema, limit, memory| ArrowFileWriter::new_bounded_reserved(writer, schema, limit, memory),
+                &cancel,
+            )?;
             Ok((size, root, rtdb_index::derived::staged_file_sha256(&bundle)?))
         })
         .await
