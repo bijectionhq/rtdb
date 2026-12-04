@@ -13,7 +13,6 @@ use rtdb_index::parent_roots::ParentRoots;
 use rtdb_writer::{DomainStorage, MultiDatabase};
 use rtdb_directory::{Domain, Pool, Registers};
 use rtdb_identity::Clock as _;
-use rtdb_erasure::Collector;
 use rtdb_directory::registers::member::{MemberKey, MemberRecord, MemberRole};
 use rtdb_identity::{NodeIdentity, admit_pool};
 use rtdb_types::Result;
