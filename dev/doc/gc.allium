@@ -174,7 +174,7 @@ entity UnrootedPublication {
     -- Objects a `Publish` names, recorded with the position the record takes before the writer appends it.
     -- Collection keeps them until a root of the database reaches that position, then drops the entry: that root names them, or a later publication retired them, or the append never landed.
     -- A database left cold after a fenced writer epoch's last `Publish` keeps them however long it stays cold.
-    -- See: writer/src/domain/unrooted.rs, writer/src/multi/flush.rs (publish_derived)
+    -- See: storage/src/unrooted.rs, writer/src/multi/flush.rs (publish_derived)
     database: Bytes
     at: Integer
     objects: Set<StoredObject>

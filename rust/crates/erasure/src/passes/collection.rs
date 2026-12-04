@@ -750,9 +750,9 @@ impl Reclamation<'_> {
             .and_then(|registry| registry.live.iter().map(|(through, _)| *through).max());
         let cut = crate::erasure_writer::roots::newest_root(store, db).await?.map(|root| root.root_publish.through.0);
         let newest = registered.max(cut);
-        let entries = crate::erasure_writer::domain::unrooted::entries(store, db).await?;
+        let entries = rtdb_storage::unrooted::entries(store, db).await?;
         if let Some(through) = newest && entries.iter().any(|entry| entry.at <= through) {
-            crate::erasure_writer::domain::unrooted::settle(store, db, through).await?;
+            rtdb_storage::unrooted::settle(store, db, through).await?;
         }
         let mut kept = BTreeSet::new();
         for entry in entries.iter().filter(|entry| newest.is_none_or(|through| entry.at > through)) {
@@ -849,7 +849,7 @@ impl Reclamation<'_> {
         let mut retired = BTreeSet::new();
         let refs: Vec<DbRoot> = roots.iter().map(|(through, digest)| db_root(db_id, *through, *digest)).collect();
         self.reach(&refs, &mut retired).await?;
-        for entry in crate::erasure_writer::domain::unrooted::entries(store, db_id).await? {
+        for entry in rtdb_storage::unrooted::entries(store, db_id).await? {
             for object in entry.objects {
                 retired.insert(ObjectKey::new(object)?);
             }
@@ -953,7 +953,7 @@ impl Reclamation<'_> {
         let database_id: String = rtdb_index::catalog::roots::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
         let mut prefixes = vec![
             format!("{PAGES}/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()), format!("db/{db_id}"),
-            crate::erasure_writer::domain::unrooted::manifest_prefix(db_id),
+            rtdb_storage::unrooted::manifest_prefix(db_id),
             crate::erasure_writer::domain::tags::prefix(db_id), retirements::records_prefix(db_id), retirement_seals::seals_prefix(db_id),
             crate::erasure_writer::domain::receipt_seals::prefix(self.storage.domain_name(), db_id),
         ];
@@ -1214,7 +1214,7 @@ impl Reclamation<'_> {
                 for (_, record) in retirements::pending(store, db).await? {
                     accounted.extend(record.retired()?.into_iter().chain(record.added()?));
                 }
-                for entry in crate::erasure_writer::domain::unrooted::entries(store, db).await? {
+                for entry in rtdb_storage::unrooted::entries(store, db).await? {
                     for object in entry.objects { accounted.insert(ObjectKey::new(object)?); }
                 }
                 let lineage = lineage::lineage(store, db).await?;

@@ -3897,7 +3897,7 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     let (keys, sealing) = writer.options.units.publication(crate::domain::WriterUploadTag::new(cell.store.clone(), DATABASE, Some(0)));
     sealing.put_unit(&rtdb_storage::UnitName::new(file.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"published")).await.unwrap();
     keys.publish().await.unwrap();
-    crate::domain::record_unrooted(cell.store.as_ref(), DATABASE, rooted + 1, std::slice::from_ref(&file)).await.unwrap();
+    rtdb_storage::unrooted::record(cell.store.as_ref(), DATABASE, rooted + 1, std::slice::from_ref(&file)).await.unwrap();
 
     collect_all(&cell).await;
     cell.at(10 + 60_000_005);

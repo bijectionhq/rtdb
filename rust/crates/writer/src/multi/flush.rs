@@ -196,7 +196,7 @@ impl CutUpload {
                 .map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?);
             let records = flush_cut(&self.frozen, through, &self.catalog, &stores, &self.memory, self.seed).await?;
             let keys = records.iter().map(published_keys).collect::<Result<Vec<_>>>()?.concat();
-            crate::domain::record_unrooted(self.store.as_ref(), self.database, self.through, &keys).await?;
+            rtdb_storage::unrooted::record(self.store.as_ref(), self.database, self.through, &keys).await?;
             records.into_iter().map(Record::Publish).collect()
         };
         Ok(UploadedCut { through: self.through, publications, keys: stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) })
@@ -565,7 +565,7 @@ impl FlushWriter<'_> {
         let decision = state.transactions.head().catalog.decide(at, &record);
         if decision == Decision::Applied {
             let record = carry_ordered_packs(state.transactions.head(), record).await?;
-            crate::domain::record_unrooted(self.database.store.as_ref(), self.database.options.database, at.0, &published_keys(&record)?).await?;
+            rtdb_storage::unrooted::record(self.database.store.as_ref(), self.database.options.database, at.0, &published_keys(&record)?).await?;
             let ancestors = self.database.state().transactions.head().meta.lineage().ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
             if self.database.options.domain_storage.ledger_overtaken(self.database.options.database, ancestors, &planned).await? {

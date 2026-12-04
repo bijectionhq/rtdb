@@ -31,7 +31,6 @@ pub mod lineage_secrets;
 pub mod retirements;
 pub mod root_registry;
 mod source_credentials;
-pub mod unrooted;
 pub mod receipt_seals;
 pub mod tags;
 pub(crate) use tags::WriterUploadTag;
@@ -44,7 +43,6 @@ pub(crate) use lineage_secrets::record_birth;
 pub(crate) use lineage::{Birth, close_edge, lineage as lineage_manifest, open_edge, record_child, root_edge};
 #[cfg(test)]
 pub(crate) use lineage::{edge_key, edges as fork_edges};
-pub(crate) use unrooted::record as record_unrooted;
 pub(crate) use retirements::{Retirement, record as record_retirement};
 pub(crate) use root_registry::{RegisteredPin, has_registered_root, register_roots, registered_root};
 pub use root_registry::{named_roots, registered_epoch};

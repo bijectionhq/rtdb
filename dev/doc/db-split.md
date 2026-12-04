@@ -57,7 +57,7 @@ A Monitor Object holds progress that another task can wait on and re-read after 
 | `domain/root_registry.rs` | `rtdb-writer` | Passive registered roots and pins. |
 | `domain/source_credentials.rs` | `rtdb-writer` | Passive source credential lookup and secret storage. |
 | `domain/tags.rs` | `rtdb-writer` | Passive upload tags; `EraseUploads` is the erasure lane's part if it extracts that implementation. |
-| `domain/unrooted.rs` | `rtdb-writer` | Passive record of a publication whose root has yet to reach it. |
+| `domain/unrooted.rs` | `rtdb-storage::unrooted` | Passive record of a publication whose root has yet to reach it. |
 | `domain/versioned.rs` | `rtdb-storage::versioned` | Passive versioned register, observed revision and leading-byte framing. |
 | `flush_cut.rs` | `rtdb-writer` | Passive flush cut upload, publication policy and root write. |
 | `head.rs` and `flush_cut::write_root` | `rtdb-index::catalog::roots` | Passive catalog roots, fork caps, batch times, format floor and successor port. |

@@ -6,13 +6,13 @@
 //! position: such a root names them, or a later publication has retired them, and a retired file never reappears.
 //! If the append never landed, the root proves nothing names them.
 
-use rtdb_storage::sealing::Register;
-use rtdb_storage::{ObjectKey, ObjectStore};
+use crate::sealing::Register;
+use crate::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use rtdb_storage::versioned::{Versioned, framed, unframed};
+use crate::versioned::{Versioned, framed, unframed};
 
 /// The manifest format; a node refuses a manifest of another (L8).
 const FORMAT: u8 = 1;
@@ -53,7 +53,7 @@ async fn edit(store: &dyn ObjectStore, database: Uuid, change: impl Fn(&mut Vec<
 }
 
 /// Records `objects` as named by a `Publish` at `at`, before it is appended.
-pub(crate) async fn record(store: &dyn ObjectStore, database: Uuid, at: u64, objects: &[ObjectKey]) -> Result<()> {
+pub async fn record(store: &dyn ObjectStore, database: Uuid, at: u64, objects: &[ObjectKey]) -> Result<()> {
     if objects.is_empty() { return Ok(()); }
     let entry = Unrooted { at, objects: objects.iter().map(|key| key.as_str().to_owned()).collect() };
     edit(store, database, |entries| {
@@ -81,7 +81,7 @@ pub async fn entries(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<Unro
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_storage::MemoryStore;
+    use crate::MemoryStore;
     use rtdb_types::AnomalyCategory;
 
     use super::*;
