@@ -6861,6 +6861,7 @@ dependencies = [
  "bytes",
  "ciborium",
  "imbl",
+ "logkeeper-contract",
  "prost",
  "rtdb-columnar",
  "rtdb-crypt",

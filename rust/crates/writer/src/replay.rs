@@ -15,7 +15,8 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use rtdb_index::catalog::roots::{Catalogs, ForkPin};
-use crate::log_entry::{Entry, RecordLog};
+use rtdb_log::db_log::Entry;
+use rtdb_tx::log_entry::RecordLog;
 use rtdb_log::db_log::{DbLog, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
 use crate::multi::store_hold::StoreHolds;
 
@@ -129,7 +130,7 @@ impl PendingCut {
 /// A decoded retained record, held only while open chooses its root.
 struct Decoded {
     at: Lsn,
-    entry: Entry,
+    entry: Entry<Record>,
     charge: u64,
     digest: [u8; 32],
 }
@@ -652,7 +653,7 @@ impl Committed {
     /// Loads the catalog leaves the entry at `lsn` folds, ahead of the synchronous `apply` that steps them.
     /// Ahead of an `RootPublish`, a head naming a sketch page it does not hold as stored takes the page the published root
     /// names, since only the writer that stored it knows its digest.
-    pub(crate) async fn make_resident(&mut self, _lsn: Lsn, entry: &Entry) -> Result<()> {
+    pub(crate) async fn make_resident(&mut self, _lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
         if let Some(event) = rtdb_index::catalog::roots::catalog_event(&entry.record) {
             let head = self.transactions.head();
             let resident = head.make_event_resident(&event).await?;
@@ -674,7 +675,7 @@ impl Committed {
         self.transactions.rebase(stepped)
     }
 
-    pub(crate) fn apply(&mut self, lsn: Lsn, entry: Entry, charge: u64) -> Result<Option<Receipt>> {
+    pub(crate) fn apply(&mut self, lsn: Lsn, entry: Entry<Record>, charge: u64) -> Result<Option<Receipt>> {
         if !replay_order::admits_entry(next(self.head)?.0, lsn.0, self.epoch.0, entry.epoch.0) {
             return Err(invalid("The log records are out of order"));
         }

@@ -10,7 +10,7 @@ use rtdb_index_meta::Cut;
 use rtdb_tx::{adapter, transact::{Receipt, Transact}};
 use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::DatabaseId};
 
-use crate::log_entry::RecordLog;
+use rtdb_tx::log_entry::RecordLog;
 
 use super::{pipeline::{Writes, WriteView}, Role, no_writer, park::fenced_end, seat::{SeatLifecycle, Seating, write_anomaly}};
 

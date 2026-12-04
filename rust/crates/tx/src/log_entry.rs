@@ -1,38 +1,30 @@
-//! The writer's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
+//! The transaction's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
 //! The log band frames the bytes (`DbLog::frame`); what a record means is the writer's.
 
 use rtdb_format::db_log::Record;
 use rtdb_index_meta::FoldMetaEffect;
-use rtdb_log::{FoldedWitness, db_log::{DbLog, Epoch, retained_charge, unframe}};
+use rtdb_log::db_log::{DbLog, Entry, retained_charge, unframe};
 use logkeeper_contract::{Lsn, Record as DbLogRecord};
-use rtdb_tx::transact::{Effect, TransactionRecord};
+use crate::transact::{Effect, TransactionRecord};
 use rtdb_types::{Anomaly, Result};
 
-pub(crate) struct Entry {
-    pub(crate) epoch: Epoch,
-    pub(crate) record: Record,
-    /// The interval the keepers witnessed at an earlier append, folded into this entry's signed header: read on
-    /// decode, and set on encode to what the seat folded.
-    pub(crate) witnessed: Vec<FoldedWitness>,
-}
-
 /// A database log read and written in the writer's records.
-pub(crate) trait RecordLog {
+pub trait RecordLog {
     /// `settled` is what a `Settle` takes hold of: the timed transaction's effects, which the record doesn't name.
     /// The entry takes the witnesses the log folds into it.
     /// A `RootPublish` carries none: its root was cut from the fold metadata before it, which replay checks it against
     /// after folding the entry's witness, so the next entry carries the witness instead.
-    fn encode(&self, lsn: Lsn, entry: &mut Entry, settled: Option<&[Effect]>) -> Result<DbLogRecord>;
+    fn encode(&self, lsn: Lsn, entry: &mut Entry<Record>, settled: Option<&[Effect]>) -> Result<DbLogRecord>;
 
-    fn decode(&self, at: Lsn, bytes: &[u8]) -> Result<Entry>;
+    fn decode(&self, at: Lsn, bytes: &[u8]) -> Result<Entry<Record>>;
 
-    fn decode_charged(&self, lsn: Lsn, bytes: &[u8]) -> Result<(Entry, u64)> {
+    fn decode_charged(&self, lsn: Lsn, bytes: &[u8]) -> Result<(Entry<Record>, u64)> {
         Ok((self.decode(lsn, bytes)?, retained_charge(bytes.len())))
     }
 }
 
 impl RecordLog for DbLog {
-    fn encode(&self, lsn: Lsn, entry: &mut Entry, settled: Option<&[Effect]>) -> Result<DbLogRecord> {
+    fn encode(&self, lsn: Lsn, entry: &mut Entry<Record>, settled: Option<&[Effect]>) -> Result<DbLogRecord> {
         let masks = masking(&entry.record, settled)?;
         let folds_witness = !matches!(entry.record, Record::RootPublish(_));
         let (record, witnessed) = self.frame(lsn, entry.epoch, &entry.record.encode()?, folds_witness, masks)?;
@@ -40,7 +32,7 @@ impl RecordLog for DbLog {
         Ok(record)
     }
 
-    fn decode(&self, _at: Lsn, bytes: &[u8]) -> Result<Entry> {
+    fn decode(&self, _at: Lsn, bytes: &[u8]) -> Result<Entry<Record>> {
         let framed = unframe(bytes)?;
         Ok(Entry { epoch: framed.epoch, record: Record::decode(&framed.record)?, witnessed: framed.witnessed })
     }
@@ -115,7 +107,7 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
 #[cfg(test)]
 mod tests {
     use rtdb_format::db_log::BATCH_SEAL_BYTES;
-    use rtdb_log::QuorumHead;
+    use rtdb_log::{Epoch, QuorumHead};
     use uuid::Uuid;
 
     use super::*;

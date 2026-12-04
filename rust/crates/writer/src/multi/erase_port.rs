@@ -10,7 +10,7 @@ use rtdb_storage::ObjectStore;
 use rtdb_types::Result;
 use uuid::Uuid;
 
-use crate::log_entry::RecordLog;
+use rtdb_tx::log_entry::RecordLog;
 
 use super::{erasure::ErasureView, flush::Publication};
 

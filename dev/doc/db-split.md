@@ -62,7 +62,7 @@ A Monitor Object holds progress that another task can wait on and re-read after 
 | `flush_cut.rs` | `rtdb-writer` | Passive flush cut upload, publication policy and root write. |
 | `head.rs` and `flush_cut::write_root` | `rtdb-index::catalog::roots` | Passive catalog roots, fork caps, batch times, format floor and successor port. |
 | `log_ended.rs` | `rtdb-log`, `rtdb-directory::log_ended` | Passive loss witness from a log head and passive disposal witness combining a head with the terminal register. |
-| `log_entry.rs` | `rtdb-writer` | Passive typed record codec, log entry and masking classification. |
+| `log_entry.rs` | `rtdb-log::db_log`, `rtdb-tx::log_entry` | Passive entry envelope and transaction-aware masking and codec. |
 | `multi.rs` | `rtdb-writer` | Passive database aggregate, writer epoch state, exact head probe and mirror. Applied progress is a Monitor Object; `AppliedWatch` is its waiter handle. |
 | `multi/adapter_erase.rs` | `rtdb-erasure` | Passive adapter erase admission, selection, receipt and seal over the writer's erase port. |
 | `multi/adapter_submit.rs` | `rtdb-writer` | Passive adapter submit, handoff and writer port. |

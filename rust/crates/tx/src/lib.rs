@@ -2,6 +2,7 @@
 
 mod decision_clock;
 pub mod transact;
+pub mod log_entry;
 pub mod adapter;
 pub use decision_clock::{DecisionClock, DecisionObservation, FundedCutoff, OrderedClockEvidence, WitnessDecisionClock};
 

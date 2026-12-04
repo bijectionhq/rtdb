@@ -34,7 +34,7 @@ use crate::replay::LogCoordinates;
 use crate::acknowledged::{self, Acknowledged};
 use rtdb_log::db_log::retained_charge;
 
-use crate::log_entry::RecordLog;
+use rtdb_tx::log_entry::RecordLog;
 
 use super::flush::UploadedCut;
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart};
@@ -468,7 +468,7 @@ struct Staged {
 
 pub(super) struct Append {
     pub(super) at: Lsn,
-    pub(super) entry: Entry,
+    pub(super) entry: Entry<Record>,
     pub(super) admit_before: Option<Timestamp>,
     /// The unpublished bytes this batch reserved at admission, released once it applies.
     pub(super) _admission: Option<Admission>,

@@ -163,6 +163,15 @@ impl Drop for Polling<'_> {
     }
 }
 
+/// One framed log entry carrying its decoded record.
+pub struct Entry<R> {
+    pub epoch: Epoch,
+    pub record: R,
+    /// The interval the keepers witnessed at an earlier append, folded into this entry's signed header: read on
+    /// decode, and set on encode to what the seat folded.
+    pub witnessed: Vec<crate::FoldedWitness>,
+}
+
 /// An entry as the log holds it: the writer epoch, the witnesses folded into its signed header, and the writer's record,
 /// which the log carries as bytes the writer band encodes.
 #[derive(Debug, PartialEq, Eq)]

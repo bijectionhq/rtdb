@@ -1,7 +1,6 @@
 mod acknowledged;
 pub mod flush_cut;
 pub mod domain;
-mod log_entry;
 mod multi;
 mod replay;
 

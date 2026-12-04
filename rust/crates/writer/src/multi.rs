@@ -17,7 +17,7 @@ use rtdb_log::db_log::{DbLog, Epoch, QuorumHead, db_log_error, next};
 
 use rtdb_index::catalog::roots::Catalogs;
 
-use crate::log_entry::Entry;
+use rtdb_log::db_log::Entry;
 use crate::replay::{Committed, LogCoordinates, ReplayError};
 
 pub(crate) mod flush;
