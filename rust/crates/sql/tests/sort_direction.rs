@@ -6,7 +6,7 @@ use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;
 
 fn catalog() -> CatalogSnapshot {
-    CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source))]), false).unwrap()
+    CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_query::open_source))]), false).unwrap()
 }
 fn directions(relation: &Relation, output: &mut Vec<(bool, bool)>) {
     match relation.node() {

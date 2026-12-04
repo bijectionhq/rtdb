@@ -14,7 +14,7 @@ fn schema(id: u32) -> Schema { Schema::new(vec![Field { id: ColumnId(id),name: f
 
 #[test]
 fn extension_retains_the_input_cardinality_used_for_outer_join_build_selection() {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     let context = QueryContext::new(
         catalog, MemoryBudget::new(1 << 25), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new(),

@@ -96,7 +96,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
             DatabaseSnapshot::from_read(
                 rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone()),
                 Arc::clone(&storage),
-                rtdb_index_reader::open_source,
+                crate::open_source,
             ),
             ReadAdmission::from_capture(
                 cut,
@@ -217,7 +217,7 @@ async fn a_captured_erase_masks_a_put_ordered_before_it_at_its_own_time_and_keep
     let erase = |iid, ordinal| ErasureWitness { table: table.clone(), iid, at: Pos(1), time: Timestamp(100), ordinal };
     let erasures = Arc::from([erase(keys[0], 1), erase(keys[1], 0)]);
     let database = AdmittedDatabase::from_capture(
-        DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()), storage, rtdb_index_reader::open_source),
+        DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()), storage, crate::open_source),
         ReadAdmission::from_capture(cut, Some(Timestamp(100)), Pos(1), Some(Timestamp(100)), erasures)?,
     );
     let catalog = CatalogSnapshot::new_admitted("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
@@ -272,7 +272,7 @@ async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()>
         DatabaseSnapshot::from_read(
             rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()),
             storage,
-            rtdb_index_reader::open_source,
+            crate::open_source,
         ),
         ReadAdmission::from_capture(cut, time, cut.through, time, Arc::from([erasure]))?,
     );

@@ -1,12 +1,14 @@
+mod range_scan;
+
 use std::sync::Arc;
 
 use rtdb_keys::storage::cache::{BufferPool, Cached, View};
 use rtdb_columnar::{IidView, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{data::EventBatch, ipc::PageProjection};
-use crate::page_reader::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages};
+use rtdb_index_reader::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages};
 use rtdb_fold::inventory::CatalogTrie;
 use rtdb_fold::live::IndexBatch;
-use rtdb_query_scan::{OpenedRange, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointVisitor, ScanPage, ScanSource, check_page_order, visit_buffered_pages};
+use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointVisitor, ScanPage, ScanSource, check_page_order, visit_buffered_pages};
 use rtdb_keys::storage::ReadPriority;
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, AnomalyKind, EventOp, Iid, Result, object_keys::{TableSlug, TrieKey}};
@@ -197,7 +199,9 @@ impl ScanSource for IndexScanSource {
         admit(std::mem::size_of::<(PageReader, (ObjectKey, View))>())?;
         let file = PageReader::for_trie(&self.storage, slug, trie)?
             .with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
-        Ok(OpenedRange { metadata: metadata.into_range_metadata(), file: Box::new(file) })
+        let (metadata, point, reservation) = metadata.into_parts();
+        let metadata = RangeMetadata::new(metadata, point, reservation);
+        Ok(OpenedRange { metadata, file: Box::new(range_scan::PrimaryRangeFile(file)) })
     }
 }
 

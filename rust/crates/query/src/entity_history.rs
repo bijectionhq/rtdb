@@ -4,7 +4,7 @@ use futures::{FutureExt, TryStreamExt};
 use rtdb_query_scan::IidScope;
 use rtdb_format::entity_history::{self, HistoryRoot};
 use rtdb_fold::inventory::{CatalogTrie, TrieState};
-use rtdb_query_scan::path_contains;
+use rtdb_format::metadata::iid_path::path_contains;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::cache::{BufferPool, CacheLease};
 use rtdb_types::{kernel::Pos, Anomaly, AnomalyCategory, AnomalyKind, EventHeader, EventOp, Iid, MemoryBudget, Result};

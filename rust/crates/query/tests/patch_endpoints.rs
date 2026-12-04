@@ -18,7 +18,7 @@ fn relation(from: Expr,to: Expr,empty: bool) -> Arc<Relation> {
     Arc::new(Relation::new(Schema::new(fields).unwrap(),RelationNode::PatchGaps { input,iid: ColumnId(0),valid_from: ColumnId(1),valid_to: ColumnId(2),document: ColumnId(3),from,to }).unwrap())
 }
 async fn run(from: Expr,to: Expr,arguments: Vec<V>,clock: Instant,zone: &str,empty: bool) -> Result<Vec<Vec<V>>> {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20)), rtdb_index_reader::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20)), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false)?;
     let context = QueryContext::new(catalog,MemoryBudget::new(1 << 27),clock,zone,QueryOptions::default(),&CancellationToken::new())?;
     let result = async {

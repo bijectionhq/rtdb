@@ -11,7 +11,6 @@ experiments = []
 
 [dependencies]
 rtdb-fold.workspace = true
-rtdb-index-reader.workspace = true
 rtdb-query-scan.workspace = true
 rtdb-types.workspace = true
 rtdb-text.workspace = true

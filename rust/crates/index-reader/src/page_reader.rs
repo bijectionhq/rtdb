@@ -14,7 +14,7 @@ use rtdb_keys::storage::cache::{BufferPool, CacheLease, Cached, View};
 use rtdb_types::{Anomaly, EventOp, Iid, Result, Timestamp};
 
 use rtdb_fold::inventory::CatalogTrie;
-use rtdb_query_scan::{path_range, point_cancelled};
+use rtdb_format::metadata::iid_path::path_range;
 use rtdb_fold::live::IndexBatch;
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
@@ -427,6 +427,8 @@ impl PageReader {
     }
 }
 
+pub fn point_cancelled() -> Anomaly { Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "rtdb.query/cancelled", "Primary point read cancelled") }
+
 pub fn arrow_footer_length(trailer: &[u8]) -> Result<usize> {
     let trailer = trailer.try_into().map_err(|_| invalid("file-size", "Arrow footer trailer is truncated"))?;
     arrow_ipc::reader::read_footer_length(trailer).map_err(|error| invalid("file-size", error))
@@ -503,8 +505,8 @@ pub struct OpenedTrieMetadata {
 }
 
 impl OpenedTrieMetadata {
-    pub(crate) fn into_range_metadata(self) -> rtdb_query_scan::RangeMetadata {
-        rtdb_query_scan::RangeMetadata::new(self.file, self.point, self._reservation)
+    pub fn into_parts(self) -> (Arc<MetadataFile>, Option<OpenedPointDirectory>, Arc<MemoryReservation>) {
+        (self.file, self.point, self._reservation)
     }
 }
 

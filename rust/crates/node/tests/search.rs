@@ -803,7 +803,7 @@ async fn verify_ranked_snapshot_with_mixed_search_formats() {
     assert!(catalog.current_tries(&table).into_iter().any(|trie| trie.artefacts.iter().any(|record| record.encoding().ends_with("f14"))));
     let mixed = Snapshot::new(Arc::new(catalog), Arc::new(pinned.table_catalog().clone()),
         Arc::new(LiveIndex::new(pinned.tx_basis(), Default::default())), pinned.lineage_keys().clone());
-    let input = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(mixed)], Arc::clone(&placed.cell.buffers), rtdb_index_reader::open_source))]), false).unwrap();
+    let input = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(mixed)], Arc::clone(&placed.cell.buffers), rtdb_query::open_source))]), false).unwrap();
     let memory = Arc::clone(node.memory());
     let recording = Arc::new(Recording { inner: runtime.accelerator(), sizes: Default::default(), retained: Default::default() });
     let context = QueryContext::new(input, Arc::clone(&memory), Timestamp(i64::MAX / 2), "UTC", Default::default(), &cancellation).unwrap()
@@ -850,7 +850,7 @@ async fn a_uuid_tie_break_prunes_tied_posting_windows_and_preserves_the_sql_page
     let mut accelerator = rtdb_search::SearchAccelerator::with_runtime(runtime);
     accelerator.max_candidates = 700;
     let recording = Arc::new(Recording { inner: Arc::new(accelerator), sizes: Default::default(), retained: Default::default() });
-    let catalog = rtdb_query::CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), rtdb_query::DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(placed.head("xtdb").await.snapshot)], Arc::clone(&placed.cell.buffers), rtdb_index_reader::open_source))]), false).unwrap();
+    let catalog = rtdb_query::CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), rtdb_query::DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(placed.head("xtdb").await.snapshot)], Arc::clone(&placed.cell.buffers), rtdb_query::open_source))]), false).unwrap();
     let context = rtdb_query::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(i64::MAX / 2), "UTC",
         rtdb_query::QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap()
         .with_accelerators(Arc::from([Arc::clone(&recording) as Arc<dyn rtdb_query::ScanAccelerator>]));
@@ -896,7 +896,7 @@ async fn partition_search(
 ) -> Vec<Vec<Value>> {
     let memory = rtdb_columnar::MemoryBudget::new(1 << 30);
     let catalog = rtdb_query::CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(),
-        rtdb_query::DatabaseSnapshot::new(partitions.to_vec().into_iter().map(rtdb_testkit::snapshot::over_bare_snapshot).collect(), Arc::clone(storage), rtdb_index_reader::open_source),
+        rtdb_query::DatabaseSnapshot::new(partitions.to_vec().into_iter().map(rtdb_testkit::snapshot::over_bare_snapshot).collect(), Arc::clone(storage), rtdb_query::open_source),
     )]), false).unwrap();
     let context = rtdb_query::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(i64::MAX / 2), "UTC",
         rtdb_query::QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap();

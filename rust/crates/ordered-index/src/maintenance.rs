@@ -73,7 +73,7 @@ impl OrderedIndexMaintenance {
         if cancellation.is_cancelled() {
             return Err(cancelled());
         }
-        let read = DatabaseSnapshot::from_read(value.read(value.snapshot())?, Arc::clone(&self.storage), rtdb_index_reader::open_source);
+        let read = DatabaseSnapshot::from_read(value.read(value.snapshot())?, Arc::clone(&self.storage), rtdb_query::open_source);
         let snapshot = &read.partitions()[0];
         let now = snapshot
             .tx_basis()

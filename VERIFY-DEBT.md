@@ -54,6 +54,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(session): link the moved read test fixtures` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node --all-features --tests`, `cargo test --locked -p rtdb-session --lib sql_snapshots` and `cargo test --locked -p rtdb-node --test ordered`.
 
 - `refactor(session): session owns the managed workload port` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --all-features --tests` and `cargo test --locked -p rtdb-flight-sql --test flight workload`.
+- `refactor(query): own the persisted scan-source adapter` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-query --test scan; cargo test --locked -p rtdb-writer --lib prefetch; cargo test --locked -p rtdb-index-reader.
 
 - `refactor(session): session dispatches scoped writes` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --all-features --tests` and `cargo test --locked -p rtdb-node --lib scoped`.
 

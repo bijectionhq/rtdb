@@ -29,7 +29,7 @@ async fn a_smaller_late_build_keeps_payload_columns_and_avoids_spilling_the_inte
     let relation = Arc::new(Relation::join(first, c, JoinKind::Inner, Some(b_c)).unwrap());
 
     for threshold in [2, 0] {
-        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
+        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let memory = MemoryBudget::new(1 << 26);
         let (tracer, mut receiver) = rtdb_metrics::TraceRecorder::new(Arc::clone(&memory), 32, true, false).unwrap();

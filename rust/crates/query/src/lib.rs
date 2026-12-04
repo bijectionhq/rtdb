@@ -74,3 +74,6 @@ mod owned_range_order;
 mod range_evidence;
 pub use owned_range::{verify_owned_entity_region, verify_owned_fixed_range};
 pub use range_evidence::{definition_ordinal, open_native_spatial_builds};
+
+mod index_source;
+pub use index_source::{open_source, trie_row_count_up_to, visit_trie_iids};

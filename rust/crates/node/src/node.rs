@@ -408,7 +408,7 @@ impl Node {
         if let Some(requested) = requested.filter(|requested| !rtdb_query::head_covers(applied, *requested)) {
             return Err(rtdb_query::unindexed_tx(requested, applied));
         }
-        let snapshots = BTreeMap::from([(database.to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(&held.storage), rtdb_index_reader::open_source))]);
+        let snapshots = BTreeMap::from([(database.to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(&held.storage), rtdb_query::open_source))]);
         let mut catalog = CatalogSnapshot::new(database, snapshots, false)?
             .with_ordered_indexes(Arc::new(rtdb_ordered_index::Inventory));
         if !matches!(cut, CatalogReadCut::Single) {
@@ -445,7 +445,7 @@ impl Node {
         let head = cancellation.run_until_cancelled(head).await.ok_or_else(cancelled)?.map_err(|_| missed())??;
         let read = rtdb_session::cut::read(&head.head, head.cut, &rtdb_session::cut::Reads::Tables(Vec::new())).await?
             .with_system_time_cap(Some(fragment.basis.system_time))?;
-        let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(&database.storage), rtdb_index_reader::open_source))]);
+        let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(&database.storage), rtdb_query::open_source))]);
         let catalog = CatalogSnapshot::new(database.name(), snapshots, false)?;
         let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.memory), self.query_instant(), fragment.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
         rtdb_query::evaluate_fragment_retained(context, fragment).await

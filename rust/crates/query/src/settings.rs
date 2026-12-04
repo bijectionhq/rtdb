@@ -442,7 +442,7 @@ mod tests {
             buffer.put(TableRef::new("public", "docs"), StructFields::from([("_id".into(), Value::I64(tx))]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
             state.apply(&buffer.stage().unwrap()).unwrap();
         }
-        let database = crate::DatabaseSnapshot::from_read(over_bare_snapshot(state.value().snapshot()), Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
+        let database = crate::DatabaseSnapshot::from_read(over_bare_snapshot(state.value().snapshot()), Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let context = QueryContext::new(catalog, memory, Timestamp(100), "UTC", crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap();
         let cap = |context: &QueryContext| context.catalog.database("xtdb").unwrap().partitions()[0].system_time_cap();
@@ -468,7 +468,7 @@ mod tests {
             state.apply(&buffer.stage().unwrap()).unwrap();
             over_bare_snapshot(state.value().snapshot())
         };
-        let database = crate::DatabaseSnapshot::from_read(partition("before"), Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
+        let database = crate::DatabaseSnapshot::from_read(partition("before"), Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap();
         let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
@@ -505,7 +505,7 @@ mod tests {
         let cap1 = head.clone().with_system_time_cap(Some(Timestamp(1))).unwrap();
         let cap2 = head.clone().with_system_time_cap(Some(Timestamp(2))).unwrap();
         let admission = Arc::new(StaticAdmission(BTreeMap::from([("tok1".into(), cap1), ("tok2".into(), cap2)])));
-        let database = crate::DatabaseSnapshot::from_read(head, Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
+        let database = crate::DatabaseSnapshot::from_read(head, Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let base = QueryContext::new(catalog, memory, Timestamp(100), "UTC", crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new())
             .unwrap()

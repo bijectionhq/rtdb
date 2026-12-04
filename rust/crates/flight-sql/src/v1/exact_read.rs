@@ -129,7 +129,7 @@ impl Service {
             let unloaded = cut::read(&read.head, selected, &Reads::Tables(Vec::new()))
                 .await
                 .map_err(error::anomaly)?;
-            let captured = DatabaseSnapshot::new(vec![unloaded], Arc::clone(database.storage()), rtdb_index_reader::open_source);
+            let captured = DatabaseSnapshot::new(vec![unloaded], Arc::clone(database.storage()), rtdb_query::open_source);
             let name = call.database.clone();
             let catalog = CatalogSnapshot::new(
                 name.clone(),

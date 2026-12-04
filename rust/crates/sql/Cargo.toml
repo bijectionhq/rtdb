@@ -20,7 +20,6 @@ regex.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-rtdb-index-reader.workspace = true
 rtdb-fold.workspace = true
 rtdb-store.workspace = true
 rtdb-keys.workspace = true

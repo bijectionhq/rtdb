@@ -1095,7 +1095,7 @@ mod apply_argument_tests {
     use rtdb_types::ScalarType;
 
     fn execution() -> Execution {
-        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
+        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)), crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
@@ -1260,7 +1260,7 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
     let mut catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::from_read(
         rtdb_testkit::snapshot::over_bare_snapshot(snapshot),
         Arc::clone(&storage),
-        rtdb_index_reader::open_source,
+        crate::open_source,
     ))]), false)?;
     catalog.delivery_owner = Some((Arc::clone(&delivery_owner) as Arc<dyn Send + Sync>, deadline.into_std()));
 
@@ -1309,7 +1309,7 @@ mod accelerator_tests {
     fn context(partitions: Vec<Snapshot>) -> Arc<QueryContext> {
         let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20));
         let reads = partitions.into_iter().map(rtdb_testkit::snapshot::over_bare_snapshot).collect();
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(reads, storage, rtdb_index_reader::open_source))]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(reads, storage, crate::open_source))]), false).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 20), Timestamp(10), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
             .with_accelerators(Arc::from([Arc::new(Index) as Arc<dyn crate::ScanAccelerator>]))
     }
@@ -1340,7 +1340,7 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
 
     assert_eq!(crate::QueryOptions::default().spill_limit_bytes, crate::QueryOptions::UNLIMITED_SPILL);
     for cancel_owner in [false, true] {
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source))]), false)?;
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), crate::open_source))]), false)?;
         let parent = CancellationToken::new();
         let owner = CancellationToken::new();
         let memory = MemoryBudget::new(1 << 20);

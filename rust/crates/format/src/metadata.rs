@@ -1,3 +1,5 @@
+pub mod iid_path;
+
 use rtdb_types::StructFields;
 use std::{collections::{BTreeMap, HashSet}, io::{Cursor, Read, Seek, SeekFrom, Write}, sync::Arc};
 

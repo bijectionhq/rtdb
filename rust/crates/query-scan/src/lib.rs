@@ -20,8 +20,7 @@ mod range_source;
 pub use range_source::{DecodedRangePage, MAX_SCAN_BATCH_BYTES, OpenedRange, RangeFile, RangeMetadata, RangePageRead, RangeReadBatch};
 
 mod iid_path;
-pub use iid_path::{MAX_IID_DEPTH, file_iid_range, path_contains, path_range};
-pub use source::point_cancelled;
+pub use iid_path::file_iid_range;
 
 mod candidates;
 mod matches;

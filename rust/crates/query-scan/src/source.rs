@@ -8,7 +8,7 @@ use rtdb_fold::live::IndexBatch;
 use rtdb_plan::Scan;
 use crate::IidScope;
 use rtdb_types::store::ObjectKey;
-use rtdb_types::{Anomaly, AnomalyKind, EventHeader, EventOrigin, Iid, Result, object_keys::{TableSlug, TrieKey}};
+use rtdb_types::{AnomalyKind, EventHeader, EventOrigin, Iid, Result, object_keys::{TableSlug, TrieKey}};
 
 use crate::OpenedRange;
 
@@ -163,5 +163,3 @@ pub fn check_page_order(batch: &IndexBatch, lower: Iid, upper: Iid) -> Result<()
 pub(super) fn invalid(code: &str, message: &str) -> rtdb_types::Anomaly {
     rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message)
 }
-
-pub fn point_cancelled() -> Anomaly { Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "rtdb.query/cancelled", "Primary point read cancelled") }

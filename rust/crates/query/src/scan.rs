@@ -34,7 +34,9 @@ use rtdb_fold::inventory::{CatalogTrie, TrieState};
 use rtdb_index::snapshot::Snapshot;
 use rtdb_fold::live::{LiveTable, LocatedRows};
 use rtdb_fold::live::{IndexBatch, RowSource};
-use rtdb_query_scan::{MAX_IID_DEPTH, file_iid_range, path_range, point_cancelled};
+use rtdb_format::metadata::iid_path::{MAX_IID_DEPTH, path_range};
+use rtdb_index_reader::point_cancelled;
+use rtdb_query_scan::file_iid_range;
 #[cfg(test)]
 use rtdb_index_reader::{PageReader, arrow_footer_length, read_point_directory};
 #[cfg(test)]
@@ -2585,13 +2587,13 @@ mod tests {
         context: &QueryContext, storage: Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie,
         limit: usize, visit: impl FnMut(Iid) -> Result<()>,
     ) -> Result<Option<usize>> {
-        rtdb_index_reader::visit_trie_iids(&storage, slug, trie, limit, &context.memory, || context.check_cancelled(), visit).await
+        crate::visit_trie_iids(&storage, slug, trie, limit, &context.memory, || context.check_cancelled(), visit).await
     }
 
     async fn trie_row_count_up_to(
         context: &QueryContext, storage: Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie, limit: usize,
     ) -> Result<Option<usize>> {
-        rtdb_index_reader::trie_row_count_up_to(&storage, slug, trie, limit, &context.memory, || context.check_cancelled()).await
+        crate::trie_row_count_up_to(&storage, slug, trie, limit, &context.memory, || context.check_cancelled()).await
     }
 
     #[test]
@@ -2822,7 +2824,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     }
 
     fn descriptor_scan(snapshot: Snapshot, table: TableRef, storage: Arc<BufferPool>) -> (Scan, Execution, Arc<MemoryBudget>) {
-        let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(snapshot), storage, rtdb_index_reader::open_source);
+        let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(snapshot), storage, crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let binding = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
         let field = Field { id: ColumnId(0), name: "v".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: binding.columns["v"].clone() };
@@ -3443,7 +3445,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             assert_eq!(layout.cached_builder_bound(), Some(Some(builder_bound)));
             let bound = charged.unwrap().bytes();
             if page == 1 { assert!(bound > context.memory.limit_bytes()); }
-            assert!(rtdb_index_reader::open_source(&storage).cache_page(&key, page, Arc::new(ScanPage { batch, bound })));
+            assert!(crate::open_source(&storage).cache_page(&key, page, Arc::new(ScanPage { batch, bound })));
         }
 
         assert_eq!(visit_trie_iids(&context, Arc::clone(&storage), &slug, &trie, 2, &mut visit).await.unwrap(), None);
@@ -3553,7 +3555,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert!(cursor.next_batch().await.unwrap().is_none());
         let counts = cursor.scan_counts().unwrap();
         assert_eq!((counts.files_used, counts.pages_used, counts.rows_read), (1, 1, 3));
-        assert!(rtdb_index_reader::open_source(&storage).cached_page(&key, 0).is_none());
+        assert!(crate::open_source(&storage).cached_page(&key, 0).is_none());
     }
 
     #[tokio::test]
@@ -3891,7 +3893,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
                 let mut reader = PageReader::new(&storage, key.clone());
                 let (batch, charge) = reader.decode_scan_page(0, &memory, None, Vec::new).await.unwrap();
                 let bound = charge.unwrap().bytes();
-                assert!(rtdb_index_reader::open_source(&storage).cache_page(&key, 0, Arc::new(ScanPage { batch, bound })));
+                assert!(crate::open_source(&storage).cache_page(&key, 0, Arc::new(ScanPage { batch, bound })));
             }
             for (continue_after_first, read_ahead) in [(false, true), (true, true), (true, false)] {
                 let mut visited = Vec::new();
@@ -3979,7 +3981,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
                 let mut reader = PageReader::new(&storage, key.clone());
                 let (batch, charge) = reader.decode_scan_page(0, &memory, None, Vec::new).await.unwrap();
                 let bound = charge.unwrap().bytes();
-                assert!(rtdb_index_reader::open_source(&storage).cache_page(&key, 0, Arc::new(ScanPage { batch, bound })));
+                assert!(crate::open_source(&storage).cache_page(&key, 0, Arc::new(ScanPage { batch, bound })));
             }
             assert_eq!(primary_point_events(&request, &entry.slug, catalogued(&request, &trie), scope, 2, false, None, |_, _| {
                 panic!("The entire page must fit before it visits any rows")
@@ -4092,7 +4094,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             };
 
             let first = read().await;
-            assert!(rtdb_index_reader::open_source(&storage).cached_page(&key, first[0].1 as usize).is_some());
+            assert!(crate::open_source(&storage).cached_page(&key, first[0].1 as usize).is_some());
             let misses = storage.budget().misses();
             assert_eq!(read().await, first);
             assert_eq!(storage.budget().misses(), misses);
@@ -5434,7 +5436,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         state.apply(&write.stage().unwrap()).unwrap();
 
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()), storage, rtdb_index_reader::open_source);
+        let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()), storage, crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let table = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
         let columns = ["_id", "user_metadata"].into_iter().enumerate().map(|(index, name)| Field {
@@ -5488,7 +5490,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         state.apply(&write.stage().unwrap()).unwrap();
 
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()), storage, rtdb_index_reader::open_source);
+        let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()), storage, crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let name = QualifiedTable { database: "xtdb".into(), table };
         assert!(!catalog.table(&name).unwrap().unwrap().columns.contains_key(ARCHIVE_TX_FROM));
@@ -5548,7 +5550,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!(leaves.len(), 1);
         assert!(leaves[0].path().as_slice().is_empty());
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(snapshot), storage, rtdb_index_reader::open_source);
+        let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(snapshot), storage, crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let binding = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
         let time = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });

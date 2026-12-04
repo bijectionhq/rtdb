@@ -490,6 +490,7 @@
    "rtdb.query/fragment-decode",
    "rtdb.query/fragment-dispatch",
    "rtdb.query/history-length",
+   "rtdb.query/iid-path",
    "rtdb.query/invalid-spill",
    "rtdb.query/list-result",
    "rtdb.query/min-max-setter",

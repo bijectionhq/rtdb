@@ -54,7 +54,7 @@ async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
     let catalog = CatalogSnapshot::new(
         "xtdb",
-        BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone())], storage, rtdb_index_reader::open_source))]),
+        BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone())], storage, rtdb_query::open_source))]),
         false,
     )?;
     let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
@@ -126,7 +126,7 @@ async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Resu
             Some(seen_time),
             Arc::from([erased.clone()]),
         )?;
-        let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone())], Arc::clone(&storage), rtdb_index_reader::open_source);
+        let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone())], Arc::clone(&storage), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new_admitted(
             "xtdb",
             BTreeMap::from([(
@@ -200,7 +200,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
         async move {
             let memory = MemoryBudget::new(1 << 24);
             let admission = ReadAdmission::from_capture(cut, Some(Timestamp(2)), Pos(3), Some(SYSTEM), erasures)?;
-            let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot)], storage, rtdb_index_reader::open_source);
+            let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot)], storage, rtdb_query::open_source);
             let catalog = CatalogSnapshot::new_admitted(
                 "xtdb",
                 BTreeMap::from([("xtdb".into(), AdmittedDatabase::from_capture(database, admission))]),
