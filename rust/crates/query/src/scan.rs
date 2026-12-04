@@ -2383,7 +2383,8 @@ impl PartitionScan {
             }
             while let Some(visit) = pending.entries.pop() {
                 self.read.execution.context.check_cancelled()?;
-                let path = visit.path.get(..visit.depth).ok_or_else(invalid_iid_path)?;
+                let path = visit.path.get(..visit.depth)
+                    .ok_or_else(|| invalid("iid-path", "Trie path exceeds 64 base-four buckets"))?;
                 let (lower, upper) = path_range(path)?;
                 if !self.path_matches(lower, upper) { continue; }
                 match &metadata.nodes()[visit.node] {

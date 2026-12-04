@@ -6,9 +6,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_index::{EraseMark, LineageErasures, Snapshot, read::Read};
 use rtdb_plan::{Catalog, CatalogRuntime, QualifiedTable, TableBinding};
 use rtdb_storage::{cache::{BufferPool, CatalogAdmission}, sealing::{PlaintextDelivery, PlaintextView}};
-use rtdb_types::{Anomaly, AnomalyCategory, Iid, LogicalType, Result, TableRef, TransactionKey, Value};
-#[cfg(test)]
-use rtdb_types::Timestamp;
+use rtdb_types::{Anomaly, AnomalyCategory, Iid, LogicalType, Result, TableRef, Timestamp, Value};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
