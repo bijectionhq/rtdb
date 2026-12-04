@@ -343,9 +343,8 @@ impl DomainStorage {
         loss_links(self.store.as_ref(), seeds).await
     }
 
-    /// A declared-loss successor can wake only once `lost_end`, the `End` of the database it succeeds
-    /// ([`crate::ColdRoot::lost`]) as the caller read and checked it (`checked_head`), names `database` as the successor
-    /// it was lost to.
+    /// A declared-loss successor can wake only once the checked `End` of the database it succeeds
+    /// ([`crate::ColdRoot::lost`]) names `database` as its successor.
     pub fn admits_cold_root(&self, database: Uuid, root: &crate::ColdRoot, lost_end: Option<Uuid>) -> bool {
         root.lost().is_none() || lost_end == Some(database)
     }
