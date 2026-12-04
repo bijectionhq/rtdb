@@ -532,6 +532,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(erasure): move the placed erasure band out of db` (codex-erasure-crate): built: no. Run `cargo check --locked -p rtdb-erasure -p rtdb-db -p rtdb-cell -p rtdb-multi -p rtdb-node -p rtdb-e2e --tests`, `cargo check --locked -p rtdb-flight-sql -p rtdb-server --features multi --tests`, `cargo test --locked -p rtdb-erasure --lib passes::`, `cargo test --locked -p rtdb-db --lib multi::tests::erasure`, `cargo test --locked -p rtdb-db --lib collect`, `cargo test --locked -p rtdb-db --lib multi::tests::suspension`, `cargo test --locked -p rtdb-erasure --test differential` and `cargo test --locked -p rtdb-flight-sql --features multi --test flight adapter_erase`.
 
+- `dev(verification): repoint the erasure trace and shell controls` (codex-erasure-crate): built: no. Reference-only update. The existing `cargo check --locked -p rtdb-erasure --tests` and `cargo test --locked -p rtdb-erasure --lib passes::` filters cover the linked code.
+
 ## Regressions
 
 - Resolved by deletion (`refactor(db,conformance,tools)!: delete the classic replication crate`, eg-s6/b2): flight-sql Store Append returning Internal "Source reader did not advance" lived in `replication/src/driver/intake.rs`, which no longer exists, and no node runs the classic intake.

@@ -69,7 +69,7 @@ config {
 }
 
 contract DomainCollection {
-    -- See: db/src/domain/collection.rs, db/src/multi/reclaim.rs
+    -- See: erasure/src/passes/collection.rs, db/src/multi/reclaim.rs
 
     @invariant RootsRegisteredBeforePublished
         -- Each writer registers its newest root, and the roots its fork children pin, under its database id before it publishes a new one; no older root is current, so a read on one restarts on the newest once a file it needs has gone.

@@ -10,7 +10,7 @@
 -- A root reaches its own catalog pages (top, table, leaf and fold-metadata pages) and every object a live descriptor in its leaves names: the trie's data and metadata files and each derived file recorded on it.
 -- A trie superseded by compaction, a derived file a `Retirement` dropped, and a page a later root rewrote are therefore collected by the same rule once the roots that named them are released.
 -- Several collectors may run against one storage domain at once; none of them is a leader, and no replica-log record reports a deletion.
--- See: db/src/domain/collection.rs (Reclamation::collect_db), index/src/catalog/pages/read.rs (reachable_pages), index/src/catalog/pages.rs (BoundedCatalog::changes_to)
+-- See: erasure/src/passes/collection.rs (Reclamation::collect_db), index/src/catalog/pages/read.rs (reachable_pages), index/src/catalog/pages.rs (BoundedCatalog::changes_to)
 --
 -- The model under "XTDB's trie collector" below is XTDB's leader-signalled, horizon-based collector.
 -- RTDB does not implement it: it has no blocks to signal on and no `garbage_as_of` horizon to collect by.
@@ -104,7 +104,7 @@ entity RootObject {
     -- A root a writer cut is tagged for its writer epoch first, so one whose `RootPublish` never landed leaves through `DeleteOrphan` once that writer epoch has ended.
     -- Once the registry records its root as published, `RetireRootObject` retires it, and a disposal sweeps the rest with its database's prefix.
     -- A lost database's release retires the rest in its final `RetirementRecord`, which settles by reachability.
-    -- See: db/src/multi/roots.rs, db/src/domain/collection/root_objects.rs
+    -- See: db/src/multi/roots.rs, erasure/src/passes/collection/root_objects.rs
     database: Bytes
     through: Integer
     root: RootRef?
@@ -138,7 +138,7 @@ entity BirthRecord {
     -- A destroyed lineage refuses `rtdb/lineage-destroyed` and is never created again.
     -- A create checks the marker before and after its write, a key already stored included, and on finding it refuses and deletes the key it may have written.
     -- The destruction reads the key again after its delete and deletes it again, so a create that read no marker and wrote after the delete leaves no key either way.
-    -- See: db/src/domain/lineage_secrets.rs (record_birth, forget_birth), db/src/domain/collection.rs (forget_ended)
+    -- See: db/src/domain/lineage_secrets.rs (record_birth, forget_birth), erasure/src/passes/collection.rs (forget_ended)
     database: Bytes
     parent: Bytes
 }
@@ -149,7 +149,7 @@ entity RetirementRecord {
     -- `added` holds what this root reaches and the superseded root does not, its own top page and root object included.
     -- It is computed from the writer's committed catalog, so it is true whether or not the `RootPublish` lands.
     -- A disposal writes one more at the greatest position, retiring everything the ended database's roots reached and every object its log names beyond them, before its tombstone.
-    -- See: db/src/domain/collection/retirements.rs, db/src/multi/flush.rs (record_retirement), index/src/catalog/pages.rs (changes_to)
+    -- See: db/src/domain/retirements.rs, db/src/multi/flush.rs (record_retirement), index/src/catalog/pages.rs (changes_to)
     database: Bytes
     at: Integer
     root: Bytes
@@ -195,7 +195,7 @@ entity UploadTag {
 rule WriterRegistersRoots {
     -- A writer registers a root before it publishes it, and again after every trim, park or fork that changes what it retains.
     -- A registration from an earlier writer epoch than the one stored is dropped, so a superseded writer can never shrink its successor's roots.
-    -- See: db/src/domain/collection.rs (register_roots), db/src/multi/flush.rs (publish_root)
+    -- See: db/src/domain/root_registry.rs (register_roots), db/src/multi/flush.rs (publish_root)
     when: WriterRegistersRoots(database id, epoch, roots)
 
     let registration = RootRegistration{database id}
@@ -252,7 +252,7 @@ rule CollectionPass {
     -- Each ordinal of a publication keyring is assigned to one object name, and every in-store copy re-seals, so one keyring entry is named by one stored object; only a verbatim byte copy under another name could share it.
     -- Every puncture site guards against one anyway: an entry the keyring records under another name that a current root of the lineage reaches is not punctured, and the skip is counted.
     -- Before anything else a pass executes every OwedCustodyDestroy of the database's fork family, whichever member owes it; a database with no birth record belongs to no family that could owe one.
-    -- See: db/src/domain/collection.rs (collect_db)
+    -- See: erasure/src/passes/collection.rs (collect_db)
     when: CollectionPass(database)
 
     let current = lineage_members(database).flatMap(m => current_roots(m))
@@ -356,7 +356,7 @@ rule TombstoneCollection {
     -- Only a caller that knows the id was born reads that as finished: a disposal holds the `LogEnded` its checked drop `End` built, and an erase issuer has a ledger.
     -- The `End` head stays in the log, whose contract deletes no head, so a create that claims the id still answers `Gone` from it (rtdb-multi.allium: DeploymentAdministrationIsTheLifecycleApi).
     -- So what a finished disposal leaves per database id is its `End` head, its drop's `dropped/` record and the key home's `lineage/<l>/destroyed` marker of a founder, each holding ids, positions and deadlines only.
-    -- See: db/src/domain.rs (Disposal, forget_left_child, forget_tombstone), db/src/domain/collection.rs (forget_ended, finish_disposal), db/src/multi/fork.rs (release_forks)
+    -- See: db/src/domain.rs (forget_left_child, forget_tombstone), erasure/src/passes/collection.rs (Disposal, forget_ended, finish_disposal), db/src/multi/fork.rs (release_forks)
     when: DatabaseLeftLineage(database)
 
     requires: disposed(database)
@@ -381,7 +381,7 @@ rule ReleaseLostRoots {
     -- The record then settles as any other: it waits while a root of the lost database is current, a pin, an open edge or a fork child's birth root among them, and deletes only what no current root of the lineage reaches.
     -- Nothing under the lost database's prefixes is swept, so whatever its successor or another fork of it still reaches stays until their own roots stop reaching it.
     -- Its segment keys follow the ordinary drop and orphan rules, and its lineage manifest, BirthRecord and erase ledger stay for its descendants.
-    -- See: db/src/domain/collection.rs (release_lost), db/src/log_ended.rs (LostEnd), multi/src/agent.rs (NodeStorage::collect)
+    -- See: erasure/src/passes/collection.rs (release_lost), db/src/log_ended.rs (LostEnd), multi/src/agent.rs (NodeStorage::collect)
     when: ReleaseLostRoots(database)
 
     requires: lost_to(database) = successor and registered_roots(successor) != {}
@@ -415,7 +415,7 @@ deferred kept_root_object
 
 deferred restore_floor
     -- A database's read floor at its newest published root, lowered to the oldest scoped hold, Store hold and pin that root's fold metadata carries.
-    -- See: db/src/domain/collection/root_objects.rs
+    -- See: erasure/src/passes/collection/root_objects.rs
 
 deferred disposed
     -- Whether the database is disposed; its root objects then go with its prefixes.
@@ -425,7 +425,7 @@ deferred named_root
 
 deferred lineage_members
     -- The database's ancestors to the top and every descendant below that top, ended ones included, read from the lineage manifests.
-    -- See: db/src/domain/collection.rs (Family)
+    -- See: erasure/src/passes/collection.rs (Family)
 
 deferred lineage_ancestors
     -- The database's parent, its parent's parent, and so on, from the lineage manifests.
@@ -442,7 +442,7 @@ deferred current_root_object
 deferred stored_objects
     -- The stored catalog pages under the members' page prefixes, and the published objects under each object allocation a member's tags, records or current roots name.
     -- Listed before the audit's final read of the members' tags, records and roots, each read again before it is named.
-    -- See: db/src/domain/collection.rs (strays)
+    -- See: erasure/src/passes/collection.rs (strays)
 
 deferred tagged
     -- Whether an upload tag of any database names the object.
@@ -458,7 +458,7 @@ rule RetireEmptiedKeyring {
     -- A published keyring is emptied once none of the objects it names remains; one that names none, its publication never published, once every writer epoch that tagged an upload with it has ended.
     -- A keyring leaves only with its objects, so an object a root reaches always opens.
     -- A disposed database id's sweep deletes its erase ledger and its erasure patches once its lineage manifest names no child, and retires their keyrings the same way.
-    -- See: db/src/domain/collection.rs (puncture_retired, sweep_disposed)
+    -- See: erasure/src/passes/collection.rs (puncture_retired, sweep_disposed)
     when: DeleteUnreachable(o)
 
     let ring = o.keyring
@@ -495,7 +495,7 @@ deferred reachable_pages
 deferred live_descriptor_objects
     -- The objects every live descriptor in the root's leaves names: data, metadata and each recorded derived file.
     -- A derived file a `Retirement` dropped is in no descriptor and so in no root after the one that dropped it.
-    -- See: db/src/domain/collection.rs (DomainStorage::reach)
+    -- See: erasure/src/passes/collection.rs (Reclamation::reach)
 
 contract ErasureObjects {
     @invariant CreateOnly

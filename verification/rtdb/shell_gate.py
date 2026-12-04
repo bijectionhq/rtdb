@@ -226,7 +226,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_disposal_cannot_write_its_tombstone_before_its_record(self):
-        steps = "reclamation.record_disposal(db_id).await?;\n                super::tombstone(db_id)?.write(store, bytes::Bytes::new()).await?;"
+        steps = "reclamation.record_disposal(db_id).await?;\n                crate::erasure_writer::domain::tombstone(db_id)?.write(store, bytes::Bytes::new()).await?;"
         self.check_rejected_replacements(
             "disposal-tombstone", "the disposal writes the retirement record before its tombstone",
             steps, ("\n                ".join(reversed(steps.splitlines())),),
@@ -432,7 +432,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_loss_release_must_wait_on_its_origin_when_a_lineage_member_lives(self):
-        live = "if !super::disposed(store, member).await? { return Ok(false); }"
+        live = "if !crate::erasure_writer::domain::disposed(store, member).await? { return Ok(false); }"
         self.check_rejected_replacements(
             "lost-roots", "one live lineage member makes the disposal origin scoped",
             live, (live.replace("Ok(false)", "Ok(true)"),),
@@ -894,10 +894,10 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_disposal_cannot_delete_before_its_due_check(self):
-        guard = "let store = self.storage.store.as_ref();\n        self.discharge_before_disposal(db_id).await?;"
+        guard = "let store = self.storage.store().as_ref();\n        self.discharge_before_disposal(db_id).await?;"
         self.check_rejected_replacements(
             "custody-destroy", "the due check precedes any disposal pass deletion",
-            guard, ("let store = self.storage.store.as_ref();\n        self.sweep_disposed(&mut family, db_id).await?;",),
+            guard, ("let store = self.storage.store().as_ref();\n        self.sweep_disposed(&mut family, db_id).await?;",),
         )
 
     def test_disposal_waits_for_the_right_origins(self):
@@ -911,7 +911,7 @@ class ShellTests(unittest.TestCase):
         guard = "self.refuse_while_owed(db_id, ended, None).await?;"
         self.check_rejected_replacements(
             "custody-destroy", "the founder and each forgotten origin are checked before manifest and birth deletion",
-            guard, (f"super::lineage_secrets::forget_birth(store, ended).await?;\n                {guard}",),
+            guard, (f"crate::erasure_writer::domain::lineage_secrets::forget_birth(store, ended).await?;\n                {guard}",),
         )
 
     def test_uncovered_custody_key_cannot_be_destroyed(self):
