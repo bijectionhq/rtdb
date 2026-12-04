@@ -1108,3 +1108,99 @@ async fn a_pass_that_crashes_after_its_swap_leaves_no_page_without_its_successor
     assert_eq!(audit, crate::domain::EraseAudit::default(), "nothing erased reads after the rerun");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2);
 }
+
+fn put_ids(key: u8, ids: &[EntityId]) -> Transact {
+    let rows = ids.iter().map(|id| Row {
+        id: id.clone(),
+        valid: None,
+        custody_group: None,
+        protected_columns: Vec::new(),
+        custody_payload: None,
+        cells: StructFields::from([("text".into(), TxCell::Value(Value::Utf8("kept".into())))]),
+    }).collect();
+    request(key, Op::Put { table: table(), rows, if_absent: false })
+}
+
+/// Each id type an erase can name, as `matching` ids an erase selects and one it leaves.
+fn ids_of_every_type() -> Vec<(&'static str, Vec<EntityId>, EntityId)> {
+    let keyword = |name: &str| EntityId::Keyword(rtdb_types::Keyword::from_name(name));
+    vec![
+        ("integer", vec![EntityId::Integer(1), EntityId::Integer(2), EntityId::Integer(3)], EntityId::Integer(4)),
+        ("string", vec![EntityId::String("sa".into()), EntityId::String("sb".into()), EntityId::String("sc".into())], EntityId::String("z".into())),
+        ("uuid", vec![EntityId::Uuid([1; 16]), EntityId::Uuid([2; 16]), EntityId::Uuid([3; 16])], EntityId::Uuid([9; 16])),
+        ("keyword", vec![keyword("sa"), keyword("sb"), keyword("sc")], keyword("z")),
+    ]
+}
+
+#[tokio::test]
+async fn a_native_erase_of_every_id_type_leaves_its_rows_absent_and_the_audit_finds_none() {
+    for (kind, matching, kept) in ids_of_every_type() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.transact(&put_ids(1, &[matching.clone(), vec![kept.clone()]].concat())).await.unwrap();
+        writer.retained_root(None).await.unwrap();
+        writer.transact(&request(2, Op::Erase { table: table(), ids: matching.clone(), permit_digest: None })).await.unwrap();
+        writer.retained_root(None).await.unwrap();
+        assert_eq!(visible_docs(&writer).await, 1, "{kind}: only the row the erase left reads");
+
+        let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+        assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{kind}: {outcome:?}");
+        assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1, "{kind}: the kept row reads through the successor");
+    }
+}
+
+#[tokio::test]
+async fn a_predicate_erase_over_string_ids_erases_every_row_in_its_range_and_the_audit_finds_none() {
+    use crate::EraseReach::IssuerAndDescendants;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let (_, matching, kept) = ids_of_every_type().remove(1);
+    writer.transact(&put_ids(1, &[matching, vec![kept]].concat())).await.unwrap();
+    writer.transact(&erasable(2)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let predicate = crate::EraseRows {
+        selector: crate::EraseSelector::Predicate(vec![(b"s".to_vec(), Some(b"t".to_vec()))]),
+        ..adapter_erase(9, IssuerAndDescendants)
+    };
+    writer.erase_rows(predicate).await.unwrap();
+    assert_eq!(visible_docs(&writer).await, 1, "the three string ids in the range read absent");
+    writer.retained_root(None).await.unwrap();
+
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+}
+
+#[tokio::test]
+async fn an_adapter_erase_by_key_names_a_string_id_under_its_own_iid() {
+    use crate::EraseReach::IssuerAndDescendants;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put_ids(1, &[EntityId::String("subject".into()), EntityId::String("other".into())])).await.unwrap();
+    writer.transact(&erasable(2)).await.unwrap();
+    writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap();
+    assert_eq!(visible_docs(&writer).await, 1, "the key's bytes name the string id put under them");
+}
+
+#[tokio::test]
+async fn an_adapter_erase_over_ids_with_no_byte_order_refuses_rather_than_matching_nothing() {
+    use crate::EraseReach::IssuerAndDescendants;
+    for (kind, matching, kept) in ids_of_every_type().into_iter().filter(|(kind, ..)| *kind != "string") {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.transact(&put_ids(1, &[matching, vec![kept]].concat())).await.unwrap();
+        writer.transact(&erasable(2)).await.unwrap();
+        let predicate = crate::EraseRows {
+            selector: crate::EraseSelector::Predicate(vec![(Vec::new(), Some(vec![0xff]))]),
+            ..adapter_erase(9, IssuerAndDescendants)
+        };
+        let refused = writer.erase_rows(predicate).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_query::UNORDERED_ID, "{kind}: a predicate: {refused:?}");
+        let refused = writer.erase_rows(adapter_erase(10, IssuerAndDescendants)).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_query::UNORDERED_ID, "{kind}: a key: {refused:?}");
+        assert_eq!(visible_docs(&writer).await, 4, "{kind}: nothing was erased");
+    }
+}

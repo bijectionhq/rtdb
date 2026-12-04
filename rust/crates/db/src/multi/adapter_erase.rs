@@ -83,12 +83,12 @@ impl MultiDatabase {
         }
         self.require_erase_backlog().await?;
         self.record_selector(&key, &table, &selector).await?;
+        if let Some(receipt) = self.recorded_receipt(&key).await? {
+            return self.erased(receipt);
+        }
         let ids = match selector {
-            EraseSelector::Keys(keys) => keys.into_iter().map(EntityId::Binary).collect(),
-            EraseSelector::Predicate(ranges) => match self.recorded_receipt(&key).await? {
-                Some(receipt) => return self.erased(receipt),
-                None => self.keys_in(&table, ranges).await?,
-            },
+            EraseSelector::Keys(keys) => self.ids_of(&table, keys).await?,
+            EraseSelector::Predicate(ranges) => self.keys_in(&table, ranges).await?,
         };
         let receipt = self.transact(&Transact {
             key,
@@ -179,6 +179,27 @@ impl MultiDatabase {
         }
     }
 
+    /// The entity each of `keys` names in `table`, under the id it was put with: a string id's bytes name the string
+    /// id, and a key no entity holds names the binary id. Refuses [`rtdb_query::UNORDERED_ID`] where the
+    /// table holds an id no key can name.
+    async fn ids_of(&self, table: &TableRef, keys: Vec<Vec<u8>>) -> Result<Vec<EntityId>> {
+        let head = self.head();
+        let exact = |key: &Vec<u8>| (key.clone(), [key.as_slice(), &[0]].concat());
+        let reads: BTreeSet<ReadKey> = keys.iter().map(exact)
+            .map(|(lo, hi)| ReadKey::Range { table: table.clone(), lo, hi })
+            .collect();
+        let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
+            .admit(0, 0)?;
+        let read = rtdb_query::prefetch(&head, &self.buffers, &reads, head.cut(), &mut admission).await?;
+        keys.into_iter().map(|key| {
+            let (lo, hi) = exact(&key);
+            match read.range(table, &lo, &hi)?.first() {
+                Some((_, events)) => entity_id(events),
+                None => Ok(EntityId::Binary(key)),
+            }
+        }).collect()
+    }
+
     /// The entity keys `ranges` hold at the latest cut: each key whose `_id` lies in a range and whose newest version
     /// visible at the cut's system time is a put.
     async fn keys_in(&self, table: &TableRef, ranges: Vec<(Vec<u8>, Option<Vec<u8>>)>) -> Result<Vec<EntityId>> {
@@ -193,12 +214,21 @@ impl MultiDatabase {
         let mut present = BTreeSet::new();
         for key in &keys {
             let ReadKey::Range { lo, hi, .. } = key else { continue };
-            for (id, events) in reads.range(table, lo, hi)? {
-                if present_at(events, cut.system_time) { present.insert(id.clone()); }
+            for (_, events) in reads.range(table, lo, hi)? {
+                if present_at(events, cut.system_time) { present.insert(entity_id(events)?); }
             }
         }
-        Ok(present.into_iter().map(EntityId::Binary).collect())
+        Ok(present.into_iter().collect())
     }
+}
+
+/// The id an entity's `events` put it under, of whatever type: the keyed iid an erase derives is of that id, so a
+/// string id read back as bytes would erase another entity.
+fn entity_id(events: &[rtdb_format::data::StoredEvent]) -> Result<EntityId> {
+    events.iter().find_map(|event| match &event.operation {
+        StoredOperation::Put(cells) => cells.get("_id").map(rtdb_types::Value::owned_entity_id),
+        _ => None,
+    }).ok_or_else(|| Anomaly::fault("rtdb/erase-selector", "A range read an entity with no put naming its id"))?
 }
 
 /// Whether an entity's newest-first `events` show a put at `at`.

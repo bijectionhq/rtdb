@@ -353,16 +353,22 @@ impl<'a> Reader<'a> {
         let mut entries = BTreeMap::<Iid, (Vec<u8>, Vec<StoredEvent>)>::new();
         let mut held = 4096usize;
         let identity_column = ["_id".to_owned()];
+        let whole = lo.is_empty() && hi.is_empty();
         self.visit_with_columns(table, (Iid::MIN, Iid::MAX), Some(&identity_column), &mut |event| {
-            if let StoredOperation::Put(cells) = &event.operation
-                && let Some(key) = cells.get("_id").and_then(key_bytes)
-                && key >= lo && (hi.is_empty() || key < hi)
-                && !entries.contains_key(&event.iid)
-            {
-                held = held.saturating_add(key.len()).saturating_add(96);
-                grow(&mut scratch, held)?;
-                entries.insert(event.iid, (key.to_vec(), Vec::new()));
-            }
+            let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
+            let Some(id) = cells.get("_id") else { return Ok(()) };
+            if entries.contains_key(&event.iid) { return Ok(()); }
+            let key = match key_bytes(id) {
+                Some(key) if key >= lo && (hi.is_empty() || key < hi) => key.to_vec(),
+                Some(_) => return Ok(()),
+                // An id with no byte order lies in no bounded range, and passing over it would answer a range that
+                // holds it as though it held nothing.
+                None if whole => event.iid.0.to_vec(),
+                None => return Err(unordered_id(table)),
+            };
+            held = held.saturating_add(key.len()).saturating_add(96);
+            grow(&mut scratch, held)?;
+            entries.insert(event.iid, (key, Vec::new()));
             Ok(())
         }).await?;
         // A wide range shares a second table pass rather than decoding the same
@@ -503,6 +509,14 @@ fn visible_at(events: &[StoredEvent], valid_at: Timestamp) -> Option<&StructFiel
         StoredOperation::Put(cells) => Some(cells),
         StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
     }
+}
+
+/// The refusal of a bounded key range over `table`, which holds an entity whose `_id` has no byte order.
+pub const UNORDERED_ID: &str = "rtdb/unordered-id";
+
+fn unordered_id(table: &TableRef) -> Anomaly {
+    Anomaly::unsupported(UNORDERED_ID,
+        format!("The table {table} holds an entity whose id is not bytes or a string, so a key range over it has no order"))
 }
 
 fn key_bytes(value: &Value) -> Option<&[u8]> {
