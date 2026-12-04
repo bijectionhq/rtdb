@@ -242,6 +242,7 @@
    "rtdb.index/search-manifest",
    "rtdb.index/search-publication",
    "rtdb.index/snapshot-size",
+   "rtdb.index/store-keys-not-id-keyed",
    "rtdb.index/suffix-cut",
    "rtdb.index/trie-object-key",
    "rtdb.index/unpublished-limit",
