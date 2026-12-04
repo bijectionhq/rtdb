@@ -31,7 +31,10 @@ A later keeper revision preserves its last signed sample across restart, clamps 
 Format 50 directs previously armed pin-expiry markers to collection for parked databases.
 The RTDB log now exposes `Log::witness` on its own cell and pool. [Witness adapter](https://github.com/bijectionhq/rtdb/commit/640c2d1bb7907cd967c54600fa06aafd58d61d29)
 The compatibility timer now checks the fresh witness for its cell and nonce, starts collection when the signed minimum passes the expiry and re-arms an earlier marker. [Pin-expiry witness](https://github.com/bijectionhq/rtdb/commit/6f3fd10f8e23e5be2277a9013b03ff5565eeb092)
-The safe lower bound subtracts clock uncertainty from the signed minimum. The signed maximum plus that uncertainty bounds the invocation from above.
+The safe lower bound subtracts clock uncertainty from the signed minimum.
+The signed maximum plus that uncertainty bounds the invocation from above.
+The checked clock control rejects collection when the signed minimum has passed expiry but the corrected bound has not passed it.
+It also rejects collection at the exact deadline. [Pin-expiry clock audit](../../verification/rtdb/evidence/EG-W2-2-pin-witness-clock.md)
 The release case needs to apply the corrected lower bound, carry it into the collector and retain the marker until that collector can establish expiry. [Keeper witness bounds](../../verification/rtdb/RTDB/System/Assumptions/RecordedTime.lean)
 
 **Handoff and park.** The departing writer fences its segment and withdraws.

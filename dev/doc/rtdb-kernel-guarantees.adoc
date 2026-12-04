@@ -66,6 +66,8 @@ Format 50 can build the declared-loss successor only from a durable checkpoint.
 With no durable checkpoint, a successful loss declaration records a terminal head with no successor and returns `Gone`.
 The release gate has to verify both terminal outcomes and show that the successor uses the newest eligible durable cut. link:https://github.com/bijectionhq/rtdb/commit/1bcb7de265a391b495d544d8f687b50c491df64c[Checkpoint-based loss path]
 In default mode the evidence is a verified checkpoint or backup.
+When the default replica log starts from a retained suffix, recovery takes the preceding cursor and exact first retained offset from the same provider observation.
+A trimmed replay checks its first publication against that offset, including a local file whose record offsets are spaced by byte length. link:https://github.com/bijectionhq/rtdb/commit/4b1ed0be39b63688cad25c3aa945be75d9f62270[Retained replay start and offset control]
 The declaration names `s`, outcomes above it are unknown, and affected read and await tokens refuse with `rtdb/history-truncated`.
 
 G14.2 Writer replacement::
