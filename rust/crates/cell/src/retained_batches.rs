@@ -167,7 +167,7 @@ pub async fn read_applied_batches(
         let Some(id) = ids.get(&(table.clone(), event.iid)).cloned() else { continue };
         by_batch.entry(position).or_default().push(BatchWrite { table, id, event });
     }
-    let cuts = batch_cuts(head, storage, by_batch.keys().copied()).await?;
+    let cuts = batch_cuts(head.fold(), storage, by_batch.keys().copied()).await?;
     Ok(by_batch.into_iter().map(|(position, writes)| {
         let (cut, previous) = cuts[&position];
         AppliedBatch { cut, previous, writes }
