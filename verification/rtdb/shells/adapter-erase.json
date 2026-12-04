@@ -26,7 +26,15 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "the adapter routes erasure under the selected writer lock": "async\\s+fn\\s+erase_rows\\(&self,\\s*request:\\s*rtdb_types::adapter_erase::EraseRows,\\s*_cancellation:\\s*&CancellationToken\\)\\s*->\\s*Result<rtdb_types::adapter_erase::ErasedRows>\\s*\\{\\s*self\\.serve\\(async\\s*\\{\\s*self\\.handle\\.kernel\\(\\)\\.lock\\(\\)\\.await\\.erase_rows\\(request\\)\\.await\\s*\\}\\)\\.await\\s*\\}"
+        "the adapter routes erasure under the selected writer lock": "async\\s+fn\\s+erase_rows\\(&self,\\s*request:\\s*rtdb_types::adapter_erase::EraseRows,\\s*_cancellation:\\s*&CancellationToken\\)\\s*->\\s*Result<rtdb_types::adapter_erase::ErasedRows>\\s*\\{\\s*self\\.serve\\(async\\s*\\{\\s*self\\.handle\\.erase_rows\\(request\\)\\.await\\s*\\}\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle/adapter.rs"
+      ],
+      "require": {
+        "the cell calls erasure under its placed database lock": "pub async fn erase_rows\\(&self, request: EraseRows\\) -> Result<ErasedRows> \\{\\s*self\\.database\\.lock\\(\\)\\.await\\.erase_rows\\(request\\)\\.await"
       }
     },
     {

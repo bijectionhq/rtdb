@@ -1,3 +1,4 @@
+mod adapter;
 mod store;
 mod writes;
 

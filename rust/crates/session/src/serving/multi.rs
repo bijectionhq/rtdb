@@ -854,8 +854,8 @@ impl AdapterReader for MultiServing {
                     } else {
                         match evidence {
                             AdapterReadEvidence::None => (None, None),
-                            Digest => (Some(self.handle.kernel().lock().await.write_view().adapter_frame_digest(position).await?), None),
-                            Exact => self.handle.kernel().lock().await.write_view().adapter_cut_evidence(position).await?
+                            Digest => (Some(self.handle.adapter_frame_digest(position).await?), None),
+                            Exact => self.handle.adapter_cut_evidence(position).await?
                                 .map_or((None, None), |(digest, seal)| (Some(digest), Some(seal))),
                         }
                     };
@@ -891,7 +891,7 @@ impl AdapterReader for MultiServing {
 #[async_trait]
 impl Adapter for MultiServing {
     async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_types::adapter::AdapterWriter> {
-        self.serve(async { self.handle.kernel().lock().await.writes().adapter_writer().await }).await
+        self.serve(async { self.handle.adapter_writer().await }).await
     }
 
     async fn adapter_submit(
@@ -899,36 +899,31 @@ impl Adapter for MultiServing {
         grant_expiry: Option<Timestamp>, cancellation: &CancellationToken,
     ) -> Result<(crate::AdapterReceipt, Option<rtdb_types::writer_seal::WriterSeal>)> {
         self.serve(async {
-            let (receipt, seal) = cancellation.run_until_cancelled(self.handle.write_pipeline().adapter_submit(epoch, principal, submit, exact, grant_expiry))
+            let (receipt, seal) = cancellation.run_until_cancelled(self.handle.adapter_submit(epoch, principal, submit, exact, grant_expiry))
                 .await.ok_or_else(interrupted)??;
             Ok((receipt.into(), seal))
         }).await
     }
 
     async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter::AdapterHandoff> {
-        self.serve(async { self.handle.kernel().lock().await.seat_lifecycle().adapter_handoff(from_epoch).await }).await
+        self.serve(async { self.handle.adapter_handoff(from_epoch).await }).await
     }
 
     async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
         self.serve(async {
-            cancellation.run_until_cancelled(async { self.handle.kernel().lock().await.write_view().tip_seal().await })
+            cancellation.run_until_cancelled(async { self.handle.adapter_tip_seal().await })
                 .await.ok_or_else(interrupted)?
         }).await
     }
 
     async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
         self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let database = self.handle.kernel().lock().await;
-                let view = database.write_view();
-                if let Some(seal) = view.exact_seal(position).await? { return Ok(Some(seal)); }
-                Ok(view.adapter_cut_evidence(position).await?.map(|(_, seal)| seal))
-            }).await.ok_or_else(interrupted)?
+            cancellation.run_until_cancelled(self.handle.adapter_exact_seal(position)).await.ok_or_else(interrupted)?
         }).await
     }
 
     async fn adapter_scope(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
-        self.handle.kernel().lock().await.require_scope_in_pool(writer_epoch, pool).await
+        self.handle.adapter_scope(writer_epoch, pool).await
     }
 }
 
@@ -951,11 +946,11 @@ impl TimedStore for MultiServing {
 #[async_trait]
 impl AdapterLifecycle for MultiServing {
     async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_types::applied_cut::Cut> {
-        self.serve(async { self.handle.kernel().lock().await.forks().hold_feed(&name, after, until).await }).await
+        self.serve(async { self.handle.hold_feed(&name, after, until).await }).await
     }
 
     async fn erase_rows(&self, request: rtdb_types::adapter_erase::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_types::adapter_erase::ErasedRows> {
-        self.serve(async { self.handle.kernel().lock().await.erase_rows(request).await }).await
+        self.serve(async { self.handle.erase_rows(request).await }).await
     }
 
 }
@@ -3202,6 +3197,7 @@ mod tests {
         let range = byte_range(b"k", Some(b"k\0"), None, false, 1);
         let (live, _) = driver.adapter_read(vec![range.clone()], Some(position), Exact, &cancel).await.unwrap();
         assert_eq!(live.frame_digest, Some(*batch_digest));
+        assert_eq!(driver.adapter_exact_seal(position, &cancel).await.unwrap(), original);
         assert_eq!(live.exact_seal, original);
         {
             let mut writer = driver.database().lock().await;

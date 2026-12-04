@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(cell): route placed adapter operations through the handle` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-session --lib adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_drop` and `cargo test --locked -p rtdb-flight-sql --test flight adapter`.
+
 - `refactor(cell): keep Store read turns and retention on the handle` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-session --lib store_watch_and_read_delivery_are_fenced_by_multi_purge` and `cargo test --locked -p rtdb-flight-sql --test flight store`.
 
 - `refactor(cell): route placed transactions and receipts through the handle` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-cell --lib the_placed_handle_reads_back_its_ordered_transaction_receipt` and `cargo test --locked -p rtdb-session --lib serving::multi`.

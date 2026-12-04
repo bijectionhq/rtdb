@@ -651,8 +651,8 @@ class ShellTests(unittest.TestCase):
     def test_adapter_erase_stays_under_the_selected_writer_through_the_pass_port(self):
         for law, original, replacement in (
             ("the adapter routes erasure under the selected writer lock",
-             "self.serve(async { self.handle.kernel().lock().await.erase_rows(request).await }).await",
-             "self.handle.kernel().lock().await.erase_rows(request).await"),
+             "self.serve(async { self.handle.erase_rows(request).await }).await",
+             "self.handle.erase_rows(request).await"),
             ("the writer gives the configured erasure pass its own database",
              "erasure.erase(self, request).await", "erasure.erase(other, request).await"),
             ("the configured pass dispatches the same mutable writer to erase_rows",
