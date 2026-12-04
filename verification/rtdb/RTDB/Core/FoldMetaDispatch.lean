@@ -4,7 +4,7 @@ namespace RTDB.Core.FoldMetaDispatch
 
 inductive Subfold where
   | head | lineage | store | definitions | custody | retention
-  | attachments | formatFloor | erasure | source
+  | formatFloor | erasure | source
   deriving DecidableEq
 
 inductive Effect where
@@ -14,7 +14,7 @@ inductive Effect where
   | scopedHold | setHistoryWindow | forkPinned | forkReleased | pin | releasePin
   | storeWriterFence | storeWriterHandoff | claimStoreWriter | reclaimStoreHistory
   | retainStoreHold | releaseStoreHold | expireStoreHolds
-  | attachDatabase | detachDatabase | forkMaterialized
+  | forkMaterialized
   | bindSource | advanceSource | unbindSource
   | witnessed (lo : Int)
 
@@ -29,7 +29,6 @@ def target : Effect → Route
   | .scopedHold | .setHistoryWindow | .forkPinned | .forkReleased | .pin | .releasePin => .one .retention
   | .storeWriterFence | .storeWriterHandoff | .claimStoreWriter | .reclaimStoreHistory
   | .retainStoreHold | .releaseStoreHold | .expireStoreHolds => .one .store
-  | .attachDatabase | .detachDatabase => .one .attachments
   | .forkMaterialized => .one .lineage
   | .bindSource | .advanceSource | .unbindSource => .one .source
   | .witnessed lo => .witness lo

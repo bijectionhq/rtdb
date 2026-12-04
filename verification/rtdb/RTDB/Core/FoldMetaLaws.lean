@@ -185,17 +185,6 @@ theorem safely_evicted_definition_has_a_visible_successor {floor readTime : Time
     (superseded : successor.basis.time ≤ floor) (retained : floor ≤ readTime) :
     successor.basis.time ≤ readTime := Int.le_trans superseded retained
 
-def attach (names : List Nat) (name : Nat) : Option (List Nat) :=
-  if name ∈ names then none else some (name :: names)
-
-theorem attaching_keeps_names_unique {names name next} (unique : names.Nodup)
-    (attached : attach names name = some next) : next.Nodup := by
-  unfold attach at attached
-  split at attached
-  · contradiction
-  · cases attached
-    simp_all
-
 structure Source where
   owner : Database
   boundAt : Position
@@ -224,7 +213,6 @@ structure LocalState where
   pins : List Time := []
   scopedHolds : List Time := []
   forkPins : List Position := []
-  attachments : List Nat := []
   eraseDeadlines : List Time := []
   closedErases : Option Position := none
   restores : List Cap := []
@@ -299,11 +287,11 @@ theorem restore_keeps_monotone_and_erasure_state (state : State) (cut : Cut) (po
     next.head = state.head ∧ next.witnessLower = state.witnessLower ∧ next.ancestors = state.ancestors ∧
       next.own.storeWriters = state.own.storeWriters ∧ next.own.storeHolds = state.own.storeHolds ∧
       next.own.pins = state.own.pins ∧ next.own.scopedHolds = state.own.scopedHolds ∧
-      next.own.attachments = state.own.attachments ∧ next.formatFloor = state.formatFloor ∧
+      next.formatFloor = state.formatFloor ∧
       next.storeFloor = state.storeFloor ∧ next.storeReading = state.storeReading ∧
       next.own.eraseDeadlines = state.own.eraseDeadlines ∧ next.own.closedErases = state.own.closedErases ∧
       next.own.latestRevocation = state.own.latestRevocation ∧ next.usedPlacements = state.usedPlacements := by
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem a_restored_source_keeps_its_cursor_but_cannot_advance {state source}
     (prior : state.source = some source) (cut : Cut) (position : Position) (kept : Option Position)

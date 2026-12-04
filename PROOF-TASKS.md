@@ -54,6 +54,10 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## P7 Area rebinds owed by the crate-graph waves
 - status: todo (ongoing)
+- claimed: codex-rtdb 2026-12-04T17:00:00+01:00
+- proof: the FoldMeta models now cover the surviving sub-folds, and the parked terminal path still binds its position and time check and the pure successor decision before ordering with its recovered seal.
+- question: `rtdb-log` has landed and P25 covers its replay-order binding, but `rtdb-writer` and `rtdb-erasure` have yet to take the remaining `rtdb-db` mounts.
+  Which surviving lifecycle registrations, beyond the terminal decisions and seat roll, need new mounts before that split lands?
 - answered: preserve exactly the sub-fold method interfaces listed in this task, and `CellLifecycle`'s pure decisions as the lifecycle areas' mount points; the writer and erasure split binds to those when it lands.
 - FoldMeta sub-folds (landed `8daa5f988a`, `821e6a9609`, `bb1bc5bade`, `23e01417eb`, `f15a034fb2`, `495763d88e`, `1c1f83c00c`, then `25f0c548d6`, `eacaca1e30`, `1fd26185fb`): `FoldMeta`'s state is now `Head`, `Lineage`, `StoreFence`, `Custody`, `Retention`, `Erasure`, `Definitions` (`fold_meta/definitions.rs`), `Attachments` (`fold_meta/attachments.rs`), `FormatFloor` (`fold_meta/format_floor.rs`) and `Source` (`fold_meta/source.rs`); nothing is held flat.
   The root encoding goes through `FoldMetaWire` (`fold_meta.rs`), a field-for-field copy of the old layout, so the CBOR bytes are unchanged; `the_root_encoding_keeps_the_field_order` pins the key order.
