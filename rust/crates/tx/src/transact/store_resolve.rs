@@ -308,10 +308,15 @@ pub(super) fn resolve_store(view: &View<'_>, resolve: StoreResolve<'_>, claims: 
         }
         bound_updates.clear();
     }
-    let apply_decision = store_apply::decide_store_apply(
-        true, failed.first().copied(), clock_verdict, head.basis.position(), position, mutates,
+    let apply_decision = store_apply::decide_store_apply(store_apply::StoreApplyInput {
+        writer_ok: true,
+        first_failed_read: failed.first().copied(),
+        clock: clock_verdict,
+        head_version: head.basis.position(),
+        position,
+        mutates,
         failed_bound, failed_claim, selected_denial,
-    );
+    });
     if timed_store.is_some_and(|timing| !store_apply::timed_store_may_publish(
         matches!(apply_decision, store_apply::StoreApplyDecision::ApplyPrimary { .. }), sample.0, timing.before.0,
     )) {

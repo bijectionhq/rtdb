@@ -397,3 +397,9 @@ No prover runs until the final pass: a written task names its checker command in
   Group the page limit and recursion mode at `split_child` to clear its arity lint, and update the contract that refers to both parameters.
   Retain the split proof's ordering, path, multiplicity, depth and page-bound guarantees, and keep the nonempty-child mutation effective.
 - maps-to: `allium/memory-hash-trie.allium` `BuildSubtree`, `SplitIntoBranch`, `MergeSort` and `Compare`.
+
+## P33 Rebind Store apply laws to the decision input
+- status: todo
+- files: `rust/crates/tx/src/transact/store_apply.rs` (`StoreApplyInput`, `decide_store_apply`), `verification/verus/store_append_application/laws.rs`, `verification/verus/store_append_application/area.json`.
+- obligation: Construct `StoreApplyInput` at each law and provider witness call with the original field values, and re-establish the existing Store apply postcondition and mutation controls.
+- maps-to: `dev/doc/rtdb-v1.allium` `StoreAppendRetainedBasis` and `StoreAddressClose`.

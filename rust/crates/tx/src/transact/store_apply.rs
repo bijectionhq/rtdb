@@ -121,25 +121,30 @@ pub open spec fn decide_store_apply_spec(
 
 } // verus!
 
+pub struct StoreApplyInput {
+    pub writer_ok: bool,
+    pub first_failed_read: Option<usize>,
+    pub clock: ClockVerdict,
+    pub head_version: u64,
+    pub position: u64,
+    pub mutates: bool,
+    pub failed_bound: Option<usize>,
+    pub failed_claim: Option<usize>,
+    pub selected_denial: bool,
+}
+
 /// Pure resolution decision governing `TransactState::resolve_store`'s exact
 /// state transition and effect polarity.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == decide_store_apply_spec(
-        writer_ok, first_failed_read, clock, head_version, position, mutates,
-        failed_bound, failed_claim, selected_denial
+        input.writer_ok, input.first_failed_read, input.clock, input.head_version, input.position, input.mutates,
+        input.failed_bound, input.failed_claim, input.selected_denial
     ),
 ))]
-pub fn decide_store_apply(
-    writer_ok: bool,
-    first_failed_read: Option<usize>,
-    clock: ClockVerdict,
-    head_version: u64,
-    position: u64,
-    mutates: bool,
-    failed_bound: Option<usize>,
-    failed_claim: Option<usize>,
-    selected_denial: bool,
-) -> StoreApplyDecision {
+pub fn decide_store_apply(input: StoreApplyInput) -> StoreApplyDecision {
+    let StoreApplyInput {
+        writer_ok, first_failed_read, clock, head_version, position, mutates, failed_bound, failed_claim, selected_denial,
+    } = input;
     if !writer_ok {
         return StoreApplyDecision::RejectStaleWriter;
     }
