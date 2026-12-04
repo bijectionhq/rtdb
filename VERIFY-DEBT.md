@@ -7,6 +7,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- Bisect: 7b43db44ab (pin Logkeeper c6d2447f) does not compile on its own; a final-pass bisect skips it.
+- Final pass must include a cross-node segment-read e2e: a node reads and fences a segment another node placed (Logkeeper's own HintDiscovery could not find such members at c6d2447f; RTDB has a one-GET-per-zone fallback).
 - Bisect: eef2d6edbc (sql_write calls the deleted `FoldMeta::tables`) does not compile until 462389a831 (`meta.definitions().tables(..)`); a final-pass bisect skips the commits between them.
 - Clippy `-D warnings` fails outside multi and e2e: crypt `aad.rs:7`, `aad.rs:10`, `key_table.rs:135`, `receiver_clock.rs:132`, `tokens.rs:526`; fold `history.rs:143`; plan `expr.rs:515` (`never_loop`, deny by default); plain warnings in format, index, storage, maintenance, tls and trie (reported by logkeeper-04).
 - Joint M4 e2e ×5 and the full `verification/run.py` sweep, at the final SHA pair.

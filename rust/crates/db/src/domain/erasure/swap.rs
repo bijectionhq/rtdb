@@ -219,7 +219,8 @@ impl<'a> EraseSwap<'a> {
         match witnessed {
             Ok(witnessed) => {
                 let deadline = Timestamp(erase_by.0.saturating_sub(i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX)));
-                outcome.late = (witnessed.lower > deadline).then_some(witnessed.lower);
+                // A reused witness is widened; judging lateness by its upper bound errs toward the incident.
+                outcome.late = (witnessed.upper > deadline).then_some(witnessed.upper);
                 for landing in &unjudged {
                     erase_progress::record_judged(marking, domain, issuer, position, landing).await?;
                 }
