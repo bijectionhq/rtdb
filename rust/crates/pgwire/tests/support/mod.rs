@@ -1,0 +1,161 @@
+//! A PostgreSQL wire server over a placed node serving one Multi database, `xtdb`, and a raw protocol client for it.
+
+use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
+use std::time::Duration;
+use async_trait::async_trait;
+use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
+use rtdb_columnar::MemoryBudget;
+use rtdb_maintenance::CollectionObserver;
+use rtdb_node::{ApplicationPlacement, Clock, Membership, MultiServing, Node, NodeOptions, NodeServices, TestCell};
+use rtdb_pgwire::{ServerConfig, ServerDriver, ServerHandle};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
+use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::task::JoinHandle;
+use uuid::Uuid;
+
+const DATABASE: Uuid = Uuid::from_u128(0x5047_5749_5245);
+/// Past the test cell's flush age, so that the next flush cuts.
+const FLUSH_AGE_MICROS: i64 = 61_000_000;
+
+struct NoHttp;
+#[async_trait]
+impl HttpTransport for NoHttp { async fn request(&self, _: HttpRequest) -> Result<HttpResponse> { Err(Anomaly::fault("test/http", "Unexpected HTTP request")) } }
+struct Observer;
+impl CollectionObserver for Observer { fn table_failed(&self, _: Option<&TableRef>, error: &Anomaly) { panic!("Unexpected collection failure: {error}"); } }
+struct Metrics;
+impl CatalogMetrics for Metrics { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
+
+/// The one clock the node and the cell read, ticking a millisecond each time it is read.
+#[derive(Clone)]
+struct TickClock(Arc<AtomicI64>);
+impl TickClock {
+    fn tick(&self) -> Timestamp { Timestamp(self.0.fetch_add(1000, Ordering::Relaxed)) }
+}
+impl Clock for TickClock { fn now(&self) -> Timestamp { self.tick() } }
+
+pub struct Running {
+    pub node: Node,
+    node_task: JoinHandle<Result<()>>,
+    pub server: ServerHandle,
+    server_task: JoinHandle<Result<()>>,
+    multi: Arc<MultiServing>,
+    clock: TickClock,
+    _cell: TestCell,
+}
+
+impl Running {
+    pub async fn start(config: ServerConfig, password: Option<&str>) -> Self { Self::start_with(config, AuthConfig::SingleRootUser { password: password.map(Secret::new) }).await }
+    pub async fn start_with(config: ServerConfig, authentication: AuthConfig) -> Self {
+        Self::start_with_services(config, authentication, |_| {}).await
+    }
+    pub async fn start_with_services(config: ServerConfig, authentication: AuthConfig, configure: impl FnOnce(&mut NodeServices)) -> Self {
+        let clock = TickClock(Arc::new(AtomicI64::new(1_000_000)));
+        let cell = TestCell::new({
+            let clock = clock.clone();
+            Arc::new(move || clock.tick())
+        });
+        cell.create(DATABASE).await;
+        let multi = Arc::new(MultiServing::new(cell.writer(DATABASE, 1).await, Arc::clone(&cell.memory)).with_writer_gate());
+
+        let node_clock: Arc<dyn Clock> = Arc::new(clock.clone());
+        let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), Arc::new(NoHttp)).await.unwrap();
+        let resources = Arc::new(rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)));
+        let mut services = NodeServices { clock: node_clock, resources, ..NodeServices::local(auth.clone(), Arc::new(Observer), auth.clone(), Arc::new(Metrics)) };
+        configure(&mut services);
+        let options = NodeOptions {
+            membership: Membership::Placed,
+            automatic_compaction: false,
+            automatic_gc: false,
+            ..NodeOptions::default()
+        };
+        let (node, driver) = Node::open(options, services).await.unwrap();
+        let node_task = tokio::spawn(driver.run());
+        let permit = node.try_reserve_placed_open().unwrap().expect("a fresh placed node has an open slot");
+        let placement = ApplicationPlacement { installation: DATABASE, directory_epoch: 1, segment: 0 };
+        node.attach_multi("xtdb".to_owned(), Arc::clone(&multi), placement, permit).await.unwrap();
+        let (server, driver) = ServerDriver::bind(config, node.clone(), auth).await.unwrap(); let server_task = tokio::spawn(driver.run());
+        Self { node, node_task, server, server_task, multi, clock, _cell: cell }
+    }
+
+    /// Moves the clock past the cell's flush age and cuts a flush of everything written so far.
+    pub async fn flush(&self) {
+        self.clock.0.fetch_add(FLUSH_AGE_MICROS, Ordering::Relaxed);
+        let flushed = self.multi.database().lock().await.flush().await.unwrap();
+        assert!(flushed.is_some(), "a write past the flush age is flushed");
+    }
+
+    pub async fn stop(self) {
+        self.server.shutdown(); tokio::time::timeout(Duration::from_secs(10), self.server_task).await.unwrap().unwrap().unwrap();
+        assert!(self.server.status().stopped); assert_eq!(self.server.status().active_connections, 0);
+        self.multi.close_writer().await.unwrap();
+        self.node.shutdown(); tokio::time::timeout(Duration::from_secs(10), self.node_task).await.unwrap().unwrap().unwrap();
+    }
+}
+
+pub struct Client { pub stream: TcpStream, pub process: i32 }
+impl Client {
+    pub async fn connect(server: &ServerHandle, password: Option<&str>) -> Self {
+        Self::connect_named(server, password, None).await
+    }
+    pub async fn connect_named(server: &ServerHandle, password: Option<&str>, name: Option<&str>) -> Self {
+        let mut stream = TcpStream::connect(server.address()).await.unwrap();
+        let mut bytes = 196608i32.to_be_bytes().to_vec();
+        bytes.extend_from_slice(b"user\0xtdb\0database\0xtdb\0");
+        if let Some(name) = name {
+            bytes.extend_from_slice(b"application_name\0");
+            bytes.extend_from_slice(&cstring(name));
+        }
+        bytes.push(0);
+        stream.write_i32((bytes.len() + 4) as i32).await.unwrap(); stream.write_all(&bytes).await.unwrap();
+        let mut client = Self { stream, process: 0 };
+        loop {
+            let (tag, bytes) = client.receive().await;
+            match tag {
+                b'R' if bytes == 3i32.to_be_bytes() => client.send(b'p', &cstring(password.unwrap())).await,
+                b'K' => { client.process = i32::from_be_bytes(bytes[..4].try_into().unwrap()); assert_eq!(&bytes[4..], &[0; 4]); },
+                b'Z' => { assert_eq!(bytes, b"I"); break; },
+                b'E' => panic!("Startup failed: {}", String::from_utf8_lossy(&bytes)),
+                _ => (),
+            }
+        }
+        assert!(client.process > 0); client
+    }
+    pub async fn send(&mut self, tag: u8, bytes: &[u8]) { self.stream.write_u8(tag).await.unwrap(); self.stream.write_i32((bytes.len() + 4) as i32).await.unwrap(); self.stream.write_all(bytes).await.unwrap(); self.stream.flush().await.unwrap(); }
+    pub async fn receive(&mut self) -> (u8, Vec<u8>) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let tag = self.stream.read_u8().await.unwrap(); let length = self.stream.read_i32().await.unwrap();
+            assert!((4..1_000_000).contains(&length)); let mut bytes = vec![0; (length - 4) as usize]; self.stream.read_exact(&mut bytes).await.unwrap(); (tag, bytes)
+        }).await.unwrap()
+    }
+    pub async fn through(&mut self, end: u8) -> Vec<(u8, Vec<u8>)> { let mut result = Vec::new(); loop { let frame = self.receive().await; let done = frame.0 == end; result.push(frame); if done { return result; } } }
+    pub async fn query(&mut self, sql: &str) -> Vec<(u8, Vec<u8>)> { self.send(b'Q', &cstring(sql)).await; self.through(b'Z').await }
+    pub async fn parse(&mut self, name: &str, sql: &str, oids: &[i32]) { let mut bytes = cstring(name); bytes.extend_from_slice(&cstring(sql)); bytes.extend_from_slice(&(oids.len() as u16).to_be_bytes()); for oid in oids { bytes.extend_from_slice(&oid.to_be_bytes()); } self.send(b'P', &bytes).await; }
+    pub async fn bind(&mut self, portal: &str, statement: &str) {
+        self.bind_formats(portal, statement, &[]).await;
+    }
+    pub async fn bind_formats(&mut self, portal: &str, statement: &str, formats: &[u16]) {
+        let mut bytes = cstring(portal);
+        bytes.extend_from_slice(&cstring(statement));
+        bytes.extend_from_slice(&[0; 4]);
+        bytes.extend_from_slice(&(formats.len() as u16).to_be_bytes());
+        for format in formats { bytes.extend_from_slice(&format.to_be_bytes()); }
+        self.send(b'B', &bytes).await;
+    }
+    pub async fn execute(&mut self, portal: &str, rows: i32) { let mut bytes = cstring(portal); bytes.extend_from_slice(&rows.to_be_bytes()); self.send(b'E', &bytes).await; }
+}
+pub fn cstring(text: &str) -> Vec<u8> { let mut bytes = text.as_bytes().to_vec(); bytes.push(0); bytes }
+pub fn tags(frames: &[(u8, Vec<u8>)]) -> Vec<u8> { frames.iter().map(|frame| frame.0).collect() }
+
+pub fn error_fields(body: &[u8]) -> (String, String, serde_json::Value) {
+    let field = |tag: u8| body.split(|&byte| byte == 0).find_map(|field| field.strip_prefix(&[tag])).unwrap();
+    let text = |tag: u8| String::from_utf8(field(tag).to_vec()).unwrap();
+    (text(b'C'), text(b'M'), serde_json::from_slice(field(b'D')).unwrap())
+}
+pub fn rows(frames: &[(u8, Vec<u8>)]) -> Vec<Vec<Option<Vec<u8>>>> {
+    frames.iter().filter(|frame| frame.0 == b'D').map(|(_, bytes)| {
+        let count = u16::from_be_bytes(bytes[..2].try_into().unwrap()); let mut offset = 2;
+        (0..count).map(|_| { let length = i32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap()); offset += 4; if length < 0 { None } else { let value = bytes[offset..offset + length as usize].to_vec(); offset += length as usize; Some(value) } }).collect()
+    }).collect()
+}
