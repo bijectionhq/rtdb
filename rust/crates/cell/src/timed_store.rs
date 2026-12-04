@@ -2,7 +2,8 @@ pub mod clock;
 
 use std::{future::Future, pin::Pin};
 
-use rtdb_tx::transact::{Receipt, Transact};
+use rtdb_tx::transact::Transact;
+use rtdb_types::store::append::AppendReceipt;
 use rtdb_types::{Result, TimedLogCutoff, Timestamp};
 
 /// A proposed timed append and the companion authorization it must record.
@@ -52,7 +53,7 @@ impl TimedStoreCommitment {
 }
 
 pub struct TimedStoreReceipt {
-    pub receipt: Receipt,
+    pub receipt: AppendReceipt,
     pub admitted: WitnessedInterval,
     pub durable_by: WitnessedInterval,
 }
@@ -65,7 +66,7 @@ pub struct WitnessedInterval {
 impl From<rtdb_writer::TimedStoreReceipt> for TimedStoreReceipt {
     fn from(result: rtdb_writer::TimedStoreReceipt) -> Self {
         Self {
-            receipt: result.receipt,
+            receipt: crate::store_append::append_receipt(result.receipt),
             admitted: WitnessedInterval { lower: result.admitted.lower, upper: result.admitted.upper },
             durable_by: WitnessedInterval { lower: result.durable_by.lower, upper: result.durable_by.upper },
         }

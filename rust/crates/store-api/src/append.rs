@@ -2,11 +2,11 @@ use rtdb_types::store::scope::StoreScope;
 use rtdb_fold::store::{StoreBound, StoreWrite, check_bounds, check_derives, check_placeholders};
 use rtdb_native_api::{error, transact::check_key};
 use rtdb_tx::transact::{
-    ClosureRoute, FactClosePolicy, Guard, LogicalFactId, Op, Outcome, STORE_BOUND, STORE_CLAIM, STORE_CLOSED_BY_OWN_ERASURE,
-    ReadmissionEpochPart, ReadmissionEpochSeed, ReadmissionEpochSeeds, STORE_OUTSIDE_EARLY, STORE_OUTSIDE_LATE,
+    ClosureRoute, FactClosePolicy, Guard, LogicalFactId, Op,
+    ReadmissionEpochPart, ReadmissionEpochSeed, ReadmissionEpochSeeds,
     StoreAddressClose, StoreAppend, StoreClose, StoreDenial, StoreDenialCheck, StoreFactClose, Transact, Window,
 };
-use rtdb_types::{Timestamp, rtdb_v1::Basis};
+use rtdb_types::{Timestamp, rtdb_v1::Basis, store::append::{AppendDecision, AppendError, AppendOutcome, AppendRefusal}};
 use tonic::Status;
 
 use crate::{v1 as proto, validate::{database_id, ranges, reads_within, within}, writer::{fence, ordered_claim}};
@@ -281,26 +281,26 @@ fn decode_address_close(close: proto::AddressClose) -> Result<StoreClose, Status
 
 pub fn append_reply(
     database_id: [u8; 16],
-    decided: rtdb_types::Result<rtdb_tx::transact::Receipt>,
+    decided: AppendDecision,
     validation: bool,
 ) -> Result<proto::AppendReply, Status> {
     let (tag, has_store_reading, has_failed_read) = match &decided {
         Ok(receipt) => (
             match &receipt.outcome {
-                Outcome::Then => append_decode::TransactOutcomeTag::Then,
-                Outcome::Otherwise { .. } => append_decode::TransactOutcomeTag::Otherwise,
-                Outcome::StoreWriterClosed { .. } => append_decode::TransactOutcomeTag::StoreWriterClosed,
-                Outcome::StoreDenied => append_decode::TransactOutcomeTag::StoreDenied,
-                Outcome::Refused { error } if error.code == STORE_CLOSED_BY_OWN_ERASURE => append_decode::TransactOutcomeTag::RefusedOwnErasure,
-                Outcome::Refused { error } if error.code == STORE_BOUND => append_decode::TransactOutcomeTag::RefusedBound,
-                Outcome::Refused { error } if error.code == STORE_CLAIM => append_decode::TransactOutcomeTag::RefusedClaim,
-                Outcome::Refused { .. } => append_decode::TransactOutcomeTag::RefusedOther,
+                AppendOutcome::Then => append_decode::TransactOutcomeTag::Then,
+                AppendOutcome::Otherwise { .. } => append_decode::TransactOutcomeTag::Otherwise,
+                AppendOutcome::WriterClosed => append_decode::TransactOutcomeTag::StoreWriterClosed,
+                AppendOutcome::Denied => append_decode::TransactOutcomeTag::StoreDenied,
+                AppendOutcome::Refused { kind: AppendRefusal::OwnErasure, .. } => append_decode::TransactOutcomeTag::RefusedOwnErasure,
+                AppendOutcome::Refused { kind: AppendRefusal::Bound, .. } => append_decode::TransactOutcomeTag::RefusedBound,
+                AppendOutcome::Refused { kind: AppendRefusal::Claim, .. } => append_decode::TransactOutcomeTag::RefusedClaim,
+                AppendOutcome::Refused { .. } => append_decode::TransactOutcomeTag::RefusedOther,
             },
-            receipt.store_reading.is_some(),
-            matches!(&receipt.outcome, Outcome::Otherwise { failed } if !failed.is_empty()),
+            receipt.reading.is_some(),
+            matches!(&receipt.outcome, AppendOutcome::Otherwise { failed } if !failed.is_empty()),
         ),
-        Err(outside) if outside.code == STORE_OUTSIDE_EARLY => (append_decode::TransactOutcomeTag::ErrOutsideEarly, false, false),
-        Err(outside) if outside.code == STORE_OUTSIDE_LATE => (append_decode::TransactOutcomeTag::ErrOutsideLate, false, false),
+        Err(AppendError::OutsideEarly) => (append_decode::TransactOutcomeTag::ErrOutsideEarly, false, false),
+        Err(AppendError::OutsideLate) => (append_decode::TransactOutcomeTag::ErrOutsideLate, false, false),
         Err(_) => (append_decode::TransactOutcomeTag::ErrOther, false, false),
     };
     let reply_class = append_decode::classify_append_reply(validation, tag, has_store_reading, has_failed_read);
@@ -310,12 +310,12 @@ pub fn append_reply(
         }
         (Ok(receipt), append_decode::WireReplyClass::Committed) => {
             proto::append_reply::Outcome::Committed(proto::Stamp {
-                micros: receipt.store_reading.ok_or_else(|| Status::internal("The Store receipt has no clock reading"))?.0,
+                micros: receipt.reading.ok_or_else(|| Status::internal("The Store receipt has no clock reading"))?.0,
                 version: receipt.basis.position(),
             })
         }
         (Ok(receipt), append_decode::WireReplyClass::Conflict) => match receipt.outcome {
-            Outcome::Otherwise { failed } => {
+            AppendOutcome::Otherwise { failed } => {
                 let first = failed.first().copied().ok_or_else(|| Status::internal("A failed append names no read"))?;
                 proto::append_reply::Outcome::Conflict(u32::try_from(first).map_err(|_| Status::internal("Read index overflow"))?)
             }
@@ -323,7 +323,7 @@ pub fn append_reply(
         },
         (Ok(receipt), append_decode::WireReplyClass::ClaimDenied) => {
             proto::append_reply::Outcome::ClaimDenied(proto::Stamp {
-                micros: receipt.store_reading.ok_or_else(|| Status::internal("The Store receipt has no clock reading"))?.0,
+                micros: receipt.reading.ok_or_else(|| Status::internal("The Store receipt has no clock reading"))?.0,
                 version: receipt.basis.position(),
             })
         }
@@ -331,7 +331,7 @@ pub fn append_reply(
             proto::append_reply::Outcome::ClosedByOwnErasure(receipt.key)
         }
         (Ok(receipt), append_decode::WireReplyClass::Bound) => match receipt.outcome {
-            Outcome::Refused { error } => {
+            AppendOutcome::Refused { error, .. } => {
                 let bound = error.context.get("bound").and_then(|value| value.as_u64())
                     .ok_or_else(|| Status::internal("A failed bound names no index"))?;
                 proto::append_reply::Outcome::Bound(u32::try_from(bound).map_err(|_| Status::internal("Bound index overflow"))?)
@@ -339,7 +339,7 @@ pub fn append_reply(
             _ => return Err(Status::internal("Inconsistent bound reply classification")),
         },
         (Ok(receipt), append_decode::WireReplyClass::Claimed) => match receipt.outcome {
-            Outcome::Refused { error } => {
+            AppendOutcome::Refused { error, .. } => {
                 let derive = error.context.get("derive").and_then(|value| value.as_u64())
                     .ok_or_else(|| Status::internal("A failed claim names no derive"))?;
                 proto::append_reply::Outcome::Claimed(u32::try_from(derive).map_err(|_| Status::internal("Derive index overflow"))?)
@@ -349,13 +349,13 @@ pub fn append_reply(
         (Err(_), append_decode::WireReplyClass::OutsideEarly) => proto::append_reply::Outcome::Outside(proto::Side::Early as i32),
         (Err(_), append_decode::WireReplyClass::OutsideLate) => proto::append_reply::Outcome::Outside(proto::Side::Late as i32),
         (Ok(receipt), append_decode::WireReplyClass::AnomalyError) => match receipt.outcome {
-            Outcome::Refused { error } => return Err(error::anomaly(error)),
+            AppendOutcome::Refused { error, .. } => return Err(error::anomaly(error)),
             _ => return Err(Status::internal("Inconsistent refusal reply classification")),
         },
-        (Err(error), append_decode::WireReplyClass::AnomalyError) => return Err(error::anomaly(error)),
+        (Err(AppendError::Other(error)), append_decode::WireReplyClass::AnomalyError) => return Err(error::anomaly(error)),
         (Ok(receipt), append_decode::WireReplyClass::InternalError) => match receipt.outcome {
-            Outcome::StoreWriterClosed { .. } => return Err(Status::internal("A Store append cannot close the writer")),
-            Outcome::Otherwise { .. } => return Err(Status::internal("A failed append names no read")),
+            AppendOutcome::WriterClosed => return Err(Status::internal("A Store append cannot close the writer")),
+            AppendOutcome::Otherwise { .. } => return Err(Status::internal("A failed append names no read")),
             _ => return Err(Status::internal("The Store receipt has no clock reading")),
         },
         _ => return Err(Status::internal("Inconsistent Store append reply")),
@@ -438,24 +438,23 @@ mod close_decode_tests {
 
     #[test]
     fn own_erasure_wire_refusal_carries_the_retained_request_key() {
-        use rtdb_tx::transact::Receipt;
+        use rtdb_types::store::append::AppendReceipt;
 
         let database_id = [7; 16];
         let key = vec![4; 16];
-        let refusal = Anomaly::new(AnomalyCategory::Conflict, STORE_CLOSED_BY_OWN_ERASURE, "An excluded epoch was selected");
-        let receipt = Receipt {
-            key: key.clone(), basis: Basis::new(database_id, 2), system_time: Timestamp(21),
-            outcome: Outcome::Refused { error: refusal.clone() }, replayed: false,
-            erasure: None, decision_clock: None, store_reading: Some(Timestamp(20)), adapter: None,
+        let refusal = Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/closed-by-own-erasure", "An excluded epoch was selected");
+        let receipt = || AppendReceipt {
+            key: key.clone(),
+            basis: Basis::new(database_id, 2),
+            reading: Some(Timestamp(20)),
+            outcome: AppendOutcome::Refused { error: refusal.clone(), kind: AppendRefusal::OwnErasure },
         };
-        for replayed in [false, true] {
-            let reply = append_reply(database_id, Ok(Receipt { replayed, ..receipt.clone() }), false).unwrap();
-            let decoded = proto::AppendReply::decode(reply.encode_to_vec().as_slice()).unwrap();
-            assert_eq!(decoded.database_id, database_id);
-            assert_eq!(decoded.outcome, Some(proto::append_reply::Outcome::ClosedByOwnErasure(key.clone())));
-        }
-        assert!(append_reply(database_id, Ok(receipt), true).is_err());
-        assert!(append_reply(database_id, Err(refusal), false).is_err());
+        let reply = append_reply(database_id, Ok(receipt()), false).unwrap();
+        let decoded = proto::AppendReply::decode(reply.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(decoded.database_id, database_id);
+        assert_eq!(decoded.outcome, Some(proto::append_reply::Outcome::ClosedByOwnErasure(key.clone())));
+        assert!(append_reply(database_id, Ok(receipt()), true).is_err());
+        assert!(append_reply(database_id, Err(AppendError::Other(refusal)), false).is_err());
     }
 }
 

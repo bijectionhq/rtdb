@@ -523,7 +523,7 @@ impl Service {
             if decided.is_ok() {
                 self.check_attachment(call, &database)?;
             }
-            append_reply(database_id, decided, validation)
+            append_reply(database_id, rtdb_cell::store_append::append_decision(decided), validation)
         })().inspect_err(|status| {
             if let Some((trace, key_sha256)) = &append_trace {
                 let detail = status.metadata().get_bin("rtdb-error-bin")

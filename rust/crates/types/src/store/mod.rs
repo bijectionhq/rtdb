@@ -1,5 +1,6 @@
 //! Validated object names and typed storage failures shared by the byte port and keys.
 
+pub mod append;
 mod error;
 mod key;
 pub mod hold;
