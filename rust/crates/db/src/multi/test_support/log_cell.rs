@@ -159,7 +159,7 @@ impl LogCell {
             let end = Next::End(Ending::Terminal { expected_end: through, memo: bytes::Bytes::new() });
             current = log.heads.seal(&log.db, current.version, end).await.map_err(write_anomaly)?.into_head();
         }
-        crate::LogEnded::checked(db_id, &current.value)
+        crate::LogEnded::checked(db_id, crate::EndWitness::Drop(&current.value))
     }
 
     /// Builds in this process every compaction `writer`'s root of `db_id` offers, and has `writer` accept each one, as a
