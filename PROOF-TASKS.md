@@ -432,10 +432,10 @@ No prover runs until the final pass: a written task names its checker command in
 - proof: the placed writer checks the acknowledged append end and takes its keeper-witnessed upper bound.
   Replay uses the first folded witness covering the original position, and equality at the cutoff refuses.
   The classic local sample registration and stale link ownership are retired.
-- files: `rust/crates/storage/src/log/guarded_sample.rs`, `verification/verus/guarded_append_sample/` and `verification/rtdb/link/areas/guarded_append_sample/`.
+- files: `verification/rtdb/RTDB/Writer/AppendWitness.lean` and `verification/rtdb/shells/append-witness.json`.
 - obligation: Review the guarded append timestamp laws against the placed writer's keeper-witnessed time and checked append.
   Bind each surviving law to the placed writer or retire the classic-only proof and its inventory and link entries.
-  The current mount is retained until that review.
+  The standalone Rust source was removed after the Verus mount was retired.
 
 ## P34 Rebind folded delta admission to its input
 - status: written 9fb28f14b0
