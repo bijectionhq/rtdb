@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(session): own held SQL delivery` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --lib sql_delivery_continues`, `cargo test --locked -p rtdb-node --test native reopen`, and `cargo check --locked -p rtdb-session -p rtdb-node --tests`.
+
 - `refactor(query-scan): own retained transaction metadata projection` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query-scan --lib retained_metadata` and `cargo test --locked -p rtdb-query --test scan`.
 - `refactor(session): own placed database serving` (codex-nodeslim): Run `cargo test --locked -p rtdb-session --lib serving::multi`, `cargo test --locked -p rtdb-node --lib sql_delivery_continues`, and `cargo check --locked -p rtdb-node -p rtdb-flight-sql -p rtdb-host --all-features --tests`.
 

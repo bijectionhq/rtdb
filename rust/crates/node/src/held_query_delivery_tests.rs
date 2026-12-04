@@ -1,0 +1,57 @@
+use std::{collections::BTreeSet, sync::Arc};
+
+use crate::Database;
+use rtdb_session::serving::{HeldQueryDelivery, MultiServing};
+use rtdb_testkit::placed::TestCell;
+use rtdb_types::{Anomaly, Result, Timestamp};
+use uuid::Uuid;
+
+struct Placed;
+impl rtdb_tx::TransactionAuthorization for Placed { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
+impl rtdb_maintenance::CollectionObserver for Placed { fn table_failed(&self, _: Option<&rtdb_types::TableRef>, _: &Anomaly) {} }
+impl rtdb_plan::CatalogUsers for Placed {
+    fn users(&self) -> Result<rtdb_observe::CatalogRows<rtdb_plan::CatalogUser>> { Ok(rtdb_observe::CatalogRows::new(Vec::new(), Arc::new(()))) }
+    fn is_superuser(&self, _: &str) -> bool { false }
+}
+impl rtdb_observe::CatalogMetrics for Placed {
+    fn metrics(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> { Ok(rtdb_observe::CatalogRows::new(Vec::new(), Arc::new(()))) }
+}
+
+/// Attaches a reader of `db_id` to `node` as `name`, as the head CAS to `version` installing `segment` placed it.
+async fn attach(node: &crate::Node, cell: &TestCell, name: &str, db_id: Uuid, version: u64, segment: u128) -> Arc<Database> {
+    let serving = Arc::new(MultiServing::new(cell.reader(db_id).await, Arc::clone(&cell.memory)));
+    let permit = node.try_reserve_placed_open().unwrap().unwrap();
+    let placement = crate::ApplicationPlacement { installation: db_id, directory_epoch: version, segment };
+    node.attach_multi(name.into(), serving, placement, permit).await.unwrap()
+}
+
+#[tokio::test]
+async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_placed_afresh() {
+    let services = crate::NodeServices::local(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed), &rtdb_metrics::ProcessClock);
+    let (node, driver) = crate::Node::open(crate::NodeOptions::default(), services)
+        .await.unwrap();
+    tokio::spawn(driver.run());
+    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let db_id = Uuid::from_u128(7);
+    cell.create(db_id).await;
+    let produced = attach(&node, &cell, "tenant", db_id, 2, 1).await;
+    let delivery = |attachment: &Arc<Database>| HeldQueryDelivery::new(
+        node.runtime_clock(), Arc::clone(node.catalog()), "tenant".into(), Arc::downgrade(attachment),
+        Arc::clone(attachment.placement_token()), BTreeSet::new(), None,
+    );
+    let under_a = delivery(&produced);
+    assert!(Arc::ptr_eq(&under_a.delivering().await.unwrap(), &produced), "the producing attachment delivers while current");
+
+    let reopened = {
+        let _reopen = node.reopen("tenant");
+        node.detach_local("tenant".into()).await.unwrap();
+        attach(&node, &cell, "tenant", db_id, 3, 2).await
+    };
+    assert!(Arc::ptr_eq(&under_a.delivering().await.unwrap(), &reopened), "a reopen continues the placement it was produced in");
+
+    node.detach_local("tenant".into()).await.unwrap();
+    let placed_afresh = attach(&node, &cell, "tenant", db_id, 4, 3).await;
+    assert!(!placed_afresh.placement_token().continues(reopened.placement_token()));
+    assert_eq!(under_a.delivering().await.err().map(|error| error.code), Some("rtdb/request-cancelled".into()),
+        "an attachment placed afresh, as a park and a wake leave it, does not deliver what the old placement produced");
+}

@@ -11,7 +11,8 @@ mod metrics;
 
 pub use config::*;
 pub use database::{ApplicationPlacement, Database};
-mod held_query_delivery;
+#[cfg(test)]
+mod held_query_delivery_tests;
 pub use node::{SearchFileFormat, default_artefact_kinds};
 pub use node::PlacedOpenPermit;
 pub use node::{NativeSessionService, Node, NodeDriver, NodeServices};

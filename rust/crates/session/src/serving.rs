@@ -22,12 +22,18 @@ use tokio_util::sync::CancellationToken;
 #[cfg(test)]
 mod batches;
 mod custody;
+mod held_query_delivery;
+pub use held_query_delivery::HeldQueryDelivery;
 mod multi;
 pub use multi::{MultiFollower, MultiServing, MultiWriteAdmission, MultiWriteRoute};
 pub mod custody_release;
 pub use custody::{ConfirmedCustodyOccurrence, CustodyInventory};
 use crate::{QueryHead, QueryView, RankedIvf, RowVisibility};
 
+
+pub trait ServingAttachment: rtdb_cell::LocalAttachment {
+    fn serving_driver(&self) -> &dyn ServingDriver;
+}
 
 /// Store appends decided before a deadline that the log's cell limits let a witness bound.
 #[async_trait]

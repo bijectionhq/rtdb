@@ -353,10 +353,10 @@ impl Node {
         let held = self.admitted_database(admitted, database, placement)?;
         let build = |read| self.placed_context(database, &held, read, basis, cut, cancellation);
         let delivery = |attachment, groups, inflight| {
-            Arc::new(crate::held_query_delivery::MultiSqlDelivery {
-                clock: self.runtime_clock, catalog: Arc::clone(&self.catalog), name: database.to_owned(),
-                attachment, token: Arc::clone(held.placement_token()), groups, inflight: Some(inflight),
-            }) as Arc<dyn rtdb_query::QueryDeliveryGuard>
+            Arc::new(rtdb_session::serving::HeldQueryDelivery::new(
+                self.runtime_clock, Arc::clone(&self.catalog), database.to_owned(), attachment,
+                Arc::clone(held.placement_token()), groups, Some(inflight),
+            )) as Arc<dyn rtdb_query::QueryDeliveryGuard>
         };
         rtdb_session::open_captured_context(
             &held, database, basis.current_time, basis.capture.as_ref(),

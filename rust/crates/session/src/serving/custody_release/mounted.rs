@@ -23,7 +23,8 @@ use rtdb_erasure::custody_retirement::{
     PredecessorClosingStore, PredecessorEnrollmentSeal, RetiredEpochSource, RetiredFactCloseRequest,
     confirms_mounted_epoch_terminal, confirms_survivor_readiness, custody_frame_commitment, same_original_installation,
 };
-use rtdb_cell::{LocalAttachment, LocalCatalog};
+use rtdb_cell::LocalCatalog;
+use crate::serving::ServingAttachment;
 use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 
 mod inherited;
@@ -56,8 +57,7 @@ impl CustodyProviderSlot {
     }
 }
 
-pub trait CustodyAttachment: LocalAttachment {
-    fn serving_driver(&self) -> &dyn ServingDriver;
+pub trait CustodyAttachment: ServingAttachment {
     fn custody_provider(&self) -> &CustodyProviderSlot;
     fn custody_cancellation(&self) -> &CancellationToken;
     fn token_authority(&self) -> Result<TokenAuthority>;

@@ -13,7 +13,7 @@ use rtdb_cell::{LocalAttachment, PlacementToken};
 
 use crate::NodeOptions;
 use rtdb_session::serving::{
-    ServingDriver, custody_release::{CustodyAttachment, CustodyProviderSlot},
+    ServingAttachment, ServingDriver, custody_release::{CustodyAttachment, CustodyProviderSlot},
 };
 use rtdb_session::auth::Clock;
 
@@ -110,8 +110,11 @@ impl LocalAttachment for Database {
     fn cancel(&self) { Database::cancel(self); }
 }
 
-impl CustodyAttachment for Database {
+impl ServingAttachment for Database {
     fn serving_driver(&self) -> &dyn ServingDriver { Database::serving_driver(self) }
+}
+
+impl CustodyAttachment for Database {
     fn custody_provider(&self) -> &CustodyProviderSlot { &self.custody_provider }
     fn custody_cancellation(&self) -> &CancellationToken { &self.cancellation }
     fn token_authority(&self) -> Result<rtdb_keys::storage::crypt::tokens::TokenAuthority> { Database::token_authority(self) }
