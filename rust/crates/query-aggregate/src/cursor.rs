@@ -1043,4 +1043,4 @@ fn argument_position(argument: &rtdb_plan::Expr,schema: &Schema) -> Result<usize
 mod page_tests;
 
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;

@@ -13,6 +13,7 @@ pub mod keys;
 pub mod sort;
 
 pub mod cursor;
+pub mod window;
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
     rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())

@@ -1,5 +1,7 @@
 use rtdb_plan::{Schema, SortExpr};
-use rtdb_query_columnar::{BatchWork, ColumnBatch};
+use rtdb_query_columnar::ColumnBatch;
+
+use crate::keys::KeyWork;
 use rtdb_types::{LogicalType, ObjectSort, Result};
 
 #[derive(Clone, Copy)]
@@ -10,9 +12,8 @@ pub struct SortOptions {
     pub top_k_rows: usize,
 }
 
-pub trait SortWork: BatchWork + Send {
+pub trait SortWork: KeyWork + Send {
     fn options(&self) -> SortOptions;
-    fn timezone(&self) -> &str;
     fn declared_key_types(&self, schema: &Schema, order: &[SortExpr]) -> Result<Vec<LogicalType>>;
     fn create_run(&self) -> Result<Box<dyn RunWriter>>;
 }

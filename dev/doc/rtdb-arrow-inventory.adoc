@@ -86,7 +86,7 @@ See link:../../rust/crates/query/src/column_table.rs[column tables] and link:../
 Spill runs carry Arrow IPC and can preserve different field layouts in the same semantic page.
 |Sorts compare native keys directly where available and otherwise read the reached key operands.
 Row numbers, ranks and partition boundaries use native scalar state.
-See link:../../rust/crates/query/src/sort/batches.rs[sort] and link:../../rust/crates/query/src/window.rs[windows].
+See link:../../rust/crates/query/src/sort/batches.rs[sort] and link:../../rust/crates/query-aggregate/src/window.rs[windows].
 
 |Joins, membership and correlation
 |Batch joins and marks gather selected payloads and spill Arrow batches and selections.

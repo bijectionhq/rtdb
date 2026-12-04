@@ -7,7 +7,7 @@ use rtdb_types::{Result, TableRef};
 #[cfg(test)]
 mod decorrelate_tests;
 
-fn persisted(table: &TableRef) -> bool {
+pub(crate) fn persisted(table: &TableRef) -> bool {
     !crate::inspection::is_inspection(table) && rtdb_query_operators::system::definition(table).is_none()
 }
 

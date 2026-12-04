@@ -3,19 +3,19 @@ use async_trait::async_trait;
 use rtdb_columnar::MemoryReservation;
 use rtdb_plan::{Binder, ColumnId, Schema, SortExpr, WindowExpr, WindowFunction};
 use rtdb_types::{LogicalType, Result, ScalarType};
-use crate::{context::Execution, invalid};
+use crate::{invalid, keys::{BatchKeyIndex, KeyColumns, KeyWork}, sort::{BatchSort, SortWork}};
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, pack_evaluated_column}, rtdb_query_columnar::poll_nested_batch};
 use rtdb_query_columnar::{WindowSpan, lend_window_spans};
-use rtdb_query_aggregate::keys::{BatchKeyIndex, KeyColumns};
 use rtdb_query_columnar::ScalarKey;
-use rtdb_query_aggregate::sort::BatchSort;
 
 mod order;
-pub(crate) use order::InputOrder;
+pub use order::{InputOrder, WindowPlan};
 mod top_k;
-pub(crate) use top_k::{RowNumberLimit, TopKWindow};
+pub use top_k::{RowNumberLimit, TopKWindow};
 
-pub(crate) struct BatchWindow {
+const INPUT_ORDER_REUSED: &str = "cursor.window.input_order_reused";
+
+pub struct BatchWindow {
     input: Option<BoxBatchCursor>,
     schema: Schema,
     partition_column: Option<usize>,
@@ -23,7 +23,7 @@ pub(crate) struct BatchWindow {
     ready: Option<(VecDeque<ColumnBatch>, Arc<MemoryReservation>)>,
     ordered_input: Option<(InputOrder, WindowSort)>,
     reused_input_order: Option<bool>,
-    execution: Execution,
+    work: Arc<dyn SortWork>,
 }
 
 impl BatchWindow {
@@ -33,15 +33,15 @@ impl BatchWindow {
     }
 
     pub fn new(input: BoxBatchCursor, schema: Schema, partition_by: &[ColumnId], order_by: Vec<SortExpr>, expressions: &[WindowExpr],
-        projected: bool, execution: Execution) -> Result<Self> {
-        Self::with_input_order(input, schema, partition_by, order_by, expressions, projected, execution, None)
+        projected: bool, work: Arc<dyn SortWork>, observes_operators: bool) -> Result<Self> {
+        Self::with_input_order(input, schema, partition_by, order_by, expressions, projected, work, observes_operators, None)
     }
 
     pub fn with_input_order(
         input: BoxBatchCursor, schema: Schema, partition_by: &[ColumnId], mut order_by: Vec<SortExpr>, expressions: &[WindowExpr],
-        projected: bool, execution: Execution, input_order: Option<InputOrder>,
+        projected: bool, work: Arc<dyn SortWork>, observes_operators: bool, input_order: Option<InputOrder>,
     ) -> Result<Self> {
-        let mut input: BoxBatchCursor = Box::new(WindowInput { input, context: Arc::clone(&execution.context) });
+        let mut input: BoxBatchCursor = Box::new(WindowInput { input, context: Arc::clone(&work) });
         let mut sort_schema = schema.clone();
         let partition_column = if partition_by.is_empty() { None } else {
             let logical = LogicalType::Scalar(ScalarType::I64);
@@ -49,8 +49,8 @@ impl BatchWindow {
             let field = binder.field("", None, logical.clone())?;
             order_by.insert(0, SortExpr { expr: field.expression(), descending: false, nulls_first: false });
             let arrow = Arc::new(rtdb_columnar::to_field(&field.name, &logical)?);
-            let context = Arc::clone(&execution.context);
-            let partitions = WindowPartitions::new(&schema, partition_by, &context)?;
+            let context = Arc::clone(&work);
+            let partitions = WindowPartitions::new(&schema, partition_by, context.as_ref())?;
             input = Box::new(PartitionBatches { input, context, partitions, arrow, logical, projected });
             sort_schema = schema.concat(&Schema::new(vec![field])?)?;
             Some(schema.len())
@@ -58,17 +58,17 @@ impl BatchWindow {
         let sort = WindowSort { schema: sort_schema, order_by, projected };
         let (input, ordered_input) = match input_order {
             Some(proof) => (input, Some((proof, sort))),
-            None => (sort.open(input, &execution)?, None),
+            None => (sort.open(input, Arc::clone(&work))?, None),
         };
-        let reused_input_order = crate::trace::operator_evidence_enabled(&execution.context).then_some(false);
+        let reused_input_order = observes_operators.then_some(false);
         Ok(Self { input: Some(input), schema, partition_column, expressions: expressions.to_vec(), ready: None,
-            ordered_input, reused_input_order, execution })
+            ordered_input, reused_input_order, work })
     }
 
     async fn evaluate(&mut self, mut input: BoxBatchCursor) -> Result<(VecDeque<ColumnBatch>, Arc<MemoryReservation>)> {
         use std::mem::size_of;
-        let context = &self.execution.context;
-        let memory = &context.memory;
+        let context = self.work.as_ref();
+        let memory = context.memory();
         let mut batches = Vec::new();
         let mut offsets = Vec::new();
         let mut total = 0usize;
@@ -82,13 +82,13 @@ impl BatchWindow {
                 .and_then(|bytes| bytes.checked_add(256)).ok_or_else(window_size)?;
             let mut admit = || Arc::get_mut(&mut inventory).expect("Window owns the batch inventory reservation").grow_to(storage);
             if let Some((proof, _)) = &ordered_input {
-                let page_rows = context.options.batch_rows;
+                let page_rows = context.options().batch_rows;
                 // A short page can be the tail; another page would change the ordinary sort's pull boundaries.
                 if short_page || batch.len > page_rows || !proof.admits(&batch) || admit().is_err() {
                     let (_, sort) = ordered_input.take().expect("Window has an upstream order candidate");
                     let replay = ReplayWindowInput { prefix: batches.into_iter(), pending: Some(batch), tail: input,
                         inventory: Some(std::mem::replace(&mut inventory, memory.reserve(256)?)) };
-                    input = sort.open(Box::new(replay), &self.execution)?;
+                    input = sort.open(Box::new(replay), Arc::clone(&self.work))?;
                     batches = Vec::new();
                     offsets = Vec::new();
                     total = 0;
@@ -205,9 +205,9 @@ struct WindowSort {
 }
 
 impl WindowSort {
-    fn open(self, input: BoxBatchCursor, execution: &Execution) -> Result<BoxBatchCursor> {
+    fn open(self, input: BoxBatchCursor, work: Arc<dyn SortWork>) -> Result<BoxBatchCursor> {
         if self.order_by.is_empty() { return Ok(input); }
-        Ok(Box::new(BatchSort::new(input, self.schema, self.order_by, crate::sort::SortRuntime::new(execution.clone()), self.projected, 0, i64::MAX as u64)?))
+        Ok(Box::new(BatchSort::new(input, self.schema, self.order_by, work, self.projected, 0, i64::MAX as u64)?))
     }
 }
 
@@ -233,7 +233,7 @@ impl BatchCursor for ReplayWindowInput {
 
 struct PartitionBatches {
     input: BoxBatchCursor,
-    context: Arc<crate::QueryContext>,
+    context: Arc<dyn SortWork>,
     partitions: WindowPartitions,
     arrow: Arc<arrow_schema::Field>,
     logical: LogicalType,
@@ -247,7 +247,7 @@ struct WindowPartitions {
 }
 
 impl WindowPartitions {
-    fn new(schema: &Schema, partition_by: &[ColumnId], context: &crate::QueryContext) -> Result<Self> {
+    fn new(schema: &Schema, partition_by: &[ColumnId], context: &dyn KeyWork) -> Result<Self> {
         let positions = partition_by.iter().map(|&column| schema.position(column).ok_or_else(|| invalid("window-column", "Window partition column is absent")))
             .collect::<Result<Vec<_>>>()?;
         let keys = Schema::new(positions.iter().enumerate().map(|(index, &position)| {
@@ -259,10 +259,10 @@ impl WindowPartitions {
     }
 
     fn validate(&self) -> Result<()> {
-        rtdb_query_aggregate::keys::validate_distinct_types(&self.keys)
+        crate::keys::validate_distinct_types(&self.keys)
     }
 
-    fn identify(&mut self, batch: &ColumnBatch, projected: bool, context: &crate::QueryContext,
+    fn identify(&mut self, batch: &ColumnBatch, projected: bool, context: &dyn KeyWork,
         visit: impl FnMut(usize, usize, bool) -> Result<()>,
     ) -> Result<()> {
         self.index.identify(KeyColumns::projection(batch, &self.positions), projected, context, &self.keys, visit)
@@ -272,14 +272,14 @@ impl WindowPartitions {
 #[async_trait]
 impl BatchCursor for PartitionBatches {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        let memory = &self.context.memory;
+        let memory = self.context.memory();
         while let Some(mut batch) = poll_nested_batch(self.input.as_mut()).await? {
             self.partitions.validate()?;
             if batch.len == 0 { continue; }
             let bytes = batch.len.checked_mul(std::mem::size_of::<i64>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(window_size)?;
             let reservation = memory.reserve(bytes)?;
             let mut groups = Vec::with_capacity(batch.len);
-            self.partitions.identify(&batch, self.projected, &self.context, |_, group, _| {
+            self.partitions.identify(&batch, self.projected, self.context.as_ref(), |_, group, _| {
                 groups.push(i64::try_from(group).map_err(|_| invalid("window-count", "Window partition count overflow"))?);
                 Ok(())
             })?;
@@ -292,13 +292,13 @@ impl BatchCursor for PartitionBatches {
     }
 }
 
-struct WindowInput { input: BoxBatchCursor, context: Arc<crate::QueryContext> }
+struct WindowInput { input: BoxBatchCursor, context: Arc<dyn SortWork> }
 
 #[async_trait]
 impl BatchCursor for WindowInput {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let batch = poll_nested_batch(self.input.as_mut()).await?;
-        if let Some(batch) = &batch { batch.validate_readable(&self.context)?; }
+        if let Some(batch) = &batch { batch.validate_readable(self.context.as_ref())?; }
         Ok(batch)
     }
 }
@@ -366,7 +366,7 @@ fn shifted_index(function: WindowFunction, index: u64, offset: u64) -> Result<Op
 #[async_trait]
 impl BatchCursor for BatchWindow {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        self.execution.context.check_cancelled()?;
+        self.work.check_cancelled()?;
         if let Some(input) = self.input.take() {
             self.ready = Some(self.evaluate(input).await?);
         }
@@ -377,7 +377,7 @@ impl BatchCursor for BatchWindow {
 
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         if let Some(reused) = self.reused_input_order {
-            rtdb_query_operators::trace::OperatorCounter::WindowInputOrderReused.record(span, u64::from(reused));
+            span.attribute(INPUT_ORDER_REUSED, rtdb_observe::TraceValue::Unsigned(u64::from(reused)));
         }
     }
 }

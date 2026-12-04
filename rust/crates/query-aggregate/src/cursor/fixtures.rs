@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{AggregateTypes, keys::KeyWork, sort::{RunFile, RunReader, RunWriter, SortOptions, SortWork, sort_size_error}};
 use super::{AggregateSchema, AggregateWork};
 
-pub(super) struct TestOptions {
+pub(crate) struct TestOptions {
     pub batch_rows: usize,
     pub sort_memory_bytes: usize,
     pub object_sort: ObjectSort,
@@ -28,7 +28,7 @@ impl Default for TestOptions {
     }
 }
 
-pub(super) struct TestContext {
+pub(crate) struct TestContext {
     pub memory: Arc<MemoryBudget>,
     pub timezone: String,
     options: TestOptions,
@@ -60,7 +60,7 @@ impl ExpressionContext for TestContext {
 }
 
 #[derive(Clone)]
-pub(super) struct TestExecution {
+pub(crate) struct TestExecution {
     pub context: Arc<TestContext>,
     pub expressions: ExpressionExecution,
 }
@@ -112,7 +112,6 @@ impl AggregateWork for TestExecution {
 }
 impl SortWork for TestExecution {
     fn options(&self) -> SortOptions { self.sort_options() }
-    fn timezone(&self) -> &str { &self.context.timezone }
     fn declared_key_types(&self, schema: &Schema, order: &[SortExpr]) -> Result<Vec<LogicalType>> {
         let mut bound = rtdb_plan::schema_allocation_bound(schema)?;
         for order in order { bound = bound.checked_add(rtdb_plan::expression_allocation_bound(&order.expr)?).ok_or_else(sort_size_error)?; }
@@ -150,7 +149,7 @@ impl RunReader for TestReader {
 
 // Unit tests link their own aggregate crate instance. Re-derive its types
 // from the emitted input types before passing them to the local cursor.
-pub(super) struct EmittedRelation {
+pub(crate) struct EmittedRelation {
     runtime: Arc<rtdb_query_operators::EmittedRelation>,
     types: Vec<AggregateTypes>,
 }

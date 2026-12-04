@@ -1,15 +1,17 @@
 use super::*;
-use rtdb_plan::{OwnedRow, PageBuilder};
-use std::collections::{BTreeMap,VecDeque};
+use rtdb_plan::{OwnedRow, PageBuilder, Relation};
+use rtdb_query_operators::EmittedRelation;
+use std::collections::VecDeque;
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::Field;
-use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_keys::storage::cache::BufferPool;
-use rtdb_types::{ScalarType, Timestamp, Value};
-use tokio_util::sync::CancellationToken;
-use rtdb_query_functions::parameters::BoundParameters;
-use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
-use rtdb_query_operators::expression_execution::OuterRows;
+use rtdb_types::Value;
+use crate::cursor::fixtures::{TestExecution, TestOptions};
+
+impl WindowPlan for EmittedRelation {
+    fn relation(&self) -> &Relation { self.relation() }
+    fn schema(&self) -> &Schema { self.schema() }
+    fn child(&self, index: usize) -> Result<Arc<Self>> { self.child(index) }
+}
 
 struct Input { pages: VecDeque<Vec<Vec<Value>>>,memory: Arc<MemoryBudget> }
 #[async_trait]
@@ -22,16 +24,13 @@ impl BatchCursor for Input {
         ColumnBatch::from_page(&page.finish(), &self.memory).map(Some)
     }
 }
-fn execution(batch_rows: usize) -> Execution {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20, &rtdb_testkit::TestHostClock)), crate::open_source);
-    let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false).unwrap();
-    let context = QueryContext::new(catalog,MemoryBudget::new(1 << 26),Timestamp(0),"UTC",QueryOptions { batch_rows,..Default::default() },&CancellationToken::new()).unwrap();
-    Execution { parameters: Arc::new(BoundParameters::infer(vec![],&context.memory).unwrap()),outer: OuterRows::empty(&context.memory).unwrap(),context,bindings: None,analysis: None }
+fn execution(batch_rows: usize) -> Arc<TestExecution> {
+    Arc::new(TestExecution::new(TestOptions { batch_rows, ..Default::default() }, 1 << 26))
 }
 fn schema() -> Schema {
     Schema::new((0..2).map(|id|Field { id: ColumnId(id),name: format!("c{id}"),qualifier: None,qualified_only: false,unnamed: false,data_type: LogicalType::Scalar(ScalarType::I64) }).collect()).unwrap()
 }
-fn input(pages: Vec<Vec<Vec<Value>>>,execution: &Execution) -> BoxBatchCursor { Box::new(Input { pages: pages.into(),memory: Arc::clone(&execution.context.memory) }) }
+fn input(pages: Vec<Vec<Vec<Value>>>,execution: &TestExecution) -> BoxBatchCursor { Box::new(Input { pages: pages.into(),memory: Arc::clone(&execution.context.memory) }) }
 fn row(group: i64,value: i64) -> Vec<Value> { vec![Value::I64(group),Value::I64(value)] }
 fn expressions(functions: &[WindowFunction]) -> Vec<WindowExpr> {
     functions.iter().enumerate().map(|(index,function)|WindowExpr { field: Field { id: ColumnId(index as u32 + 2),name: format!("w{index}"),qualifier: None,qualified_only: false,unnamed: false,data_type: function.result_type(&schema()).unwrap() },function: function.clone() }).collect()
@@ -53,7 +52,7 @@ async fn window_shift_keeps_identity_and_cross_page_spans_after_cursor_drop() {
         vec![row(1, 30), row(1, 40), row(1, 50), row(1, 60)],
         vec![row(1, 70), row(1, 80)],
     ];
-    let mut cursor = BatchWindow::new(input(pages, &execution), schema(), &[], vec![], &expressions, false, execution.clone()).unwrap();
+    let mut cursor = BatchWindow::new(input(pages, &execution), schema(), &[], vec![], &expressions, false, execution.clone(), false).unwrap();
     let first = cursor.next_batch().await.unwrap().unwrap();
     let middle = cursor.next_batch().await.unwrap().unwrap();
     let last = cursor.next_batch().await.unwrap().unwrap();
@@ -94,7 +93,7 @@ async fn window_shifts_keep_compact_runs_and_unpolled_source_pages_alive() {
     let pages = [0..2, 2..258, 258..322, 322..386, 386..450].into_iter()
         .map(|rows| rows.map(|value| row(1, value)).collect()).collect();
     let mut cursor = BatchWindow::new(
-        input(pages, &execution), schema(), &[], vec![], &expressions(&functions), false, execution.clone(),
+        input(pages, &execution), schema(), &[], vec![], &expressions(&functions), false, execution.clone(), false,
     ).unwrap();
     let first = cursor.next_batch().await.unwrap().unwrap();
     let shifted = cursor.next_batch().await.unwrap().unwrap();
@@ -127,7 +126,7 @@ async fn window_shifts_keep_both_partition_edges_within_one_output_page() {
     let pages = [0..3, 3..6, 6..9, 9..10].into_iter()
         .map(|rows| rows.map(|value| row(value / 5, value)).collect()).collect();
     let mut cursor = BatchWindow::new(
-        input(pages, &execution), schema(), &[ColumnId(0)], vec![], &expressions(&functions), false, execution.clone(),
+        input(pages, &execution), schema(), &[ColumnId(0)], vec![], &expressions(&functions), false, execution.clone(), false,
     ).unwrap();
     let first = cursor.next_batch().await.unwrap().unwrap();
     let boundary = cursor.next_batch().await.unwrap().unwrap();
@@ -154,7 +153,7 @@ async fn window_shift_gathers_mixed_source_layouts_in_order() {
     let mut shifts = expressions(&functions);
     shifts[0].field.data_type = functions[0].result_type(&schema).unwrap();
     let pages = vec![vec![row(1, 0), row(1, 1)], vec![row(1, 2)], vec![vec![Value::I64(1), Value::Bool(true)]]];
-    let mut cursor = BatchWindow::new(input(pages, &execution), schema, &[], vec![], &shifts, false, execution.clone()).unwrap();
+    let mut cursor = BatchWindow::new(input(pages, &execution), schema, &[], vec![], &shifts, false, execution.clone(), false).unwrap();
     let first = cursor.next_batch().await.unwrap().unwrap();
     drop(cursor);
     assert_eq!(first.len, 2);
@@ -189,7 +188,7 @@ async fn window_shift_packs_only_the_borrowed_evaluated_span() {
     let second = batch(vec![Value::Bool(true), text.clone(), Value::Null, Value::Bool(false)]);
     let source = Arc::downgrade(second.column_reservation(0));
     let input = Box::new(Batches(VecDeque::from([first, second])));
-    let mut cursor = BatchWindow::new(input, schema, &[], vec![], &shifts, false, execution.clone()).unwrap();
+    let mut cursor = BatchWindow::new(input, schema, &[], vec![], &shifts, false, execution.clone(), false).unwrap();
     let first = cursor.next_batch().await.unwrap().unwrap();
     let second = cursor.next_batch().await.unwrap().unwrap();
     assert!(cursor.next_batch().await.unwrap().is_none());
@@ -221,7 +220,7 @@ async fn columnar_window_validates_unprojected_bottom_cells_before_emitting_ordi
     let column = Column::Arrow { array: Arc::new(NullArray::new(1)), field: Arc::new(field), logical: Some(logical) };
     let batch = ColumnBatch::settled(vec![column], 1, execution.context.memory.reserve(1024).unwrap()).unwrap();
     let mut cursor = BatchWindow::new(Box::new(Batches(Some(batch))), Schema::default(), &[], vec![],
-        &expressions(&[WindowFunction::RowNumber]), false, execution.clone()).unwrap();
+        &expressions(&[WindowFunction::RowNumber]), false, execution.clone(), false).unwrap();
     assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb/zero-leg-read");
     assert!(cursor.next_batch().await.unwrap().is_none());
     drop(cursor);
@@ -234,7 +233,7 @@ async fn window_columns_share_complete_partitioned_input_and_publish_once() {
         let execution = execution(batch_rows);let baseline = execution.context.memory.used_bytes();
         let order = vec![SortExpr { expr: schema().fields()[1].expression(),descending: false,nulls_first: false }];
         let functions = [WindowFunction::RowNumber,WindowFunction::Lead { column: ColumnId(1),offset: 1 },WindowFunction::Lag { column: ColumnId(1),offset: 1 }];
-        let mut cursor = BatchWindow::new(input(vec![vec![row(1,3),row(2,4)],vec![],vec![row(1,1),row(2,2)]],&execution),schema(), &[ColumnId(0)], order, &expressions(&functions), false, execution.clone()).unwrap();
+        let mut cursor = BatchWindow::new(input(vec![vec![row(1,3),row(2,4)],vec![],vec![row(1,1),row(2,2)]],&execution),schema(), &[ColumnId(0)], order, &expressions(&functions), false, execution.clone(), false).unwrap();
         let mut actual = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
             actual.extend((0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()));
@@ -254,7 +253,7 @@ async fn window_columns_share_complete_partitioned_input_and_publish_once() {
 async fn later_window_column_overflow_discards_completed_prior_column_and_sorted_input() {
     let execution = execution(1);let baseline = execution.context.memory.used_bytes();
     let functions = [WindowFunction::RowNumber,WindowFunction::Lead { column: ColumnId(1),offset: i64::MAX as u64 }];
-    let mut cursor = BatchWindow::new(input(vec![vec![row(1,1)],vec![row(1,2)]],&execution),schema(), &[], vec![], &expressions(&functions), false, execution.clone()).unwrap();
+    let mut cursor = BatchWindow::new(input(vec![vec![row(1,1)],vec![row(1,2)]],&execution),schema(), &[], vec![], &expressions(&functions), false, execution.clone(), false).unwrap();
     assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.query/window-offset");
     assert!(cursor.next_batch().await.unwrap().is_none());drop(cursor);
     assert_eq!(execution.context.spill_bytes(),0);assert_eq!(execution.context.memory.used_bytes(),baseline);
@@ -273,7 +272,7 @@ async fn partition_hash_precedes_cross_unit_timestamp_equality() {
     let schema = Schema::new(vec![key]).unwrap();
     let input = input(vec![vec![vec![first], vec![second]]], &execution);
     let mut window = BatchWindow::new(input, schema, &[ColumnId(0)], vec![],
-        &expressions(&[WindowFunction::RowNumber]), false, execution.clone()).unwrap();
+        &expressions(&[WindowFunction::RowNumber]), false, execution.clone(), false).unwrap();
     let mut ranks = Vec::new();
     while let Some(batch) = window.next_batch().await.unwrap() {
         ranks.extend((0..batch.len).map(|row| batch.columns[1].value(row).unwrap()));
@@ -294,7 +293,7 @@ async fn window_assigns_nullable_composite_partitions_in_first_seen_order() {
     let schema = Schema::new(fields).unwrap();
     let mut cursor = BatchWindow::new(
         input(pages, &execution), schema, &[ColumnId(1), ColumnId(0)], vec![],
-        &expressions(&[WindowFunction::RowNumber]), false, execution.clone(),
+        &expressions(&[WindowFunction::RowNumber]), false, execution.clone(), false,
     ).unwrap();
     let mut actual = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
@@ -314,7 +313,6 @@ async fn window_assigns_nullable_composite_partitions_in_first_seen_order() {
 
 #[tokio::test]
 async fn incompatible_physical_window_order_key_replays_the_prefix_and_tail() {
-    use rtdb_query_operators::EmittedRelation;
     use rtdb_plan::{Expr, Relation, RelationNode};
 
     let execution = execution(1);
@@ -330,12 +328,12 @@ async fn incompatible_physical_window_order_key_replays_the_prefix_and_tail() {
     let plan = Arc::new(Relation::new(schema.clone(), RelationNode::Sort {
         input: source, order_by: vec![sort_key(partition.expression()), order_by[0].clone()],
     }).unwrap());
-    let runtime = EmittedRelation::derive(plan, execution.parameters.types(), &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(plan, execution.expressions.parameters.types(), &execution.context.memory).unwrap();
     let proof = InputOrder::bind(&runtime, &partition_by, &order_by, &execution.context.memory).unwrap();
     let pages = vec![vec![row(1, 10)], vec![vec![Value::I64(1), Value::I32(2)]], vec![row(2, 3)]];
     let mut cursor = BatchWindow::with_input_order(
         input(pages, &execution), schema, &partition_by, order_by, &expressions(&[WindowFunction::RowNumber]),
-        false, execution.clone(), Some(proof),
+        false, execution.clone(), false, Some(proof),
     ).unwrap();
     let mut result = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
@@ -352,7 +350,6 @@ async fn incompatible_physical_window_order_key_replays_the_prefix_and_tail() {
 
 #[tokio::test]
 async fn timestamp_partition_order_reuses_stable_peers_across_pages() {
-    use rtdb_query_operators::EmittedRelation;
     use rtdb_plan::{Expr, Relation, RelationNode};
     use rtdb_types::TimeUnit;
 
@@ -374,11 +371,11 @@ async fn timestamp_partition_order_reuses_stable_peers_across_pages() {
     let sorted = Arc::new(Relation::new(schema.clone(), RelationNode::Sort {
         input: source, order_by: vec![SortExpr { expr: partition.expression(), descending: false, nulls_first: false }],
     }).unwrap());
-    let runtime = EmittedRelation::derive(sorted, execution.parameters.types(), &execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(sorted, execution.expressions.parameters.types(), &execution.context.memory).unwrap();
     let proof = InputOrder::bind(&runtime, &partition_by, &[], &execution.context.memory).unwrap();
     let mut cursor = BatchWindow::with_input_order(
         input(pages, &execution), schema, &partition_by, vec![], &expressions(&[WindowFunction::RowNumber]),
-        false, execution.clone(), Some(proof),
+        false, execution.clone(), false, Some(proof),
     ).unwrap();
     cursor.reused_input_order = Some(false);
     let mut rows = Vec::new();

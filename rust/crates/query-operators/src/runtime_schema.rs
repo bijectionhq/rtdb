@@ -448,3 +448,9 @@ impl rtdb_query_aggregate::cursor::AggregateSchema for EmittedRelation {
     fn schema(&self) -> &Schema { self.schema() }
     fn aggregates(&self) -> Result<&[rtdb_query_aggregate::AggregateTypes]> { self.aggregates() }
 }
+
+impl rtdb_query_aggregate::window::WindowPlan for EmittedRelation {
+    fn relation(&self) -> &Relation { self.relation() }
+    fn schema(&self) -> &Schema { self.schema() }
+    fn child(&self, index: usize) -> Result<Arc<Self>> { self.child(index) }
+}

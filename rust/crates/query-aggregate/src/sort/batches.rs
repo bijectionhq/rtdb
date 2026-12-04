@@ -1266,12 +1266,15 @@ impl rtdb_query_columnar::BatchWork for TestWork {
 }
 
 #[cfg(test)]
+impl crate::keys::KeyWork for TestWork {
+    fn timezone(&self) -> &str { "UTC" }
+}
+
+#[cfg(test)]
 impl SortWork for TestWork {
     fn options(&self) -> super::SortOptions {
         super::SortOptions { algorithm: ObjectSort::TimSort, batch_rows: 100, memory_bytes: 1 << 20, top_k_rows: 100 }
     }
-
-    fn timezone(&self) -> &str { "UTC" }
 
     fn declared_key_types(&self, schema: &Schema, order: &[SortExpr]) -> Result<Vec<LogicalType>> {
         order.iter().map(|order| {

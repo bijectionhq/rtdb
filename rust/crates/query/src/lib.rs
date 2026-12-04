@@ -23,7 +23,6 @@ mod list_tests;
 mod join;
 mod join_key;
 mod sort;
-mod window;
 mod scan;
 #[doc(hidden)]
 mod fragment;

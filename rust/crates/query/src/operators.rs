@@ -12,7 +12,7 @@ use rtdb_query_operators::{OperatorTemplate, Predicates, Projections, StackedFil
 use crate::context::Execution;
 use crate::limit_bounds::{checked_row_count, sort_prefix_len};
 use rtdb_query_operators::{EmittedRelation, RuntimeSchema};
-use crate::window::{RowNumberLimit, TopKWindow};
+use rtdb_query_aggregate::window::{BatchWindow, InputOrder, RowNumberLimit, TopKWindow};
 use crate::invalid;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -129,7 +129,7 @@ async fn build_batches_at(
             let mut input = runtime.child(0)?;
             let mut input_execution = execution.child(0);
             let row_number_limit = if output.semantic_pages() { None } else {
-                RowNumberLimit::bind(&input, predicate, &execution.context)?
+                RowNumberLimit::bind(input.as_ref(), predicate, crate::sort::sort_options(&execution.context.options), crate::optimize::persisted)?
             };
             let mut state = execution.context.memory.reserve(0)?;
             // Each stage below the first is measured as the filter it was fused from.
@@ -237,19 +237,20 @@ async fn build_batches_at(
             let child = runtime.child(0)?;
             let schema = child.schema().clone();
             let computed = !order_by.is_empty() && !BatchSort::supports(&schema, order_by);
-            if !crate::window::BatchWindow::supports(&schema, partition_by, &[], expressions) { return Ok(None); }
+            if !BatchWindow::supports(&schema, partition_by, &[], expressions) { return Ok(None); }
             let Some((input, projected)) = build_batch_input(Arc::clone(&child), execution.child(0), None, output).await? else { return Ok(None); };
             if computed {
                 let width = schema.len();
                 let Some((input, schema, order)) = project_sort_keys(input, schema, order_by, &execution)? else { return Ok(None); };
                 let positions = (0..width).chain(schema.len()..schema.len() + expressions.len()).collect();
                 let memory = Arc::clone(&execution.context.memory);
-                let window = crate::window::BatchWindow::new(input, schema, partition_by, order, expressions, true, execution)?;
+                let observes = crate::trace::operator_evidence_enabled(&execution.context);
+                let window = BatchWindow::new(input, schema, partition_by, order, expressions, true, crate::sort::SortRuntime::new(execution), observes)?;
                 let window = rtdb_query_columnar::BatchProject::new(Box::new(window), positions, memory);
                 return Ok(Some((Box::new(window), true)));
             }
             let input_order = if output.semantic_pages() { None } else {
-                crate::window::InputOrder::bind(&child, partition_by, order_by, &execution.context.memory)
+                InputOrder::bind(&child, partition_by, order_by, &execution.context.memory)
             };
             if input_order.is_none() && let Some(limit) = row_number_limit {
                 let window_execution = execution.clone();
@@ -259,11 +260,13 @@ async fn build_batches_at(
                             .map(|(input, _)| input).ok_or_else(|| invalid("window-input", "Could not replay window input"))
                     }) as futures::future::BoxFuture<'static, _>
                 });
-                let window = TopKWindow::new(input, &schema, partition_by, &expressions[0], projected, execution.context, limit, reopen)?;
+                let options = crate::sort::sort_options(&execution.context.options);
+                let window = TopKWindow::new(input, &schema, partition_by, &expressions[0], projected, execution.context, options, limit, reopen)?;
                 return Ok(Some((Box::new(window), projected)));
             }
-            let window = crate::window::BatchWindow::with_input_order(
-                input, schema, partition_by, order_by.clone(), expressions, projected, execution, input_order,
+            let observes = crate::trace::operator_evidence_enabled(&execution.context);
+            let window = BatchWindow::with_input_order(
+                input, schema, partition_by, order_by.clone(), expressions, projected, crate::sort::SortRuntime::new(execution), observes, input_order,
             )?;
             Ok(Some((Box::new(window), projected)))
         }
@@ -704,7 +707,7 @@ fn batch_shape_at(runtime: &Arc<EmittedRelation>) -> Result<Option<bool>> {
         RelationNode::Ordinality { .. } => batch_shape(&runtime.child(0)?)?,
         RelationNode::Window { partition_by, order_by, expressions, .. } => {
             let child = runtime.child(0)?;
-            if !crate::window::BatchWindow::supports(child.schema(), partition_by, &[], expressions) { return Ok(None); }
+            if !BatchWindow::supports(child.schema(), partition_by, &[], expressions) { return Ok(None); }
             let computed = !order_by.is_empty() && !rtdb_query_aggregate::sort::BatchSort::supports(child.schema(), order_by);
             batch_shape(&child)?.map(|projected| projected || computed)
         }

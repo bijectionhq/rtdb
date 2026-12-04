@@ -21,12 +21,14 @@ impl BatchWork for SortRuntime {
     fn check_cancelled(&self) -> Result<()> { self.0.context.check_cancelled() }
 }
 
+impl rtdb_query_aggregate::keys::KeyWork for SortRuntime {
+    fn timezone(&self) -> &str { &self.0.context.timezone }
+}
+
 impl SortWork for SortRuntime {
     fn options(&self) -> SortOptions {
         sort_options(&self.0.context.options)
     }
-
-    fn timezone(&self) -> &str { &self.0.context.timezone }
 
     fn declared_key_types(&self, schema: &Schema, order: &[SortExpr]) -> Result<Vec<LogicalType>> {
         let mut bound = rtdb_plan::schema_allocation_bound(schema)?;
@@ -112,7 +114,7 @@ impl rtdb_query_aggregate::cursor::AggregateWork for Execution {
     }
 }
 
-fn sort_options(options: &crate::QueryOptions) -> SortOptions {
+pub(crate) fn sort_options(options: &crate::QueryOptions) -> SortOptions {
     SortOptions { algorithm: options.object_sort, batch_rows: options.batch_rows,
         memory_bytes: options.sort_memory_bytes, top_k_rows: options.top_k_rows }
 }

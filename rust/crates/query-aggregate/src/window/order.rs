@@ -2,19 +2,25 @@ use std::{mem::size_of, sync::Arc};
 
 use arrow_schema::{DataType, Field, TimeUnit as ArrowTimeUnit};
 use rtdb_columnar::{EXTENSION_NAME_KEY, MemoryBudget, MemoryReservation};
-use rtdb_plan::{ColumnId, Expr, NamedExpr, RelationNode, SortExpr};
-use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
+use rtdb_plan::{ColumnId, Expr, NamedExpr, Relation, RelationNode, Schema, SortExpr};
+use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
 
-use {rtdb_query_columnar::{Column, ColumnBatch}, rtdb_query_operators::EmittedRelation};
+use rtdb_query_columnar::{Column, ColumnBatch};
 
-pub(crate) struct InputOrder {
+pub trait WindowPlan: Sized {
+    fn relation(&self) -> &Relation;
+    fn schema(&self) -> &Schema;
+    fn child(&self, index: usize) -> Result<Arc<Self>>;
+}
+
+pub struct InputOrder {
     keys: Vec<(usize, PhysicalKey)>,
     _reservation: Arc<MemoryReservation>,
 }
 
 impl InputOrder {
-    pub(crate) fn bind(
-        input: &Arc<EmittedRelation>,
+    pub fn bind<P: WindowPlan>(
+        input: &Arc<P>,
         partition_by: &[ColumnId],
         order_by: &[SortExpr],
         memory: &Arc<MemoryBudget>,

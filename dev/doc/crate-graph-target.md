@@ -165,6 +165,7 @@ The host reads the sealing store’s retry counters into its metrics registry.
   Sorting owns stable batch ordering, bounded prefix selection and run merging.
   A passive sort retains funded batches and advances its spill runs on the caller's task through a spill port.
   TimSort and the legacy merge sort order caller-funded position buffers.
+  Passive window cursors partition and rank admitted batches and can reuse a proven input ordering.
 - `rtdb-query-columnar` owns funded Arrow batches, selected rows, layouts and float-vector packing.
   Batches and selections are passive values that share their charges with retained views.
   Batch operators receive budget and cancellation checks from the caller.

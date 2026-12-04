@@ -6,22 +6,25 @@ use std::{
 };
 
 use async_trait::async_trait;
-use futures::future::BoxFuture;
+use std::{future::Future, pin::Pin};
 use rtdb_columnar::MemoryReservation;
 use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, SortExpr, WindowExpr, WindowFunction};
-use rtdb_types::{AnomalyKind, LogicalType, ObjectSort, Result, ScalarType, Value};
+use rtdb_types::{AnomalyKind, LogicalType, ObjectSort, Result, ScalarType, TableRef, Value};
 
-use super::{WindowPartitions, window_size};
-use {crate::{QueryContext, invalid}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, ordinal_column_by}, rtdb_query_columnar::poll_nested_batch, rtdb_query_operators::EmittedRelation, rtdb_query_operators::trace::OperatorCounter};
+use super::{INPUT_ORDER_REUSED, WindowPartitions, WindowPlan, window_size};
+use crate::{invalid, keys::KeyWork, sort::SortOptions};
+use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, ordinal_column_by, poll_nested_batch};
 use rtdb_query_columnar::{ScalarColumn, ScalarKey};
 
-pub(crate) struct RowNumberLimit {
+pub struct RowNumberLimit {
     count: usize,
     order: NumericOrder,
 }
 
 impl RowNumberLimit {
-    pub(crate) fn bind(window: &EmittedRelation, predicate: &Expr, context: &QueryContext) -> Result<Option<Self>> {
+    pub fn bind(window: &impl WindowPlan, predicate: &Expr, options: SortOptions,
+        persisted: fn(&TableRef) -> bool,
+    ) -> Result<Option<Self>> {
         let RelationNode::Window { partition_by, order_by, expressions, .. } = window.relation().node() else {
             return Ok(None);
         };
@@ -36,15 +39,15 @@ impl RowNumberLimit {
         };
         let Some(bound) = bound else { return Ok(None); };
         let Ok(count) = usize::try_from(bound) else { return Ok(None); };
-        if partition_by.is_empty() || count == 0 || count > context.options.top_k_rows
-            || context.options.object_sort != ObjectSort::TimSort
-            || context.options.sort_memory_bytes < 256
+        if partition_by.is_empty() || count == 0 || count > options.top_k_rows
+            || options.algorithm != ObjectSort::TimSort
+            || options.memory_bytes < 256
         {
             return Ok(None);
         }
         let input = window.child(0)?;
         let Some(order) = NumericOrder::bind(input.schema(), order_by) else { return Ok(None); };
-        Ok(replayable(input.relation()).then_some(Self { count, order }))
+        Ok(replayable(input.relation(), persisted).then_some(Self { count, order }))
     }
 }
 
@@ -139,7 +142,7 @@ fn row_key<const N: usize>(readers: &[NumericKeyReader<'_>; N], row: usize) -> O
     Some(keys)
 }
 
-fn replayable(mut input: &Relation) -> bool {
+fn replayable(mut input: &Relation, persisted: fn(&TableRef) -> bool) -> bool {
     loop {
         match input.node() {
             RelationNode::Rename { input: child, expressions, .. }
@@ -150,8 +153,7 @@ fn replayable(mut input: &Relation) -> bool {
                 && scan.top_k.is_none() && scan.ordered_top_k.is_none()
                 && scan.valid_time.expressions().into_iter().chain(scan.system_time.expressions())
                     .all(|expr| matches!(expr, Expr::Literal(_)))
-                && !crate::inspection::is_inspection(&scan.table.name.table)
-                && rtdb_query_operators::system::definition(&scan.table.name.table).is_none(),
+                && persisted(&scan.table.name.table),
             RelationNode::Values { rows } => return literal_rows(rows.iter().flatten()),
             RelationNode::LiteralPages { pages } => return literal_rows(pages.iter().flatten().flatten()),
             RelationNode::ArrowLiteralPages { .. } => return true,
@@ -164,7 +166,7 @@ fn literal_rows<'a>(mut cells: impl Iterator<Item = &'a Expr>) -> bool {
     cells.all(|expr| matches!(expr, Expr::Literal(_)))
 }
 
-type ReopenWindow = Box<dyn FnOnce() -> BoxFuture<'static, Result<BoxBatchCursor>> + Send>;
+type ReopenWindow = Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = Result<BoxBatchCursor>> + Send>> + Send>;
 
 enum State {
     Pending { input: BoxBatchCursor, partitions: WindowPartitions, reopen: ReopenWindow },
@@ -173,30 +175,31 @@ enum State {
     Finished,
 }
 
-pub(crate) struct TopKWindow {
+pub struct TopKWindow {
     state: State,
     limit: RowNumberLimit,
     positions: Vec<usize>,
     rank_name: String,
     projected: bool,
-    context: Arc<QueryContext>,
+    context: Arc<dyn KeyWork + Send>,
+    options: SortOptions,
 }
 
 impl TopKWindow {
-    pub(crate) fn new(input: BoxBatchCursor, schema: &Schema, partition_by: &[rtdb_plan::ColumnId], rank: &WindowExpr,
-        projected: bool, context: Arc<QueryContext>, limit: RowNumberLimit, reopen: ReopenWindow,
+    pub fn new(input: BoxBatchCursor, schema: &Schema, partition_by: &[rtdb_plan::ColumnId], rank: &WindowExpr,
+        projected: bool, context: Arc<dyn KeyWork + Send>, options: SortOptions, limit: RowNumberLimit, reopen: ReopenWindow,
     ) -> Result<Self> {
-        let partitions = WindowPartitions::new(schema, partition_by, &context)?;
+        let partitions = WindowPartitions::new(schema, partition_by, context.as_ref())?;
         Ok(Self { state: State::Pending { input, partitions, reopen }, limit, positions: (0..schema.len()).collect(),
-            rank_name: rank.field.name.clone(), projected, context })
+            rank_name: rank.field.name.clone(), projected, context, options })
     }
 
     async fn select<const N: usize>(
         &mut self, mut input: BoxBatchCursor, mut partitions: WindowPartitions, order: [NumericOrderColumn; N],
     ) -> Result<Option<State>> {
-        let context = &self.context;
+        let context = self.context.as_ref();
         let mut groups: Vec<BinaryHeap<Candidate<N>>> = Vec::new();
-        let mut inventory = context.memory.reserve(256)?;
+        let mut inventory = context.memory().reserve(256)?;
         let mut seen = 0usize;
         while let Some(batch) = poll_nested_batch(input.as_mut()).await? {
             batch.validate_readable(context)?;
@@ -215,7 +218,7 @@ impl TopKWindow {
                 };
                 if first {
                     debug_assert_eq!(group, groups.len());
-                    admit(&mut inventory, 2 * size_of::<BinaryHeap<Candidate<N>>>(), context)?;
+                    admit(&mut inventory, 2 * size_of::<BinaryHeap<Candidate<N>>>(), self.options.memory_bytes)?;
                     groups.push(BinaryHeap::new());
                 }
                 let heap = &mut groups[group];
@@ -224,7 +227,7 @@ impl TopKWindow {
                     if heap.len() == heap.capacity() {
                         let additional = heap.len().max(1).min(self.limit.count - heap.len());
                         let candidate_bytes = size_of::<Candidate<N>>() + size_of::<ColumnBatch>() + 2 * size_of::<usize>();
-                        admit(&mut inventory, additional.checked_mul(candidate_bytes).ok_or_else(window_size)?, context)?;
+                        admit(&mut inventory, additional.checked_mul(candidate_bytes).ok_or_else(window_size)?, self.options.memory_bytes)?;
                         heap.reserve_exact(additional);
                     }
                     heap.push(Candidate { order, batch: Arc::clone(&batch), row });
@@ -241,24 +244,24 @@ impl TopKWindow {
         }
         drop((input, partitions));
 
-        let page_rows = context.options.batch_rows;
+        let page_rows = self.options.batch_rows;
         let selected = groups.iter().map(BinaryHeap::len).sum::<usize>();
         let mut rows = groups.into_iter().flat_map(|heap| heap.into_sorted_vec().into_iter().enumerate());
         let capacity = selected.min(page_rows);
-        let _scratch = context.memory.reserve(capacity.checked_mul(128).ok_or_else(window_size)?)?;
+        let _scratch = context.memory().reserve(capacity.checked_mul(128).ok_or_else(window_size)?)?;
         let mut page = Vec::with_capacity(capacity);
         let mut output = VecDeque::new();
-        let mut output_inventory = context.memory.reserve(256)?;
+        let mut output_inventory = context.memory().reserve(256)?;
         loop {
             context.check_cancelled()?;
             page.extend(rows.by_ref().take(page_rows));
             if page.is_empty() { break; }
             let sources = page.iter().map(|(_, candidate)| candidate.batch.as_ref()).collect::<Vec<_>>();
             let picks = page.iter().enumerate().map(|(index, (_, candidate))| (index, candidate.row)).collect::<Vec<_>>();
-            let mut batch = ColumnBatch::take_rows(&sources, &picks, &self.positions, &context.memory)?;
+            let mut batch = ColumnBatch::take_rows(&sources, &picks, &self.positions, context.memory())?;
             let (rank, reservation) = ordinal_column_by(page.len(), &self.rank_name, context, |row| page[row].0 as i64 + 1)?;
-            batch.append_column(rank, reservation, &context.memory)?;
-            admit(&mut output_inventory, 2 * size_of::<ColumnBatch>(), context)?;
+            batch.append_column(rank, reservation, context.memory())?;
+            admit(&mut output_inventory, 2 * size_of::<ColumnBatch>(), self.options.memory_bytes)?;
             output.push_back(batch);
             page.clear();
             rtdb_types::runtime::consume_budget().await;
@@ -267,9 +270,9 @@ impl TopKWindow {
     }
 }
 
-fn admit(reservation: &mut Arc<MemoryReservation>, bytes: usize, context: &QueryContext) -> Result<()> {
+fn admit(reservation: &mut Arc<MemoryReservation>, bytes: usize, memory_bytes: usize) -> Result<()> {
     let total = reservation.bytes().checked_add(bytes).ok_or_else(window_size)?;
-    if total > context.options.sort_memory_bytes {
+    if total > memory_bytes {
         return Err(rtdb_types::Anomaly::incorrect("rtdb.query/window-top-k-size", "Window top-k exceeds the sort memory limit")
             .with_kind(AnomalyKind::ResourceExhausted));
     }
@@ -324,8 +327,8 @@ impl BatchCursor for TopKWindow {
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         match &self.state {
             State::Selected { .. } => {
-                OperatorCounter::WindowInputOrderReused.record(span, 0);
-                OperatorCounter::WindowRowNumberLimit.record(span, self.limit.count as u64);
+                span.attribute(INPUT_ORDER_REUSED, rtdb_observe::TraceValue::Unsigned(0));
+                span.attribute("cursor.window.row_number_limit", rtdb_observe::TraceValue::Unsigned(self.limit.count as u64));
             }
             State::Ordinary(window) => window.trace_attributes(span),
             _ => {}
