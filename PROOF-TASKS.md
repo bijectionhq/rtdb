@@ -111,6 +111,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: a `Feed` that serves `changes` from a head other than the admitted one; a `Writer` accessor returning `None` on a writable attachment; a driver whose absent `Custody` reads as admitted rather than refused — each must fail the bound shell or its law.
 - Flight now selects `Lifecycle` directly for adapter erase. Update the view-cache shell rule for that call site and mutate capability admission to confirm the rule catches a bypass.
 - Bind the change-feed shell to `Changes::poll_workload` and its Flight caller. The poll must mark applied progress before re-admitting the exact read root on every attempt and call the workload capability at that admitted cut.
+- Bind the unscoped Flight change-feed rule to `Feed::changes_with_delivery`, where the read must run inside the same plaintext context returned for delivery.
 
 ## P13 A seal re-checks its keyring per object
 - status: todo

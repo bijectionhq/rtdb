@@ -1056,9 +1056,9 @@ impl Service {
                 let snapshot = rtdb_query::DatabaseSnapshot::without_partitions(Arc::clone(database.storage()));
                 (page, self.scoped_wire_context(&call, snapshot, now)?.with_plaintext())
             } else {
-                let context = self.wire_context(&call, &database, false).await?.with_plaintext();
-                let page = context.reading(super::feed(driver)?.changes(change, &call.cancellation)).await.map_err(error::anomaly)?;
-                (page, context)
+                let context = self.wire_context(&call, &database, false).await?;
+                super::feed(driver)?.changes_with_delivery(change, context, &call.cancellation)
+                    .await.map_err(error::anomaly)?
             };
             let mut page = page;
             let custody_release_proof = if request.custody_release_evidence {

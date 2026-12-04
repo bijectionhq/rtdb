@@ -11,7 +11,7 @@ use rtdb_index::{
 };
 use rtdb_index::store::watch::StoreWatchIndex;
 use rtdb_index::store::{StoreReads, StoreView};
-use rtdb_query::{ReadKey, ReadSet};
+use rtdb_query::{QueryContext, ReadKey, ReadSet};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
 #[cfg(feature = "multi")]
@@ -741,6 +741,14 @@ impl TransactionWriter<'_> {
 pub trait Feed: Send + Sync {
     /// A cursor below the retained effect floor reports `rtdb/cursor-expired`.
     async fn changes(&self, request: Changes, cancellation: &CancellationToken) -> Result<ChangePage>;
+
+    async fn changes_with_delivery(
+        &self, request: Changes, context: Arc<QueryContext>, cancellation: &CancellationToken,
+    ) -> Result<(ChangePage, Arc<QueryContext>)> {
+        let context = context.with_plaintext();
+        let page = context.reading(self.changes(request, cancellation)).await?;
+        Ok((page, context))
+    }
 }
 
 /// The refusal of a managed workload request by an attachment without the Workload capability.
