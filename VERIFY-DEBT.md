@@ -34,6 +34,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `dev(verification): P4's retry answer names its fix` (eg-s6/revoke2): docs only; nothing to run.
 - `docs(dev): link the proof evidence to the Gradle wrapper` (codex-owned): built: no. Documentation only.
 - `test(node): delete ignored owned relation suites` (codex-owned): built: no. Run `cargo check --locked -p rtdb-node --features testing,search --test native --test search`, `cargo test --locked -p rtdb-node --features testing,search --test native a_placed_session_waits_for_its_own_await_basis`, and `cargo test --locked -p rtdb-node --features testing,search --test search accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_every_basis`.
 - `fix(db): a revocation owes the destroy of every group it names, retried or not` (eg-s6/revoke2): not run; run `cargo test --locked -p rtdb-db one_transaction_revoking_two_groups_owes_both_destroys_at_ack`, `a_revocation_retried_after_a_later_one_still_owes_its_own_destroy` and the `revocation` filter; `python3 verification/rtdb/shell_gate.py custody-destroy` passes, and its selftest passes every custody-destroy control (8 seat-roll, adapter and disposal-ordering selftests already fail on main).
