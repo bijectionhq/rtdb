@@ -1,6 +1,8 @@
 //! SQL session state and the ports that open a node’s reads and writes.
 
 pub mod restart;
+mod store_watch;
+pub use store_watch::{StoreTouches, StoreWatch, StoreWatchResult};
 
 mod expression_effects;
 pub use expression_effects::install_expression_effects;

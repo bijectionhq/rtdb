@@ -7014,6 +7014,8 @@ dependencies = [
  "rtdb-crypt",
  "rtdb-expr",
  "rtdb-format",
+ "rtdb-index-meta",
+ "rtdb-index-store",
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-tx",

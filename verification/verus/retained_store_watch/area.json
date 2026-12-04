@@ -82,14 +82,14 @@
     "ignore_physical_floor": {
       "mutate": [
         {
-          "file": "rust/crates/node/src/serving/store_watch_window.rs",
+          "file": "rust/crates/index-store/src/store_watch_window.rs",
           "find": "    log_floor.max(physical_floor)",
           "replace": "    log_floor"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/node/src/serving/store_watch_window.rs",
+          "file": "rust/crates/index-store/src/store_watch_window.rs",
           "function": "retained_floor",
           "category": "postcondition not satisfied"
         }
@@ -99,24 +99,24 @@
     "exclude_cursor_at_floor": {
       "mutate": [
         {
-          "file": "rust/crates/node/src/serving/store_watch_window.rs",
+          "file": "rust/crates/index-store/src/store_watch_window.rs",
           "find": "    if !same_database_id || after < floor {",
           "replace": "    if !same_database_id || after <= floor {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/node/src/serving/store_watch_window.rs",
+          "file": "rust/crates/index-store/src/store_watch_window.rs",
           "function": "cursor",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/node/src/serving/store_watch_window.rs",
+          "file": "rust/crates/index-store/src/store_watch_window.rs",
           "function": "cursor",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/node/src/serving/store_watch_window.rs",
+          "file": "rust/crates/index-store/src/store_watch_window.rs",
           "function": "cursor",
           "category": "postcondition not satisfied"
         }
@@ -126,14 +126,14 @@
     "allow_touch_past_head": {
       "mutate": [
         {
-          "file": "rust/crates/node/src/serving/store_watch_window.rs",
+          "file": "rust/crates/index-store/src/store_watch_window.rs",
           "find": "    after < touched && touched <= through",
           "replace": "    after < touched"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/node/src/serving/store_watch_window.rs",
+          "file": "rust/crates/index-store/src/store_watch_window.rs",
           "function": "admits_touch",
           "category": "postcondition not satisfied"
         }
