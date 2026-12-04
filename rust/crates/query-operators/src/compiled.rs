@@ -1,4 +1,4 @@
-use rtdb_query_cursor::EmissionMode;
+use rtdb_plan::EmissionMode;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 

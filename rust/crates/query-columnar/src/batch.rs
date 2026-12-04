@@ -6,7 +6,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::{CellReadCheck, MemoryBudget, MemoryReservation, copy_selected_cells, read_execution_value, read_execution_value_as};
-use rtdb_query_cursor::{OwnedPage, OwnedRow, PageBuilder};
+use rtdb_plan::{OwnedPage, OwnedRow, PageBuilder};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Timestamp, Value};
 
 use crate::{
@@ -3354,7 +3354,7 @@ pub trait BatchCursor: Send {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>>;
     fn skip_complete_pages(&mut self, _rows: u64) -> Result<u64> { Ok(0) }
     fn trace_attributes(&self, _span: &mut dyn rtdb_observe::TraceSpan) {}
-    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { None }
+    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { None }
 }
 pub type BoxBatchCursor = Box<dyn BatchCursor>;
 

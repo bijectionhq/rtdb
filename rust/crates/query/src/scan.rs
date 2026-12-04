@@ -52,7 +52,7 @@ use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, cr
 use rtdb_query_scan::{FragmentDispatch, ScanFragment, ScanFragmenter};
 use rtdb_query_operators::{Admission, Predicates};
 use crate::{DatabaseSnapshot, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, invalid};
-use rtdb_query_cursor::{OwnedPage, PageBuilder};
+use rtdb_plan::{OwnedPage, PageBuilder};
 
 const SCAN_BATCH_PAGES: usize = 4;
 const MAX_SCAN_BATCH_BYTES: u64 = 4 << 20;
@@ -525,7 +525,7 @@ pub(crate) struct PartitionScan {
     metadata_time: Option<Option<Value>>,
 }
 
-use rtdb_query_cursor::ScanCounts;
+use rtdb_plan::ScanCounts;
 
 /// A scan selecting fewer IIDs than a leaf's rows over this locates only those IIDs' rows of the leaf rather than all of them.
 const LOCATED_IID_FRACTION: usize = 8;

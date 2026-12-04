@@ -1,4 +1,4 @@
-use rtdb_query_cursor::ScanCounts;
+use rtdb_plan::ScanCounts;
 use rtdb_types::StructFields;
 use std::{sync::{Arc, Mutex}, time::Duration};
 use async_trait::async_trait;
@@ -7,7 +7,7 @@ use rtdb_metrics::CursorPull;
 use rtdb_plan::{Relation, RelationNode};
 use rtdb_types::{Keyword, Result, TimeUnit, Value};
 use crate::{QueryContext, invalid};
-use rtdb_query_cursor::{BoxPageCursor, OwnedPage, PageCursor};
+use rtdb_plan::{BoxPageCursor, OwnedPage, PageCursor};
 
 #[derive(Default)]
 struct Counts { peak_memory: usize, total: Duration, first: Option<Duration>, pages: i32, rows: i64, scan: ScanCounts, pushdowns: Option<MeasuredPushdowns> }

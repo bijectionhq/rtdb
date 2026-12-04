@@ -2,7 +2,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_types::Result;
 use crate::QueryContext;
-use rtdb_query_cursor::{BoxCursor, BoxPageCursor, OwnedPage, PageBuilder, PageCursor};
+use rtdb_plan::{BoxCursor, BoxPageCursor, OwnedPage, PageBuilder, PageCursor};
 
 pub(crate) fn from_rows(input: BoxCursor, context: Arc<QueryContext>) -> BoxPageCursor {
     Box::new(RowPageCursor { input, context, exhausted: false })
@@ -25,13 +25,13 @@ impl PageCursor for RowPageCursor {
         Ok(Some(page.finish()))
     }
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
-    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
+    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_query_cursor::{OwnedRow, RowCursor};
+    use rtdb_plan::{OwnedRow, RowCursor};
     use std::{collections::BTreeMap, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
     use rtdb_columnar::MemoryBudget;
     use rtdb_testkit::memory_store::MemoryStore;

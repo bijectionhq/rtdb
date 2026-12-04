@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_query_cursor::PageBuilder;
+use rtdb_plan::PageBuilder;
 use std::{collections::{BTreeMap,VecDeque},sync::atomic::{AtomicUsize,Ordering}};
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Expr,Field,Relation,RelationNode,SortExpr};

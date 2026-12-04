@@ -1,6 +1,6 @@
 use super::*;
 use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
-use rtdb_query_cursor::{OwnedRow, PageBuilder};
+use rtdb_plan::{OwnedRow, PageBuilder};
 use std::{collections::VecDeque,sync::atomic::{AtomicUsize,Ordering}};
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{ColumnId,Field};

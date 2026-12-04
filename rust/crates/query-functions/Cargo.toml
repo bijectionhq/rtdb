@@ -16,7 +16,6 @@ parking_lot.workspace = true
 rtdb-columnar.workspace = true
 rtdb-plan.workspace = true
 rtdb-query-columnar.workspace = true
-rtdb-query-cursor.workspace = true
 rtdb-expr.workspace = true
 rtdb-types.workspace = true
 rtdb-text.workspace = true

@@ -7,7 +7,7 @@ use rtdb_plan::{ColumnId, Field, QualifiedTable, Scan};
 use rtdb_types::{Anomaly, Result, TableRef, Value, rtdb_v1::LabelScope};
 
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::context::Execution};
-use rtdb_query_cursor::ScanCounts;
+use rtdb_plan::ScanCounts;
 
 /// Label visibility (π_L) as a scan option: a row version of a governed table is visible iff its label is one the scope reads.
 #[derive(Clone, Debug)]

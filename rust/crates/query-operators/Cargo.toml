@@ -12,7 +12,6 @@ rtdb-expr.workspace = true
 rtdb-java-date.workspace = true
 rtdb-plan.workspace = true
 rtdb-query-aggregate.workspace = true
-rtdb-query-cursor.workspace = true
 rtdb-query-functions.workspace = true
 rtdb-query-system.workspace = true
 rtdb-text.workspace = true

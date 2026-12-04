@@ -7,7 +7,7 @@ use rtdb_plan::{BinaryOp, CatalogInspection, ColumnId, Expr, Field, InspectionRe
 use rtdb_types::{Anomaly, LogicalType, Result, TableRef, Value};
 
 use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch}, crate::context::Execution, crate::invalid};
-use rtdb_query_cursor::{OwnedRow, PageBuilder};
+use rtdb_plan::{OwnedRow, PageBuilder};
 
 #[derive(Clone, Default)]
 pub(crate) struct Constraints { bounds: BTreeMap<ColumnId, Vec<(BinaryOp, Expr)>> }

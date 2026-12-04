@@ -6539,7 +6539,6 @@ dependencies = [
  "rtdb-query-accelerate",
  "rtdb-query-aggregate",
  "rtdb-query-columnar",
- "rtdb-query-cursor",
  "rtdb-query-functions",
  "rtdb-query-operators",
  "rtdb-query-scan",
@@ -6597,7 +6596,6 @@ dependencies = [
  "rtdb-java-date",
  "rtdb-plan",
  "rtdb-query-columnar",
- "rtdb-query-cursor",
  "rtdb-types",
 ]
 
@@ -6614,17 +6612,6 @@ dependencies = [
  "rtdb-expr",
  "rtdb-observe",
  "rtdb-plan",
- "rtdb-query-cursor",
- "rtdb-types",
-]
-
-[[package]]
-name = "rtdb-query-cursor"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "rtdb-columnar",
- "rtdb-observe",
  "rtdb-types",
 ]
 
@@ -6643,7 +6630,6 @@ dependencies = [
  "rtdb-java-date",
  "rtdb-plan",
  "rtdb-query-columnar",
- "rtdb-query-cursor",
  "rtdb-text",
  "rtdb-types",
  "stacker",
@@ -6658,7 +6644,6 @@ dependencies = [
  "rtdb-java-date",
  "rtdb-plan",
  "rtdb-query-aggregate",
- "rtdb-query-cursor",
  "rtdb-query-functions",
  "rtdb-query-system",
  "rtdb-text",

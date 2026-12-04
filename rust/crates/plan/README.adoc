@@ -68,3 +68,5 @@ Its sealed count/fill pieces contain already evaluated borrowed data; URI, Decim
 Traversal and larger formatting-wrapper scratch remain independently charged while temporary and copied output buffers coexist.
 Final checks and shrink run while the building work region owns the unique reservation, and only the complete rows/schema/lease value is published afterward.
 Existing nonliteral type/cast semantic-helper temporaries remain the prior structural-work premise, with their overlap retained while copying their results into admitted output.
+
+Funded row and page values and the cursor contracts that return them are part of the shared plan vocabulary.

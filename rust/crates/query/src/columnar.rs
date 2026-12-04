@@ -45,10 +45,10 @@ use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Timestamp, Value};
 use crate::invalid;
 use rtdb_query_functions::{calendar::{self, CalendarProjection}, periods, projection, search};
 use rtdb_query_functions::projection::validate_kernel_projection;
-use rtdb_query_cursor::OwnedPage;
+use rtdb_plan::OwnedPage;
 use crate::trace::{OperatorCounter, operator_evidence_enabled};
 #[cfg(test)]
-use rtdb_query_cursor::{OwnedRow, PageBuilder};
+use rtdb_plan::{OwnedRow, PageBuilder};
 
 pub(crate) fn single_batch(batch: Option<ColumnBatch>, context: Arc<crate::QueryContext>) -> BoxBatchCursor {
     Box::new(SingleBatch { batch, context })
@@ -80,7 +80,7 @@ impl BatchCursor for RetainedBatchState {
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }
-    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
+    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }
 
 pub(crate) fn coalesce_pages(input: BoxBatchCursor, context: Arc<crate::QueryContext>) -> BoxBatchCursor {
@@ -121,7 +121,7 @@ impl BatchCursor for CoalescingBatches {
     }
 
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
-    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
+    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }
 
 #[test]
@@ -229,7 +229,7 @@ impl BatchCursor for BatchFilter {
             OperatorCounter::PredicateScalarFallbacks.record(span, count);
         }
     }
-    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
+    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }
 
 /// The rows `predicate` holds at, `Ok(None)` where the row evaluator computes it.
@@ -4916,7 +4916,7 @@ impl BatchCursor for BatchProject {
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }
-    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
+    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }
 
 pub(crate) struct BatchExpressions {
@@ -5257,7 +5257,7 @@ impl BatchCursor for BatchExpressions {
             OperatorCounter::ProjectionScalarFallbacks.record(span, count);
         }
     }
-    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
+    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }
 
 /// A page of row-evaluated cells, written straight into the builder of its declared scalar type until a cell

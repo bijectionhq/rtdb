@@ -1114,7 +1114,7 @@ impl rtdb_query_columnar::BatchCursor for BatchLimit {
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         if let Some(input) = &self.input { input.trace_attributes(span); }
     }
-    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> {
+    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> {
         self.input.as_ref().and_then(|input| input.scan_counts())
     }
 }
@@ -1878,7 +1878,7 @@ mod template_tests {
         let (keeper, query) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
         let compiled = rtdb_query_operators::CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
         let integers = [LogicalType::Scalar(ScalarType::I64)];
-        let mode = rtdb_query_cursor::EmissionMode::Execution;
+        let mode = rtdb_plan::EmissionMode::Execution;
         let kept = nodes(&compiled.emit(&relation, &integers, &query, mode).unwrap());
         let fresh = nodes(&EmittedRelation::emit(Arc::clone(&relation), &integers, &query, mode).unwrap());
         assert_eq!(kept.len(), fresh.len());

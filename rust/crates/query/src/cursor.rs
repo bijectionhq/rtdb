@@ -1,4 +1,4 @@
-use rtdb_query_cursor::EmissionMode;
+use rtdb_plan::EmissionMode;
 use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, NullArray, RecordBatch, RecordBatchOptions};
@@ -9,7 +9,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch, ResultArrayFund
 use rtdb_observe::ExecutionSample;
 use rtdb_plan::{Catalog, Expr, Relation, RelationNode, Schema};
 use rtdb_observe::{ExecutionError, ExecutionTimer};
-use rtdb_query_cursor::{BoxCursor, OwnedRow, row_bytes};
+use rtdb_plan::{BoxCursor, OwnedRow, row_bytes};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Value};
 use rtdb_types::rtdb_v1::ClaimFootprint;
 
@@ -756,7 +756,7 @@ impl rtdb_query_columnar::BatchCursor for RowBatchedColumns {
         ColumnBatch::take_ranges(sources, &spans, rows, memory)
     }
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
-    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
+    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }
 
 struct ColumnOutput {

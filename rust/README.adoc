@@ -45,7 +45,6 @@ link:crates/query-columnar/README.adoc[rtdb-query-columnar] — Funded Arrow bat
 
 link:crates/query-functions/README.adoc[rtdb-query-functions] — Typed vector expression binding and evaluation.
 
-link:crates/query-cursor/README.adoc[rtdb-query-cursor] — Funded rows and pages with passive cursor contracts and scan counters.
 
 link:crates/query-operators/README.adoc[rtdb-query-operators] — Relational rewrites, cardinality estimates, join ordering, compiled schemas and funded plan descriptions.
 

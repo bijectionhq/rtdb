@@ -6,7 +6,7 @@ use rtdb_plan::{JoinPlanEvidence, Relation, RelationNode};
 use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
 use rtdb_types::Result;
 use crate::{QueryContext};
-use rtdb_query_cursor::{BoxPageCursor, OwnedPage, PageCursor};
+use rtdb_plan::{BoxPageCursor, OwnedPage, PageCursor};
 
 #[allow(dead_code, reason = "Operator producer changes land independently of the trace contract")]
 pub(crate) enum OperatorCounter {
@@ -155,7 +155,7 @@ impl rtdb_query_columnar::BatchCursor for TracedBatches {
         result
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
-    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
+    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }
 impl Drop for TracedBatches {
     fn drop(&mut self) {
@@ -171,7 +171,7 @@ impl PageCursor for TracedCursor {
         if let Ok(page) = &result { self.trace.completed(started, page.as_ref().map(OwnedPage::len)); }
         result
     }
-    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.as_ref().and_then(|input| input.scan_counts()) }
+    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.as_ref().and_then(|input| input.scan_counts()) }
 }
 impl Drop for TracedCursor {
     fn drop(&mut self) {

@@ -1,6 +1,6 @@
 use super::*;
 use {rtdb_query_columnar::{BatchCursor, ColumnBatch}, crate::columnar::{BatchExpressions, BatchFilter, BatchProject}};
-use rtdb_query_cursor::{OwnedPage, OwnedRow, PageBuilder, PageCursor};
+use rtdb_plan::{OwnedPage, OwnedRow, PageBuilder, PageCursor};
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field};
 use rtdb_testkit::memory_store::MemoryStore;

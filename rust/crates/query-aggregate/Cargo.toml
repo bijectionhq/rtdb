@@ -15,7 +15,6 @@ rtdb-format.workspace = true
 rtdb-java-date = { workspace = true, features = ["arrow"] }
 rtdb-plan.workspace = true
 rtdb-query-columnar.workspace = true
-rtdb-query-cursor.workspace = true
 rtdb-types.workspace = true
 
 [lints]

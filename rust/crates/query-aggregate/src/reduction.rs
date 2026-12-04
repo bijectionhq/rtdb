@@ -4,7 +4,7 @@ use arrow_array::{cast::AsArray, types::*};
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
 use rtdb_plan::{AggregateExpr, AggregateFunction, PercentileKind};
-use rtdb_query_cursor::{EmissionMode, OwnedRow};
+use rtdb_plan::{EmissionMode, OwnedRow};
 use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
 
 /// Scalar evaluation used when a reducer cannot operate directly on an Arrow cell.

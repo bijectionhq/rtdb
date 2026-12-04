@@ -30,7 +30,6 @@ PURE = ['rtdb-index-catalog', 'rtdb-index-writer', 'rtdb-types', 'rtdb-text', 'r
         'rtdb-query-aggregate',
         'rtdb-query-columnar',
         'rtdb-query-functions',
-        'rtdb-query-cursor',
         'rtdb-query-operators',
         'rtdb-query-set-keys',
         'rtdb-query-accelerate',

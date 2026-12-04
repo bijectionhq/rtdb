@@ -184,7 +184,7 @@ mod tests {
     use tokio::sync::oneshot;
     use tokio_util::sync::CancellationToken;
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_query_cursor::{OwnedRow, PageBuilder};
+    use rtdb_plan::{OwnedRow, PageBuilder};
 
     struct GateInput { emitted: bool, started: Option<oneshot::Sender<()>>, release: oneshot::Receiver<()>, closed: Arc<AtomicBool>, memory: Arc<MemoryBudget> }
     #[async_trait]

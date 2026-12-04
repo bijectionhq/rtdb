@@ -53,3 +53,7 @@ mod comparison;
 mod equality;
 pub use equality::{validate_equality_expression, validate_equality_types};
 pub use comparison::{validate_comparison_types,validate_ordered_predicate_types};
+
+mod cursor_rows;
+
+pub use cursor_rows::{BoxCursor, BoxPageCursor, EmissionMode, OwnedPage, OwnedRow, PageBuilder, PageCursor, RowCursor, ScanCounts, row_bytes};

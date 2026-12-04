@@ -274,7 +274,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `test(cell): move the shared memory cell fixture to testkit` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-testkit -p rtdb-cell -p rtdb-multi --tests`, `cargo test --locked -p rtdb-testkit --lib cell::tests`, `cargo test --locked -p rtdb-cell --lib test_logkeeper`, and `cargo test --locked -p rtdb-multi --lib cell_tests`.
 - `refactor(query): extract typed predicate comparisons` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-functions --tests` and `cargo test --locked -p rtdb-query-functions --lib comparison::tests`.
 
-- `refactor(query): extract funded rows and cursor contracts` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-cursor --tests` and `cargo test --locked -p rtdb-query --lib pages::tests`.
+- `refactor(query): extract funded rows and cursor contracts` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-plan --tests` and `cargo test --locked -p rtdb-query --lib pages::tests`.
 - `build(log): pin Logkeeper with the equivocation recovery bound` (codex-equiv-recover): built: no. Run `cargo check --locked -p rtdb-db -p rtdb-cell -p rtdb-multi --tests`.
 - `refactor(storage): take publication wire formats out of object storage` (codex-cg-inversions): built: no. Run `cargo check --locked -p rtdb-storage -p rtdb-s3 -p rtdb-db -p rtdb-erasure -p rtdb-index -p rtdb-maintenance -p rtdb-query -p rtdb-search --all-targets --all-features`, `cargo test --locked -p rtdb-types --lib object_keys`, `cargo test --locked -p rtdb-columnar --lib page_layout`, `cargo test --locked -p rtdb-index --lib allocated_pages` and `cargo test --locked -p rtdb-index --lib publication_overlays_round_trip_and_refuse_duplicate_pages`.
 
@@ -1082,3 +1082,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(query): consolidate plan preparation and descriptions` (codex-split-query2): Run `cargo test --locked -p rtdb-query-operators --lib` and `cargo check --locked -p rtdb-query -p rtdb-node --tests`.
 
 - `refactor(scan): keep delegated frames with the scan source` (codex-split-query2): Run `cargo test --locked -p rtdb-query-scan --lib fragment`, `cargo test --locked -p rtdb-query --test scan delegated_scan`, and `cargo test --locked -p rtdb-node --test fragments`.
+
+- `refactor(plan): own the funded cursor contracts` (codex-split-query2): Run `cargo check --locked -p rtdb-plan -p rtdb-query --tests`, `cargo test --locked -p rtdb-query --lib pages::tests`, and `cargo test --locked -p rtdb-query --lib cursor::tests`.

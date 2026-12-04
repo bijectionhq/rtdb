@@ -1,4 +1,4 @@
-use rtdb_query_cursor::EmissionMode;
+use rtdb_plan::EmissionMode;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
