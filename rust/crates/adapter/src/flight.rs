@@ -500,6 +500,7 @@ fn submit_frames(
             use proto::{refusal::Reason, submit_reply::Outcome};
             let database = request.database_id.clone();
             let requested = request.requested_micros;
+            let seal_kind = request.seal_evidence();
             let resolved = match &writer {
                 Ok(writer) => match writer.database.admit(&database) {
                     Ok(()) => backend.submit(*writer, request, rows).await,
@@ -510,6 +511,7 @@ fn submit_frames(
             let outcome = match resolved {
                 Ok(SubmitResult::Applied(mut applied)) => {
                     validate::applied(&applied, &database, requested)?;
+                    validate::seal_kind(applied.sealed.as_ref(), seal_kind)?;
                     if let Some(sealed) = applied.sealed.as_mut() {
                         match carried_genesis.as_ref() == Some(&sealed.segment_id) {
                             true => sealed.genesis = Bytes::new(),
@@ -605,6 +607,7 @@ where
         let expected_at = request.at;
         let require_cut_evidence = request.require_cut_evidence;
         let require_row_origins = request.require_row_origins;
+        let seal_kind = request.seal_evidence();
         let preparation_estimate = request.preparation_estimate;
         let encode = |outcome, rows| encode_frame(proto::ReadReply { outcome: Some(outcome) }, rows, options);
         let admitted = match expected_database.as_deref() {
@@ -641,6 +644,9 @@ where
                 .ok_or_else(|| Status::internal("adapter read is missing its cut"))?;
             let evidence = page.evidence.as_ref();
             validate::read_provenance(cut, evidence, &page.origins, rows.len(), require_cut_evidence, require_row_origins)?;
+            if require_cut_evidence && cut.position > 0 {
+                validate::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), seal_kind)?;
+            }
             validate::read_preparation(page.preparation.as_ref(), preparation.as_ref(), preparation_estimate)?;
             if preparation.is_none() {
                 preparation = page.preparation.clone();

@@ -10,8 +10,8 @@ use logkeeper_contract::{BatchSeal, Digest32, Lsn, Predecessor, SegmentGenesis, 
 
 use crate::proto;
 
-/// `genesis`'s segment and the writer's seal of one of its batch ends, in the form every reply carries them.
-pub fn seal_evidence(genesis: &SegmentGenesis, seal: Option<&BatchSeal>) -> proto::SealEvidence {
+/// `genesis`'s segment and the writer's seal of one of its batch ends, of `kind`, in the form every reply carries them.
+pub fn seal_evidence(genesis: &SegmentGenesis, seal: Option<&BatchSeal>, kind: proto::SealKind) -> proto::SealEvidence {
     let mut sealed = Vec::new();
     if let Some(seal) = seal {
         seal.put(&mut sealed);
@@ -20,6 +20,7 @@ pub fn seal_evidence(genesis: &SegmentGenesis, seal: Option<&BatchSeal>) -> prot
         segment_id: Bytes::copy_from_slice(&genesis.id().0.to_be_bytes()),
         genesis: Bytes::from(genesis.bytes()),
         seal: Bytes::from(sealed),
+        kind: kind.into(),
     }
 }
 

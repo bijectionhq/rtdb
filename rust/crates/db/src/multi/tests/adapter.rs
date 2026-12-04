@@ -313,3 +313,44 @@ async fn the_writers_tip_seal_verifies_under_its_segment_and_covers_its_last_com
     let again = writer.write_view().tip_seal().await.unwrap().unwrap().seal.unwrap();
     assert_eq!((again.last, again.chain, again.previous), (seal.last, seal.chain, seal.previous), "the same tip, sealed again");
 }
+
+/// `exact`, checked: signed under its genesis, and of the batch that ends at `position`.
+fn seals_exactly(exact: Option<crate::WriterSeal>, position: u64) {
+    let exact = exact.expect("the writer signs the seal of the batch ending at the cut");
+    let seal = exact.seal.expect("an exact seal");
+    assert!(seal.verifies_batch(&exact.genesis.header()), "signed by the segment's writer key");
+    assert_eq!(seal.last.0, position, "the batch that holds the cut ends at it");
+    assert!(seal.commit >= seal.last, "committed when signed");
+}
+
+#[tokio::test]
+async fn an_erase_receipt_carries_the_exact_seal_of_the_batch_holding_its_position() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"subject", b"personal")]);
+    submit(&mut writer, epoch, write).await;
+    writer.writes().transact(&request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
+    let erased = crate::erase_rows(&mut writer, crate::EraseRows {
+        table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
+        selector: crate::EraseSelector::Keys(vec![crate::EraseKey::Bytes(b"subject".to_vec())]), reach: crate::EraseReach::IssuerAndDescendants,
+    }).await.unwrap();
+    let position = erased.basis.position();
+    seals_exactly(writer.write_view().exact_seal(position).await.unwrap(), position);
+}
+
+#[tokio::test]
+async fn a_submit_and_a_read_at_its_cut_get_the_exact_seal_of_its_batch_while_the_tip_seal_covers_it() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    let first = submit(&mut writer, epoch, write).await.basis.position();
+    seals_exactly(writer.write_view().exact_seal(first).await.unwrap(), first);
+    let write = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"two")]);
+    let second = submit(&mut writer, epoch, write).await.basis.position();
+    seals_exactly(writer.write_view().exact_seal(first).await.unwrap(), first);
+    let covering = writer.write_view().tip_seal().await.unwrap().unwrap().seal.unwrap();
+    assert!(covering.last.0 >= second && covering.last.0 > first, "the tip seal covers the earlier cut without being its batch's");
+    assert!(writer.write_view().exact_seal(second + 1).await.unwrap().is_none(), "no seal of a batch not yet written");
+}

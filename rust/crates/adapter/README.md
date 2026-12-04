@@ -34,7 +34,12 @@ An applied receipt carries the exact requested time and the digest of the commit
 A retained read at the same adapter cut reports that receipt's frame digest as its cut evidence.
 A write-free validation carries both the requested time and the confirmed cut's history time.
 
-An applied receipt, a read with cut evidence, an erase and a change page that asks for it carry the writer's seal of its committed tip, with the segment genesis that names the writer key; `seal_evidence` is the client's check of a seal, of the seal chain within a segment and across a roll, and of an equivocating pair.
+An applied receipt, a read with cut evidence, an erase and a change page that asks for it carry a writer's seal with the segment genesis that names the writer key; `seal_evidence` is the client's check of a seal, of the seal chain within a segment and across a roll, and of an equivocating pair.
+A seal is covering or exact (`SealKind`).
+A covering seal is the writer's seal of its committed tip, at or above the cut: it shows the cut is committed, and an auditor reaches the cut from it only through a seal path that may not survive the segment's drop.
+An exact seal is the seal of the batch that holds the cut, which verifies on its own with its genesis: it is what a consequence a third party audits later anchors to.
+Submit, read and changes ask for either with `seal_evidence`, covering by default; an erase is always exact.
+An exact seal never falls back to a covering one: where the writer cannot sign it, the request is refused `SealUnavailable` naming the cut, and a write's effect stands.
 `heads` serves no database route: it answers each named database from its head register, authorized as a read of it, and never wakes one.
 
 Read, changes, hold, and handoff each send one request and half-close their input.

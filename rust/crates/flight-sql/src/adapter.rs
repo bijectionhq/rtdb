@@ -99,7 +99,7 @@ impl AdapterRoute for NodeRead {
         }
         let rows = read_rows(&selected, request.keys_only).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
         let evidence = match request.require_cut_evidence {
-            true => Some(cut_evidence(read.frame_digest, tip_evidence(&call).await)),
+            true => Some(cut_evidence(read.frame_digest, asked_evidence(&call, request.seal_evidence(), &cut).await?)),
             false => None,
         };
         let origins = match request.require_row_origins {
@@ -197,12 +197,32 @@ fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEviden
 }
 
 /// The writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above
-/// that cut. None where the attachment does not write the database or could not seal its tip: the evidence is the
+/// that cut. None where the attachment does not write the database or could not seal its tip: a covering seal is the
 /// writer's to give, and its absence refuses nothing.
 async fn tip_evidence(call: &AdapterCall) -> Option<proto::SealEvidence> {
     let adapter = call.database.serving_driver().adapter()?;
     let tip = adapter.adapter_tip_seal(&call.cancellation).await.ok()??;
-    Some(rtdb_adapter::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref()))
+    Some(rtdb_adapter::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref(), proto::SealKind::Covering))
+}
+
+/// The writer's seal of the batch ending at `cut`, or `SealUnavailable` naming the cut: an exact seal never falls back
+/// to a covering one.
+async fn exact_evidence(call: &AdapterCall, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
+    let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
+    let adapter = call.adapter("rtdb/adapter-seal", "This attachment has no adapter writer")?;
+    let exact = adapter.adapter_exact_seal(cut.position, &call.cancellation).await.map_err(|error| refusal_of(&error))?;
+    let exact = exact.filter(|exact| exact.seal.is_some()).ok_or_else(unavailable)?;
+    Ok(rtdb_adapter::seal_evidence::seal_evidence(&exact.genesis, exact.seal.as_ref(), proto::SealKind::Exact))
+}
+
+/// The seal of the kind a request asked for at `cut`: a covering one when there is one, an exact one or a refusal. No
+/// batch holds position zero, so nothing seals it.
+async fn asked_evidence(call: &AdapterCall, kind: proto::SealKind, cut: &proto::Cut) -> Outcome<Option<proto::SealEvidence>> {
+    match kind {
+        proto::SealKind::Covering => Ok(tip_evidence(call).await),
+        proto::SealKind::Exact if cut.position == 0 => Ok(None),
+        proto::SealKind::Exact => exact_evidence(call, cut).await.map(Some),
+    }
 }
 
 /// The adapter's erase action on an admitted database route.
@@ -261,16 +281,23 @@ impl AdapterEraseRoute for NodeErase {
             .erase_rows(erase, &call.cancellation).await
             .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(proto::Empty {})))?;
         let position = erased.basis.position();
+        let cut = proto::Cut {
+            database_id: request.database_id.clone(),
+            position,
+            time_micros: (position > 0).then_some(erased.system_time.0),
+        };
+        // A predicate that resolved no entity committed nothing: its cut is the one it resolved at, no consequence of it.
+        let committed = !matches!(request.selector, Some(Selector::Predicate(_))) || erased.resolved > 0;
+        let sealed = match committed {
+            true => asked_evidence(call, proto::SealKind::Exact, &cut).await?,
+            false => None,
+        };
         Ok(EraseRecorded {
-            cut: Some(proto::Cut {
-                database_id: request.database_id.clone(),
-                position,
-                time_micros: (position > 0).then_some(erased.system_time.0),
-            }),
+            cut: Some(cut),
             erase_by_micros: erased.erase_by.0,
             resolved: erased.resolved,
             unmatched: erased.unmatched.into_iter().map(unmatched_key).collect(),
-            evidence: Some(cut_evidence(erased.frame_digest, tip_evidence(call).await)),
+            evidence: Some(cut_evidence(erased.frame_digest, sealed)),
             inflight_micros: u64::try_from(erased.inflight.as_micros()).unwrap_or(u64::MAX),
         })
     }
@@ -423,7 +450,11 @@ impl AdapterSubmitRoute for NodeSubmit {
             .adapter_submit(writer.epoch.0, principal, submit, &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         match receipt_submit(writer.database, &receipt)? {
-            SubmitResult::Applied(applied) => Ok(SubmitResult::Applied(proto::Applied { sealed: tip_evidence(call).await, ..applied })),
+            SubmitResult::Applied(applied) => {
+                let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
+                let sealed = asked_evidence(call, request.seal_evidence(), &cut).await?;
+                Ok(SubmitResult::Applied(proto::Applied { sealed, ..applied }))
+            }
             answered => Ok(answered),
         }
     }
@@ -588,7 +619,11 @@ impl AdapterChangesRoute for NodeChanges {
         let cut = proto::Cut { database_id: database.to_wire(), position: inspected, time_micros: (inspected > 0).then_some(time.0) };
         let (mut page, rows) = page.into_wire(table, cut)?;
         if request.require_seal_evidence {
-            page.sealed = tip_evidence(call).await;
+            let through = page.through.clone().ok_or_else(incomplete)?;
+            page.sealed = match request.seal_evidence() {
+                proto::SealKind::Covering => tip_evidence(call).await,
+                proto::SealKind::Exact => Some(exact_evidence(call, &through).await?),
+            };
         }
         Ok(Poll::Ready(ChangeResponse::Page(page, rows)))
     }

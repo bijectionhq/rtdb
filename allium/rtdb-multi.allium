@@ -1147,7 +1147,10 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- A database's head evidence is its segment writer's signature over a batch end, under the key the segment's genesis names: the keepers do not certify it, and RTDB adds no signature of its own.
     -- A seal binds the chain digest at its batch end and the chain digest at the end of the batch before it, so one segment's seals form a hash chain from its chain base, and that base digests the genesis, which names the segment or root it continues.
     -- Two seals of one segment that cannot lie on one history, one batch end under two chains or two batches after the same one, are the writer's own proof that it equivocated, and a history rolled back and rewritten leaves such a pair.
-    -- An applied submit, a read with cut evidence, an erase and a change page that asks for it carry the writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above that cut; a submit exchange carries each segment's genesis once.
+    -- An applied submit, a read with cut evidence, an erase and a change page that asks for it carry a writer's seal, and a submit exchange carries each segment's genesis once.
+    -- A covering seal is the writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above that cut: it shows the cut committed, and reaches the cut only through a seal path.
+    -- An exact seal is the seal of the batch that holds the cut, which verifies on its own after the segment is dropped and its key destroyed; it is what a custody consequence anchors to.
+    -- A request chooses covering by default or exact, an erase is always exact, and an exact seal the writer cannot sign refuses the request with the cut rather than falling back to a covering one.
     -- See: adapter/src/seal_evidence.rs, db/src/multi/adapter_submit.rs (WriteView::tip_seal), flight-sql/src/adapter.rs (tip_evidence), PROOF-TASKS.md P29
     when: AdapterReplySealed(database, cut, seal)
 

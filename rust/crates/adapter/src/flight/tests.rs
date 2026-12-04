@@ -402,9 +402,11 @@ impl SubmitBackend for SubmitOnly {
     }
 }
 
-/// Applies every submission at its requested time as its position, sealed in the segment `segments` names for it.
+/// Applies every submission at its requested time as its position, sealed in the segment `segments` names for it with
+/// the seal of the batch ending there, of the kind the request asked for unless `kind` overrides it.
 struct SealedSubmits {
     segments: Vec<(logkeeper_contract::Signer, logkeeper_contract::SegmentGenesis)>,
+    kind: Option<proto::SealKind>,
 }
 
 impl SealedSubmits {
@@ -414,7 +416,7 @@ impl SealedSubmits {
             let genesis = crate::seal_evidence::tests::genesis(&signer, 1 + index as u64 * 10, logkeeper_contract::Predecessor::Empty);
             (signer, genesis)
         }).collect();
-        Self { segments }
+        Self { segments, kind: None }
     }
 }
 
@@ -434,7 +436,7 @@ impl SubmitBackend for SealedSubmits {
             cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position: last, time_micros: Some(time) }),
             took_alternative: false,
             batch_digest: Bytes::from_static(&[9; 32]),
-            sealed: Some(crate::seal_evidence::seal_evidence(genesis, Some(&seal))),
+            sealed: Some(crate::seal_evidence::seal_evidence(genesis, Some(&seal), self.kind.unwrap_or(request.seal_evidence()))),
         }))
     }
 }
@@ -459,6 +461,44 @@ async fn a_submit_exchange_carries_each_segments_genesis_once() {
     assert_eq!(carried, [true, false, true], "the first reply sealed in each segment carries its genesis");
 }
 
+async fn applied_seals(backend: SealedSubmits, kind: proto::SealKind) -> Vec<Result<proto::SealEvidence, tonic::Code>> {
+    use proto::submit_reply::Outcome;
+
+    let request = |time| proto::SubmitRequest { seal_evidence: kind.into(), ..submit(time) };
+    let mut output = submit_exchange(backend, schema("rtdb.adapter.v1.submit"), stream::iter([1, 2].map(|time| frame(request(time), Rows::empty())))).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let mut seals = Vec::new();
+    while let Some(reply) = output.next().await {
+        seals.push(match reply {
+            Ok(reply) => match decode_control::<proto::SubmitReply>(reply).unwrap().outcome {
+                Some(Outcome::Applied(applied)) => Ok(applied.sealed.unwrap()),
+                other => panic!("every submission applies: {other:?}"),
+            },
+            Err(status) => Err(status.code()),
+        });
+    }
+    seals
+}
+
+#[tokio::test]
+async fn a_submit_asking_for_an_exact_seal_gets_the_seal_of_its_own_batch() {
+    let seals = applied_seals(SealedSubmits::new(1), proto::SealKind::Exact).await;
+    for (seal, position) in seals.iter().zip([1, 2]) {
+        let seal = seal.as_ref().unwrap();
+        assert_eq!(seal.kind(), proto::SealKind::Exact);
+        assert_eq!(logkeeper_contract::BatchSeal::decode(&seal.seal).unwrap().last.0, position, "the batch that holds the cut");
+    }
+    let covering = SealedSubmits { kind: Some(proto::SealKind::Covering), ..SealedSubmits::new(1) };
+    assert_eq!(applied_seals(covering, proto::SealKind::Exact).await, [Err(tonic::Code::Internal)], "an exact seal never falls back to a covering one");
+}
+
+#[tokio::test]
+async fn a_submit_that_asks_for_no_kind_gets_a_covering_seal() {
+    assert_eq!(proto::SubmitRequest::default().seal_evidence(), proto::SealKind::Covering);
+    let seals = applied_seals(SealedSubmits::new(1), proto::SealKind::Covering).await;
+    assert!(seals.iter().all(|seal| seal.as_ref().is_ok_and(|seal| seal.kind() == proto::SealKind::Covering)), "{seals:?}");
+}
+
 #[test]
 fn an_applied_receipt_sealed_below_its_cut_is_refused() {
     let segments = SealedSubmits::new(1);
@@ -468,9 +508,17 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
         cut: Some(cut(3)),
         took_alternative: false,
         batch_digest: Bytes::from_static(&[9; 32]),
-        sealed: Some(crate::seal_evidence::seal_evidence(genesis, Some(&crate::seal_evidence::tests::seal(signer, genesis, last, chain, chain, last)))),
+        sealed: Some(crate::seal_evidence::seal_evidence(genesis, Some(&crate::seal_evidence::tests::seal(signer, genesis, last, chain, chain, last)), proto::SealKind::Covering)),
     };
     assert!(validate::applied(&applied(3), &DATABASE, Some(51)).is_ok());
+    assert!(validate::applied(&applied(4), &DATABASE, Some(51)).is_ok(), "a covering seal of a later batch end");
+    let exact = |last: u64| {
+        let mut applied = applied(last);
+        applied.sealed.as_mut().unwrap().kind = proto::SealKind::Exact.into();
+        applied
+    };
+    assert!(validate::applied(&exact(3), &DATABASE, Some(51)).is_ok(), "an exact seal of the batch ending at the cut");
+    assert!(validate::applied(&exact(4), &DATABASE, Some(51)).is_err(), "an exact seal is of the cut's own batch");
     assert!(validate::applied(&applied(2), &DATABASE, Some(51)).is_err(), "a seal of a batch end below the cut does not cover it");
     let mut other = applied(3);
     other.sealed.as_mut().unwrap().segment_id = Bytes::from_static(&[0; 16]);
@@ -1869,4 +1917,29 @@ async fn a_heads_exchange_needs_no_database_route() {
     let reply: proto::HeadsReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     let Some(Outcome::Read(read)) = reply.outcome else { panic!("a heads read") };
     assert_eq!(read.heads, [parked(3), parked(4)]);
+}
+
+#[test]
+fn a_read_asking_for_an_exact_seal_gets_the_seal_of_its_cuts_batch_and_the_default_stays_covering() {
+    let segments = SealedSubmits::new(1);
+    let (signer, genesis) = &segments.segments[0];
+    let chain = logkeeper_contract::chain_base(genesis.id());
+    let sealed = |last: u64, kind: proto::SealKind| {
+        let seal = crate::seal_evidence::tests::seal(signer, genesis, last, chain, chain, last);
+        Some(crate::seal_evidence::seal_evidence(genesis, Some(&seal), kind))
+    };
+    let evidence = |sealed| proto::ReadCutEvidence { sealed, ..held_evidence(1) };
+    let at = cut(3);
+    let provenance = |evidence: &proto::ReadCutEvidence| validate::read_provenance(&at, Some(evidence), &[], 0, true, false);
+    let exact = evidence(sealed(3, proto::SealKind::Exact));
+    assert!(provenance(&exact).is_ok() && validate::seal_kind(exact.sealed.as_ref(), proto::SealKind::Exact).is_ok());
+    assert!(provenance(&evidence(sealed(4, proto::SealKind::Exact))).is_err(), "an exact seal is of the cut's own batch");
+    let covering = evidence(sealed(4, proto::SealKind::Covering));
+    assert!(provenance(&covering).is_ok());
+    assert!(validate::seal_kind(covering.sealed.as_ref(), proto::SealKind::Exact).is_err(), "never a covering seal for an exact ask");
+    assert!(validate::seal_kind(None, proto::SealKind::Exact).is_err(), "never no seal for an exact ask");
+    assert_eq!(proto::ReadRequest::default().seal_evidence(), proto::SealKind::Covering);
+    assert!(validate::seal_kind(covering.sealed.as_ref(), proto::ReadRequest::default().seal_evidence()).is_ok());
+    let exact_without_evidence = proto::ReadRequest { seal_evidence: proto::SealKind::Exact.into(), ..Default::default() };
+    assert!(validate::read(&exact_without_evidence).is_err(), "an exact seal rides the cut evidence");
 }

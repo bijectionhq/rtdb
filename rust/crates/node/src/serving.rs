@@ -512,7 +512,10 @@ pub trait Adapter: Send + Sync {
 
     /// The writer's seal of its committed tip, with its segment's genesis; `None` where this node does not write the
     /// database.
-    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_db::TipSeal>>;
+    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_db::WriterSeal>>;
+
+    /// The writer's seal of the batch that ends at `position`; `None` where this node cannot sign it.
+    async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_db::WriterSeal>>;
 }
 
 /// Store appends decided before a deadline that the log's cell limits let a witness bound.

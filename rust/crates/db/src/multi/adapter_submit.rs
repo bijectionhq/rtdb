@@ -4,7 +4,7 @@
 //! receipt. It applies only while the writer binding's epoch is this database's writer epoch at the ordered append:
 //! the check runs under the database's lock, and the append itself is fenced by the keepers under that writer epoch.
 
-use logkeeper_contract::{BatchSeal, SegmentGenesis};
+use logkeeper_contract::{BatchSeal, Lsn, Refusal, SegmentGenesis};
 use rtdb_index::head::Cut;
 use rtdb_tx::{adapter, transact::{Receipt, Transact}};
 use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::DatabaseId};
@@ -40,7 +40,7 @@ pub struct AdapterHandoff {
 /// The writer's own evidence of its committed tip: the genesis of the segment it writes, and its seal of the tip, or none
 /// while it has appended nothing to that segment, whose genesis then names the history below it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TipSeal {
+pub struct WriterSeal {
     pub genesis: SegmentGenesis,
     pub seal: Option<BatchSeal>,
 }
@@ -127,16 +127,33 @@ impl WriteView<'_> {
 
     /// The writer's seal of the committed tip, signed now under its segment's key: no keeper is asked. `None` on a
     /// database whose writer this node does not hold.
-    pub async fn tip_seal(&self) -> Result<Option<TipSeal>> {
+    pub async fn tip_seal(&self) -> Result<Option<WriterSeal>> {
         let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
         let genesis = seat.segment().genesis;
         let head = self.database.state().head;
         if head < genesis.base {
-            return Ok(Some(TipSeal { genesis, seal: None }));
+            return Ok(Some(WriterSeal { genesis, seal: None }));
         }
         let seal = seat.writer.committed_seal(head).await
             .map_err(|error| rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error)))?;
-        Ok(Some(TipSeal { genesis, seal: Some(seal) }))
+        Ok(Some(WriterSeal { genesis, seal: Some(seal) }))
+    }
+
+    /// The writer's seal of the batch that ends at `position`, which verifies on its own with its genesis however long
+    /// after the segment is dropped. `None` where this node cannot sign it: it holds no writer, the position lies outside
+    /// its segment's committed batches or inside a batch, or the writer no longer keeps that batch end.
+    pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
+        let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
+        let genesis = seat.segment().genesis;
+        let at = Lsn(position);
+        if at < genesis.base || at > self.database.state().head {
+            return Ok(None);
+        }
+        match seat.writer.committed_seal(at).await {
+            Ok(seal) => Ok(Some(WriterSeal { genesis, seal: Some(seal) })),
+            Err(Refusal::NotFound | Refusal::Uncommitted { .. } | Refusal::Fenced | Refusal::NotWriter) => Ok(None),
+            Err(error) => Err(rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error))),
+        }
     }
 
     fn require_adapter_epoch(&self, epoch: u64) -> Result<()> {

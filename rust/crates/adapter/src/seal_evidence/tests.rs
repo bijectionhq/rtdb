@@ -55,8 +55,8 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
     let sealed_two = seal(&first_writer, &first, 2, base, two, 2);
     let sealed_three = seal(&first_writer, &first, 3, two, three, 3);
 
-    let (held, floor) = received(&seal_evidence(&first, Some(&sealed_two)), None);
-    let (_, tip) = received(&without_genesis(seal_evidence(&first, Some(&sealed_three))), Some(&held));
+    let (held, floor) = received(&seal_evidence(&first, Some(&sealed_two), proto::SealKind::Covering), None);
+    let (_, tip) = received(&without_genesis(seal_evidence(&first, Some(&sealed_three), proto::SealKind::Covering)), Some(&held));
     assert!(BatchEnd::genesis(&first).reaches(&[floor, tip], &tip.end()), "the segment's first batch names its chain base");
     assert!(floor.end().reaches(&[tip], &tip.end()), "the second batch names the first's chain as its previous");
     let resealed = verify(&first, &seal(&first_writer, &first, 3, two, three, 9)).unwrap();
@@ -70,7 +70,7 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
     let rolled = continues(&first, &second).unwrap();
     assert!(floor.end().reaches(&[tip], &rolled), "the floor's path reaches the end the successor continues");
     let four = leaves(chain_base(second.id()), &[4]);
-    let (_, after_roll) = received(&seal_evidence(&second, Some(&seal(&second_writer, &second, 4, chain_base(second.id()), four, 4))), None);
+    let (_, after_roll) = received(&seal_evidence(&second, Some(&seal(&second_writer, &second, 4, chain_base(second.id()), four, 4)), proto::SealKind::Covering), None);
     assert!(BatchEnd::genesis(&second).reaches(&[after_roll], &after_roll.end()));
     assert_eq!(verify(&second, &sealed_three), Err(SealRefused::BadSignature), "a seal verifies only under its own segment's writer key");
 }

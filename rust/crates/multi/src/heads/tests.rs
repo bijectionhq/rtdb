@@ -162,10 +162,10 @@ async fn heads_over_awake_parked_and_ended_databases_return_their_kinds() {
 }
 
 /// The writer this node holds of one database.
-struct HeldTip(Db, TipSeal);
+struct HeldTip(Db, WriterSeal);
 
 impl LocalTips for HeldTip {
-    fn tip(&self, db: Db) -> Fut<'_, Option<TipSeal>> {
+    fn tip(&self, db: Db) -> Fut<'_, Option<WriterSeal>> {
         let tip = (db == self.0).then(|| self.1.clone());
         Box::pin(async move { Ok(tip) })
     }
@@ -179,7 +179,7 @@ async fn an_awake_head_this_node_writes_is_sealed_here_with_no_keeper_round() {
     let (hot, writer) = fixture.log.seal(&address(awake), cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
     let writer = writer.expect("a hot seal");
     writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"one"))]).await.unwrap();
-    let tip = TipSeal { genesis: hot.value.segment().unwrap().genesis, seal: Some(writer.committed_seal(Lsn(1)).unwrap()) };
+    let tip = WriterSeal { genesis: hot.value.segment().unwrap().genesis, seal: Some(writer.committed_seal(Lsn(1)).unwrap()) };
     let held: Arc<dyn LocalTips> = Arc::new(HeldTip(awake, tip.clone()));
     fixture.heads.attach(Arc::downgrade(&held));
     fixture.take();

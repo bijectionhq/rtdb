@@ -16,7 +16,7 @@ use rtdb_adapter::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_evi
 use rtdb_auth::{DatabaseAccess, Principal, SessionIdentity};
 use rtdb_cell::Logs;
 use rtdb_cell::seam::Fut;
-use rtdb_db::TipSeal;
+use rtdb_db::WriterSeal;
 use rtdb_directory::{Cell, Db, Registers};
 use rtdb_log::{DatabaseLog, log_error};
 use rtdb_types::{Anomaly, Result};
@@ -33,7 +33,7 @@ pub const MAX_PATH: usize = 1024;
 pub trait LocalTips: Send + Sync {
     /// The tip seal of `db`'s writer on this node, without marking the database in use; `None` where this node does not
     /// write it.
-    fn tip(&self, db: Db) -> Fut<'_, Option<TipSeal>>;
+    fn tip(&self, db: Db) -> Fut<'_, Option<WriterSeal>>;
 }
 
 /// The node's route for the heads read. The writers it asks first are attached once the node's agent is built.
@@ -54,7 +54,7 @@ impl NodeHeads {
         let _ = self.local.set(local);
     }
 
-    async fn local_tip(&self, db: Db) -> Option<TipSeal> {
+    async fn local_tip(&self, db: Db) -> Option<WriterSeal> {
         let local = self.local.get()?.upgrade()?;
         local.tip(db).await.ok().flatten()
     }
@@ -104,7 +104,7 @@ impl NodeHeads {
                     None => keeper_seals(log, &genesis, since_last).await?,
                 };
                 Kind::Awake(proto::AwakeHead {
-                    sealed: Some(seal_evidence(&genesis, seal.as_ref())),
+                    sealed: Some(seal_evidence(&genesis, seal.as_ref(), proto::SealKind::Covering)),
                     path: path.iter().map(seal_bytes).collect(),
                 })
             }

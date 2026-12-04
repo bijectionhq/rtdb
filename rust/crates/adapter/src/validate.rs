@@ -190,19 +190,35 @@ pub(super) fn applied(
     sealed(applied.sealed.as_ref(), cut.map_or(0, |cut| cut.position))
 }
 
-/// Seal evidence a backend returns for a cut at `covers`: a genesis that digests to its segment id, and a seal of a batch
-/// end at or above the cut, or, while the segment holds no batch, a segment that begins above it.
+/// Seal evidence a backend returns for a cut at `covers`: a genesis that digests to its segment id, and an exact seal of
+/// the batch ending at the cut, or a covering seal of a batch end at or above it, or, while the segment holds no batch,
+/// a segment that begins above it.
 pub(super) fn sealed(sealed: Option<&proto::SealEvidence>, covers: u64) -> Result<(), Status> {
     let Some(sealed) = sealed else { return Ok(()) };
     let invalid = || Status::internal("adapter seal evidence is malformed or does not cover its cut");
     let (genesis, seal) = crate::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
-    let reaches = match seal {
-        Some(seal) => seal.last.0,
-        None => genesis.predecessor_end().0,
+    let exact = sealed.kind() == proto::SealKind::Exact;
+    let valid = match seal {
+        Some(seal) if exact => seal.last.0 == covers,
+        Some(seal) => seal.last.0 >= covers,
+        None => !exact && genesis.predecessor_end().0 >= covers,
     };
-    match reaches >= covers {
+    match valid {
         true => Ok(()),
         false => Err(invalid()),
+    }
+}
+
+/// The seal kind a reply carries is the one asked for: an exact seal is never absent and never covering, and a reply
+/// asked for none of the exact kind carries none.
+pub(super) fn seal_kind(sealed: Option<&proto::SealEvidence>, asked: proto::SealKind) -> Result<(), Status> {
+    let valid = match asked {
+        proto::SealKind::Exact => sealed.is_some_and(|sealed| sealed.kind() == proto::SealKind::Exact),
+        proto::SealKind::Covering => sealed.is_none_or(|sealed| sealed.kind() == proto::SealKind::Covering),
+    };
+    match valid {
+        true => Ok(()),
+        false => Err(Status::internal("adapter seal evidence is not of the kind asked for")),
     }
 }
 
@@ -227,7 +243,10 @@ pub(super) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
     for read in &request.ranges {
         range(read.range.as_ref())?;
     }
-    Ok(())
+    require(
+        request.seal_evidence() == proto::SealKind::Covering || request.require_cut_evidence,
+        "an exact adapter seal is asked for with the cut evidence",
+    )
 }
 
 pub(super) fn changes(request: &proto::ChangesRequest) -> Result<(), Status> {
@@ -249,7 +268,10 @@ pub(super) fn changes(request: &proto::ChangesRequest) -> Result<(), Status> {
     for selected in &request.ranges {
         byte_range(&selected.start, selected.end.as_deref())?;
     }
-    Ok(())
+    require(
+        request.seal_evidence() == proto::SealKind::Covering || request.require_seal_evidence,
+        "an exact adapter seal is asked for with the seal evidence",
+    )
 }
 
 pub(super) fn handoff(request: &proto::HandoffRequest) -> Result<(), Status> {
@@ -415,6 +437,9 @@ pub(super) fn change_page(
         return Err(invalid());
     }
     sealed(page.sealed.as_ref(), through)?;
+    if request.require_seal_evidence {
+        seal_kind(page.sealed.as_ref(), request.seal_evidence())?;
+    }
     let mut previous = page.after;
     let mut row_index = 0;
     for group in &page.groups {
@@ -534,10 +559,11 @@ pub(super) fn erase_recorded(recorded: &proto::EraseRecorded, database: &[u8]) -
     if !valid {
         return Err(Status::internal("adapter erase has an invalid recorded cut, deadline or frame identity"));
     }
-    sealed(
-        recorded.evidence.as_ref().and_then(|evidence| evidence.sealed.as_ref()),
-        recorded.cut.as_ref().map_or(0, |cut| cut.position),
-    )
+    let sealed_by = recorded.evidence.as_ref().and_then(|evidence| evidence.sealed.as_ref());
+    if sealed_by.is_some() {
+        seal_kind(sealed_by, proto::SealKind::Exact)?;
+    }
+    sealed(sealed_by, recorded.cut.as_ref().map_or(0, |cut| cut.position))
 }
 
 /// The most databases one heads read names.

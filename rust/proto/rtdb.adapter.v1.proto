@@ -152,6 +152,8 @@ message SubmitRequest {
   repeated Guard guards = 4;
   repeated Mutation mutations = 5;
   Alternative alternative = 6;
+  // The kind of seal an Applied reply carries (SealKind).
+  SealKind seal_evidence = 7;
 }
 
 message Applied {
@@ -160,11 +162,36 @@ message Applied {
   bool took_alternative = 2;
   // SHA-256 of the committed frame bytes at cut.position.
   bytes batch_digest = 3;
-  // The writer's seal of its committed tip when it replied, whose last is at
-  // or above cut.position: a seal a custody consequence can anchor to. Absent
-  // when the writer could not seal its tip. A submit exchange carries each
-  // segment's genesis once, on the first reply sealed in it.
+  // The writer's seal of the kind the request's seal_evidence asked for. A
+  // covering seal is absent when the writer could not seal its tip; an exact
+  // one is never absent: without it the submit is refused SealUnavailable,
+  // naming this cut. A submit exchange carries each segment's genesis once,
+  // on the first reply sealed in it.
   SealEvidence sealed = 4;
+}
+
+// Which seal a reply's SealEvidence carries.
+//
+// COVERING answers "is this cut committed?": the writer's seal of its
+// committed tip when it replied, whose last is at or above the cut. It is
+// cheap and always current, but an auditor reaches the cut from it only
+// through the seal path between them, which may not survive once the
+// segments holding it are dropped and their keys destroyed.
+//
+// EXACT anchors a consequence a third party may audit later: the seal of the
+// batch that holds the cut, which verifies on its own with its genesis. Until
+// Logkeeper's seal also binds where its batch begins, RTDB serves an exact
+// seal only for a cut that ends its batch, so a client checks
+// seal.last = cut.position. Where the writer cannot sign that seal (the cut
+// is inside a batch, or in a segment the writer no longer holds) the request
+// is refused SealUnavailable: an exact seal never falls back to a covering
+// one.
+//
+// Requests choose with seal_evidence, COVERING by default. Erase replies
+// always carry EXACT.
+enum SealKind {
+  SEAL_KIND_COVERING = 0;
+  SEAL_KIND_EXACT = 1;
 }
 
 // The segment writer's own signed word on the history through one batch end,
@@ -224,8 +251,10 @@ message SealEvidence {
   // genesis of segment_id.
   bytes genesis = 2;
   // BatchSeal::put. Empty while the segment holds no batch: genesis.predecessor
-  // then carries the evidence of the history below genesis.base.
+  // then carries the evidence of the history below genesis.base. Never empty
+  // for EXACT.
   bytes seal = 3;
+  SealKind kind = 4;
 }
 
 message Validated {
@@ -268,6 +297,9 @@ message ReadRequest {
   bool require_row_origins = 7;
   // Require the physical work of the read, on its first chunk.
   bool preparation_estimate = 8;
+  // The kind of seal the cut evidence carries (SealKind). EXACT requires
+  // require_cut_evidence.
+  SealKind seal_evidence = 9;
 }
 
 message RangePage {
@@ -284,9 +316,11 @@ message ReadCutEvidence {
     Record record = 1;
     Empty genesis = 2;
   }
-  // The writer's seal of its committed tip when the read was answered, whose
-  // last is at or above the cut's position, with its segment's genesis.
-  // Present when the serving node writes the database and has sealed its tip.
+  // The writer's seal of the kind the request asked for, with its segment's
+  // genesis. A covering seal is present when the serving node writes the
+  // database and has sealed its tip; an exact one is present, or the read is
+  // refused SealUnavailable. An erase's evidence is always EXACT, except at
+  // position zero, which no batch holds.
   SealEvidence sealed = 3;
 }
 
@@ -396,8 +430,11 @@ message ChangesRequest {
   // Maximum selected batch groups. Zero selects the server default.
   uint32 limit_groups = 7;
   Table table = 8;
-  // Require the writer's seal of its tip with each page (ChangePage.sealed).
+  // Require the writer's seal with each page (ChangePage.sealed).
   bool require_seal_evidence = 9;
+  // The kind of that seal (SealKind). EXACT requires require_seal_evidence,
+  // and seals the batch at the page's through.
+  SealKind seal_evidence = 10;
 }
 
 message Touch {
@@ -428,9 +465,10 @@ message ChangePage {
   // Admission basis used for projection and erasure checks.
   // The inspected through position may stop earlier.
   uint64 admitted_through = 5;
-  // With require_seal_evidence: the writer's seal of its committed tip when the
-  // page was answered, whose last is at or above through.position. Absent when
-  // the serving node could not seal it.
+  // With require_seal_evidence: the writer's seal of the kind asked for,
+  // covering or exact at through.position. A covering seal is absent when the
+  // serving node could not seal its tip; without an exact one the page is
+  // refused SealUnavailable.
   SealEvidence sealed = 6;
 }
 
@@ -1125,6 +1163,11 @@ message Refusal {
     bytes successor_database_id = 1;
     Cut final = 2;
   }
+  // An exact seal was asked for, or an erase needs one, and the writer could
+  // not sign the seal of the batch at cut. A write's effect stands at cut:
+  // resending it under the same retry key answers the recorded outcome again,
+  // with a fresh attempt at its seal. A read or a page may be retried as is.
+  message SealUnavailable { Cut cut = 1; }
 
   oneof reason {
     RetryUnverifiable retry_unverifiable = 1;
@@ -1184,6 +1227,7 @@ message Refusal {
     HeadMoved head_moved = 40;
     NotForkedAt not_forked_at = 41;
     Terminal terminal = 42;
+    SealUnavailable seal_unavailable = 43;
   }
   // `Budget budget = 13` is retired in favour of `overloaded`.
   reserved 13;
