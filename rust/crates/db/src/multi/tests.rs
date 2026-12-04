@@ -149,6 +149,11 @@ impl Cell {
         self.time.store(micros, Ordering::SeqCst);
         self.logs.log().set_time(micros);
     }
+
+    /// Moves the clock to `micros` unless it already stands past it, so a write requested then lies within no lead.
+    fn reach(&self, micros: i64) {
+        self.at(micros.max(self.time.load(Ordering::SeqCst)));
+    }
 }
 
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
