@@ -18,10 +18,11 @@ use std::time::{Duration, SystemTime};
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_db::{ColdImage, DomainOptions, DomainStorage, KeyHomeLineageSecrets, MultiDatabase};
-use rtdb_directory::{ConditionalStore, Db, Expect, FileStore, Pool, Put, Registers};
-use rtdb_identity::{FakeAuthority, NodeIdentity, Scope, Standing, Subject, SystemClock};
-use rtdb_logkeeper::log::logkeeper::{self, Condition, KeeperPort, LogConfig, LogTier, MemoryKeepers, RegisterError, RegisterStore, Tag};
-use rtdb_logkeeper::log::{BoxFuture, CellId, KeeperId, Log, LogLimits, Lsn, PoolId};
+use rtdb_directory::{ConditionalStore, Db, DueKind, Expect, FileStore, Millis, Pool, Put, Registers};
+use rtdb_identity::{Certified, FakeAuthority, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, Subject, SystemClock};
+use rtdb_logkeeper::log::logkeeper::{Condition, KeeperPort, LogConfig, LogTier, MemoryKeepers, RegisterError, RegisterStore, Tag};
+use rtdb_logkeeper::log::{BoxFuture, CellId, Checkpoint, DbId, Head, HeadVersion, KeeperId, Log, LogLimits, LogResult, Lsn, PoolId, SegmentId, SegmentRef, WriterKey};
+use rtdb_multi::agent::admission::AdmissionOptions;
 use rtdb_multi::agent::{Agent, AgentOptions, AgentParts, Residences};
 use rtdb_multi::cell::Logs;
 use rtdb_multi::cell::lifecycle::{CellLifecycle, Outcome};
@@ -34,31 +35,71 @@ use rtdb_storage::MemoryStore;
 use rtdb_storage::sealing::keyrings::UnitKeyrings;
 use rtdb_tx::transact::{Cell as TxCell, Op, Row, Transact, Window};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Timestamp, Value};
+use signed_logkeeper::stream::log::port::PortError;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-// M4 plan: harness hooks the planned scenarios in `tests/scenarios.rs` need (none exists yet).
-// - Head with version: `Node::head_version(db) -> (Head, HeadVersion)`, from `log.head(db)`, so steps assert "v=N".
-// - Key home: `Cell::segment_key(segment) -> Option<Bytes>`, a raw read of `keys/e2e/seg/<segment>`, to assert K_S
-//   exists or is deleted; and `Cell::segment_keys()` listing every `keys/e2e/seg/` entry.
-// - Keeper bytes: `Cell::keepers().stored(keeper, segment)` returning the sealed records a keeper still holds, so a
-//   test shows they are ciphertext (no plaintext row appears) and open under no key after a drop.
-// - Witnessed time: `Cell::advance_witness(by)`, moving the time keepers witness (`LogApi::witness`) independently of
-//   the nodes' wall clocks, and a run-once `Node::pin_expiry()` that reports what it collected.
-// - Segment roll: `LogConfig` overrides for D_SEG and the per-K_S encryption bound, and `Node::checkpoint(db)` forcing
-//   a flush that publishes a checkpoint; `Node::drop_segment(db, segment, checkpoint)` surfacing the drop's refusal.
-// - Pools: `Cell::start_node_in(pool)` for a second pool, `Node::move_to(db, pool)` and `Node::handoff(db, to)`, and a
-//   redirect probe on the old node.
-// - Identity: `FakeAuthority` issuing a certificate for {cell, pool, node} with a chosen pool, and a raw keeper request
-//   signed with a given writer key under it, to observe `NotInScope`; issue refusals for the reserved names `keepers`
-//   and `control`.
-// - Admission: an admission budget knob and a probe of which wakes were admitted or deferred per founder lineage.
-// - Fresh reads: `Session::fresh_commit()` returning the commit a fresh read answered at.
+// M4 plan: harness hooks the planned scenarios in `tests/scenarios.rs` need.
+// Built:
+// - Head with version: `Node::head_version(db)`, `log.head(db)` through the node's Logkeeper log handle.
+// - Key home: `Cell::segment_key(pool, segment)`, K_S read through keyhome's `SegmentKeys` client (absent, present
+//   with the key, or retired by a tombstone), and `Cell::segment_keys()` listing every `keys/e2e/seg/` object.
+// - Keeper bytes: `Cell::stored(pool, keeper, segment)`, the records one keeper holds, read raw at that keeper.
+// - Segment bounds: `NodeOptions::segment_lifetime` (D_SEG) and `NodeOptions::max_segment_records` (the per-K_S
+//   encryption bound), Logkeeper's `LogConfig` fields.
+// - Segment drop: `Node::drop_segment(segment, coverage)`, the §0 drop under a covering checkpoint.
+// - Pools: `Cell::start_node_in(pool)`, `Node::move_to(db, name, to)`, `Node::handoff(db, to)`; a redirect is what
+//   `Node::activate` answers on the old node.
+// - Identity: `Cell::certificate(pool, key)` issues a node certificate for another pool over a given key, and
+//   `Cell::raw_keeper(certified)` sends keeper requests as that certificate's {cell, pool, key}.
+// - Admission: `NodeOptions::admission` sets the budgets and paces; `Agent::admission().observed()` is the probe.
+// - Witnessed time: `Cell::advance_witness(by)` moves every keeper's clock, `Cell::witness(pool)` asks the keepers
+//   (`LogApi::witness`), and `Node::pin_expiry()` fires the pool's PinExpiry timers once.
+// Stubbed (`todo!()`):
+// - `Node::fresh_cut`: waits on `Fresh.cut()`, which storage's §0 lane adds to the fresh read's result.
+// - `Node::checkpoint`: no forced flush is reachable without a db accessor (the writer seam has none).
 
 pub const CELL: &str = "cell";
 pub const POOL: &str = "pool";
+/// The cell's second pool, for moves and scope checks.
+pub const OTHER_POOL: &str = "q";
 pub const DOMAIN: &str = "e2e";
+
+/// Logkeeper's keeper requests and replies, for [`RawKeeper`].
+pub use signed_logkeeper::stream::log::keeper::{SegRefusal, SegReply, SegRequest};
+
+/// How a node is started, beyond what every node of the cell shares.
+#[derive(Clone, Debug)]
+pub struct NodeOptions {
+    /// The pool the node's certificate names, and so the pool it serves.
+    pub pool: String,
+    /// The node's admission budgets and paces.
+    pub admission: AdmissionOptions,
+    /// D_SEG: how long the node's writer keeps one segment, and so one K_S, before it rolls (`LogConfig`).
+    pub segment_lifetime: Option<Duration>,
+    /// The most records the node's writer seals under one K_S before it rolls (`LogConfig`; 2^30 by default).
+    pub max_segment_records: Option<u64>,
+}
+
+impl Default for NodeOptions {
+    fn default() -> Self {
+        Self { pool: POOL.into(), admission: AdmissionOptions::default(), segment_lifetime: None, max_segment_records: None }
+    }
+}
+
+/// What the key home holds for a segment's key, K_S.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SegmentKey {
+    Absent,
+    /// The key, opened under its pool's key-encryption key.
+    Present(keyhome::Key32),
+    /// Deleted: a tombstone retired the path.
+    Retired,
+}
+
+/// The suffix `keyhome::FileKeyBucket` gives every object file (`keyhome::files::LEAF_SUFFIX`, not exported).
+const LEAF_SUFFIX: &str = ".obj";
 
 /// The keepers' writer silence `q`.
 pub const Q: Duration = Duration::from_millis(1000);
@@ -82,6 +123,8 @@ pub struct Cell {
     /// The domain's key media as `domainStorage.keyService.files` lays them out: the key service's two media, the key
     /// home's two key buckets and its local KMS key, and the native node's lineage store.
     key_files: tempdir::Dir,
+    /// How far every keeper's clock has been moved ahead ([`Cell::advance_witness`]), µs.
+    witness_ahead: std::sync::Mutex<i64>,
 }
 
 /// A temporary directory removed on drop, without a dependency for it.
@@ -110,6 +153,7 @@ impl Cell {
             authority: FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(3600)).expect("a fake cell CA"),
             objects: Arc::new(MemoryStore::default()),
             key_files: tempdir::Dir::new(),
+            witness_ahead: std::sync::Mutex::new(0),
         }
     }
 
@@ -120,24 +164,32 @@ impl Cell {
     /// The storage domain's object store, as S3 holds it.
     pub fn objects(&self) -> &Arc<MemoryStore> { &self.objects }
 
-    fn pool() -> Pool { Pool::new(POOL) }
+    /// Starts one node of the pool `POOL`.
+    pub async fn start_node(&self) -> Result<Node> { self.start_node_with(NodeOptions::default()).await }
 
-    /// Starts one node of the cell's one pool.
-    pub async fn start_node(&self) -> Result<Node> {
+    /// Starts one node of `pool`.
+    pub async fn start_node_in(&self, pool: &str) -> Result<Node> {
+        self.start_node_with(NodeOptions { pool: pool.into(), ..NodeOptions::default() }).await
+    }
+
+    /// Starts one node as `options` says.
+    pub async fn start_node_with(&self, options: NodeOptions) -> Result<Node> {
         let subject = Subject {
             node: rtdb_identity::NodeId(uuid::Uuid::new_v4()),
-            scope: Scope::new(CELL, POOL)?,
+            scope: Scope::new(CELL, options.pool.as_str())?,
         };
         let identity = NodeIdentity::obtain(&self.authority.caller(subject), self.authority.trust(), SystemTime::now()).await?;
         let me = identity.key().digest();
         let cell = CellId::new(CELL).expect("a valid cell name");
-        let pool = PoolId::new(POOL).expect("a valid pool name");
+        let pool = PoolId::new(&options.pool).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/pool", "not a pool name"))?;
         let port: Arc<dyn KeeperPort> =
             self.keepers.port(me, rtdb_logkeeper::log::NodeId(identity.node().0.as_u128()), cell.clone(), pool);
         let mut config = LogConfig::new(Q);
         config.call_timeout = Duration::from_millis(300);
         config.retries = 1;
         config.fresh_deadline = Duration::from_secs(3);
+        if let Some(lifetime) = options.segment_lifetime { config.segment_lifetime = lifetime; }
+        if let Some(records) = options.max_segment_records { config.max_segment_records = records; }
         let (home, kms) = self.key_home().await?;
         let segment_keys = Arc::new(keyhome::SegmentKeys::new(home, kms));
         let tier = LogTier::new(port, Arc::new(HeadRegisters(Arc::clone(self.registers.store()))), self.keepers.members(), cell, LIMITS, config,
@@ -156,7 +208,7 @@ impl Cell {
         let placed = PlacedOptions { decision_clock: None, capabilities: None, flight_peer: None, exact_replicas: None };
         let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed)).await?;
         let node_id = identity.node().to_string();
-        let pool = Self::pool();
+        let pool = Pool::new(options.pool.as_str());
         let workers = MemberWorkers::new(self.registers.clone(), pool.clone());
         let gate = PoolFormatGate::new(self.registers.clone(), pool.clone(), rtdb_directory::NodeId::new(node_id.clone()), Arc::clone(&workers));
         let (storage, keyrings) = self.domain_storage(&memory).await?;
@@ -174,7 +226,10 @@ impl Cell {
             // No peer listener: a planned move's dial to this address fails, and the database fails over after `q`.
             addr: "127.0.0.1:9".into(),
             standing,
-            options: AgentOptions { park_after: None, member_ttl: MEMBER_TTL, timers_every: Duration::from_millis(500), ..AgentOptions::default() },
+            options: AgentOptions {
+                park_after: None, member_ttl: MEMBER_TTL, timers_every: Duration::from_millis(500), admission: options.admission,
+                ..AgentOptions::default()
+            },
         })?;
         let cancellation = CancellationToken::new();
         let mut tasks = JoinSet::new();
@@ -184,7 +239,98 @@ impl Cell {
             let cancellation = cancellation.clone();
             tasks.spawn(async move { agent.run(cancellation).await; Ok(()) });
         }
-        Ok(Node { identity, me, storage, keyrings, agent, server, pgwire, cancellation, tasks, keepers: self.keepers.clone(), _standing })
+        Ok(Node { identity, me, pool: options.pool, storage, keyrings, agent, server, pgwire, cancellation, tasks, keepers: self.keepers.clone(), _standing })
+    }
+
+    /// K_S of `segment` in `pool`, read through the key home's segment-key client (`keyhome::SegmentKeys`, a fresh one
+    /// with nothing cached) from `keys/e2e/seg/<segment>`.
+    pub async fn segment_key(&self, pool: &str, segment: SegmentId) -> Result<SegmentKey> {
+        let (home, kms) = self.key_home().await?;
+        match keyhome::SegmentKeys::new(home, kms).segment_key(pool, segment.0).await {
+            Ok(key) => Ok(SegmentKey::Present(key)),
+            Err(keyhome::Error::Punctured) => Ok(SegmentKey::Retired),
+            Err(keyhome::Error::Invalid(message)) if message.ends_with("does not exist") => Ok(SegmentKey::Absent),
+            Err(error) => Err(Anomaly::fault("rtdb.e2e/key-home", error.to_string())),
+        }
+    }
+
+    /// Every segment with an object under `keys/e2e/seg/` in the key home's primary bucket, tombstones included. The
+    /// bucket lists nothing, so this walks its directory.
+    pub fn segment_keys(&self) -> Result<Vec<SegmentId>> {
+        let directory = self.key_files.0.join("primary").join("keys").join(DOMAIN).join("seg");
+        let entries = match std::fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(Anomaly::fault("rtdb.e2e/key-home", error.to_string())),
+        };
+        let mut segments: Vec<SegmentId> = entries
+            .filter_map(|entry| {
+                let name = entry.ok()?.file_name();
+                u128::from_str_radix(name.to_str()?.strip_suffix(LEAF_SUFFIX)?, 16).ok().map(SegmentId)
+            })
+            .collect();
+        segments.sort();
+        Ok(segments)
+    }
+
+    /// The records `keeper` holds for `segment` of a database in `pool`, as it stores them, read at that keeper alone
+    /// by an in-scope caller that is not the writer. A keeper that holds nothing for it (dropped, never placed)
+    /// answers its refusal.
+    pub async fn stored(&self, pool: &str, keeper: KeeperId, segment: SegmentId) -> Result<std::result::Result<Vec<(Lsn, rtdb_logkeeper::Record)>, SegRefusal>> {
+        let reader = RawKeeper::new(&self.keepers, [0xE2; 32], rtdb_logkeeper::log::NodeId(0), CELL, pool)?;
+        let mut held = Vec::new();
+        let mut from = Lsn(0);
+        loop {
+            match reader.call(keeper, SegRequest::Read { segment, from, max: 256 }).await? {
+                SegReply::Records { records, .. } if records.is_empty() => return Ok(Ok(held)),
+                SegReply::Records { records, .. } => {
+                    from = Lsn(records.last().expect("a page with records").0.0 + 1);
+                    held.extend(records);
+                }
+                SegReply::Refused(refusal) => return Ok(Err(refusal)),
+                other => return Err(Anomaly::fault("rtdb.e2e/stored", format!("a read answered {other:?}"))),
+            }
+        }
+    }
+
+    /// A node certificate for `{CELL, pool}` and a fresh node id over `key`, as the cell's CA issues it, and what a
+    /// keeper derives from it: the names it carries and the key's digest.
+    pub async fn certificate(&self, pool: &str, key: &NodeKey) -> Result<Certified> {
+        let port = self.authority.caller(Subject { node: rtdb_identity::NodeId(uuid::Uuid::new_v4()), scope: Scope::new(CELL, pool)? });
+        let certificate = port.obtain(key).await?;
+        port.verify(certificate.chain(), SystemTime::now())
+    }
+
+    /// Keeper requests as `certified` speaks them: its key, cell and pool, as a keeper derives them from the
+    /// authenticated peer.
+    pub fn raw_keeper(&self, certified: &Certified) -> Result<RawKeeper> {
+        RawKeeper::new(&self.keepers, certified.key, rtdb_logkeeper::log::NodeId(certified.node.0.as_u128()), &certified.scope.cell, &certified.scope.pool)
+    }
+
+    /// Moves every keeper's clock `by` further ahead: the time keepers witness, and so `LogApi::witness`, moves; the
+    /// nodes' wall clocks do not.
+    pub fn advance_witness(&self, by: Duration) {
+        let mut ahead = self.witness_ahead.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        *ahead += i64::try_from(by.as_micros()).expect("a step that fits in µs");
+        for member in self.keepers.members() {
+            self.keepers.skew(member.keeper, *ahead);
+        }
+    }
+
+    /// Keeper-witnessed time for the cell, as a node of `pool` asks it (`LogApi::witness`): no write, no segment.
+    pub async fn witness(&self, pool: &str) -> Result<rtdb_logkeeper::log::TimeWitness> {
+        let cell = CellId::new(CELL).expect("a valid cell name");
+        let pool = PoolId::new(pool).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/pool", "not a pool name"))?;
+        let port: Arc<dyn KeeperPort> = self.keepers.port([0xE2; 32], rtdb_logkeeper::log::NodeId(0), cell.clone(), pool.clone());
+        let (home, kms) = self.key_home().await?;
+        let log = signed_logkeeper::stream::log::Log::new(
+            port, Arc::new(HeadRegisters(Arc::clone(self.registers.store()))), Arc::new(keyhome::SegmentKeys::new(home, kms)),
+            signed_logkeeper::stream::log::KeeperSet::new(self.keepers.members()), cell.clone(), pool.clone(), LogConfig::new(Q),
+            self.keepers.identities(),
+        ).map_err(|error| Anomaly::fault("rtdb.e2e/witness", error))?;
+        let witnessed = log.witness(&logkeeper_contract::next::Scope { cell, pool }, nonce()).await
+            .map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/witness", format!("{error:?}")))?;
+        Ok(witnessed.time)
     }
 
     /// The node's own opening of the pool's storage domain over the cell's shared media, as
@@ -236,6 +382,25 @@ impl Cell {
 
 impl Default for Cell {
     fn default() -> Self { Self::new() }
+}
+
+/// Keeper requests sent as one caller: a key digest inside one `{cell, pool}`, as a keeper derives them from the
+/// certificate the caller presents.
+pub struct RawKeeper(Arc<dyn KeeperPort>);
+
+impl RawKeeper {
+    fn new(keepers: &MemoryKeepers, key: [u8; 32], node: rtdb_logkeeper::log::NodeId, cell: &str, pool: &str) -> Result<Self> {
+        let cell = CellId::new(cell).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/cell", "not a cell name"))?;
+        let pool = PoolId::new(pool).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/pool", "not a pool name"))?;
+        Ok(Self(keepers.port(key, node, cell, pool)))
+    }
+
+    /// One request to `keeper`.
+    pub async fn call(&self, keeper: KeeperId, request: SegRequest) -> Result<SegReply> {
+        self.0.call(keeper, request).await.map_err(|error: PortError| {
+            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/keeper", format!("keeper {keeper:?}: {error:?}"))
+        })
+    }
 }
 
 /// One node's log tier as the agent's [`Logs`].
@@ -304,6 +469,7 @@ impl Residences for DomainResidences {
 pub struct Node {
     identity: NodeIdentity,
     me: [u8; 32],
+    pool: String,
     storage: DomainStorage,
     /// The node's opening of the domain's keyrings: what unseals a stored unit.
     keyrings: Arc<UnitKeyrings>,
@@ -320,6 +486,82 @@ impl Node {
     pub fn identity(&self) -> &NodeIdentity { &self.identity }
 
     pub fn agent(&self) -> &Arc<Agent> { &self.agent }
+
+    /// The pool this node serves.
+    pub fn pool(&self) -> Pool { Pool::new(self.pool.as_str()) }
+
+    /// The key a `Hot` head names this node by.
+    pub fn writer_key(&self) -> WriterKey { WriterKey(self.me) }
+
+    /// `db`'s head and its version, read through this node's Logkeeper log of its own pool.
+    pub async fn head_version(&self, db: Db) -> Result<(Head, HeadVersion)> {
+        let versioned = self.lifecycle().log().head(DbId(db.0)).await
+            .map_err(|error| Anomaly::fault("rtdb.e2e/head", format!("{error:?}")))?;
+        Ok((versioned.head, versioned.version))
+    }
+
+    /// A planned handoff of `db`, which this node writes, to `to` in the same pool: this node fences its segment and
+    /// withdraws (`CellLifecycle::move_writer`), then `to` takes the database over, as the `Takeover` peer request this
+    /// harness has no peer listener for would make it. Answers `to`'s verdict.
+    pub async fn handoff(&self, db: Db, to: &Node) -> Result<Verdict> {
+        match self.lifecycle().move_writer(db, to.writer_key()).await? {
+            Outcome::Redirect { writer } if writer == to.writer_key() => {}
+            other => return Err(unexpected("handoff", &other)),
+        }
+        to.agent.take_over(LineageDbId(db.0)).await
+    }
+
+    /// Moves `db`, bound to `name` in this node's pool, to `to`'s pool: this node ends it here with `to`'s pool as its
+    /// successor (`move_db_out`), `to` adopts the `End` and binds `name` there (`adopt_moved`), and this node marks the
+    /// old name moved, as the control plane's move drives the two pools.
+    pub async fn move_to(&self, db: Db, name: &str, to: &Node) -> Result<()> {
+        match self.lifecycle().move_db_out(db, &to.pool()).await? {
+            Outcome::Elsewhere { pool } if pool == to.pool() => {}
+            other => return Err(unexpected("move out", &other)),
+        }
+        match to.lifecycle().adopt_moved(name, &self.pool(), db).await? {
+            Outcome::Done => {}
+            other => return Err(unexpected("adopt", &other)),
+        }
+        self.lifecycle().mark_moved(name, &to.pool()).await.map(drop)
+    }
+
+    /// Drops `segment` under `coverage` through this node's log (IDEAL §0.1): K_S first, then the keepers' bytes.
+    /// Refused, with nothing dropped, unless the segment is fenced, its database no longer needs it, and `coverage`
+    /// verifies with `through >= E(segment)`.
+    pub async fn drop_segment(&self, segment: &SegmentRef, coverage: &Checkpoint) -> LogResult<()> {
+        self.lifecycle().log().drop_segment(segment, coverage).await
+    }
+
+    /// Forces a flush of `db` that publishes a checkpoint, and returns it.
+    pub async fn checkpoint(&self, _db: Db) -> Result<Lsn> {
+        todo!("a forced flush: no flush is reachable from the harness without a db accessor (the writer seam has none)")
+    }
+
+    /// The commit the last fresh read on `db` answered at.
+    pub async fn fresh_cut(&self, _db: Db) -> Result<Lsn> {
+        todo!("the fresh read's cut: waits on `Fresh.cut()`, which storage's §0 lane adds to the fresh read's result")
+    }
+
+    /// Fires every PinExpiry timer of this node's pool once, whatever time the node's clock says: the timer itself
+    /// judges expiry by witnessed time. Returns the databases whose timer settled (fired and was not re-armed).
+    pub async fn pin_expiry(&self) -> Result<Vec<Db>> {
+        let runner = self.agent.timer_runner();
+        let pool = self.pool();
+        let registers = self.lifecycle().registers();
+        let mut settled = Vec::new();
+        for prefix in 0..=u8::MAX {
+            for marker in registers.due(&pool, prefix, Millis::MAX, usize::MAX).await? {
+                if marker.kind != DueKind::PinExpiry { continue; }
+                let Some(db) = marker.db() else { continue };
+                runner.fire(&marker, now_millis()).await?;
+                if !registers.markers_of(&pool, &db.to_string()).await?.iter().any(|left| left.kind == DueKind::PinExpiry) {
+                    settled.push(db);
+                }
+            }
+        }
+        Ok(settled)
+    }
 
     /// The lifecycle the control process's acts run through on this node.
     pub fn lifecycle(&self) -> &Arc<CellLifecycle> { self.agent.cell() }
@@ -490,6 +732,17 @@ fn pg_error(error: tokio_postgres::Error) -> Anomaly {
 pub fn rfc3339(micros: i64) -> String {
     chrono::DateTime::from_timestamp_micros(micros).expect("a valid instant").to_rfc3339()
 }
+
+/// A fresh 32-byte nonce.
+fn nonce() -> [u8; 32] {
+    let mut nonce = [0; 32];
+    nonce[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    nonce[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    nonce
+}
+
+/// The node's wall clock in milliseconds, as its timers read it.
+fn now_millis() -> Millis { chrono::Utc::now().timestamp_millis() }
 
 /// The wall clock in microseconds: the clock the databases stamp system time with.
 pub fn now_micros() -> i64 { chrono::Utc::now().timestamp_micros() }

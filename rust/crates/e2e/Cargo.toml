@@ -17,7 +17,10 @@ rtdb-db.workspace = true
 rtdb-directory.workspace = true
 rtdb-identity.workspace = true
 rtdb-index.workspace = true
+logkeeper-contract.workspace = true
 rtdb-logkeeper = { path = "../logkeeper", features = ["testing"] }
+# Logkeeper's keeper requests, for the raw keeper reads and foreign-pool requests the harness makes; the rev rtdb-logkeeper pins.
+signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "06678a901957e2f762e3f56547fe21ac05350863", features = ["testing"] }
 rtdb-lineage.workspace = true
 rtdb-multi.workspace = true
 rtdb-node = { workspace = true, features = ["multi"] }

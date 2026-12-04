@@ -5100,6 +5100,8 @@ dependencies = [
  "bytes",
  "chrono",
  "keyhome",
+ "logkeeper",
+ "logkeeper-contract",
  "rtdb-columnar",
  "rtdb-crypt",
  "rtdb-db",

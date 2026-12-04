@@ -3,10 +3,11 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
-use rtdb_directory::Db;
-use rtdb_e2e::{Cell, MEMBER_TTL, Node, Q, cut, segment_members};
-use rtdb_logkeeper::log::{DbId, Head};
+use rtdb_directory::{Db, DueKind, DueMarker};
+use rtdb_e2e::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, segment_members};
+use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Predecessor};
 use rtdb_multi::cell::lifecycle::{LossEvidence, Outcome};
 use rtdb_multi::cell::seam::ChildWindow;
 use rtdb_multi::peer::Verdict;
@@ -342,13 +343,45 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
 // 6. D still reads every row (from c's root plus S2).
 // Must NOT happen: a head CAS for the drop (v stays 3); S1's bytes dropped while its K_S still exists.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "waits on IDEAL §0.1 (logkeeper-04): no per-segment key `keys/<domain>/seg/<segment>` exists to forget or drop yet"]
+#[ignore = "the writer rolls at D_SEG with a fresh K_S (S1 -> S2 at v=3), but on main at cd60464612 the reopened writer then fails: db panics `operation requires a recovered prefix` (rtdb-db multi.rs Committed state) and writes refuse rtdb/write-pipeline-closed or rtdb.format/invalid-log-envelope; at 3791d26095 the roll served, but no root past the birth root was ever published (WP3/db flush cut), so no checkpoint covered E(S1) and its K_S was never deleted"]
 async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
-    // Once §0.1 lands: write, roll the segment by a self-seal, drop the old segment under a checkpoint whose `through`
-    // covers it, then assert the key home no longer holds `keys/<domain>/seg/<segment>`, a reader of the dropped
-    // segment's records is refused, and a drop whose checkpoint is below the segment's end is refused.
-    unimplemented!("the segment-key surface of IDEAL §0.1")
+    let cell = Cell::new();
+    let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
+    let db = node.create("orders").await.unwrap();
+    node.put(db, &[(1, "plaintext-one")]).await.unwrap();
+    let (Head::Hot { segment: s1, genesis: g1, .. }, version) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
+    assert_eq!(version, HeadVersion(2));
+    assert!(matches!(cell.segment_key(POOL, s1).await.unwrap(), SegmentKey::Present(_)), "S1 has its K_S");
+    for member in &g1.members {
+        if let Ok(records) = cell.stored(POOL, member.keeper, s1).await.unwrap() {
+            assert!(records.iter().all(|(_, record)| !contains(&record.bytes, b"plaintext-one")), "keepers hold ciphertext only");
+        }
+    }
+
+    // One member is down through the drop, so it keeps whatever S1 bytes it held.
+    let kept = g1.members[0].keeper;
+    cell.keepers().stop(kept);
+    let s2 = rolled_past(&node, db, s1).await;
+    assert!(matches!(cell.segment_key(POOL, s2).await.unwrap(), SegmentKey::Present(_)), "S2 has its K_S");
+    let rolled = node.head_version(db).await.unwrap().1;
+    node.put(db, &[(2, "plaintext-two")]).await.unwrap();
+    assert!(retired(&cell, s1).await, "the drop under a covering checkpoint deletes S1's K_S");
+    assert_eq!(node.head_version(db).await.unwrap().1, rolled, "a drop is no head CAS");
+
+    let reading = node.lifecycle().log().read(&rtdb_logkeeper::log::SegmentRef::new(g1.clone()), rtdb_logkeeper::Lsn(1), 16).await;
+    assert!(reading.is_err(), "a reader of S1's records is refused once its key is gone: {reading:?}");
+    cell.keepers().restart(kept);
+    if let Ok(records) = cell.stored(POOL, kept, s1).await.unwrap() {
+        assert!(records.iter().all(|(_, record)| !contains(&record.bytes, b"plaintext-one")), "what the keeper kept is ciphertext");
+        assert_eq!(cell.segment_key(POOL, s1).await.unwrap(), SegmentKey::Retired, "and no key opens it");
+    }
+
+    let session = node.session(db).await.unwrap();
+    assert_eq!(written(&session).await, docs(&[(1, "plaintext-one"), (2, "plaintext-two")]), "every row still reads");
+    node.kill().await;
 }
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool { haystack.windows(needle.len()).any(|window| window == needle) }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // M4 plan: scenarios not yet written. Each body is `todo!()` until the hooks in `rtdb_e2e`'s M4 plan exist.
@@ -368,9 +401,44 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
 // Must NOT happen: D written in P1 after the End; D' adopted at any version but End's + 1; a second adoption of D's End
 //    (the create-only CAS refuses it); A serving D after step 2.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "M4 plan: not yet written"]
+#[ignore = "waits on db park (rtdb-db multi/park.rs): a move out of a Hot head parks first (CellLifecycle::move_db_out -> park_locked), and park still refuses rtdb/writer-fenced (Fenced { current: Epoch(3), tenure: Writer }), as in a_parked_database_wakes_on_another_node_with_every_write"]
 async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_it_with_continuous_versions() {
-    todo!()
+    let cell = Cell::new();
+    let first = cell.start_node().await.unwrap();
+    let second = cell.start_node_in(OTHER_POOL).await.unwrap();
+    let db = first.create("orders").await.unwrap();
+    first.put(db, &[(1, "moved")]).await.unwrap();
+    let (Head::Hot { segment: s1, writer, .. }, version) = first.head_version(db).await.unwrap() else { panic!("the write woke it") };
+    assert_eq!((writer, version), (first.writer_key(), HeadVersion(2)));
+
+    first.move_to(db, "orders", &second).await.unwrap();
+    let (ended, version) = first.head_version(db).await.unwrap();
+    let Head::End { end, root: Some(_), successor: Some((pool, successor)), lost: false, .. } = ended else {
+        panic!("the move ended the database in its old pool: {ended:?}")
+    };
+    assert_eq!((pool.as_str(), successor.0, version), (OTHER_POOL, db.0, HeadVersion(3)), "End names the successor pool at v=3");
+
+    let (adopted, version) = second.head_version(db).await.unwrap();
+    let Head::Cold { through, .. } = adopted else { panic!("the successor adopted a Cold head: {adopted:?}") };
+    assert_eq!((through, version), (end, HeadVersion(4)), "the adoption continues the versions at End's + 1");
+
+    let session = second.session(db).await.unwrap();
+    let (Head::Hot { segment: s2, writer, genesis }, version) = second.head_version(db).await.unwrap() else { panic!("the session woke it") };
+    assert_eq!((writer, version, genesis.db.pool.as_str()), (second.writer_key(), HeadVersion(5), OTHER_POOL));
+    assert!(matches!(cell.segment_key(OTHER_POOL, s2).await.unwrap(), SegmentKey::Present(_)), "the woken segment has its K_S");
+    assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "moved")]));
+    second.put(db, &[(2, "after the move")]).await.unwrap();
+    assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "moved"), (2, "after the move")]));
+
+    assert!(
+        matches!(first.activate(db).await.unwrap(), Verdict::Gone { rescope: Some(pool) } if pool == OTHER_POOL),
+        "the old pool no longer serves it",
+    );
+    second.lifecycle().adopt_moved("orders", &first.pool(), db).await.unwrap();
+    assert_eq!(second.head_version(db).await.unwrap().1, HeadVersion(5), "a second adoption changes nothing");
+    assert_eq!(cell.segment_key(POOL, s1).await.unwrap(), SegmentKey::Retired, "the successor's writer dropped S1 under its checkpoint");
+    first.kill().await;
+    second.kill().await;
 }
 
 // Planned handoff.
@@ -386,9 +454,41 @@ async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_
 // Must NOT happen: two `Hot` writers acknowledging writes at once; B's claim at any version but 3; A writing after
 //    the fence; a member-record timeout being needed (no MEMBER_TTL wait).
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "M4 plan: not yet written"]
+#[ignore = "regressed in db on main between 3791d26095 (passed there) and cd60464612: the successor's takeover after `move_writer` opens on S1's tail and refuses rtdb.format/invalid-log-envelope (Log record has no recognised kind)"]
 async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_version_while_the_old_node_redirects() {
-    todo!()
+    let cell = Cell::new();
+    let first = cell.start_node().await.unwrap();
+    let second = cell.start_node().await.unwrap();
+    let db = first.create("orders").await.unwrap();
+    first.put(db, &[(1, "handed off")]).await.unwrap();
+    let (Head::Hot { segment: s1, writer, genesis: g1 }, version) = first.head_version(db).await.unwrap() else { panic!("the write woke it") };
+    assert_eq!((writer, version), (first.writer_key(), HeadVersion(2)));
+
+    let started = std::time::Instant::now();
+    assert!(matches!(first.handoff(db, &second).await.unwrap(), Verdict::Accept { epoch: 3 }), "the successor claims at v=3");
+    let fenced = g1.members.iter().filter(|member| cell.keepers().state(member.keeper, s1).is_some_and(|state| state.fenced)).count();
+    assert!(fenced >= 2, "a quorum fenced S1 ({fenced} of 3)");
+
+    let (Head::Hot { segment: s2, writer, genesis }, version) = second.head_version(db).await.unwrap() else { panic!("the claim sealed a Hot head") };
+    assert_eq!((writer, version), (second.writer_key(), HeadVersion(3)));
+    let Predecessor::Segment { id, fence, .. } = &genesis.predecessor else { panic!("S2 continues S1: {:?}", genesis.predecessor) };
+    assert_eq!(*id, s1);
+    assert!(fence.replies.len() >= 2, "S2's predecessor carries S1's fence certificate");
+    assert!(matches!(cell.segment_key(POOL, s2).await.unwrap(), SegmentKey::Present(_)), "S2's K_S exists");
+
+    let redirected = first.activate(db).await.unwrap();
+    assert!(
+        matches!(&redirected, Verdict::Redirect { to: Some(node) } if node.node == second.identity().node().to_string()),
+        "the old writer redirects to the new one: {redirected:?}",
+    );
+    assert!(first.put(db, &[(9, "late")]).await.is_err(), "the old writer acknowledges nothing after the fence");
+    second.put(db, &[(2, "after the handoff")]).await.unwrap();
+    let session = second.session(db).await.unwrap();
+    assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "handed off"), (2, "after the handoff")]));
+    assert_eq!(second.head_version(db).await.unwrap().1, HeadVersion(3), "writes do not CAS");
+    assert!(started.elapsed() < MEMBER_TTL, "no member-record timeout was needed");
+    first.kill().await;
+    second.kill().await;
 }
 
 // PinExpiry on a parked database.
@@ -405,9 +505,55 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
 // Must NOT happen: a wake (no `Hot` head, no new K_S); a write (no version moves on a timer step); a collection judged
 //    by the node clock; a second collection of the same family.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "M4 plan: not yet written"]
+#[ignore = "waits on db: the family's fork at the founder's head refuses rtdb/multi-replay (write outcome unknown) on main at cd60464612 (rtdb/basis-retired, the writer's flush cut, at 3791d26095); the founder's park then waits on db park (rtdb/writer-fenced)"]
 async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_time_without_waking_or_writing() {
-    todo!()
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let founder = node.create("founder").await.unwrap();
+    node.put(founder, &[(1, "pinned")]).await.unwrap();
+    let mut family = vec![founder];
+    for child in ["child-one", "child-two"] {
+        match node.lifecycle().fork("founder", child, None, CHILD_WINDOW).await.unwrap() {
+            Outcome::Created { db } => family.push(db),
+            other => panic!("the fork answered {other:?}"),
+        }
+    }
+    node.park(founder).await.unwrap();
+    let mut before = Vec::new();
+    for db in &family {
+        let (head, version) = node.head_version(*db).await.unwrap();
+        assert!(matches!(head, Head::Cold { .. }), "{db} is parked");
+        before.push((head, version));
+    }
+    let keys = cell.segment_keys().unwrap();
+
+    // T, in keeper-witnessed time: a minute past what the keepers witness now. The node's clock is far below it, so
+    // only witnessed time can expire the pins.
+    let expiry = cell.witness(POOL).await.unwrap().hi / 1_000 + 60_000;
+    let pool = node.pool();
+    for db in &family {
+        node.lifecycle().registers().arm(&DueMarker::of_db(pool.clone(), expiry, DueKind::PinExpiry, *db), "e2e").await.unwrap();
+    }
+
+    cell.advance_witness(Duration::from_secs(30));
+    assert!(cell.witness(POOL).await.unwrap().hi / 1_000 < expiry);
+    assert!(node.pin_expiry().await.unwrap().is_empty(), "nothing expires below T by witnessed time");
+
+    cell.advance_witness(Duration::from_secs(60));
+    assert!(cell.witness(POOL).await.unwrap().lo / 1_000 > expiry);
+    let mut collected = node.pin_expiry().await.unwrap();
+    collected.sort();
+    let mut expected = family.clone();
+    expected.sort();
+    assert_eq!(collected, expected, "the family is collected together, once");
+    assert!(node.pin_expiry().await.unwrap().is_empty(), "a second run collects nothing");
+
+    for (db, before) in family.iter().zip(before) {
+        assert_eq!(node.head_version(*db).await.unwrap(), before, "the timer neither woke nor wrote {db}");
+    }
+    assert_eq!(cell.segment_keys().unwrap(), keys, "no segment and no K_S was created");
+    assert!(node.agent().held().is_empty(), "no writer opened");
+    node.kill().await;
 }
 
 // D_SEG roll.
@@ -422,9 +568,67 @@ async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_t
 // 5. Repeat once: a roll to S3 at v=4; S2 dropped only after its own covering checkpoint.
 // Must NOT happen: any K_S used past D_SEG or past 2^30 encryptions; a drop of S1 before c exists; a reused K_S.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "M4 plan: not yet written"]
+#[ignore = "the writer rolls at D_SEG with a fresh K_S (S1 -> S2 at v=3), but on main at cd60464612 the reopened writer then fails: db panics `operation requires a recovered prefix` (rtdb-db multi.rs Committed state) and writes refuse rtdb/write-pipeline-closed or rtdb.format/invalid-log-envelope; at 3791d26095 the roll served, but no root past the birth root was ever published (WP3/db flush cut), so no checkpoint covered E(S1) and its K_S was never deleted"]
 async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_one_only_under_a_covering_checkpoint() {
-    todo!()
+    const D_SEG: Duration = Duration::from_secs(2);
+    let cell = Cell::new();
+    let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(D_SEG), ..NodeOptions::default() }).await.unwrap();
+    let db = node.create("orders").await.unwrap();
+    node.put(db, &[(1, "first segment")]).await.unwrap();
+    let (Head::Hot { segment: s1, .. }, version) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
+    assert_eq!(version, HeadVersion(2));
+    let SegmentKey::Present(k1) = cell.segment_key(POOL, s1).await.unwrap() else { panic!("S1 has its K_S") };
+
+    let s2 = rolled_past(&node, db, s1).await;
+    assert_eq!(node.head_version(db).await.unwrap().1, HeadVersion(3), "one roll, one CAS");
+    let SegmentKey::Present(k2) = cell.segment_key(POOL, s2).await.unwrap() else { panic!("S2 has its K_S") };
+    assert_ne!(k1, k2, "a roll takes a fresh K_S");
+    node.put(db, &[(2, "second segment")]).await.unwrap();
+    assert!(retired(&cell, s1).await, "S1's K_S is deleted once a checkpoint covers E(S1)");
+    let session = node.session(db).await.unwrap();
+    assert_eq!(written(&session).await, docs(&[(1, "first segment"), (2, "second segment")]));
+
+    let s3 = rolled_past(&node, db, s2).await;
+    assert_eq!(node.head_version(db).await.unwrap().1, HeadVersion(4));
+    assert!(matches!(cell.segment_key(POOL, s3).await.unwrap(), SegmentKey::Present(_)));
+    node.put(db, &[(3, "third segment")]).await.unwrap();
+    assert!(retired(&cell, s2).await, "S2's K_S is deleted under its own covering checkpoint");
+    assert_eq!(written(&session).await, docs(&[(1, "first segment"), (2, "second segment"), (3, "third segment")]));
+    node.kill().await;
+}
+
+/// `docs` as `session` reads it, without row 100, which [`rolled_past`] keeps rewriting.
+async fn written(session: &rtdb_e2e::Session) -> BTreeMap<i64, String> {
+    let mut read = session.docs(None).await.unwrap();
+    read.remove(&100);
+    read
+}
+
+/// Waits for `db`'s writer to roll off `from`, rewriting row 100 meanwhile (a rewrite the roll interrupts is let go), and returns the segment it rolled to.
+async fn rolled_past(node: &Node, db: Db, from: rtdb_logkeeper::log::SegmentId) -> rtdb_logkeeper::log::SegmentId {
+    for at in 0..100 {
+        if let (Head::Hot { segment, .. }, _) = node.head_version(db).await.unwrap() && segment != from {
+            return segment;
+        }
+        let value = format!("while rolling {at}");
+        // A write the self-seal fences mid-flight, or one a lost member leaves short of a quorum, is interrupted with
+        // its outcome unknown, and one sent while the node reopens the database on the new segment finds no writer: a
+        // client recovers or retries each.
+        if let Err(error) = node.put(db, &[(100, value.as_str())]).await {
+            assert!(["rtdb/writer-fenced", "rtdb/log-unavailable", "rtdb/no-writer"].contains(&error.code.as_ref()), "{error:?}");
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the writer did not roll off {from} within 10s");
+}
+
+/// Whether `segment`'s K_S is deleted within 10s.
+async fn retired(cell: &Cell, segment: rtdb_logkeeper::log::SegmentId) -> bool {
+    for _ in 0..100 {
+        if cell.segment_key(POOL, segment).await.unwrap() == SegmentKey::Retired { return true; }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    false
 }
 
 // Drop refused without coverage.
@@ -437,7 +641,7 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
 //    head is unchanged (v=3).
 // Must NOT happen: K_S deleted; keeper bytes dropped; a partial drop (bytes gone, key kept or the reverse).
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "M4 plan: not yet written"]
+#[ignore = "waits on a published checkpoint below E(S1) to drop under: no root past the birth root is published (WP3/db flush cut), and no forced flush is reachable without a db accessor (`Node::checkpoint` is `todo!()`)"]
 async fn a_segment_drop_without_a_covering_checkpoint_is_refused_and_its_key_survives() {
     todo!()
 }
@@ -453,9 +657,53 @@ async fn a_segment_drop_without_a_covering_checkpoint_is_refused_and_its_key_sur
 // 4. D's head is unchanged (v=2); S1's commit did not move; D reads its own rows only.
 // Must NOT happen: any keeper accepting the foreign-pool request; a role SAN granting access.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "M4 plan: not yet written"]
 async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() {
-    todo!()
+    let cell = Cell::new();
+    let writer = cell.start_node().await.unwrap();
+    let db = writer.create("orders").await.unwrap();
+    writer.put(db, &[(1, "own")]).await.unwrap();
+    let (Head::Hot { segment, genesis, .. }, version) = writer.head_version(db).await.unwrap() else { panic!("the write woke it") };
+    assert_eq!(version, HeadVersion(2));
+
+    let foreign = cell.certificate(OTHER_POOL, writer.identity().key()).await.unwrap();
+    assert_eq!((foreign.key, foreign.scope.pool.as_str()), (writer.identity().key().digest(), OTHER_POOL));
+    let raw = cell.raw_keeper(&foreign).unwrap();
+    for member in &genesis.members {
+        let state = cell.keepers().state(member.keeper, segment).expect("a member holds the segment");
+        let tip = state.tip.expect("the member holds the write");
+        let at = rtdb_logkeeper::Lsn(state.accepted.0 + 1);
+        let record = rtdb_logkeeper::Record::plain(&b"foreign"[..]);
+        let requests = [
+            SegRequest::Append { segment, at, records: vec![record.clone()], seal: tip },
+            SegRequest::Repair { segment, at, records: vec![record], seals: vec![tip] },
+            SegRequest::Fence { segment },
+        ];
+        for request in requests {
+            let reply = raw.call(member.keeper, request.clone()).await.unwrap();
+            assert_eq!(reply, SegReply::Refused(SegRefusal::NotInScope), "keeper {:?} on {request:?}", member.keeper);
+        }
+    }
+
+    let subject = rtdb_identity::Subject { node: foreign.node, scope: foreign.scope.clone() };
+    assert!(!subject.uris().iter().any(|uri| uri.starts_with("urn:logkeeper:role:")), "a certificate carries no role SAN");
+    // The cell's issuance function, not the fake CA the harness signs with, decides which names a node may take.
+    let issuance = rtdb_identity::issuance::Issuance::new("111122223333", rtdb_e2e::CELL);
+    for reserved in [rtdb_identity::KEEPERS_POOL, rtdb_identity::CONTROL_POOL] {
+        let role = format!("arn:aws:sts::111122223333:assumed-role/rtdb.{}.{reserved}.node/task", rtdb_e2e::CELL);
+        assert!(issuance.subject(&role).is_err(), "no node certificate names the pool {reserved}");
+    }
+
+    let (head, version) = writer.head_version(db).await.unwrap();
+    assert!(matches!(head, Head::Hot { segment: now, .. } if now == segment) && version == HeadVersion(2), "the head is unchanged");
+    for member in &genesis.members {
+        let state = cell.keepers().state(member.keeper, segment).unwrap();
+        assert!(!state.fenced, "the foreign fence took nowhere");
+        if let Ok(records) = cell.stored(POOL, member.keeper, segment).await.unwrap() {
+            assert!(records.iter().all(|(_, record)| record.bytes.as_ref() != b"foreign"), "no keeper took the foreign record");
+        }
+    }
+    assert_eq!(writer.session(db).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "own")]));
+    writer.kill().await;
 }
 
 // Fresh-read monotonicity across a failover.
@@ -471,7 +719,8 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
 //    unfenced, with `commit >= target`; otherwise it waits or refuses, it never answers stale.
 // Must NOT happen: a fresh read on B lower than one already returned on A; an answer from a fenced keeper.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "M4 plan: not yet written"]
+#[ignore = "waits on the fresh read's cut: `Fresh.cut()`, which storage's §0 lane adds (`Node::fresh_cut` is `todo!()`)"]
 async fn fresh_reads_never_go_backwards_across_a_failover() {
     todo!()
 }
+
