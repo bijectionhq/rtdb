@@ -188,9 +188,14 @@ A landing no witness judged is counted as `rtdb_erasure_puncture_unjudged_total`
 
 ### 4.7 Predicates, boundary and scope
 
-- **Predicate.** A predicate selector resolves to every entity its ranges carry in any version at or below the latest cut; one that resolves nothing transacts no erase (`adapter_erase.rs`, module doc).
-  A predicate erase from a database with a fork child refuses `PREDICATE_ERASE_WITH_DESCENDANTS`, and one whose ranges exceed `PREDICATE_READ_BYTES` refuses `Overloaded{UnpublishedBytes}`.
-  **Divergence:** IDEAL §6.2 allows predicate erasure with descendants and rewrites an object whole only past ~30% dense footprint; the code refuses the first and always replaces reached files whole.
+- **Predicate.** A predicate selector (`rtdb_types::ErasePredicate`, typed ranges over `EntityId::handle_bytes`) resolves in the issuer to every entity its ranges carry in any version at or below the latest cut (`adapter_erase.rs`, module doc); one whose ranges exceed `PREDICATE_READ_BYTES` refuses `Overloaded{UnpublishedBytes}`.
+  It is sealed under the erase's own predicate key in the key home before the erase transacts, and the ledger entry names the sealed record and the erase's scope (M `PredicateEraseReachesDescendants`; `db/src/multi/erase_predicate.rs`).
+  Each database of the scope resolves the predicate against its own head when its ledger refresh first reads the entry, and its writer records the resolution under `erase-ledger/resolved/<issuer>/<position>/<database>`; the erase job resolves each member it walks from its roots without waking it (`DomainStorage::resolve_predicate_roots`).
+  Every read and pass masks the union of the entry and every recorded resolution; the decisions are `db/src/domain/erase_predicate.rs`.
+  Once every rooted database of the scope is covered and completely resolved, the job destroys the predicate key (`spend_predicate_key`), so no record keeps the predicate readable.
+  One that resolves nothing in the issuer transacts no erase, and is refused `PREDICATE_ERASE_WITH_DESCENDANTS` from a database with a fork child.
+  **Divergence:** IDEAL §6.2 rewrites an object whole only past ~30% dense footprint; the code always replaces reached files whole.
+  **Divergence:** IDEAL §6.2 resolves a predicate once at the latest cut; the code resolves it once per database of the scope, since the issuer cannot read a descendant's own rows.
 - **Boundary.** An erase covers every version with system time at or below its admission time `t_e`, in the issuer and in every descendant, a descendant's own versions included; a later version is new data (M `EraseCoversTheIssuerAndItsDescendants`).
 - **Scope.** The issuer and its descendants, with a declared loss's successor counted as a descendant of the lost database (`family`, `in_subtree`).
   A family erase is an erase by the lineage root (`EraseReach::Family`); only the root, or a lost root's declared successor, may issue one.

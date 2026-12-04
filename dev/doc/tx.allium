@@ -2224,8 +2224,9 @@ surface ConnectionLifecycle {
 -- An erase of a table not declared erasable refuses NotErasable.
 -- A dropped table keeps the erasability it was declared with, and an erase reaches its history, which still reads as of a cut before the drop; declaring the table anew declares its erasability anew.
 -- A family-wide erase from below the lineage root refuses Forbidden; the lineage root, or the declared successor of a lost root, issues it as an erase whose descendants are the whole family.
--- A byte-range erase resolves to every entity its ranges hold in any version at or below the latest cut, at every valid time, deleted ones included, each under the id it was written with, and a retry answers from what its first attempt recorded without resolving again.
--- A byte-range erase from a database whose lineage manifest names a fork child refuses Unsupported rtdb/predicate-erase-with-descendants before it records anything, since the issuer cannot read a descendant's own rows; keys reach every descendant.
+-- A byte-range erase names the string and binary ids whose bytes its ranges hold, and resolves to every such entity in any version at or below the latest cut, at every valid time, deleted ones included, each under the id it was written with, and a retry answers from what its first attempt recorded without resolving again.
+-- A byte-range erase reaches each fork descendant's own rows in its ranges, which the descendant resolves against its own head (rtdb-multi PredicateEraseReachesDescendants).
+-- A byte-range erase that names no row of a database whose lineage manifest names a fork child refuses Unsupported rtdb/predicate-erase-with-descendants, since it transacts no erase whose ledger entry would carry it; keys reach every descendant.
 -- Each erase records the digest of its table and selector create-only under its key before it commits.
 -- A retry or concurrent request under that key naming another table or selector refuses KeyConflict.
 -- The lifecycle commands create, drop, fork and restore are each idempotent under a retry key, and the control plane serves them.

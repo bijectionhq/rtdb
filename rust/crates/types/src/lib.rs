@@ -16,6 +16,8 @@ mod zone;
 pub mod java_date;
 mod float_text;
 mod id;
+mod erase_predicate;
+pub use erase_predicate::ErasePredicate;
 mod text_fingerprint;
 mod java_map;
 mod logical;

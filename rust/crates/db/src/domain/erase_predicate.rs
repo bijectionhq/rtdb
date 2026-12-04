@@ -50,6 +50,7 @@ impl Resolutions {
         self.0.entry(database).or_default().insert(resolver, iids);
     }
 
+    #[cfg(test)]
     pub(crate) fn has_writer(&self, database: Uuid) -> bool {
         self.0.get(&database).is_some_and(|by| by.contains_key(&Resolver::Writer))
     }
@@ -58,13 +59,10 @@ impl Resolutions {
         self.0.get(&database).is_some_and(|by| by.keys().any(|resolver| resolver.complete(t_e)))
     }
 
-    /// The iids a read of `reader`, whose lineage chain is `chain`, masks besides those its entry names: every
-    /// resolution recorded for it or for a database of its chain.
-    pub(crate) fn applied(&self, reader: Uuid, chain: &[Uuid]) -> BTreeSet<Iid> {
-        std::iter::once(&reader).chain(chain)
-            .filter_map(|database| self.0.get(database))
-            .flat_map(|by| by.values().flatten().copied())
-            .collect()
+    /// Every iid any resolution names: each names an entity the predicate holds, so the union masks nothing the
+    /// predicate does not name, whichever database's resolution brought it.
+    pub(crate) fn all(&self) -> BTreeSet<Iid> {
+        self.0.values().flat_map(|by| by.values().flatten().copied()).collect()
     }
 }
 
@@ -89,11 +87,11 @@ pub(crate) enum ReadResolve {
 
 impl PredicateErase<'_> {
     /// What a read of `reader`, whose lineage chain is `chain`, does: its writer when `writer`.
-    /// The issuer's resolution is the entry itself. A database of the scope resolves until its writer has recorded,
-    /// and only its writer records. A database outside the scope, forked after the entry, holds at or below `t_e`
-    /// only what it inherited, so it resolves only while a database of its chain has no complete resolution.
+    /// The issuer's resolution is the entry itself. A database of the scope resolves until it has a complete
+    /// resolution, and only its writer records. A database outside the scope, forked after the entry, holds at or below
+    /// `t_e` only what it inherited, so it resolves only while a database of its chain has no complete resolution.
     pub(crate) fn read_resolve(&self, reader: Uuid, chain: &[Uuid], writer: bool) -> ReadResolve {
-        if reader == self.issuer || self.resolutions.has_writer(reader) {
+        if reader == self.issuer || self.resolutions.complete(reader, self.t_e) {
             return ReadResolve::Recorded;
         }
         if self.scope.contains(&reader) {
@@ -154,18 +152,22 @@ mod tests {
     }
 
     #[test]
-    fn a_child_of_the_scope_resolves_until_its_writer_records_and_only_its_writer_records() {
+    fn a_child_of_the_scope_resolves_until_it_is_completely_resolved_and_only_its_writer_records() {
         let scope = [ISSUER, CHILD];
         let mut resolutions = Resolutions::default();
         assert_eq!(erase(&scope, &resolutions).read_resolve(ISSUER, &[], true), ReadResolve::Recorded, "the entry is the issuer's");
         assert_eq!(erase(&scope, &resolutions).read_resolve(CHILD, &[ISSUER], true), ReadResolve::Resolve { record: true });
         assert_eq!(erase(&scope, &resolutions).read_resolve(CHILD, &[ISSUER], false), ReadResolve::Resolve { record: false });
 
-        resolutions.insert(CHILD, Resolver::Root { through: 7, cut: Timestamp(200) }, iids(&[2]));
+        resolutions.insert(CHILD, Resolver::Root { through: 7, cut: Timestamp(99) }, iids(&[2]));
         assert_eq!(erase(&scope, &resolutions).read_resolve(CHILD, &[ISSUER], true), ReadResolve::Resolve { record: true },
-            "a complete root resolution leaves the writer to resolve what its live rows hold");
-        resolutions.insert(CHILD, Resolver::Writer, iids(&[3]));
-        assert_eq!(erase(&scope, &resolutions).read_resolve(CHILD, &[ISSUER], false), ReadResolve::Recorded);
+            "a root cut before the erase may miss what the child held live");
+        resolutions.insert(CHILD, Resolver::Root { through: 8, cut: Timestamp(200) }, iids(&[2]));
+        assert_eq!(erase(&scope, &resolutions).read_resolve(CHILD, &[ISSUER], true), ReadResolve::Recorded,
+            "a root cut after the erase holds every version at or below it");
+        let mut written = Resolutions::default();
+        written.insert(CHILD, Resolver::Writer, iids(&[3]));
+        assert_eq!(erase(&scope, &written).read_resolve(CHILD, &[ISSUER], false), ReadResolve::Recorded);
     }
 
     #[test]
@@ -184,14 +186,13 @@ mod tests {
     }
 
     #[test]
-    fn a_read_masks_every_resolution_of_itself_and_its_chain_and_no_siblings() {
+    fn every_resolution_of_every_database_is_masked_together() {
         let mut resolutions = Resolutions::default();
         resolutions.insert(CHILD, Resolver::Writer, iids(&[2]));
         resolutions.insert(CHILD, Resolver::Root { through: 7, cut: Timestamp(99) }, iids(&[5]));
-        resolutions.insert(GRANDCHILD, Resolver::Writer, iids(&[3]));
-        resolutions.insert(LATER, Resolver::Writer, iids(&[4]));
-        assert_eq!(resolutions.applied(GRANDCHILD, &[CHILD, ISSUER]), iids(&[2, 3, 5]));
-        assert_eq!(resolutions.applied(ISSUER, &[]), BTreeSet::new());
+        resolutions.insert(LATER, Resolver::Writer, iids(&[2, 4]));
+        assert_eq!(resolutions.all(), iids(&[2, 4, 5]));
+        assert_eq!(Resolutions::default().all(), BTreeSet::new());
     }
 
     #[test]

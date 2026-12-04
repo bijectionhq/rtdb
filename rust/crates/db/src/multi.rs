@@ -32,6 +32,7 @@ pub use format_gate::{FORMAT_GATE_CLOSED, FormatGate};
 mod funded;
 mod reclaim;
 mod erase_ledger;
+mod erase_predicate;
 mod obligations;
 mod obligation_sink;
 pub use obligation_sink::ObligationSink;
@@ -824,9 +825,10 @@ impl MultiDatabase {
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
         let marks = self.options.domain_storage.masking_marks();
+        let resolver = self.predicate_resolver();
         let erasures = self.ledger_reads.refresh(
             self.store.as_ref(), &self.options.domain, self.options.database, &chain, self.options.erase_ledger_bytes, marks.as_ref(),
-            ancestor_marks,
+            ancestor_marks, resolver.as_ref().map(|resolver| resolver as &dyn crate::domain::erase_ledger::PredicateResolver),
         ).await?;
         if let Some(writer) = self.writer.as_mut() {
             writer.pipeline.set_lineage_erasures(erasures);

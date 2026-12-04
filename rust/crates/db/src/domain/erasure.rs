@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Collector, erase_ledger};
+use super::{Collector, erase_ledger, erase_predicate::{PredicateErase, Resolver, key_id}};
 use crate::multi::roots::{ColdRoot, newest_cold};
 
 /// The most successors a read follows from one file: each erase of a lineage adds at most one link per database.
@@ -761,7 +761,12 @@ impl Collector {
         let (mut failed, mut unfinished, mut incidents) = (Vec::new(), Vec::new(), Vec::new());
         for position in positions {
             let covered = erase_ledger::covered(self.storage.store.as_ref(), &domain, issuer, position).await?;
-            let (entry, subjects) = erase_ledger::subjects(self.storage.store.as_ref(), &domain, issuer, position).await?;
+            let (mut entry, mut subjects) = erase_ledger::subjects(self.storage.store.as_ref(), &domain, issuer, position).await?;
+            if let Some(request) = entry.predicate
+                && self.resolve_predicate_roots(issuer, position, &entry, request, &members, marking.as_ref()).await?
+            {
+                (entry, subjects) = erase_ledger::subjects(self.storage.store.as_ref(), &domain, issuer, position).await?;
+            }
             let clean = erase_ledger::audited(self.storage.store.as_ref(), &domain, issuer, position).await?;
             let record = AuditRecord { store: Arc::clone(&marking), domain: &domain, issuer, position };
             let mut content = self.content_audit(&subjects, clean, Some(record));
@@ -797,6 +802,9 @@ impl Collector {
                 for member in members.iter().filter(|member| outcome.reached.contains(&member.database)) {
                     erase_ledger::record_covered(marking.as_ref(), &domain, issuer, position, member.database, member.through).await?;
                 }
+                if let Some(request) = entry.predicate {
+                    self.spend_predicate_key(issuer, position, &entry, request, &members).await?;
+                }
             }
             marks.publish().await?;
             outcomes.insert(position, outcome);
@@ -814,6 +822,78 @@ impl Collector {
                 format!("The audit after {issuer}'s erase job read its page budget before finishing the erases at {unfinished:?}")));
         }
         Ok(outcomes)
+    }
+
+    /// Resolves `issuer`'s predicate erase at `position` for every member of its scope with no complete resolution,
+    /// from the newest root and every named root of it the pass walks, and records each resolution; nothing wakes, so
+    /// a parked member is resolved here or by its writer once it wakes. Answers whether it recorded any.
+    async fn resolve_predicate_roots(
+        &self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], members: &[Member], sealing: &dyn ObjectStore,
+    ) -> Result<bool> {
+        let domain = self.storage.domain.as_str();
+        let resolutions = erase_ledger::resolutions(self.storage.store.as_ref(), domain, issuer, position).await?;
+        let scope = entry.scope();
+        let erase = PredicateErase { issuer, t_e: entry.t_e, scope: &scope, resolutions: &resolutions };
+        let due: Vec<&Member> = members.iter().filter(|member| erase.job_resolves(member.database)).collect();
+        if due.is_empty() { return Ok(false); }
+        let predicate = self.open_predicate(issuer, position, request).await?;
+        let table = erase_ledger::predicate_table(entry)?;
+        let buffers = self.storage.unshared_buffers(self.storage.options.buffer_bytes);
+        let cancellation = CancellationToken::new();
+        for member in due {
+            let cut = member.catalog.fold_meta()?.map(|meta| meta.head().system_time)
+                .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
+            let mut iids = BTreeSet::new();
+            for catalog in self.retained_catalogs(member).await? {
+                let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
+                for descriptor in catalog.tries(table).await?.descriptors() {
+                    if descriptor.data.is_none() { continue; }
+                    let trie = CatalogTrie::published(descriptor)?;
+                    match rtdb_query::predicate_iids_of(&buffers, &self.storage.options.memory, &cancellation, &slug, &trie, &predicate, entry.t_e).await {
+                        Ok(found) => iids.extend(found),
+                        // A punctured page holds only what an erase already names.
+                        Err(error) if error.code == "rtdb/unit-unreadable" => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
+            let resolver = Resolver::Root { through: member.through, cut };
+            erase_ledger::record_resolution(sealing, domain, issuer, position, member.database, resolver, &iids).await?;
+        }
+        Ok(true)
+    }
+
+    /// `issuer`'s predicate of its erase under `request`, opened under its predicate key; a fault once the key is gone,
+    /// since the job only opens it for a member that still has to resolve it.
+    async fn open_predicate(&self, issuer: Uuid, position: u64, request: [u8; 32]) -> Result<rtdb_types::ErasePredicate> {
+        let sealed = erase_ledger::sealed_predicate(self.storage.store.as_ref(), self.storage.domain.as_str(), issuer, request).await?
+            .ok_or_else(|| corrupt(format!("The erase at {position} names a sealed predicate its ledger does not hold")))?;
+        let (vault, group) = (self.predicate_vault(issuer), key_id(issuer, request));
+        if vault.destroyed(group).await? {
+            return Err(Anomaly::fault(erase_ledger::PREDICATE_SPENT,
+                format!("The predicate key of the erase at {position} was destroyed before every database of its scope resolved it")));
+        }
+        ciborium::from_reader(vault.open(group, request, &sealed).await?.bytes.as_slice()).map_err(corrupt)
+    }
+
+    pub(crate) fn predicate_vault(&self, issuer: Uuid) -> rtdb_crypt::CustodyVault {
+        rtdb_crypt::CustodyVault::in_home(issuer, self.storage.families.custody_keys(issuer))
+    }
+
+    /// Destroys the predicate key of `issuer`'s erase at `position` once it is spent: every rooted member of its scope
+    /// covered by the job at its newest root, and every one but the issuer completely resolved. Repeatable.
+    async fn spend_predicate_key(&self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], members: &[Member]) -> Result<()> {
+        let domain = self.storage.domain.as_str();
+        let recorded = erase_ledger::covered(self.storage.store.as_ref(), domain, issuer, position).await?;
+        let covered: BTreeSet<Uuid> = members.iter()
+            .filter(|member| recorded.get(&member.database).is_some_and(|through| *through >= member.through))
+            .map(|member| member.database).collect();
+        let rooted: BTreeSet<Uuid> = members.iter().map(|member| member.database).collect();
+        let resolutions = erase_ledger::resolutions(self.storage.store.as_ref(), domain, issuer, position).await?;
+        let scope = entry.scope();
+        let erase = PredicateErase { issuer, t_e: entry.t_e, scope: &scope, resolutions: &resolutions };
+        if !erase.key_spent(&rooted, &covered) { return Ok(()); }
+        self.predicate_vault(issuer).revoke(key_id(issuer, request)).await
     }
 
     /// Answers a pass over `issuer`'s erases at `positions` where `issuer` has no root: done only for a disposed

@@ -1271,7 +1271,7 @@ async fn a_predicate_erase_over_string_ids_erases_every_row_in_its_range_and_the
     writer.transact(&erasable(2)).await.unwrap();
     writer.retained_root(None).await.unwrap();
     let predicate = crate::EraseRows {
-        selector: crate::EraseSelector::Predicate(vec![(b"s".to_vec(), Some(b"t".to_vec()))]),
+        selector: crate::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
         ..adapter_erase(9, IssuerAndDescendants)
     };
     writer.erase_rows(predicate).await.unwrap();
@@ -1295,7 +1295,7 @@ async fn an_adapter_erase_by_key_names_a_string_id_under_its_own_iid() {
 }
 
 #[tokio::test]
-async fn an_adapter_erase_over_ids_with_no_byte_order_refuses_rather_than_matching_nothing() {
+async fn a_key_range_names_no_id_of_another_type_and_a_key_reports_it_unmatched() {
     use crate::EraseReach::IssuerAndDescendants;
     for (kind, matching, kept) in ids_of_every_type().into_iter().filter(|(kind, ..)| *kind != "string") {
         let cell = Cell::new();
@@ -1304,13 +1304,12 @@ async fn an_adapter_erase_over_ids_with_no_byte_order_refuses_rather_than_matchi
         writer.transact(&put_ids(1, &[matching, vec![kept]].concat())).await.unwrap();
         writer.transact(&erasable(2)).await.unwrap();
         let predicate = crate::EraseRows {
-            selector: crate::EraseSelector::Predicate(vec![(Vec::new(), Some(vec![0xff]))]),
+            selector: crate::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(Vec::new(), Some(vec![0xff]))]).unwrap()),
             ..adapter_erase(9, IssuerAndDescendants)
         };
-        let refused = writer.erase_rows(predicate).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_query::UNORDERED_ID, "{kind}: a predicate: {refused:?}");
-        let refused = writer.erase_rows(adapter_erase(10, IssuerAndDescendants)).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_query::UNORDERED_ID, "{kind}: a key: {refused:?}");
+        assert_eq!(writer.erase_rows(predicate).await.unwrap().resolved, 0, "{kind}: a key range names string and binary ids");
+        let keyed = writer.erase_rows(adapter_erase(10, IssuerAndDescendants)).await.unwrap();
+        assert_eq!((keyed.resolved, keyed.unmatched.len()), (0, 1), "{kind}: {keyed:?}");
         assert_eq!(visible_docs(&writer).await, 4, "{kind}: nothing was erased");
     }
 }
@@ -1499,7 +1498,7 @@ async fn an_adapter_erases_recorded_selection_no_longer_opens_once_its_database_
 
 fn predicate_erase(key: u8, lo: &[u8], hi: &[u8]) -> crate::EraseRows {
     crate::EraseRows {
-        selector: crate::EraseSelector::Predicate(vec![(lo.to_vec(), Some(hi.to_vec()))]),
+        selector: crate::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(lo.to_vec(), Some(hi.to_vec()))]).unwrap()),
         ..adapter_erase(key, crate::EraseReach::IssuerAndDescendants)
     }
 }
@@ -1561,22 +1560,92 @@ async fn a_predicate_erase_erases_a_row_valid_only_in_the_past() {
     assert_eq!(visible_docs_valid_at(&writer, Timestamp(15)).await, 0, "the row reads absent at the valid time it held");
 }
 
+/// A parent holding `sa` and `z`, forked into `CHILD`, which writes `sb` and `y` of its own at 2_000 and cuts a root.
+async fn a_family_with_rows_in_range() -> (Cell, MultiDatabase, MultiDatabase) {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&erasable(1)).await.unwrap();
+    parent.transact(&put_ids(2, &[EntityId::String("sa".into()), EntityId::String("z".into())])).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    child.transact(&put_ids(3, &[EntityId::String("sb".into()), EntityId::String("y".into())])).await.unwrap();
+    child.retained_root(None).await.unwrap();
+    assert_eq!(visible_docs(&child).await, 4);
+    cell.at(3_000);
+    (cell, parent, child)
+}
+
+/// Whether the predicate key of the erase under the request key `[key; 16]` is destroyed.
+async fn predicate_key_destroyed(cell: &Cell, key: u8) -> bool {
+    let request = crate::domain::erase_predicate::request_digest(&[key; 16]);
+    cell.storage.collector().predicate_vault(DATABASE).destroyed(crate::domain::erase_predicate::key_id(DATABASE, request)).await.unwrap()
+}
+
 #[tokio::test]
-async fn a_predicate_erase_from_a_database_with_a_fork_child_refuses_before_recording_anything() {
+async fn a_predicate_erase_hides_a_fork_childs_own_rows_in_range_and_its_key_is_destroyed_once_every_database_resolved_it() {
+    let (cell, mut parent, mut child) = a_family_with_rows_in_range().await;
+    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    assert_eq!((erased.resolved, erased.scope.clone()), (1, vec![DATABASE, CHILD]), "{erased:?}");
+    assert_eq!(visible_docs(&parent).await, 1);
+
+    cell.past_lease();
+    child.refresh_ledgers().await.unwrap();
+    assert_eq!(visible_docs(&child).await, 2, "the inherited sa and the child's own sb read absent before any job");
+    let position = erased.basis.position();
+    let resolutions = crate::domain::erase_ledger::resolutions(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
+    assert!(resolutions.has_writer(CHILD), "the child's writer recorded its resolution");
+    assert!(!predicate_key_destroyed(&cell, 9).await);
+
+    child.retained_root(None).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    let outcome = cell.storage.collector().run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
+    assert!(predicate_key_destroyed(&cell, 9).await, "every database of the scope resolved and was covered");
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2, "the child reads through the successors with the key gone");
+}
+
+#[tokio::test]
+async fn the_job_resolves_a_childs_root_cut_before_the_erase_and_keeps_the_key_until_its_writer_resolves() {
+    let (cell, mut parent, child) = a_family_with_rows_in_range().await;
+    drop(child);
+    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    let position = erased.basis.position();
+
+    let outcome = cell.storage.collector().run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    let resolutions = crate::domain::erase_ledger::resolutions(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
+    assert!(resolutions.all().len() == 1 && !resolutions.has_writer(CHILD), "the job resolved sb from the child's root");
+    assert!(!predicate_key_destroyed(&cell, 9).await, "a root cut before the erase may miss what the child held live");
+    cell.past_lease();
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2, "a reader of the child masks sa and sb");
+
+    let mut child = cell.writer(CHILD, 2).await;
+    child.refresh_ledgers_now().await.unwrap();
+    child.retained_root(None).await.unwrap();
+    cell.storage.collector().run_erasures(DATABASE).await.unwrap();
+    assert!(predicate_key_destroyed(&cell, 9).await, "the child's writer resolved, so the key is spent");
+}
+
+#[tokio::test]
+async fn a_predicate_that_names_no_row_of_an_issuer_with_a_fork_child_is_refused() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&erasable(1)).await.unwrap();
-    parent.transact(&put_ids(2, &[EntityId::String("sa".into())])).await.unwrap();
+    parent.transact(&put_ids(2, &[EntityId::String("z".into())])).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
 
     let refused = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap_err();
     assert_eq!(refused.code, crate::PREDICATE_ERASE_WITH_DESCENDANTS, "{refused:?}");
-    let keys = parent.erase_rows(keys_erase(9, vec![crate::EraseKey::Bytes(b"sa".to_vec())])).await
-        .expect("the key records no selector for the refused predicate");
-    assert_eq!(keys.resolved, 1);
 }
 
 #[tokio::test]

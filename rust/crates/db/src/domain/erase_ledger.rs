@@ -13,9 +13,11 @@ use rtdb_storage::sealing::keyrings::{L_KEY, LeaseClock};
 use rtdb_index::{LineageErasures, footprint::ErasedSubjects};
 use rtdb_maintenance::jobs::LedgerMark;
 use rtdb_store::{ObjectKey, ObjectStore};
-use rtdb_types::{Anomaly, Iid, Result, TableRef, Timestamp, kernel::Pos};
+use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef, Timestamp, kernel::Pos};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use super::erase_predicate::{PredicateErase, ReadResolve, Resolutions, Resolver};
 
 /// The subjects one ledger page holds, which bounds what a merge holds of each erase it masks.
 pub(crate) const LEDGER_PAGE_SUBJECTS: usize = 4096;
@@ -42,12 +44,22 @@ fn within(subjects: usize, limit: u64) -> Result<()> {
     Ok(())
 }
 
-/// One erase: the tables it removed subjects from, each with how many pages of them the entry holds.
+/// One erase: the tables it removed subjects from, each with how many pages of them the entry holds, and its scope:
+/// the issuer and every descendant its lineage manifests named when the entry was written.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Entry {
     pub(crate) tables: Vec<(TableRef, u32)>,
     pub(crate) t_e: Timestamp,
     pub(crate) erase_by: Timestamp,
+    pub(crate) scope: Vec<[u8; 16]>,
+    /// For an erase by predicate, the digest of the request's key, which names its sealed predicate.
+    pub(crate) predicate: Option<[u8; 32]>,
+}
+
+impl Entry {
+    pub(crate) fn scope(&self) -> Vec<Uuid> {
+        self.scope.iter().copied().map(Uuid::from_bytes).collect()
+    }
 }
 
 /// Up to [`LEDGER_PAGE_SUBJECTS`] of one table's erased `iid`s, ascending, every one above the page before.
@@ -62,10 +74,10 @@ fn entries(domain: &str, issuer: Uuid) -> String {
 }
 
 /// Every prefix `issuer`'s ledger lives under in `domain`, which its disposal sweeps once no descendant reads it.
-pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 11] {
+pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 13] {
     [entries(domain, issuer), revocations(domain, issuer), format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()),
         format!("data/{domain}/erase-ledger/covered/{}", issuer.simple()), selectors(domain, issuer), selections(domain, issuer),
-        frames(domain, issuer), attempts(domain, issuer),
+        frames(domain, issuer), attempts(domain, issuer), predicates(domain, issuer), resolved(domain, issuer),
         format!("data/{domain}/erase-ledger/audited/{}", issuer.simple()), punctured_prefix(domain, issuer), unjudged_prefix(domain, issuer)]
 }
 
@@ -445,6 +457,95 @@ pub(crate) async fn frame(store: &dyn ObjectStore, domain: &str, issuer: Uuid, k
     }
 }
 
+fn predicates(domain: &str, issuer: Uuid) -> String {
+    format!("data/{domain}/erase-ledger/predicates/{}", issuer.simple())
+}
+
+/// Where `issuer` records the sealed predicate of its erase request whose key digests to `request`.
+fn predicate_key(domain: &str, issuer: Uuid, request: [u8; 32]) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("{}/{}", predicates(domain, issuer), super::tags::hex(&request)))?)
+}
+
+/// Records, through `sealing`, the predicate of `issuer`'s erase request `request` sealed under its predicate key;
+/// create-only, so a retry's sealing of the same predicate leaves the first standing.
+pub(crate) async fn record_predicate(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, request: [u8; 32], sealed: Bytes) -> Result<()> {
+    match sealing.put(&predicate_key(domain, issuer, request)?, sealed).await {
+        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// The sealed predicate of `issuer`'s erase request `request`, or `None` for a request that named none.
+pub(crate) async fn sealed_predicate(store: &dyn ObjectStore, domain: &str, issuer: Uuid, request: [u8; 32]) -> Result<Option<Bytes>> {
+    match store.get(&predicate_key(domain, issuer, request)?).await {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn resolved(domain: &str, issuer: Uuid) -> String {
+    format!("data/{domain}/erase-ledger/resolved/{}", issuer.simple())
+}
+
+/// Where a resolution of `issuer`'s predicate erase at `position` for `database` is recorded: `<database>` for its
+/// writer's, `<database>/<through>` for the erase job's from the root at `through`.
+fn resolution_key(domain: &str, issuer: Uuid, position: u64, database: Uuid, resolver: Resolver) -> Result<ObjectKey> {
+    let base = format!("{}/{position:016x}/{}", resolved(domain, issuer), database.simple());
+    Ok(ObjectKey::new(match resolver {
+        Resolver::Writer => base,
+        Resolver::Root { through, .. } => format!("{base}/{through:016x}"),
+    })?)
+}
+
+/// One recorded resolution: the keyed iids of one table, and for the job's, the cut time of the root it read.
+#[derive(Serialize, Deserialize)]
+struct Resolution {
+    iids: Vec<[u8; 16]>,
+    cut: Option<Timestamp>,
+}
+
+/// Records, through `sealing`, what `resolver` resolved `issuer`'s predicate erase at `position` to for `database`;
+/// create-only, so the first resolution recorded under a name is the one every reader applies.
+pub(crate) async fn record_resolution(
+    sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, database: Uuid, resolver: Resolver, iids: &BTreeSet<Iid>,
+) -> Result<()> {
+    let cut = match resolver {
+        Resolver::Writer => None,
+        Resolver::Root { cut, .. } => Some(cut),
+    };
+    let mut bytes = Vec::new();
+    ciborium::into_writer(&Resolution { iids: iids.iter().map(|iid| iid.0).collect(), cut }, &mut bytes).map_err(corrupt)?;
+    match sealing.put(&resolution_key(domain, issuer, position, database, resolver)?, Bytes::from(bytes)).await {
+        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Every resolution recorded for `issuer`'s predicate erase at `position`.
+pub(crate) async fn resolutions(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Resolutions> {
+    let prefix = format!("{}/{position:016x}", resolved(domain, issuer));
+    let mut resolutions = Resolutions::default();
+    for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
+        let mut parts = object.key.as_str().strip_prefix(&prefix).unwrap_or_default().trim_start_matches('/').split('/');
+        let Some(Ok(database)) = parts.next().map(Uuid::try_parse) else { continue };
+        let through = match parts.next().map(|text| u64::from_str_radix(text, 16)) {
+            None => None,
+            Some(Ok(through)) => Some(through),
+            Some(Err(_)) => continue,
+        };
+        let bytes = store.get(&object.key).await?;
+        let Resolution { iids, cut } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
+        let resolver = match (through, cut) {
+            (None, None) => Resolver::Writer,
+            (Some(through), Some(cut)) => Resolver::Root { through, cut },
+            _ => return Err(corrupt(format!("The resolution {} names its resolver inconsistently", object.key.as_str()))),
+        };
+        resolutions.insert(database, resolver, iids.into_iter().map(Iid).collect());
+    }
+    Ok(resolutions)
+}
+
 fn entry_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
     Ok(ObjectKey::new(format!("{}/{position:016x}", entries(domain, issuer)))?)
 }
@@ -540,7 +641,8 @@ async fn page(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64
     Ok(iids.into_iter().map(Iid).collect())
 }
 
-/// Every subject of `issuer`'s erase at `position`, with its admission time.
+/// Every subject of `issuer`'s erase at `position`, with its admission time: the iids its entry names and, for an erase
+/// by predicate, those of every resolution recorded for it, each of which names an entity the predicate holds.
 pub(crate) async fn subjects(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<(Entry, ErasedSubjects)> {
     let entry = entry(store, domain, issuer, position).await?;
     let mut tables: BTreeMap<TableRef, BTreeSet<Iid>> = BTreeMap::new();
@@ -549,15 +651,27 @@ pub(crate) async fn subjects(store: &dyn ObjectStore, domain: &str, issuer: Uuid
             tables.entry(table.clone()).or_default().extend(page(store, domain, issuer, position, index, number).await?);
         }
     }
+    if entry.predicate.is_some() {
+        let table = predicate_table(&entry)?;
+        tables.entry(table.clone()).or_default().extend(resolutions(store, domain, issuer, position).await?.all());
+    }
     let subjects = ErasedSubjects { t_e: entry.t_e, tables };
     Ok((entry, subjects))
+}
+
+/// The one table an erase by predicate names.
+pub(crate) fn predicate_table(entry: &Entry) -> Result<&TableRef> {
+    match entry.tables.as_slice() {
+        [(table, _)] => Ok(table),
+        _ => Err(corrupt("An erase by predicate names other than one table")),
+    }
 }
 
 /// Writes `issuer`'s entry for its erase at `position` through `sealing`, a writer under a publication keyring of the
 /// issuer's fork family; the pages go first, so that a listed entry is complete. A retry rewrites the same bytes.
 pub(crate) async fn write(
     sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
-    erased: &[(TableRef, Iid)],
+    erased: &[(TableRef, Iid)], scope: &[Uuid], predicate: Option<[u8; 32]>,
 ) -> Result<()> {
     let mut by_table: BTreeMap<TableRef, Vec<Iid>> = BTreeMap::new();
     for (table, iid) in erased {
@@ -577,7 +691,8 @@ pub(crate) async fn write(
         tables.push((table, count));
     }
     let mut bytes = Vec::new();
-    ciborium::into_writer(&Entry { tables, t_e, erase_by }, &mut bytes).map_err(corrupt)?;
+    let scope = scope.iter().map(|database| *database.as_bytes()).collect();
+    ciborium::into_writer(&Entry { tables, t_e, erase_by, scope, predicate }, &mut bytes).map_err(corrupt)?;
     sealing.put(&entry_key(domain, issuer, position)?, Bytes::from(bytes)).await?;
     Ok(())
 }
@@ -623,9 +738,11 @@ impl LedgerReads {
     /// `own` is the reading database, whose erases its own log folds; every other ledger's are inherited.
     /// With `marks`, a ledger is listed only once its database's masking mark is past what was last read of it: `own`'s
     /// mark read afresh, each other database's as `ancestors` says.
+    /// With `resolver`, an ancestor's predicate erase this database has to resolve is resolved at its head, and
+    /// recorded where the resolver is its writer.
     pub(crate) async fn refresh(
         &mut self, store: &dyn ObjectStore, domain: &str, own: Uuid, chain: &[Uuid], limit: u64, marks: Option<&MaskingMarks>,
-        ancestors: AncestorMarks,
+        ancestors: AncestorMarks, resolver: Option<&dyn PredicateResolver>,
     ) -> Result<Arc<LineageErasures>> {
         // Nothing changes until every ledger is read and the whole fits, so that `mark` never names an entry whose
         // erases `current` does not hold.
@@ -649,7 +766,12 @@ impl LedgerReads {
             if self.ledgers.get(db).is_some_and(|(cached, _)| *cached == newest) { continue; }
             let mut erased = LineageErasures::default();
             for position in positions {
-                erased.add(&subjects(store, domain, *db, position).await?.1);
+                let (entry, subjects) = subjects(store, domain, *db, position).await?;
+                erased.add(&subjects);
+                if let (Some(request), Some(resolver)) = (entry.predicate, resolver) && *db != own {
+                    let ancestors: Vec<Uuid> = chain.iter().copied().filter(|database| *database != own).collect();
+                    erased.add(&resolve_predicate(store, domain, *db, position, &entry, request, own, &ancestors, resolver).await?);
+                }
                 within(erased.subjects(), limit)?;
             }
             read.insert(*db, (newest, erased));
@@ -690,6 +812,51 @@ impl LedgerReads {
         Ok(self.current())
     }
 }
+
+/// Passive: how one database resolves an ancestor's erase by predicate at its own head (rtdb-multi
+/// `PredicateEraseReachesDescendants`).
+#[async_trait::async_trait]
+pub(crate) trait PredicateResolver: Send + Sync {
+    /// Whether this is the database's writer, the one resolver of it whose resolution is recorded.
+    fn writer(&self) -> bool;
+
+    /// `issuer`'s predicate sealed under the request `request` as `sealed`, opened; `None` once its key is destroyed.
+    async fn open(&self, issuer: Uuid, request: [u8; 32], sealed: &[u8]) -> Result<Option<ErasePredicate>>;
+
+    /// The keyed iids of every entity of `table` whose id `predicate` holds in some version this database reads.
+    async fn resolve(&self, table: &TableRef, predicate: &ErasePredicate) -> Result<BTreeSet<Iid>>;
+
+    /// Records `iids` as this database's writer's resolution of `issuer`'s predicate erase at `position`.
+    async fn record(&self, issuer: Uuid, position: u64, iids: &BTreeSet<Iid>) -> Result<()>;
+}
+
+/// What `own`, whose ancestors are `ancestors`, masks for `issuer`'s erase by predicate at `position` beyond what its
+/// recorded resolutions name: its own resolution, where it has to make one.
+#[allow(clippy::too_many_arguments)]
+async fn resolve_predicate(
+    store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, entry: &Entry, request: [u8; 32], own: Uuid,
+    ancestors: &[Uuid], resolver: &dyn PredicateResolver,
+) -> Result<ErasedSubjects> {
+    let resolutions = resolutions(store, domain, issuer, position).await?;
+    let scope = entry.scope();
+    let erase = PredicateErase { issuer, t_e: entry.t_e, scope: &scope, resolutions: &resolutions };
+    let ReadResolve::Resolve { record } = erase.read_resolve(own, ancestors, resolver.writer()) else {
+        return Ok(ErasedSubjects { t_e: entry.t_e, tables: BTreeMap::new() });
+    };
+    let sealed = sealed_predicate(store, domain, issuer, request).await?
+        .ok_or_else(|| corrupt(format!("The erase at {position} names a sealed predicate its ledger does not hold")))?;
+    let predicate = resolver.open(issuer, request, &sealed).await?.ok_or_else(|| Anomaly::fault(PREDICATE_SPENT,
+        format!("The predicate key of the erase at {position} was destroyed before every database of its scope resolved it")))?;
+    let table = predicate_table(entry)?;
+    let iids = resolver.resolve(table, &predicate).await?;
+    if record {
+        resolver.record(issuer, position, &iids).await?;
+    }
+    Ok(ErasedSubjects { t_e: entry.t_e, tables: BTreeMap::from([(table.clone(), iids)]) })
+}
+
+/// The fault of a database that has to resolve a predicate whose key is already destroyed.
+pub(crate) const PREDICATE_SPENT: &str = "rtdb.multi/erase-predicate-spent";
 
 /// The newest custody revocation record of each ancestor of a chain, apart from [`LedgerMark`], which marks erase
 /// entries for the jobs planned against them.
@@ -791,8 +958,10 @@ impl rtdb_maintenance::ErasedSource for LedgerErasures {
         for (database, shared) in self.chain() {
             for position in listed(self.store.as_ref(), &self.domain, database).await? {
                 if position <= since.0 || position > through.0.min(shared) { continue; }
-                let Entry { tables, .. } = entry(self.store.as_ref(), &self.domain, database, position).await?;
+                let Entry { tables, predicate, .. } = entry(self.store.as_ref(), &self.domain, database, position).await?;
                 if let Some((_, pages)) = tables.into_iter().find(|(erased, _)| erased == table) {
+                    // An erase by predicate's recorded resolutions read as one page past the entry's own.
+                    let pages = pages + u32::from(predicate.is_some());
                     erases.push(rtdb_maintenance::Erased { at: Pos(position), pages });
                 }
             }
@@ -803,9 +972,12 @@ impl rtdb_maintenance::ErasedSource for LedgerErasures {
 
     async fn subjects(&self, table: &TableRef, at: Pos, number: u32) -> Result<Vec<Iid>> {
         let owner = self.owner(at);
-        let Entry { tables, .. } = entry(self.store.as_ref(), &self.domain, owner, at.0).await?;
+        let Entry { tables, predicate, .. } = entry(self.store.as_ref(), &self.domain, owner, at.0).await?;
         let index = tables.iter().position(|(erased, _)| erased == table)
             .ok_or_else(|| corrupt(format!("The erase ledger entry at {} names no {table}", at.0)))?;
+        if predicate.is_some() && number == tables[index].1 {
+            return Ok(resolutions(self.store.as_ref(), &self.domain, owner, at.0).await?.all().into_iter().collect());
+        }
         page(self.store.as_ref(), &self.domain, owner, at.0, index, number).await
     }
 }

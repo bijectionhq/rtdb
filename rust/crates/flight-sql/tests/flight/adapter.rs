@@ -551,9 +551,8 @@ mod erase {
         let range = |start: &[u8], end: &[u8]| proto::ByteRange { start: start.to_vec().into(), end: Some(end.to_vec().into()) };
         let predicate = |ranges| erase_request::Selector::Predicate(proto::ErasePredicate { ranges });
         match send(&mut client, erase(10, "ints", predicate(vec![range(b"", &[0xff])]))).await {
-            erase_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unsupported(unsupported)), .. }) =>
-                assert_eq!(unsupported.feature, rtdb_query::UNORDERED_ID),
-            other => panic!("a predicate over integer ids refuses as unordered: {other:?}"),
+            erase_reply::Outcome::Recorded(recorded) => assert_eq!(recorded.resolved, 0, "{recorded:?}"),
+            other => panic!("a key range names string and binary ids, so it names no integer id: {other:?}"),
         }
 
         let erase_strs_cut = match send(&mut client, erase(11, "strs", predicate(vec![range(b"s", b"t")]))).await {

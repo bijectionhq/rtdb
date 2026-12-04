@@ -8,6 +8,8 @@
 //! reaches ancestors' siblings and their descendants with no scope of its own.
 //! A predicate resolves to every entity its ranges hold in any version at or below the latest cut, and a retry under a key that already has a
 //! receipt answers with that receipt rather than resolving again, since the erase it recorded hides what it resolved.
+//! The predicate is sealed under the erase's own predicate key before the erase transacts, and its ledger entry names
+//! the sealed record, so each fork descendant resolves it against its own rows (`erase_predicate`).
 //! The digest of each request's selector is recorded create-only under its key before the erase is, so a retry or a
 //! racing request naming another predicate, or keys, under that key is refused as a conflict rather than answered
 //! with the receipt.
@@ -17,7 +19,8 @@
 //! where they derive the recorded iids.
 //! A keys erase resolves against every version this database ever held and erases every id each key may name, held or
 //! not, since a descendant may hold it; what it reports resolved and unmatched is what this database holds. A predicate
-//! that resolved nothing transacts no erase at all.
+//! that resolved nothing transacts no erase at all, and is refused from a database with a fork child, whose rows no
+//! entry would carry it to.
 //! The first answer records the digest of its cut's frame create-only beside the selection, so that a retry reports it
 //! once the log no longer holds the frame. Each attempt records, create-only and before it transacts, the head it commits
 //! above. A retry that finds no receipt erases only once it can tell that no attempt committed: none answered, and the
@@ -31,17 +34,17 @@ use rtdb_index::{catalog::{Limits, UnpublishedBudget}, fold_meta::EraseBy, store
 use rtdb_query::ReadKey;
 use rtdb_tx::transact::{Erasure, Op, Outcome, Transact, Window};
 use rtdb_types::{
-    Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, EntityId, Iid, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, Result, TableRef, Timestamp,
+    Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, EntityId, ErasePredicate, Iid, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, Result, TableRef, Timestamp,
     UNKNOWN_TABLE, rtdb_v1::Basis,
 };
 
 use super::MultiDatabase;
 
-/// Which rows an erase names: entity keys, or the keys present in byte ranges at the latest cut.
+/// Which rows an erase names: entity keys, or the entities whose id a predicate holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EraseSelector {
     Keys(Vec<EraseKey>),
-    Predicate(Vec<(Vec<u8>, Option<Vec<u8>>)>),
+    Predicate(ErasePredicate),
 }
 
 /// One key an erase names: an adapter key, naming the entity whose binary or string id it spells, or a typed id.
@@ -81,6 +84,9 @@ pub struct ErasedRows {
     /// The digest of the frame at the cut, as a read's evidence names it ([`MultiDatabase::adapter_frame_digest`]);
     /// none at position zero.
     pub frame_digest: Option<[u8; 32]>,
+    /// The databases the erase covers: this one and every descendant its lineage manifests named once its admission
+    /// time was fixed; none where it transacted no erase.
+    pub scope: Vec<uuid::Uuid>,
 }
 
 /// What an erase request's selector resolved to, recorded under its key before the erase transacts: keyed iids and
@@ -101,7 +107,7 @@ impl MultiDatabase {
     /// `ERASE_FAMILY_FORBIDDEN` for a family erase from a database that is not its lineage root, `Overloaded{erase}`
     /// while more than [`MultiOptions::erase_backlog`](crate::MultiOptions) of this database's erases wait for their
     /// erase job, `Overloaded{UnpublishedBytes}` for a predicate whose ranges hold more than [`PREDICATE_READ_BYTES`],
-    /// and [`PREDICATE_ERASE_WITH_DESCENDANTS`] for a predicate from a database with a fork child.
+    /// and [`PREDICATE_ERASE_WITH_DESCENDANTS`] for a predicate that names no row here from a database with a fork child.
     pub async fn erase_rows(&mut self, request: EraseRows) -> Result<ErasedRows> {
         let EraseRows { table, key, permit_digest, selector, reach } = request;
         self.refresh().await?;
@@ -118,13 +124,12 @@ impl MultiDatabase {
         if !erasable {
             return Err(Anomaly::incorrect(NOT_ERASABLE, format!("The table {table} is not declared erasable")));
         }
-        if matches!(selector, EraseSelector::Predicate(_)) { self.require_no_fork_child().await?; }
         self.require_erase_backlog().await?;
         self.record_selector(&key, &table, &selector).await?;
         let iids = head.snapshot.lineage_keys().table(&table);
-        let requested: Vec<EraseKey> = match &selector {
-            EraseSelector::Keys(keys) => keys.clone(),
-            EraseSelector::Predicate(_) => Vec::new(),
+        let (requested, predicate): (Vec<EraseKey>, Option<ErasePredicate>) = match &selector {
+            EraseSelector::Keys(keys) => (keys.clone(), None),
+            EraseSelector::Predicate(predicate) => (Vec::new(), Some(predicate.clone())),
         };
         let (selection, ids) = match self.recorded_selection(&key).await? {
             Some(selection) => (selection, None),
@@ -132,7 +137,7 @@ impl MultiDatabase {
                 let cut = head.cut();
                 let (ids, unmatched) = match selector {
                     EraseSelector::Keys(keys) => self.ids_of(&table, &keys).await?,
-                    EraseSelector::Predicate(ranges) => (self.keys_in(&table, ranges).await?, Vec::new()),
+                    EraseSelector::Predicate(predicate) => (self.keys_in(&table, &predicate).await?, Vec::new()),
                 };
                 let selection = Selection {
                     resolved: ids.iter().map(|id| iids.of(id)).collect(),
@@ -152,10 +157,11 @@ impl MultiDatabase {
         let resolved = selection.resolved.len() as u64;
         let by_keys = !requested.is_empty();
         if resolved == 0 && !by_keys {
+            self.require_no_fork_child().await?;
             let frame_digest = self.erase_frame(&key, selection.basis.position()).await?;
             return Ok(ErasedRows {
                 basis: selection.basis, system_time: selection.system_time, erase_by: selection.system_time, resolved, unmatched,
-                frame_digest,
+                frame_digest, scope: Vec::new(),
             });
         }
         let receipt = match self.recorded_receipt(&key).await? {
@@ -171,6 +177,9 @@ impl MultiDatabase {
                     Some(ids) => ids,
                     None => self.ids_at(&table, &selection.resolved).await?,
                 };
+                if let Some(predicate) = &predicate {
+                    self.seal_predicate(&key, predicate).await?;
+                }
                 self.transact(&Transact {
                     key: key.clone(),
                     require: vec![],
@@ -281,8 +290,10 @@ impl MultiDatabase {
             _ => return Err(Anomaly::fault("rtdb/erase-outcome", "A recorded erase has no legal deadline")),
         };
         let frame_digest = self.erase_frame(key, receipt.basis.position()).await?;
+        let scope = crate::domain::erase_ledger::entry(self.store.as_ref(), &self.options.domain, self.options.database, receipt.basis.position())
+            .await?.scope();
         Ok(ErasedRows {
-            basis: receipt.basis, system_time: receipt.system_time, erase_by, resolved, unmatched, frame_digest,
+            basis: receipt.basis, system_time: receipt.system_time, erase_by, resolved, unmatched, frame_digest, scope,
         })
     }
 }
@@ -309,8 +320,9 @@ impl MultiDatabase {
     }
 }
 
-/// The refusal of a predicate erase from a database with a fork child: the issuer cannot read the rows a descendant
-/// alone holds, so its caller erases them by keys, which reach every descendant.
+/// The refusal of a predicate erase that names no row of a database with a fork child: with nothing to erase here it
+/// transacts no erase, so no ledger entry carries the predicate to the rows a descendant alone holds; its caller erases
+/// them by keys, which reach every descendant, or from the descendant.
 pub const PREDICATE_ERASE_WITH_DESCENDANTS: &str = "rtdb/predicate-erase-with-descendants";
 
 impl MultiDatabase {
@@ -319,7 +331,7 @@ impl MultiDatabase {
         let manifest = crate::domain::lineage_manifest(self.store.as_ref(), self.options.database).await?;
         if manifest.children.is_empty() { return Ok(()); }
         Err(Anomaly::unsupported(PREDICATE_ERASE_WITH_DESCENDANTS,
-            "A predicate erase cannot resolve the rows a fork child alone holds; erase them by keys, which reach every descendant"))
+            "A predicate that names no row here carries no erase to a fork child; erase its rows by keys, which reach every descendant"))
     }
 }
 
@@ -386,22 +398,14 @@ impl MultiDatabase {
 
     /// What `keys` name in `table`: the ids of the entities this database holds under them, put at any system or valid
     /// time, deleted ones and those only a historical file holds included, and the keys under which it holds none.
-    /// An adapter key names the entity whose binary or string id it spells, read through its exact range, which refuses
-    /// [`rtdb_query::UNORDERED_ID`] where the table holds an id no byte key can name; a typed id names its own entity.
+    /// An adapter key names the entities whose binary or string id it spells; a typed id names its own entity.
     async fn ids_of(&self, table: &TableRef, keys: &[EraseKey]) -> Result<(Vec<EntityId>, Vec<EraseKey>)> {
         let head = self.head();
         let iids = head.snapshot.lineage_keys().table(table);
-        let ranges: Vec<(Vec<u8>, Vec<u8>)> = keys.iter().filter_map(|key| match key {
-            EraseKey::Bytes(bytes) => Some((bytes.clone(), [bytes.as_slice(), &[0]].concat())),
-            EraseKey::Id(_) => None,
-        }).collect();
-        let points: BTreeSet<Iid> = keys.iter().filter_map(|key| match key {
-            EraseKey::Id(id) => Some(iids.of(id)),
-            EraseKey::Bytes(_) => None,
-        }).collect();
+        let points: BTreeSet<Iid> = keys.iter().flat_map(named_ids).map(|id| iids.of(&id)).collect();
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
-        let held = rtdb_query::entities_ever(&head, &self.buffers, table, &ranges, &points, &mut admission).await?;
+        let held = rtdb_query::entities_ever(&head, &self.buffers, table, None, &points, &mut admission).await?;
         let unmatched = keys.iter()
             .filter(|key| !named_ids(key).iter().any(|id| held.contains_key(&iids.of(id))))
             .cloned().collect();
@@ -419,14 +423,13 @@ impl MultiDatabase {
         iids.iter().map(|iid| entity_id(read.point(table, *iid)?)).collect()
     }
 
-    /// The entities `ranges` hold: each whose `_id` lies in a range in some version at or below the latest cut, at any
+    /// The entities `predicate` holds: each whose `_id` it matches in some version at or below the latest cut, at any
     /// system or valid time, deleted ones and those only a historical file holds included.
-    async fn keys_in(&self, table: &TableRef, ranges: Vec<(Vec<u8>, Option<Vec<u8>>)>) -> Result<Vec<EntityId>> {
+    async fn keys_in(&self, table: &TableRef, predicate: &ErasePredicate) -> Result<Vec<EntityId>> {
         let head = self.head();
-        let ranges: Vec<(Vec<u8>, Vec<u8>)> = ranges.into_iter().map(|(lo, hi)| (lo, hi.unwrap_or_default())).collect();
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
-        let held = rtdb_query::entities_ever(&head, &self.buffers, table, &ranges, &BTreeSet::new(), &mut admission).await?;
+        let held = rtdb_query::entities_ever(&head, &self.buffers, table, Some(predicate), &BTreeSet::new(), &mut admission).await?;
         Ok(held.into_values().collect())
     }
 }
@@ -483,11 +486,11 @@ fn selector_digest(table: &TableRef, selector: &EraseSelector) -> [u8; 32] {
                 }
             }
         }
-        EraseSelector::Predicate(ranges) => {
+        EraseSelector::Predicate(predicate) => {
             field(b"predicate");
-            for (start, end) in ranges {
-                field(start);
-                match end {
+            for range in predicate.ranges() {
+                field(range.start());
+                match range.end() {
                     Some(end) => { field(b"to"); field(end); }
                     None => field(b"open"),
                 }

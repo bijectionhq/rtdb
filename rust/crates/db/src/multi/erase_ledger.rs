@@ -33,9 +33,19 @@ impl MultiDatabase {
         let EraseBy::Due(erase_by) = self.state().transactions.head().meta.erase_by(position) else {
             return Err(Anomaly::fault("rtdb.multi/erase-ledger", format!("The erase at {position} has no open legal deadline")));
         };
+        let (store, domain, database) = (self.store.as_ref(), self.options.domain.as_str(), self.options.database);
+        let predicate = match self.state().transactions.pending_erasure_key() {
+            Some(key) => {
+                let request = crate::domain::erase_predicate::request_digest(key);
+                crate::domain::erase_ledger::sealed_predicate(store, domain, database, request).await?.map(|_| request)
+            }
+            None => None,
+        };
+        let scope: Vec<uuid::Uuid> = std::iter::once(database)
+            .chain(crate::domain::lineage::descendants(store, database).await?).collect();
         let publication = self.publications().publication();
         crate::domain::erase_ledger::write(
-            publication.store.as_ref(), &self.options.domain, self.options.database, position, owed.t_e(), erase_by, owed.erased(),
+            publication.store.as_ref(), domain, database, position, owed.t_e(), erase_by, owed.erased(), &scope, predicate,
         ).await?;
         publication.keys.publish().await?;
         if let Some(marks) = self.options.domain_storage.masking_marks() {

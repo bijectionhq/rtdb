@@ -995,6 +995,29 @@ pub async fn erased_pages_of(
     Ok(found)
 }
 
+/// The iids of every entity that a put at or below `t_e` in `trie`'s data object holds under an `_id` `predicate`
+/// matches, read page by page: what an erase job resolves a predicate to in a root it walks.
+pub async fn predicate_iids_of(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    slug: &TableSlug, trie: &CatalogTrie, predicate: &rtdb_types::ErasePredicate, t_e: Timestamp,
+) -> Result<BTreeSet<Iid>> {
+    let mut iids = BTreeSet::new();
+    visit_trie_events(storage, memory, cancellation, slug, trie, &["_id".to_owned()], |events| {
+        for row in 0..events.len() {
+            let header = events.header(row)?;
+            if header.op != EventOp::Put || header.system_from > t_e { continue; }
+            let Some(id) = events.borrow_event(row)?.put_identity()? else { continue };
+            let mut integer = [0; 8];
+            let (tag, payload) = id.handle_parts(&mut integer);
+            if predicate.matches_handle(&[&[tag][..], payload].concat()) {
+                iids.insert(header.iid);
+            }
+        }
+        Ok(())
+    }).await?;
+    Ok(iids)
+}
+
 /// The selected events and their documents in one persisted trie, in the trie's order.
 pub(crate) async fn trie_events_in(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,

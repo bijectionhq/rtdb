@@ -4277,7 +4277,7 @@ async fn an_adapter_erase_answers_the_frame_digest_a_read_at_its_cut_reports() {
     assert_eq!(writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap().frame_digest, Some(at_cut));
 
     let nothing = crate::EraseRows {
-        selector: crate::EraseSelector::Predicate(vec![(b"x".to_vec(), Some(b"y".to_vec()))]),
+        selector: crate::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"x".to_vec(), Some(b"y".to_vec()))]).unwrap()),
         ..adapter_erase(10, IssuerAndDescendants)
     };
     let unmatched = writer.erase_rows(nothing).await.unwrap();
@@ -4442,7 +4442,7 @@ async fn a_predicate_erase_resolves_its_ranges_to_the_keys_present_and_its_retry
     assert_eq!(visible_adapter_rows(&writer).await, 2);
 
     let predicate = |key| crate::EraseRows {
-        selector: crate::EraseSelector::Predicate(vec![(b"s".to_vec(), Some(b"t".to_vec()))]),
+        selector: crate::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
         ..adapter_erase(key, IssuerAndDescendants)
     };
     let first = writer.erase_rows(predicate(9)).await.unwrap();
@@ -4460,7 +4460,7 @@ async fn a_retry_under_an_erases_key_naming_other_rows_is_refused_as_a_conflict(
     put_adapter_key(&mut writer, 1, b"subject").await;
     writer.transact(&erasable(3)).await.unwrap();
     let predicate = |key, end: &[u8]| crate::EraseRows {
-        selector: crate::EraseSelector::Predicate(vec![(b"s".to_vec(), Some(end.to_vec()))]),
+        selector: crate::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"s".to_vec(), Some(end.to_vec()))]).unwrap()),
         ..adapter_erase(key, IssuerAndDescendants)
     };
     writer.erase_rows(predicate(9, b"t")).await.unwrap();

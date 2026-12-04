@@ -416,14 +416,23 @@ impl TypedRange {
         Ok(Self { start, end })
     }
 
-    /// `[start, end)` between two ids.
+    /// `[start, end)` between two ids of one type; refuses [`INVALID_TYPED_RANGE`] for ids of two types, whose range
+    /// would hold every id of each type between theirs. A range over every id of a type is [`Self::new`] over its tag.
     pub fn between(start: &EntityId, end: Option<&EntityId>) -> Result<Self> {
+        if end.is_some_and(|end| std::mem::discriminant(start) != std::mem::discriminant(end)) {
+            return Err(Anomaly::incorrect(INVALID_TYPED_RANGE, "A typed range's ends must be ids of one type"));
+        }
         Self::new(start.handle_bytes(), end.map(EntityId::handle_bytes))
     }
 
     pub fn start(&self) -> &[u8] { &self.start }
 
     pub fn end(&self) -> Option<&[u8]> { self.end.as_deref() }
+
+    /// Whether the id whose [`EntityId::handle_bytes`] are `handle` lies in the range.
+    pub fn contains_handle(&self, handle: &[u8]) -> bool {
+        self.start.as_slice() <= handle && self.end.as_deref().is_none_or(|end| handle < end)
+    }
 
     /// Whether `id` lies in the range.
     pub fn contains(&self, id: &EntityId) -> bool {
@@ -1233,12 +1242,13 @@ mod typed_range_tests {
     fn a_typed_range_holds_exactly_the_ids_between_its_bounds() {
         let ids = boundaries();
         for lo in &ids {
-            for hi in ids.iter().filter(|hi| *hi > lo) {
+            for hi in ids.iter().filter(|hi| *hi > lo && std::mem::discriminant(*hi) == std::mem::discriminant(lo)) {
                 let range = TypedRange::between(lo, Some(hi)).unwrap();
                 let open = TypedRange::between(lo, None).unwrap();
                 for id in &ids {
                     assert_eq!(range.contains(id), lo <= id && id < hi, "{id:?} in [{lo:?}, {hi:?})");
                     assert_eq!(open.contains(id), lo <= id, "{id:?} in [{lo:?}, ..)");
+                    assert_eq!(range.contains_handle(&id.handle_bytes()), range.contains(id), "{id:?} by its handle");
                 }
             }
         }
@@ -1252,6 +1262,14 @@ mod typed_range_tests {
         }
         let everything = TypedRange::new(Vec::new(), None).unwrap();
         assert!(corpus().iter().all(|id| everything.contains(id)));
+    }
+
+    #[test]
+    fn a_typed_range_between_ids_of_different_types_is_refused() {
+        let refused = TypedRange::between(&EntityId::String("a".into()), Some(&EntityId::Integer(1))).unwrap_err();
+        assert_eq!(refused.code, INVALID_TYPED_RANGE);
+        assert!(TypedRange::between(&EntityId::Integer(1), Some(&EntityId::Integer(2))).is_ok());
+        assert!(TypedRange::between(&EntityId::Integer(1), None).is_ok(), "an open range holds every id above its start");
     }
 
     #[test]

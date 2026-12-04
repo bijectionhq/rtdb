@@ -1,5 +1,5 @@
 {
- "format_version": 70,
+ "format_version": 71,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -308,6 +308,8 @@
    "rtdb.multi/erase-issuer-unrooted",
    "rtdb.multi/erase-job",
    "rtdb.multi/erase-ledger",
+   "rtdb.multi/erase-predicate",
+   "rtdb.multi/erase-predicate-spent",
    "rtdb.multi/erasure-deadline-unknown",
    "rtdb.multi/erasure-incident",
    "rtdb.multi/erasure-patch",

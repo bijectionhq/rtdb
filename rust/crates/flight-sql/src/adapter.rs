@@ -221,7 +221,9 @@ impl AdapterEraseRoute for NodeErase {
                     .collect(),
             ),
             Some(Selector::Predicate(predicate)) => rtdb_node::EraseSelector::Predicate(
-                predicate.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))).collect(),
+                rtdb_types::ErasePredicate::over_keys(
+                    predicate.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))),
+                ).map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?,
             ),
             None => return Err(Reason::InvalidPredicate(proto::Empty {})),
         };

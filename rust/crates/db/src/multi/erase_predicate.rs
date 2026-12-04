@@ -1,0 +1,99 @@
+//! A database's side of an erase by predicate (rtdb-multi `PredicateEraseReachesDescendants`): the issuer seals its
+//! predicate under the erase's own key, and every database of its scope resolves an ancestor's predicate at its head.
+
+use std::{collections::BTreeSet, sync::Arc};
+
+use rtdb_crypt::{CustodyKeys, CustodyVault};
+use rtdb_index::{catalog::{Limits, UnpublishedBudget}, head::HeadState};
+use rtdb_storage::cache::BufferPool;
+use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef};
+use uuid::Uuid;
+
+use super::{MultiDatabase, adapter_erase::PREDICATE_READ_BYTES, flush::Publications};
+use crate::domain::{erase_ledger, erase_predicate::{Resolver, key_id, request_digest}};
+
+fn corrupt(error: impl std::fmt::Display) -> Anomaly {
+    Anomaly::fault("rtdb.multi/erase-predicate", error.to_string())
+}
+
+/// The issuer's vault for its erases' predicate keys, read through `custody` by any database of its fork family.
+fn vault(issuer: Uuid, custody: &Arc<dyn CustodyKeys>) -> CustodyVault {
+    CustodyVault::in_home(issuer, Arc::clone(custody))
+}
+
+/// The entities of `table` whose id `predicate` holds in some version at or below `head`'s cut, every system and valid
+/// time and every inherited file included, by keyed iid.
+pub(crate) async fn resolve_at(head: &HeadState, buffers: &Arc<BufferPool>, table: &TableRef, predicate: &ErasePredicate) -> Result<BTreeSet<Iid>> {
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
+        .admit(0, 0)?;
+    Ok(rtdb_query::entities_ever(head, buffers, table, Some(predicate), &BTreeSet::new(), &mut admission).await?.into_keys().collect())
+}
+
+impl MultiDatabase {
+    /// Seals `predicate` under the predicate key of this database's erase request under `key`, created on first use,
+    /// and records it create-only beside the request's selection.
+    pub(super) async fn seal_predicate(&self, key: &[u8], predicate: &ErasePredicate) -> Result<()> {
+        let (issuer, request) = (self.options.database, request_digest(key));
+        let store = self.store.as_ref();
+        if erase_ledger::sealed_predicate(store, &self.options.domain, issuer, request).await?.is_some() {
+            return Ok(());
+        }
+        let vault = vault(issuer, &self.options.custody_keys);
+        let group = key_id(issuer, request);
+        vault.create(group).await?;
+        let mut plain = zeroize::Zeroizing::new(Vec::new());
+        ciborium::into_writer(predicate, &mut *plain).map_err(corrupt)?;
+        let sealed = vault.seal(group, request, &plain).await?;
+        let publication = self.publications().publication();
+        erase_ledger::record_predicate(publication.store.as_ref(), &self.options.domain, issuer, request, sealed.into()).await?;
+        Ok(publication.keys.publish().await?)
+    }
+
+    /// How this database resolves an ancestor's predicate at its committed head: as its writer where it holds one.
+    pub(super) fn predicate_resolver(&self) -> Option<HeadPredicates> {
+        let head = self.committed.as_ref()?.transactions.head().clone();
+        Some(HeadPredicates {
+            head,
+            buffers: Arc::clone(&self.buffers),
+            custody: Arc::clone(&self.options.custody_keys),
+            writer: self.writer.is_some().then(|| self.publications()),
+            domain: self.options.domain.clone(),
+            database: self.options.database,
+        })
+    }
+}
+
+/// Passive: one database's resolution of its ancestors' predicates at one head, recorded through `writer` where it is
+/// the database's writer.
+pub(crate) struct HeadPredicates {
+    head: HeadState,
+    buffers: Arc<BufferPool>,
+    custody: Arc<dyn CustodyKeys>,
+    writer: Option<Publications>,
+    domain: String,
+    database: Uuid,
+}
+
+#[async_trait::async_trait]
+impl erase_ledger::PredicateResolver for HeadPredicates {
+    fn writer(&self) -> bool { self.writer.is_some() }
+
+    async fn open(&self, issuer: Uuid, request: [u8; 32], sealed: &[u8]) -> Result<Option<ErasePredicate>> {
+        let (vault, group) = (vault(issuer, &self.custody), key_id(issuer, request));
+        if vault.destroyed(group).await? { return Ok(None); }
+        let plain = vault.open(group, request, sealed).await?;
+        ciborium::from_reader(plain.bytes.as_slice()).map(Some).map_err(corrupt)
+    }
+
+    async fn resolve(&self, table: &TableRef, predicate: &ErasePredicate) -> Result<BTreeSet<Iid>> {
+        resolve_at(&self.head, &self.buffers, table, predicate).await
+    }
+
+    async fn record(&self, issuer: Uuid, position: u64, iids: &BTreeSet<Iid>) -> Result<()> {
+        let Some(publications) = &self.writer else { return Ok(()) };
+        let publication = publications.publication();
+        erase_ledger::record_resolution(publication.store.as_ref(), &self.domain, issuer, position, self.database, Resolver::Writer, iids)
+            .await?;
+        Ok(publication.keys.publish().await?)
+    }
+}

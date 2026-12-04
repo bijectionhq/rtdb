@@ -7,6 +7,11 @@ impl TransactState {
         self.pending_erasure.as_ref().map(|pending| pending.receipt.receipt.basis)
     }
 
+    /// The unscoped transaction key of the pending erase, under which the adapter records what it erased.
+    pub fn pending_erasure_key(&self) -> Option<&[u8]> {
+        self.pending_erasure.as_ref().filter(|pending| pending.key.namespace.is_none()).map(|pending| pending.key.key.as_slice())
+    }
+
     pub fn pending_erasure_installation(&self) -> Option<(Basis, InstalledReceipt)> {
         let pending = self.pending_erasure.as_ref()?;
         Some((pending.receipt.receipt.basis, pending.receipt.installed?))
