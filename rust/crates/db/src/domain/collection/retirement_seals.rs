@@ -1,0 +1,75 @@
+//! The seals of what each retirement record (`retirements`) retires, beside it under `collection/punctures/`, which
+//! collection writes before a record's first deletion and removes once its punctures are done.
+
+use rtdb_types::kernel::LineageId;
+use serde::{Deserialize, Serialize};
+
+use super::*;
+use super::super::retirements::{FORMAT, RETIRED, malformed};
+
+const PUNCTURES: &str = "collection/punctures";
+
+/// The prefix of `db`'s records' seals, which its disposal sweeps with its records.
+pub(crate) fn seals_prefix(db: Uuid) -> String {
+    format!("{PUNCTURES}/{}", db.simple())
+}
+
+/// The seals of what `record_key` retires, beside it under `collection/punctures/`.
+fn seals_key(record_key: &ObjectKey) -> Result<ObjectKey> {
+    let name = record_key.as_str().strip_prefix(RETIRED).ok_or_else(malformed)?;
+    Ok(ObjectKey::new(format!("{PUNCTURES}{name}"))?)
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Seals {
+    format: u8,
+    /// Each retired object sealed under a keyring: its name, lineage, keyring and object number.
+    seals: Vec<(String, [u8; 16], [u8; 16], u16)>,
+}
+
+fn decode_seals(bytes: &[u8]) -> Result<Vec<(ObjectKey, UnitSeal)>> {
+    let seals: Seals = serde_json::from_slice(bytes).map_err(|_| malformed())?;
+    if seals.format != FORMAT {
+        return Err(Anomaly::unsupported("rtdb/retirement-format",
+            format!("Retirement seals format {} is not known to this node", seals.format)));
+    }
+    seals.seals.into_iter().map(|(name, lineage, keyring, object)| {
+        Ok((ObjectKey::new(name)?, UnitSeal { lineage: LineageId(lineage), keyring, object }))
+    }).collect()
+}
+
+/// The seals of the objects the record at `record_key` retires: read back when written already, otherwise what `read`
+/// answers, written now. Written before the record's first deletion, so a pass that deleted its objects and failed before
+/// puncturing them leaves the next pass what to puncture.
+pub(crate) async fn seals(
+    store: &dyn ObjectStore, record_key: &ObjectKey, read: impl std::future::Future<Output = Result<Vec<(ObjectKey, UnitSeal)>>>,
+) -> Result<Vec<(ObjectKey, UnitSeal)>> {
+    let key = seals_key(record_key)?;
+    match store.get_fresh(&key).await {
+        Ok(bytes) => return decode_seals(&bytes),
+        Err(StorageError::MissingObject(_)) => {}
+        Err(error) => return Err(error.into()),
+    }
+    let seals = read.await?;
+    match store.put(&key, encode_seals(&seals)?).await {
+        Ok(()) => Ok(seals),
+        // A concurrent pass wrote them first, perhaps after a deletion this pass's read missed: theirs stand.
+        Err(StorageError::ConflictingObject(_)) => decode_seals(&store.get_fresh(&key).await?),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Removes the seals beside `record_key`, once their punctures are done and before the record goes.
+pub(crate) async fn remove_seals(store: &dyn ObjectStore, record_key: &ObjectKey) -> Result<()> {
+    super::delete_missing_ok(store, &seals_key(record_key)?).await
+}
+
+fn encode_seals(seals: &[(ObjectKey, UnitSeal)]) -> Result<Bytes> {
+    let encoded = Seals {
+        format: FORMAT,
+        seals: seals.iter().map(|(name, seal)| (name.as_str().to_owned(), seal.lineage.0, seal.keyring, seal.object)).collect(),
+    };
+    Ok(Bytes::from(serde_json::to_vec(&encoded).map_err(|_| malformed())?))
+}
+

@@ -202,7 +202,7 @@ impl LineageSuccessors {
         self.lineage.get_or_try_init(|| async {
             let seeds = std::iter::once(self.database).chain(self.ancestors.iter().copied());
             let lost = super::loss_links(self.store.as_ref(), seeds).await?;
-            let chain = through_losses(self.database, self.ancestors.clone(), &lost);
+            let chain = super::lineage::through_losses(self.database, self.ancestors.clone(), &lost);
             Ok::<_, Anomaly>(std::iter::once(self.database).chain(chain).map(|db| *db.as_bytes()).collect())
         }).await.map(Vec::as_slice)
     }
@@ -650,27 +650,6 @@ fn data_key(file: &publication::File, slug: &TableSlug) -> Result<Option<ObjectK
     Ok(Some(CatalogTrie::published(file)?.data_key(slug)?))
 }
 
-/// The lineage chain of `database` whose fold records `ancestors`: the ancestors nearest first, each followed by the
-/// lost database ids whose declared successor it is and by the successors of any it lost, transitively, so that a
-/// declared loss's successor and the forks taken of the lost database before the loss read each other's erases.
-pub(crate) fn through_losses(database: Uuid, ancestors: Vec<Uuid>, lost: &super::LossLinks) -> Vec<Uuid> {
-    let mut chain: Vec<Uuid> = Vec::new();
-    let mut pending: Vec<Uuid> = std::iter::once(database).chain(ancestors).collect();
-    pending.reverse();
-    while let Some(db) = pending.pop() {
-        if db != database {
-            if chain.contains(&db) { continue; }
-            chain.push(db);
-        }
-        let linked = lost.iter().filter(|(_, successor)| *successor == db).map(|(predecessor, _)| *predecessor)
-            .chain(lost.iter().filter(|(predecessor, _)| *predecessor == db).map(|(_, successor)| *successor));
-        for next in linked.collect::<Vec<_>>().into_iter().rev() {
-            if next != database && !chain.contains(&next) { pending.push(next); }
-        }
-    }
-    chain
-}
-
 /// The databases whose descendants `issuer`'s erase reaches: `issuer`, and every database id declared lost whose chain
 /// of successors leads to it, so that the forks taken of a lost database before its loss are its successor's family.
 fn family(issuer: Uuid, lost: &super::LossLinks) -> BTreeSet<Uuid> {
@@ -719,7 +698,7 @@ impl Collector {
                 None => recorded,
             };
             let lost = super::loss_links(self.storage.store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
-            let chain = through_losses(database, ancestors, &lost);
+            let chain = super::lineage::through_losses(database, ancestors, &lost);
             let successors = LineageSuccessors::resolved(Arc::clone(&self.storage.store), Arc::clone(self.storage.units.keys()), database, &chain);
             let catalog = catalog.with_successors(Arc::new(successors));
             members.push(Member { database, root, catalog: Arc::new(catalog), through, chain });

@@ -17,7 +17,12 @@ use uuid::Uuid;
 
 use rtdb_index::fold_meta::MAX_FORK_DEPTH;
 
-use super::{MAX_FORK_FANOUT, versioned::{Versioned, framed, unframed}};
+use super::versioned::{Versioned, framed, unframed};
+
+/// The most fork children one database may have: a fork past it is refused, so with
+/// [`MAX_FORK_DEPTH`](rtdb_index::fold_meta::MAX_FORK_DEPTH) it bounds the
+/// lineage a collection pass reads. A pass that finds more refuses, and deletes nothing.
+pub const MAX_FORK_FANOUT: usize = 256;
 
 const LINEAGE: &str = "lineage";
 /// The manifest format; a node refuses a manifest of another (L8).
@@ -237,6 +242,28 @@ pub(crate) async fn edges(store: &dyn ObjectStore, parent: Uuid) -> Result<ForkE
 /// Removes `database`'s manifest.
 pub(crate) async fn remove(store: &dyn ObjectStore, database: Uuid) -> Result<()> {
     manifest(database).remove(store).await
+}
+
+
+/// The lineage chain of `database` whose fold records `ancestors`: the ancestors nearest first, each followed by the
+/// lost database ids whose declared successor it is and by the successors of any it lost, transitively, so that a
+/// declared loss's successor and the forks taken of the lost database before the loss read each other's erases.
+pub(crate) fn through_losses(database: Uuid, ancestors: Vec<Uuid>, lost: &super::LossLinks) -> Vec<Uuid> {
+    let mut chain: Vec<Uuid> = Vec::new();
+    let mut pending: Vec<Uuid> = std::iter::once(database).chain(ancestors).collect();
+    pending.reverse();
+    while let Some(db) = pending.pop() {
+        if db != database {
+            if chain.contains(&db) { continue; }
+            chain.push(db);
+        }
+        let linked = lost.iter().filter(|(_, successor)| *successor == db).map(|(predecessor, _)| *predecessor)
+            .chain(lost.iter().filter(|(predecessor, _)| *predecessor == db).map(|(_, successor)| *successor));
+        for next in linked.collect::<Vec<_>>().into_iter().rev() {
+            if next != database && !chain.contains(&next) { pending.push(next); }
+        }
+    }
+    chain
 }
 
 #[cfg(test)]

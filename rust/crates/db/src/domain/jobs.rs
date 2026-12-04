@@ -115,7 +115,7 @@ impl DomainStorage {
     /// `db_id` followed by its lineage chain through `ancestors`, nearest first, losses included.
     pub(crate) async fn chain_of(&self, db_id: Uuid, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> {
         let lost = super::loss_links(self.store.as_ref(), std::iter::once(db_id).chain(ancestors.iter().copied())).await?;
-        Ok(std::iter::once(db_id).chain(super::erasure::through_losses(db_id, ancestors, &lost)).collect())
+        Ok(std::iter::once(db_id).chain(super::lineage::through_losses(db_id, ancestors, &lost)).collect())
     }
 
     /// The erase ledgers of `db_id`'s lineage chain as they stand now.
