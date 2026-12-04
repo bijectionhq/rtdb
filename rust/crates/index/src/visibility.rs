@@ -28,7 +28,7 @@ mod rows {
     use rtdb_types::Timestamp;
 
     use super::{project, winner};
-    use rtdb_index_meta::Visibility;
+    use crate::Visibility;
 
     /// The version of one entity visible at valid time `at` to a reader holding `labels`, from its events newest first.
     /// A delete or erase that wins masks the entity; a labelled table hides a version whose label the reader lacks.

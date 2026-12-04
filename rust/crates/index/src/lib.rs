@@ -16,7 +16,6 @@ pub mod store;
 pub mod table_history;
 mod tiered_publication;
 mod trie_catalog;
-pub mod visibility;
 
 pub use catalog::BoundedCatalog;
 pub use head::HeadState;

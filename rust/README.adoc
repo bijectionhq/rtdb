@@ -73,7 +73,7 @@ Readers own their log cursor, and only a successful read at the durable tip may 
 
 `rtdb-index-writer` owns the passive Store writer fence and handoff history.
 
-`rtdb-index-meta` owns the passive fold-metadata product and its sub-folds.
+`rtdb-index-meta` owns the passive fold-metadata product, its sub-folds and row visibility selection.
 
 `rtdb-index-artefact` owns the passive artefact job, input and staged-file values.
 

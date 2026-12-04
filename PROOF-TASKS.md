@@ -634,3 +634,10 @@ No prover runs until the final pass: a written task names its checker command in
 - In `verification/verus/fold_format_floor/{proof.rs,area.json}`, replace every `rust/crates/index/src/fold_meta/format_floor.rs` with `rust/crates/index-meta/src/format_floor.rs`.
 - Remove `#[path = "../../index/src/fold_meta/format_floor.rs"]` from `rust/crates/index-meta/src/lib.rs` and keep `mod format_floor;`.
 - Run `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/shell_gate.py`.
+
+## Row visibility source after the index split
+
+- status: open
+- Move `rust/crates/index/src/visibility.rs` and `rust/crates/index/src/visibility/winner.rs` to the same paths in `rust/crates/index-meta`, and remove `#[path = "../../index/src/visibility.rs"]` from `rust/crates/index-meta/src/lib.rs`.
+- In `verification/verus/label_projection/{proof.rs,area.json}`, `verification/lean/ordered_effect_composition.py` and `verification/rtdb/link/{specs.json,areas/label_projection/controls.json}`, replace `rust/crates/index/src/visibility.rs` with `rust/crates/index-meta/src/visibility.rs`.
+- In `verification/verus/{hosted_held_visible_rows,hosted_same_incarnation_writer_replacement,retired_store_range}/`, replace `rust/crates/index/src/visibility/winner.rs` with `rust/crates/index-meta/src/visibility/winner.rs` wherever present in `proof.rs` and `area.json`.
