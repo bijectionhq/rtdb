@@ -12,7 +12,6 @@ checkpoint-bench = ["rtdb-format/checkpoint-bench", "rtdb-metrics/checkpoint-ben
 search = ["dep:rtdb-search"]
 fts-experiments = ["search", "rtdb-search/experiments"]
 kafka-connect = ["dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
-pg-source = ["dep:rtdb-pg-source"]
 
 [dependencies]
 rtdb-index-reader.workspace = true
@@ -51,7 +50,6 @@ rtdb-log.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-kafka = { workspace = true, optional = true }
 rtdb-kafka-connect = { workspace = true, optional = true }
-rtdb-pg-source = { workspace = true, optional = true }
 rtdb-spatial.workspace = true
 rtdb-vector.workspace = true
 rtdb-search = { workspace = true, optional = true }

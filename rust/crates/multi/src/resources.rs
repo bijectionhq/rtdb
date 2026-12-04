@@ -31,7 +31,7 @@ pub fn source_factories(credentials: &Arc<dyn rtdb_keys::storage::crypt::source_
     let mut sources = rtdb_tx::external_source::SourceFactories::new();
     #[cfg(feature = "pg-source")]
     {
-        let factory = rtdb_node::PostgresSourceFactory::new(Arc::clone(credentials), Arc::clone(memory));
+        let factory = rtdb_pg_source::PostgresSourceFactory::new(Arc::clone(credentials), Arc::clone(memory));
         sources.insert("xtdb.postgres.proto.PostgresSourceConfig".into(), Arc::new(factory));
     }
     #[cfg(feature = "kafka-connect")]

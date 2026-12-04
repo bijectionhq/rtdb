@@ -21,7 +21,7 @@ kafka-connect = ["multi", "rtdb-node/kafka-connect"]
 s3 = ["dep:rtdb-s3", "rtdb-keys/aws", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "dep:object_store", "keyhome/object-store", "keyhome/aws"]
 # Serialization audit: profile heap allocations into BIJECTION_DHAT_DIR.
 dhat-heap = ["dep:dhat"]
-pg-source = ["multi", "rtdb-node/pg-source"]
+pg-source = ["multi", "dep:rtdb-pg-source"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 all-backends = ["kafka-connect", "s3", "pg-source", "cloudwatch", "backup-object-holds"]
 
@@ -54,6 +54,7 @@ arrow-array.workspace = true
 arrow-schema.workspace = true
 serde.workspace = true
 rtdb-node.workspace = true
+rtdb-pg-source = { workspace = true, optional = true }
 rtdb-writer = { path = "../writer", optional = true }
 rtdb-erasure = { workspace = true, optional = true }
 rtdb-identity = { workspace = true, optional = true }

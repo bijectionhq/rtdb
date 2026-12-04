@@ -12,10 +12,6 @@ mod runtime;
 mod metrics;
 mod health;
 pub use health::{HealthChecks, HealthResponse};
-#[cfg(feature = "pg-source")]
-mod postgres;
-#[cfg(feature = "pg-source")]
-pub use postgres::{PostgresCredential, PostgresIndexerFactory, PostgresSourceFactory};
 #[cfg(feature = "kafka-connect")]
 mod kafka_connect;
 #[cfg(feature = "kafka-connect")]

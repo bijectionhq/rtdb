@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(pg-source): PostgreSQL ingestion owns its source factory` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-pg-source -p rtdb-host --all-features --tests`, `cargo check --locked -p rtdb-pg-source --no-default-features --lib` and `cargo test --locked -p rtdb-host --features pg-source --test postgres_source`.
+
 - `refactor(session): session polls held Store watches` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node --all-features --tests`, `cargo test --locked -p rtdb-session --lib store_watch` and `cargo test --locked -p rtdb-node --lib store_watch`.
 
 - `refactor(session): session polls held change feeds` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node --all-features --tests` and `cargo test --locked -p rtdb-node --lib changes`.

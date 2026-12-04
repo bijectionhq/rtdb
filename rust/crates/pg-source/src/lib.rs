@@ -12,6 +12,11 @@ mod token;
 mod vector_types;
 mod wire;
 
+#[cfg(feature = "ingest")]
+mod factory;
+#[cfg(feature = "ingest")]
+pub use factory::{PostgresCredential, PostgresIndexerFactory, PostgresSourceFactory};
+
 pub use config::{CONFIG_TYPE, DIRECT_MIRROR_TYPE, Remote, SourceConfig, SslMode};
 pub use decoder::{ArrowChanges, ArrowPgTransaction, Decoder, PgTransaction, RowKind, RowOperation};
 #[cfg(feature = "ingest")]

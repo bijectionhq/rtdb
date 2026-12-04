@@ -7,7 +7,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_index_meta::{SourceBinding, SourceCursor};
 use rtdb_keys::storage::crypt::source_credentials::{SourceCredentials, SourceSecret};
 use rtdb_tx::external_source::SourceFactory;
-use rtdb_pg_source::{CONFIG_TYPE, PgIndexer, Remote, SourceConfig, SourceDriver, SourceMetricsFactory, DIRECT_MIRROR_TYPE, upstream_past};
+use crate::{CONFIG_TYPE, PgIndexer, Remote, SourceConfig, SourceDriver, SourceMetricsFactory, DIRECT_MIRROR_TYPE, upstream_past};
 use rtdb_types::{Anomaly, Result};
 
 pub trait PostgresIndexerFactory: Send + Sync {

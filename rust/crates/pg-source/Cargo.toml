@@ -7,10 +7,11 @@ publish.workspace = true
 
 [features]
 default = ["ingest"]
-ingest = ["dep:rtdb-index-meta", "dep:rtdb-expr", "dep:rtdb-tx"]
+ingest = ["dep:rtdb-index-meta", "dep:rtdb-expr", "dep:rtdb-tx", "dep:rtdb-keys", "dep:serde"]
 
 [dependencies]
 rtdb-index-meta = { workspace = true, optional = true }
+rtdb-keys = { workspace = true, optional = true }
 arrow-array.workspace = true
 arrow-schema.workspace = true
 arrow-select.workspace = true
@@ -29,6 +30,7 @@ num-bigint.workspace = true
 bigdecimal.workspace = true
 prost.workspace = true
 prost-types.workspace = true
+serde = { workspace = true, optional = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 tokio.workspace = true
 tokio-util.workspace = true

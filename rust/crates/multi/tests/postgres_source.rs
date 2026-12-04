@@ -8,7 +8,7 @@ use rtdb_types::source::CredentialRef;
 use rtdb_index_meta::{SourceBinding};
 use rtdb_keys::storage::crypt::source_credentials::{SourceCredentials, SourceSecret};
 use rtdb_format::postgres::proto::PostgresSourceConfig;
-use rtdb_node::PostgresCredential;
+use rtdb_pg_source::PostgresCredential;
 use rtdb_host::source_factories;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 

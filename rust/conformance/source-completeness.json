@@ -356,7 +356,7 @@
       "status": "reviewed",
       "conclusion": "The recorded source review covers public configuration, assignment, snapshot and resume, pgoutput, ordered import, read-back, adopted-block confirmation and cancellation.",
       "implementation_paths": [
-        "rust/crates/node/src/postgres.rs",
+        "rust/crates/pg-source/src/factory.rs",
         "rust/crates/pg-source/src/driver.rs",
         "rust/crates/pg-source/src/snapshot.rs",
         "rust/crates/pg-source/src/stream.rs",
@@ -365,7 +365,7 @@
         "rust/crates/replication/src/driver.rs"
       ],
       "evidence": {
-        "rust/crates/node/src/postgres.rs": "1b17a33ecf1f59af84aa1dfef572b09e5c4b9333f31d2c30b7c2a1bbee2447d2",
+        "rust/crates/pg-source/src/factory.rs": "1b17a33ecf1f59af84aa1dfef572b09e5c4b9333f31d2c30b7c2a1bbee2447d2",
         "rust/crates/pg-source/src/driver.rs": "c46fd1c124c0aa46e9e82ca83d2545fd5295b9ecb750a8fa6455f140bc4782e4",
         "rust/crates/pg-source/src/snapshot.rs": "177de67373d3316dff7b008b2a506bd486db479798c214adb73b05961fdbc3b2",
         "rust/crates/pg-source/src/stream.rs": "24f3c47d194ae231bdede32105bece10c303867cd7ba5a6672b1195fe4468261",

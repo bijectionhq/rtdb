@@ -80,6 +80,8 @@ No prover runs until the final pass: a written task names its checker command in
   The funded-clock shell still binds both live exact range validators and their shared refusal check.
 - proof: The seat-roll shell binds definite equivocation to the fence mark, checks the suspension release cap on covered drops and passes the sampled admission through a teardown reseal.
 
+- PostgreSQL source cut (codex-nodeslim): refresh the source-completeness review for the factory in pg-source after the deferred checks.
+  The existing hash records the historical source.
 - Node preparation cut (codex-nodeslim): refresh the source-completeness evidence for prepared reads and writes after the deferred checks.
   The manifest paths follow the statement move to session, while the review hashes still identify the historical source versions.
 
