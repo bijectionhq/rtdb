@@ -52,7 +52,7 @@ pub(super) struct ScanObject {
     pub length: u64,
     pub version: Option<PhysicalObjectVersion>,
     pub remote: Arc<dyn ObjectStore>,
-    pub query_memory: Option<Arc<rtdb_columnar::MemoryBudget>>,
+    pub query_memory: Option<Arc<rtdb_types::MemoryBudget>>,
     pub frames: Vec<FrameRange>,
     pub exact: bool,
 }

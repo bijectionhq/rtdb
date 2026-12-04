@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_base::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 
 /// An object's entity tag: what `If-Match` names.

@@ -1,6 +1,6 @@
 //! Masking marks track acknowledged erase and revocation positions.
 
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_base::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{Db, Tagged, cas, component, read};

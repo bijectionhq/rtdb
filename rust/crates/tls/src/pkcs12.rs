@@ -1,6 +1,6 @@
 use openssl::{hash::{Hasher, MessageDigest}, pkey::PKey, provider::Provider, sign::Signer, symm::{Cipher, Crypter, Mode}, x509::X509};
 use std::sync::Arc;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::Result;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};

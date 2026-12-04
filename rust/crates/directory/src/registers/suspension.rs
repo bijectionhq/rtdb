@@ -17,7 +17,7 @@ use super::{Db, Tagged, cas, component, read};
 use super::terminal::TerminalCut;
 use crate::Cell;
 use crate::store::{ConditionalStore, Put, Tag};
-use rtdb_types::{Anomaly, Result};
+use rtdb_base::{Anomaly, Result};
 
 /// One database served under one writer epoch: the head version the writer's seal installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

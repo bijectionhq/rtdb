@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::{Db, cas, component, read};
 use crate::Pool;
 use crate::store::{ConditionalStore, Put};
-use rtdb_types::Result;
+use rtdb_base::Result;
 
 /// The value of `dropped/<pool>/<db>`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -21,8 +21,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use fs2::FileExt;
 use parking_lot::Mutex;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_types::HostClock;
+use rtdb_types::{HostClock, MemoryBudget, MemoryReservation};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 

@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::{Arc, Weak}};
 use parking_lot::Mutex;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_metrics::{MetricRegistration, Registry, step::ObservedCounter, wall_time_millis};
 use rtdb_types::Result;

@@ -1,4 +1,4 @@
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_tls::{KeyStore, ProtectedKeyStore, StoreFormat, StoreUse};
 use sha1::{Digest, Sha1};
 

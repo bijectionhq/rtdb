@@ -27,10 +27,10 @@ struct Observation {
 /// Passing `None` leaves tracing disabled (and fails if a trace path was already installed).
 /// Passing `Some(path)` creates a new JSONL file (`0o600` on Unix) and enables recording into it;
 /// re-installing the same path succeeds, while installing a different path fails.
-pub fn install(path: Option<PathBuf>) -> rtdb_types::Result<()> {
+pub fn install(path: Option<PathBuf>) -> rtdb_base::Result<()> {
     let Some(path) = path else {
         if TRACE.get().is_some() {
-            return Err(rtdb_types::Anomaly::fault(
+            return Err(rtdb_base::Anomaly::fault(
                 "rtdb.authority-trace/already-installed",
                 "A authority trace path was already installed",
             ));
@@ -41,7 +41,7 @@ pub fn install(path: Option<PathBuf>) -> rtdb_types::Result<()> {
         return if existing.path == path {
             Ok(())
         } else {
-            Err(rtdb_types::Anomaly::fault(
+            Err(rtdb_base::Anomaly::fault(
                 "rtdb.authority-trace/already-installed",
                 "A different authority trace path was already installed",
             ))
@@ -55,7 +55,7 @@ pub fn install(path: Option<PathBuf>) -> rtdb_types::Result<()> {
         options.mode(0o600);
     }
     let file = options.open(&path).map_err(|error| {
-        rtdb_types::Anomaly::fault(
+        rtdb_base::Anomaly::fault(
             "rtdb.authority-trace/open-failed",
             format!("Could not start the authority trace at {}: {error}", path.display()),
         )
@@ -66,7 +66,7 @@ pub fn install(path: Option<PathBuf>) -> rtdb_types::Result<()> {
             if TRACE.get().is_some_and(|existing| existing.path == path) {
                 Ok(())
             } else {
-                Err(rtdb_types::Anomaly::fault(
+                Err(rtdb_base::Anomaly::fault(
                     "rtdb.authority-trace/already-installed",
                     "A different authority trace path was already installed",
                 ))

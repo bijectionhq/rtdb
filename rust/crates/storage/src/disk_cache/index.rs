@@ -3,7 +3,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet, HashMap, VecDeque}, ops::Range, sync::Arc};
 
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use tokio::sync::watch;
 
 use super::{Geometry, unversioned_key, fetch::{Fetch, Subscription}, policy::{Candidate, Fate, MAXIMUM_HITS, Policy}, region::{HEADER, Log, Placed, Region, Reopened}};

@@ -5258,7 +5258,7 @@ dependencies = [
  "aws-sdk-s3",
  "aws-types",
  "parking_lot",
- "rtdb-types",
+ "rtdb-base",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5897,7 +5897,7 @@ dependencies = [
  "libc",
  "parking_lot",
  "prost",
- "rtdb-columnar",
+ "rtdb-base",
  "rtdb-observe",
  "rtdb-types",
  "serde",
@@ -6039,7 +6039,7 @@ name = "rtdb-observe"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "rtdb-types",
+ "rtdb-base",
 ]
 
 [[package]]
@@ -6637,7 +6637,6 @@ dependencies = [
  "percent-encoding",
  "ring",
  "rtdb-affinity",
- "rtdb-columnar",
  "rtdb-crypt",
  "rtdb-directory",
  "rtdb-format",
@@ -6718,7 +6717,6 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "openssl",
- "rtdb-columnar",
  "rtdb-types",
  "sha1 0.10.6",
  "subtle",

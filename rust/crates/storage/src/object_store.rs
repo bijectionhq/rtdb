@@ -176,7 +176,7 @@ pub struct ScanRead {
     pub length: u64,
     pub version: Option<rtdb_types::PhysicalObjectVersion>,
     pub ranges: Vec<ScanRange>,
-    pub query_memory: Option<Arc<rtdb_columnar::MemoryBudget>>,
+    pub query_memory: Option<Arc<rtdb_types::MemoryBudget>>,
 }
 
 pub type ScanSink = Box<dyn FnMut(Range<u64>, RetainedBytes) -> Result<()> + Send>;

@@ -6,7 +6,7 @@
 //! than writing a different line. `tracing` events carry no exception or marker, so those resolvers resolve to nothing.
 
 use chrono::{DateTime, Datelike, FixedOffset, Offset, TimeZone, Timelike, Utc};
-use rtdb_types::{Anomaly, Result};
+use rtdb_base::{Anomaly, Result};
 use serde_json::{Map, Value};
 use tracing::Level;
 

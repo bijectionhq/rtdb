@@ -14,7 +14,7 @@ use std::{fmt, net::SocketAddr, ops::Range, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use tokio::sync::Semaphore;
 
 use crate::{ObjectKey, Result};

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::{Db, cas, component, read};
 use crate::Cell;
 use crate::store::{ConditionalStore, Put};
-use rtdb_types::Result;
+use rtdb_base::Result;
 
 /// The value of `parked-seal/<cell>/<db>`: a writer seal with its segment genesis, as `rtdb_db::WriterSeal::bytes`
 /// encodes them.

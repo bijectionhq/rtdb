@@ -12,9 +12,9 @@ checkpoint-bench = []
 dst = []
 
 [dependencies]
+rtdb-base.workspace = true
 rtdb-observe.workspace = true
 rtdb-types.workspace = true
-rtdb-columnar.workspace = true
 keyhome.workspace = true
 tokio.workspace = true
 bytes.workspace = true

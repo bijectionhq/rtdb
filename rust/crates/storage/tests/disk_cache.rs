@@ -2,7 +2,7 @@ use std::{future::{Future, poll_fn}, ops::Range, path::Path, pin::Pin, sync::{Ar
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures::StreamExt;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_storage::{Error, FrameRange, MemoryStore, ObjectKey, ObjectRead, ObjectStore, ObservedRead, ReadReservation, Result, StoredObject, cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
 use rtdb_storage::ReservedReads;
 use rtdb_storage::object_store::{ScanFetch, ScanSink};

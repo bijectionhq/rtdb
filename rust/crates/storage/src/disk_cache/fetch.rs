@@ -1,6 +1,6 @@
 use std::{ops::Range, sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}}};
 
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -140,7 +140,7 @@ impl Drop for Subscription {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use tokio_util::sync::CancellationToken;
 
     use super::Fetch;

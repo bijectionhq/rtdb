@@ -3,9 +3,8 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use parking_lot::Mutex;
 use prost::Message;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
-use rtdb_types::{Anomaly, Result};
+use rtdb_base::{Anomaly, MemoryBudget, MemoryReservation, Result};
 use tokio::sync::Notify;
 
 pub struct CursorPull(Instant);

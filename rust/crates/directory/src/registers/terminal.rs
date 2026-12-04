@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use super::{Db, Tagged, cas, component, read};
 use crate::Cell;
 use crate::store::{ConditionalStore, Put, Tag};
-use rtdb_types::Result;
+use rtdb_base::Result;
 
 /// A position of the database's history and the time of its last batch at or below it: `None` where no batch at or below
 /// it assigned one, as an empty log or a root with no batch of its own reads.

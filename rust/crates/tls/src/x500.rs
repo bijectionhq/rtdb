@@ -1,5 +1,5 @@
 use std::{borrow::Cow, fmt::Write, sync::Arc};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::Result;
 use unicode_normalization::UnicodeNormalization;
 use crate::{TlsError, TlsResult, invalid};

@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use aws_sdk_s3::Client;
 use aws_sdk_s3::error::{ProvideErrorMetadata, SdkError};
 use aws_sdk_s3::primitives::ByteStream;
-use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result};
+use rtdb_base::{Anomaly, AnomalyCategory, OverloadCause, Result};
 
 use crate::store::{ConditionalStore, Expect, Put, Tag, check_key};
 

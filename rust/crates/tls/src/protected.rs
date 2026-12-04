@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 use openssl::{pkey::{Id, PKey}, x509::X509};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, Result};
 use zeroize::Zeroizing;
 use super::{JksEntry, KeyStore, TlsError, TlsResult, invalid, x500::lowercase_utf16};
