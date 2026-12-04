@@ -38,6 +38,7 @@ jobs:
           python3 verification/rtdb/check_inventory.py
           python3 verification/rtdb/shell_gate.py
           python3 verification/rtdb/check_retired_names.py
+          python3 verification/rtdb/check_verus_bindings.py --self-test
       - name: Install ripgrep
         run: sudo apt-get update && sudo apt-get install -y ripgrep
       - name: Check the IDEAL vocabulary

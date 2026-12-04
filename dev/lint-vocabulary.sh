@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fails if a word IDEAL §12 renamed appears in rust/, dev/doc/, allium/ or aws/, if `drift_micros` is read outside the Store ordering clock,
 # if the node's clock is read where erasure, collection or hold code judges a deadline, or if a field a positional
-# encoding may reach is skipped while serializing.
+# encoding may reach is skipped while serializing, or if a Verus area's bindings to source no longer resolve.
 # Logkeeper's and Bijection's own names (`journal_contract`, `journal_history`, Logkeeper's `JournalId`, the store's
 # `place_journal_at` and `owned.journal`, the `signed-journal-v2` capability) and third-party text are not ours to rename.
 set -uo pipefail
@@ -190,5 +190,8 @@ fi
 # verification/, bindings/, allium/, dev/doc/ and docs/ cite no new path, crate or module that does not exist, and no
 # new effect enters a pure crate and no new read of the node's clock enters a kernel crate.
 python3 -I -B tools/crate-graph/check.py || failed=1
+
+# A Verus area whose required function, mutation `find` or `#[path]` source no longer resolves (static; no Verus run).
+python3 -I -B verification/rtdb/check_verus_bindings.py || failed=1
 
 exit $failed
