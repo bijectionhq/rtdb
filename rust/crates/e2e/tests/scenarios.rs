@@ -631,30 +631,31 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     node.kill().await;
 }
 
-// An idle awake database's roll drops the old segment.
+// An idle awake database's roll drops the old segment, and with it the erased row's log copy.
 // Setup: one cell, one node, D_SEG shortened through the harness.
 // Actions and assertions:
-// 1. Create D, write (1,"first segment"): `Hot { S1 }`.
+// 1. Create D, write (1,"erased"), erase row 1: `Hot { S1 }`.
 // 2. Let D_SEG pass: the writer rolls S1 -> S2. Nothing is written after the roll.
 // 3. Within D_SEG + flush + drop, S1's K_S is retired as an independent key-home reader sees it, and a read of S1
-//    through the log is `Punctured`: S1's log copy is gone with no further write and no park.
-// Must NOT happen: S1's K_S kept until the database's next write or its park.
+//    through the log is `Punctured`: the erased row's log copy is gone with no further write and no park.
+// Must NOT happen: S1's K_S kept until the database's next write or its park; the erased row read back.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the roll to cover S1 on its own: the reseal's flush (multi Agent::reseal) cuts its pending root with a `through` in the sealed S1, which Logkeeper's checkpoint refuses NotFound (rtdb/unknown-database) until it accepts a sealed predecessor's position"]
 async fn an_idle_awake_databases_roll_drops_the_old_segment_and_its_log_copy() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
     let db = node.create("orders").await.unwrap();
-    node.put(db, &[(1, "first segment")]).await.unwrap();
+    node.put(db, &[(1, "erased")]).await.unwrap();
+    node.erase(db, &[1]).await.unwrap();
     let (Head::Hot { segment: s1, genesis: g1, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
 
     // Only the roll's own writes: none once the head names S2.
     let s2 = rolled_past(&node, db, s1).await;
     assert!(retired(&cell, s1).await, "the roll's flush covers and drops S1, with no write after it");
     assert!(matches!(cell.segment_key(POOL, s2).await.unwrap(), SegmentKey::Present(_)), "S2 keeps its K_S");
-    assert_eq!(node.read_segment(&SegmentRef::new(g1), Lsn(1)).await, Err(LogError::Punctured));
+    assert_eq!(node.read_segment(&SegmentRef::new(g1), Lsn(1)).await, Err(LogError::Punctured), "the erased row's log copy is unreadable");
     let session = node.session(db).await.unwrap();
-    assert_eq!(written(&session).await, docs(&[(1, "first segment")]), "every row still reads, from the root");
+    assert_eq!(written(&session).await, BTreeMap::new(), "the erased row reads absent, from the root");
     node.kill().await;
 }
 
