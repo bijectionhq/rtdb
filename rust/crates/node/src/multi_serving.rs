@@ -25,11 +25,13 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::serving::{
-    CustodyScan, QueryHead, QuerySource, QueryView, ROW_VISIBILITY,
+    CustodyScan, QueryHead, QueryView, ROW_VISIBILITY,
     Adapter, AttachmentHealth, Custody, Health, Lifecycle, RowVisibility, Workload, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface,
     TimedStoreAppend, TimedStoreReceipt,
-    change_page, claim_scope, cut, require_unlabelled_store,
+    change_page, claim_scope, require_unlabelled_store,
 };
+use rtdb_session::cut::{self, QuerySource};
+
 use crate::{Database, DatabaseCatalog};
 
 mod derived;
@@ -1067,7 +1069,7 @@ impl Workload for MultiServing {
                     _ => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-ahead",
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
                 };
-                let selected = crate::serving::cut::exact(&head, &self.storage, basis).await?;
+                let selected = rtdb_session::cut::exact(&head, &self.storage, basis).await?;
                 let snapshot = cut::read(&head, selected, &source.reads).await?;
                 Ok(QueryView {
                     snapshot,
@@ -1535,7 +1537,7 @@ mod tests {
 
     use super::*;
     use rtdb_testkit::placed::{FixedWitnesses, TestCell};
-    use crate::serving::cut::Reads;
+    use rtdb_session::cut::Reads;
     use rtdb_session::{ChangeImages, ChangeKind};
 
     fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {
@@ -1992,7 +1994,7 @@ mod tests {
         assert_eq!(scope.cut.basis, first.basis);
         reader.check_retained_delivery(&cancellation).await.unwrap();
         let storage = Arc::clone(&buffers);
-        let context = |snapshot, residency: Option<cut::HeadResidency>| {
+        let context = |snapshot, residency: Option<cut::HeadResidency<QueryHead>>| {
             let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![snapshot], Arc::clone(&storage), rtdb_index_reader::open_source))]), false).unwrap();
             let catalog = match residency {
                 Some(residency) => catalog.with_statement_residency(Arc::new(residency)),

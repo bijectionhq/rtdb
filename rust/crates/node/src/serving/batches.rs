@@ -72,10 +72,10 @@ pub(crate) async fn read(
     } else {
         tables.iter().cloned().collect()
     };
-    let scanned = super::cut::Reads::Tables(tables.clone());
+    let scanned = rtdb_session::cut::Reads::Tables(tables.clone());
     let from = Cut { basis: Basis::new(current.basis.database_id(), after), system_time: window.from };
-    super::cut::require_erasures_masked(head, from, &scanned).await?;
-    let snapshot = super::cut::read(head, current, &scanned).await?;
+    rtdb_session::cut::require_erasures_masked(head, from, &scanned).await?;
+    let snapshot = rtdb_session::cut::read(head, current, &scanned).await?;
     let erased = snapshot.lineage_erasures();
     let mut admission = rtdb_index_reader::read_admission(CHANGE_READ_BYTES)?;
     let cancellation = CancellationToken::new();

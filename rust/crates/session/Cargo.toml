@@ -32,6 +32,7 @@ rtdb-expr.workspace = true
 rtdb-format.workspace = true
 rtdb-index.workspace = true
 rtdb-index-meta.workspace = true
+rtdb-index-snapshot.workspace = true
 rtdb-index-store.workspace = true
 rtdb-log.workspace = true
 rtdb-observe.workspace = true
@@ -48,6 +49,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-index-pages.workspace = true
 rtdb-index-live.workspace = true
 rtdb-store.workspace = true
 rtdb-testkit.workspace = true

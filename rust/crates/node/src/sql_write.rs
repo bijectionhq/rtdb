@@ -20,7 +20,9 @@ use tokio_util::sync::CancellationToken;
 use rtdb_session::{FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, QueryCapture, ResolveAttempt, ResolvedWrite, RetryKey, TransactionCapture, complete_write};
 
 use crate::{Database, PlacedQueryCapture};
-use crate::serving::{QuerySource, ServingDriver, claim_scope, cut::Reads};
+use rtdb_session::cut::{QuerySource, Reads};
+
+use crate::serving::{ServingDriver, claim_scope};
 
 pub struct PlacedWrite {
     attachment: Weak<Database>,

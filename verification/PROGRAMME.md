@@ -527,7 +527,7 @@ Work waiting on erasure returns `rtdb/erasure-pending` with SQLSTATE `40001` or 
 A punctured unit key surfaces as the `rtdb/unit-unreadable` storage fault, with SQLSTATE `XX000` or Flight SQL `Internal` when the read law cannot account for the lost rows. [Pgwire error mapping](../rust/crates/pgwire/src/error.rs) · [Flight SQL error mapping](../rust/crates/native-api/src/error.rs)
 The scan omits versions covered by an erasure at the admitted cut.
 The keyring opener reports `rtdb/unit-key-missing` when its keyring is absent and `rtdb/unit-unreadable` for a punctured page or retired keyring. [Keyring opener](../rust/crates/keys/src/keyrings.rs)
-A Multi read at an older cut receives `rtdb/erasure-pending` when a scanned table has a later erase and a file that still needs its rewrite. [Read admission](../rust/crates/node/src/serving/cut.rs)
+A Multi read at an older cut receives `rtdb/erasure-pending` when a scanned table has a later erase and a file that still needs its rewrite. [Read admission](../rust/crates/session/src/cut.rs)
 The current Multi cases expect the erased row to be absent in a successful older-cut read after the rewrite, and when the erase needs no file rewrite.
 An acknowledged erase hides its rows at every cut of the issuer, older cuts included, before any rewrite (ER-2), and a read its masks do not yet cover refuses `rtdb/erasure-pending` (ER-3).
 The verification gate must distinguish that refusal from an empty successful answer while preserving unaffected answers. [Multi read cases](../rust/crates/node/src/multi_serving.rs) · [Erasure laws](kernel/6-erasure.md)

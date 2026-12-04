@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(storage): own retained-root registration and disposal records` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-keys --lib root_registry && cargo test --locked -p rtdb-writer --lib reclamation && cargo check --locked -p rtdb-erasure -p rtdb-index -p rtdb-tx --tests`.
+- `refactor(session): session owns held cut selection` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-session --lib cut::tests`, `cargo test --locked -p rtdb-node --lib capture_tests`, and `cargo check --locked -p rtdb-node -p rtdb-flight-sql -p rtdb-ffi -p rtdb-e2e --all-features --tests`.
 
 - `refactor(maintenance): own artefact job planning` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-maintenance --test artefacts && cargo check --locked -p rtdb-node -p rtdb-writer --tests`.
 - `refactor(adapter-server): own adapter protocol framing` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-adapter-server --lib protocol; cargo check --locked -p rtdb-host -p rtdb-adapter-server --all-features --tests.

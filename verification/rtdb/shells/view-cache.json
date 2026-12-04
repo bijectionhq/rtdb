@@ -44,7 +44,7 @@
       }
     },
     {
-      "paths": ["rust/crates/node/src/serving/cut.rs"],
+      "paths": ["rust/crates/session/src/cut.rs"],
       "require": {
         "serving passes the captured head and cut to the index read": "(?s)pub async fn read\\(head: &HeadState, cut: Cut, reads: &Reads\\) -> Result<Read> \\{\\s*rtdb_index::read::read\\(&head\\.make_resident\\(&reads\\.tables\\(head\\)\\?\\)\\.await\\?, None, cut\\)",
         "statement residency retains a typed read at the captured cut": "(?s)pub async fn resident\\(read: &QueryHead, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*let resident = self::read\\(&read\\.head, read\\.cut, &Reads::Tables\\(tables\\.to_vec\\(\\)\\)\\)\\.await\\?;(?:(?!\\n\\}).)*?let cap = resident\\.tx_basis\\(\\)\\.map\\(\\|_\\| read\\.cut\\.system_time\\);\\s*resident\\.with_system_time_cap\\(cap\\)\\s*\\}",

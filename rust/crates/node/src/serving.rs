@@ -1,8 +1,9 @@
+use rtdb_session::cut::QuerySource;
 use rtdb_index_store::holds::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_keys::storage::crypt::tokens::{PageToken, TokenAuthority};
+use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_index::{head::HeadState, read::Read};
 use rtdb_index_store::{KeyRange, StorePage, StoreRead, closure_fence::ClosureMarkerReads, closure_fence::closure_marker_ranges, closure_fence::needs_closure_check, sizes::StorageSizes};
 use rtdb_index_meta::{FoldMeta, Cut};
@@ -25,7 +26,6 @@ use tokio_util::sync::CancellationToken;
 pub(crate) mod batches;
 pub(crate) mod custody;
 pub mod custody_release;
-pub mod cut;
 #[cfg(test)]
 mod reads;
 mod sizes;
@@ -35,31 +35,6 @@ mod visibility;
 pub use custody::{ConfirmedCustodyOccurrence, CustodyInventory, CustodyScan};
 pub use visibility::{ScopedLabels, ServingScope, ROW_VISIBILITY};
 pub(crate) use rtdb_index_meta::ScopedHold;
-
-#[derive(Clone)]
-pub struct QuerySource {
-    pub at: At,
-    pub reads: cut::Reads,
-    continued: Option<Basis>,
-}
-
-impl QuerySource {
-    /// A read whose cut the history window has yet to admit.
-    pub fn new(at: At, reads: cut::Reads) -> Self {
-        Self { at, reads, continued: None }
-    }
-
-    /// A later page at the cut of `page`, which this server sealed and has just opened.
-    /// It is gated as a fresh read is: below the history floor its versions may already be compacted away.
-    pub fn continuing(page: &PageToken, reads: cut::Reads) -> Self {
-        Self { at: At::Exactly(page.basis), reads, continued: Some(page.basis) }
-    }
-
-    /// Whether this read continues a page at exactly the cut it was opened at.
-    pub fn continues(&self) -> bool {
-        self.continued.is_some_and(|basis| self.at == At::Exactly(basis))
-    }
-}
 
 /// The head a session capture reads against and the cut it selected there: each of its statements makes its own tables
 /// resident against the head.

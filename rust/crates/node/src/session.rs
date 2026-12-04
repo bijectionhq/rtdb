@@ -4,7 +4,9 @@ use rtdb_index_meta::Cut;
 use rtdb_session::{HeldQueryRead, QueryCapture, SessionCapture};
 use rtdb_types::{Result, TableRef};
 
-use crate::{Database, serving::{QueryHead, cut}};
+use rtdb_session::cut;
+
+use crate::{Database, serving::QueryHead};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlacedQueryCapture(pub(crate) QueryCapture<Database, QueryHead>);
@@ -22,7 +24,7 @@ impl HeldQueryRead for QueryHead {
     fn cut(&self) -> Cut { self.cut }
 
     async fn resident(&self, tables: &[TableRef]) -> Result<Read> {
-        cut::resident(self, tables).await
+        cut::resident(&self.head, self.cut, tables).await
     }
 }
 
@@ -49,7 +51,8 @@ mod capture_tests {
     };
 
     use rtdb_session::{CaptureResidency, LogQueryCapture};
-    use crate::serving::{QueryHead, cut::{self, HeadResidency}};
+    use crate::serving::QueryHead;
+    use rtdb_session::cut::{self, HeadResidency};
     use rtdb_session::{ChangeImages, ChangeOrder, Changes};
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }

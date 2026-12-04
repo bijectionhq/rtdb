@@ -9,9 +9,36 @@ use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, TableRef, rtdb
 
 use rtdb_index_reader::basis_ahead;
 
-use super::QueryHead;
+use rtdb_keys::storage::crypt::tokens::PageToken;
+
+use crate::HeldQueryRead;
 
 /// The tables a read scans, which its snapshot makes resident.
+#[derive(Clone)]
+pub struct QuerySource {
+    pub at: At,
+    pub reads: Reads,
+    continued: Option<Basis>,
+}
+
+impl QuerySource {
+    /// A read whose cut the history window has yet to admit.
+    pub fn new(at: At, reads: Reads) -> Self {
+        Self { at, reads, continued: None }
+    }
+
+    /// A later page at the cut of `page`, which this server sealed and has just opened.
+    /// It is gated as a fresh read is: below the history floor its versions may already be compacted away.
+    pub fn continuing(page: &PageToken, reads: Reads) -> Self {
+        Self { at: At::Exactly(page.basis), reads, continued: Some(page.basis) }
+    }
+
+    /// Whether this read continues a page at exactly the cut it was opened at.
+    pub fn continues(&self) -> bool {
+        self.continued.is_some_and(|basis| self.at == At::Exactly(basis))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Reads {
     Tables(Vec<TableRef>),
@@ -105,32 +132,32 @@ pub async fn read(head: &HeadState, cut: Cut, reads: &Reads) -> Result<Read> {
 }
 
 /// `read`'s partition with `tables` resident.
-pub async fn resident(read: &QueryHead, tables: &[TableRef]) -> Result<Read> {
-    let resident = self::read(&read.head, read.cut, &Reads::Tables(tables.to_vec())).await?;
+pub async fn resident(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<Read> {
+    let resident = self::read(head, cut, &Reads::Tables(tables.to_vec())).await?;
     // A head read is left uncapped, and this replaces a partition `with_wire_cut` capped even there.
-    let cap = resident.tx_basis().map(|_| read.cut.system_time);
+    let cap = resident.tx_basis().map(|_| cut.system_time);
     resident.with_system_time_cap(cap)
 }
 
 /// The statement residency of a query context that captured only `database`, read against one head.
-pub struct HeadResidency {
-    read: QueryHead,
+pub struct HeadResidency<R> {
+    read: R,
     database: String,
 }
 
-impl HeadResidency {
-    pub fn new(read: QueryHead, database: impl Into<String>) -> Self {
+impl<R> HeadResidency<R> {
+    pub fn new(read: R, database: impl Into<String>) -> Self {
         Self { read, database: database.into() }
     }
 }
 
 #[async_trait::async_trait]
-impl rtdb_query::StatementResidency for HeadResidency {
+impl<R: HeldQueryRead> rtdb_query::StatementResidency for HeadResidency<R> {
     async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Option<Vec<Read>>> {
         if database != self.database {
             return Err(Anomaly::fault("rtdb/head-residency", "The statement scans a database its context did not capture"));
         }
-        Ok(Some(vec![resident(&self.read, tables).await?]))
+        Ok(Some(vec![self.read.resident(tables).await?]))
     }
 }
 

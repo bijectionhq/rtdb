@@ -42,7 +42,7 @@ impl CatalogRuntime for NodeCatalogRuntime {
         let Ok(database) = self.node.catalog.database("xtdb") else { return empty(); };
         let memberships = TableRef::new("xt", "role_membership");
         let head = database.serving_driver().query_head(At::Latest, self.node.factory.clock.now(), &self.cancellation).await?;
-        let read = crate::serving::cut::read(&head.head, head.cut, &crate::serving::cut::Reads::Tables(vec![memberships.clone()])).await?;
+        let read = rtdb_session::cut::read(&head.head, head.cut, &rtdb_session::cut::Reads::Tables(vec![memberships.clone()])).await?;
         if !read.snapshot().contains_table(&memberships) { return empty(); }
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![read], Arc::clone(&database.storage), rtdb_index_reader::open_source))]), false)?;
         let context = QueryContext::with_owner(catalog, Arc::clone(&self.node.factory.memory), self.node.factory.clock.now(), "UTC", QueryOptions::default(), &self.cancellation, &self.node.owner)?;

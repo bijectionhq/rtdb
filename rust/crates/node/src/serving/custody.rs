@@ -76,7 +76,7 @@ impl CustodyInventory<'_> {
         &self, basis: Basis, group: CustodyGroupId, commitment: [u8; 32], cancellation: &CancellationToken,
     ) -> Result<ConfirmedCustodyOccurrence<'_>> {
         let (original, occurrence) = self.head.meta.custody_read_occurrence(basis, group, commitment)?;
-        let written = super::cut::exact(&self.head, self.storage, occurrence.written).await?;
+        let written = rtdb_session::cut::exact(&self.head, self.storage, occurrence.written).await?;
         let receipt = self.custody.original_custody_receipt(&occurrence.receipt_key, occurrence.written, cancellation).await?;
         if receipt.key != occurrence.receipt_key || receipt.basis != written.basis
             || receipt.system_time != written.system_time || matches!(receipt.outcome, Outcome::Refused { .. })
@@ -381,7 +381,8 @@ mod tests {
         use tokio_util::sync::CancellationToken;
 
         use super::*;
-        use crate::serving::{cut::{self, Reads}, reads::apply_test_transaction};
+        use crate::serving::reads::apply_test_transaction;
+        use rtdb_session::cut::{self, Reads};
 
         const DATABASE_ID: [u8; 16] = [21; 16];
         const GROUP: [u8; 16] = [22; 16];

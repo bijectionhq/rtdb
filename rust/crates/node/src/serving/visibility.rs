@@ -12,6 +12,7 @@ use rtdb_types::{Anomaly, MemoryBudget, TableRef, rtdb_v1::LabelScope};
 use rtdb_index_reader::{projected, source_cut, visible_to_labels};
 
 use super::*;
+use rtdb_session::cut::QuerySource;
 
 pub const ROW_VISIBILITY: &str = "row-visibility";
 
@@ -47,7 +48,7 @@ impl ServingScope {
         let held = head.meta.retention().scoped_hold(id, self.receipt_namespace).ok_or_else(|| {
             Anomaly::new(AnomalyCategory::NotFound, "rtdb/scoped-hold", "The projected hold is unavailable")
         })?;
-        let at = super::cut::exact(head, storage, held.basis).await?;
+        let at = rtdb_session::cut::exact(head, storage, held.basis).await?;
         let publication = scoped_hold_publication(head, storage, held, at, &self.labels).await?;
         head.meta.open_scoped_hold(id, self.receipt_namespace, now(), publication.as_ref()).cloned()
     }
@@ -67,7 +68,7 @@ impl ServingScope {
                 head.cut()
             }
             At::Exactly(projected) => source_cut(head, storage, memory, &self.labels, projected).await?,
-            At::AsOf(_) => super::cut::resolve(head, storage, source.at).await?,
+            At::AsOf(_) => rtdb_session::cut::resolve(head, storage, source.at).await?,
         };
         let basis = projected(head, storage, memory, &self.labels, raw).await?;
         if let Some(id) = self.hold {
@@ -81,7 +82,7 @@ impl ServingScope {
             .filter_map(|(table, definition)| definition.visibility.clone().map(|visibility| (table.clone(), visibility)))
             .collect();
         let view = QueryView {
-            snapshot: super::cut::read(head, raw, &source.reads).await?, cut: Cut { basis, system_time: raw.system_time }, claim: None,
+            snapshot: rtdb_session::cut::read(head, raw, &source.reads).await?, cut: Cut { basis, system_time: raw.system_time }, claim: None,
             custody_groups: BTreeSet::new(), custody_contributors: Some(BTreeSet::new()),
             scoped_source_basis: Some(raw.basis),
             label_filter: Some(ScopedLabels { scope: self.labels.clone(), governed }), custody_scan: None, key_generation: None,

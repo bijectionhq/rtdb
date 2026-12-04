@@ -619,7 +619,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
         async fn query(
             &self,
-            source: rtdb_node::serving::QuerySource,
+            source: rtdb_session::cut::QuerySource,
             track: bool,
             now: Timestamp,
             cancellation: &tokio_util::sync::CancellationToken,

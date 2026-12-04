@@ -377,7 +377,7 @@ impl Node {
             }
         };
         let read = &capture.read;
-        let unloaded = crate::serving::cut::read(&read.head, read.cut, &crate::serving::cut::Reads::Tables(Vec::new())).await?;
+        let unloaded = rtdb_session::cut::read(&read.head, read.cut, &rtdb_session::cut::Reads::Tables(Vec::new())).await?;
         let context = self.placed_context(database, &held, unloaded.clone(), basis, cut, cancellation)?;
         let guard = Arc::new(crate::multi_serving::MultiSqlDelivery {
             clock: self.runtime_clock,
@@ -440,7 +440,7 @@ impl Node {
         // not refuse it.
         let head = tokio::time::timeout(catch_up, database.serving_driver().query_head(At::Exactly(basis), self.now(), cancellation));
         let head = cancellation.run_until_cancelled(head).await.ok_or_else(cancelled)?.map_err(|_| missed())??;
-        let read = crate::serving::cut::read(&head.head, head.cut, &crate::serving::cut::Reads::Tables(Vec::new())).await?
+        let read = rtdb_session::cut::read(&head.head, head.cut, &rtdb_session::cut::Reads::Tables(Vec::new())).await?
             .with_system_time_cap(Some(fragment.basis.system_time))?;
         let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(&database.storage), rtdb_index_reader::open_source))]);
         let catalog = CatalogSnapshot::new(database.name(), snapshots, false)?;

@@ -94,7 +94,7 @@ impl Service {
         call: &Call,
         request: proto::OpenExactReadRequest,
     ) -> Result<proto::OpenExactReadResponse, Status> {
-        use rtdb_node::serving::cut::{self, Reads};
+        use rtdb_session::cut::{self, Reads};
         use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
 
         let route = self.follower().ok_or_else(|| error::unsupported(FEATURE))?;

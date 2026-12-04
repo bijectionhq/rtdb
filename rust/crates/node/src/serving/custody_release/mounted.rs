@@ -20,12 +20,12 @@ use super::epoch_retirement::{EpochEvidenceSource, EpochRetirement, page::confir
 use super::survivor_readiness::confirms_survivor_readiness;
 use crate::{
     Database, DatabaseCatalog,
-    serving::{QuerySource, QueryView},
+    serving::QueryView,
 };
 
 mod inherited;
 
-use rtdb_session::CustodyContributors;
+use rtdb_session::{CustodyContributors, cut::QuerySource};
 
 #[derive(Clone)]
 pub struct CustodyProviderInstallation {
