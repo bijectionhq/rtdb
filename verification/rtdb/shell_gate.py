@@ -420,6 +420,32 @@ class ShellTests(unittest.TestCase):
             prepare, (f"{cas};\n{prepare}",), source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
         )
 
+    def test_logkeeper_competing_seals_must_use_the_expected_tag(self):
+        if self.logkeeper_root is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        cas = "self.put_head(&record, Condition::Matches(tag)).await"
+        self.check_rejected_replacements(
+            "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
+            cas, (cas.replace("Condition::Matches(tag)", "Condition::Any"),),
+            source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
+        )
+
+    def test_logkeeper_certifies_its_own_fence_end(self):
+        if self.logkeeper_root is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        end = ".map(|(_, s)| s.accepted)\n            .max()"
+        verifies = "certificate.admits(segment, end, &chain, false, self.verifier())?;"
+        certificate = "fence: r.certificate.clone(),"
+        for law, original, changed in (
+            ("each attempt derives the recovered end from its own fenced quorum", end, end.replace(".max()", ".min()")),
+            ("recovery verifies its certificate against the chosen segment chain and end", verifies, ""),
+            ("the hot successor carries this attempt's certificate for its predecessor", certificate, "fence: other_certificate,"),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-seat-roll", law, original, (changed,),
+                source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
+            )
+
     def test_source_can_ingest_the_exact_next_position(self):
         bound = "(Self::Pg(next), SourcePosition::Pg(at)) => Ok(at >= *next),"
         self.check_rejected_replacements(

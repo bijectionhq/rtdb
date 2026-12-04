@@ -209,6 +209,7 @@ theorem keepers_quorums_intersect (acked fenced : Quorum) :
     first | exact ⟨0, by decide, by decide⟩ | exact ⟨1, by decide, by decide⟩ | exact ⟨2, by decide, by decide⟩
 
 structure FenceCut where
+  predecessor : Nat
   quorum : Quorum
   accepted : Nat → Nat
   through : Nat
@@ -216,10 +217,58 @@ structure FenceCut where
 
 theorem the_fencers_end_covers_every_acknowledged_append
     (acked : Quorum) (certificate : FenceCut) (position : Nat)
-    (accepted : ∀ keeper ∈ acked.members, position ≤ certificate.accepted keeper) :
+    (accepted : ∀ keeper ∈ acked.members, keeper ∈ certificate.quorum.members →
+      position ≤ certificate.accepted keeper) :
     position ≤ certificate.through := by
   obtain ⟨keeper, acknowledged, fenced⟩ := keepers_quorums_intersect acked certificate.quorum
-  exact Nat.le_trans (accepted keeper acknowledged) (certificate.includes keeper fenced)
+  exact Nat.le_trans (accepted keeper acknowledged fenced) (certificate.includes keeper fenced)
+
+/-- Both attempts have reached their CAS, so the preparation required by each transition has completed. -/
+def certifiedCAS (head : Register) (expected : Nat) (replacement : Segment)
+    (certificate : FenceCut) : Option Register :=
+  if certificate.predecessor = head.segment.id then install head expected replacement true else none
+
+theorem a_seal_cannot_install_against_another_predecessor
+    (head : Register) (replacement : Segment) (certificate : FenceCut)
+    (foreign : certificate.predecessor ≠ head.segment.id) :
+    certifiedCAS head head.version replacement certificate = none := by
+  simp [certifiedCAS, foreign]
+
+theorem the_first_certified_cas_wins_and_covers_the_acknowledged_prefix
+    (head : Register) (first next : Segment) (firstFence nextFence : FenceCut)
+    (firstBinds : firstFence.predecessor = head.segment.id)
+    (nextBinds : nextFence.predecessor = head.segment.id) :
+    ∃ winner alternative,
+      certifiedCAS head head.version first firstFence = some winner ∧
+      certifiedCAS head head.version next nextFence = some alternative ∧
+      certifiedCAS winner head.version next nextFence = none ∧
+      ∀ (acked : Quorum) (position : Nat),
+        (∀ keeper ∈ acked.members, keeper ∈ firstFence.quorum.members →
+          position ≤ firstFence.accepted keeper) → position ≤ firstFence.through := by
+  let winner : Register := ⟨head.version + 1, first⟩
+  let alternative : Register := ⟨head.version + 1, next⟩
+  refine ⟨winner, alternative, ?_, ?_, ?_, ?_⟩
+  · simp [certifiedCAS, firstBinds, install, winner]
+  · simp [certifiedCAS, nextBinds, install, alternative]
+  · have stale : head.version ≠ winner.version := by
+      change head.version ≠ head.version + 1
+      omega
+    simp [certifiedCAS, install, stale]
+  · exact fun acked position accepted =>
+      the_fencers_end_covers_every_acknowledged_append acked firstFence position accepted
+
+theorem a_roll_losing_to_a_certified_fencer_tears_down_and_leaves_an_orphan
+    (head : Register) (fencer roll : Segment) (fence rollFence : FenceCut)
+    (fenceBinds : fence.predecessor = head.segment.id)
+    (rollBinds : rollFence.predecessor = head.segment.id) (returned : Bool) :
+    ∃ winner,
+      certifiedCAS head head.version fencer fence = some winner ∧
+      certifiedCAS winner head.version roll rollFence = none ∧
+      keepsSeat (raceReply false returned) = false ∧ orphan true false = true := by
+  obtain ⟨winner, _, installed, _, lost, _⟩ :=
+    the_first_certified_cas_wins_and_covers_the_acknowledged_prefix head fencer roll fence rollFence fenceBinds rollBinds
+  exact ⟨winner, installed, lost, a_lost_cas_never_keeps_the_seat returned,
+    a_prepared_genesis_that_lost_remains_an_orphan⟩
 
 def fenceEnd (accepted : Nat → Nat) (quorum : Quorum) : Nat :=
   (quorum.members.map accepted).foldl max 0
@@ -244,6 +293,8 @@ theorem different_quorums_can_recover_different_unacknowledged_tails :
 #print axioms a_fence_or_unknown_drained_after_a_clear_sample_still_blocks_roll
 #print axioms a_fencers_won_cas_leaves_the_roll_no_second_install
 #print axioms the_fencers_end_covers_every_acknowledged_append
+#print axioms the_first_certified_cas_wins_and_covers_the_acknowledged_prefix
+#print axioms a_roll_losing_to_a_certified_fencer_tears_down_and_leaves_an_orphan
 #print axioms different_quorums_can_recover_different_unacknowledged_tails
 
 end RTDB.Writer.SeatRoll

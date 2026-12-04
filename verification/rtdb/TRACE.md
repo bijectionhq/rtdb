@@ -151,7 +151,9 @@ Clause 8's local gate reads the fence flag while holding the capability exclusiv
 A lost CAS marks the old stand and the lifecycle withdraws or drops the writer, with no second in-place attempt.
 The pinned Logkeeper path records the unused genesis as an orphan, and each quorum certificate authenticates its own recovered end.
 The quorum intersection model bounds every acknowledged position by the winner's recovered end, and the original resend law excludes a local retry of `Unknown`.
-The same-certificate wording remains open because different valid quorums can include different unacknowledged tails.
+Each eligible attempt can install on the starting register, and after the first wins the other cannot install at the old version.
+The recovery proof accepts distinct certificates for the shared predecessor and covers the acknowledged prefix for either winning order, even when the unacknowledged tails differ.
+The pinned keeper, recovery and publication checks bind the signed accepted position, certificate and expected register tag.
 
 P15's predicate theorem projects the physical scans to authenticated entity identities and keyed IIDs.
 The retained-root coverage law uses the inventory of readable fork roots and the capture ordering that puts writes after a complete resolution above the erase time.
