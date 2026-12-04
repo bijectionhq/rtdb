@@ -1073,7 +1073,8 @@ impl DomainStorage {
         let mut strays = Vec::new();
         for key in candidates {
             match store.head_fresh(&key).await {
-                Ok(_) => strays.push(key),
+                // A sealed family's head reads the unit header, so an object that is no unit is present but corrupt.
+                Ok(_) | Err(rtdb_storage::Error::InvalidRange { .. } | rtdb_storage::Error::CorruptUnit { .. }) => strays.push(key),
                 Err(rtdb_storage::Error::MissingObject(_)) => {}
                 Err(error) => return Err(error.into()),
             }
