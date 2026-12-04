@@ -259,8 +259,8 @@ impl UnitStore {
         &self.keys
     }
 
-    /// The same store, sealing the units it writes as objects of the publication `keys` and tagging each published
-    /// object and catalog page with `tag` before uploading it.
+    /// The same store, sealing units with the publication `keys` and tagging objects, catalog pages and adapter
+    /// evidence with `tag` before upload.
     pub fn sealing(&self, keys: Arc<PublicationKeys>, tag: Arc<dyn UploadTag>) -> Arc<dyn ObjectStore> {
         Arc::new(Self { sealing: Some(Sealing { keys, tag }), ..self.clone() })
     }
@@ -288,11 +288,11 @@ impl UnitStore {
         if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }
         let unsealed = || Error::Task(format!("Unit {key} is written only under a publication keyring"));
         let keys = match (KeyFamily::of(key)?, &self.sealing) {
-            (KeyFamily::Object | KeyFamily::CatalogPage, Some(sealing)) => {
+            (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::AdapterEvidence, Some(sealing)) => {
                 sealing.tag.tag(key, sealing.keys.ring()).await?;
                 Ok(sealing.keys.as_ref())
             }
-            (KeyFamily::Object | KeyFamily::CatalogPage, None) => Err(Error::UntaggedUpload { key: key.to_string() }),
+            (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::AdapterEvidence, None) => Err(Error::UntaggedUpload { key: key.to_string() }),
             (KeyFamily::EraseLedger | KeyFamily::ErasurePatch, Some(sealing)) => Ok(sealing.keys.as_ref()),
             (KeyFamily::EraseLedger | KeyFamily::ErasurePatch, None) => Err(unsealed()),
             (KeyFamily::WrappedTokenKey | KeyFamily::RegistryOfNames
