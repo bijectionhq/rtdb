@@ -517,5 +517,13 @@ The scenarios are data in `SCENARIOS`.
 Today's crate graph, rebuilt from references, has no cycle.
 - Fix 2, the `rtdb-multi` split, closes a three-crate cycle: the cell's `peer` names `control`'s `Request` and `Reply` and `lifecycle_api`'s `LifecycleCall`, `databases` names `agent`'s `WriterDatabases` and `worker`'s `JobService`, and the edge's `front` and `relay` name `agent`'s `Agent` and `InUse`.
   Those six references move with the split or the split does not hold.
-- Dissolving `rtdb-db` into new crates per §7 leaves a six-crate cycle through what stays in `rtdb-db` (the `multi` and `domain` parents, 92 references into the new crates), `w-writer → w-erasure` (23, `domain::jobs` and `multi::flush` on `erase_ledger`), `w-log → w-writer` (8, `db_log` on `signed_time`) and `w-test → w-writer` (15).
+- Dissolving `rtdb-db` into new crates per §7 leaves a six-crate cycle through what stays in `rtdb-db` (the `multi` and `domain` parents, with 92 references into `w-writer` and `w-erasure`), `w-writer → w-erasure` (23, `domain::jobs` and `multi::flush` on `erase_ledger`), `w-log → w-writer` (8, `db_log` on `signed_time`) and `w-test → w-writer` (15).
 - Dissolving it into the existing band crates (`logkeeper`, `replication`, `reclaim`, `multi`, `simulation`) closes a 31-crate cycle, because those crates already sit below what `rtdb-db` depends on.
+
+### 9.3 Stale references
+
+`stalerefs.py` reads the tracked text files under `verification/`, `bindings/`, `allium/`, `dev/doc/` and `docs/`, and lists every reference that does not resolve, grouped by referring file.
+A path counts when its first segment is a top-level entry of the repository, when it starts `crates/` (read as `rust/crates/`), or when it is a `./` or `../` link, which may name a docs page without its extension.
+A `rtdb_<crate>::a::b` reference must name a workspace crate, its modules, and then an item that crate declares or re-exports.
+At this commit 771 references in 206 files do not resolve; 71 of them name one of ten crate directories that no longer exist (the Logkeeper adapter's old directory 22, the authority-record crate's 20, `keystore-file` 13), and 23 name a crate item or module that is gone.
+`stale-refs.allow` lists them by file; `stalerefs.py --check` fails on any stale reference it does not list, and reports how many listed ones now resolve, so the list only shrinks.

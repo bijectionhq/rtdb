@@ -22,6 +22,7 @@ if ((self_test)); then
   py "$here/tools/test_deaditems.py"
   py "$here/tools/test_persisted.py"
   py "$here/tools/test_modgraph.py"
+  py "$here/tools/test_stalerefs.py"
 fi
 
 (cd "$repo/rust" && cargo metadata --no-deps --offline --format-version 1) > "$out/meta.json"
@@ -44,6 +45,7 @@ step surface "$here/surface.py" "$out/meta.json" "$out"
 step ideal "$here/ideal.py" "$out"
 step whatif "$here/whatif.py" "$out"
 step modgraph "$here/modgraph.py" "$out/meta.json" "$out" --json
+step stalerefs "$here/stalerefs.py" --meta "$out/meta.json" --print
 step deadmods "$here/tools/deadmods.py" "$out/meta.json" --json "$out/deadmods.json"
 step deaditems "$here/tools/deaditems.py" "$out/meta.json" --json "$out/deaditems.json"
 echo "reports in $out"

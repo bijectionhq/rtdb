@@ -4,10 +4,11 @@ usage: check.py   (exit 1 when any check fails; each check prints its own findin
 """
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cg, persisted
+import cg, persisted, stalerefs
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _, root, crates = cg.load(cg.workspace_meta(REPO))
 failed = 0
 failed |= persisted.main(['--check'], loaded=(root, crates))
+failed |= stalerefs.main(['--check'], loaded=(root, crates))
 sys.exit(failed)
