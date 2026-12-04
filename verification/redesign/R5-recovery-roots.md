@@ -138,7 +138,7 @@ The collector resumes those intents after restart regardless of the age threshol
 A repaired local store reopened with a fresh journal can publish a catalog cut after it adopts the first checkpoint in that journal.
 The native reset regression keeps the old files with a catalog reader held across restart, then settles the durable intent after that reader has drained without another block adoption.
 The reclamation proof checks the production adoption predicate. [Reset retirement laws](../verus/reclaim_kernel/reset_retirement_laws.rs)
-TLC checks the bounded restart and release protocol. [Reset retirement model](../tla/ResetRetirement.tla)
+TLC checks the bounded restart and release protocol. [Reset retirement model](../tla/RTDBReclaim-reset-retirement.cfg)
 The L0-inventory reset still depends on the original L0 inputs, and those files stay outside automatic collection.
 
 Startup checks fresh root and table bytes and verifies the required primary extents before consuming the suffix. Exact held business views omit the receipt tables. Native local startup holds its storage recovery gate across discovery and cursor admission. Retained local repair enrollment compares the complete named primary inventory with the held serving copy and records its byte digest alongside the root and journal boundary. Both retained local replay and retained-base compactor reset check the materialized inventory against that digest before replay.
@@ -249,7 +249,7 @@ The trim grant names the exact journal and a prefix covered by its persisted dir
 An authenticated archive publication releases its suffix's hold on the live journal.
 The archive continues to protect its own capture.
 An admitted archive copy retains the original journal range through provider drain, including when the pin expires or the archive publishes while work is outstanding.
-[ReplicaTrimArchive](../tla/ReplicaTrimArchive.tla) checks both sides of the handoff and reaches physical trim while a verified archive still serves the capture.
+[ReplicaTrimArchive](../tla/RTDBReclaim-replica-archive.cfg) checks both sides of the handoff and reaches physical trim while a verified archive still serves the capture.
 
 ### Admission across physical owners
 
@@ -324,7 +324,7 @@ The hosted cell adapter rejects path deletion, so provider retirement and invent
 The bounded path-release model explored eight states and catches removing bytes by name, dropping their marker before settlement, and reopening an immutable manifest slot to delayed writes.
 [Hosted path-release model](../tla/HostedPathRelease.tla)
 Releases without a matching immutable publication witness still need a separately settled protocol for unversioned providers.
-[Retained receipt model](../tla/RetainedReleaseReceipt.tla)
+[Retained receipt model](../tla/RTDBReclaim-retained-release-receipt.cfg)
 
 ### Hosted checkpoint pack collection
 
@@ -372,7 +372,7 @@ Path-based collectors must share that authority before a namespace is enrolled, 
 The bounded model covers one key, one held read, a previously admitted create and two outstanding conditional replacement requests.
 TLC explored 62 states, rejected six unsafe changes, and reached settlement with an outstanding create and, in a separate witness, an outstanding retirement request.
 Claiming full release coverage, qualifying the bucket policy and adapter, and handling historical keys that may already have been physically reused are still runtime obligations.
-[Never-versioned retirement model](../tla/UnversionedRetirement.tla)
+[Never-versioned retirement model](../tla/RTDBReclaim-unversioned-retirement.cfg)
 
 A tag identifies the observed contents under S3's conditional write contract.
 For some S3 uploads, identical bytes at the same key can have the same tag across two publications.
@@ -456,7 +456,7 @@ The registration compares the exact residence, the fork's organization and linea
 If the owner refuses admission, the reader checks its own copy again and propagates the admission error while the copy is unavailable. Disposal can resume once admitted operations drain. A successful transfer leaves the bytes readable from the fork's own prefix.
 The local witness and the persisted hosted task identity let the existing reconciler recover abandoned admissions. An admission without usable process-death evidence is retained until the issuing worker releases it.
 Per-read registration adds directory work on inherited misses. Its latency and throughput are unmeasured.
-[Manifest model](../tla/MonotoneReferenceManifest.tla) · [Disposal interleavings](../tla/ReferenceReadDisposal.tla) · [General reader-set model](../lean/ReferenceReadDisposal.lean)
+[Manifest model](../tla/RTDBReclaim-reference-manifest.cfg) · [Disposal interleavings](../tla/ReferenceReadDisposal.tla) · [General reader-set model](../lean/ReferenceReadDisposal.lean)
 
 The revision covers publication. A shared fork must also carry a retirement generation from before it starts reading providers through the directory transaction that publishes its prepared manifest.
 Checking that the lineage currently admits publication cannot distinguish a preparation that preceded an intervening retirement.

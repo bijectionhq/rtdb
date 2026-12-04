@@ -33,7 +33,7 @@ The bounded model still represents physical trim in the original settlement sequ
 
 ## Bounded check
 
-[OffloadedReplicaReclamation](../tla/OffloadedReplicaReclamation.tla) models an ambiguous append, a live draining reader, an unrelated held position, an absent historical journal and two physical versions at a provider key.
+[OffloadedReplicaReclamation](../tla/RTDBReclaim-offloaded-replica.cfg) models an ambiguous append, a live draining reader, an unrelated held position, an absent historical journal and two physical versions at a provider key.
 The model requires a complete successor before closing replay admission. It orders the exact grant, key withdrawal, physical removal and settlement independently from active journal trim.
 The controls cover missing successor members, bypassed drain, stale admission, deletion before withdrawal, grant loss and deletion by key.
 The progress controls use an unrelated hold and a permanently absent journal. The crash witnesses cover both a lost append acknowledgement and an applied deletion whose reply was lost.

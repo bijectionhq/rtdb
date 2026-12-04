@@ -65,7 +65,7 @@ The [Lean comparison](../rtdb/RTDB/Reclaim/ReaderRetention.lean) explains why an
   - `dd5a0b0fa` registers held catalog captures with the serving residence: `rust/crates/multi/src/catalog_readers.rs`, the directory's `catalog_readers` map (`CatalogReader { owner, storage_root, replica_epoch, cut }` in `rust/crates/directory/src/lib.rs`), and Verus area `verification/verus/catalog_reader_admission`.
   - The earlier residence model checks retirement and holds. [Historical source at `aa52621d3`](https://github.com/bijectionhq/rtdb/blob/aa52621d3dd39d8ddcd349dae262d31c9170071c/verification/tla/ResidenceRetirement.tla).
   - The earlier reader model compares retention policies alongside the Lean laws above. [Historical source at `b3adb3df5`](https://github.com/bijectionhq/rtdb/blob/b3adb3df5661141f5c4e7984992d836df100d027/verification/tla/ResidenceReaderRetention.tla).
-- **Certificate and renewal evidence:** the [Lean certificate model](../lean/RetirementCertificate.lean) proves exact identity and hold preservation across arbitrary histories, under an authenticated retirement premise.
+- Under an authenticated retirement premise, the certificate proof preserves the exact identity and unrelated holds across arbitrary histories. [Certificate laws](../rtdb/RTDB/Reclaim/RetirementCertificate.lean)
   The [TLC renewal model](../tla/RenewedResidenceHold.tla) checks two observations of one ticket, a delayed renewal reply and bounded in-flight work.
   The [reclamation reader configuration](../tla/RTDBReclaim-reader.cfg) keeps the root through in-flight I/O, and its [early-release control](../tla/RTDBReclaim-release-during-io.cfg) exposes premature collection.
   The [serving lease rate proof](../rtdb/RTDB/Serve/Lease.lean) bounds stale service separately.

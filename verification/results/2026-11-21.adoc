@@ -1944,7 +1944,7 @@ Exact deletion preserves every publication required by a live hold if the authen
 An eligible unheld retirement can issue a certificate in two transitions.
 Four controls fail at the preservation theorem when a proposal ignores holds or its revision, compares only the physical key, or admits a new hold below the floor.
 Lean audited the six theorems with standard axioms only.
-The evidence is in `/private/tmp/rtdb-formal.QMjPSJsX/lean-retirement-certificate-evidence-3hq1aesf`. link:../lean/RetirementCertificate.lean[Ledger proof and acceptance program]
+The evidence is in `/private/tmp/rtdb-formal.QMjPSJsX/lean-retirement-certificate-evidence-3hq1aesf`. link:https://github.com/bijectionhq/rtdb/blob/7174d32951d766152433869456e7f31dbeeedca6/verification/lean/RetirementCertificate.lean[Historical ledger proof and acceptance program]
 
 TLC exhausted 9,074 states for one hold, four possible renewal starts, an abstract clock bounded after all valid deadlines, and at most one outstanding I/O request.
 The model separates renewal submission, ledger publication and acknowledgement.

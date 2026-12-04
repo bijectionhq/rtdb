@@ -719,7 +719,7 @@ Shared fork publication now advances a cell-local lineage revision in the direct
 That revision also advances when a fork of a fork inherits physical references from its ancestors.
 An independent copy or a refused publication preserves the revision.
 The bounded model rejects authorization of a scan overtaken by a descendant publication, and the Lean model proves that an unchanged revision preserves the reference inventory over a finite publication history.
-This evidence covers the publication mechanism. The reaper still needs to compare the revision in its authorization transaction and preserve the resulting obligations through settlement. link:../../verification/tla/SharedReferenceRevision.tla[Shared reference revision model]
+This evidence covers the publication mechanism. The reaper still needs to compare the revision in its authorization transaction and preserve the resulting obligations through settlement. link:../../verification/tla/RTDBReclaim-shared-reference-revision.cfg[Shared reference revision model]
 
 After a fork initializes its manifest, concurrent reaper edits can only withdraw the selected name-owner pairs.
 Each attempt reads a confirmed head, edits that snapshot at its immediate successor, and verifies the current head before acknowledging the withdrawal.
@@ -1004,7 +1004,7 @@ All deployed versions permitted to authorize trims must use the same hold contra
 
 The bounded model distinguishes a delayed CAS, locally observed cancellation, drained I/O, confirmed owner death, and completed physical trim.
 Lean proves that closing one modeled hold leaves the others alone and that the resulting monotone revision fences older requests.
-The local cell regression pauses a real subscriber after registration, publishes a newer checkpoint, verifies that the physical trim retains the required record, and observes the subscriber's SQL state and trim progress after release. link:../../verification/tla/ReplicaHoldLifecycle.tla[Hold lifecycle] · link:../../verification/rtdb/RTDB/Reclaim/ReplicaHoldClose.lean[Close and fencing laws]
+The local cell regression pauses a real subscriber after registration, publishes a newer checkpoint, verifies that the physical trim retains the required record, and observes the subscriber's SQL state and trim progress after release. link:../../verification/tla/RTDBReclaim-replica-reader.cfg[Hold lifecycle] · link:../../verification/rtdb/RTDB/Reclaim/ReplicaHoldClose.lean[Close and fencing laws]
 
 === Hosted catalog reader batches
 
