@@ -246,3 +246,20 @@ async fn an_injected_fault_answers_the_next_call_of_its_kind_once() {
     assert_eq!(faults.create(db(), Bytes::from_static(b"empty")).await, Err(LogError::Busy));
     assert!(faults.create(db(), Bytes::from_static(b"empty")).await.is_ok());
 }
+
+#[tokio::test]
+async fn a_witness_checks_for_the_memory_cell_and_follows_the_keepers_clocks() {
+    let log = MemoryLog::default();
+    let handle = log.as_writer(ONE);
+    let nonce = [9; 32];
+    log.set_time(5_000_000);
+    let witnessed = handle.witness(nonce).await.unwrap();
+    let time = witnessed.check(&cell(), &nonce, log.identities().as_ref()).unwrap();
+    assert_eq!((time.lo, time.hi), (5_000_000, 5_000_000));
+    assert!(witnessed.check(&cell(), &[8; 32], log.identities().as_ref()).is_err(), "a witness answers its own nonce only");
+
+    log.set_time(7_000_000);
+    log.skew(WITNESSES[2].0, 250);
+    let time = handle.witness(nonce).await.unwrap().check(&cell(), &nonce, log.identities().as_ref()).unwrap();
+    assert_eq!((time.lo, time.hi), (7_000_000, 7_000_250));
+}

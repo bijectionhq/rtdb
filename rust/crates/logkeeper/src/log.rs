@@ -21,7 +21,7 @@ pub use logkeeper_contract::next::log::{
     LOG_FORMAT, MemorySegmentKeys, open_record_payload, roll_due, root_digest, seal_record_payload, segment_key_path,
     Appended, BatchSeal, CellId, DbRef, Digest32, EMPTY_CHAIN, FenceCertificate, IdentitySignature, IdentitySigner,
     IdentityVerifier, KeeperId, LossEvidence, MEMBERS, Member, QUORUM, SegmentId, Signature, SignedFenced, Signer,
-    TimeWitness, chain_base, chain_fold, chain_fold_leaves, chain_link, chain_step, identity, leaf_digest,
+    SignedWitness, TimeWitness, Witnessed, chain_base, chain_fold, chain_fold_leaves, chain_link, chain_step, identity, leaf_digest,
     verify_signature,
 };
 
@@ -366,6 +366,9 @@ pub trait Log: Send + Sync {
     /// segment is fenced (`NotFenced`), the head does not name it, and `coverage` is a checkpoint of the database whose
     /// `through` reaches the segment's end (`Needed`, [`check_drop`]).
     fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a Checkpoint) -> BoxFuture<'a, LogResult<()>>;
+    /// Keeper-witnessed wall time for this log's cell, with no write and no segment: signed answers for `nonce` from
+    /// keepers in at least [`QUORUM`] distinct zones, which [`Witnessed::check`] verifies.
+    fn witness(&self, nonce: [u8; 32]) -> BoxFuture<'_, LogResult<Witnessed>>;
 
     /// A change feed's next step from `from` (SPEC r4 §8.1): walks the head's segment chain back to the segment that
     /// holds `from`. A position below the chain, behind a root, or trimmed is answered [`Feed::History`].

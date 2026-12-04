@@ -33,7 +33,7 @@ pub use lk::memory::MemoryKeepers;
 use super::{
     Appended, BoxFuture, CellId, Checkpoint, DbId, DbRef, Digest32, FenceCertificate, Fresh, Head, HeadVersion,
     LogApi, IdentityVerifier, Log, LogError, LogLimits, LogResult, Lsn, Member, Next, Page, PoolId,
-    Query, Record, RootBasis, RootFetch, SegmentId, SegmentKeys, SegmentRef, Versioned, WriterKey,
+    Query, Record, RootBasis, RootFetch, SegmentId, SegmentKeys, SegmentRef, Versioned, Witnessed, WriterKey,
 };
 
 /// Where the node's keeper transport finds each keeper: the address its self-advertised hint names
@@ -365,6 +365,13 @@ impl Log for LogkeeperLog {
 
     fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a Checkpoint) -> BoxFuture<'a, LogResult<()>> {
         Box::pin(async move { self.log.drop_segment(segment, coverage).await.map_err(error) })
+    }
+
+    fn witness(&self, nonce: [u8; 32]) -> BoxFuture<'_, LogResult<Witnessed>> {
+        Box::pin(async move {
+            let scope = contract::Scope { cell: self.cell.clone(), pool: self.pool.clone() };
+            self.log.witness(&scope, nonce).await.map_err(error)
+        })
     }
 }
 

@@ -10,7 +10,7 @@ use signed_logkeeper::stream::transport;
 
 pub use logkeeper_contract::{BoxFuture, CellId, KeyDigest, Lsn, NodeId, PoolId, Record};
 
-/// A database's log stream, as RTDB numbers it from the database's incarnation: Logkeeper addresses a log by its
+/// A database's log stream, as RTDB numbers it: Logkeeper addresses a log by its
 /// `DbRef` alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StreamId(pub u128);
@@ -30,6 +30,7 @@ pub enum Tenure {
     Custody,
 }
 pub use db_log::{DbLogError, Page, Result};
+pub use log::{SignedWitness, TimeWitness, Witnessed};
 
 pub mod db_log;
 pub mod log;

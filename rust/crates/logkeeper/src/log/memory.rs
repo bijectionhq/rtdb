@@ -22,7 +22,7 @@ use super::{
     Appended, BoxFuture, CellId, Checkpoint, D_SEG, DbId, DbRef, Digest32, DurablePoint, EMPTY_CHAIN, FenceCertificate,
     Fresh, Head, HeadVersion, IdentityVerifier, Key32, KeeperId, LOG_FORMAT, MAX_SEGMENT_RECORDS, Log, LogError, LogLimits, LogResult, Lsn,
     Member, Next, NodeId, Page, PoolId, Predecessor, Query, Record, RootBasis, RootFetch, SegmentGenesis, SegmentId,
-    SegmentRef, SignedFenced, Signer, TimeWitness, Versioned, WriterKey, chain_base, chain_step, check_drop, logkeeper,
+    SegmentRef, SignedFenced, SignedWitness, Signer, TimeWitness, Versioned, Witnessed, WriterKey, chain_base, chain_step, check_drop, logkeeper,
     open_record_payload, roll_due, root_digest, seal_record_payload,
 };
 
@@ -337,10 +337,19 @@ impl MemoryLog {
 
 fn ready<'a, T: Send + 'a>(value: T) -> BoxFuture<'a, T> { Box::pin(async move { value }) }
 
+/// The keepers the memory cell's directory lists, each in its own zone: the ones a witness asks. No segment's members
+/// are among them, since a segment's keepers are numbered from its nonce, which starts at 1.
+const WITNESSES: [(KeeperId, &str); 3] = [(KeeperId(0), "zone-0"), (KeeperId(1), "zone-1"), (KeeperId(2), "zone-2")];
+
+/// The one cell a memory log stands in.
+pub fn cell() -> CellId {
+    CellId::new("memory").expect("a valid cell name")
+}
+
 /// The `DbRef` a memory genesis names: one fixed cell and pool, since a memory log stands for one pool's.
 pub fn scoped(db: DbId) -> DbRef {
     DbRef {
-        cell: CellId::new("memory").expect("a valid cell name"),
+        cell: cell(),
         pool: PoolId::new("memory").expect("a valid pool name"),
         db: logkeeper_contract::next::log::DbId(db.0.as_u128()),
     }
@@ -739,6 +748,20 @@ impl Log for MemoryLogHandle {
             Ok(())
         }))
     }
+
+    fn witness(&self, nonce: [u8; 32]) -> BoxFuture<'_, LogResult<Witnessed>> {
+        ready(self.log.locked(|state| {
+            let cell = cell();
+            let answers = WITNESSES.iter()
+                .map(|(keeper, zone)| {
+                    let at_us = state.now.saturating_add(state.skew.get(keeper).copied().unwrap_or(0));
+                    SignedWitness::sign(&self.log.identities.issue(*keeper), &cell, zone, at_us, &nonce)
+                })
+                .collect::<std::io::Result<Vec<_>>>()
+                .map_err(|_| LogError::Unavailable)?;
+            Ok(Witnessed::of(answers))
+        }))
+    }
 }
 
 /// Which [`Log`] call a [`FaultLog`] fault answers.
@@ -758,6 +781,7 @@ pub enum LogCall {
     Fence,
     Checkpoint,
     DropSegment,
+    Witness,
 }
 
 /// A caller's view of a [`Log`] whose next call of an injected kind fails with the injected error, once; every other call
@@ -864,6 +888,10 @@ impl Log for FaultLog {
 
     fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a Checkpoint) -> BoxFuture<'a, LogResult<()>> {
         match self.fault(LogCall::DropSegment) { Some(error) => ready(Err(error)), None => self.inner.drop_segment(segment, coverage) }
+    }
+
+    fn witness(&self, nonce: [u8; 32]) -> BoxFuture<'_, LogResult<Witnessed>> {
+        match self.fault(LogCall::Witness) { Some(error) => ready(Err(error)), None => self.inner.witness(nonce) }
     }
 }
 
