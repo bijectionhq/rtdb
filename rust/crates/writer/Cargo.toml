@@ -55,7 +55,7 @@ zeroize = "1"
 
 [dev-dependencies]
 rtdb-search.workspace = true
-rtdb-identity = { workspace = true, features = ["test-util"] }
+rtdb-testkit.workspace = true
 async-trait.workspace = true
 rtdb-writer = { path = ".", features = ["test-util"] }
 keyhome = { workspace = true, features = ["logkeeper"] }

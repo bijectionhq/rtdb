@@ -9,7 +9,6 @@
 //! a CSR over that same key.
 //!
 //! - [`IdentityPort`] is the thin port: `obtain`, `renew`, `verify`.
-//! - `fake::FakeAuthority` (feature `test-util`) is the deterministic fake for the simulator.
 //! - `aws::{PrivateCa, FunctionUrlPort}` (feature `aws`) are the adapter.
 //! - [`issuance::Issuance`] is the stateless issuance function.
 //! - [`NodeIdentity`] is the process's chain and key, with rustls client and
@@ -22,8 +21,6 @@
 #[cfg(feature = "aws")]
 pub mod aws;
 mod certificate;
-#[cfg(feature = "test-util")]
-pub mod fake;
 pub mod issuance;
 mod key;
 mod node;

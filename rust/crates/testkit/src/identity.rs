@@ -23,16 +23,15 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use rustls::pki_types::{CertificateDer, CertificateSigningRequestDer};
 use time::OffsetDateTime;
 
-use crate::{
-    Certificate, Certified, IdentityPort, NodeKey, Subject, Trust, issuance::CertificateAuthority,
-    port::verify_client,
+use rtdb_identity::{
+    Certificate, Certified, Clock, IdentityPort, NodeKey, Subject, Trust, Usage, issuance::CertificateAuthority,
 };
 
 pub struct FakeAuthority {
     issuer: Issuer<'static, KeyPair>,
     root: CertificateDer<'static>,
     trust: Trust,
-    clock: Arc<dyn crate::Clock>,
+    clock: Arc<dyn Clock>,
     lifetime: Duration,
     serial: AtomicU64,
     reachable: AtomicBool,
@@ -40,7 +39,7 @@ pub struct FakeAuthority {
 
 impl FakeAuthority {
     /// `lifetime` is `T_cert`.
-    pub fn new(clock: Arc<dyn crate::Clock>, lifetime: Duration) -> Result<Arc<Self>> {
+    pub fn new(clock: Arc<dyn Clock>, lifetime: Duration) -> Result<Arc<Self>> {
         let key = KeyPair::generate().map_err(fault)?;
         let mut params = CertificateParams::default();
         params.distinguished_name = DistinguishedName::new();
@@ -94,7 +93,11 @@ impl FakeAuthority {
             ));
         }
         let request = CertificateSigningRequestParams::from_der(&CertificateSigningRequestDer::from(csr))
-            .map_err(|_| crate::subject::invalid("The CSR is malformed or not signed by its key"))?;
+            .map_err(|_| Anomaly::new(
+                AnomalyCategory::Forbidden,
+                "rtdb.identity/invalid-certificate",
+                "The CSR is malformed or not signed by its key",
+            ))?;
         let mut params = CertificateParams::default();
         params.distinguished_name = DistinguishedName::new();
         params
@@ -151,7 +154,7 @@ impl IdentityPort for FakePort {
     }
 
     fn verify(&self, chain: &[CertificateDer<'_>], now: SystemTime) -> Result<Certified> {
-        verify_client(&self.authority.trust, chain, now)
+        self.authority.trust.verify(chain, now, Usage::Client)
     }
 }
 

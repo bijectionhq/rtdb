@@ -18,7 +18,7 @@ rtdb-crypt.workspace = true
 rtdb-writer.workspace = true
 rtdb-erasure.workspace = true
 rtdb-directory.workspace = true
-rtdb-identity = { workspace = true, features = ["test-util"] }
+rtdb-identity.workspace = true
 rtdb-index.workspace = true
 rtdb-search.workspace = true
 logkeeper-contract.workspace = true

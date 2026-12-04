@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use rtdb_types::Result;
 use rustls::pki_types::CertificateDer;
 
-use crate::{Certificate, Certified, NodeKey, Usage};
+use crate::{Certificate, Certified, NodeKey};
 
 #[async_trait]
 pub trait IdentityPort: Send + Sync {
@@ -22,11 +22,11 @@ pub trait IdentityPort: Send + Sync {
     fn verify(&self, chain: &[CertificateDer<'_>], now: SystemTime) -> Result<Certified>;
 }
 
-/// Shared by adapters: verification needs only the trust anchors.
+#[cfg(feature = "aws")]
 pub(crate) fn verify_client(
     trust: &crate::Trust,
     chain: &[CertificateDer<'_>],
     now: SystemTime,
 ) -> Result<Certified> {
-    trust.verify(chain, now, Usage::Client)
+    trust.verify(chain, now, crate::Usage::Client)
 }

@@ -38,7 +38,6 @@ uuid.workspace = true
 [dev-dependencies]
 rtdb-testkit.workspace = true
 logkeeper-testkit.workspace = true
-rtdb-identity = { workspace = true, features = ["test-util"] }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

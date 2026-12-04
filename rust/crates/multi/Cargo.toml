@@ -64,5 +64,4 @@ tracing.workspace = true
 logkeeper.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-testkit.workspace = true
-rtdb-identity = { workspace = true, features = ["test-util"] }
 tokio = { workspace = true, features = ["process", "test-util"] }

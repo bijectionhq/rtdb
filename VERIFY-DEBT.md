@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `test(identity): move the fake CA to testkit` (codex-testkit-db): built: no. cargo check --locked -p rtdb-identity -p rtdb-testkit -p rtdb-writer -p rtdb-cell -p rtdb-multi -p rtdb-e2e --tests
+
 - `refactor(query): move funded batches and selections into the columnar crate` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-columnar --tests`, `cargo test --locked -p rtdb-query-columnar --lib apply::tests` and `cargo test --locked -p rtdb-query --lib columnar::`.
 
 - `dev(verify): follow the writer seal decoder in the erase shell` (codex-dead-zero): the static shell gate passed. No Cargo verification applies.

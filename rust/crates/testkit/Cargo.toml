@@ -14,6 +14,7 @@ futures.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-testkit.workspace = true
 parking_lot.workspace = true
+rcgen = { version = "=0.14.10", features = ["x509-parser"] }
 rtdb-cell.workspace = true
 rtdb-crypt.workspace = true
 rtdb-writer = { workspace = true, features = ["test-util"] }
@@ -26,6 +27,8 @@ rtdb-search.workspace = true
 rtdb-storage.workspace = true
 rtdb-tx.workspace = true
 rtdb-types.workspace = true
+rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+time = "0.3"
 tokio.workspace = true
 uuid.workspace = true
 
