@@ -3,7 +3,7 @@
 use std::sync::MutexGuard;
 
 use logkeeper_contract::{
-    BoxFuture, CellId, Checkpoint, CheckpointEvidence, DbRef, Feed, Fresh, Head, HeadVersion, KeyDigest, Member, Next, NodeId,
+    BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, DbRef, Feed, Fresh, Head, HeadVersion, KeyDigest, Member, Next, NodeId,
     Page, PoolId, Predecessor, Query, ReadResult, Reads, Record as DbLogRecord, Refusal, RootBasis, Scope, Sealed, SegmentId,
     SegmentRef, UnknownCause, Versioned, WriteError, Writer, chain_fold_leaves, root_digest,
 };
@@ -1189,6 +1189,15 @@ impl Reads for Forged {
     }
     fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, ReadResult<SegmentRef>> {
         self.inner.genesis(segment, members)
+    }
+    fn latest_seal<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<BatchSeal>>> {
+        self.inner.latest_seal(segment)
+    }
+    fn seals_after<'a>(&'a self, segment: &'a SegmentRef, after: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Vec<BatchSeal>>> {
+        self.inner.seals_after(segment, after, max)
+    }
+    fn seal_holding<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<BatchSeal>> {
+        self.inner.seal_holding(segment, at)
     }
     fn feed<'a>(&'a self, db: &'a DbRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Feed>> {
         self.inner.feed(db, from, max)

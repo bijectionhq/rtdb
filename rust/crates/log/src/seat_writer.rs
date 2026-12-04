@@ -283,6 +283,7 @@ mod tests {
             self.0.checkpoint(through, root, last_masking)
         }
         fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal(through) }
+        fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal_holding(at) }
         fn needs_reseal(&self) -> bool { true }
         fn reseal(self: Box<Self>, _checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
             Box::pin(async move {
@@ -305,6 +306,7 @@ mod tests {
             self.inner.checkpoint(through, root, last_masking)
         }
         fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
+        fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
         fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
         fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
             Box::pin(async move {

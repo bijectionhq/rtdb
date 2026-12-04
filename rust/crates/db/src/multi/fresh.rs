@@ -219,7 +219,7 @@ mod tests {
 
     use bytes::Bytes;
     use logkeeper_contract::{
-        BoxFuture, CellId, DbRef, Feed, Fresh, Head, HeadVersion, Heads, Lsn, Member, Next, NoRoots, NodeId, Page, PoolId, Query,
+        BatchSeal, BoxFuture, CellId, DbRef, Feed, Fresh, Head, HeadVersion, Heads, Lsn, Member, Next, NoRoots, NodeId, Page, PoolId, Query,
         ReadResult, Reads, Record, Scope, SegmentId, SegmentRef, Sealed, Versioned, Writer, chain_base,
     };
     use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
@@ -317,6 +317,15 @@ mod tests {
         }
         fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, ReadResult<SegmentRef>> {
             self.inner.genesis(segment, members)
+        }
+        fn latest_seal<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<BatchSeal>>> {
+            self.inner.latest_seal(segment)
+        }
+        fn seals_after<'a>(&'a self, segment: &'a SegmentRef, after: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Vec<BatchSeal>>> {
+            self.inner.seals_after(segment, after, max)
+        }
+        fn seal_holding<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<BatchSeal>> {
+            self.inner.seal_holding(segment, at)
         }
         fn feed<'a>(&'a self, db: &'a DbRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Feed>> {
             self.inner.feed(db, from, max)
