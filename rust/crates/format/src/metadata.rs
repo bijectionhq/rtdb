@@ -129,6 +129,10 @@ impl LeafStatistics<'_> {
         self.columns().find(|column| column.name() == Some(name) && column.flag("root-col?") == Some(true))
     }
 
+    /// Whether a column other than `_iid`, whose bloom every leaf carries, carries one: whether the leaf's writer
+    /// calculated blooms, as a leaf rebuilt in its place does.
+    pub fn has_blooms(&self) -> bool { self.columns().any(|column| column.name() != Some("_iid") && column.bloom().is_some()) }
+
     pub fn has_redacted_assertions(&self) -> bool {
         self.root_column("_system_from").and_then(|column| column.flag("redacted?")) == Some(true)
     }
@@ -889,6 +893,11 @@ impl MetadataFile {
     }
 
     pub fn nodes(&self) -> &[MetadataNode] { &self.nodes }
+    /// Whether the file's node union has a recency-branch leg, which a file rebuilt from its nodes keeps.
+    pub(crate) fn recency_branches(&self) -> bool {
+        self.schema.field_with_name("nodes").is_ok_and(|field| matches!(field.data_type(),
+            DataType::Union(legs, _) if legs.iter().any(|(_, leg)| leg.name() == "branch-recency")))
+    }
     /// What a file read from storage retains: its node arrays, which its leaves decode from, and its node index.
     pub fn stored_bytes(&self) -> usize { self.stored_bytes }
     pub fn schema(&self) -> &SchemaRef { &self.schema }

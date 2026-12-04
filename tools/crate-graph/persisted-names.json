@@ -175,6 +175,7 @@
    "rtdb.format/page-directory",
    "rtdb.format/page-layout",
    "rtdb.format/page-patch",
+   "rtdb.format/patched-page-outgrown",
    "rtdb.format/publication-descriptor",
    "rtdb.format/run-index",
    "rtdb.format/run-index-prefix",

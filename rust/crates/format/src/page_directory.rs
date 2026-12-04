@@ -144,6 +144,18 @@ impl PageDirectory {
         }, decoder))
     }
 
+    /// This directory with each named page's digest replaced: a patched page's, which keeps its frame's place and
+    /// length.
+    pub(crate) fn patched(&self, digests: impl IntoIterator<Item = (usize, [u8; DIGEST_LEN])>) -> Result<Self> {
+        let mut patched = Self {
+            footer_start: self.footer_start, footer: self.footer.clone(), digests: self.digests.clone(), charge: Arc::clone(&self.charge),
+        };
+        for (page, digest) in digests {
+            *patched.digests.get_mut(page).ok_or_else(|| invalid("A patched page is outside the published directory"))? = digest;
+        }
+        Ok(patched)
+    }
+
     pub fn file_size(&self) -> u64 { self.footer_start + self.footer.len() as u64 + 10 }
 
     pub fn digest(&self, page: usize) -> Result<[u8; DIGEST_LEN]> {

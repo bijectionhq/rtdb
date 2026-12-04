@@ -155,6 +155,29 @@ pub(super) fn encode_record_batch(schema: &Schema, page: &RecordBatch, mut sink:
     write_record_batch(schema, &mut Body::default(), page, &mut sink)
 }
 
+/// `page` as one block of exactly `metadata_length` framed metadata bytes and `body_length` body bytes, each padded
+/// with zeros and the message declaring the padded body, so it stands in for a block of those lengths.
+pub(super) fn encode_padded_record_batch(schema: &Schema, page: &RecordBatch, metadata_length: i32, body_length: i64) -> Result<Vec<u8>> {
+    let mut body = Body::default();
+    for (field, column) in schema.fields().iter().zip(page.columns()) {
+        body.column(field, &column.to_data(), column.null_count())?;
+    }
+    let metadata = body.message_of_length(page.num_rows(), body_length)?;
+    let (metadata_end, body_end) = (usize::try_from(metadata_length).map_err(invalid)?, usize::try_from(body_length).map_err(invalid)?);
+    if body.length > body_length || metadata.len() + 8 > metadata_end || metadata_end % 8 != 0 {
+        return Err(Anomaly::fault("rtdb.format/patched-page-outgrown",
+            "A patched page does not fit the block it replaces"));
+    }
+    let mut block = Vec::with_capacity(metadata_end + body_end);
+    block.extend_from_slice(&(-1i32).to_le_bytes());
+    block.extend_from_slice(&i32::try_from(metadata_end - 8).map_err(invalid)?.to_le_bytes());
+    block.extend_from_slice(&metadata);
+    block.resize(metadata_end, 0);
+    body.write(&mut block).map_err(io_error)?;
+    block.resize(metadata_end + body_end, 0);
+    Ok(block)
+}
+
 fn write_record_batch(schema: &Schema, body: &mut Body, page: &RecordBatch, sink: &mut impl Write) -> Result<(i32, i64)> {
     body.clear();
     for (field, column) in schema.fields().iter().zip(page.columns()) {
@@ -515,7 +538,10 @@ impl Body {
     }
 
     /// `ArrowRecordBatch.writeTo` over this body.
-    fn message(&self, rows: usize) -> Result<Vec<u8>> {
+    fn message(&self, rows: usize) -> Result<Vec<u8>> { self.message_of_length(rows, self.length) }
+
+    /// The message over this body, declaring a body of `length` bytes.
+    fn message_of_length(&self, rows: usize, length: i64) -> Result<Vec<u8>> {
         let mut builder = FlatBufferBuilder::new();
         let nodes = builder.create_vector(&self.nodes);
         let buffers = builder.create_vector(&self.buffers);
@@ -524,7 +550,7 @@ impl Body {
         table.add_nodes(nodes);
         table.add_buffers(buffers);
         let header = table.finish();
-        Ok(message(builder, VERSION, MessageHeader::RecordBatch, header.as_union_value(), self.length))
+        Ok(message(builder, VERSION, MessageHeader::RecordBatch, header.as_union_value(), length))
     }
 
     fn write(&self, sink: &mut impl Write) -> io::Result<()> {

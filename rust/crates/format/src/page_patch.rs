@@ -2,16 +2,23 @@
 //! same row, so the page keeps its row count and every address into it, and the page's leaf statistics are rebuilt
 //! from what survives.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, io::Cursor, sync::Arc};
 
 use arrow_array::{
     Array, ArrayRef, BinaryArray, RecordBatch, TimestampMicrosecondArray, UInt32Array, UnionArray, new_null_array,
 };
-use arrow_buffer::ScalarBuffer;
-use arrow_schema::{DataType, UnionMode};
+use arrow_buffer::{Buffer, ScalarBuffer};
+use arrow_schema::{DataType, SchemaRef, UnionMode};
+use rtdb_columnar::MemoryBudget;
 use rtdb_types::{Anomaly, EventOp, Iid, Interval, Result, StatsSeed, Timestamp, Value};
 
-use crate::data::{ENTITY_KEY_FIELD, EventBatch};
+use crate::{
+    data::{ENTITY_KEY_FIELD, EventBatch},
+    ipc::PageDecoder,
+    metadata::{LeafColumns, MetadataFile, MetadataNode},
+    page_directory::frame_digest,
+    run_index::RunIndexRef,
+};
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect("rtdb.format/page-patch", message.to_string())
@@ -88,6 +95,83 @@ fn slotted_operations(op: &dyn Array, slotted: &[bool]) -> Result<ArrayRef> {
     let union = UnionArray::try_new(fields.clone(), ScalarBuffer::from(type_ids), Some(ScalarBuffer::from(leg_offsets)), children)
         .map_err(invalid)?;
     Ok(Arc::new(union))
+}
+
+/// One data block re-encoded for its patch: the block's bytes, of its original's exact metadata and body lengths.
+#[derive(Debug)]
+pub struct PatchedBlock {
+    /// The block's index in its file's footer: the `data_page_index` its leaf names.
+    pub block: usize,
+    pub bytes: Vec<u8>,
+    pub metadata_length: i32,
+    pub body_length: i64,
+    /// The schema the block was encoded under, which a patch file of it declares.
+    pub schema: SchemaRef,
+    /// The block's leaf statistics, rebuilt from what survives.
+    pub leaf: Vec<Value>,
+    /// The digest of `bytes`, which replaces the original's in the file's page directory.
+    pub digest: [u8; 32],
+}
+
+/// Block `block` of the file `decoder` reads, held in `bytes`, with every version `hides` names replaced by an erase slot
+/// and re-encoded to the original block's lengths; `None` where it hides none.
+pub fn patch_block(
+    decoder: &PageDecoder, block: usize, bytes: Vec<u8>, hides: impl Fn(Iid, Timestamp) -> bool, calculate_blooms: bool, seed: StatsSeed,
+) -> Result<Option<PatchedBlock>> {
+    let (range, metadata) = (decoder.page_range(block)?, decoder.page_metadata_range(block)?);
+    if u64::try_from(bytes.len()).map_err(invalid)? != range.end - range.start {
+        return Err(invalid("A block read for its patch differs from its footer length"));
+    }
+    let metadata_length = i32::try_from(metadata.end - metadata.start).map_err(invalid)?;
+    let body_length = i64::try_from(range.end - metadata.end).map_err(invalid)?;
+    let batch = decoder.decode_page(block, Buffer::from_vec(bytes))?;
+    let Some(redaction) = redact_event_page(&batch, hides, calculate_blooms, seed)? else { return Ok(None) };
+    let schema = redaction.batch.schema();
+    let bytes = crate::ipc::encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length)?;
+    let digest = frame_digest([bytes.as_slice()]);
+    Ok(Some(PatchedBlock { block, bytes, metadata_length, body_length, schema, leaf: redaction.leaf, digest }))
+}
+
+/// A trie's metadata rebuilt over its patched blocks, in the form it was stored in: its run index where it had one.
+pub struct PatchedMetadata {
+    pub bytes: Vec<u8>,
+    pub run_index: Option<RunIndexRef>,
+}
+
+/// `bytes`, a trie's metadata published with `run_index`, with each leaf `blocks` names rebuilt from its patched block's
+/// statistics and that block's digest replaced in the page directory, and without the file's column sketches, which a
+/// register that cannot forget a value would carry; every other leaf and digest is carried as it was.
+pub fn patch_metadata(
+    bytes: Arc<[u8]>, run_index: Option<&RunIndexRef>, blocks: &BTreeMap<usize, (Vec<Value>, [u8; 32])>, memory: &Arc<MemoryBudget>,
+) -> Result<PatchedMetadata> {
+    let length = u64::try_from(bytes.len()).map_err(invalid)?;
+    let opened = MetadataFile::read_reserved(Cursor::new(bytes), run_index.map(|index| (index, length)), memory)?;
+    let digests = blocks.iter().map(|(block, (_, digest))| (*block, *digest));
+    let directory = match &opened.point {
+        Some(point) => point.directory.pages.patched(digests)?,
+        None => opened.file.page_directory(|bytes| memory.reserve(bytes))?
+            .ok_or_else(|| invalid("A patched file's metadata records no page directory"))?.0.patched(digests)?,
+    };
+    let mut rebuilt = 0;
+    let nodes = opened.file.nodes().iter().map(|node| match node {
+        MetadataNode::Leaf { data_page_index, .. } => match blocks.get(data_page_index) {
+            Some((leaf, _)) => {
+                rebuilt += 1;
+                MetadataNode::Leaf { data_page_index: *data_page_index, columns: LeafColumns::new(leaf.clone()) }
+            }
+            None => node.clone(),
+        },
+        node => node.clone(),
+    }).collect();
+    if rebuilt != blocks.len() { return Err(invalid("A patched block has no leaf in its file's metadata")) }
+    let file = MetadataFile::from_nodes(nodes, opened.file.recency_branches())?;
+    Ok(match opened.point {
+        Some(_) => {
+            let (bytes, index) = file.write_run_index(&directory, Vec::new())?;
+            PatchedMetadata { bytes, run_index: Some(index) }
+        }
+        None => PatchedMetadata { bytes: file.with_page_directory(&directory)?.write()?, run_index: None },
+    })
 }
 
 fn with_slot_time(column: &dyn Array, slotted: &[bool], slot: Timestamp) -> Result<ArrayRef> {
@@ -186,6 +270,108 @@ mod tests {
         assert_eq!(rebuilt, crate::statistics::columns_for_event_page(&slotted_page(), true, seed).unwrap(),
             "a bloom cannot drop an element, so the rebuilt statistics are those of a page that never held the value");
         assert_ne!(rebuilt, original, "the erased value set the page's maximum and was in its bloom");
+    }
+
+    fn hides(iid: Iid, at: Timestamp) -> bool { iid == ERASED && at <= Timestamp(25) }
+
+    /// A three-block file whose middle block holds the erased version.
+    fn three_blocks() -> (Vec<RecordBatch>, Vec<u8>) {
+        let pages = vec![
+            build_event_batch(&[put(Iid([1; 16]), 10, "alpha")], Some(fields()), None).unwrap(),
+            page("secret"),
+            build_event_batch(&[put(Iid([9; 16]), 30, "omega"), put(Iid([9; 16]), 40, "omega again")], Some(fields()), None).unwrap(),
+        ];
+        let file = crate::ipc::write_file_pages(pages[0].schema().as_ref(), &pages).unwrap();
+        (pages, file)
+    }
+
+    fn decoder_of(file: &[u8]) -> PageDecoder {
+        let tail = file.len() - 10;
+        let length = usize::try_from(i32::from_le_bytes(file[tail..tail + 4].try_into().unwrap())).unwrap();
+        PageDecoder::from_footer(&file[tail - length..tail], (tail - length) as u64, None).unwrap()
+    }
+
+    fn block(decoder: &PageDecoder, file: &[u8], block: usize) -> Vec<u8> {
+        let range = decoder.page_range(block).unwrap();
+        file[range.start as usize..range.end as usize].to_vec()
+    }
+
+    #[test]
+    fn a_patched_block_keeps_its_lengths_and_every_other_byte_of_the_file() {
+        let (_, file) = three_blocks();
+        let decoder = decoder_of(&file);
+        let seed = StatsSeed::for_tests();
+        assert!(patch_block(&decoder, 0, block(&decoder, &file, 0), hides, true, seed).unwrap().is_none());
+        assert!(patch_block(&decoder, 2, block(&decoder, &file, 2), hides, true, seed).unwrap().is_none());
+        let patched = patch_block(&decoder, 1, block(&decoder, &file, 1), hides, true, seed).unwrap().expect("block 1 holds the erased version");
+        let range = decoder.page_range(1).unwrap();
+        assert_eq!(patched.bytes.len() as u64, range.end - range.start, "the patched block keeps its original's length");
+        let mut overlaid = file.clone();
+        overlaid[range.start as usize..range.end as usize].copy_from_slice(&patched.bytes);
+        assert_eq!(overlaid[..range.start as usize], file[..range.start as usize]);
+        assert_eq!(overlaid[range.end as usize..], file[range.end as usize..], "every other block and the footer stand");
+        let read = decoder.decode_page(1, Buffer::from_vec(block(&decoder, &overlaid, 1))).unwrap();
+        assert_eq!(read, slotted_page(), "the original footer reads the patched block as the slotted page");
+        assert_eq!(patched.digest, frame_digest([block(&decoder, &overlaid, 1).as_slice()]));
+        assert_eq!(patched.leaf, crate::statistics::columns_for_event_page(&slotted_page(), true, seed).unwrap());
+    }
+
+    fn leaf_of(file: &MetadataFile, block: usize) -> Vec<Value> {
+        file.nodes().iter().find_map(|node| match node {
+            MetadataNode::Leaf { data_page_index, columns } if *data_page_index == block => Some(columns.values().unwrap().into_owned()),
+            _ => None,
+        }).expect("the block has a leaf")
+    }
+
+    fn metadata_of(pages: &[RecordBatch]) -> MetadataFile {
+        let mut builder = crate::metadata::MetadataBuilder::new(false, true, StatsSeed::for_tests()).sketching();
+        let leaves: Vec<usize> = pages.iter().map(|page| builder.write_leaf(page).unwrap()).collect();
+        builder.write_iid_branch([Some(leaves[0]), Some(leaves[1]), Some(leaves[2]), None]).unwrap();
+        builder.finish().unwrap().0
+    }
+
+    #[test]
+    fn a_patched_metadata_rebuilds_the_patched_leaf_replaces_its_digest_and_drops_the_column_sketches() {
+        let (pages, file) = three_blocks();
+        let memory = MemoryBudget::new(1 << 24);
+        let directory = crate::page_directory::PageDirectory::capture_bytes(&file, &memory).unwrap();
+        let original = metadata_of(&pages).with_page_directory(&directory).unwrap();
+        assert!(original.column_sketches().unwrap().is_some());
+        let decoder = decoder_of(&file);
+        let patched = patch_block(&decoder, 1, block(&decoder, &file, 1), hides, true, StatsSeed::for_tests()).unwrap().unwrap();
+        let blocks = BTreeMap::from([(1, (patched.leaf.clone(), patched.digest))]);
+
+        let rebuilt = patch_metadata(Arc::from(original.write().unwrap()), None, &blocks, &memory).unwrap();
+        assert!(rebuilt.run_index.is_none());
+        let read = MetadataFile::read(Arc::from(rebuilt.bytes)).unwrap();
+        assert_eq!(read.column_sketches().unwrap(), None, "a register cannot forget a value, so the sketches go");
+        assert_eq!(leaf_of(&read, 1), patched.leaf);
+        assert_eq!(leaf_of(&read, 0), leaf_of(&original, 0));
+        assert_eq!(leaf_of(&read, 2), leaf_of(&original, 2));
+        let (patched_directory, _) = read.page_directory(|bytes| memory.reserve(bytes)).unwrap().unwrap();
+        assert_eq!(patched_directory.digest(1).unwrap(), patched.digest);
+        assert_eq!(patched_directory.digest(0).unwrap(), directory.digest(0).unwrap());
+        assert_eq!(patched_directory.digest(2).unwrap(), directory.digest(2).unwrap());
+
+        let (indexed, index) = metadata_of(&pages).write_run_index(&directory, Vec::new()).unwrap();
+        let rebuilt = patch_metadata(Arc::from(indexed), Some(&index), &blocks, &memory).unwrap();
+        let index = rebuilt.run_index.expect("a run index is patched as a run index");
+        let length = rebuilt.bytes.len() as u64;
+        let opened = MetadataFile::read_reserved(Cursor::new(Arc::<[u8]>::from(rebuilt.bytes)), Some((&index, length)), &memory).unwrap();
+        assert_eq!(opened.point.expect("a point prefix").directory.pages.digest(1).unwrap(), patched.digest);
+        assert_eq!(leaf_of(&opened.file, 1), patched.leaf);
+        assert_eq!(opened.file.column_sketches().unwrap(), None);
+    }
+
+    #[test]
+    fn a_block_patched_past_its_original_lengths_is_refused() {
+        let (_, file) = three_blocks();
+        let decoder = decoder_of(&file);
+        let batch = slotted_page();
+        let metadata = decoder.page_metadata_range(1).unwrap();
+        let refused = crate::ipc::encode_padded_page(batch.schema().as_ref(), &batch, i32::try_from(metadata.end - metadata.start).unwrap(), 8)
+            .unwrap_err();
+        assert_eq!(refused.code, "rtdb.format/patched-page-outgrown");
     }
 
     #[test]
