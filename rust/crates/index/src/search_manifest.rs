@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::{log::proto::{RetiredSearchRun, RetiredTermDirectory, SearchRun, SearchRunChange, TermDirectoryRoot}, term_directory};
 use rtdb_format::keys::ArtefactId;
-use rtdb_types::{Anomaly, ReplicaPosition, Result, Timestamp};
+use rtdb_types::{ReplicaPosition, Timestamp};
+#[cfg(test)]
+use rtdb_types::{Anomaly, Result};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SearchManifest {
@@ -15,6 +17,7 @@ pub(crate) struct SearchManifest {
 }
 
 impl SearchManifest {
+    #[cfg(test)]
     pub fn load(active: &[SearchRun], retired: &[RetiredSearchRun]) -> Result<Self> {
         let mut manifest = Self::default();
         for run in active {
@@ -60,6 +63,7 @@ impl SearchManifest {
 
     pub fn retired_term_directories(&self) -> impl Iterator<Item = &RetiredTermDirectory> { self.retired_term_directories.iter() }
 
+    #[cfg(test)]
     /// A recorded root that no longer matches its generation is retired at `loaded_at`, so the collector still
     /// releases its pages; the next table block records that time.
     pub fn load_term_directories(&mut self, roots: &[TermDirectoryRoot], retired: &[RetiredTermDirectory], loaded_at: Timestamp) -> Result<()> {
@@ -261,6 +265,7 @@ impl SearchManifest {
     }
 }
 
+#[cfg(test)]
 fn invalid(reason: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.index/search-manifest", reason) }
 
 #[cfg(test)]
