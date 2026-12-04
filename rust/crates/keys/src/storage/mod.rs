@@ -32,7 +32,6 @@ pub mod upload_tags;
 pub mod custody_due;
 pub mod receipt_seals;
 pub mod search_staging;
-#[path = "../../../storage/src/remote_version_step.rs"]
 mod remote_version_step;
 pub mod durability;
 mod write_vectored;
