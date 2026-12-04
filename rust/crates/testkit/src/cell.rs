@@ -226,7 +226,7 @@ async fn born_child(
         parent: parent.0, at: cap.0, root: [0; 32], cut: rtdb_index::placed_roots::ForkCut::Head, depth: 1, window: resolved,
     });
     let cold = rtdb_index::placed_roots::ColdImage::of(&root, basis.clone())?;
-    rtdb_writer::put_birth_root(objects, child.0, &cold).await?;
+    rtdb_index::placed_roots::put_birth_root(objects, child.0, &cold).await?;
     Ok(ForkPoint { fork_root: cold.root, basis })
 }
 
@@ -561,7 +561,7 @@ impl Storage for FakeStorage {
         if let Ok(window) = window { self.born.lock().insert(db, window); }
         Box::pin(async move {
             let cold = rtdb_index::placed_roots::ColdImage::empty(window?)?;
-            rtdb_writer::put_birth_root(self.objects.as_ref(), db.0, &cold).await?;
+            rtdb_index::placed_roots::put_birth_root(self.objects.as_ref(), db.0, &cold).await?;
             Ok(cold.root)
         })
     }
@@ -651,7 +651,7 @@ impl Storage for FakeStorage {
                 let cap = durable.through;
                 return Ok(ForkPoint { fork_root: Bytes::from(format!("{LOSS}{lost}")), basis: RootBasis::Fork { parent: durable, cap } });
             }
-            let (cold, basis) = rtdb_writer::put_unflushed_loss_successor(self.objects.as_ref(), lost.0, successor.0).await?;
+            let (cold, basis) = rtdb_index::placed_roots::put_unflushed_loss_successor(self.objects.as_ref(), lost.0, successor.0).await?;
             Ok(ForkPoint { fork_root: cold.root, basis })
         })
     }

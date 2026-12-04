@@ -62,7 +62,7 @@ impl Mem {
 async fn born(cell: &Cell, log: &Mem) -> (DatabaseLog, Versioned<Head>) {
     let handle = log.log(cell, KEY, DATABASE);
     let empty = ColdImage::empty(rtdb_index_meta::DEFAULT_HISTORY_WINDOW).unwrap();
-    crate::multi::roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty).await.unwrap();
+    rtdb_index::placed_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty).await.unwrap();
     let head = handle.heads.create(&handle.db, empty.root).await.unwrap();
     (handle, head)
 }
@@ -403,7 +403,7 @@ fn parent_ref(db: Uuid) -> DbRef {
 async fn fork_parked(cell: &Cell, handle: &DatabaseLog, parent: Uuid, child: Uuid) -> (ColdImage, Versioned<Head>) {
     let (forked, basis) = cell.storage.reader_database(parent).await.unwrap()
         .forks().fork_cold(child, ForkFrom::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-    crate::multi::roots::put_birth_root(cell.store.as_ref(), child, &forked).await.unwrap();
+    rtdb_index::placed_roots::put_birth_root(cell.store.as_ref(), child, &forked).await.unwrap();
     let born = adopt_child(&handle.sibling(child), forked.root.clone(), basis).await.unwrap();
     (forked, born)
 }
@@ -499,7 +499,7 @@ async fn a_fork_child_whose_basis_names_another_parent_root_than_its_fork_root_i
 
     let (forked, basis) = cell.storage.reader_database(DATABASE).await.unwrap()
         .forks().fork_cold(CHILD, ForkFrom::Head, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-    crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
+    rtdb_index::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
     let RootBasis::Fork { parent, cap } = basis.clone() else { panic!("a fork is born on a `RootBasis::Fork`") };
     let other = RootBasis::Fork { parent: Box::new(Checkpoint { root: [9; 32], ..*parent }), cap };
     assert_eq!(adopt_child(&handle.sibling(CHILD), forked.root.clone(), other).await.unwrap_err(), WriteError::Definite(Refusal::RootUnavailable),
@@ -800,7 +800,7 @@ async fn an_awake_parents_fork_at_a_cut_in_its_unflushed_tail_flushes_without_pa
     writer.writes().transact(&put(3, 3, "after the fork")).await.unwrap();
 
     let forked = basis.cold(rtdb_index_meta::DEFAULT_HISTORY_WINDOW).unwrap();
-    crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
+    rtdb_index::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
     let born = adopt_child(&handle.sibling(CHILD), forked.root.clone(), basis.basis()).await.unwrap();
     assert_eq!(born.value.recorded(), basis.parent.through, "the child's log continues after the root its basis names");
     let mut child = wake_db(&cell, &handle, CHILD).await;
@@ -828,7 +828,7 @@ async fn a_fork_at_a_past_cut_of_a_parked_parent_inherits_exactly_the_rows_at_or
     for (child, from) in [(CHILD, ForkFrom::AsOf(cut)), (super::SIBLING, ForkFrom::Position(first.basis.position()))] {
         let (forked, basis) = cell.storage.reader_database(DATABASE).await.unwrap()
             .forks().fork_cold(child, from, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-        crate::multi::roots::put_birth_root(cell.store.as_ref(), child, &forked).await.unwrap();
+        rtdb_index::placed_roots::put_birth_root(cell.store.as_ref(), child, &forked).await.unwrap();
         adopt_child(&handle.sibling(child), forked.root.clone(), basis).await.unwrap();
         let mut woken = wake_db(&cell, &handle, child).await;
         assert_eq!(super::visible_docs(&woken).await, 1, "{from:?} reads the parked root as of the cut");
@@ -878,7 +878,7 @@ async fn fork_racing_a_pass(cell: &Cell, handle: &DatabaseLog) -> MultiDatabase 
     cell.at(10 + 60_000_005);
     super::collect_all(cell).await;
 
-    crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
+    rtdb_index::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
     adopt_child(&handle.sibling(CHILD), forked.root.clone(), basis).await.unwrap();
     wake_db(cell, handle, CHILD).await
 }
@@ -1303,7 +1303,7 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_a
     writer.writes().transact(&put(1, 1, "inherited")).await.unwrap();
     let forked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
     let cold = forked.cold(rtdb_index_meta::DEFAULT_HISTORY_WINDOW).unwrap();
-    crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &cold).await.unwrap();
+    rtdb_index::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &cold).await.unwrap();
     let child = adopt_child(&handle.sibling(CHILD), cold.root.clone(), forked.basis()).await.unwrap();
     let Head::Cold { basis: child_root_basis, .. } = child.value.clone() else { panic!("a fork child is born parked") };
 
@@ -1312,7 +1312,7 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_a
     assert_eq!(RootBasis::Fork { parent, cap }, child_root_basis);
 
     let successor = Uuid::from_u128(0x3002);
-    let (cold, basis) = crate::put_unflushed_loss_successor(cell.store.as_ref(), CHILD, successor).await.unwrap();
+    let (cold, basis) = rtdb_index::placed_roots::put_unflushed_loss_successor(cell.store.as_ref(), CHILD, successor).await.unwrap();
     assert_eq!(basis, child_root_basis, "the successor adopts the lost child's own `RootBasis::Fork`");
     let ColdRoot::Fork(fork) = cold.decode().unwrap() else { panic!("a fork child's successor is born on a fork root") };
     assert_eq!((fork.parent, fork.cut), (DATABASE, rtdb_index::placed_roots::ForkCut::DeclaredLoss { lost: CHILD }),
@@ -1332,7 +1332,7 @@ async fn a_fork_child_whose_parent_root_object_cannot_be_read_is_refused_at_open
     writer.writes().transact(&put(1, 1, "inherited")).await.unwrap();
     let forked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
     let cold = forked.cold(rtdb_index_meta::DEFAULT_HISTORY_WINDOW).unwrap();
-    crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &cold).await.unwrap();
+    rtdb_index::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &cold).await.unwrap();
     let born = adopt_child(&handle.sibling(CHILD), cold.root.clone(), forked.basis()).await.unwrap();
     let (parent, _) = fork_parent(&born.value);
     let child = handle.sibling(CHILD);
@@ -1356,7 +1356,7 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
     assert_eq!(ColdRoot::decode(&root).unwrap(), ColdRoot::Empty { window: rtdb_index_meta::DEFAULT_HISTORY_WINDOW, lost: None });
 
     let successor = Uuid::from_u128(0x3003);
-    let (cold, basis) = crate::put_unflushed_loss_successor(cell.store.as_ref(), DATABASE, successor).await.unwrap();
+    let (cold, basis) = rtdb_index::placed_roots::put_unflushed_loss_successor(cell.store.as_ref(), DATABASE, successor).await.unwrap();
     assert_eq!(basis, RootBasis::Empty);
     assert_eq!(cold.decode().unwrap(), ColdRoot::Empty { window: rtdb_index_meta::DEFAULT_HISTORY_WINDOW, lost: Some(DATABASE) },
         "the successor's root names the loss it succeeds, so it serves only once the lost End names it");
@@ -1511,7 +1511,7 @@ async fn a_cut_another_writer_froze_publishes_from_its_seal_and_its_checkpoint_d
     let basis = third.forks().fork_root(CHILD, ForkFrom::AsOf(at_cut)).await.unwrap();
     assert_eq!(basis.parent.through, Lsn(tip), "the child inherits the root the seal checkpoints");
     let forked = basis.cold(rtdb_index_meta::DEFAULT_HISTORY_WINDOW).unwrap();
-    crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
+    rtdb_index::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
     adopt_child(&handle.sibling(CHILD), forked.root.clone(), basis.basis()).await.expect("the fork's root basis verifies");
     let child = wake_db(&cell, &handle, CHILD).await;
     assert_eq!(super::visible_docs(&child).await, 2, "the child reads the parent as of the cut");

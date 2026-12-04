@@ -410,7 +410,7 @@ Markers are create-only, so no arm displaces another. This is why the fold-posit
 - A declared-loss successor serves only once `lost/<parent>` names it: `may_serve` reads the parent from the `Cold`
   head's `ForkRoot` before the wake's CAS, and the opened fold's `MultiDatabase::lost_parent()` again after
   `open_writer`; both refuse `rtdb.multi/loss-undeclared` unless `DomainStorage::lost_successor(parent) == Some(db)`.
-- A fork child's birth root is put (`rtdb_writer::put_birth_root`) before its `Log::create`, on the hot path, the cold
+- A fork child's birth root is put (`rtdb_index::placed_roots::put_birth_root`) before its `Log::create`, on the hot path, the cold
   path and a restore's kept fork; `loss_successor_root` gets it from `fork_lost`.
 - A drain moves databases to their `rank` successors, most unflushed bytes first (§9 Q7,
   `MultiDatabase::unflushed_bytes`).

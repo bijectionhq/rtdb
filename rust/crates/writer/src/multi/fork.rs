@@ -43,7 +43,7 @@ impl ForkOrigin {
     /// (IDEAL §7 step 3). `window` is the child's from its first cut, which its creator resolved from the parent's
     /// [`ForkPoint::window`] and the child's tier; refuses `rtdb.multi/history-window` for a zero window or one past
     /// [`rtdb_index_meta::MAX_HISTORY_WINDOW`].
-    /// Its creator writes it as the child's root object with [`super::roots::put_birth_root`] before [`adopt_child`]
+    /// Its creator writes it as the child's root object with [`rtdb_index::placed_roots::put_birth_root`] before [`adopt_child`]
     /// creates the head.
     pub fn cold(&self, window: Duration) -> Result<ColdImage> {
         let cut = self.point.cap.map_or(ForkCut::Head, ForkCut::AsOf);
@@ -308,7 +308,7 @@ impl Forks<'_> {
     /// writer, inheriting this database's newest root. The edge goes into this database's lineage manifest first,
     /// naming the root, and only then is the root read (IDEAL §7): a parked database's root reaches every cut at or
     /// below its head, so nothing is flushed.
-    /// Its creator writes the result as the child's root object with [`super::roots::put_birth_root`] before
+    /// Its creator writes the result as the child's root object with [`rtdb_index::placed_roots::put_birth_root`] before
     /// [`adopt_child`] creates the child's head.
     /// `window` is the child's from its first cut, refused as [`ForkOrigin::cold`] refuses it before the edge opens.
     pub async fn fork_cold(&mut self, child: Uuid, from: ForkFrom, window: Duration) -> Result<(ColdImage, RootBasis)> {
@@ -334,7 +334,7 @@ impl Forks<'_> {
             let basis = ForkOrigin { point, parent: durable.clone() };
             // The successor continues the lost database's history, so it keeps its window.
             let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?;
-            super::roots::put_birth_root(self.database.store.as_ref(), child, &cold).await?;
+            rtdb_index::placed_roots::put_birth_root(self.database.store.as_ref(), child, &cold).await?;
             Ok((cold, basis.basis()))
         }).await
     }

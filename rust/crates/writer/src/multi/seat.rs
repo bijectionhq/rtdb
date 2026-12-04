@@ -381,7 +381,7 @@ impl SeatLifecycle<'_> {
         let unwritten = self.database.state().head == opened;
         if matches!(cold, ColdRoot::Fork(_) | ColdRoot::Empty { .. }) && unwritten {
             // A failover finds these bytes only as a root object, so a creator that skipped writing it is covered here.
-            super::roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root).await?;
+            rtdb_index::placed_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root).await?;
         }
         if matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_) | RootBasis::Reroot { .. }) {
             super::roots::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;

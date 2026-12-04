@@ -121,7 +121,7 @@ entity LineageManifest {
     -- That pair of manifests, both written before the successor exists, both naming it, and both kept while it exists, is the only loss link storage reads; erasure, compaction's erase scope and reads take their loss chains from it, and no `lost/` object exists.
     -- A database holds at most `MAX_FORK_FANOUT` (256) children: recording one more is refused by the compare-and-swap that would add it, and the child's side is withdrawn.
     -- A disposed database's manifest stays while it has a child; the last child's disposal removes it.
-    -- See: crypt/src/lineage.rs, writer/src/multi/roots.rs (put_birth_root)
+    -- See: crypt/src/lineage.rs, index/src/placed_roots.rs (put_birth_root)
     database: Bytes
     parent: Bytes?
     born_as: ForkBirth?

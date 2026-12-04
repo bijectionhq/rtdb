@@ -43,7 +43,7 @@ pub mod adapter_submit;
 pub mod ingest;
 pub mod backup;
 pub mod restore;
-pub mod roots;
+mod roots;
 pub(crate) mod seat;
 pub use seat::{ResealRefused, Roll, Withdrawn, Won};
 mod park;

@@ -2789,7 +2789,7 @@ value RootObject {
     -- A flush root's `through` is its cut's tip, and the cut's FlushCut, publications and RootPublish follow it: replay opened from the object skips that FlushCut, each publication and each removal the root already folds, and that RootPublish, until the next FlushCut or RootPublish.
     -- A root carries no Logkeeper chain digest; its object stores the root bytes with the `RootBasis` that makes them checkable, the same basis the `Cold` head names.
     -- A writer opens from a root only when its digest and `through` are the ones its head or genesis names and that `RootBasis` admits the `through` and chain named beside it, under the cell CA's keeper identities; otherwise it refuses `rtdb/root-mismatch` or `rtdb/fence-certificate`.
-    -- See: writer/src/multi/roots.rs
+    -- See: index/src/placed_roots.rs
     publish: RootPublish
     through: trie_cat/Position
     last_masking: trie_cat/Position

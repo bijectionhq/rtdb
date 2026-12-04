@@ -118,7 +118,7 @@ impl LogCell {
 
     /// Creates `child` parked on its empty birth root `cold`, as its creator does: its root object first, then its head.
     pub async fn bear(&self, child: Uuid, cold: &ColdImage) -> Result<Versioned<Head>> {
-        roots::put_birth_root(self.store.as_ref(), child, cold).await?;
+        rtdb_index::placed_roots::put_birth_root(self.store.as_ref(), child, cold).await?;
         let log = self.observer(child);
         log.heads.create(&log.db, cold.root.clone()).await.map_err(write_anomaly)
     }
@@ -135,7 +135,7 @@ impl LogCell {
         let basis = RootBasis::Fork { cap: checkpoint.through, parent: checkpoint };
         let fork = ForkRoot { parent, at, root, cut, depth, window: rtdb_index::placed_roots::birth_window(window)? };
         let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;
-        roots::put_birth_root(self.store.as_ref(), child, &cold).await?;
+        rtdb_index::placed_roots::put_birth_root(self.store.as_ref(), child, &cold).await?;
         adopt_child(&self.observer(child), cold.root.clone(), basis).await.map_err(write_anomaly)?;
         Ok(cold)
     }
