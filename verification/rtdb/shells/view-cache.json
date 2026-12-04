@@ -76,8 +76,8 @@
         "rust/crates/session/src/cut.rs"
       ],
       "require": {
-        "serving passes the captured head and cut to the index read": "pub async fn read\\(head: &HeadState, cut: Cut, reads: &Reads\\) -> Result<Read> \\{\\s*rtdb_cell::read_capture::read\\(head, cut, &reads\\.tables\\(head\\)\\?\\)\\.await",
-        "the statement gives its typed read to Query": "(?s)impl<R: HeldQueryRead> rtdb_query::StatementResidency for HeadResidency<R> \\{\\s*async fn resident\\(&self, database: &str, tables: &\\[TableRef\\]\\) -> Result<Option<Vec<Read>>> \\{(?:(?!\\n    \\}).)*?Ok\\(Some\\(vec!\\[self\\.read\\.resident\\(tables\\)\\.await\\?\\]\\)\\)\\s*\\}"
+        "serving passes the captured head and cut to the index read": "pub async fn read\\(head: &HeadState, cut: Cut, reads: &Reads\\) -> Result<DatabaseRead> \\{\\s*rtdb_cell::read_capture::read\\(head, cut, &reads\\.tables\\(head\\)\\?\\)\\.await",
+        "the statement gives its typed read to Query": "(?s)impl<R: HeldQueryRead> rtdb_query::StatementResidency for HeadResidency<R> \\{\\s*async fn resident\\(&self, database: &str, tables: &\\[TableRef\\]\\) -> Result<Option<rtdb_query::StatementPartitions>> \\{(?:(?!\\n    \\}).)*?Ok\\(Some\\(rtdb_query::StatementPartitions::from_read\\(self\\.read\\.resident\\(tables\\)\\.await\\?\\.into_engine_read\\(\\)\\)\\)\\)\\s*\\}"
       }
     },
     {
@@ -85,8 +85,8 @@
         "rust/crates/cell/src/read_capture.rs"
       ],
       "require": {
-        "statement residency retains a typed read at the captured cut": "(?s)pub async fn resident\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*let resident = self::read\\(head, cut, tables\\)\\.await\\?;(?:(?!\\n\\}).)*?let cap = resident\\.tx_basis\\(\\)\\.map\\(\\|_\\| cut\\.system_time\\);\\s*resident\\.with_system_time_cap\\(cap\\)\\s*\\}",
-        "the cell makes the requested tables resident on the same captured head": "pub async fn read\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*rtdb_fold::read::read\\(&head\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)"
+        "statement residency retains a typed read at the captured cut": "(?s)pub async fn resident\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<DatabaseRead> \\{\\s*let resident = self::read\\(head, cut, tables\\)\\.await\\?;(?:(?!\\n\\}).)*?let cap = resident\\.tx_basis\\(\\)\\.map\\(\\|_\\| cut\\.system_time\\);\\s*resident\\.with_system_time_cap\\(cap\\)\\s*\\}",
+        "the cell makes the requested tables resident on the same captured head": "pub async fn read\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<DatabaseRead> \\{\\s*rtdb_fold::read::read\\(&head\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)"
       }
     },
     {
@@ -179,7 +179,7 @@
         "rust/crates/session/src/query_view.rs"
       ],
       "require": {
-        "the held query delegates residency against its captured head and cut": "(?s)impl HeldQueryRead for QueryHead \\{.*?async fn resident\\(&self, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*rtdb_cell::read_capture::resident\\(&self\\.head, self\\.cut, tables\\)\\.await\\s*\\}"
+        "the held query delegates residency against its captured head and cut": "(?s)impl HeldQueryRead for QueryHead \\{.*?async fn resident\\(&self, tables: &\\[TableRef\\]\\) -> Result<DatabaseRead> \\{\\s*rtdb_cell::read_capture::resident\\(&self\\.head, self\\.cut, tables\\)\\.await\\s*\\}"
       }
     }
   ]

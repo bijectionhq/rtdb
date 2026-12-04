@@ -719,7 +719,7 @@ impl Node {
         let source = QuerySource::new(At::Linearizable, Reads::Tables(vec![docs()]));
         let view = driver.query(source, false, self.server.node().now(), &CancellationToken::new()).await?;
         let ids = ids.iter().copied().map(EntityId::Integer).collect::<Vec<_>>();
-        let (rows, total) = rtdb_testkit::visible_rows::visible_rows(&view.snapshot, view.cut, files.engine_files(), &docs(), &ids).await?;
+        let (rows, total) = rtdb_testkit::visible_rows::visible_rows(view.snapshot.engine_read(), view.cut, files.engine_files(), &docs(), &ids).await?;
         let rows = rows.into_iter().map(|(id, row)| match (id, row.get("v")) {
             (EntityId::Integer(id), Some(Value::Utf8(v))) => Ok((id, v.clone())),
             (id, _) => Err(Anomaly::fault("rtdb.e2e/row", format!("{id:?}: {row:?}"))),
@@ -872,7 +872,7 @@ impl Node {
         let driver = database.serving_driver();
         let source = QuerySource::new(At::Linearizable, Reads::Tables(vec![docs()]));
         let view = driver.query(source, false, self.server.node().now(), &CancellationToken::new()).await?;
-        let tries = view.snapshot.head().catalog.tries(&docs()).await?;
+        let tries = view.snapshot.engine_read().head().catalog.tries(&docs()).await?;
         Ok(tries.descriptors().iter()
             .map(|file| file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == "search")).count())
             .sum())

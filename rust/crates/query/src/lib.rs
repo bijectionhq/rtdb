@@ -43,7 +43,7 @@ pub use accelerate::{LocatedHistoryEvent, resolve_located_point};
 mod entity_history;
 pub use entity_history::{HistoryObject, table_point_rows, uncovered_history_iids};
 pub use read_capture::{AdmittedDatabase, ErasureWitness, ReadAdmission};
-pub use context::{CatalogSnapshot, DatabaseSnapshot, OrderedIndexInventory, OrderedIndexStorage, QueryContext, QueryDeliveryGuard, QueryOptions, StatementResidency};
+pub use context::{CatalogSnapshot, DatabaseSnapshot, OrderedIndexInventory, OrderedIndexStorage, QueryContext, QueryDeliveryGuard, QueryOptions, StatementPartitions, StatementResidency};
 pub use fragment::{evaluate_fragment, evaluate_fragment_retained};
 pub use cursor::{PreparedQuery, QueryCursor};
 pub use query_cpu::QueryCpu;

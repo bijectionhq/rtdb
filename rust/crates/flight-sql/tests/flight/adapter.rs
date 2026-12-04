@@ -944,7 +944,7 @@ mod erase {
         let files = driver.files().unwrap();
         let source = QuerySource::new(at, Reads::Tables(vec![table(name)]));
         let view = driver.query(source, false, Timestamp(10), &CancellationToken::new()).await.unwrap();
-        let (rows, total) = rtdb_testkit::visible_rows::visible_rows(&view.snapshot, view.cut, files.engine_files(), &table(name), ids).await.unwrap();
+        let (rows, total) = rtdb_testkit::visible_rows::visible_rows(view.snapshot.engine_read(), view.cut, files.engine_files(), &table(name), ids).await.unwrap();
         (rows.into_iter().map(|(id, _)| id).collect(), total)
     }
 

@@ -1,10 +1,57 @@
-use rtdb_fold::{HeadState, persisted::basis_ahead, read::Read};
+use rtdb_fold::{HeadState, meta::erase_inflight::EraseBasis, persisted::basis_ahead, read::Read};
 use crate::read_files::DatabaseFiles;
 use rtdb_types::{
     Anomaly, AnomalyCategory, OverloadCause, Result, TableRef,
     applied_cut::Cut,
     rtdb_v1::{At, Basis},
 };
+
+/// A database cut admitted by the cell's read law.
+#[derive(Clone, Debug)]
+pub struct DatabaseRead(Read);
+
+impl From<Read> for DatabaseRead {
+    fn from(read: Read) -> Self {
+        Self(read)
+    }
+}
+
+impl DatabaseRead {
+    pub fn cut(&self) -> Cut {
+        self.0.cut()
+    }
+
+    pub fn tx_basis(&self) -> Option<rtdb_types::TransactionKey> {
+        self.0.tx_basis()
+    }
+
+    pub fn contains_table(&self, table: &TableRef) -> bool {
+        self.0.contains_table(table)
+    }
+
+    pub fn with_system_time_cap(self, cap: Option<rtdb_types::Timestamp>) -> Result<Self> {
+        self.0.with_system_time_cap(cap).map(Self)
+    }
+
+    /// Retains the admitted read when passing it into an execution engine.
+    pub fn engine_read(&self) -> &Read {
+        &self.0
+    }
+
+    pub fn into_engine_read(self) -> Read {
+        self.0
+    }
+}
+
+impl EraseBasis for DatabaseRead {
+    fn erase_position(&self) -> u64 {
+        self.0.erase_position()
+    }
+
+    fn erase_masks(&self) -> std::sync::Arc<rtdb_fold::erase_mask::LineageErasures> {
+        self.0.erase_masks()
+    }
+}
 
 /// Refuses `rtdb/erasure-pending` where a table the read scans was erased after `selected` by an erase the read's masks
 /// do not yet hold, while a file or the live index may still hold the rows it erased: a cut before the erase would
@@ -76,12 +123,12 @@ pub async fn exact(head: &HeadState, storage: &DatabaseFiles, basis: Basis) -> R
 }
 
 /// Opens a captured cut with the requested tables resident.
-pub async fn read(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<Read> {
-    rtdb_fold::read::read(&head.make_resident(tables).await?, None, cut)
+pub async fn read(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
+    rtdb_fold::read::read(&head.make_resident(tables).await?, None, cut).map(DatabaseRead::from)
 }
 
 /// `read`'s partition with `tables` resident.
-pub async fn resident(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<Read> {
+pub async fn resident(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
     let resident = self::read(head, cut, tables).await?;
     // A head read is left uncapped, and this replaces a partition `with_wire_cut` capped even there.
     let cap = resident.tx_basis().map(|_| cut.system_time);

@@ -1,7 +1,7 @@
 use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
-use rtdb_fold::read::Read;
+use rtdb_cell::read_capture::DatabaseRead;
 use rtdb_types::applied_cut::Cut;
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 
@@ -10,7 +10,7 @@ use crate::SessionCapture;
 #[async_trait]
 pub trait HeldQueryRead: Send + Sync + 'static {
     fn cut(&self) -> Cut;
-    async fn resident(&self, tables: &[TableRef]) -> Result<Read>;
+    async fn resident(&self, tables: &[TableRef]) -> Result<DatabaseRead>;
 }
 
 pub struct LogQueryCapture<A, R> {
@@ -41,8 +41,8 @@ impl<A, R> CaptureResidency<A, R> {
 
 #[async_trait]
 impl<A: Send + Sync + 'static, R: HeldQueryRead> rtdb_query::StatementResidency for CaptureResidency<A, R> {
-    async fn resident(&self, database: &str, tables: &[rtdb_types::TableRef]) -> Result<Option<Vec<rtdb_fold::read::Read>>> {
-        if database == self.database { return Ok(Some(vec![self.capture.read.resident(tables).await?])); }
+    async fn resident(&self, database: &str, tables: &[rtdb_types::TableRef]) -> Result<Option<rtdb_query::StatementPartitions>> {
+        if database == self.database { return Ok(Some(rtdb_query::StatementPartitions::from_read(self.capture.read.resident(tables).await?.into_engine_read()))); }
         if !self.others.contains(database) {
             return Err(Anomaly::fault("rtdb/capture-residency", "The statement scans a database its context did not capture"));
         }
@@ -53,7 +53,7 @@ impl<A: Send + Sync + 'static, R: HeldQueryRead> rtdb_query::StatementResidency 
 /// A read inside a read-write transaction: the snapshot its first statement read, with its own writes so far.
 pub struct TransactionCapture<A> {
     pub attachment: Weak<A>,
-    pub read: rtdb_fold::read::Read,
+    pub read: DatabaseRead,
     /// What delivery is held to, as for any SQL read: the snapshot without the transaction's writes.
     pub inflight: rtdb_cell::read_progress::InflightBasis,
     pub groups: std::collections::BTreeSet<rtdb_types::custody_release::CustodyGroupId>,

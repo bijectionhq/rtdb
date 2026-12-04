@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, future::Future, sync::{Arc, Weak}};
 
 use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_cell::read_progress::InflightBasis;
-use rtdb_fold::read::Read;
+use rtdb_cell::read_capture::DatabaseRead;
 use rtdb_query::{QueryContext, QueryDeliveryGuard};
 use rtdb_types::{Anomaly, Instant, Result, Timestamp, rtdb_v1::At};
 
@@ -26,7 +26,7 @@ impl CatalogReadCut {
 /// Opens the read session from its capture or the attachment's fresh query head.
 pub async fn open_captured_context<A, Open>(
     held: &Arc<A>, database: &str, clock: Instant, capture: Option<&QueryCapture<A, QueryHead>>,
-    open: impl FnOnce() -> Open, build: impl FnOnce(Read) -> Result<Arc<QueryContext>>,
+    open: impl FnOnce() -> Open, build: impl FnOnce(DatabaseRead) -> Result<Arc<QueryContext>>,
     delivery: impl FnOnce(Weak<A>, BTreeSet<CustodyGroupId>, InflightBasis) -> Arc<dyn QueryDeliveryGuard>,
     lost_placement: impl FnOnce() -> Anomaly,
 ) -> Result<Arc<QueryContext>>
@@ -44,7 +44,7 @@ where
             let context = build(capture.read.clone())?;
             // Reads include the transaction's writes above its captured snapshot.
             let guard = delivery(capture.attachment.clone(), capture.groups.clone(), capture.inflight.clone());
-            return Ok(context.with_wire_snapshot_store(capture.read.clone(), None, capture.current_time, clock)?
+            return Ok(context.with_wire_snapshot_store(capture.read.clone().into_engine_read(), None, capture.current_time, clock)?
                 .with_delivery_guard(guard).with_claim_reads(Some(Arc::clone(&capture.claim_reads))));
         }
         None => Arc::new(open().await?),
@@ -53,7 +53,7 @@ where
     let unloaded = cut::read(&read.head, read.cut, &Reads::Tables(Vec::new())).await?;
     let context = build(unloaded.clone())?;
     let guard = delivery(log_capture.attachment.clone(), read.custody_groups.clone(), InflightBasis::of(&read.head));
-    let mut context = context.with_wire_snapshot_store(unloaded, None, read.cut.system_time, clock)?.with_delivery_guard(guard);
+    let mut context = context.with_wire_snapshot_store(unloaded.into_engine_read(), None, read.cut.system_time, clock)?.with_delivery_guard(guard);
     if let Some(scan) = &read.custody_scan {
         context = scan.install(database, context)?;
     }

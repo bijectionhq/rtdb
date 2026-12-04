@@ -1,5 +1,6 @@
 use std::{collections::BTreeMap, future::Future, sync::{Arc, Weak}, time::Duration};
 
+use rtdb_cell::read_capture::DatabaseRead;
 use async_trait::async_trait;
 use rtdb_cell::{LocalAttachment, LocalCatalog, PlacementToken};
 use rtdb_format::basis::decode_tx_basis;
@@ -97,7 +98,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
 
     /// A query context over the admitted read, with the host's configured runtime and query options.
     fn build_query_context(
-        &self, database: &str, held: &Arc<Self::Attachment>, read: rtdb_fold::read::Read,
+        &self, database: &str, held: &Arc<Self::Attachment>, read: DatabaseRead,
         basis: &QueryBasis<QueryCapture<Self::Attachment, QueryHead>>, cut: CatalogReadCut,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>>;
@@ -164,8 +165,8 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
     async fn query_context_in_placement(&self, database: &str, basis: &QueryBasis<QueryCapture<Self::Attachment, QueryHead>>, identity: &dyn SessionIdentity, placement: Option<&Weak<Self::Attachment>>, cut: CatalogReadCut, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         let admitted = self.admit_attached(database, DatabaseAccess::Read, identity, cancellation).await?;
         let held = self.admitted_database(admitted, database, placement)?;
-        let build = |read: rtdb_fold::read::Read| {
-            basis.require_applied(database, read.snapshot().tx_basis())?;
+        let build = |read: DatabaseRead| {
+            basis.require_applied(database, read.tx_basis())?;
             self.build_query_context(database, &held, read, basis, cut, cancellation)
         };
         let delivery = |attachment, groups, inflight| {

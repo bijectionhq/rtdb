@@ -1,4 +1,5 @@
 use rtdb_fold::PartitionValue;
+use rtdb_cell::read_capture::DatabaseRead;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -230,7 +231,7 @@ impl Node {
         let head = cancellation.run_until_cancelled(head).await.ok_or_else(cancelled)?.map_err(|_| missed())??;
         let read = crate::cut::read(&head.head, head.cut, &crate::cut::Reads::Tables(Vec::new())).await?
             .with_system_time_cap(Some(fragment.basis.system_time))?;
-        let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(database.storage.engine_files()), rtdb_query::open_source))]);
+        let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::new(vec![read.into_engine_read()], Arc::clone(database.storage.engine_files()), rtdb_query::open_source))]);
         let catalog = CatalogSnapshot::new(database.name(), snapshots, false)?;
         let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.memory), self.query_instant(), fragment.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
         rtdb_query::evaluate_fragment_retained(context, fragment).await
@@ -353,10 +354,10 @@ impl PlacedSessionHost for Node {
         attachment.storage()
     }
 
-    fn build_query_context(&self, database: &str, held: &Arc<Database>, read: rtdb_fold::read::Read, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cut: CatalogReadCut,
+    fn build_query_context(&self, database: &str, held: &Arc<Database>, read: DatabaseRead, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cut: CatalogReadCut,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
-        let snapshots = BTreeMap::from([(database.to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(held.storage.engine_files()), rtdb_query::open_source))]);
+        let snapshots = BTreeMap::from([(database.to_owned(), DatabaseSnapshot::new(vec![read.into_engine_read()], Arc::clone(held.storage.engine_files()), rtdb_query::open_source))]);
         let mut catalog = CatalogSnapshot::new(database, snapshots, false)?
             .with_ordered_indexes((self.ordered_inventory)());
         if !matches!(cut, CatalogReadCut::Single) {

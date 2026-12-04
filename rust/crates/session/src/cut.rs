@@ -1,7 +1,8 @@
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use rtdb_fold::snapshot::Snapshot;
-use rtdb_fold::{head::HeadState, read::Read};
+use rtdb_fold::head::HeadState;
+use rtdb_cell::read_capture::DatabaseRead;
 use rtdb_types::applied_cut::Cut;
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
 use rtdb_types::{Anomaly, Result, TableRef, rtdb_v1::{At, Basis}};
@@ -61,7 +62,7 @@ pub async fn require_erasures_masked(head: &HeadState, selected: Cut, reads: &Re
     rtdb_cell::read_capture::require_erasures_masked(head, selected, reads.tables(head)?).await
 }
 
-pub async fn read(head: &HeadState, cut: Cut, reads: &Reads) -> Result<Read> {
+pub async fn read(head: &HeadState, cut: Cut, reads: &Reads) -> Result<DatabaseRead> {
     rtdb_cell::read_capture::read(head, cut, &reads.tables(head)?).await
 }
 
@@ -79,11 +80,11 @@ impl<R> HeadResidency<R> {
 
 #[async_trait::async_trait]
 impl<R: HeldQueryRead> rtdb_query::StatementResidency for HeadResidency<R> {
-    async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Option<Vec<Read>>> {
+    async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Option<rtdb_query::StatementPartitions>> {
         if database != self.database {
             return Err(Anomaly::fault("rtdb/head-residency", "The statement scans a database its context did not capture"));
         }
-        Ok(Some(vec![self.read.resident(tables).await?]))
+        Ok(Some(rtdb_query::StatementPartitions::from_read(self.read.resident(tables).await?.into_engine_read())))
     }
 }
 

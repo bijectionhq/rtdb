@@ -867,7 +867,7 @@ pub unsafe extern "C" fn rtdb_v1_database_catalog_status(database: u64, out: *mu
             for (name, attached) in snapshot.iter() {
                 let head = attached.serving_driver().query_head(rtdb_types::rtdb_v1::At::Latest, node.now(), node.cancellation()).await?;
                 let read = rtdb_session::cut::read(&head.head, head.cut, &rtdb_session::cut::Reads::Tables(Vec::new())).await?;
-                applied.push((name.clone(), read.snapshot().tx_basis()));
+                applied.push((name.clone(), read.tx_basis()));
             }
             Ok(applied)
         })?;

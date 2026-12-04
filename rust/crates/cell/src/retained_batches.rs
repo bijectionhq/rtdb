@@ -75,6 +75,7 @@ pub async fn read_applied_batches(
     let from = Cut { basis: Basis::new(current.basis.database_id(), after), system_time: window.from };
     read_capture::require_erasures_masked(head, from, tables.iter().cloned()).await?;
     let snapshot = read_capture::read(head, current, &tables).await?;
+    let snapshot = snapshot.engine_read();
     let erased = snapshot.lineage_erasures();
     let mut admission = rtdb_fold::persisted::read_admission(CHANGE_READ_BYTES)?;
     let cancellation = CancellationToken::new();

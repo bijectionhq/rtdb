@@ -3,7 +3,8 @@ use std::{collections::BTreeSet, sync::Arc};
 use async_trait::async_trait;
 use rtdb_types::applied_cut::Cut;
 use rtdb_types::custody_release::CustodyGroupId;
-use rtdb_fold::{HeadState, read::Read};
+use rtdb_fold::HeadState;
+use rtdb_cell::read_capture::DatabaseRead;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_query::{DatabaseSnapshot, QueryContext};
 use rtdb_types::{Instant, Result, TableRef, Timestamp, rtdb_v1::{Basis, Claim}};
@@ -23,7 +24,7 @@ pub struct QueryHead {
 
 pub struct QueryView {
     /// The read law's filtered read: no serving path builds a view any other way.
-    pub snapshot: Read,
+    pub snapshot: DatabaseRead,
     pub cut: Cut,
     pub claim: Option<Claim>,
     pub custody_groups: BTreeSet<CustodyGroupId>,
@@ -40,7 +41,7 @@ pub struct QueryView {
 impl HeldQueryRead for QueryHead {
     fn cut(&self) -> Cut { self.cut }
 
-    async fn resident(&self, tables: &[TableRef]) -> Result<Read> {
+    async fn resident(&self, tables: &[TableRef]) -> Result<DatabaseRead> {
         rtdb_cell::read_capture::resident(&self.head, self.cut, tables).await
     }
 }
@@ -61,13 +62,13 @@ impl QueryFiles {
         &self.0
     }
 
-    pub fn snapshot(&self, read: Read) -> DatabaseSnapshot {
-        DatabaseSnapshot::from_read(read, Arc::clone(self.0.engine_files()), rtdb_query::open_source)
+    pub fn snapshot(&self, read: DatabaseRead) -> DatabaseSnapshot {
+        DatabaseSnapshot::from_read(read.into_engine_read(), Arc::clone(self.0.engine_files()), rtdb_query::open_source)
     }
 
     pub fn replace_snapshot(
-        context: Arc<QueryContext>, read: Read, files: Option<Self>, system_time: Timestamp, current_time: Instant,
+        context: Arc<QueryContext>, read: DatabaseRead, files: Option<Self>, system_time: Timestamp, current_time: Instant,
     ) -> Result<Arc<QueryContext>> {
-        context.with_wire_snapshot_store(read, files.map(|files| Arc::clone(files.0.engine_files())), system_time, current_time)
+        context.with_wire_snapshot_store(read.into_engine_read(), files.map(|files| Arc::clone(files.0.engine_files())), system_time, current_time)
     }
 }

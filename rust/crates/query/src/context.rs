@@ -145,13 +145,28 @@ async fn admit_snapshot(snapshot: &Snapshot, storage: &BufferPool, transaction_s
     Ok(admission.map(|admission| admission as Arc<dyn Send + Sync>))
 }
 
+/// The resolved partitions a statement opens under its captured cut.
+pub struct StatementPartitions(Vec<Read>);
+
+impl From<Vec<Read>> for StatementPartitions {
+    fn from(reads: Vec<Read>) -> Self {
+        Self(reads)
+    }
+}
+
+impl StatementPartitions {
+    pub fn from_read(read: Read) -> Self {
+        Self(vec![read])
+    }
+}
+
 /// Makes the tables one statement scans resident just before it executes, for a capture that holds its cut rather than a
 /// snapshot with every table already resident.
 #[async_trait::async_trait]
 pub trait StatementResidency: Send + Sync {
     /// `database`'s partitions at the capture's cut, with `tables` resident; `None` keeps the partitions the context
     /// captured.
-    async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Option<Vec<Read>>>;
+    async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Option<StatementPartitions>>;
 }
 
 #[derive(Clone, Debug)]
@@ -808,7 +823,7 @@ impl QueryContext {
         let catalog = &mut Arc::make_mut(&mut self).catalog;
         for (database, partitions) in resident {
             let Some(partitions) = partitions else { continue };
-            if let Some(capture) = catalog.database_capture_mut(database) { capture.set_reads(partitions); }
+            if let Some(capture) = catalog.database_capture_mut(database) { capture.set_reads(partitions.0); }
         }
         catalog.read_view = Arc::default();
         Ok(self)

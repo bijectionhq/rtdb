@@ -1,7 +1,8 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_fold::{head::HeadState, read::Read};
+use rtdb_fold::head::HeadState;
+use rtdb_cell::read_capture::DatabaseRead;
 use rtdb_fold::meta::store_rows::StoreReads;
 use rtdb_types::applied_cut::Cut;
 use rtdb_types::scoped_hold::ScopedHold;
@@ -31,7 +32,7 @@ impl ScopedLabels {
 
 /// A scoped snapshot and the projected cut and labels it holds.
 pub struct ScopedQuery {
-    pub snapshot: Read,
+    pub snapshot: DatabaseRead,
     pub cut: Cut,
     pub labels: ScopedLabels,
 }

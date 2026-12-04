@@ -79,7 +79,7 @@ async fn installed_head() -> HeadState {
 #[tokio::test]
 async fn a_statement_makes_only_the_tables_it_scans_resident_in_a_capture() {
     let head = installed_head().await;
-    assert!(head.snapshot.trie_entries(&docs()).is_empty() && head.snapshot.trie_entries(&other()).is_empty());
+    assert!(head.snapshot.engine_read().trie_entries(&docs()).is_empty() && head.snapshot.engine_read().trie_entries(&other()).is_empty());
     let cut = head.cut();
     let capture = Arc::new(LogQueryCapture {
         attachment: std::sync::Weak::<()>::new(),
@@ -116,6 +116,6 @@ async fn a_changes_read_makes_only_its_tables_resident() {
     };
 
     let snapshot = cut::read(&head, head.cut(), &cut::Reads::Tables(changes.read_tables())).await.unwrap();
-    assert_eq!(snapshot.trie_entries(&docs()).len(), 1);
-    assert!(snapshot.trie_entries(&other()).is_empty());
+    assert_eq!(snapshot.engine_read().trie_entries(&docs()).len(), 1);
+    assert!(snapshot.engine_read().trie_entries(&other()).is_empty());
 }

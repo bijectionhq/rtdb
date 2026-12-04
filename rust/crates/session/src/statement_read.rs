@@ -1,5 +1,6 @@
 use std::{sync::Arc, time::Instant};
 
+use rtdb_cell::read_capture::DatabaseRead;
 use rtdb_cell::delivery::DeliveryGrant;
 use rtdb_columnar::{MemoryBudget, OwnedBatch};
 use rtdb_plan::{Binder, QualifiedTable, Schema, TableBinding};
@@ -53,11 +54,11 @@ impl<B: NativeSessionBackend> NativeSession<B> {
 
 impl StatementRead {
     pub fn from_view(
-        database: &str, files: &QueryFiles, read: Option<rtdb_fold::read::Read>,
+        database: &str, files: &QueryFiles, read: Option<DatabaseRead>,
         memory: Arc<MemoryBudget>, clock: Timestamp, cancellation: &CancellationToken,
     ) -> Result<Self> {
         let snapshot = match read {
-            Some(read) => DatabaseSnapshot::new(vec![read], Arc::clone(files.storage().engine_files()), open_source),
+            Some(read) => DatabaseSnapshot::new(vec![read.into_engine_read()], Arc::clone(files.storage().engine_files()), open_source),
             None => DatabaseSnapshot::without_partitions(Arc::clone(files.storage().engine_files()), open_source),
         };
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into(), false)?;
@@ -70,7 +71,7 @@ impl StatementRead {
     ) -> Result<Self> {
         let custody = head.custody_scan.take();
         let loaded = cut::read(&head.head, head.cut, &cut::Reads::Tables(Vec::new())).await?;
-        let snapshot = DatabaseSnapshot::new(vec![loaded], Arc::clone(files.storage().engine_files()), open_source);
+        let snapshot = DatabaseSnapshot::new(vec![loaded.into_engine_read()], Arc::clone(files.storage().engine_files()), open_source);
         let time = head.cut.system_time;
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into(), false)?
             .with_statement_residency(Arc::new(cut::HeadResidency::new(head, database.to_owned())));
@@ -89,7 +90,7 @@ impl StatementRead {
     }
 
     pub fn replace_snapshot(
-        self, read: rtdb_fold::read::Read, files: Option<QueryFiles>, time: Timestamp, clock: rtdb_types::Instant,
+        self, read: DatabaseRead, files: Option<QueryFiles>, time: Timestamp, clock: rtdb_types::Instant,
     ) -> Result<Self> {
         QueryFiles::replace_snapshot(self.0, read, files, time, clock).map(Self)
     }

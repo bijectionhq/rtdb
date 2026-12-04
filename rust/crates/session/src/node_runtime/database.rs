@@ -1,5 +1,6 @@
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
+use rtdb_cell::read_capture::DatabaseRead;
 use rtdb_columnar::MemoryBudget;
 use crate::placed_receipts::AwaitAuthority;
 use rtdb_cell::read_files::DatabaseFiles;
@@ -136,8 +137,8 @@ impl crate::PlacedWriteHost for Database {
         rtdb_resolve::submission_fingerprint(operations, options, self.name(), &self.memory)
     }
 
-    fn open_batch(&self, read: rtdb_fold::read::Read, now: rtdb_types::Timestamp, options: rtdb_tx::SubmitOptions) -> Result<Self::Batch> {
-        rtdb_resolve::WriterBatch::open(read, now, options, Arc::clone(&self.resolve))
+    fn open_batch(&self, read: DatabaseRead, now: rtdb_types::Timestamp, options: rtdb_tx::SubmitOptions) -> Result<Self::Batch> {
+        rtdb_resolve::WriterBatch::open(read.into_engine_read(), now, options, Arc::clone(&self.resolve))
     }
 
     async fn apply_batch(batch: &mut Self::Batch, operation: rtdb_resolve::ScheduledOperation<rtdb_sql::PreparedDml>) -> Result<()> {
@@ -146,7 +147,7 @@ impl crate::PlacedWriteHost for Database {
 
     fn batch_read(batch: &Self::Batch) -> Result<crate::PlacedBatchRead> {
         Ok(crate::PlacedBatchRead {
-            read: batch.read()?,
+            read: batch.read()?.into(),
             inflight: rtdb_cell::read_progress::InflightBasis::of(batch.base()),
             current_time: batch.system_time()?,
             claim_reads: Arc::clone(batch.claim_reads()),

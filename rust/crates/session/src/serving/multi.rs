@@ -1226,7 +1226,7 @@ mod tests {
     }
 
     async fn titles(view: QueryView, cell: &TestCell) -> Vec<Value> {
-        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(&cell.buffers), rtdb_query::open_source))]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![view.snapshot.into_engine_read()], Arc::clone(&cell.buffers), rtdb_query::open_source))]), false).unwrap();
         let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory).unwrap();
         let context = QueryContext::new(catalog, Arc::clone(&cell.memory), view.cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())
             .unwrap();
@@ -1658,8 +1658,8 @@ mod tests {
         assert_eq!(scope.cut.basis, first.basis);
         reader.check_retained_delivery(&cancellation).await.unwrap();
         let storage = Arc::clone(&buffers);
-        let context = |snapshot, residency: Option<cut::HeadResidency<QueryHead>>| {
-            let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![snapshot], Arc::clone(&storage), rtdb_query::open_source))]), false).unwrap();
+        let context = |snapshot: rtdb_cell::read_capture::DatabaseRead, residency: Option<cut::HeadResidency<QueryHead>>| {
+            let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![snapshot.into_engine_read()], Arc::clone(&storage), rtdb_query::open_source))]), false).unwrap();
             let catalog = match residency {
                 Some(residency) => catalog.with_statement_residency(Arc::new(residency)),
                 None => catalog,
@@ -1719,7 +1719,7 @@ mod tests {
             "xtdb",
             std::collections::BTreeMap::from([(
                 "xtdb".into(),
-                DatabaseSnapshot::new(vec![view.snapshot], buffers, rtdb_query::open_source),
+                DatabaseSnapshot::new(vec![view.snapshot.into_engine_read()], buffers, rtdb_query::open_source),
             )]),
             false,
         )
@@ -2242,10 +2242,10 @@ mod tests {
         let cancellation = CancellationToken::new();
         writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap();
         let opened = writer.query(linearizable(), false, Timestamp(10), &cancellation).await.unwrap().snapshot;
-        let predecessor = opened.snapshot().tx_basis().unwrap();
+        let predecessor = opened.tx_basis().unwrap();
         let own = rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(predecessor.tx_id.0 + 1), system_time: Timestamp(predecessor.system_time.0 + 1) };
-        let buffer = rtdb_fold::live::TransactionBuffer::new(opened.snapshot().clone(), own, Arc::clone(&cell.memory)).unwrap();
-        let basis = InflightBasis::of(&rtdb_fold::read::with_own_writes(&opened, &buffer).unwrap());
+        let buffer = rtdb_fold::live::TransactionBuffer::new(opened.engine_read().snapshot().clone(), own, Arc::clone(&cell.memory)).unwrap();
+        let basis = InflightBasis::of(&rtdb_fold::read::with_own_writes(opened.engine_read(), &buffer).unwrap());
 
         let t_e = writer.transact(erase_note(2, 1), &cancellation).await.unwrap().system_time;
         let deadline = rtdb_fold::meta::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
@@ -2381,7 +2381,7 @@ mod tests {
         assert_eq!(read, vec![Value::Utf8("kept".into())], "without an opener");
 
         let view = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
-        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(&cell.buffers), rtdb_query::open_source))]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![view.snapshot.into_engine_read()], Arc::clone(&cell.buffers), rtdb_query::open_source))]), false).unwrap();
         let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory).unwrap();
         let context = QueryContext::new(catalog, Arc::clone(&cell.memory), view.cut.system_time, "UTC", QueryOptions::default(), &cancellation).unwrap();
         let context = installed.install("xtdb", context).unwrap();
@@ -2580,7 +2580,7 @@ mod tests {
     /// The titles `view` reads through a buffer pool of its own, opening its sealed rows.
     async fn opened_titles(view: QueryView, cell: &TestCell) -> Result<Vec<Value>> {
         let installed = view.custody_scan.clone();
-        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![view.snapshot], cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source))]), false)?;
+        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![view.snapshot.into_engine_read()], cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source))]), false)?;
         let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
         let context = QueryContext::new(catalog, Arc::clone(&cell.memory), view.cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;
         let context = match installed { Some(scan) => scan.install("xtdb", context)?, None => context };
@@ -2656,7 +2656,7 @@ mod tests {
 
     /// Scans through a buffer pool of its own, so that no page an earlier read cached hides a deleted file.
     async fn scanned_titles(view: QueryView, cell: &TestCell) -> Result<Vec<Value>> {
-        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![view.snapshot], cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source))]), false)?;
+        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![view.snapshot.into_engine_read()], cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source))]), false)?;
         let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
         let context = QueryContext::new(catalog, Arc::clone(&cell.memory), view.cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;
         let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
-use rtdb_fold::read::Read;
+use rtdb_cell::read_capture::DatabaseRead;
 use rtdb_cell::read_progress::InflightBasis;
 use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_query::ClaimReads;
@@ -30,14 +30,14 @@ pub trait PlacedWriteHost: ServingAttachment {
     fn require_writable(&self) -> Result<()>;
     fn memory(&self) -> &Arc<MemoryBudget>;
     fn fingerprint(&self, operations: &[TxOp], options: &SubmitOptions) -> Result<[u8; 32]>;
-    fn open_batch(&self, read: Read, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch>;
+    fn open_batch(&self, read: DatabaseRead, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch>;
     async fn apply_batch(batch: &mut Self::Batch, operation: ScheduledOperation<PreparedDml>) -> Result<()>;
     fn batch_read(batch: &Self::Batch) -> Result<PlacedBatchRead>;
     async fn materialize_batch(&self, batch: Self::Batch) -> Result<(Vec<Op>, ClaimEvidence)>;
 }
 
 pub struct PlacedBatchRead {
-    pub read: Read,
+    pub read: DatabaseRead,
     pub inflight: InflightBasis,
     pub current_time: Timestamp,
     pub claim_reads: Arc<ClaimReads>,

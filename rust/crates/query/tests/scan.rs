@@ -604,9 +604,9 @@ async fn a_statement_reads_the_partitions_its_residency_makes_resident_for_its_s
     struct Resident { snapshot: Snapshot, asked: parking_lot::Mutex<Vec<(String, Vec<TableRef>)>> }
     #[async_trait::async_trait]
     impl rtdb_query::StatementResidency for Resident {
-        async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Option<Vec<rtdb_fold::read::Read>>> {
+        async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Option<rtdb_query::StatementPartitions>> {
             self.asked.lock().push((database.to_owned(), tables.to_vec()));
-            Ok(Some(vec![rtdb_testkit::snapshot::over_bare_snapshot(self.snapshot.clone())]))
+            Ok(Some(rtdb_query::StatementPartitions::from_read(rtdb_testkit::snapshot::over_bare_snapshot(self.snapshot.clone()))))
         }
     }
 
