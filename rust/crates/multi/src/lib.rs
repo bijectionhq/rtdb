@@ -6,12 +6,14 @@
 //! them into processes, and every process authenticates by its node certificate (P6).
 //!
 //! Processes (SPEC §6.1, r4 §3.3): `node` (the agent, the relay and the serving engine), `worker` (compaction jobs),
-//! `ingress` (the edge: a stateless layer-4 SNI splice) and `control` (the admin API and `route/`).
+//! `ingress` (the edge: a stateless layer-4 SNI splice) and `control` (the admin API and `route/`). A host process
+//! embeds a node serving it one database (`embedded`).
 #![recursion_limit = "256"]
 
 pub mod agent;
 pub mod command;
 pub mod control;
+pub mod embedded;
 pub mod handoff;
 pub mod heads;
 pub use rtdb_storage::sealing::cipher;

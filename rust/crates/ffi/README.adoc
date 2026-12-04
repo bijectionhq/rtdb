@@ -5,20 +5,28 @@ Execution uses signed integer widths for unsigned storage and preserves field ty
 Bulk ingestion applies the same cell admission before constructing logical documents.
 
 `rtdb-ffi` exports the versioned blocking C interface in `include/rtdb.h`.
-It opens the Rust server composition, including configured storage, logs, authentication, source ingestion and listeners.
-For an embedded node without network listeners, set `server: null` and `flightSql: null` in the native YAML configuration.
+`rtdb_v1_database_attach` starts a node of a Multi cell inside the host process and attaches one database to it.
+It takes the arguments of `rtdb-multi node` as a JSON array of strings, and the database's name.
+The node joins its cell as any node does (`rtdb_multi::command::start_node`): its identity, the cell's registers, its configuration file with the pool's domain storage, and the Logkeeper limits and keeper zones.
+There is no single-process cell, so an embedded node needs the cell's registers and Logkeeper deployment like any other node.
+`rtdb_multi::embedded::EmbeddedNode` attaches the database the name binds in the node's pool, waking it on this node.
+When no database binds the name, it first creates one through the cell's control process, so the arguments name it with `--control`; without it, an unbound name is refused `rtdb.multi/embedded-no-control`.
+The node keeps the database in use while the region is open, so the agent never parks it under the host's sessions.
+Sessions open on the attached name only; any other name is refused `rtdb.ffi/not-attached`.
+The node's catalog holds the database under its id (`catalog_name`), which a session's current database, metadata, scans and `rtdb_v1_database_catalog_status` report, as they do for a client the edge splices to the node.
+Closing the region releases the database and drains the node, which hands the database to a successor or parks it.
+The allocation limit is the call's `memory_bytes`, the node's `--memory-limit`; the arguments may not give it, nor the process-only `--ready-file` and `--parent-stdin`.
 `all-backends` enables the native backend features exposed by `rtdb-server`.
-The listener port functions return `-1` for unconfigured read-write PostgreSQL, read-only PostgreSQL, Flight SQL and health endpoints.
+The node always serves pgwire on loopback behind its client front; the other listener port functions return `-1` for listeners its configuration does not bind.
 The PostgreSQL client-host functions write the reached address into caller-owned storage and report `localhost` for wildcard bindings.
 `rtdb_v1_database_catalog_status` returns catalog membership and completed keys as an owned Transit JSON byte handle.
 The embedded authenticator exposes native principal and device authorization handles.
 An authenticated principal opens sessions only on its originating node and can be released after a session retains it.
 Device authorization polling has a single consumer and is cancelled by challenge close, last release, or originating node shutdown.
 
-`rtdb_v1_database_open` selects the default TimSort object sorter.
-The additive `rtdb_v1_database_open_with_properties` entry accepts a borrowed UTF-8 JSON object of string values, limited to 4096 bytes, under the startup allocation budget.
+`rtdb_v1_database_attach` takes optional object-sort properties, a borrowed UTF-8 JSON object of string values, limited to 4096 bytes; null with length zero selects the default TimSort object sorter.
 Only `java.util.Arrays.useLegacyMergeSort` is accepted; duplicate keys use their last value, case-insensitive `true` enables legacy sorting, and other strings select TimSort without trimming.
-Unknown names, nonstring values, malformed JSON, oversized input and exhausted startup memory fail before node resources open.
+Unknown names, nonstring values, malformed JSON, oversized input and exhausted startup memory fail before node resources open, as do malformed or refused node arguments.
 The resolved selection remains immutable through the native node's lifetime.
 This entry does not read JVM properties; an embedded host supplies the value it captured for the reference lifetime it is matching.
 
@@ -33,10 +41,10 @@ Retain creates another identity for the same object; release invalidates only th
 Closed objects reject work even through retained aliases.
 Stale identities return a diagnostic rather than dereferencing a released host pointer.
 
-`EmbeddedRegion` passively owns its Tokio runtime, server handle, driver join and retained startup configuration charge.
+`EmbeddedRegion` passively owns its Tokio runtime, the attached name and its catalog name, and the `EmbeddedNode` it takes once at close.
+`EmbeddedNode` is passive too: it owns the started node and the attached database's in-use guard, and its agent and server drivers are the node's own active objects.
 `Admission` is the monitor that excludes new calls while shutdown drains admitted work.
-The existing `ServerDriver` owns asynchronous scheduling.
-Shutdown cancels node and server lifetimes, waits for admitted calls, and joins the server before returning.
+Shutdown cancels the node's sessions, waits for admitted calls, then releases the database and drains and stops the node before returning.
 
 The handle registry, sessions, statements, operation tokens, cursors, diagnostics and byte results are passive objects.
 Session and statement state each have one mutex writer.
@@ -83,10 +91,9 @@ The Rust batch retains nullable physical fields and uses checked Arrow construct
 Schema alignment reserves decoded values and rebuilt buffers, and preserves exact decimal parameters.
 The virtual-endpoint regression source checks the advertised timestamp field and emitted null buffers; it has not been executed.
 
-The execution budget is shared with authentication, queries, transactions and startup configuration.
+The execution budget is shared with authentication, queries and transactions.
 The configured cache split remains a separate cache budget within the same process allocation ceiling.
-Before node initialization, raw parser events, expanded YAML nodes and environment copies acquire bootstrap reservations.
-The retained configuration charge transfers to the execution budget before node allocations begin.
+The node reads its configuration file as `rtdb-multi node` does.
 The host excludes concurrent native environment mutation during startup.
 Error handles use a separate bounded 16 MiB diagnostic budget, including errors before a node exists.
 If that budget is exhausted, diagnostic identity `1` reports the reporting failure without allocation.
@@ -108,7 +115,9 @@ Release a returned abort diagnostic as a normal diagnostic handle even after the
 == Source verification
 
 The native regressions exercise the C Data and Transit entry points directly.
-Test source covers released identities, duplicate unnamed arguments, copied foreign binds, retained Arrow batches after parent close, idempotent Arrow release callbacks, independent stream cancellation and concurrent shutdown.
+The suite's regions join the cell `RTDB_FFI_CELL` names: a JSON file of `rtdb-multi node` argument arrays, one per node identity the cell issued for the suite, each with `--control`.
+A region holds one identity while it is open, and attaches a database no earlier run used.
+Test source covers attaching, SQL writes read back, attaching again by name, released identities, duplicate unnamed arguments, copied foreign binds, retained Arrow batches after parent close, idempotent Arrow release callbacks, independent stream cancellation and concurrent shutdown.
 Decimal fixtures cover signed-parameter import/export, reserved-key rejection and detached schema-child lifetimes.
 JVM and Clojure fixtures retain the upstream `AdbcTest` and `api-adbc-test` case identities.
 Executable ABI, allocator, parity and concurrency verification belongs to the implementation gate described in the project handoff.

@@ -9,6 +9,14 @@ Enable native access with `--enable-native-access=ALL-UNNAMED` and Arrow's requi
 The native library remains loaded for the process lifetime so retained Arrow release callbacks remain callable.
 The binding requires a 64-bit process.
 
+A `NativeDatabase` is a node of a Multi cell, started in this process, and the one database it serves the host.
+`NativeDatabase.open(allocator, nodeArguments, database, nativeMemoryBytes)` takes the arguments of `rtdb-multi node` after `node`: the node's identity, the cell's registers, its configuration file, the Logkeeper limits and keeper zones, and `--control`.
+The node joins its cell as any node does, so the host needs the cell's registers, Logkeeper deployment and control process; there is no single-process cell.
+It attaches the database the name binds in the node's pool, creating it through the control process when none does, and keeps it in use until the database closes.
+Closing it drains the node, which hands the database to a successor or parks it.
+`connect()` opens a session on the attached database; `getDatabaseName()` names it.
+The node's catalog, and so `getDatabaseNames()`, `latestCompletedTxs()` and scans, name the database by its id.
+
 The first ordinary `NativeDatabase.open` call captures `Boolean.getBoolean("java.util.Arrays.useLegacyMergeSort")` in a private initialization holder.
 Subsequent ordinary opens reuse that selection; the overload with a final `boolean legacyMergeSort` accepts an explicit caller-captured value for each runtime.
 Both enter the bounded native property transport and keep the selection immutable within the node and its query contexts.
@@ -20,7 +28,12 @@ The adapter does not read or expose the vector-null-check property through this 
 ----
 try (var allocator = new RootAllocator();
      var database = NativeDatabase.open(allocator,
-         "server: null\nflightSql: null\n", 512L * 1024 * 1024);
+         List.of("--trust", "trust.pem", "--certificate", "node.pem", "--private-key", "node.key",
+                 "--registers", "s3://registers/cell", "--config", "node.yaml", "--cache", "/var/cache/rtdb",
+                 "--peer", "10.0.0.5:7400", "--tls-certificate", "client.pem", "--tls-private-key", "client.key",
+                 "--q-cell-ms", "500", "--quota-bytes", "67108864", "--max-record-bytes", "1048576",
+                 "--log", "1", "--zones", "use1-az1,use1-az2,use1-az4", "--control", "10.0.0.2:7300"),
+         "orders", 512L * 1024 * 1024);
      var connection = database.connect();
      var statement = connection.createStatement("SELECT 42 AS answer");
      var result = statement.executeQuery()) {
@@ -38,11 +51,10 @@ Closing a node cancels its readers and joins the native drivers; already retaine
 Ordinary session and statement calls are serialized by the caller, as required by ADBC.
 `cancel()` is safe from another thread.
 
-`xtdb.rust.AdbcDriverFactory` accepts `xtdb.config-yaml`, `xtdb.config-path` and `xtdb.native-memory-bytes`.
-`NativeDatabase.openFile(allocator, path, nativeMemoryBytes)` opens the same native YAML configuration directly from a `.yaml` file.
-`getServerPort()`, `getServerReadOnlyPort()`, `getFlightSqlPort()` and `getHealthzPort()` report each bound port or `-1` when absent.
+`xtdb.rust.AdbcDriverFactory` accepts `xtdb.node-arguments` (a `String[]`), `xtdb.database` and `xtdb.native-memory-bytes`, and refuses `xtdb.config-yaml` and `xtdb.config-path`.
+`getServerPort()`, `getServerReadOnlyPort()`, `getFlightSqlPort()` and `getHealthzPort()` report each bound port or `-1` when absent; a node always serves pgwire on loopback, behind its client front.
 The JDBC connection builder uses the read-write PostgreSQL listener when present and otherwise uses the read-only listener.
-`getDatabaseNames()` and `latestCompletedTxs()` read the native catalog's open databases.
+`getDatabaseNames()` and `latestCompletedTxs()` read the node catalog's open databases, by id.
 `latestCompletedTxs()` retains a null entry for each partition that has yet to complete a transaction.
 `authMethodFor(user, remoteAddress)` inspects native authentication rules without opening a connection or authenticating the caller.
 Use `authenticateWithPassword`, `authenticateWithClientCredentials`, or explicit host `authenticateTrusted` to create a reusable principal.
@@ -70,8 +82,7 @@ For transaction operations expressed as Clojure documents or SQL, use `xtdb.api/
 ----
 (require '[xtdb.api :as xt] '[xtdb.rust])
 (with-open [allocator (org.apache.arrow.memory.RootAllocator.)
-            node (xtdb.rust.NativeDatabase/open
-                   allocator "server: null\nflightSql: null\n" (* 512 1024 1024))]
+            node (xtdb.rust.NativeDatabase/open allocator node-arguments "orders" (* 512 1024 1024))]
   (xt/execute-tx node [[:put-docs :docs {:xt/id 1 :value "native"}]])
   (xt/q node "SELECT * FROM docs"))
 ----
@@ -88,23 +99,16 @@ Set the `:application-name` query option or use `NativeConnection.setApplication
 The existing `Xtdb.Connection` is a concrete class tied to JVM allocator/query/catalog internals.
 `NativeConnection` implements ADBC and the Clojure protocol instead of claiming binary compatibility with that class.
 Java callers whose variables use `Xtdb`, `Xtdb.Connection`, `ResultCursor`, `RelationReader` or JVM `Xtdb.Config` must migrate to this module's ADBC/native API.
-JVM module, authenticator, storage and log factory objects do not cross the C ABI; configure their native equivalents in YAML.
+JVM module, authenticator, storage and log factory objects do not cross the C ABI; configure their native equivalents in the node's configuration file.
 The binding rejects the `xtdb.config` factory-object option explicitly.
 Existing remote JDBC, PostgreSQL, Python Flight SQL and Rust clients retain their protocol interfaces.
 
-`NativeDatabase.open(allocator, yaml, nativeMemoryBytes, instantSource)` uses a host `InstantSource` to timestamp transaction appends on in-memory source logs.
-The log records the instant at microsecond precision, sampling in append order within each log.
-The callback must be safe to call concurrently across logs and finish without reentering the database.
-If the source throws or supplies an instant outside the microsecond range, the append fails before it publishes a record.
-The database releases the callback when close finishes.
-
-`NativeDatabase.flushAll(timeout)` submits an explicit block flush in each open writable database and waits for indexed progress through those requests.
-Each request targets the database's adopted block index at submission.
-If another boundary has already advanced that index when the request is processed, the request advances source progress without cutting another block.
-The timeout covers submission and waiting across all targeted databases.
+A Multi writer stamps, flushes and compacts its own database, so the binding takes no host log clock and exports no flush, sync or compaction.
 
 The new module does not invoke Cargo from Gradle and does not build or load a native library during source preparation.
 The binding tests load a separately built native library from `xtdb.native.library`.
+They open their databases on the cell `xtdb.native.cell` names, a JSON file of `rtdb-multi node` argument arrays, one per node identity the cell issued for the tests (`TestCell`).
+Tests whose case is the node's configuration, such as its authentication rules, are disabled until the test cell's configuration carries it.
 The native CI job builds the library and runs both binding test tasks against it.
 The Clojure suite invokes the original query-tail, duration literal, null-or-missing UNNEST, and declared-column extrema test bodies with a fresh `NativeDatabase`.
 

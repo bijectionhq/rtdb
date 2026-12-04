@@ -33,6 +33,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("io.netty.noUnsafe", "false")
     systemProperty("io.netty.tryReflectionSetAccessible", "true")
     providers.systemProperty("xtdb.native.library").orNull?.let { systemProperty("xtdb.native.library", it) }
+    providers.systemProperty("xtdb.native.cell").orNull?.let { systemProperty("xtdb.native.cell", it) }
 }
 
 tasks.test {
@@ -71,6 +72,7 @@ tasks.register<JavaExec>("corpus") {
     systemProperty("xtdb.corpus.out", providers.gradleProperty("corpusOut").orNull ?: layout.buildDirectory.file("corpus/results.jsonl").get().asFile.absolutePath)
     providers.gradleProperty("corpusTimeoutMs").orNull?.let { systemProperty("xtdb.corpus.timeout-ms", it) }
     providers.systemProperty("xtdb.native.library").orNull?.let { systemProperty("xtdb.native.library", it) }
+    providers.systemProperty("xtdb.native.cell").orNull?.let { systemProperty("xtdb.native.cell", it) }
 }
 
 tasks.register<Test>("integration-test") {

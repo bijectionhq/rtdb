@@ -5,7 +5,6 @@
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :as t]
-            [jsonista.core :as json]
             [next.jdbc :as jdbc]
             [xtdb.api :as xt]
             [xtdb.flight-sql :as fsql]
@@ -18,12 +17,10 @@
   (:import [clojure.lang Compiler]
            [java.io File StringReader]
            [java.nio.file Path]
-           [java.time Duration InstantSource]
            [java.util.concurrent TimeUnit]
            [java.util.regex Pattern]
            [org.apache.arrow.memory RootAllocator]
-           [xtdb.api PasswordHash PasswordHash$Argon2id PasswordHash$BCrypt]
-           [xtdb.rust NativeDatabase NativeException]))
+           [xtdb.rust NativeDatabase NativeException TestCell]))
 
 
 (defn- file->ns [^File root ^File file]
@@ -78,42 +75,6 @@
     :else "no-assertions"))
 
 
-(def ^:private config-key-aliases
-  "Clojure node-option keys whose YAML spelling isn't their camel-case form."
-  {:keystore "keyStore", :keystore-password "keyStorePassword"})
-
-(defn- camel-case [k]
-  (let [[head & more] (str/split (str/replace (name k) #"\?$" "") #"-")]
-    (apply str head (map str/capitalize more))))
-
-(defn- camel [k]
-  (if-let [alias (config-key-aliases k)]
-    alias
-    (camel-case k)))
-
-(defn- enum-constant
-  "The Kotlin enum constant a Clojure keyword option names, e.g. `:device-auth` -> `DEVICE_AUTH`."
-  [k]
-  (str/upper-case (str/replace (name k) "-" "_")))
-
-(defn- tag [k] (str "!" (str/join (map str/capitalize (str/split (name k) #"-")))))
-
-(defn- yaml [v]
-  (cond
-    (map? v) (str "{" (str/join ", " (for [[k x] v]
-                                       (str (json/write-value-as-string (if (keyword? k) (camel k) (str k))) ": "
-                                            (yaml (cond-> x (and (= :method k) (keyword? x)) enum-constant)))))
-                  "}")
-    (and (vector? v) (= 2 (count v)) (keyword? (first v)) (map? (second v))) (str (tag (first v)) " " (yaml (second v)))
-    (and (vector? v) (= 1 (count v)) (keyword? (first v))) (str (tag (first v)) " {}")
-    (sequential? v) (str "[" (str/join ", " (map yaml v)) "]")
-    (keyword? v) (json/write-value-as-string (name v))
-    (instance? PasswordHash$Argon2id v) (str "!Argon2id " (json/write-value-as-string (.getEncoded ^PasswordHash v)))
-    (instance? PasswordHash$BCrypt v) (str "!BCrypt " (json/write-value-as-string (.getEncoded ^PasswordHash v)))
-    (or (instance? Path v) (instance? File v) (instance? Duration v)) (json/write-value-as-string (str v))
-    (nil? v) "null"
-    :else (json/write-value-as-string v)))
-
 (defonce ^:private native-allocator (RootAllocator.))
 
 (def ^:private open-nodes
@@ -121,36 +82,21 @@
   (atom #{}))
 
 (defn native-start-node
-  "Opens a native node for a reference `xtdb.node/start-node` options map."
+  "Opens a native database on the test cell for a reference `xtdb.node/start-node` options map.
+  The cell's node configuration decides what the options would have; a host log clock has no native form."
   ([] (native-start-node {}))
   ([opts]
    (when-not (map? opts)
      (throw (ex-info "Unsupported native start-node options" {:class (str (class opts))})))
-   (let [clock (get-in opts [:log 1 :instant-src])
-         opts (cond-> opts clock (update-in [:log 1] dissoc :instant-src))
-         opts (cond-> opts
-                (contains? (get-in opts [:log 1]) :instant-source-for-non-tx-msgs?)
-                (update-in [:log 1] (fn [{use? :instant-source-for-non-tx-msgs? :as log}]
-                                      (cond-> (dissoc log :instant-source-for-non-tx-msgs?)
-                                        (= :local (get-in opts [:log 0])) (assoc :use-instant-source-for-non-tx (boolean use?))))))
-         opts (cond-> opts
-                (contains? opts :xtdb.pgwire/server)
-                (-> (update :server merge (:xtdb.pgwire/server opts)) (dissoc :xtdb.pgwire/server)))
-         opts (merge {:server {} :flight-sql {}} opts)
-         opts (reduce (fn [opts listener]
-                        (update opts listener #(if (map? %) (merge {:port 0} %) %)))
-                      opts [:server :flight-sql])
-         config (yaml opts)]
-     (try
-       (doto (if (instance? InstantSource clock)
-               (NativeDatabase/open native-allocator config (* 512 1024 1024) ^InstantSource clock)
-               (NativeDatabase/open native-allocator config (* 512 1024 1024)))
-         (->> (swap! open-nodes conj)))
-       (catch NativeException e
-         (throw (case (.code e)
-                  "xtdb/out-of-sync-log" (IllegalStateException. (ex-message e) e)
-                  "xtdb.error/illegal-arg" (IllegalArgumentException. (ex-message e) e)
-                  e)))))))
+   (when (get-in opts [:log 1 :instant-src])
+     (throw (ex-info "A native node takes no host log clock" {:log (:log opts)})))
+   (try
+     (doto (TestCell/open native-allocator)
+       (->> (swap! open-nodes conj)))
+     (catch NativeException e
+       (throw (case (.code e)
+                "xtdb.error/illegal-arg" (IllegalArgumentException. (ex-message e) e)
+                e))))))
 
 (defn- import-logical-inputs [query]
   (let [[operator options & operands] query]
@@ -227,7 +173,7 @@
                 xt-log/sync-node (let [jvm-sync-node @#'xt-log/sync-node]
                                    (fn [node timeout]
                                      (if (instance? NativeDatabase node)
-                                       (.syncAll ^NativeDatabase node timeout)
+                                       (throw (UnsupportedOperationException. "A native node exports no sync"))
                                        (jvm-sync-node node timeout))))]
     (with-redefs [tu/latest-completed-txs (let [jvm-latest-completed-txs @#'tu/latest-completed-txs]
                                           (fn [node]
@@ -237,8 +183,7 @@
                   tu/query-ra (let [run (observing :native native-query-ra)]
                                 (fn ([query] (run query {}))
                                     ([query options] (run query options))))
-                  tu/flush-block! (fn ([^NativeDatabase node] (.flushAll node (Duration/ofSeconds 5)))
-                                      ([^NativeDatabase node timeout] (.flushAll node timeout)))]
+                  tu/flush-block! (fn [& _] (throw (UnsupportedOperationException. "A Multi writer flushes its own blocks")))]
       (with-root #'tu/connectables native-connectables f))))
 
 (defn- port-fixture [port-var server-var]

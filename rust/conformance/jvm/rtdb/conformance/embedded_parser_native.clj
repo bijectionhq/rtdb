@@ -9,7 +9,7 @@
            (org.apache.arrow.vector FieldVector VectorSchemaRoot)
            (org.apache.arrow.vector.ipc ArrowReader)
            (xtdb.api.error Incorrect)
-           (xtdb.rust NativeConnection NativeDatabase NativeException NativeStatement)))
+           (xtdb.rust NativeConnection NativeDatabase NativeException NativeStatement TestCell)))
 
 (set! *warn-on-reflection* true)
 
@@ -53,9 +53,9 @@
 
 (defn- observe [{:keys [sql native]}]
   (let [{:keys [statement_mismatch unwanted_token follow_up]} sql
-        {:keys [yaml memory_bytes legacy_merge_sort]} native]
+        {:keys [database memory_bytes legacy_merge_sort]} native]
     (with-open [^RootAllocator allocator (RootAllocator.)
-                ^NativeDatabase database (NativeDatabase/open allocator ^String yaml (long memory_bytes) (boolean legacy_merge_sort))
+                ^NativeDatabase database (NativeDatabase/open allocator (TestCell/nodeArguments) ^String database (long memory_bytes) (boolean legacy_merge_sort))
                 ^NativeConnection connection (.connect database)]
       (let [mismatch (prepare connection statement_mismatch)
             wrapped-mismatch (query connection statement_mismatch)]

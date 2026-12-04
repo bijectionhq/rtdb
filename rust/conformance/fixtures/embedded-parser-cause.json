@@ -6,7 +6,7 @@
     "follow_up": "SELECT 42 AS answer"
   },
   "native": {
-    "yaml": "server: null\nflightSql: null\nnodeId: embedded-parser-observer\n",
+    "database": "embedded-parser-observer",
     "memory_bytes": 536870912,
     "legacy_merge_sort": false
   }

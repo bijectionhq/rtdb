@@ -19,7 +19,7 @@ class EmbeddedMigrationTest(unittest.TestCase):
         fixture = json.loads(migration.FIXTURE.read_bytes())
         self.assertEqual({"schema_version", "sql", "native"}, set(fixture))
         self.assertEqual({"statement_mismatch", "unwanted_token", "follow_up"}, set(fixture["sql"]))
-        self.assertEqual({"yaml", "memory_bytes", "legacy_merge_sort"}, set(fixture["native"]))
+        self.assertEqual({"database", "memory_bytes", "legacy_merge_sort"}, set(fixture["native"]))
         self.assertEqual("SELEC 1", fixture["sql"]["statement_mismatch"])
         self.assertEqual("extra SELECT 1", fixture["sql"]["unwanted_token"])
         self.assertEqual("SELECT 42 AS answer", fixture["sql"]["follow_up"])

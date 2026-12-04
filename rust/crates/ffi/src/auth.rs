@@ -116,7 +116,7 @@ pub unsafe extern "C" fn rtdb_v1_session_open_as(
             return Err(invalid("Principal belongs to another embedded node"));
         }
         let identity = Arc::clone(&principal.principal);
-        let session = database.0.server.node().session(text(name, name_length)?, identity)?;
+        let session = database.0.server.node().session(database.0.catalog(text(name, name_length)?)?, identity)?;
         *out = handles::insert(Handle::Session(SessionHandle::new(Arc::clone(&database.0), session)?))?;
         Ok(())
     }) }

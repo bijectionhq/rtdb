@@ -1,43 +1,56 @@
 use std::{future::Future, sync::{Arc, atomic::{AtomicBool, Ordering}}};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle, config::{ParsedConfiguration, ProcessEnvironment}};
+use rtdb_multi::{command::{self, Arguments}, embedded::EmbeddedNode};
+use rtdb_server::ServerHandle;
 use rtdb_types::{Anomaly, Result};
-use tokio::{runtime::Runtime, task::JoinHandle};
+use tokio::runtime::Runtime;
 
 struct Admission { closing: AtomicBool, calls: RwLock<()> }
 
+/// `rtdb-multi node`'s flags the open call owns, or that only a process of its own has.
+const HOST_FLAGS: [&str; 3] = ["--memory-limit", "--ready-file", "--parent-stdin"];
+
 pub(crate) struct EmbeddedRegion {
     pub server: ServerHandle,
+    /// The attached database's name in the cell, and the catalog name its sessions open under.
+    name: String,
+    catalog: String,
     runtime: Runtime,
-    driver: Mutex<Option<JoinHandle<Result<()>>>>,
+    node: Mutex<Option<EmbeddedNode>>,
     admission: Admission,
     _reservation: Arc<MemoryReservation>,
-    _configuration: Arc<MemoryReservation>,
 }
 
 impl EmbeddedRegion {
-    pub fn open(yaml: &str, memory_bytes: usize, properties: &str) -> Result<Arc<Self>> {
+    /// `arguments` is a JSON array of `rtdb-multi node`'s arguments, after `node`; `memory_bytes` is the node's
+    /// allocation limit, its `--memory-limit`.
+    pub fn open(arguments: &str, name: &str, memory_bytes: usize, properties: &str) -> Result<Arc<Self>> {
         blocking_caller()?;
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
-        let bootstrap = MemoryBudget::new(memory_bytes);
-        let object_sort = rtdb_server::config::object_sort_properties(properties,&bootstrap)?;
-        let parsed = ParsedConfiguration::from_yaml(yaml, &ProcessEnvironment, &bootstrap, false)?.with_object_sort(object_sort);
-        let (configuration, memory, configuration_charge) = parsed.into_execution(memory_bytes)?;
-        drop(bootstrap);
+        let object_sort = rtdb_server::config::object_sort_properties(properties, &MemoryBudget::new(memory_bytes))?;
+        let arguments = node_arguments(arguments, memory_bytes)?;
         let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_node::WORKER_STACK_BYTES).enable_all().build().map_err(|error| Anomaly::fault("rtdb.ffi/runtime", error.to_string()))?;
-        let configuration = Box::new(configuration);
-        let (server, driver) = Self::run_on(&runtime, move || async move {
-            ServerDriver::open_placed_application(*configuration, memory_bytes, memory, PlacedOptions::default()).await
+        let name = name.to_owned();
+        let node = Self::run_on(&runtime, move || async move {
+            let mut configuration = command::configuration(&arguments, "peer")?;
+            configuration.object_sort = object_sort;
+            EmbeddedNode::open(&arguments, configuration, &name).await
         })?;
+        let server = node.server().clone();
         let reservation = match server.node().memory().reserve(std::mem::size_of::<Self>() + 8192) {
             Ok(reservation) => reservation,
-            Err(error) => { server.shutdown(); let _ = Self::run_on(&runtime, move || driver.run()); return Err(error); }
+            Err(error) => { let _ = Self::run_on(&runtime, move || node.shutdown()); return Err(error); }
         };
-        let driver = runtime.spawn(async move { Box::pin(driver.run()).await });
-        Ok(Arc::new(Self { server, runtime, driver: Mutex::new(Some(driver)), admission: Admission { closing: AtomicBool::new(false), calls: RwLock::new(()) }, _reservation: reservation, _configuration: configuration_charge }))
+        let (name, catalog) = (node.name().to_owned(), node.catalog().to_owned());
+        Ok(Arc::new(Self { server, name, catalog, runtime, node: Mutex::new(Some(node)), admission: Admission { closing: AtomicBool::new(false), calls: RwLock::new(()) }, _reservation: reservation }))
     }
     pub fn memory(&self) -> &Arc<MemoryBudget> { self.server.node().memory() }
+    /// The catalog name a session opens `name` under: only the attached database is served.
+    pub fn catalog(&self, name: &str) -> Result<&str> {
+        if name == self.name { Ok(&self.catalog) }
+        else { Err(Anomaly::incorrect("rtdb.ffi/not-attached", format!("This region serves {}, not {name}", self.name))) }
+    }
     pub fn enter(&self) -> Result<RwLockReadGuard<'_, ()>> {
         let guard = self.admission.calls.read();
         if self.admission.closing.load(Ordering::Acquire) { return Err(super::closed()); }
@@ -67,19 +80,30 @@ impl EmbeddedRegion {
             else { Anomaly::fault("rtdb.ffi/task", error.to_string()) }
         })?
     }
+    /// Cancels admitted work and waits for it, then releases the database and drains the node.
     pub fn close(&self) -> Result<()> {
         blocking_caller()?;
         self.admission.closing.store(true, Ordering::Release);
-        self.server.shutdown();
         self.server.node().shutdown();
         let _drained = self.admission.calls.write();
-        if let Some(driver) = self.driver.lock().take() {
-            self.run(move || async move { driver.await.map_err(|error| Anomaly::fault("rtdb.ffi/driver", error.to_string()))? })?;
+        if let Some(node) = self.node.lock().take() {
+            self.run(move || node.shutdown())?;
         }
         Ok(())
     }
 }
 impl Drop for EmbeddedRegion { fn drop(&mut self) { let _ = self.close(); } }
+
+/// `arguments` as `rtdb-multi node` parses them, with `memory_bytes` as their `--memory-limit`.
+fn node_arguments(arguments: &str, memory_bytes: usize) -> Result<Arguments> {
+    let mut arguments: Vec<String> = serde_json::from_str(arguments)
+        .map_err(|error| super::invalid(format!("Node arguments are not a JSON array of strings: {error}")))?;
+    if let Some(flag) = arguments.iter().find(|argument| HOST_FLAGS.contains(&argument.as_str())) {
+        return Err(super::invalid(format!("{flag} is not a node argument of an embedded region")));
+    }
+    arguments.extend(["--memory-limit".to_owned(), memory_bytes.to_string()]);
+    Arguments::parse("node", &arguments)
+}
 
 pub(crate) struct DatabaseHandle(pub Arc<EmbeddedRegion>);
 impl Drop for DatabaseHandle { fn drop(&mut self) { let _ = self.0.close(); } }

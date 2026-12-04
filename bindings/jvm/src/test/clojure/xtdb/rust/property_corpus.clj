@@ -9,11 +9,9 @@
             [clojure.test.check.results :as results]
             [jsonista.core :as json]
             [xtdb.api :as xt]
-            [xtdb.compactor :as compactor]
             [xtdb.db-catalog :as db]
             [xtdb.error :as err]
             [xtdb.expression :as expr]
-            [xtdb.log :as log]
             [xtdb.node :as xtn]
             [xtdb.rust :as native]
             [xtdb.test-generators :as tg]
@@ -24,11 +22,10 @@
            [java.nio.charset StandardCharsets]
            [java.nio.file Files LinkOption Path]
            [java.security MessageDigest]
-           [java.time Duration InstantSource]
            [java.util HexFormat]
            [xtdb.api.error Incorrect]
            [xtdb.arrow RelationReader Vector]
-           [xtdb.rust NativeDatabase]))
+           [xtdb.rust NativeDatabase TestCell]))
 
 (defn- require! [condition message data]
   (when-not condition (throw (ex-info message data))))
@@ -73,45 +70,12 @@
 (def ^:dynamic *local-storage* nil)
 (def ^:dynamic *observation-kinds* #{:sql_query :logical_query :numeric_anomaly})
 
-(def ^:private node-yaml "server: null\nflightSql: null\n")
-(def ^:private native-memory (* 512 1024 1024))
-
 (defn- open-node ^NativeDatabase []
-  (NativeDatabase/open tu/*allocator* (str node-yaml "log: !InMemory {}\ncompactor: {threads: 0}\n") native-memory))
+  (TestCell/open tu/*allocator*))
 
-(defn- document-node ^NativeDatabase [{:keys [log indexer storage compactor] :as options}]
-  (let [[kind log-opts] log]
-    (require! (= {:threads 0} compactor) "Unmapped pinned compactor options" {})
-    (case kind
-      :in-memory
-      (let [{:keys [instant-src]} log-opts]
-        (require! (and (= #{:log :compactor} (set (keys options)))
-                       (= #{:instant-src} (set (keys log-opts)))
-                       (instance? InstantSource instant-src))
-                  "Unmapped pinned in-memory node options" {})
-        (NativeDatabase/open tu/*allocator* (str node-yaml "log: !InMemory {}\ncompactor: {threads: 1, automatic: false}\n")
-                             native-memory ^InstantSource instant-src))
-      :local
-      (let [[storage-kind storage-opts] storage
-            log-path (:path log-opts)
-            storage-path (:path storage-opts)
-            rows (:rows-per-block indexer)]
-        (require! (and (= #{:log :compactor :storage :indexer} (set (keys options)))
-                       (= :local storage-kind)
-                       (= #{:path} (set (keys log-opts)) (set (keys storage-opts)))
-                       (= #{:rows-per-block} (set (keys indexer)))
-                       (instance? Path log-path) (instance? Path storage-path)
-                       (pos-int? rows))
-                  "Unmapped pinned local node options" {})
-        (let [node (NativeDatabase/open
-                    tu/*allocator*
-                    (str node-yaml "compactor: {threads: 0}\nlog: !Local {path: " (json/write-value-as-string (str log-path)) "}\n"
-                         "storage: !Local {path: " (json/write-value-as-string (str storage-path)) "}\n"
-                         "indexer: {rowsPerBlock: " rows "}\n")
-                    native-memory)]
-          (vreset! *local-storage* storage-path)
-          node))
-      (throw (ex-info "Unmapped pinned document node options" {:kind kind})))))
+(defn- document-node ^NativeDatabase [options]
+  (throw (ex-info "Pinned document node options have no native form: a host log clock, local storage, block size, flush and compaction belong to a Multi cell's node configuration and writer"
+                  {:options (update-vals options (fn [option] (if (map? option) (set (keys option)) option)))})))
 
 (defn- native-node ^NativeDatabase [node]
   (require! (instance? NativeDatabase node) "Property observer received a non-native node" {})
@@ -124,26 +88,12 @@
                    :invariant (t/testing-contexts-str), :sample (preview (take 2 rows))})
       rows)))
 
-(defn- flush!
-  ([node] (flush! node (Duration/ofSeconds 5)))
-  ([node timeout]
-   (.flushAll (native-node node) timeout)
-   (*observe!* {:kind :flush})))
-
-(defn- compact! [node timeout]
-  (.compact (native-node node) "xtdb" timeout)
-  (*observe!* {:kind :compact}))
-
 (defn- observe-execute [execute]
   (fn [node operations & [options]]
     (let [result (execute (native-node node) operations (or options {}))]
       (when (= [[:sql "CREATE TABLE docs (_id)"]] operations)
         (*observe!* {:kind :create_table, :tx_id (:tx-id result)}))
       result)))
-
-(defn- sync! [node timeout]
-  (.syncAll (native-node node) timeout)
-  (*observe!* {:kind :sync}))
 
 (defn- local-files [node path]
   (native-node node)
@@ -246,10 +196,7 @@
     (with-redefs [xtn/start-node document-node
                   xt/q (observed-query xt/q)
                   xt/execute-tx (observe-execute xt/execute-tx)
-                  tu/flush-block! flush!
-                  compactor/compact-all! compact!
-                  tu/read-files-from-bp-path local-files
-                  log/sync-node sync!]
+                  tu/read-files-from-bp-path local-files]
       (tu/with-allocator
         (fn []
           (if method-too-large?

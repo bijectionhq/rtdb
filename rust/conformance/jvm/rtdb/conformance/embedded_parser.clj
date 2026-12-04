@@ -29,12 +29,12 @@
 
 (defn- read-fixture [^bytes bytes]
   (let [{:keys [schema_version sql native] :as fixture} (json/read-value bytes json/keyword-keys-object-mapper)
-        {:keys [yaml memory_bytes legacy_merge_sort]} native]
+        {:keys [database memory_bytes legacy_merge_sort]} native]
     (when-not (and (= #{:schema_version :sql :native} (set (keys fixture)))
                    (= 1 schema_version)
                    (= sql-ids (set (keys sql))) (every? #(and (string? %) (not (str/blank? %))) (vals sql))
-                   (= #{:yaml :memory_bytes :legacy_merge_sort} (set (keys native)))
-                   (string? yaml) (not (str/blank? yaml))
+                   (= #{:database :memory_bytes :legacy_merge_sort} (set (keys native)))
+                   (string? database) (not (str/blank? database))
                    (integer? memory_bytes) (<= 1 memory_bytes Long/MAX_VALUE)
                    (boolean? legacy_merge_sort))
       (throw (err/incorrect ::fixture "Invalid embedded parser observation inputs")))

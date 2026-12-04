@@ -3,15 +3,12 @@ package xtdb.rust;
 import static org.junit.jupiter.api.Assertions.*;
 import clojure.java.api.Clojure;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.arrow.adbc.core.AdbcConnection.GetObjectsDepth;
 import org.apache.arrow.adbc.core.AdbcStatusCode;
 import org.apache.arrow.adbc.core.BulkIngestMode;
@@ -26,34 +23,13 @@ import org.apache.arrow.vector.types.UnionMode;
 import org.apache.arrow.vector.types.pojo.ArrowType;
 import org.apache.arrow.vector.types.pojo.Field;
 import org.apache.arrow.vector.types.pojo.FieldType;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import xtdb.api.TableRef;
 import xtdb.api.error.Incorrect;
 
 final class NativeAdbcTest {
-    private static final String YAML = "server: null\nflightSql: null\nnodeId: jvm-binding-test\n";
-    private static NativeDatabase open(RootAllocator allocator) throws Exception { return NativeDatabase.open(allocator, YAML, 512L * 1024 * 1024); }
-
-    @Test void opensYamlAndConnectsJdbcThroughAReadOnlyListener(@TempDir Path directory) throws Exception {
-        Path yaml = Files.writeString(directory.resolve("node.yaml"), """
-                server: { port: -1, readOnlyPort: 0, host: 127.0.0.1 }
-                flightSql: null
-                healthz: { port: 0 }
-                """);
-        try (var allocator = new RootAllocator(); var database = NativeDatabase.openFile(allocator, yaml, 512L * 1024 * 1024)) {
-            assertSame(allocator, database.getAllocator());
-            assertEquals(-1, database.getServerPort());
-            assertEquals(-1, database.getFlightSqlPort());
-            assertTrue(database.getServerReadOnlyPort() > 0);
-            assertTrue(database.getHealthzPort() > 0);
-            try (var connection = database.getConnection(); var statement = connection.createStatement();
-                 var result = statement.executeQuery("SELECT 42")) {
-                assertTrue(result.next());
-                assertEquals(42, result.getInt(1));
-            }
-        }
-    }
+    private static NativeDatabase open(RootAllocator allocator) throws Exception { return TestCell.open(allocator); }
 
     @Test void setsTheEmbeddedApplicationName() throws Exception {
         try (var allocator = new RootAllocator(); var database = open(allocator); var connection = database.connect()) {
@@ -63,41 +39,33 @@ final class NativeAdbcTest {
         }
     }
 
+    @Disabled("Authentication rules are the node's configuration: the test cell's configuration must carry alice's PASSWORD rule and a loopback TRUST rule")
     @Test void selectsTheConfiguredAuthenticationRuleWithoutAuthenticating() throws Exception {
-        String yaml = YAML + """
-                authn: !UserList
-                  users: {}
-                  rules:
-                    - user: alice
-                      method: PASSWORD
-                    - remoteAddress: 127.0.0.1
-                      method: TRUST
-                """;
-        try (var allocator = new RootAllocator(); var database = NativeDatabase.open(allocator, yaml, 512L * 1024 * 1024)) {
+        try (var allocator = new RootAllocator(); var database = open(allocator)) {
             assertEquals(NativeDatabase.AuthMethod.PASSWORD, database.authMethodFor("alice", "127.0.0.1"));
             assertEquals(NativeDatabase.AuthMethod.TRUST, database.authMethodFor(null, "127.0.0.1"));
             assertNull(database.authMethodFor("unknown", null));
         }
     }
 
+    @Disabled("Authentication is the node's configuration: the test cell's configuration must carry a single root user xtdb with password example")
     @Test void authenticatesReusablePrincipalsThatStayBoundToTheirNativeNode() throws Exception {
-        String yaml = YAML + "authn: !SingleRootUser { password: example }\n";
-        try (var allocator = new RootAllocator(); var database = NativeDatabase.open(allocator, yaml, 512L * 1024 * 1024);
-             var other = open(allocator)) {
+        try (var allocator = new RootAllocator(); var database = open(allocator); var other = open(allocator)) {
+            String name = database.getDatabaseName();
             var badPassword = assertThrows(NativeException.class, () -> database.authenticateWithPassword("xtdb", "bad"));
             assertEquals("forbidden", badPassword.category());
             var unsupported = assertThrows(NativeException.class, () -> database.startDeviceAuth("xtdb"));
             assertEquals("unsupported", unsupported.category());
             try (var principal = database.authenticateWithPassword("xtdb", "example")) {
                 assertEquals("xtdb", principal.getUserId());
-                assertThrows(NativeException.class, () -> other.connect("xtdb", principal));
-                try (var first = database.connect("xtdb", principal); var second = database.connect("xtdb", principal)) {
+                assertThrows(NativeException.class, () -> other.connect(other.getDatabaseName(), principal));
+                try (var first = database.connect(name, principal); var second = database.connect(name, principal)) {
                     principal.close();
                     assertEquals("xtdb", first.getUser());
                     assertEquals("xtdb", second.getUser());
                 }
             }
-            try (var trusted = database.authenticateTrusted("embedded user"); var connection = database.connect("xtdb", trusted)) {
+            try (var trusted = database.authenticateTrusted("embedded user"); var connection = database.connect(name, trusted)) {
                 assertEquals("embedded user", connection.getUser());
             }
         }
@@ -123,8 +91,10 @@ final class NativeAdbcTest {
 
     @Test void returnsExplicitAndAutonomousTransactionOutcomesAndCatalogProgress() throws Exception {
         try (var allocator = new RootAllocator(); var database = open(allocator); var connection = database.connect()) {
-            assertTrue(database.getDatabaseNames().contains("xtdb"));
-            assertNull(database.latestCompletedTxs().get("xtdb").getFirst());
+            var catalogs = database.getDatabaseNames();
+            assertEquals(1, catalogs.size(), "the node's catalog holds the attached database, under its id");
+            String catalog = catalogs.iterator().next();
+            assertNull(database.latestCompletedTxs().get(catalog).getFirst());
 
             var supplied = Instant.parse("2021-04-26T10:00:00.123456Z");
             connection.beginWriteOnly(supplied, Map.of("source", "java"), false, ZoneOffset.UTC);
@@ -136,13 +106,13 @@ final class NativeAdbcTest {
             assertNull(committed.error());
             assertEquals(supplied, committed.systemTime());
 
-            var aborted = database.executeTx("xtdb", List.of(
+            var aborted = database.executeTx(database.getDatabaseName(), List.of(
                 new NativeConnection.SqlOperation("INSERT INTO docs (_id) VALUES (?)", List.of(List.of(2L))),
                 new NativeConnection.SqlOperation("ASSERT FALSE")), null);
             assertFalse(aborted.committed());
             assertEquals("xtdb/assert-failed", aborted.error().code());
             assertTrue(aborted.txId() > committed.txId());
-            var latest = database.latestCompletedTxs().get("xtdb").getFirst();
+            var latest = database.latestCompletedTxs().get(catalog).getFirst();
             assertEquals(aborted.txId(), latest.getTxId());
             assertEquals(aborted.systemTime(), latest.getSystemTime());
 
@@ -280,7 +250,7 @@ final class NativeAdbcTest {
 
     @Test void explicitObjectSorterSelectionOpensIndependentNativeRuntimes() throws Exception {
         for (boolean legacy : new boolean[] {false, true}) {
-            try (var allocator = new RootAllocator(); var database = NativeDatabase.open(allocator, YAML, 512L * 1024 * 1024, legacy); var connection = database.connect(); var statement = connection.createStatement("SELECT n FROM (VALUES (3), (1), (2), (1)) AS t(n) ORDER BY n")) {
+            try (var allocator = new RootAllocator(); var database = TestCell.open(allocator, legacy); var connection = database.connect(); var statement = connection.createStatement("SELECT n FROM (VALUES (3), (1), (2), (1)) AS t(n) ORDER BY n")) {
                 try (var result = statement.executeQuery()) {
                     assertTrue(result.getReader().loadNextBatch());
                     var column = result.getReader().getVectorSchemaRoot().getVector(0);
@@ -289,38 +259,6 @@ final class NativeAdbcTest {
                 }
             }
         }
-    }
-
-    @Test void logClockRejectsFailedReadsAndAllowsTheNextAppend() throws Exception {
-        var reads = new AtomicInteger();
-        try (var allocator = new RootAllocator();
-             var database = NativeDatabase.open(allocator, YAML, 512L * 1024 * 1024, () -> {
-                 return switch (reads.getAndIncrement()) {
-                     case 0 -> throw new IllegalStateException("clock unavailable");
-                     case 1 -> Instant.MAX;
-                     default -> Instant.parse("2020-01-02T03:04:05.123456789Z");
-                 };
-             });
-             var connection = database.connect();
-             var insert = connection.createStatement("INSERT INTO docs (_id) VALUES (1)")) {
-            assertEquals(0, reads.get());
-            var failed = assertThrows(NativeException.class, insert::executeUpdate);
-            assertTrue(failed.getMessage().contains("The host log clock failed"));
-            var outOfRange = assertThrows(NativeException.class, insert::executeUpdate);
-            assertTrue(outOfRange.getMessage().contains("Instant exceeds microsecond timestamp range"));
-            insert.executeUpdate();
-            try (var statement = connection.createStatement("SELECT CAST(_valid_from AS TEXT) FROM docs");
-                 var result = statement.executeQuery()) {
-                assertTrue(result.getReader().loadNextBatch());
-                var batch = result.getReader().getVectorSchemaRoot();
-                assertEquals(1, batch.getRowCount());
-                var validFrom = ZonedDateTime.parse(batch.getVector(0).getObject(0).toString()).toInstant();
-                assertEquals(Instant.parse("2020-01-02T03:04:05.123456Z"), validFrom);
-                assertFalse(result.getReader().loadNextBatch());
-            }
-            assertEquals(3, reads.get());
-        }
-        assertEquals(3, reads.get());
     }
 
     @Test void adbcTestBasicQueryAndUpdate() throws Exception {

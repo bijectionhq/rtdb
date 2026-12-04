@@ -46,16 +46,10 @@
             [xtdb.test-util :as tu]
             [xtdb.protocols :as protocols]
             [xtdb.rust :as native])
-  (:import [java.time InstantSource]
-           [org.apache.arrow.memory RootAllocator]
-           [xtdb.rust NativeConnection NativeDatabase NativeRows NativeStatement]))
+  (:import [org.apache.arrow.memory RootAllocator]
+           [xtdb.rust NativeConnection NativeDatabase NativeRows NativeStatement TestCell]))
 
-(def ^:private node-config "server:\n  port: 0\nflightSql: null\nnodeId: clojure-binding-test\n")
-
-(defn- open-node ^NativeDatabase
-  ([allocator] (NativeDatabase/open allocator node-config (* 512 1024 1024)))
-  ([allocator ^InstantSource clock]
-   (NativeDatabase/open allocator node-config (* 512 1024 1024) clock)))
+(defn- open-node ^NativeDatabase [allocator] (TestCell/open allocator))
 
 (deftest api-adbc-test-query-and-native-transactions
   (with-open [allocator (RootAllocator.)
@@ -135,7 +129,7 @@
 (deftest native-memory-returns-after-transactions-and-early-reduced-queries
   (doseq [client [:adbc :pgwire :flight-sql]]
     (with-open [allocator (RootAllocator.)
-                node (NativeDatabase/open allocator "server:\n  port: 0\nflightSql:\n  port: 0\n" (* 512 1024 1024))]
+                node (open-node allocator)]
       (let [conn (case client
                    :adbc node
                    :pgwire (xt/client {:port (.getServerPort node)})
@@ -185,8 +179,7 @@
   (let [[log-type {:keys [instant-src]}] (:log tu/*node-opts*)]
     (with-open [node (case log-type
                       nil (open-node tu/*allocator*)
-                      :in-memory (open-node tu/*allocator* instant-src)
-                      (throw (ex-info "Unsupported native log fixture" {:log-type log-type})))]
+                      (throw (ex-info "Unsupported native log fixture" {:log-type log-type, :instant-src instant-src})))]
       (binding [tu/*node* node]
         (f)))))
 
@@ -221,7 +214,7 @@
     (when (some nil? native-fixtures)
       (throw (ex-info "Unsupported original API fixture" {:test (str original)})))
     (binding [tu/*query-ra-executor* run-native-logical-query
-              tu/*flush-block-executor* (fn [^NativeDatabase node timeout] (.flushAll node timeout))]
+              tu/*flush-block-executor* (fn [_ _] (throw (UnsupportedOperationException. "A Multi writer flushes its own blocks")))]
       ((t/join-fixtures native-fixtures) (:test (meta original))))))
 
 (defmacro ^:private deftest-original-api [original & [local-name]]
@@ -908,7 +901,7 @@
   (with-open [allocator (RootAllocator.)
               node (open-node allocator)]
     (xt/execute-tx node [[:put-docs :docs {:xt/id 1, :v 42}]])
-    (let [rows (native/query-ra node '[:scan {:db-name "xtdb", :table #xt/table docs, :columns [v]}]
+    (let [rows (native/query-ra node [:scan {:db-name (first (.getDatabaseNames node)), :table #xt/table docs, :columns '[v]}]
                               {:explain? true})]
       (is (= [:scan] (mapv :op rows))))))
 

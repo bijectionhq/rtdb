@@ -2,20 +2,9 @@ package xtdb.rust;
 
 import clojure.java.api.Clojure;
 import clojure.lang.IFn;
-import java.io.IOException;
 import java.lang.foreign.Arena;
-import java.lang.foreign.FunctionDescriptor;
-import java.lang.foreign.Linker;
 import java.lang.foreign.MemorySegment;
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
 import java.net.URI;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
-import java.time.Instant;
-import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -28,7 +17,8 @@ import org.apache.arrow.adbc.core.AdbcException;
 import org.apache.arrow.memory.BufferAllocator;
 import xtdb.api.TransactionKey;
 
-/** A native database region. The supplied Arrow allocator remains caller-owned until all imported batches close. */
+/** A node of a Multi cell in this process and the one database it serves the host.
+ * The supplied Arrow allocator remains caller-owned until all imported batches close. */
 public final class NativeDatabase extends NativeResource implements AdbcDatabase, xtdb.api.DataSource {
     public enum AuthMethod { TRUST, PASSWORD, CLIENT_CREDENTIALS, DEVICE_AUTH }
 
@@ -53,12 +43,12 @@ public final class NativeDatabase extends NativeResource implements AdbcDatabase
     }
 
     private final BufferAllocator allocator;
+    private final String database;
     private final java.util.concurrent.atomic.AtomicReference<String> awaitToken = new java.util.concurrent.atomic.AtomicReference<>();
-    private final Arena clockArena;
-    private NativeDatabase(NativeAbi abi, AtomicLong handle, BufferAllocator allocator, Arena clockArena) {
+    private NativeDatabase(NativeAbi abi, AtomicLong handle, BufferAllocator allocator, String database) {
         super(abi, handle);
         this.allocator = allocator;
-        this.clockArena = clockArena;
+        this.database = database;
     }
     private static final class SortProperty {
         static final boolean LEGACY = Boolean.getBoolean("java.util.Arrays.useLegacyMergeSort");
@@ -67,161 +57,51 @@ public final class NativeDatabase extends NativeResource implements AdbcDatabase
         static final IFn READ = (IFn) Clojure.var("clojure.core", "requiring-resolve").invoke(Clojure.read("xtdb.serde/read-transit"));
         static final Object JSON = Clojure.read(":json");
     }
-    /** Opens native node YAML, including listeners; use server/flightSql null for a port-free node.
+    /** Starts a node of a Multi cell in this process and attaches the database named {@code database} to it.
+     * nodeArguments are the arguments of {@code rtdb-multi node} after {@code node}: the node's identity, the cell's
+     * registers, its configuration file, the Logkeeper limits and keeper zones, and {@code --control}, the control
+     * process that creates the database when no database binds the name yet.
      * The first call captures java.util.Arrays.useLegacyMergeSort; subsequent calls reuse that selection.
      * This capture cannot recover an earlier value already cached by the JVM's Arrays sorter.
-     * The allocator remains caller-owned; invalid configuration and unavailable resources throw AdbcException.
-     * nativeMemoryBytes must be positive and bounds native runtime allocations in bytes.
+     * The allocator remains caller-owned; invalid arguments and unavailable resources throw AdbcException.
+     * nativeMemoryBytes must be positive and is the node's allocation limit in bytes.
      */
-    public static NativeDatabase open(BufferAllocator allocator, String yaml, long nativeMemoryBytes) throws AdbcException {
-        return open(allocator, yaml, nativeMemoryBytes, SortProperty.LEGACY);
+    public static NativeDatabase open(BufferAllocator allocator, List<String> nodeArguments, String database, long nativeMemoryBytes) throws AdbcException {
+        return open(allocator, nodeArguments, database, nativeMemoryBytes, SortProperty.LEGACY);
     }
 
-    /** Opens a native node from a YAML file. The Arrow allocator remains caller-owned. */
-    public static NativeDatabase openFile(BufferAllocator allocator, Path path, long nativeMemoryBytes) throws AdbcException {
-        if (path == null || !path.toString().endsWith(".yaml")) {
-            throw AdbcException.invalidArgument("Configuration file must end in .yaml");
-        }
-        try {
-            return open(allocator, Files.readString(path), nativeMemoryBytes);
-        } catch (IOException failure) {
-            throw AdbcException.io(failure.getMessage()).withCause(failure);
-        }
-    }
     /** Uses an explicitly captured object-sort selection for this native runtime.
-     * The allocator remains caller-owned; YAML and property bytes are copied before return.
-     * Invalid configuration or unavailable native resources throw AdbcException.
-     * nativeMemoryBytes must be positive and bounds native runtime allocations in bytes.
+     * The allocator remains caller-owned; argument and property bytes are copied before return.
      */
-    public static NativeDatabase open(BufferAllocator allocator, String yaml, long nativeMemoryBytes, boolean legacyMergeSort) throws AdbcException {
+    public static NativeDatabase open(BufferAllocator allocator, List<String> nodeArguments, String database, long nativeMemoryBytes, boolean legacyMergeSort) throws AdbcException {
         if (nativeMemoryBytes <= 0) throw AdbcException.invalidArgument("Native memory limit must be positive");
+        if (nodeArguments == null) throw AdbcException.invalidArgument("Node arguments must be supplied");
+        if (database == null || database.isBlank()) throw AdbcException.invalidArgument("A database name must be supplied");
         NativeAbi abi = NativeAbi.get();
         var handle = new AtomicLong();
-        var database = new NativeDatabase(abi, handle, allocator, null);
+        var opened = new NativeDatabase(abi, handle, allocator, database);
         try (Arena arena = Arena.ofConfined()) {
-            MemorySegment text = NativeAbi.text(arena, yaml);
-            MemorySegment properties = sortProperties(arena, legacyMergeSort);
-            handle.set(abi.handle("database_open_with_properties", text, text.byteSize(), nativeMemoryBytes, properties, properties.byteSize()));
-        }
-        return database;
-    }
-    /** Supplies timestamps for transactions appended to in-memory and local source logs.
-     * The clock can be called on native threads, concurrently across logs, and must never reenter the database.
-     * Clock failures reject the append. The database retains the clock until it closes.
-     */
-    public static NativeDatabase open(BufferAllocator allocator, String yaml, long nativeMemoryBytes, InstantSource logClock) throws AdbcException {
-        if (nativeMemoryBytes <= 0) throw AdbcException.invalidArgument("Native memory limit must be positive");
-        if (logClock == null) throw AdbcException.invalidArgument("Log clock must be supplied");
-        NativeAbi abi = NativeAbi.get();
-        Arena clockArena = Arena.ofShared();
-        try (Arena arena = Arena.ofConfined()) {
-            var handle = new AtomicLong();
-            var database = new NativeDatabase(abi, handle, allocator, clockArena);
-            MemorySegment text = NativeAbi.text(arena, yaml);
-            MemorySegment properties = sortProperties(arena, SortProperty.LEGACY);
-            MemorySegment clock = LogClock.upcall(logClock, clockArena);
-            handle.set(abi.handle("database_open_with_log_clock", text, text.byteSize(), nativeMemoryBytes,
-                properties, properties.byteSize(), clock, 0L));
-            return database;
-        } catch (AdbcException | RuntimeException | Error failure) {
-            clockArena.close();
-            throw failure;
-        }
-    }
-
-    private static MemorySegment sortProperties(Arena arena, boolean legacyMergeSort) {
-        return NativeAbi.text(arena, "{\"java.util.Arrays.useLegacyMergeSort\":\"" + legacyMergeSort + "\"}");
-    }
-
-    private static final class LogClock {
-        private static final FunctionDescriptor ABI = FunctionDescriptor.of(NativeAbi.I32, NativeAbi.I64, NativeAbi.PTR, NativeAbi.PTR);
-        private static final MethodHandle READ = readHandle();
-
-        static MemorySegment upcall(InstantSource clock, Arena arena) {
-            return Linker.nativeLinker().upcallStub(READ.bindTo(clock), ABI, arena);
-        }
-
-        private static MethodHandle readHandle() {
-            try {
-                return MethodHandles.lookup().findStatic(LogClock.class, "read",
-                    MethodType.methodType(int.class, InstantSource.class, long.class, MemorySegment.class, MemorySegment.class));
-            } catch (ReflectiveOperationException invalidMethod) {
-                throw new ExceptionInInitializerError(invalidMethod);
+            var json = new StringBuilder("[");
+            for (String argument : nodeArguments) {
+                if (json.length() > 1) json.append(',');
+                json.append(NativeAbi.json(argument));
             }
+            MemorySegment arguments = NativeAbi.text(arena, json.append(']').toString());
+            MemorySegment name = NativeAbi.text(arena, database);
+            MemorySegment properties = NativeAbi.text(arena, "{\"java.util.Arrays.useLegacyMergeSort\":\"" + legacyMergeSort + "\"}");
+            handle.set(abi.handle("database_attach", arguments, arguments.byteSize(), name, name.byteSize(), nativeMemoryBytes, properties, properties.byteSize()));
         }
-
-        private static int read(InstantSource clock, long context, MemorySegment seconds, MemorySegment nanos) {
-            try {
-                Instant instant = clock.instant();
-                seconds.reinterpret(NativeAbi.I64.byteSize()).set(NativeAbi.I64, 0, instant.getEpochSecond());
-                nanos.reinterpret(NativeAbi.I32.byteSize()).set(NativeAbi.I32, 0, instant.getNano());
-                return 0;
-            } catch (Throwable failure) {
-                return 1;
-            }
-        }
+        return opened;
     }
 
-    @Override public synchronized void close() throws AdbcException {
-        try {
-            super.close();
-        } finally {
-            if (clockArena != null && clockArena.scope().isAlive()) clockArena.close();
-        }
-    }
+    /** The attached database's name, which {@link #connect()} opens a session on. */
+    public String getDatabaseName() { return database; }
 
-    /** Requests a block flush in each open writable database and awaits progress through those requests. */
-    public void flushAll(Duration timeout) throws AdbcException {
-        if (timeout == null || timeout.isZero() || timeout.isNegative())
-            throw AdbcException.invalidArgument("Flush timeout must be positive");
-        long nanos;
-        try {
-            nanos = timeout.toNanos();
-        } catch (ArithmeticException tooLarge) {
-            throw AdbcException.invalidArgument("Flush timeout exceeds the signed nanosecond range").withCause(tooLarge);
-        }
-        abi.call("database_flush_all", handle(), nanos);
-    }
-
-    /** Awaits indexing of every message each open database's source log held when the call began. */
-    public void syncAll(Duration timeout) throws AdbcException {
-        if (timeout == null || timeout.isZero() || timeout.isNegative())
-            throw AdbcException.invalidArgument("Sync timeout must be positive");
-        long nanos;
-        try {
-            nanos = timeout.toNanos();
-        } catch (ArithmeticException tooLarge) {
-            throw AdbcException.invalidArgument("Sync timeout exceeds the signed nanosecond range").withCause(tooLarge);
-        }
-        abi.call("database_sync_all", handle(), nanos);
-    }
-
-    /**
-     * Requests compaction of the named database and waits for its output to become visible.
-     * Compaction can continue after the caller's timeout expires.
-     */
-    public void compact(String database, Duration timeout) throws AdbcException {
-        if (database == null || database.isBlank())
-            throw AdbcException.invalidArgument("Compaction requires a database name");
-        if (timeout == null || timeout.isZero() || timeout.isNegative())
-            throw AdbcException.invalidArgument("Compaction timeout must be positive");
-        long nanos;
-        try {
-            nanos = timeout.toNanos();
-        } catch (ArithmeticException tooLarge) {
-            throw AdbcException.invalidArgument("Compaction timeout exceeds the signed nanosecond range").withCause(tooLarge);
-        }
-        try (var arena = Arena.ofConfined()) {
-            var name = NativeAbi.text(arena, database);
-            abi.call("database_compact", handle(), name, name.byteSize(), nanos);
-        }
-    }
-
-    @Override public NativeConnection connect() throws AdbcException { return connect("xtdb"); }
+    @Override public NativeConnection connect() throws AdbcException { return connect(database); }
     public BufferAllocator getAllocator() { return allocator; }
     public Set<String> getDatabaseNames() throws AdbcException { return latestCompletedTxs().keySet(); }
 
-    /** Returns each open database's latest completed transaction per partition, with null for an empty partition. */
+    /** Returns, by catalog name (the database id), each open database's latest completed transaction per partition, with null for an empty partition. */
     public Map<String, List<TransactionKey>> latestCompletedTxs() throws AdbcException {
         long handle = abi.handle("database_catalog_status", handle());
         byte[] bytes;

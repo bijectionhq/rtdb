@@ -45,27 +45,21 @@ unsafe fn call(error: *mut u64, work: impl FnOnce() -> Result<()>) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn rtdb_v1_abi_version() -> u32 { 1 }
 
-fn open_database(out: &mut u64, yaml: &str, memory_bytes: usize, properties: &str) -> Result<()> {
-    let region = region::EmbeddedRegion::open(yaml, memory_bytes, properties)?;
-    *out = handles::insert(Handle::Database(Arc::new(region::DatabaseHandle(region))))?;
-    Ok(())
-}
-
+/// Starts a node of a cell from `rtdb-multi node`'s arguments and attaches the database `name`, creating it when no
+/// database binds the name; sessions open on that name.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rtdb_v1_database_open(yaml: *const u8, yaml_length: usize, memory_bytes: usize, out: *mut u64, error: *mut u64) -> i32 {
-    unsafe { call(error, || {
-        let out = output(out)?;
-        *out = 0;
-        open_database(out, text(yaml, yaml_length)?, memory_bytes, "{}")
-    }) }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rtdb_v1_database_open_with_properties(yaml: *const u8, yaml_length: usize, memory_bytes: usize, properties: *const u8, properties_length: usize, out: *mut u64, error: *mut u64) -> i32 {
+pub unsafe extern "C" fn rtdb_v1_database_attach(
+    arguments: *const u8, arguments_length: usize, name: *const u8, name_length: usize, memory_bytes: usize,
+    properties: *const u8, properties_length: usize, out: *mut u64, error: *mut u64,
+) -> i32 {
     unsafe { call(error, || {
         let out = output(out)?;
         *out = 0;
         if properties_length > 4096 { return Err(invalid("Native system properties exceed 4096 bytes")); }
-        open_database(out, text(yaml, yaml_length)?, memory_bytes, text(properties, properties_length)?)
+        let properties = optional_text(properties, properties_length)?.unwrap_or("{}");
+        let region = region::EmbeddedRegion::open(text(arguments, arguments_length)?, text(name, name_length)?, memory_bytes, properties)?;
+        *out = handles::insert(Handle::Database(Arc::new(region::DatabaseHandle(region))))?;
+        Ok(())
     }) }
 }
 
@@ -117,7 +111,7 @@ pub unsafe extern "C" fn rtdb_v1_session_open(database: u64, name: *const u8, na
         let database = handles::database(database)?;
         let _admitted = database.0.enter()?;
         let principal = auth::authenticate(&database.0, authentication, user, user_length, secret, secret_length)?;
-        let session = database.0.server.node().session(text(name, name_length)?, principal)?;
+        let session = database.0.server.node().session(database.0.catalog(text(name, name_length)?)?, principal)?;
         *out = handles::insert(Handle::Session(statement::SessionHandle::new(Arc::clone(&database.0), session)?))?; Ok(())
     }) }
 }
@@ -220,7 +214,7 @@ pub unsafe extern "C" fn rtdb_v1_session_commit_result(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rtdb_v1_session_set_catalog(handle: u64, name: *const u8, length: usize, error: *mut u64) -> i32 {
-    unsafe { call(error, || { let session = handles::session(handle)?; let _admitted = session.region.enter()?; session.state.blocking_lock().state_mut().set_database(text(name, length)?)?; Ok(()) }) }
+    unsafe { call(error, || { let session = handles::session(handle)?; let _admitted = session.region.enter()?; let catalog = session.region.catalog(text(name, length)?)?; session.state.blocking_lock().state_mut().set_database(catalog)?; Ok(()) }) }
 }
 
 #[unsafe(no_mangle)]

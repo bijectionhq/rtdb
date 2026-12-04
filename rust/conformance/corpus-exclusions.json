@@ -17,10 +17,12 @@
   },
   "native-node-config-is-yaml": {
    "outcome": "jvm-api-boundary",
-   "decision": "A native node is opened from its YAML node configuration (xtdb.rust.NativeDatabase/open). start-node options that are not a map, or that hold JVM objects with no YAML spelling, have no native form.",
+   "decision": "A native database is a node of a Multi cell, opened from rtdb-multi node's arguments (xtdb.rust.NativeDatabase/open); the cell's node configuration decides what start-node options would. Options that are not a map, and a host log clock, have no native form, and the node exports no sync or block flush.",
    "match": [
     "Unsupported native start-node options",
-    "No serializer found for class"
+    "A native node takes no host log clock",
+    "A native node exports no sync",
+    "A Multi writer flushes its own blocks"
    ]
   },
   "sql-logic-runs-through-run-sql-logic": {

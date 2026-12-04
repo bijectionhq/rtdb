@@ -47,19 +47,26 @@ struct ArrowArray {
  * Released identities are never reused and return an invalid-handle error.
  * Concurrent calls are serialized per session/statement/cursor; cancellation does not acquire their locks.
  * Do not call from a Tokio runtime thread or from a foreign Arrow release callback.
- * Exclude concurrent native environment mutation while database_open reads its configuration.
+ * Exclude concurrent native environment mutation while database_attach reads its configuration.
  */
 uint32_t rtdb_v1_abi_version(void);
-int32_t rtdb_v1_database_open(const uint8_t *yaml, size_t yaml_length, size_t memory_bytes, RtdbHandle *out, RtdbHandle *error);
-/* Properties is a UTF-8 JSON object of string values, at most 4096 bytes, borrowed until return.
+/* Starts a node of a cell and attaches one database to it; the handle is that database's region.
+ * Arguments is a UTF-8 JSON array of strings: the arguments of `rtdb-multi node`, after `node`.
+ * The node joins its cell as any node does, so the arguments name its identity, registers, configuration file and
+ * Logkeeper limits and zones; `--control` names the control process that creates a database no name binds yet.
+ * Memory_bytes is the node's allocation limit; the arguments may not give --memory-limit, --ready-file or --parent-stdin.
+ * Name is the database's name in the node's pool: bound, it is attached; unbound, it is created first.
+ * Sessions open on that name only. Close drains the node: it hands the database to a successor, or parks it.
+ * Properties is null with length 0, or a UTF-8 JSON object of string values, at most 4096 bytes, borrowed until return.
  * Only java.util.Arrays.useLegacyMergeSort is accepted; absent selects TimSort.
  * Case-insensitive true selects legacy sorting; other strings select TimSort without trimming.
  * Unknown keys, nonstring values, invalid JSON and exhausted startup memory fail before opening node resources.
- * Duplicate keys use the last value; the resolved selection is retained for this database lifetime.
+ * Duplicate keys use the last value; the resolved selection is retained for this region's lifetime.
  * This reads no JVM properties; the host supplies its captured values.
  */
-int32_t rtdb_v1_database_open_with_properties(const uint8_t *yaml, size_t yaml_length, size_t memory_bytes,
-                                           const uint8_t *properties, size_t properties_length, RtdbHandle *out, RtdbHandle *error);
+int32_t rtdb_v1_database_attach(const uint8_t *arguments, size_t arguments_length, const uint8_t *name, size_t name_length,
+                                size_t memory_bytes, const uint8_t *properties, size_t properties_length,
+                                RtdbHandle *out, RtdbHandle *error);
 /* Listener ports are -1 when absent. Host calls write UTF-8 without a terminator.
  * A wildcard address is reported as localhost; absent listeners write length 0.
  */

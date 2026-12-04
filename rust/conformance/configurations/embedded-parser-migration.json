@@ -5,7 +5,7 @@
     "core/src/test/kotlin/xtdb/query/SqlParserCauseTest.kt": "7c82b6d4aee31bc645835f42ef375fe623145082a08f90a22b42ad826b06af00",
     "bindings/jvm/src/test/java/xtdb/rust/NativeAdbcTest.java": "ffb95ff3bdc77923e30eb4f440d46b236a02d7931a0ea3a4bf0ebd4c979f76cb"
   },
-  "fixture_sha256": "52a7c25e80e824a2e705f3cfc7fd3dbe59e85e229cd8a32863cb930846d06b58",
+  "fixture_sha256": "ccc904a89562d954de2b59482961c364021ed092835182e98a7b672bc5918f0d",
   "context": {
     "applied_basis": null,
     "valid_time": null,

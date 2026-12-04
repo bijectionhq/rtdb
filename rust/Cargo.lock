@@ -5333,6 +5333,7 @@ dependencies = [
  "rtdb-expr",
  "rtdb-format",
  "rtdb-java-date",
+ "rtdb-multi",
  "rtdb-node",
  "rtdb-pg-codec",
  "rtdb-plan",

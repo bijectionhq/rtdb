@@ -25,59 +25,77 @@ fn incorrect_anomaly(status: i32, error: u64, code: &str) -> rtdb_types::Anomaly
     (*diagnostic.error).clone()
 }
 
-struct Native { database: u64, session: u64, retained: Vec<u64> }
+struct Native { database: u64, session: u64, retained: Vec<u64>, name: String, identity: Option<Vec<String>> }
 
 #[test]
-fn pgwire_port_reports_the_bound_listener_or_its_absence() {
-    let port = |native: &Native| { let mut port = 0; let mut error = 0; ok(unsafe { rtdb_v1_database_pgwire_port(native.database, &mut port, &mut error) }, error); port };
-    assert_eq!(port(&Native::open()), -1);
-    let listening = Native::open_yaml(b"server:\n  port: 0\nflightSql: null\nnodeId: ffi-port-test\n");
-    let bound = port(&listening);
-    assert!(bound > 0);
-    assert!(std::net::TcpStream::connect(("127.0.0.1", bound as u16)).is_ok());
-}
-
-#[test]
-fn pgwire_client_host_is_the_bound_address_or_localhost_for_a_wildcard() {
-    let host = |native: &Native| {
-        let (mut buffer, mut length, mut error) = ([0u8; 64], 0usize, 0);
-        ok(unsafe { rtdb_v1_database_pgwire_client_host(native.database, buffer.as_mut_ptr(), buffer.len(), &mut length, &mut error) }, error);
-        String::from_utf8(buffer[..length].to_vec()).unwrap()
+fn a_node_reports_the_listeners_its_configuration_binds() {
+    let native = Native::open();
+    let mut error = 0;
+    let port = |function: unsafe extern "C" fn(u64, *mut i32, *mut u64) -> i32| {
+        let (mut port, mut error) = (0, 0);
+        ok(unsafe { function(native.database, &mut port, &mut error) }, error);
+        port
     };
-    assert_eq!(host(&Native::open()), "");
-    assert_eq!(host(&Native::open_yaml(b"server:\n  port: 0\n  host: 127.0.0.1\nflightSql: null\nnodeId: ffi-host-test\n")), "127.0.0.1");
-    assert_eq!(host(&Native::open_yaml(b"server:\n  port: 0\n  host: '*'\nflightSql: null\nnodeId: ffi-wildcard-host-test\n")), "localhost");
-}
-
-#[test]
-fn flight_sql_port_reports_the_bound_listener_or_its_absence() {
-    let port = |native: &Native| { let mut port = 0; let mut error = 0; ok(unsafe { rtdb_v1_database_flight_sql_port(native.database, &mut port, &mut error) }, error); port };
-    assert_eq!(port(&Native::open()), -1);
-    let listening = Native::open_yaml(b"server: null\nflightSql:\n  port: 0\nnodeId: ffi-flight-port-test\n");
-    let bound = port(&listening);
-    assert!(bound > 0);
-    assert!(std::net::TcpStream::connect(("127.0.0.1", bound as u16)).is_ok());
-}
-
-#[test]
-fn read_only_pgwire_and_healthz_ports_report_the_bound_listeners() {
-    let ports = |native: &Native| {
-        let (mut pgwire, mut healthz, mut error) = (0, 0, 0);
-        ok(unsafe { rtdb_v1_database_read_only_pgwire_port(native.database, &mut pgwire, &mut error) }, error);
-        ok(unsafe { rtdb_v1_database_healthz_port(native.database, &mut healthz, &mut error) }, error);
-        (pgwire, healthz)
-    };
-    assert_eq!(ports(&Native::open()), (-1, -1));
-    let listening = Native::open_yaml(b"server: { port: -1, readOnlyPort: 0, host: 127.0.0.1 }\nflightSql: null\nhealthz: { port: 0 }\n");
-    let (pgwire, healthz) = ports(&listening);
-    assert!(pgwire > 0);
-    assert!(healthz > 0);
-    let (mut host, mut length, mut error) = ([0; 64], 0, 0);
-    ok(unsafe { rtdb_v1_database_read_only_pgwire_client_host(listening.database, host.as_mut_ptr(), host.len(), &mut length, &mut error) }, error);
+    let pgwire = port(rtdb_v1_database_pgwire_port);
+    assert!(pgwire > 0, "a node always serves pgwire behind its client front");
+    let (mut host, mut length) = ([0u8; 64], 0usize);
+    ok(unsafe { rtdb_v1_database_pgwire_client_host(native.database, host.as_mut_ptr(), host.len(), &mut length, &mut error) }, error);
     assert_eq!(&host[..length], b"127.0.0.1");
-    ok(unsafe { rtdb_v1_close(listening.database, &mut error) }, error);
-    let status = unsafe { rtdb_v1_database_healthz_port(listening.database, std::ptr::null_mut(), &mut error) };
+    assert!(std::net::TcpStream::connect(("127.0.0.1", pgwire as u16)).is_ok());
+    for other in [port(rtdb_v1_database_flight_sql_port), port(rtdb_v1_database_read_only_pgwire_port), port(rtdb_v1_database_healthz_port)] {
+        assert!(other == -1 || std::net::TcpStream::connect(("127.0.0.1", other as u16)).is_ok());
+    }
+    ok(unsafe { rtdb_v1_close(native.database, &mut error) }, error);
+    let status = unsafe { rtdb_v1_database_healthz_port(native.database, std::ptr::null_mut(), &mut error) };
     incorrect(status, error, "rtdb.ffi/closed");
+}
+
+#[test]
+fn an_attached_database_takes_sql_writes_and_reads_them_back_until_its_region_closes() {
+    let mut native = Native::open();
+    let operation = native.operation();
+    let insert = native.statement("INSERT INTO docs (_id, v) VALUES (1, 'one'), (2, 'two')");
+    let mut affected = 0;
+    let mut error = 0;
+    ok(unsafe { rtdb_v1_statement_update(insert, operation, &mut affected, &mut error) }, error);
+    let count = native.statement("SELECT COUNT(*) AS n FROM docs");
+    assert_eq!(native.query_value(count, operation), rtdb_types::Value::I64(2));
+    let read = native.statement("SELECT v FROM docs WHERE _id = 2");
+    assert_eq!(native.query_value(read, operation), rtdb_types::Value::Utf8("two".into()));
+
+    let mut status = 0;
+    ok(unsafe { rtdb_v1_database_catalog_status(native.database, &mut status, &mut error) }, error);
+    let mut view = RtdbSlice { data: std::ptr::null(), length: 0 };
+    ok(unsafe { rtdb_v1_bytes(status, &mut view, &mut error) }, error);
+    let status_text = String::from_utf8(unsafe { std::slice::from_raw_parts(view.data, view.length) }.to_vec()).unwrap();
+    assert!(status_text.contains(&native.catalog()), "the status names the attached database by its catalog name: {status_text}");
+    ok(unsafe { rtdb_v1_release(status, &mut error) }, error);
+
+    let mut session = 0;
+    let other = b"not-attached";
+    let refused = unsafe { rtdb_v1_session_open(native.database, other.as_ptr(), other.len(), 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error) };
+    incorrect(refused, error, "rtdb.ffi/not-attached");
+
+    ok(unsafe { rtdb_v1_close(native.database, &mut error) }, error);
+    let mut fresh = 0;
+    let closed = unsafe { rtdb_v1_operation_new(native.session, &mut fresh, &mut error) };
+    incorrect(closed, error, "rtdb.ffi/closed");
+}
+
+#[test]
+fn a_database_attached_again_by_name_serves_what_it_was_written() {
+    let name = {
+        let mut native = Native::open();
+        let operation = native.operation();
+        let insert = native.statement("INSERT INTO docs (_id, v) VALUES (1, 'kept')");
+        let (mut affected, mut error) = (0, 0);
+        ok(unsafe { rtdb_v1_statement_update(insert, operation, &mut affected, &mut error) }, error);
+        native.name.clone()
+    };
+    let mut again = Native::attach(&name);
+    let operation = again.operation();
+    let read = again.statement("SELECT v FROM docs WHERE _id = 1");
+    assert_eq!(again.query_value(read, operation), rtdb_types::Value::Utf8("kept".into()));
 }
 
 #[test]
@@ -114,7 +132,7 @@ fn a_principal_is_bound_to_its_region_and_a_session_retains_it() {
     let mut principal = 0;
     let user = b"embedded user";
     ok(unsafe { auth::rtdb_v1_database_authenticate(native.database, 1, user.as_ptr(), user.len(), std::ptr::null(), 0, &mut principal, &mut error) }, error);
-    let name = b"xtdb";
+    let name = native.name.as_bytes();
     let mut session = 0;
     let status = unsafe { auth::rtdb_v1_session_open_as(other.database, name.as_ptr(), name.len(), principal, &mut session, &mut error) };
     incorrect(status, error, "rtdb.ffi/invalid-argument");
@@ -189,34 +207,82 @@ fn diagnostic_slices_distinguish_absent_empty_and_present_messages_through_retai
 }
 
 #[test]
-fn database_properties_reject_unknown_and_oversized_inputs_before_node_configuration() {
-    let yaml = b"not: [valid YAML";
-    for properties in [r#"{"xtdb.vector.null-checks":"false"}"#,r#"{"java.util.Arrays.useLegacyMergeSort":true}"#] {
-        let mut database = 42;let mut error = 0;
-        assert_eq!(unsafe { rtdb_v1_database_open_with_properties(yaml.as_ptr(),yaml.len(),1 << 20,properties.as_ptr(),properties.len(),&mut database,&mut error) },1);
-        assert_eq!(database,0);
+fn database_properties_and_node_arguments_are_refused_before_node_resources_open() {
+    let arguments = b"[]";
+    let name = b"refused";
+    let attach = |arguments: &[u8], properties: *const u8, properties_length: usize| {
+        let (mut database, mut error) = (42, 0);
+        let status = unsafe { rtdb_v1_database_attach(arguments.as_ptr(), arguments.len(), name.as_ptr(), name.len(), 1 << 20, properties, properties_length, &mut database, &mut error) };
+        assert_eq!((status, database), (1, 0));
         let Handle::Error(diagnostic) = handles::get(error).unwrap() else { panic!("expected diagnostic") };
-        assert_eq!(diagnostic.error.code,"xtdb/invalid-node-config");
-        assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.contains("system propert")));
         handles::release(error).unwrap();
+        diagnostic
+    };
+    for properties in [r#"{"xtdb.vector.null-checks":"false"}"#, r#"{"java.util.Arrays.useLegacyMergeSort":true}"#] {
+        let diagnostic = attach(arguments, properties.as_ptr(), properties.len());
+        assert_eq!(diagnostic.error.code, "xtdb/invalid-node-config");
+        assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.contains("system propert")));
     }
-    let mut database = 42;let mut error = 0;
-    assert_eq!(unsafe { rtdb_v1_database_open_with_properties(yaml.as_ptr(),yaml.len(),1 << 20,std::ptr::null(),4097,&mut database,&mut error) },1);
-    assert_eq!(database,0);
-    let Handle::Error(diagnostic) = handles::get(error).unwrap() else { panic!("expected diagnostic") };
-    assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.contains("4096")));handles::release(error).unwrap();
+    let diagnostic = attach(arguments, std::ptr::null(), 4097);
+    assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.contains("4096")));
+    let refused: [(&[u8], &str); 3] = [(b"not json", "JSON array"), (br#"["--memory-limit", "1"]"#, "--memory-limit"), (br#"["--ready-file", "/tmp/r"]"#, "--ready-file")];
+    for (arguments, says) in refused {
+        let diagnostic = attach(arguments, std::ptr::null(), 0);
+        assert_eq!(diagnostic.error.code, "rtdb.ffi/invalid-argument");
+        assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.contains(says)), "{says}");
+    }
+}
+
+/// The cell the suite's regions join. `RTDB_FFI_CELL` names a JSON file holding an array of `rtdb-multi node` argument
+/// arrays, one per node identity the cell issued for the suite, each naming the cell's control process (`--control`)
+/// and its own listeners. A region holds one identity while it is open, so as many regions are open at once as the
+/// file has identities.
+struct Cell { free: std::sync::Mutex<Vec<Vec<String>>>, returned: std::sync::Condvar }
+
+impl Cell {
+    fn get() -> &'static Self {
+        static CELL: std::sync::OnceLock<Cell> = std::sync::OnceLock::new();
+        CELL.get_or_init(|| {
+            let path = std::env::var("RTDB_FFI_CELL").expect("RTDB_FFI_CELL names the cell the ffi suite's regions join");
+            let identities: Vec<Vec<String>> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            assert!(!identities.is_empty(), "the cell issues the suite at least one identity");
+            Cell { free: std::sync::Mutex::new(identities), returned: std::sync::Condvar::new() }
+        })
+    }
+
+    fn take(&self) -> Vec<String> {
+        let free = self.free.lock().unwrap();
+        let mut free = self.returned.wait_while(free, |free| free.is_empty()).unwrap();
+        free.pop().unwrap()
+    }
+
+    fn give(&self, arguments: Vec<String>) {
+        self.free.lock().unwrap().push(arguments);
+        self.returned.notify_one();
+    }
+}
+
+/// A database name no earlier run of the suite used.
+fn fresh_name() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    format!("ffi-{started}-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
 }
 
 impl Native {
-    fn open() -> Self {
-        Self::open_yaml(b"server: null\nflightSql: null\nnodeId: ffi-test\n")
-    }
-    fn open_yaml(yaml: &[u8]) -> Self {
+    fn open() -> Self { Self::attach(&fresh_name()) }
+    fn attach(name: &str) -> Self {
+        let identity = Cell::get().take();
+        let arguments = serde_json::to_vec(&identity).unwrap();
         let mut database = 0; let mut session = 0; let mut error = 0;
-        ok(unsafe { rtdb_v1_database_open(yaml.as_ptr(), yaml.len(), 512 * 1024 * 1024, &mut database, &mut error) }, error);
-        ok(unsafe { rtdb_v1_session_open(database, b"xtdb".as_ptr(), 4, 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error) }, error);
-        Self { database, session, retained: Vec::new() }
+        let status = unsafe { rtdb_v1_database_attach(arguments.as_ptr(), arguments.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024, std::ptr::null(), 0, &mut database, &mut error) };
+        if status != 0 { Cell::get().give(identity); }
+        ok(status, error);
+        ok(unsafe { rtdb_v1_session_open(database, name.as_ptr(), name.len(), 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error) }, error);
+        Self { database, session, retained: Vec::new(), name: name.to_owned(), identity: Some(identity) }
     }
+    /// The catalog name the node attached this database under.
+    fn catalog(&self) -> String { handles::database(self.database).unwrap().0.catalog(&self.name).unwrap().to_owned() }
     fn operation(&mut self) -> u64 {
         let mut out = 0; let mut error = 0;
         ok(unsafe { rtdb_v1_operation_new(self.session, &mut out, &mut error) }, error); self.retained.push(out); out
@@ -257,6 +323,7 @@ impl Drop for Native {
     fn drop(&mut self) {
         for handle in self.retained.drain(..).rev() { let _ = handles::release(handle); }
         let _ = handles::release(self.session); let _ = handles::release(self.database);
+        if let Some(identity) = self.identity.take() { Cell::get().give(identity); }
     }
 }
 
@@ -1033,9 +1100,7 @@ fn adbc_set_and_show_round_trip_after_the_caller_releases_the_sql() {
 
 #[test]
 fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
-    let mut native = Native::open_yaml(
-        b"server: null\nflightSql: null\nnodeId: ffi-schema-budget\nindexer: {enabled: false}\ncompactor: {threads: 0}\ngarbageCollector: {enabled: false}\n",
-    );
+    let mut native = Native::open();
     let operation = native.operation();
     let statement = native.statement("SELECT COALESCE(?, CAST(42 AS BIGINT)) AS typed_value, ? AS unspecified_value");
     let mut error = 0;
@@ -1071,9 +1136,10 @@ fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
     let context = {
         let session_handle = Arc::clone(&session);
         let token = token.clone();
+        let catalog = native.catalog();
         session.region.run(move || async move {
             let mut connection = session_handle.state.lock().await;
-            connection.prepare_context_for("xtdb", &token).await
+            connection.prepare_context_for(&catalog, &token).await
         })
     }.unwrap();
     let context_bytes = native.memory_used() - baseline;
@@ -1128,9 +1194,7 @@ fn adbc_prepared_dml_schema_returns_no_result_fields_without_a_read_context() {
 
 #[test]
 fn adbc_statement_replacement_keeps_the_previous_lease_during_admission() {
-    let mut native = Native::open_yaml(
-        b"server: null\nflightSql: null\nnodeId: ffi-source-budget\nindexer: {enabled: false}\ncompactor: {threads: 0}\ngarbageCollector: {enabled: false}\n",
-    );
+    let mut native = Native::open();
     let operation = native.operation();
     let current_sql = "SHOW application_name";
     let replacement_sql = "SELECT 1";
@@ -1199,10 +1263,11 @@ fn show_latest_submitted_after_async_submit_does_not_await_a_future_token() {
     let session = handles::session(native.session).unwrap();
     {
         let session_handle = Arc::clone(&session);
+        let catalog = native.catalog();
         session.region.run(move || async move {
             let mut session = session_handle.state.lock().await;
             session.state_mut().submit_tx(vec![rtdb_tx::TxOp::Sql { sql: "INSERT INTO docs (_id) VALUES (1)".into(), args: None }], Default::default()).await?;
-            let future = rtdb_format::basis::encode_tx_basis(&rtdb_types::TxBasis { databases: std::collections::BTreeMap::from([("xtdb".into(), vec![rtdb_types::TxId(i64::MAX)])]) });
+            let future = rtdb_format::basis::encode_tx_basis(&rtdb_types::TxBasis { databases: std::collections::BTreeMap::from([(catalog, vec![rtdb_types::TxId(i64::MAX)])]) });
             session.state_mut().set_await_token(Some(future))
         }).unwrap();
     }
@@ -1496,18 +1561,20 @@ fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
         .name("small-host-stack".into())
         .stack_size(512 * 1024)
         .spawn(|| {
-            let yaml = b"server: null\nflightSql: null\nnodeId: ffi-small-stack\n";
+            let identity = Cell::get().take();
+            let arguments = serde_json::to_vec(&identity).unwrap();
+            let name = fresh_name();
             let props = b"{}";
             let (mut database, mut session, mut operation, mut error) = (0, 0, 0, 0);
             ok(unsafe {
-                rtdb_v1_database_open_with_properties(
-                    yaml.as_ptr(), yaml.len(), 256 * 1024 * 1024,
+                rtdb_v1_database_attach(
+                    arguments.as_ptr(), arguments.len(), name.as_ptr(), name.len(), 256 * 1024 * 1024,
                     props.as_ptr(), props.len(),
                     &mut database, &mut error,
                 )
             }, error);
             ok(unsafe {
-                rtdb_v1_session_open(database, b"xtdb".as_ptr(), 4, 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error)
+                rtdb_v1_session_open(database, name.as_ptr(), name.len(), 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error)
             }, error);
             ok(unsafe { rtdb_v1_operation_new(session, &mut operation, &mut error) }, error);
 
@@ -1573,6 +1640,7 @@ fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
             ok(unsafe { rtdb_v1_release(session, &mut error) }, error);
             ok(unsafe { rtdb_v1_close(database, &mut error) }, error);
             ok(unsafe { rtdb_v1_release(database, &mut error) }, error);
+            Cell::get().give(identity);
         })
         .unwrap()
         .join()

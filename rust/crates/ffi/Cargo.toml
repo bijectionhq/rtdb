@@ -16,6 +16,7 @@ all-backends = ["rtdb-server/all-backends"]
 [dependencies]
 rtdb-java-date.workspace = true
 rtdb-server.workspace = true
+rtdb-multi.workspace = true
 rtdb-node.workspace = true
 rtdb-auth.workspace = true
 rtdb-query.workspace = true
