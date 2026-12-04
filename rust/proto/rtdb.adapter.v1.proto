@@ -164,11 +164,13 @@ message Applied {
   bytes batch_digest = 3;
   // The writer's seal of the kind the request's seal_evidence asked for. A
   // covering seal is absent when the writer could not seal its tip. An exact
-  // one is always present: a submission applied now ends its own batch and is
+  // one is present: a submission applied now ends its own batch and is
   // sealed, and the seal kept beside its receipt, before any later write, and
   // a resend under the same retry key answers the kept seal for as long as
-  // the receipt is retained, whatever happened to the segment since. A
-  // submit exchange carries a segment's genesis once among covering seals;
+  // the receipt is retained, whatever happened to the segment since. A resend
+  // whose first attempt stopped before keeping it takes the batch's seal then,
+  // and is refused SealUnavailable only once that batch's segment was dropped.
+  // A submit exchange carries a segment's genesis once among covering seals;
   // an exact seal always inlines it.
   SealEvidence sealed = 4;
 }
@@ -182,26 +184,28 @@ message Applied {
 // segments holding it are dropped and their keys destroyed.
 //
 // EXACT anchors a consequence a third party may audit later: the seal of the
-// batch that holds the cut. Until Logkeeper's seal also binds where its batch
-// begins, RTDB serves an exact seal only for a cut that ends its batch, so a
-// client checks seal.last = cut.position.
+// batch that holds the cut, seal.previous_last < cut.position <= seal.last,
+// which a client checks from the seal alone.
 //
 // Seal receipts, SEALREC-v1:
 //   - A custody consequence's reply, and a submit asking EXACT, obtains its
 //     exact seal before it is sent and keeps it beside the receipt for the
-//     receipt's retention, so every retry answers the same seal. The erase
-//     reply is the one custody reply today; a seal_terminal, a fork and a
-//     revocation reply carry none yet.
+//     receipt's retention, so every retry answers the same seal: an erase, a
+//     seal_terminal and a fork. A revocation reply carries none yet.
 //   - An exact seal is self-contained: its SealEvidence always inlines the
 //     segment genesis, which names the writer key and, by its id, the chain
 //     base, so the receipt verifies forever with nothing else, after the
 //     segment is dropped and its key destroyed.
-//   - A write that may need one ends its own batch, so the seal is there to
-//     take: an erase and a submit asking for EXACT each commit alone, and
-//     neither answers SealUnavailable, fresh or resent. Only a read or a
-//     change page asking EXACT at a cut inside a batch, which it cannot end,
-//     is refused SealUnavailable. An exact seal never falls back to weaker
-//     evidence.
+//   - The writer signs the seal afresh while it holds the batch end, and
+//     otherwise RTDB takes the seal the keepers stored with the batch, whose
+//     commit may be below its last: the reply, not that field, says the cut
+//     is committed. An erase and a submit asking for EXACT each commit alone
+//     and never answer SealUnavailable fresh; a resend whose first attempt
+//     stopped before keeping its seal takes it then, and is refused
+//     SealUnavailable only once the segment holding its batch was dropped.
+//     A read or a change page asking EXACT is refused SealUnavailable only
+//     at a cut in a dropped segment. An exact seal never falls back to
+//     weaker evidence.
 //   - No seal holds a segment: a segment is dropped on its own schedule,
 //     whatever a client still holds.
 //   - The keepers' fence certificate in a genesis predecessor shows only
@@ -223,9 +227,10 @@ enum SealKind {
 //
 // The bytes are Logkeeper's canonical encodings, decoded with
 // logkeeper_contract: genesis with SegmentGenesis::decode, seal with
-// BatchSeal::decode. A seal binds segment ‖ last ‖ previous ‖ chain ‖ commit:
-// chain is the segment's ciphertext chain digest at the batch's last position,
-// previous the chain digest at the end of the batch before it, which is
+// BatchSeal::decode. A seal binds segment ‖ last ‖ previous_last ‖ previous ‖
+// chain ‖ commit: its batch is (previous_last, last], chain is the segment's
+// ciphertext chain digest at last, previous the chain digest at previous_last,
+// the end of the batch before it, which is genesis.base - 1 and
 // chain_base(segment) for the segment's first batch, and commit the writer's
 // commit index when it signed.
 //
@@ -235,16 +240,19 @@ enum SealKind {
 //      is segment_id.
 //   2. Check seal.verifies_batch(&genesis.header()): an Ed25519 signature
 //      under genesis.segment_key with SignKind::Batch.
-//   3. Check genesis.base <= seal.last. The seal a reply anchors to also has
-//      seal.last <= seal.commit: the writer signed its batch as committed. A
-//      path's seals, signed as their batches were appended, may carry a lower
-//      commit; a later seal whose commit reaches them confirms them.
+//   3. Check seal.span_valid(genesis.base): genesis.base - 1 <=
+//      seal.previous_last < seal.last, or seal.previous_last = seal.last =
+//      genesis.base - 1 for the beacon of a segment with no batch yet. A
+//      seal the writer signed for the reply has seal.last <= seal.commit; a
+//      path's seals, and an exact seal the keepers stored with its batch, may
+//      carry a lower commit.
 //
 // Continuity within a segment: seal B extends seal A of the same segment when
-// verified seals A = S0, S1, ..., Sk = B have S(i).previous = S(i-1).chain and
-// S(i).last > S(i-1).last. The writer signs a batch end again with a higher
-// commit (a beacon, or a seal taken later); seals with equal last and chain
-// are the same batch end, and each extends the other.
+// verified seals A = S0, S1, ..., Sk = B link, S(i).links_onto(S(i-1)):
+// S(i).previous_last = S(i-1).last < S(i).last and S(i).previous =
+// S(i-1).chain. The writer signs a batch end again with a higher commit (a
+// beacon, or a seal taken later), keeping its previous_last, previous and
+// chain; such seals are the same batch, and each extends the other.
 //
 // Continuity across segments: a segment's genesis names what it continues in
 // genesis.predecessor, and its id digests that, so the successor's first
@@ -259,13 +267,16 @@ enum SealKind {
 // Predecessor::Checkpoint or Root the history below base is a root, and its
 // through and chain are those of the parked head the segment woke from.
 //
-// Equivocation: two verified seals of one segment with equal last and
-// different chains, or with equal previous and different chains, cannot both
-// lie on one history, and the pair is the writer's own proof that it
-// equivocated. A history rolled back and rewritten shows as such a pair where
-// the two seal paths from the segment's first batch part. A seal of a
-// predecessor segment whose last is above its successor's predecessor end, and
-// at or below its commit, contradicts the roll.
+// Equivocation (BatchSeal::equivocates): two verified seals of one segment
+// cannot both lie on one history when they end at one position but differ in
+// previous_last, previous or chain; when one starts where the other ends but
+// its previous is not the other's chain; or when their batches overlap
+// without being equal. The pair is the writer's own proof that it
+// equivocated, with no records needed. A history rolled back and rewritten
+// shows as such a pair where the two seal paths from the segment's first
+// batch part. A seal of a predecessor segment whose last is above its
+// successor's predecessor end, and at or below its commit, contradicts the
+// roll.
 message SealEvidence {
   // 16 bytes: the segment id, SegmentGenesis::id.
   bytes segment_id = 1;
@@ -911,6 +922,12 @@ message Forked {
   bytes database_id = 1;
   // The parent's cut the child forked at.
   Cut at = 2;
+  // The exact seal of the parent's batch that holds at, taken before the
+  // first answer and kept in the retry record, so every replay answers it.
+  // Absent only where no keeper held that batch when the fork was decided:
+  // the cut precedes the parent's first batch, or its segment was dropped
+  // under a checkpoint above it.
+  SealEvidence sealed = 3;
 }
 
 message ForkReply {
@@ -1002,6 +1019,14 @@ message TerminalSealed {
   // The database's final cut, equal to expected_head.
   Cut final = 3;
   bytes capture_digest = 4;
+  // The exact seal of the batch that ends at final, taken as the decision is
+  // made and kept beside the terminal register, so every answer to the
+  // decision, REPLAY_ONLY after a drop included, carries the same one.
+  // Absent only where no writer seal of that batch could be had when the
+  // decision was made: final precedes the database's first batch, or the
+  // database was parked earlier and its segment dropped, which leaves only
+  // the keepers' fence certificate in the parked head's basis.
+  SealEvidence sealed = 5;
 }
 
 message SealTerminalReply {
@@ -1186,8 +1211,9 @@ message Refusal {
     bytes successor_database_id = 1;
     Cut final = 2;
   }
-  // A read or a change page asked for an exact seal at a cut inside a batch,
-  // which only the writer's own batches end. A write never answers it.
+  // A read or a change page asked for an exact seal at a cut whose segment
+  // was dropped, or a resend asked for one its first attempt did not keep
+  // before that segment was dropped. A fresh write never answers it.
   message SealUnavailable { Cut cut = 1; }
 
   oneof reason {

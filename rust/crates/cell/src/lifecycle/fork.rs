@@ -116,6 +116,16 @@ impl CellLifecycle {
         self.fork_as(parent, child, from, ChildWindow { asked: window, cap: tier.max_history_window() }, planned).await
     }
 
+    /// The exact seal of the batch holding `parent`'s cut at `position`, with its segment genesis, as the keepers hold it
+    /// (`DatabaseLog::seal_holding`): `None` at position zero, which no batch holds, or once that batch's segment was
+    /// dropped under a checkpoint above it.
+    pub async fn cut_seal(&self, parent: &str, position: u64) -> Result<Option<rtdb_db::WriterSeal>> {
+        if position == 0 { return Ok(None); }
+        let Ok((db, _)) = self.bound(parent).await? else { return Ok(None) };
+        let held = self.db_log(db).seal_holding(logkeeper_contract::Lsn(position)).await.map_err(rtdb_log::log_error)?;
+        Ok(held.map(|(genesis, seal)| rtdb_db::WriterSeal { genesis, seal: Some(seal) }))
+    }
+
     /// The system time of `parent`'s cut at `position`, which a fork there read: its last batch at or below `position`,
     /// `None` at position zero. A batch at or below a fork's position stays, so a retry re-driven after the parent moved
     /// on reads the same time.

@@ -191,15 +191,16 @@ pub(super) fn applied(
 }
 
 /// Seal evidence a backend returns for a cut at `covers`: a genesis that digests to its segment id, and an exact seal of
-/// the batch ending at the cut, or a covering seal of a batch end at or above it, or, while the segment holds no batch,
-/// a segment that begins above it.
+/// the batch holding the cut (`previous_last < covers <= last`), or a covering seal of a batch end at or above it, or,
+/// while the segment holds no batch, a segment that begins above it.
 pub(super) fn sealed(sealed: Option<&proto::SealEvidence>, covers: u64) -> Result<(), Status> {
     let Some(sealed) = sealed else { return Ok(()) };
     let invalid = || Status::internal("adapter seal evidence is malformed or does not cover its cut");
     let (genesis, seal) = crate::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
     let exact = sealed.kind() == proto::SealKind::Exact;
     let valid = match seal {
-        Some(seal) if exact => seal.last.0 == covers,
+        Some(seal) if !seal.span_valid(genesis.base) => false,
+        Some(seal) if exact => seal.holds(logkeeper_contract::Lsn(covers)),
         Some(seal) => seal.last.0 >= covers,
         None => !exact && genesis.predecessor_end().0 >= covers,
     };
@@ -559,11 +560,7 @@ pub(super) fn erase_recorded(recorded: &proto::EraseRecorded, database: &[u8]) -
     if !valid {
         return Err(Status::internal("adapter erase has an invalid recorded cut, deadline or frame identity"));
     }
-    let sealed_by = recorded.evidence.as_ref().and_then(|evidence| evidence.sealed.as_ref());
-    if sealed_by.is_some() {
-        seal_kind(sealed_by, proto::SealKind::Exact)?;
-    }
-    sealed(sealed_by, recorded.cut.as_ref().map_or(0, |cut| cut.position))
+    custody_seal(recorded.evidence.as_ref().and_then(|evidence| evidence.sealed.as_ref()), recorded.cut.as_ref().map_or(0, |cut| cut.position))
 }
 
 /// The most databases one heads read names.
@@ -595,7 +592,7 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
                     .and_then(|sealed| crate::seal_evidence::decode(sealed, None).ok())
                     .ok_or_else(invalid)?;
                 (awake.path.is_empty() || query.since_last.is_some() && seal.is_some())
-                    && seal.is_none_or(|seal| seal.last >= genesis.base)
+                    && seal.is_none_or(|seal| seal.span_valid(genesis.base))
             }
             Some(Head::Parked(parked)) => parked.chain.len() == 32,
             Some(Head::Ended(ended)) => ended.chain.len() == 32,
@@ -632,14 +629,23 @@ pub(super) fn seal_terminal(request: &proto::SealTerminalRequest) -> Result<(), 
     require(request.database_id != request.successor_database_id, "adapter seal_terminal names the database as its own successor")
 }
 
-/// A seal answers the decision asked for: the same database, successor and digest, at the expected head.
+/// A seal answers the decision asked for: the same database, successor and digest, at the expected head, with at most
+/// a self-contained exact seal of the batch holding that head.
 pub(super) fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::SealTerminalRequest) -> Result<(), Status> {
     if sealed.database_id != asked.database_id || sealed.successor_database_id != asked.successor_database_id
         || sealed.capture_digest != asked.capture_digest || sealed.r#final != asked.expected_head
     {
         return Err(Status::internal("adapter seal_terminal answered another decision"));
     }
-    Ok(())
+    custody_seal(sealed.sealed.as_ref(), sealed.r#final.as_ref().map_or(0, |cut| cut.position))
+}
+
+/// A custody reply's seal, when it carries one: exact, with its genesis inlined, of the batch holding `at`.
+fn custody_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Result<(), Status> {
+    if sealed.is_some() {
+        seal_kind(sealed, proto::SealKind::Exact)?;
+    }
+    self::sealed(sealed, at)
 }
 
 pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
@@ -654,7 +660,7 @@ pub(super) fn forked(forked: &proto::Forked, parent: &[u8], at: u64) -> Result<(
     if forked.database_id.as_ref() == parent || forked.at.as_ref().is_none_or(|cut| cut.position != at) {
         return Err(Status::internal("adapter fork did not fork at the requested cut"));
     }
-    Ok(())
+    custody_seal(forked.sealed.as_ref(), at)
 }
 
 pub(super) fn restore(request: &proto::RestoreRequest) -> Result<(), Status> {
@@ -723,11 +729,11 @@ mod seal_terminal_tests {
 
     fn request() -> proto::SealTerminalRequest {
         proto::SealTerminalRequest {
-            database_id: vec![1; 16],
-            successor_database_id: vec![2; 16],
-            expected_head: Some(proto::Cut { database_id: vec![1; 16], position: 4, time_micros: Some(40) }),
-            capture_digest: vec![7; 32],
-            retry_key: vec![9; 16],
+            database_id: vec![1; 16].into(),
+            successor_database_id: vec![2; 16].into(),
+            expected_head: Some(proto::Cut { database_id: vec![1; 16].into(), position: 4, time_micros: Some(40) }),
+            capture_digest: vec![7; 32].into(),
+            retry_key: vec![9; 16].into(),
             mode: proto::LifecycleMode::Order as i32,
         }
     }
@@ -735,10 +741,10 @@ mod seal_terminal_tests {
     #[test]
     fn a_seal_terminal_names_two_databases_a_digest_and_the_head_it_expects() {
         assert!(seal_terminal(&request()).is_ok());
-        assert!(seal_terminal(&proto::SealTerminalRequest { capture_digest: vec![7; 31], ..request() }).is_err());
+        assert!(seal_terminal(&proto::SealTerminalRequest { capture_digest: vec![7; 31].into(), ..request() }).is_err());
         assert!(seal_terminal(&proto::SealTerminalRequest { expected_head: None, ..request() }).is_err());
-        assert!(seal_terminal(&proto::SealTerminalRequest { successor_database_id: vec![1; 16], ..request() }).is_err());
-        assert!(seal_terminal(&proto::SealTerminalRequest { retry_key: vec![9; 8], ..request() }).is_err());
+        assert!(seal_terminal(&proto::SealTerminalRequest { successor_database_id: vec![1; 16].into(), ..request() }).is_err());
+        assert!(seal_terminal(&proto::SealTerminalRequest { retry_key: vec![9; 8].into(), ..request() }).is_err());
     }
 
     #[test]
@@ -749,10 +755,55 @@ mod seal_terminal_tests {
             successor_database_id: asked.successor_database_id.clone(),
             r#final: asked.expected_head.clone(),
             capture_digest: asked.capture_digest.clone(),
+            sealed: None,
         };
         assert!(terminal_sealed(&sealed, &asked).is_ok());
-        assert!(terminal_sealed(&proto::TerminalSealed { successor_database_id: vec![3; 16], ..sealed.clone() }, &asked).is_err());
+        assert!(terminal_sealed(&proto::TerminalSealed { successor_database_id: vec![3; 16].into(), ..sealed.clone() }, &asked).is_err());
         let moved = Some(proto::Cut { position: 5, ..asked.expected_head.clone().unwrap() });
         assert!(terminal_sealed(&proto::TerminalSealed { r#final: moved, ..sealed }, &asked).is_err());
+    }
+
+    #[test]
+    fn a_terminal_seal_and_a_fork_carry_an_exact_seal_of_the_batch_holding_their_cut_that_verifies_alone() {
+        use crate::seal_evidence::{self, tests::{genesis, seal}};
+        use logkeeper_contract::{Lsn, Predecessor, Signer, chain_base, chain_link};
+
+        let writer = Signer::generate();
+        let segment = genesis(&writer, 1, Predecessor::Empty);
+        let two = chain_link(&chain_base(segment.id()), &[2; 32]);
+        let five = chain_link(&two, &[5; 32]);
+        let batch = seal(&writer, &segment, 2, 5, two, five, 5);
+        let exact = seal_evidence::seal_evidence(&segment, Some(&batch), proto::SealKind::Exact);
+
+        let asked = request();
+        let sealed = proto::TerminalSealed {
+            database_id: asked.database_id.clone(),
+            successor_database_id: asked.successor_database_id.clone(),
+            r#final: asked.expected_head.clone(),
+            capture_digest: asked.capture_digest.clone(),
+            sealed: Some(exact.clone()),
+        };
+        assert!(terminal_sealed(&sealed, &asked).is_ok(), "the head at 4 lies inside the batch (2, 5]");
+        let (held, alone) = seal_evidence::decode(&exact, None).unwrap();
+        let verified = seal_evidence::verify(&held, &alone.unwrap()).unwrap();
+        assert!(verified.holds(Lsn(4)) && !verified.holds(Lsn(2)), "the receipt alone proves which batch held the cut");
+        let covering = seal_evidence::seal_evidence(&segment, Some(&batch), proto::SealKind::Covering);
+        assert!(terminal_sealed(&proto::TerminalSealed { sealed: Some(covering), ..sealed.clone() }, &asked).is_err());
+        let mut stripped = exact.clone();
+        stripped.genesis = Default::default();
+        assert!(terminal_sealed(&proto::TerminalSealed { sealed: Some(stripped), ..sealed.clone() }, &asked).is_err());
+        let earlier = seal(&writer, &segment, 0, 2, chain_base(segment.id()), two, 2);
+        let other_batch = seal_evidence::seal_evidence(&segment, Some(&earlier), proto::SealKind::Exact);
+        assert!(terminal_sealed(&proto::TerminalSealed { sealed: Some(other_batch.clone()), ..sealed }, &asked).is_err());
+
+        let parent = asked.database_id.clone();
+        let reply = |position: u64, sealed: proto::SealEvidence| proto::Forked {
+            database_id: vec![3; 16].into(),
+            at: Some(proto::Cut { database_id: parent.clone(), position, time_micros: None }),
+            sealed: Some(sealed),
+        };
+        assert!(forked(&reply(3, exact.clone()), &parent, 3).is_ok());
+        assert!(forked(&reply(3, other_batch), &parent, 3).is_err(), "the seal is of the batch holding the fork's cut");
+        assert!(forked(&reply(5, exact), &parent, 5).is_ok(), "a cut at the batch's end is held by it");
     }
 }

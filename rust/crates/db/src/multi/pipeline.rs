@@ -118,7 +118,7 @@ enum Command {
         principal: [u8; 32],
         submit: Box<rtdb_tx::adapter::Submit>,
         exact: bool,
-        reply: Reply<(Receipt, Option<super::adapter_submit::WriterSeal>)>,
+        reply: Reply<(Receipt, Option<rtdb_log::WriterSeal>)>,
     },
     TimedStore(Box<super::TimedStoreAppend>, Reply<super::TimedStoreReceipt>),
     BindSource {
@@ -252,7 +252,7 @@ impl WritePipeline {
     /// any later write.
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool,
-    ) -> Result<(Receipt, Option<super::adapter_submit::WriterSeal>)> {
+    ) -> Result<(Receipt, Option<rtdb_log::WriterSeal>)> {
         self.request(|reply| Command::AdapterSubmit { epoch, principal, submit: Box::new(submit), exact, reply }).await
     }
 

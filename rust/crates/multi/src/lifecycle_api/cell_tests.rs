@@ -88,7 +88,7 @@ struct Scripted(Answered);
 
 impl Acts for Scripted {
     fn act<'a>(&'a self, _pool: &'a Pool, _db: Option<Db>, _act: &'a Act) -> Fut<'a, Acted> {
-        let acted = Acted { outcome: self.0.clone(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None, bound_at: None, terminal: None };
+        let acted = Acted { outcome: self.0.clone(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None, bound_at: None, terminal: None, sealed: None };
         Box::pin(async move { Ok(acted) })
     }
 
@@ -885,7 +885,7 @@ impl Acts for TerminalScripted {
         self.acts.lock().unwrap().push(act.clone());
         let acted = Acted {
             outcome: Answered::Done, kept: None, points: None, restored: None, cut_time_micros: None, surviving: None,
-            bound_at: None, terminal: self.answer,
+            bound_at: None, terminal: self.answer, sealed: None,
         };
         Box::pin(async move { Ok(acted) })
     }

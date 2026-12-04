@@ -35,8 +35,9 @@ pub enum SealRefused {
     OtherSegment,
     /// The seal does not verify under the genesis's writer key.
     BadSignature,
-    /// The seal lies below its segment's first position.
-    BelowBase,
+    /// The seal's batch is not one of its segment's: it starts below the segment's base, or it is empty past the point
+    /// before the first batch.
+    BadSpan,
     /// A roll's predecessor end is not the one its seal, or its empty segment, ends at.
     Discontinuous,
 }
@@ -73,13 +74,13 @@ pub fn decode(evidence: &proto::SealEvidence, known: Option<&SegmentGenesis>) ->
     Ok((genesis, seal))
 }
 
-/// `seal`, checked under `genesis`: signed by its writer key, and of a batch end at or above its base.
+/// `seal`, checked under `genesis`: signed by its writer key, over a batch `(previous_last, last]` of its segment.
 pub fn verify(genesis: &SegmentGenesis, seal: &BatchSeal) -> Result<VerifiedSeal, SealRefused> {
     if !seal.verifies_batch(&genesis.header()) {
         return Err(SealRefused::BadSignature);
     }
-    if seal.last < genesis.base {
-        return Err(SealRefused::BelowBase);
+    if !seal.span_valid(genesis.base) {
+        return Err(SealRefused::BadSpan);
     }
     Ok(VerifiedSeal { segment: genesis.id(), seal: *seal })
 }
@@ -95,12 +96,16 @@ impl VerifiedSeal {
         BatchEnd { segment: self.segment, last: self.seal.last, chain: self.seal.chain }
     }
 
-    /// Whether this seal and `other` cannot both lie on one history of their segment: the same batch end under two
-    /// chains, or two batches after the same one.
+    /// Whether this seal's batch holds the position `at`, so that it is the exact seal of a cut there.
+    pub fn holds(&self, at: Lsn) -> bool {
+        self.seal.holds(at)
+    }
+
+    /// Whether this seal and `other` cannot both lie on one history of their segment (Logkeeper's
+    /// `BatchSeal::equivocates`): one batch end under two spans, previous chains or chains, a batch that starts where
+    /// the other ends but names another chain there, or two overlapping batches.
     pub fn equivocates_with(&self, other: &VerifiedSeal) -> bool {
-        self.segment == other.segment
-            && self.seal.chain != other.seal.chain
-            && (self.seal.last == other.seal.last || self.seal.previous == other.seal.previous)
+        self.segment == other.segment && self.seal.equivocates(&other.seal)
     }
 }
 
@@ -111,17 +116,24 @@ impl BatchEnd {
         BatchEnd { segment, last: genesis.predecessor_end(), chain: chain_base(segment) }
     }
 
-    /// Whether `path` leads from this point to `target`: each seal names the chain of the batch end before it as its
-    /// `previous`, or seals that same batch end again.
+    /// Whether `path` leads from this point to `target`: each seal's batch starts at the batch end before it and names
+    /// that end's chain as its `previous`, or re-signs the batch before it with the same span, `previous` and chain. A
+    /// re-signature under another `previous` equivocates, so it never extends a path; and a path from a bare point starts
+    /// with the batch after it, since the point carries no `previous` a re-signature could be checked against.
     pub fn reaches(&self, path: &[VerifiedSeal], target: &BatchEnd) -> bool {
         let mut at = *self;
+        let mut before: Option<&BatchSeal> = None;
         for next in path {
-            let again = next.seal.last == at.last && next.seal.chain == at.chain;
-            let follows = next.seal.last > at.last && next.seal.previous == at.chain;
-            if next.segment != at.segment || !(again || follows) {
+            let linked = match before {
+                Some(before) if next.seal.last == before.last => !next.seal.equivocates(before),
+                Some(before) => next.seal.links_onto(before),
+                None => next.seal.previous_last == at.last && next.seal.previous == at.chain && next.seal.last > at.last,
+            };
+            if next.segment != at.segment || !linked {
                 return false;
             }
             at = next.end();
+            before = Some(&next.seal);
         }
         at == *target
     }

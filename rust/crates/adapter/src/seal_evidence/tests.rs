@@ -28,9 +28,11 @@ fn leaves(from: Digest32, leaves: &[u8]) -> Digest32 {
     leaves.iter().fold(from, |chain, leaf| chain_link(&chain, &[*leaf; 32]))
 }
 
-/// The writer's seal of `genesis`'s batch ending at `last`, after the batch end whose chain is `previous`.
-pub(crate) fn seal(signer: &Signer, genesis: &SegmentGenesis, last: u64, previous: Digest32, chain: Digest32, commit: u64) -> BatchSeal {
-    BatchSeal::sign_batch(signer, genesis.id(), Lsn(last), previous, chain, Lsn(commit))
+/// The writer's seal of `genesis`'s batch `(previous_last, last]`, after the batch end whose chain is `previous`.
+pub(crate) fn seal(
+    signer: &Signer, genesis: &SegmentGenesis, previous_last: u64, last: u64, previous: Digest32, chain: Digest32, commit: u64,
+) -> BatchSeal {
+    BatchSeal::sign_batch(signer, genesis.id(), Lsn(last), Lsn(previous_last), previous, chain, Lsn(commit))
 }
 
 /// What a client holds of a reply: the evidence decoded against the genesis it already has, then verified.
@@ -52,15 +54,17 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
     let base = chain_base(first.id());
     let two = leaves(base, &[1, 2]);
     let three = leaves(two, &[3]);
-    let sealed_two = seal(&first_writer, &first, 2, base, two, 2);
-    let sealed_three = seal(&first_writer, &first, 3, two, three, 3);
+    let sealed_two = seal(&first_writer, &first, 0, 2, base, two, 2);
+    let sealed_three = seal(&first_writer, &first, 2, 3, two, three, 3);
 
     let (held, floor) = received(&seal_evidence(&first, Some(&sealed_two), proto::SealKind::Covering), None);
     let (_, tip) = received(&without_genesis(seal_evidence(&first, Some(&sealed_three), proto::SealKind::Covering)), Some(&held));
     assert!(BatchEnd::genesis(&first).reaches(&[floor, tip], &tip.end()), "the segment's first batch names its chain base");
     assert!(floor.end().reaches(&[tip], &tip.end()), "the second batch names the first's chain as its previous");
-    let resealed = verify(&first, &seal(&first_writer, &first, 3, two, three, 9)).unwrap();
-    assert!(tip.end().reaches(&[resealed], &tip.end()), "a later seal of the same batch end extends it");
+    let resealed = verify(&first, &seal(&first_writer, &first, 2, 3, two, three, 9)).unwrap();
+    assert!(floor.end().reaches(&[tip, resealed], &tip.end()), "a later seal of the same batch extends it");
+    assert!(!tip.end().reaches(&[resealed], &tip.end()), "a bare batch end carries no previous to check a re-signature against");
+    assert!(BatchEnd::genesis(&first).reaches(&[floor, tip, resealed], &tip.end()), "a re-signature keeps its batch's span and previous");
 
     let second_writer = Signer::generate();
     let second = genesis(&second_writer, 4, Predecessor::Segment {
@@ -70,7 +74,7 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
     let rolled = continues(&first, &second).unwrap();
     assert!(floor.end().reaches(&[tip], &rolled), "the floor's path reaches the end the successor continues");
     let four = leaves(chain_base(second.id()), &[4]);
-    let (_, after_roll) = received(&seal_evidence(&second, Some(&seal(&second_writer, &second, 4, chain_base(second.id()), four, 4)), proto::SealKind::Covering), None);
+    let (_, after_roll) = received(&seal_evidence(&second, Some(&seal(&second_writer, &second, 3, 4, chain_base(second.id()), four, 4)), proto::SealKind::Covering), None);
     assert!(BatchEnd::genesis(&second).reaches(&[after_roll], &after_roll.end()));
     assert_eq!(verify(&second, &sealed_three), Err(SealRefused::BadSignature), "a seal verifies only under its own segment's writer key");
 }
@@ -81,23 +85,64 @@ fn an_equivocating_seal_is_detectable() {
     let segment = genesis(&writer, 1, Predecessor::Empty);
     let base = chain_base(segment.id());
     let two = leaves(base, &[1, 2]);
-    let floor = verify(&segment, &seal(&writer, &segment, 2, base, two, 2)).unwrap();
-    let three = verify(&segment, &seal(&writer, &segment, 3, two, leaves(two, &[3]), 3)).unwrap();
-    let forked = verify(&segment, &seal(&writer, &segment, 3, two, leaves(two, &[30]), 3)).unwrap();
+    let floor = verify(&segment, &seal(&writer, &segment, 0, 2, base, two, 2)).unwrap();
+    let three = verify(&segment, &seal(&writer, &segment, 2, 3, two, leaves(two, &[3]), 3)).unwrap();
+    let forked = verify(&segment, &seal(&writer, &segment, 2, 3, two, leaves(two, &[30]), 3)).unwrap();
     assert!(three.equivocates_with(&forked), "one batch end under two chains");
     assert!(!floor.end().reaches(&[forked], &three.end()), "the forked seal leads elsewhere");
 
-    let rewritten = verify(&segment, &seal(&writer, &segment, 5, two, leaves(two, &[31, 32, 33]), 5)).unwrap();
-    assert!(three.equivocates_with(&rewritten), "a history rolled back to the floor and rewritten names the floor twice as its previous");
+    let rewritten = verify(&segment, &seal(&writer, &segment, 2, 5, two, leaves(two, &[31, 32, 33]), 5)).unwrap();
+    assert!(three.equivocates_with(&rewritten), "a history rolled back to the floor and rewritten overlaps the batch it replaced");
     assert!(!three.end().reaches(&[rewritten], &rewritten.end()), "the rewrite does not extend the seal it replaced");
 
-    let resealed = verify(&segment, &seal(&writer, &segment, 3, two, three.seal.chain, 8)).unwrap();
+    let resealed = verify(&segment, &seal(&writer, &segment, 2, 3, two, three.seal.chain, 8)).unwrap();
     assert!(!three.equivocates_with(&resealed), "a batch end sealed again at a higher commit is the same batch end");
+    let restarted = verify(&segment, &seal(&writer, &segment, 2, 3, base, three.seal.chain, 8)).unwrap();
+    assert!(three.equivocates_with(&restarted), "a batch end sealed again under another previous chain");
+    assert!(!BatchEnd::genesis(&segment).reaches(&[floor, three, restarted], &three.end()), "a re-signature keeps its batch's previous");
+    let detached = verify(&segment, &seal(&writer, &segment, 3, 4, two, leaves(three.seal.chain, &[4]), 4)).unwrap();
+    assert!(three.equivocates_with(&detached), "a batch starting where another ends names that end's chain");
+    assert!(!floor.end().reaches(&[three, detached], &detached.end()));
 
     let forger = Signer::generate();
-    assert_eq!(verify(&segment, &seal(&forger, &segment, 3, two, leaves(two, &[3]), 3)), Err(SealRefused::BadSignature));
+    assert_eq!(verify(&segment, &seal(&forger, &segment, 2, 3, two, leaves(two, &[3]), 3)), Err(SealRefused::BadSignature));
     assert!(three.committed());
-    assert!(!verify(&segment, &seal(&writer, &segment, 3, two, leaves(two, &[3]), 2)).unwrap().committed(), "an append's seal carries the commit before its batch");
+    assert!(!verify(&segment, &seal(&writer, &segment, 2, 3, two, leaves(two, &[3]), 2)).unwrap().committed(), "an append's seal carries the commit before its batch");
+}
+
+#[test]
+fn a_reseal_of_the_same_batch_end_under_another_previous_is_equivocation() {
+    let writer = Signer::generate();
+    let segment = genesis(&writer, 1, Predecessor::Empty);
+    let base = chain_base(segment.id());
+    let one = leaves(base, &[1]);
+    let two = leaves(one, &[2]);
+    let first = verify(&segment, &seal(&writer, &segment, 0, 1, base, one, 1)).unwrap();
+    let original = verify(&segment, &seal(&writer, &segment, 1, 2, one, two, 2)).unwrap();
+    let resealed = verify(&segment, &seal(&writer, &segment, 1, 2, one, two, 7)).unwrap();
+    let rebased = verify(&segment, &seal(&writer, &segment, 1, 2, base, two, 7)).unwrap();
+    assert!(!original.equivocates_with(&resealed), "a reseal keeps the original batch's previous");
+    assert!(original.equivocates_with(&rebased) && rebased.equivocates_with(&original), "one last under two previous chains");
+    let start = BatchEnd::genesis(&segment);
+    assert!(start.reaches(&[first, original, resealed], &original.end()));
+    assert!(!start.reaches(&[first, original, rebased], &original.end()), "the rebased reseal does not extend the path");
+}
+
+#[test]
+fn a_cut_inside_a_batch_has_the_exact_seal_of_that_batch_and_a_malformed_span_is_refused() {
+    let writer = Signer::generate();
+    let segment = genesis(&writer, 4, Predecessor::Empty);
+    let start = chain_base(segment.id());
+    let batch = verify(&segment, &seal(&writer, &segment, 3, 7, start, leaves(start, &[4, 5, 6, 7]), 7)).unwrap();
+    assert!((4..=7).all(|cut| batch.holds(Lsn(cut))), "every position of the batch (3, 7] is held by its seal");
+    assert!(!batch.holds(Lsn(3)) && !batch.holds(Lsn(8)), "the batch end before it and the next position are not");
+    let (_, exact) = received(&seal_evidence(&segment, Some(&batch.seal), proto::SealKind::Exact), None);
+    assert!(exact.holds(Lsn(5)), "a receipt for a cut at 5 verifies with its genesis alone");
+
+    assert!(verify(&segment, &seal(&writer, &segment, 3, 3, start, start, 3)).is_ok(), "a beacon before the first batch is empty");
+    assert_eq!(verify(&segment, &seal(&writer, &segment, 5, 5, start, start, 5)), Err(SealRefused::BadSpan), "an empty batch past the first");
+    assert_eq!(verify(&segment, &seal(&writer, &segment, 2, 7, start, start, 7)), Err(SealRefused::BadSpan), "a batch starting below the base");
+    assert_eq!(verify(&segment, &seal(&writer, &segment, 7, 5, start, start, 7)), Err(SealRefused::BadSpan), "a batch ending before it starts");
 }
 
 #[test]
@@ -106,7 +151,7 @@ fn a_roll_that_names_another_end_than_its_predecessors_final_seal_is_refused() {
     let first = genesis(&writer, 1, Predecessor::Empty);
     let base = chain_base(first.id());
     let two = leaves(base, &[1, 2]);
-    let final_seal = seal(&writer, &first, 2, base, two, 2);
+    let final_seal = seal(&writer, &first, 0, 2, base, two, 2);
     let rolled = |end: u64, chain: Digest32| genesis(&Signer::generate(), end + 1, Predecessor::Segment {
         id: first.id(), base: Lsn(1), end: Lsn(end), members: members(), chain, seal: Some(final_seal),
         fence: FenceCertificate::default(), checkpoint: None,

@@ -7,13 +7,15 @@
 use logkeeper_contract::{Lsn, Next, WriteError};
 use rtdb_directory::{
     Cell, Db, Put, Registers, Tagged,
-    registers::terminal::{Begin, TerminalDecision, TerminalRecord, TerminalRefusal},
+    registers::terminal::{Begin, TerminalDecision, TerminalRecord, TerminalRefusal, TerminalSeal},
 };
 use rtdb_log::{
     DatabaseLog,
     terminal::{self, Answer, TerminalMemo},
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
+
+use rtdb_log::WriterSeal;
 
 /// How many times a decision re-reads a head that moved under its seal before it answers unavailable.
 const SEAL_ATTEMPTS: usize = 3;
@@ -48,10 +50,12 @@ fn undecided() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb/terminal-undecided", "The seal's outcome is not settled yet; retry")
 }
 
-/// Decides `decision` for `log`'s database, or answers the decision that stands. A replay changes nothing.
-pub async fn seal_terminal(registers: &Registers, cell: &Cell, log: &DatabaseLog, decision: TerminalDecision, mode: TerminalMode)
-    -> Result<TerminalReply>
-{
+/// Decides `decision` for `log`'s database, or answers the decision that stands. A replay changes nothing. `parked` is
+/// the writer's seal at the end of the segment the caller's own park just dropped, the exact seal of the decision's cut
+/// when the park reached it.
+pub async fn seal_terminal(
+    registers: &Registers, cell: &Cell, log: &DatabaseLog, decision: TerminalDecision, mode: TerminalMode, parked: Option<&WriterSeal>,
+) -> Result<TerminalReply> {
     let db = Db(log.database());
     let current = registers.terminals().terminal(cell, db).await?;
     if mode == TerminalMode::ReplayOnly {
@@ -76,6 +80,7 @@ pub async fn seal_terminal(registers: &Registers, cell: &Cell, log: &DatabaseLog
     };
     match seal(log, &memo(&decision), Lsn(decision.expected.position)).await? {
         Answer::Sealed { .. } => {
+            keep_seal(registers, cell, log, &decision, parked).await?;
             settle(registers, cell, db, &deciding, deciding.value.sealed()).await?;
             Ok(TerminalReply::Sealed(decision))
         }
@@ -93,11 +98,43 @@ async fn settle_other(registers: &Registers, cell: &Cell, log: &DatabaseLog, dec
     let head = log.head().await.map_err(rtdb_log::log_error)?;
     match terminal::replayed(&memo(&other), Lsn(other.expected.position), &head.value) {
         Some(Answer::Sealed { .. }) => {
+            keep_seal(registers, cell, log, &other, None).await?;
             settle(registers, cell, Db(log.database()), &deciding, deciding.value.sealed()).await?;
             Ok(TerminalReply::Terminal(other))
         }
         _ => Err(busy()),
     }
+}
+
+/// The exact seal kept for `db`'s sealed decision: the writer's seal of the batch ending at its cut, with its segment
+/// genesis. `None` where none could be had when the decision was made.
+pub async fn terminal_seal(registers: &Registers, cell: &Cell, db: Db) -> Result<Option<WriterSeal>> {
+    let Some(kept) = registers.terminals().terminal_seal(cell, db).await? else { return Ok(None) };
+    WriterSeal::decode(&kept.sealed).map(Some)
+        .ok_or_else(|| Anomaly::fault("rtdb/terminal-seal", "A terminal decision's kept seal does not decode"))
+}
+
+/// Keeps the exact seal of the batch ending at `decision`'s cut beside the terminal register, before the register
+/// records the decision sealed: `parked` when it holds the cut, else the seal the keepers still hold with the batch.
+/// A cut no batch holds, or one whose segment was dropped before the decision, keeps none.
+async fn keep_seal(registers: &Registers, cell: &Cell, log: &DatabaseLog, decision: &TerminalDecision, parked: Option<&WriterSeal>)
+    -> Result<()>
+{
+    let db = Db(log.database());
+    if registers.terminals().terminal_seal(cell, db).await?.is_some() {
+        return Ok(());
+    }
+    let at = Lsn(decision.expected.position);
+    let seal = match parked.filter(|parked| parked.seal.is_some_and(|seal| seal.holds(at))) {
+        Some(parked) => Some(parked.clone()),
+        None if at.0 == 0 => None,
+        None => log.seal_holding(at).await.map_err(rtdb_log::log_error)?
+            .map(|(genesis, seal)| WriterSeal { genesis, seal: Some(seal) }),
+    };
+    let Some(sealed) = seal.and_then(|seal| seal.bytes()) else { return Ok(()) };
+    // Create-only: a racing decider's kept seal is of the same batch, and stands.
+    registers.terminals().keep_terminal_seal(cell, db, &TerminalSeal { sealed }).await?;
+    Ok(())
 }
 
 async fn refuse(registers: &Registers, cell: &Cell, db: Db, deciding: &Tagged<TerminalRecord>, refusal: TerminalRefusal) -> Result<TerminalReply> {
@@ -179,7 +216,7 @@ mod tests {
 
     impl Fixture {
         async fn ask(&self, decision: TerminalDecision, mode: TerminalMode) -> TerminalReply {
-            seal_terminal(&self.registers, &self.cell, &self.log, decision, mode).await.unwrap()
+            seal_terminal(&self.registers, &self.cell, &self.log, decision, mode, None).await.unwrap()
         }
     }
 

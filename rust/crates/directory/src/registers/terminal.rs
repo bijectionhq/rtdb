@@ -10,6 +10,9 @@
 //!
 //! A replay answers the decision only from `Sealed` or `Dropped`, and `NoDecision` from anything else. The drop is a
 //! later lifecycle step of the sealed database: it changes neither the decision nor what a replay answers.
+//!
+//! `terminal-seal/<cell>/<db>` keeps the exact seal of the batch ending at the decision's cut, create-only, written
+//! before the register moves to `Sealed`, so every answer to the decision carries the same one.
 
 use serde::{Deserialize, Serialize};
 
@@ -52,6 +55,13 @@ pub enum TerminalRecord {
     Refused { decision: TerminalDecision, refusal: TerminalRefusal },
     Sealed(TerminalDecision),
     Dropped(TerminalDecision),
+}
+
+/// The value of `terminal-seal/<cell>/<db>`: a writer seal with its segment genesis, as `rtdb_db::WriterSeal::bytes`
+/// encodes them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalSeal {
+    pub sealed: Vec<u8>,
 }
 
 /// What an ordered request may do against the register as it stands.
@@ -166,6 +176,21 @@ impl TerminalRegisters<'_> {
     /// The control plane's CAS on `terminal/<cell>/<db>` (absent `observed`: create-only).
     pub async fn put_terminal(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &TerminalRecord) -> Result<Put> {
         cas(self.store, &Self::terminal_key(cell, db)?, observed, record).await
+    }
+
+    pub fn terminal_seal_key(cell: &Cell, db: Db) -> Result<String> {
+        component("cell", cell.as_str())?;
+        Ok(format!("terminal-seal/{cell}/{db}"))
+    }
+
+    /// The seal kept for `db`'s decision, if one was.
+    pub async fn terminal_seal(&self, cell: &Cell, db: Db) -> Result<Option<TerminalSeal>> {
+        Ok(read::<TerminalSeal>(self.store, &Self::terminal_seal_key(cell, db)?).await?.map(|kept| kept.value))
+    }
+
+    /// Keeps `seal` for `db`'s decision, create-only: a racing decider's kept seal stands.
+    pub async fn keep_terminal_seal(&self, cell: &Cell, db: Db, seal: &TerminalSeal) -> Result<Put> {
+        cas(self.store, &Self::terminal_seal_key(cell, db)?, None, seal).await
     }
 }
 

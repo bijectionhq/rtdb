@@ -304,7 +304,7 @@ impl AdapterErase<'_> {
     }
 
     /// The exact seal the erase request under `key`, committed at `position`, answers: the one its first answer kept,
-    /// else the writer's seal of the batch ending there, kept create-only before it is answered.
+    /// else the seal of the batch holding it (`WriteView::exact_seal`), kept create-only before it is answered.
     async fn erase_seal(&self, key: &[u8], position: u64) -> Result<EraseSeal> {
         let store = self.site.store.as_ref();
         let (domain, database) = (&self.site.domain, self.site.database);

@@ -205,8 +205,8 @@ async fn tip_evidence(call: &AdapterCall) -> Option<proto::SealEvidence> {
     Some(rtdb_adapter::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref(), proto::SealKind::Covering))
 }
 
-/// The writer's seal of the batch ending at `cut`, taken now, or `SealUnavailable` naming the cut: a read cannot make
-/// its cut end a batch, and an exact seal never falls back to a covering one.
+/// The seal of the batch holding `cut`, from the writer or the keepers, or `SealUnavailable` naming the cut once its
+/// segment was dropped: an exact seal never falls back to a covering one.
 async fn exact_evidence(call: &AdapterCall, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
     let adapter = call.adapter("rtdb/adapter-seal", "This attachment has no adapter writer")?;
     let exact = adapter.adapter_exact_seal(cut.position, &call.cancellation).await.map_err(|error| refusal_of(&error))?;

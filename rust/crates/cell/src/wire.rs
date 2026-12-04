@@ -183,6 +183,10 @@ pub struct Acted {
     /// For a terminal seal that reached its decision, the answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<TerminalAnswer>,
+    /// For a fork at a position, and a terminal seal that this decision stands for, the exact seal of the batch holding
+    /// its cut with its segment genesis (`rtdb_db::WriterSeal::bytes`), where one was had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<Vec<u8>>,
 }
 
 impl From<Outcome> for Answered {
@@ -235,7 +239,7 @@ pub fn parse_keeper(text: &str) -> Result<u128> {
 pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
     let plain = |outcome: Outcome| Acted {
         outcome: outcome.into(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None, bound_at: None,
-        terminal: None,
+        terminal: None, sealed: None,
     };
     Ok(match act {
         Act::Create { name, window_secs, db, source, claimed } => {
@@ -251,11 +255,14 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         Act::Fork { parent, child, as_of_micros, window_secs, at_position, db } => {
             let from = at_position.map_or_else(|| ForkAt::as_of(as_of_micros), ForkAt::Position);
             let outcome = lifecycle.fork_windowed_as(&parent, &child, from, window_secs.map(Duration::from_secs), db).await?;
-            let cut_time_micros = match (&outcome, at_position) {
-                (Outcome::Created { .. }, Some(position)) => lifecycle.cut_time(&parent, position).await?,
-                _ => None,
+            let (cut_time_micros, sealed) = match (&outcome, at_position) {
+                (Outcome::Created { .. }, Some(position)) => (
+                    lifecycle.cut_time(&parent, position).await?,
+                    lifecycle.cut_seal(&parent, position).await?.and_then(|seal| seal.bytes()),
+                ),
+                _ => (None, None),
             };
-            Acted { cut_time_micros, ..plain(outcome) }
+            Acted { cut_time_micros, sealed, ..plain(outcome) }
         }
         Act::Restore { name, as_of_micros, keep_as, kept } => {
             let (outcome, kept, restored) = lifecycle.restore_as(&name, as_of_micros, keep_as.as_deref(), kept).await?;
@@ -287,7 +294,11 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         Act::UnbindSource { name, retry_key } => plain(lifecycle.unbind_source(&name, retry_key).await?),
         Act::SealTerminal { name, decision, replay } => {
             let (outcome, terminal) = lifecycle.seal_terminal(&name, decision, replay).await?;
-            Acted { terminal, ..plain(outcome) }
+            let sealed = match &terminal {
+                Some(TerminalAnswer::Sealed(_)) => lifecycle.terminal_seal(&name).await?.and_then(|seal| seal.bytes()),
+                _ => None,
+            };
+            Acted { terminal, sealed, ..plain(outcome) }
         }
     })
 }
@@ -331,9 +342,9 @@ mod tests {
             TerminalAnswer::NotForkedAt { fork_cut: Some(TerminalCut { position: 3, time_micros: Some(300) }) }, TerminalAnswer::Gone,
             TerminalAnswer::NoDecision,
         ] {
-            let acted = Acted { terminal: Some(answer), ..Acted {
+            let acted = Acted { terminal: Some(answer), sealed: Some(vec![4; 8]), ..Acted {
                 outcome: Answered::Done, kept: None, points: None, restored: None, cut_time_micros: None, surviving: None,
-                bound_at: None, terminal: None,
+                bound_at: None, terminal: None, sealed: None,
             } };
             assert_eq!(serde_json::from_str::<Acted>(&serde_json::to_string(&acted).unwrap()).unwrap(), acted);
         }

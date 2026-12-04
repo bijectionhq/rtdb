@@ -137,6 +137,14 @@ impl SeatWriter {
         self.observed(seal.map_err(WriteError::Definite)).map_err(definite)
     }
 
+    /// The capability's fresh seal of the batch holding `at`, in its segment or a predecessor it sealed itself
+    /// (`Writer::committed_seal_holding`).
+    pub async fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> {
+        let held = self.held.read().await;
+        let seal = held.as_ref().ok_or(Refusal::Fenced)?.committed_seal_holding(at);
+        self.observed(seal.map_err(WriteError::Definite)).map_err(definite)
+    }
+
     /// `outcome` of a call on the capability, marking the stand's segment when it was answered `Fenced` or left
     /// `Unknown`. Called while the call's read of `held` is still held, so no roll has replaced the stand since.
     fn observed<T>(&self, outcome: WriteResult<T>) -> WriteResult<T> {

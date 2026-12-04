@@ -17,7 +17,7 @@ pub use domain::collection::{Audit, ByReachability, Collected, DisposalProgress,
 pub use domain::erasure::{DISPOSAL_AWAITS_DESTROY, DISPOSAL_AWAITS_RESOLUTION};
 pub use log_ended::{EndWitness, LogEnded, LostEnd, NOT_ENDED, NOT_LOST};
 pub(crate) use log_ended::Ended;
-pub use terminal::{TerminalMode, TerminalReply, seal_terminal};
+pub use terminal::{TerminalMode, TerminalReply, seal_terminal, terminal_seal};
 pub use multi::{
     AppliedWatch, FORMAT_GATE_CLOSED, FormatGate, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, EraseSite, MultiDatabase, MultiOptions, Obligation, ObligationReason, ObligationSet, ObligationSink, Owing, Parked, PlannedPublisher, ReclaimedKeys, Role, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WritePipeline,
 };
@@ -33,7 +33,8 @@ pub use multi::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSeal, Erase
 pub use multi::erasure::{ErasureView, ErasureWork};
 pub use multi::flush::{FlushRead, FlushWriter};
 pub use multi::pipeline::{WriteView, Writes};
-pub use multi::adapter_submit::{AdapterHandoff, AdapterWriter, WriterSeal};
+pub use multi::adapter_submit::{AdapterHandoff, AdapterWriter};
+pub use rtdb_log::WriterSeal;
 pub use multi::ingest::{
     IngestBatch, IngestPort, IngestRow, Ingested, SourceCredentials, SourceDriver, SourceFactories, SourceFactory, SourceSecret, SourceStart,
     SourceWrite,

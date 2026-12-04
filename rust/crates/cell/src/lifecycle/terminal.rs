@@ -1,4 +1,5 @@
-use rtdb_db::{TerminalMode, TerminalReply};
+use logkeeper_contract::{CheckpointEvidence, Head, SegmentRef};
+use rtdb_db::{TerminalMode, TerminalReply, WriterSeal};
 use rtdb_directory::Db;
 use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalRefusal};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -29,14 +30,18 @@ impl CellLifecycle {
             Err(outcome) => return Ok((outcome, None)),
         };
         if replay {
-            let reply = rtdb_db::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), decision, TerminalMode::ReplayOnly).await?;
+            let reply = rtdb_db::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), decision, TerminalMode::ReplayOnly, None)
+                .await?;
             return Ok((Outcome::Done, Some(self.answer(name, reply).await)));
         }
         let Some(mut current) = self.head(db).await? else { return Ok((Outcome::Gone, None)) };
+        let mut parked_seal = None;
         if matches!(decide::place(&current, self.options.me), Place::Here) {
             if !self.held.lock().contains_key(&db) { self.wake(db, false).await?; }
+            let segment = self.db_log(db).head().await.ok().and_then(|read| decide::parked_segment(&read.value, self.options.me));
             self.park(db).await?;
             let Some(parked) = self.head(db).await? else { return Ok((Outcome::Gone, None)) };
+            parked_seal = segment.and_then(|segment| sealed_at_park(&segment, &parked.value));
             current = parked;
         }
         match decide::place(&current, self.options.me) {
@@ -57,8 +62,16 @@ impl CellLifecycle {
                 }
             }
         }
-        let reply = rtdb_db::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), decision, TerminalMode::Order).await?;
+        let reply = rtdb_db::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), decision, TerminalMode::Order,
+            parked_seal.as_ref()).await?;
         Ok((Outcome::Done, Some(self.answer(name, reply).await)))
+    }
+
+    /// The exact seal kept for the sealed decision of the database `name` binds ([`rtdb_db::terminal_seal`]); `None` where
+    /// none was kept, or the name binds no database here.
+    pub async fn terminal_seal(&self, name: &str) -> Result<Option<WriterSeal>> {
+        let Ok((db, _)) = self.bound(name).await? else { return Ok(None) };
+        rtdb_db::terminal_seal(&self.registers, &self.options.cell, db).await
     }
 
     /// The successor check of [`Self::seal_terminal`]: `NotForkedAt` unless the lineage manifests record the decision's
@@ -91,5 +104,17 @@ impl CellLifecycle {
             TerminalReply::Refused(TerminalRefusal::Gone) => TerminalAnswer::Gone,
             TerminalReply::NoDecision => TerminalAnswer::NoDecision,
         }
+    }
+}
+
+/// The writer's seal at the end its park of `segment` recovered, from the `Cold` head's committed checkpoint, with the
+/// segment's genesis: the exact seal of a parked head's cut, which the keepers no longer hold once the park drops the
+/// segment.
+fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<WriterSeal> {
+    match &parked.checkpoint()?.evidence {
+        CheckpointEvidence::Committed { genesis, batch_seal } if genesis.id() == segment.id => {
+            Some(WriterSeal { genesis: segment.genesis.clone(), seal: Some(*batch_seal) })
+        }
+        CheckpointEvidence::Committed { .. } | CheckpointEvidence::Sealed { .. } => None,
     }
 }

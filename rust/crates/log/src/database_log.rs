@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use logkeeper_contract::{
-    Checkpoint, Clock, DbRef, Digest32, Head, Heads, IdentityVerifier, Lsn, Maintenance, ReadResult, Reads, Refusal, Scope,
-    Versioned, fork_chain,
+    BatchSeal, Checkpoint, Clock, DbRef, Digest32, EndCause, Head, Heads, IdentityVerifier, Lsn, Maintenance, ReadResult, Reads,
+    Refusal, Scope, SegmentGenesis, SegmentRef, Versioned, fork_chain,
 };
 use uuid::Uuid;
 
@@ -107,6 +107,40 @@ impl DatabaseLog {
     /// A linearizable read of the head register: `NotFound` if it was never created.
     pub async fn head(&self) -> ReadResult<Versioned<Head>> {
         self.reads.head(&self.db).await?.ok_or(Refusal::NotFound)
+    }
+
+    /// The writer's seal of the batch holding `at`, with its segment's genesis, as the keepers stored it with the batch
+    /// (`Reads::seal_holding`): in the segment the head names, or the one its checkpoint was taken on, or a predecessor of
+    /// either. `None` once no keeper holds that batch: its segment was dropped or trimmed below `at`, or `at` is above the
+    /// committed history or below its first segment.
+    pub async fn seal_holding(&self, at: Lsn) -> ReadResult<Option<(SegmentGenesis, BatchSeal)>> {
+        let gone = |refusal: &Refusal| matches!(refusal, Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. });
+        let mut segment = match self.head().await?.value {
+            Head::Hot { genesis, .. } => SegmentRef::new(genesis),
+            Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => SegmentRef::new(*last),
+            parked => {
+                let Some(checkpoint) = parked.checkpoint() else { return Ok(None) };
+                let header = checkpoint.genesis();
+                match self.reads.genesis(header.id(), &header.members).await {
+                    Ok(segment) => segment,
+                    Err(refusal) if gone(&refusal) => return Ok(None),
+                    Err(refusal) => return Err(refusal),
+                }
+            }
+        };
+        while at < segment.genesis.base {
+            segment = match self.reads.predecessor(&segment).await {
+                Ok(Some(older)) => older,
+                Ok(None) => return Ok(None),
+                Err(refusal) if gone(&refusal) => return Ok(None),
+                Err(refusal) => return Err(refusal),
+            };
+        }
+        match self.reads.seal_holding(&segment, at).await {
+            Ok(seal) => Ok(Some((segment.genesis, seal))),
+            Err(refusal) if gone(&refusal) => Ok(None),
+            Err(refusal) => Err(refusal),
+        }
     }
 
     /// Checks a head of this database as read ([`Head::check_basis`]), each checkpoint's evidence under the verifier.

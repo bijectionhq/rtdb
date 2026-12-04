@@ -1153,14 +1153,16 @@ rule FreshReadAnswersByOneRule {
 
 rule HeadEvidenceIsTheWritersOwnSeal {
     -- A database's head evidence is its segment writer's signature over a batch end, under the key the segment's genesis names: the keepers do not certify it, and RTDB adds no signature of its own.
-    -- A seal binds the chain digest at its batch end and the chain digest at the end of the batch before it, so one segment's seals form a hash chain from its chain base, and that base digests the genesis, which names the segment or root it continues.
-    -- Two seals of one segment that cannot lie on one history, one batch end under two chains or two batches after the same one, are the writer's own proof that it equivocated, and a history rolled back and rewritten leaves such a pair.
+    -- A seal binds its batch's span, from the end of the batch before it to its own end, and the chain digests at both ends, so one segment's seals form a hash chain from its chain base, and that base digests the genesis, which names the segment or root it continues.
+    -- A re-signature of a batch keeps its span and both chain digests.
+    -- Two seals of one segment that cannot lie on one history, one batch end under two spans or chains, a batch that starts where another ends under another chain, or two overlapping batches, are the writer's own proof that it equivocated, and a history rolled back and rewritten leaves such a pair.
     -- An applied submit, a read with cut evidence, an erase and a change page that asks for it carry a writer's seal, and a submit exchange carries each segment's genesis once.
     -- A covering seal is the writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above that cut: it shows the cut committed, and reaches the cut only through a seal path.
     -- An exact seal is the seal of the batch that holds the cut, which verifies on its own after the segment is dropped and its key destroyed; it is what a custody consequence anchors to.
     -- A request chooses covering by default or exact, and an erase is always exact.
-    -- A custody receipt takes its exact seal before it is sent and keeps it for every retry, and inlines its segment genesis, so it verifies with nothing else after the segment is dropped.
-    -- A write that may need an exact seal ends its own batch and keeps its seal beside its receipt for the receipt's retention, so no such write is refused for want of one, fresh or resent; only a read or a change page at a cut inside a batch is, never answered with weaker evidence.
+    -- A custody receipt, an erase, a terminal seal or a fork, takes its exact seal before it is sent and keeps it for every retry, and inlines its segment genesis, so it verifies with nothing else after the segment is dropped.
+    -- The writer signs an exact seal while it holds the batch end, and otherwise it is the seal the keepers stored with the batch.
+    -- A write that may need an exact seal ends its own batch and keeps its seal beside its receipt for the receipt's retention, so no fresh write is refused for want of one; a resend whose first attempt kept none takes it then, and only a cut in a dropped segment is refused one, never answered with weaker evidence.
     -- No seal holds a segment, and the keepers' fence certificate of a segment's end is never sent as seal evidence.
     -- See: adapter/src/seal_evidence.rs, db/src/multi/adapter_submit.rs (WriteView::tip_seal), flight-sql/src/adapter.rs (tip_evidence), PROOF-TASKS.md P29
     when: AdapterReplySealed(database, cut, seal)

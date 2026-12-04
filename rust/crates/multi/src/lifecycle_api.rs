@@ -715,6 +715,7 @@ impl LifecycleApi {
                 Ok(Done::Forked(proto::Forked {
                     database_id: wire(child),
                     at: Some(proto::Cut { database_id: request.database_id.clone(), position: request.at, time_micros: acted.cut_time_micros }),
+                    sealed: custody_seal(acted.sealed.as_deref())?,
                 }))
             }
             Ok(None) => Err(unavailable()),
@@ -816,6 +817,7 @@ impl LifecycleApi {
                 Ok(proto::TerminalSealed {
                     database_id: request.database_id.clone(), successor_database_id, r#final: Some(final_cut),
                     capture_digest: Bytes::copy_from_slice(&sealed.capture_digest),
+                    sealed: custody_seal(acted.sealed.as_deref()).map_err(|error| refusal(&error))?,
                 })
             }
             Some(TerminalAnswer::Terminal(stands)) => {
@@ -1363,6 +1365,14 @@ fn window_secs(micros: Option<u64>) -> Result<Option<u64>> {
 }
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
+
+/// An act's exact seal as a custody reply carries it, its genesis inlined so that it verifies alone.
+fn custody_seal(sealed: Option<&[u8]>) -> Result<Option<proto::SealEvidence>> {
+    let Some(sealed) = sealed else { return Ok(None) };
+    let seal = rtdb_db::WriterSeal::decode(sealed)
+        .ok_or_else(|| Anomaly::fault("rtdb.multi/custody-seal", "A node's exact seal does not decode"))?;
+    Ok(Some(rtdb_adapter::seal_evidence::seal_evidence(&seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact)))
+}
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(2) { return None; }

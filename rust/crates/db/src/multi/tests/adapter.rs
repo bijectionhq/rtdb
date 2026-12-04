@@ -314,13 +314,14 @@ async fn the_writers_tip_seal_verifies_under_its_segment_and_covers_its_last_com
     assert_eq!((again.last, again.chain, again.previous), (seal.last, seal.chain, seal.previous), "the same tip, sealed again");
 }
 
-/// `exact`, checked: signed under its genesis, and of the batch that ends at `position`.
-fn seals_exactly(exact: Option<crate::WriterSeal>, position: u64) {
-    let exact = exact.expect("the writer signs the seal of the batch ending at the cut");
+/// `exact`, checked: signed under its genesis, and of the batch that holds `position`; its seal.
+fn seals_exactly(exact: Option<crate::WriterSeal>, position: u64) -> logkeeper_contract::BatchSeal {
+    let exact = exact.expect("the seal of the batch holding the cut");
     let seal = exact.seal.expect("an exact seal");
     assert!(seal.verifies_batch(&exact.genesis.header()), "signed by the segment's writer key");
-    assert_eq!(seal.last.0, position, "the batch that holds the cut ends at it");
-    assert!(seal.commit >= seal.last, "committed when signed");
+    assert!(seal.span_valid(exact.genesis.base), "a batch of its segment");
+    assert!(seal.holds(logkeeper_contract::Lsn(position)), "the batch holds the cut");
+    seal
 }
 
 #[tokio::test]
@@ -357,21 +358,25 @@ async fn a_submit_asking_for_an_exact_seal_always_gets_one_for_the_batch_it_ends
         let write = submission(&cell, &writer, retry, vec![], vec![put_value(b"k", b"v")]);
         let key = rtdb_tx::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
         let receipt = submit(&mut writer, epoch, write).await;
-        seals_exactly(writer.write_view().adapter_seal(&receipt, &key, true).await.unwrap(), receipt.basis.position());
+        let seal = seals_exactly(writer.write_view().adapter_seal(&receipt, &key, true).await.unwrap(), receipt.basis.position());
+        assert!(seal.last.0 == receipt.basis.position() && seal.commit >= seal.last, "the writer's committed seal of the batch it ends");
         assert!(writer.write_view().adapter_seal(&receipt, &key, false).await.unwrap().is_none(), "no exact seal unasked");
     }
 }
 
 #[tokio::test]
-async fn a_read_asking_for_an_exact_seal_inside_a_batch_gets_none() {
+async fn a_read_asking_for_an_exact_seal_inside_a_batch_gets_the_seal_of_that_batch() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, _) = writer_with_history(&cell).await;
     let writer_epoch = writer.authority().unwrap();
     let beacon = rtdb_format::db_log::Record::Beacon;
     let end = writer.writes().append_group(writer_epoch, vec![beacon.clone(), beacon]).await.unwrap().0;
-    assert!(writer.write_view().exact_seal(end - 1).await.unwrap().is_none(), "a cut inside a batch has no exact seal");
-    seals_exactly(writer.write_view().exact_seal(end).await.unwrap(), end);
+    let inside = seals_exactly(writer.write_view().exact_seal(end - 1).await.unwrap(), end - 1);
+    let at_end = seals_exactly(writer.write_view().exact_seal(end).await.unwrap(), end);
+    assert_eq!(inside.last.0, end, "the cut inside the batch is held by the batch ending at its end");
+    assert_eq!((inside.previous_last, inside.previous, inside.chain), (at_end.previous_last, at_end.previous, at_end.chain), "one batch");
+    assert!(inside.commit >= inside.last, "the writer still holds the batch end, so it signs the seal as committed");
 }
 
 #[tokio::test]
@@ -381,7 +386,7 @@ async fn a_submit_and_a_read_at_its_cut_get_the_exact_seal_of_its_batch_while_th
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let first = submit(&mut writer, epoch, write).await.basis.position();
-    seals_exactly(writer.write_view().exact_seal(first).await.unwrap(), first);
+    assert_eq!(seals_exactly(writer.write_view().exact_seal(first).await.unwrap(), first).last.0, first);
     let write = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"two")]);
     let second = submit(&mut writer, epoch, write).await.basis.position();
     seals_exactly(writer.write_view().exact_seal(first).await.unwrap(), first);
@@ -403,11 +408,33 @@ async fn a_resend_after_its_batch_left_the_writers_segment_answers_the_same_exac
     drop(writer);
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    assert!(writer.write_view().exact_seal(applied.basis.position()).await.unwrap().is_none(),
-        "the reopened writer seals a fresh segment, and no longer holds the batch");
+    let stored = seals_exactly(writer.write_view().exact_seal(applied.basis.position()).await.unwrap(), applied.basis.position());
+    let signed = first.seal.unwrap();
+    assert_eq!((stored.last, stored.previous_last, stored.previous, stored.chain), (signed.last, signed.previous_last, signed.previous, signed.chain),
+        "the reopened writer no longer holds the batch, and the keepers serve the seal stored with it");
     let resent = submit(&mut writer, epoch, write).await;
     assert!(resent.replayed && resent.basis == applied.basis, "{resent:?}");
     assert_eq!(writer.write_view().adapter_seal(&resent, &key, true).await.unwrap(), Some(first), "the kept seal answers");
+}
+
+#[tokio::test]
+async fn a_resend_whose_first_attempt_kept_no_seal_takes_the_batchs_seal_from_the_keepers_after_the_writer_rolled() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
+    let key = rtdb_tx::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
+    let applied = submit(&mut writer, epoch, write.clone()).await;
+
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let resent = submit(&mut writer, epoch, write).await;
+    assert!(resent.replayed && resent.basis == applied.basis, "{resent:?}");
+    let taken = writer.write_view().adapter_seal(&resent, &key, true).await.unwrap();
+    let seal = seals_exactly(taken.clone(), applied.basis.position());
+    assert_eq!(seal.last.0, applied.basis.position(), "the batch the submit ended");
+    assert_eq!(writer.write_view().adapter_seal(&resent, &key, true).await.unwrap(), taken, "kept once taken, so every resend answers it");
 }
 
 #[tokio::test]

@@ -4,7 +4,8 @@
 //! receipt. It applies only while the writer binding's epoch is this database's writer epoch at the ordered append:
 //! the check runs under the database's lock, and the append itself is fenced by the keepers under that writer epoch.
 
-use logkeeper_contract::{BatchSeal, Lsn, Refusal, SegmentGenesis};
+use logkeeper_contract::{Lsn, Refusal};
+use rtdb_log::WriterSeal;
 use rtdb_index::head::Cut;
 use rtdb_tx::{adapter, transact::{Receipt, Transact}};
 use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::DatabaseId};
@@ -35,34 +36,6 @@ pub struct AdapterHandoff {
     pub version: u64,
     /// The departing writer's key, the `writer` of the `Hot` head the successor's seal replaces.
     pub last_writer: [u8; 32],
-}
-
-/// The writer's own evidence of its committed tip: the genesis of the segment it writes, and its seal of the tip, or none
-/// while it has appended nothing to that segment, whose genesis then names the history below it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WriterSeal {
-    pub genesis: SegmentGenesis,
-    pub seal: Option<BatchSeal>,
-}
-
-impl WriterSeal {
-    /// `genesis length u32 ‖ SegmentGenesis::bytes ‖ BatchSeal::put`, for a seal kept beside a receipt; `None` without a seal.
-    pub fn bytes(&self) -> Option<Vec<u8>> {
-        let seal = self.seal.as_ref()?;
-        let genesis = self.genesis.bytes();
-        let mut out = Vec::with_capacity(4 + genesis.len() + logkeeper_contract::BATCH_SEAL_BYTES);
-        out.extend_from_slice(&u32::try_from(genesis.len()).ok()?.to_be_bytes());
-        out.extend_from_slice(&genesis);
-        seal.put(&mut out);
-        Some(out)
-    }
-
-    /// The seal [`Self::bytes`] encoded.
-    pub fn decode(bytes: &[u8]) -> Option<Self> {
-        let (length, rest) = bytes.split_first_chunk::<4>()?;
-        let (genesis, seal) = rest.split_at_checked(usize::try_from(u32::from_be_bytes(*length)).ok()?)?;
-        Some(Self { genesis: SegmentGenesis::decode(genesis)?, seal: Some(BatchSeal::decode(seal)?) })
-    }
 }
 
 fn fenced(current: Option<u64>) -> Anomaly {
@@ -159,27 +132,37 @@ impl WriteView<'_> {
         Ok(Some(WriterSeal { genesis, seal: Some(seal) }))
     }
 
-    /// The writer's seal of the batch that ends at `position`, which verifies on its own with its genesis however long
-    /// after the segment is dropped. `None` where this node cannot sign it: it holds no writer, the position lies outside
-    /// its segment's committed batches or inside a batch, or the writer no longer keeps that batch end.
+    /// The writer's seal of the batch holding `position`, which verifies on its own with its genesis however long after
+    /// the segment is dropped: signed afresh where the writer still holds that batch end, and otherwise the seal the
+    /// keepers stored with the batch. `None` where neither has it: this node holds no writer, the position is above the
+    /// committed head, or its segment was dropped or trimmed below it.
     pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
         let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
-        let genesis = seat.segment().genesis;
         let at = Lsn(position);
-        if at < genesis.base || at > self.database.state().head {
+        if at > self.database.state().head {
             return Ok(None);
         }
-        match seat.writer.committed_seal(at).await {
-            Ok(seal) => Ok(Some(WriterSeal { genesis, seal: Some(seal) })),
-            Err(Refusal::NotFound | Refusal::Uncommitted { .. } | Refusal::Fenced | Refusal::NotWriter) => Ok(None),
-            Err(error) => Err(rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error))),
+        let stand = seat.stand();
+        let Some(holding) = stand.newest_first().find(|segment| at >= segment.genesis.base) else { return Ok(None) };
+        let sealed = |seal| Ok(Some(WriterSeal { genesis: holding.genesis.clone(), seal: Some(seal) }));
+        let failed = |error| Err(rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error)));
+        match seat.writer.committed_seal_holding(at).await {
+            Ok(seal) => return sealed(seal),
+            Err(Refusal::NotFound | Refusal::Needed { .. } | Refusal::Uncommitted { .. } | Refusal::Fenced | Refusal::NotWriter) => {}
+            Err(error) => return failed(error),
+        }
+        match seat.log.reads.seal_holding(holding, at).await {
+            Ok(seal) => sealed(seal),
+            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(None),
+            Err(error) => failed(error),
         }
     }
 
     /// With `exact`, the seal of the batch an applied adapter receipt under `key` committed, kept beside the receipt
     /// (SEALREC-v1). The first answer signs it, since a submission applied now ends its own batch, and keeps it before
-    /// replying; a resend answers the kept seal whatever happened to the segment since. `None` only for a resend whose
-    /// first answer kept none and whose batch the writer no longer holds.
+    /// replying; a resend answers the kept seal whatever happened to the segment since. A resend whose first answer
+    /// stopped before keeping one takes the batch's seal from the writer or the keepers and keeps it then; `None` only
+    /// once its segment was dropped as well.
     pub async fn adapter_seal(&self, receipt: &Receipt, key: &[u8], exact: bool) -> Result<Option<WriterSeal>> {
         use crate::domain::receipt_seals;
 
