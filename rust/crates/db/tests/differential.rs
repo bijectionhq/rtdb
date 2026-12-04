@@ -104,6 +104,7 @@ async fn multi_route() -> [(Documents, Documents); 2] {
         erase_ledger_bytes: rtdb_db::DEFAULT_ERASE_LEDGER_BYTES,
         erase_audit_pages: rtdb_db::DEFAULT_ERASE_AUDIT_PAGES,
         adapter_receipt_retention: rtdb_db::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+        erase_inflight: rtdb_index::erase_inflight::EraseInflight::DEFAULT,
     };
     let storage = DomainStorage::new(
         StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), UnitKeyrings::in_memory(), options, Arc::new(ByReachability),

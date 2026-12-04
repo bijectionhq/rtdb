@@ -262,6 +262,9 @@ pub struct MultiOptions {
     /// How long an adapter receipt answers a retry, by the keeper-witnessed lower bound on now; the database's readable
     /// history window caps it.
     pub adapter_receipt_retention: Duration,
+    /// `T_INFLIGHT`: past an erase's admission time plus this, work whose masks miss the erase is refused
+    /// `rtdb/erased-since-basis`; the erase's receipt states it.
+    pub erase_inflight: rtdb_index::erase_inflight::EraseInflight,
     /// The domain's units confined to the database's fork family, which every read the database makes goes through
     /// and a writer seals its publications under.
     pub units: rtdb_storage::sealing::unit_store::LineageStore,
@@ -717,6 +720,12 @@ impl MultiDatabase {
             ).await,
             None => Ok(receipt),
         }
+    }
+
+    /// How work in flight on this database is held to the erases acknowledged since it opened: its `T_INFLIGHT`, and
+    /// the keeper witnesses its deadlines are judged by.
+    pub fn erase_inflight(&self) -> (rtdb_index::erase_inflight::EraseInflight, Arc<dyn rtdb_log::WitnessSource>) {
+        (self.options.erase_inflight, Arc::clone(&self.time_witnesses))
     }
 
     /// The applied head: the live index over the current catalog, and the fold metadata.

@@ -1,0 +1,144 @@
+//! How long work in flight goes on reading under masks from before an erase (rtdb-multi `ErasedWorkInFlightIsBounded`).
+//! A read, stream or cursor holds the masks its snapshot was opened with; once keeper-witnessed time passes an erase's
+//! admission time plus `T_INFLIGHT`, work whose masks do not hold that erase is refused `rtdb/erased-since-basis` and
+//! re-bases.
+
+use std::{sync::Arc, time::Duration};
+
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
+
+use crate::{HeadState, LineageErasures, fold_meta::LEGAL_ERASURE_BOUND, read::Read};
+
+/// Retryable: a re-opened read holds every erase acknowledged so far.
+pub const ERASED_SINCE_BASIS: &str = "rtdb/erased-since-basis";
+
+pub const INVALID_ERASE_INFLIGHT: &str = "rtdb/invalid-erase-inflight";
+
+/// What the erase job is given past an erase's in-flight deadline to land its rewrite and its punctures.
+pub const ERASE_REWRITE_BOUND: Duration = Duration::from_secs(28 * 24 * 60 * 60);
+
+/// `T_INFLIGHT`: a cell's bound on how long after an erase's admission work opened before it may still read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EraseInflight(Duration);
+
+impl EraseInflight {
+    pub const DEFAULT: Self = Self(Duration::from_secs(60 * 60));
+    pub const MIN: Duration = Duration::from_secs(60);
+    pub const MAX: Duration = Duration::from_secs(24 * 60 * 60);
+
+    /// Refuses [`INVALID_ERASE_INFLIGHT`] outside [`Self::MIN`]..=[`Self::MAX`], and where `inflight` and `rewrite`
+    /// together pass [`LEGAL_ERASURE_BOUND`].
+    pub fn new(inflight: Duration, rewrite: Duration) -> Result<Self> {
+        if !(Self::MIN..=Self::MAX).contains(&inflight) {
+            return Err(Anomaly::incorrect(INVALID_ERASE_INFLIGHT,
+                format!("T_INFLIGHT is {inflight:?}; it lies between {:?} and {:?}", Self::MIN, Self::MAX)));
+        }
+        if inflight.checked_add(rewrite).is_none_or(|total| total > LEGAL_ERASURE_BOUND) {
+            return Err(Anomaly::incorrect(INVALID_ERASE_INFLIGHT, format!(
+                "T_INFLIGHT {inflight:?} and the rewrite bound {rewrite:?} together pass the legal erasure bound {LEGAL_ERASURE_BOUND:?}")));
+        }
+        Ok(Self(inflight))
+    }
+
+    pub fn duration(self) -> Duration { self.0 }
+
+    /// The latest keeper-witnessed time at which work whose masks miss the erase admitted at `t_e` is still served.
+    pub fn deadline(self, t_e: Timestamp) -> Timestamp {
+        Timestamp(t_e.0.saturating_add(i64::try_from(self.0.as_micros()).unwrap_or(i64::MAX)))
+    }
+
+    /// Refuses [`ERASED_SINCE_BASIS`] once `witnessed_lower`, the lower bound of a fresh keeper witness, is past the
+    /// deadline of the erase at `oldest_unheld`.
+    pub fn require_within(self, oldest_unheld: Timestamp, witnessed_lower: Timestamp) -> Result<()> {
+        let deadline = self.deadline(oldest_unheld);
+        if witnessed_lower <= deadline { return Ok(()); }
+        Err(Anomaly::new(AnomalyCategory::Busy, ERASED_SINCE_BASIS, format!(
+            "An erase admitted at {} is acknowledged and this work's basis predates it past {}: re-open it", oldest_unheld.0, deadline.0)))
+    }
+}
+
+impl Default for EraseInflight {
+    fn default() -> Self { Self::DEFAULT }
+}
+
+/// What one piece of work in flight reads under: the head it was opened at and the masks it holds.
+#[derive(Clone, Debug)]
+pub struct InflightBasis {
+    position: u64,
+    masks: Arc<LineageErasures>,
+}
+
+impl InflightBasis {
+    pub fn of(read: &Read) -> Self {
+        Self { position: read.head().cut().basis.position(), masks: Arc::clone(read.snapshot().lineage_erasures()) }
+    }
+
+    pub fn at(head: &HeadState) -> Self {
+        Self { position: head.cut().basis.position(), masks: crate::read::masks(head) }
+    }
+
+    /// The earliest admission time of an erase `current` holds that this basis does not: one of the database's own
+    /// folded above its position, or one of a ledger its masks read through an earlier entry.
+    pub fn oldest_unheld(&self, current: &HeadState) -> Option<Timestamp> {
+        let masks = crate::read::masks(current);
+        let ledgers = if Arc::ptr_eq(&masks, &self.masks) { None } else { masks.oldest_unheld_t_e(&self.masks) };
+        ledgers.into_iter().chain(current.meta.erased_since(self.position)).min()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use rtdb_types::{Iid, TableRef};
+
+    use super::*;
+    use crate::footprint::ErasedSubjects;
+
+    const HOUR: Duration = Duration::from_secs(60 * 60);
+
+    fn erased(t_e: i64, iids: &[u8]) -> ErasedSubjects {
+        let table = TableRef::new("public", "docs");
+        ErasedSubjects { t_e: Timestamp(t_e), tables: BTreeMap::from([(table, iids.iter().map(|byte| Iid([*byte; 16])).collect::<BTreeSet<_>>())]) }
+    }
+
+    #[test]
+    fn t_inflight_lies_between_a_minute_and_a_day_and_is_an_hour_unless_a_cell_names_one() {
+        assert_eq!(EraseInflight::default().duration(), HOUR);
+        assert!(EraseInflight::new(Duration::from_secs(60), ERASE_REWRITE_BOUND).is_ok());
+        assert!(EraseInflight::new(24 * HOUR, ERASE_REWRITE_BOUND).is_ok());
+        assert_eq!(EraseInflight::new(Duration::from_secs(59), ERASE_REWRITE_BOUND).unwrap_err().code, INVALID_ERASE_INFLIGHT);
+        assert_eq!(EraseInflight::new(24 * HOUR + Duration::from_secs(1), ERASE_REWRITE_BOUND).unwrap_err().code, INVALID_ERASE_INFLIGHT);
+    }
+
+    #[test]
+    fn a_config_whose_in_flight_and_rewrite_bounds_pass_the_legal_bound_is_refused() {
+        let rewrite = LEGAL_ERASURE_BOUND - 12 * HOUR;
+        assert!(EraseInflight::new(12 * HOUR, rewrite).is_ok());
+        assert_eq!(EraseInflight::new(12 * HOUR + Duration::from_secs(1), rewrite).unwrap_err().code, INVALID_ERASE_INFLIGHT);
+        assert_eq!(EraseInflight::new(HOUR, Duration::MAX).unwrap_err().code, INVALID_ERASE_INFLIGHT);
+    }
+
+    #[test]
+    fn a_read_finishing_within_the_deadline_is_served_and_one_past_it_is_refused_retryably() {
+        let inflight = EraseInflight::new(HOUR, ERASE_REWRITE_BOUND).unwrap();
+        let hour = i64::try_from(HOUR.as_micros()).unwrap();
+        let t_e = Timestamp(1_000);
+        assert!(inflight.require_within(t_e, Timestamp(1_000 + hour)).is_ok());
+        let refused = inflight.require_within(t_e, Timestamp(1_000 + hour + 1)).unwrap_err();
+        assert_eq!((refused.code.as_str(), refused.category), (ERASED_SINCE_BASIS, AnomalyCategory::Busy));
+    }
+
+    #[test]
+    fn masks_miss_an_erase_they_hold_through_an_earlier_admission_or_not_at_all() {
+        let mut held = LineageErasures::default();
+        held.add(&erased(10, &[1]));
+        let mut current = held.clone();
+        assert_eq!(current.oldest_unheld_t_e(&held), None);
+        current.add(&erased(30, &[1]));
+        current.add(&erased(20, &[2]));
+        current.read_own_through(Some(9));
+        assert_eq!(current.oldest_unheld_t_e(&held), Some(Timestamp(20)));
+        assert_eq!(held.oldest_unheld_t_e(&current), None, "older masks hold nothing newer ones miss");
+    }
+}

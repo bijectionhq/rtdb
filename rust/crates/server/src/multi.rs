@@ -8,7 +8,7 @@ mod storage {
     use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
     use rtdb_db::{ByReachability, DomainOptions, DomainStorage, KeyHomeLineageSecrets};
-    use rtdb_index::{catalog::Limits, fold_meta::FoldMetaLimits};
+    use rtdb_index::{catalog::Limits, erase_inflight::{ERASE_REWRITE_BOUND, EraseInflight}, fold_meta::FoldMetaLimits};
     use rtdb_storage::{
         IoRegion, LocalStore, ObjectKey, ObjectStore, disk_cache::DiskCache,
         sealing::plaintext_cache::{PlaintextCache, PlaintextCacheConfig, SpillConfig, SystemPageLock},
@@ -70,6 +70,7 @@ mod storage {
             erase_ledger_bytes: rtdb_db::DEFAULT_ERASE_LEDGER_BYTES,
             erase_audit_pages: rtdb_db::DEFAULT_ERASE_AUDIT_PAGES,
             adapter_receipt_retention: rtdb_db::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+            erase_inflight: EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?,
         };
         DomainStorage::new(domain, store, Arc::new(keys), keyrings, options, Arc::new(ByReachability))
     }

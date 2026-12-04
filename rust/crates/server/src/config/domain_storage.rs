@@ -16,6 +16,9 @@ pub struct DomainStorageSettings {
     pub collection_interval: Duration,
     /// How often a writer plans and dispatches its jobs (`MultiServing::run_jobs`).
     pub job_interval: Duration,
+    /// `T_INFLIGHT`: how long past an erase's admission work opened before it is still served
+    /// (`rtdb_index::erase_inflight`).
+    pub erase_inflight: Duration,
     pub key_service: KeyServiceSettings,
     pub plaintext_cache: Option<PlaintextCacheSettings>,
 }
@@ -84,6 +87,7 @@ impl DomainStorageSettings {
         let domain = StorageDomain::new(fields.required_string("domain")?)?;
         let collection_interval = duration(&mut fields, "collectionInterval", 10 * 60)?;
         let job_interval = duration(&mut fields, "jobInterval", 30)?;
+        let erase_inflight = duration(&mut fields, "eraseInflight", 60 * 60)?;
         let key_service = KeyServiceSettings::decode(fields.require("keyService")?)?;
         let plaintext_cache = fields.take_nullable("plaintextCache").map(PlaintextCacheSettings::decode).transpose()?;
         fields.finish()?;
@@ -93,6 +97,9 @@ impl DomainStorageSettings {
         if job_interval.is_zero() {
             return Err(invalid("domainStorage.jobInterval must be positive"));
         }
+        #[cfg(feature = "multi")]
+        rtdb_index::erase_inflight::EraseInflight::new(erase_inflight, rtdb_index::erase_inflight::ERASE_REWRITE_BOUND)
+            .map_err(|error| invalid(format!("domainStorage.eraseInflight: {}", error.message.unwrap_or_default())))?;
         let objects = match (&key_service, bucket, prefix) {
             (KeyServiceSettings::Buckets { primary_bucket, replica_bucket, .. }, Some(bucket), prefix) => {
                 if *primary_bucket == bucket || *replica_bucket == bucket {
@@ -104,7 +111,7 @@ impl DomainStorageSettings {
             (KeyServiceSettings::Buckets { .. }, None, _) => return Err(invalid("domainStorage.bucket is required with KMS keys")),
             (KeyServiceSettings::Files(_), _, _) => return Err(invalid("A file domain uses no bucket or prefix")),
         };
-        Ok(Self { objects, domain, collection_interval, job_interval, key_service, plaintext_cache })
+        Ok(Self { objects, domain, collection_interval, job_interval, erase_inflight, key_service, plaintext_cache })
     }
 }
 

@@ -57,6 +57,7 @@ impl TestCell {
             erase_ledger_bytes: rtdb_db::DEFAULT_ERASE_LEDGER_BYTES,
             erase_audit_pages: rtdb_db::DEFAULT_ERASE_AUDIT_PAGES,
             adapter_receipt_retention: rtdb_db::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+            erase_inflight: rtdb_index::erase_inflight::EraseInflight::DEFAULT,
         };
         let lease = Arc::new(ManualClock::default());
         let keyrings = futures::executor::block_on(UnitKeyrings::memory(lease.clone())).expect("a key home in memory opens");

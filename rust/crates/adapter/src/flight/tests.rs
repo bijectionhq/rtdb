@@ -326,6 +326,7 @@ impl EraseBackend for TestBackend {
             resolved: 1,
             unmatched: Vec::new(),
             evidence: Some(held_evidence(position as u8)),
+            inflight_micros: 3_600_000_000,
         })
     }
 }
@@ -1650,6 +1651,7 @@ fn adapter_erase_reply_names_its_cut_frame_and_genesis_only_for_nothing_resolved
         resolved,
         unmatched: Vec::new(),
         evidence,
+        inflight_micros: 3_600_000_000,
     };
     let genesis = Some(proto::ReadCutEvidence { anchor: Some(Anchor::Genesis(proto::Empty {})) });
     let short = Some(proto::ReadCutEvidence {
@@ -1663,6 +1665,7 @@ fn adapter_erase_reply_names_its_cut_frame_and_genesis_only_for_nothing_resolved
         recorded(10, Some(51), 1, short),
         recorded(0, None, 0, Some(held_evidence(1))),
         recorded(0, None, 1, genesis),
+        proto::EraseRecorded { inflight_micros: 0, ..recorded(10, Some(51), 1, Some(held_evidence(1))) },
     ] {
         assert!(validate::erase_recorded(&invalid, &DATABASE).is_err(), "{invalid:?}");
     }

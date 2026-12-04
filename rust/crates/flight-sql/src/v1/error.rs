@@ -160,7 +160,7 @@ pub(super) fn detail(native: Anomaly) -> Error {
         | "rtdb.store/derivation-work-bound"
         | "rtdb.store/derivative-building"
         | "rtdb.store/stale-writer"
-        | "rtdb/no-writer" | "rtdb.store/writer-prefix-unsettled" | "rtdb/erasure-pending" | "rtdb/transaction-pending"
+        | "rtdb/no-writer" | "rtdb.store/writer-prefix-unsettled" | "rtdb/erasure-pending" | "rtdb/erased-since-basis" | "rtdb/transaction-pending"
         | "rtdb.store/timed-append-ordered" | "rtdb.store/timed-append-protocol" | "rtdb.store/timed-append-disconnected"
         | "rtdb.store/timed-append-shape" | "rtdb.store/timed-append-refused"
         | "rtdb/timed-store-unavailable" | "rtdb/timed-store-authorization" | "rtdb/cell-limits-unset"
@@ -271,6 +271,7 @@ mod tests {
             (Native::Busy, "rtdb.store/writer-prefix-unsettled", Code::ResourceExhausted),
             (Native::Busy, "rtdb.store/derivation-work-bound", Code::ResourceExhausted),
             (Native::Busy, "rtdb/erasure-pending", Code::ResourceExhausted),
+            (Native::Busy, "rtdb/erased-since-basis", Code::ResourceExhausted),
             (Native::Busy, "rtdb/transaction-pending", Code::ResourceExhausted),
         ] {
             let status = map_status(anomaly(Anomaly::new(native, code, "Writer unavailable")));

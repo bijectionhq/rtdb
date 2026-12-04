@@ -18,6 +18,7 @@ use arrow_schema::{DataType, Field, Schema};
 use prost::Message;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_crypt::tokens::{PageToken, TokenIssuer};
+use rtdb_index::erase_inflight::InflightBasis;
 use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, serving::{CustodyScan, QuerySource, QueryView, ScopedLabels, cut::Reads, ServingDriver, ServingScope, ranked_ivf, restart::{READ_RESTARTS, after_delivery, restarts_exhausted}}};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_storage::cache::BufferPool;
@@ -169,6 +170,8 @@ struct OpenedQuery {
     key_generation: Option<u64>,
     scoped_hold_until: Option<Timestamp>,
     exact_read: Option<Arc<super::exact_read::ExactRead>>,
+    /// What the query delivers under, where it reads a snapshot it opened itself.
+    inflight: Option<InflightBasis>,
 }
 
 struct SelectedQuery {
@@ -225,7 +228,7 @@ impl Service {
         request: proto::QueryRequest,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let (opened, first) = self.open_first_batch(&call, request).await.map_err(|status| call.error(status))?;
-        let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, custody_groups, key_generation, scoped_hold_until, exact_read } = opened;
+        let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, custody_groups, key_generation, scoped_hold_until, exact_read, inflight } = opened;
         let memory = match &target {
             QueryTarget::Catalog(_) => call.memory().clone(),
             QueryTarget::ExactReplica(replica) => Arc::clone(&replica.memory),
@@ -239,7 +242,7 @@ impl Service {
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             let mut encoder = wire::Encoder::new(&schema, &memory).map_err(error::map_status)?;
             let schema_frame = wire::schema_data(&schema, &memory).map_err(error::map_status)?;
-            service.check_target_delivery(&call, &target, page.basis, key_generation, &custody_groups, exact_read.as_deref()).await?;
+            service.check_target_delivery(&call, &target, page.basis, key_generation, &custody_groups, exact_read.as_deref(), inflight.as_ref()).await?;
             service.check_hold_deadline(scoped_hold_until)?;
             call.handoff(initial, cutoff).map_err(error::map_status)?;
             yield schema_frame;
@@ -276,7 +279,7 @@ impl Service {
                 for item in data {
                     if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(error::anomaly)?; }
                     let grant = cursor.delivery_grant().await.map_err(error::anomaly)?;
-                    service.check_target_delivery(&call, &target, page.basis, key_generation, &custody_groups, exact_read.as_deref()).await?;
+                    service.check_target_delivery(&call, &target, page.basis, key_generation, &custody_groups, exact_read.as_deref(), inflight.as_ref()).await?;
                     service.check_hold_deadline(scoped_hold_until)?;
                     call.handoff(grant, cutoff).map_err(error::map_status)?;
                     yield item;
@@ -291,7 +294,7 @@ impl Service {
             if skip != 0 { Err(cursor_expired())?; }
             if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(error::anomaly)?; }
             let grant = cursor.delivery_grant().await.map_err(error::anomaly)?;
-            service.check_target_delivery(&call, &target, page.basis, key_generation, &custody_groups, exact_read.as_deref()).await?;
+            service.check_target_delivery(&call, &target, page.basis, key_generation, &custody_groups, exact_read.as_deref(), inflight.as_ref()).await?;
             service.check_hold_deadline(scoped_hold_until)?;
             call.handoff(grant, cutoff).map_err(error::map_status)?;
             yield trailer(trailer_msg);
@@ -339,16 +342,22 @@ impl Service {
 
     async fn check_target_delivery(
         &self, call: &Call, target: &QueryTarget, basis: Basis, generation: Option<u64>,
-        groups: &BTreeSet<CustodyGroupId>, read: Option<&super::exact_read::ExactRead>,
+        groups: &BTreeSet<CustodyGroupId>, read: Option<&super::exact_read::ExactRead>, inflight: Option<&InflightBasis>,
     ) -> Result<(), Status> {
         match target {
             QueryTarget::Catalog(database) => {
                 self.check_scoped_query_delivery(call, database, basis, generation, groups, read).await?;
+                if let (Some(inflight), Some(driver)) = (inflight, database.serving_driver()) {
+                    driver.check_erased_since(inflight, &call.cancellation).await.map_err(error::anomaly)?;
+                }
                 self.check_attachment(call, database)
             }
             QueryTarget::ExactReplica(replica) => {
                 self.check_target_attachment(call, target)?;
                 replica.driver.check_read_delivery(generation, groups, &call.cancellation).await.map_err(error::anomaly)?;
+                if let Some(inflight) = inflight {
+                    replica.driver.check_erased_since(inflight, &call.cancellation).await.map_err(error::anomaly)?;
+                }
                 self.check_target_attachment(call, target)
             }
         }
@@ -466,6 +475,7 @@ impl Service {
         ).await.map_err(error::anomaly)?;
         let cut = view.cut.system_time;
         let clock = if exact { cut } else { clock };
+        let inflight = InflightBasis::of(&view.snapshot);
         let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], storage.unwrap_or_else(|| Arc::clone(&replica.storage)));
         let name = call.database.clone();
         let catalog = rtdb_query::CatalogSnapshot::new(
@@ -509,6 +519,7 @@ impl Service {
             key_generation: view.key_generation,
             scoped_hold_until: None,
             exact_read: None,
+            inflight: Some(inflight),
         })
     }
 
@@ -701,7 +712,7 @@ impl Service {
             None => (None, None),
         };
         let mut ranked_catalog = None;
-        let (context, page, cut, scoped_claim, custody_groups, key_generation, custody_contributors, scoped_source_basis, follower_evidence) = if let Some(read) = &exact_read {
+        let (context, page, cut, scoped_claim, custody_groups, key_generation, custody_contributors, scoped_source_basis, follower_evidence, inflight) = if let Some(read) = &exact_read {
             let (at, _, offset) = applied_at(selection, continuation, read.time)?;
             let At::Exactly(basis) = at else {
                 return Err(error::unsupported(super::exact_read::FEATURE));
@@ -709,7 +720,7 @@ impl Service {
             let context = read.page_context(basis, request.track, &call.cancellation)?;
             let page = PageToken { basis, clock: read.time, offset, request: request_hash };
             let progress = request.observe_applied_position.then(|| (basis.position(), read.assignment.clone()));
-            (context, page, read.time, None, BTreeSet::new(), None, None, None, progress)
+            (context, page, read.time, None, BTreeSet::new(), None, None, None, progress, None)
         } else if let Some(driver) = driver {
             let now = self.0.node.now();
             let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
@@ -722,6 +733,7 @@ impl Service {
                 self.query_view(call, driver, query_source, visibility.as_ref(), &request, now).await?
             };
             let cut = view.cut.system_time;
+            let inflight = InflightBasis::of(&view.snapshot);
             let mounted = ranked_catalog.as_ref().and_then(ranked_ivf::Catalog::mounted_storage);
             let (context, clock) = if let Some(storage) = mounted {
                 let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(storage));
@@ -746,7 +758,7 @@ impl Service {
             };
             let context = install_view_scans(context, &call.database, view.label_filter.as_ref(), view.custody_scan.as_ref())?;
             let page = PageToken { basis: view.cut.basis, clock, offset, request: request_hash };
-            (context, page, cut, view.claim, view.custody_groups, view.key_generation, view.custody_contributors, view.scoped_source_basis, follower)
+            (context, page, cut, view.claim, view.custody_groups, view.key_generation, view.custody_contributors, view.scoped_source_basis, follower, Some(inflight))
         } else {
             let minimum = match (continuation, selection) {
                 (Some(page), _) => Some(tokens::read_basis(scope, &page.basis.into())?),
@@ -797,7 +809,7 @@ impl Service {
             let context = context
                 .with_wire_cut(cut, page.clock.into())
                 .map_err(error::anomaly)?;
-            (context, page, cut, None, BTreeSet::new(), None, None, None, None)
+            (context, page, cut, None, BTreeSet::new(), None, None, None, None, None)
         };
         if request.require_clear_rank_input && (
             !custody_groups.is_empty() || !custody_contributors.as_ref().is_some_and(BTreeSet::is_empty)
@@ -869,7 +881,7 @@ impl Service {
             follower_progress,
             ranked_ivf: ranked_result,
         };
-        Ok(OpenedQuery { cursor, target: QueryTarget::Catalog(database), issuer, labels: visibility.map(|scope| scope.labels), page, limit, trailer, custody_groups, key_generation, scoped_hold_until: scoped_hold.map(|hold| hold.expires_at), exact_read })
+        Ok(OpenedQuery { cursor, target: QueryTarget::Catalog(database), issuer, labels: visibility.map(|scope| scope.labels), page, limit, trailer, custody_groups, key_generation, scoped_hold_until: scoped_hold.map(|hold| hold.expires_at), exact_read, inflight })
     }
 }
 

@@ -508,6 +508,7 @@ pub(super) fn erase_recorded(recorded: &proto::EraseRecorded, database: &[u8]) -
             cut.position > 0
                 && record.frame_digest.len() == 32
                 && cut.time_micros.is_some_and(|admitted| recorded.erase_by_micros >= admitted)
+                && recorded.inflight_micros > 0
         }
         _ => false,
     };

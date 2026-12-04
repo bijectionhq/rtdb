@@ -89,6 +89,9 @@ pub struct ErasedRows {
     /// The databases the erase covers: this one and every descendant its lineage manifests named once its admission
     /// time was fixed; none where it transacted no erase.
     pub scope: Vec<uuid::Uuid>,
+    /// `T_INFLIGHT` as this database answered: no work opened before the erase is served past its admission time plus
+    /// this.
+    pub inflight: std::time::Duration,
 }
 
 /// What an erase request's selector resolved to, recorded under its key before the erase transacts: keyed iids and
@@ -163,7 +166,7 @@ impl MultiDatabase {
             let frame_digest = self.erase_frame(&key, selection.basis.position()).await?;
             return Ok(ErasedRows {
                 basis: selection.basis, system_time: selection.system_time, erase_by: selection.system_time, resolved, unmatched,
-                frame_digest, scope: Vec::new(),
+                frame_digest, scope: Vec::new(), inflight: self.options.erase_inflight.duration(),
             });
         }
         let receipt = match self.recorded_receipt(&key).await? {
@@ -296,6 +299,7 @@ impl MultiDatabase {
             .await?.scope();
         Ok(ErasedRows {
             basis: receipt.basis, system_time: receipt.system_time, erase_by, resolved, unmatched, frame_digest, scope,
+            inflight: self.options.erase_inflight.duration(),
         })
     }
 }

@@ -1,5 +1,6 @@
 pub mod catalog;
 pub mod derived;
+pub mod erase_inflight;
 mod event_revision;
 pub mod fold_meta;
 pub mod footprint;

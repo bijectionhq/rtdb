@@ -530,6 +530,12 @@ message EraseRecorded {
   // at position 0. RTDB records it with the first answer, so an identical
   // retry reports it after the log no longer holds the frame.
   ReadCutEvidence evidence = 5;
+  // T_INFLIGHT of the issuing cell when it answered: a read, stream or cursor
+  // opened before the erase is refused rtdb/erased-since-basis, and re-bases,
+  // once keeper-witnessed time passes the erase's admission time plus this, so
+  // nothing from before the erase is served past it. Positive for a recorded
+  // erase.
+  uint64 inflight_micros = 6;
 }
 
 message EraseReply {

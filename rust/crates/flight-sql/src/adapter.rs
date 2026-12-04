@@ -256,6 +256,7 @@ impl AdapterEraseRoute for NodeErase {
             resolved: erased.resolved,
             unmatched: erased.unmatched.into_iter().map(unmatched_key).collect(),
             evidence: Some(cut_evidence(erased.frame_digest)),
+            inflight_micros: u64::try_from(erased.inflight.as_micros()).unwrap_or(u64::MAX),
         })
     }
 }

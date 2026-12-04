@@ -54,6 +54,7 @@ domainStorage:
   domain: pool-a
   collectionInterval: PT10M # optional, default 10 minutes
   jobInterval: PT30S        # optional, default 30 seconds
+  eraseInflight: PT1H       # optional, default 1 hour, from 1 minute to 1 day
   plaintextCache:           # optional; absent, every read opens its unit
     memoryBytes: 268435456
     spillPath: /var/lib/rtdb/plaintext-spill # optional, with spillBytes
@@ -90,6 +91,9 @@ Each publication has its own keyring under the fork family's lineage key.
 The erase job writes replacement patches, registers the scoped replacements and punctures sealed pages that databases outside the erase scope no longer need.
 The collector retires the keyring when its covered objects are gone, and the last disposed member triggers destruction of the family's lineage key. link:../../rust/crates/db/src/domain/erasure.rs[Erase job] · link:../../rust/crates/db/src/domain/collection.rs[Collection and disposal]
 The writer plans and dispatches its compaction and artefact jobs to the domain's workers every `jobInterval`; a zero interval is refused.
+`eraseInflight` is the cell's `T_INFLIGHT`: once keeper-witnessed time passes an erase's admission time plus it, a read, stream or cursor opened before the erase is refused with the retryable `rtdb/erased-since-basis` and re-opens past it.
+A value outside 1 minute to 1 day, or one that leaves the erase job less than its 28-day rewrite bound within the 30-day legal erasure bound, is refused.
+Each erase receipt states it. link:../../rust/crates/index/src/erase_inflight.rs[In-flight erase bound]
 `plaintextCache` keeps up to `memoryBytes` of opened units in memory.
 A cache entry expires when the keyring lease that opened it ends, at most 30 seconds from the keyring read.
 An open after expiry reads the current keyring before returning bytes.

@@ -231,6 +231,16 @@ contract DomainCollection {
         -- A database forked from the scope after the key is destroyed resolves nothing: what it reads at or below t_e it inherited, and its chain's complete resolutions name it.
         -- The erase's receipt states what it covers: its admission time t_e, its legal deadline, the number of entities the issuer resolved, and the databases of its scope.
 
+    @invariant ErasedWorkInFlightIsBounded
+        -- Work in flight is a read, a stream, a query's pages or a change cursor's page that keeps the masks its snapshot was opened with while it runs.
+        -- Such work whose masks miss an erase, its own database's folded above the head it opened at or one a ledger of its chain holds past the entry its masks read through, is served until keeper-witnessed time passes that erase's admission time t_e plus `T_INFLIGHT`.
+        -- Past it, each delivery of the work is refused with the retryable `rtdb/erased-since-basis`, judged by the lower bound of a keeper witness over a fresh challenge and never by the node's clock; work that gets no witness while it misses an erase is refused the same way.
+        -- A client re-bases by opening the work again, at its continuation's cut or a later one, as a feed resumes: the re-opened work holds every erase acknowledged so far, at every cut, so nothing it delivers is a version an acknowledged erase hides.
+        -- t_e precedes the erase's acknowledgement, so no work opened before an erase is served past its acknowledgement plus `T_INFLIGHT`.
+        -- Pins and holds keep no masks of their own: a read through one is opened afresh and masked at its cut, so they need no such bound.
+        -- `T_INFLIGHT` is the cell's `domainStorage.eraseInflight`, one hour unless named, from one minute to one day; a cell is refused one that with the erase job's rewrite bound of 28 days passes `LEGAL_ERASURE_BOUND`.
+        -- An erase's receipt states the cell's `T_INFLIGHT` as it answered; every value a cell can take keeps the legal deadline.
+
     @invariant PinsHoldTheirTime
         -- A pin is a folded, named hold on a time in the database's own restorable range, held until it is released or its folded expiry, at most the 35-day maximum window after its time; a database holds a bounded number, and a pin past the quota is refused as busy.
         -- A writer arms a `pin_expiry` timer at each holding pin's expiry before it parks, and on each open; fired, it reaches the writer or wakes the parked database, so a fold past the expiry drops the pin and the next root and collection let its history go.

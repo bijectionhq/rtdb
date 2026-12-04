@@ -158,6 +158,18 @@ impl LineageErasures {
         }
     }
 
+    /// The earliest admission time of an erase these masks hold and `held` does not: an iid `held` masks through an
+    /// earlier `t_e`, or not at all. Masks that read every ledger through the same entries hold the same erases.
+    pub fn oldest_unheld_t_e(&self, held: &Self) -> Option<Timestamp> {
+        if self.own_read_through == held.own_read_through && self.read_through == held.read_through { return None; }
+        self.tables.iter().flat_map(|(table, iids)| {
+            let held = held.tables.get(table);
+            iids.erased.iter()
+                .filter(move |(iid, t_e)| held.and_then(|held| held.t_e(**iid)).is_none_or(|held| held < **t_e))
+                .map(|(_, t_e)| *t_e)
+        }).min()
+    }
+
     /// Whether these masks hold the erase at `at` of the reading database's history, which before each fork of
     /// `ancestors` is that ancestor's: the ledger it owes an entry to was read through `at`.
     /// An erase whose entry is not yet written, or not yet read, is in no mask.

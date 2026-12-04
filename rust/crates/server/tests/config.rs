@@ -339,6 +339,18 @@ fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
 
 #[cfg(feature = "multi")]
 #[test]
+fn a_domain_storage_section_names_t_inflight_and_refuses_one_outside_its_bounds() {
+    assert_eq!(decode(DOMAIN_STORAGE).unwrap().domain_storage.unwrap().erase_inflight, Duration::from_secs(60 * 60));
+    let named = |inflight: &str| decode(&DOMAIN_STORAGE.replace("  jobInterval: PT10S\n", &format!("  jobInterval: PT10S\n  eraseInflight: {inflight}\n")));
+    assert_eq!(named("PT1M").unwrap().domain_storage.unwrap().erase_inflight, Duration::from_secs(60));
+    assert_eq!(named("P1D").unwrap().domain_storage.unwrap().erase_inflight, Duration::from_secs(24 * 60 * 60));
+    for refused in ["PT59S", "PT24H1S", "P30D"] {
+        assert!(named(refused).is_err(), "{refused}");
+    }
+}
+
+#[cfg(feature = "multi")]
+#[test]
 fn a_files_key_service_names_one_local_directory_and_nothing_else() {
     let files = "domainStorage:\n  domain: pool-a\n  keyService:\n    files: /var/lib/rtdb/keys\n";
     let local = rtdb_server::config::NodeConfiguration::from_local_multi_yaml(

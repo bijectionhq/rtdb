@@ -88,6 +88,8 @@ pub struct DomainOptions {
     /// Each database's `MultiOptions::adapter_receipt_retention`; [`crate::DEFAULT_ADAPTER_RECEIPT_RETENTION`] unless a
     /// deployment names one.
     pub adapter_receipt_retention: Duration,
+    /// Each database's `MultiOptions::erase_inflight`.
+    pub erase_inflight: rtdb_index::erase_inflight::EraseInflight,
 }
 
 /// Passive: the domain's collaborators, shared by every database it opens.
@@ -276,6 +278,7 @@ impl DomainStorage {
             erase_backlog: self.options.erase_backlog,
             erase_ledger_bytes: self.options.erase_ledger_bytes,
             adapter_receipt_retention: self.options.adapter_receipt_retention,
+            erase_inflight: self.options.erase_inflight,
         };
         let db_log = DbLog::new(db_id);
         MultiDatabase::open(options, db_log, Arc::clone(&self.options.clock))

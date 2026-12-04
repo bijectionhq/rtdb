@@ -4,10 +4,15 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_storage::cache::BufferPool;
+<<<<<<< HEAD
 use rtdb_db::{
     IngestPort, JobDispatcher, MultiDatabase, Parked, ReclaimedKeys, Role, SourceFactories, WritePipeline, unknown_source_kind,
 };
 use rtdb_index::{fold_meta::{FoldMeta, SourceBinding, SourceCursor}, head::{Cut, HeadState}};
+=======
+use rtdb_db::{JobDispatcher, MultiDatabase, Parked, ReclaimedKeys, Role, WritePipeline};
+use rtdb_index::{erase_inflight::{ERASED_SINCE_BASIS, InflightBasis}, fold_meta::FoldMeta, head::{Cut, HeadState}};
+>>>>>>> e406f634bf (feat(db): work in flight from before an erase is refused past T_INFLIGHT and re-bases)
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes};
 use rtdb_tx::transact::{
     CustodyGroupId, CustodyWriterFence, Outcome, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand, workload,
@@ -44,6 +49,8 @@ pub(crate) struct MultiSqlDelivery {
     /// The placement the producing attachment continued.
     pub(crate) token: Option<Arc<crate::PlacementToken>>,
     pub(crate) groups: BTreeSet<CustodyGroupId>,
+    /// What the read delivers under, where it holds a snapshot of rows.
+    pub(crate) inflight: Option<InflightBasis>,
 }
 
 impl MultiSqlDelivery {
@@ -76,6 +83,7 @@ impl rtdb_query::QueryDeliveryGuard for MultiSqlDelivery {
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let driver = attachment.serving_driver().ok_or_else(interrupted)?;
         driver.check_read_delivery(None, &self.groups, cancellation).await?;
+        if let Some(basis) = &self.inflight { driver.check_erased_since(basis, cancellation).await?; }
         self.catalog.with_current_attachment(&attachment, || Ok(()))
     }
 
@@ -84,6 +92,7 @@ impl rtdb_query::QueryDeliveryGuard for MultiSqlDelivery {
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let driver = attachment.serving_driver().ok_or_else(interrupted)?;
         let permit = driver.release_read(None, &self.groups, cancellation).await?;
+        if let Some(basis) = &self.inflight { driver.check_erased_since(basis, cancellation).await?; }
         self.catalog.with_current_attachment(&attachment, || Ok(permit))
     }
 }
@@ -842,6 +851,20 @@ impl ServingDriver for MultiServing {
 
     async fn check_read_delivery(&self, _generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken) -> Result<()> {
         self.release_read(None, groups, cancellation).await.map(drop)
+    }
+
+    async fn check_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<()> {
+        cancellation.run_until_cancelled(async {
+            let head = self.current_head().await?;
+            let Some(t_e) = basis.oldest_unheld(&head) else { return Ok(()) };
+            let (inflight, witnesses) = self.database.lock().await.erase_inflight();
+            match rtdb_log::signed_time::fresh(witnesses.as_ref()).await {
+                Ok(now) => inflight.require_within(t_e, now.lower),
+                Err(error) => Err(Anomaly::new(AnomalyCategory::Busy, ERASED_SINCE_BASIS, format!(
+                    "This work's basis predates an erase admitted at {}, and no keeper witness places it within T_INFLIGHT ({}): re-open it",
+                    t_e.0, error.code))),
+            }
+        }).await.ok_or_else(interrupted)?
     }
 
     async fn release_read(
@@ -2366,6 +2389,46 @@ mod tests {
         cut::require_erasures_masked(&unread, unread.cut(), &reads).await.unwrap();
     }
 
+    /// Keeper witnesses signing `[lower, lower + 1]`, with `lower` moved by the test.
+    struct MovingWitnesses(Arc<AtomicI64>);
+
+    #[async_trait]
+    impl rtdb_log::WitnessSource for MovingWitnesses {
+        async fn time_witness(&self, challenge: [u8; 32]) -> Result<rtdb_log::SignedTime> {
+            let lower = Timestamp(self.0.load(Ordering::Relaxed));
+            Ok(rtdb_log::SignedTime { challenge, lower, upper: Timestamp(lower.0 + 1) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stream_crossing_an_erases_in_flight_deadline_is_refused_and_then_re_bases() {
+        let witnessed = Arc::new(AtomicI64::new(0));
+        let cell = TestCell::over(
+            Arc::new(rtdb_store::MemoryStore::default()), Arc::new(|| Timestamp(10)), Arc::new(MovingWitnesses(Arc::clone(&witnessed))),
+        );
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let cancellation = CancellationToken::new();
+        writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap();
+        let streaming = writer.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
+        let basis = InflightBasis::of(&streaming.snapshot);
+        writer.check_erased_since(&basis, &cancellation).await.unwrap();
+
+        let t_e = writer.transact(erase_note(2, 1), &cancellation).await.unwrap().system_time;
+        let deadline = rtdb_index::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
+        witnessed.store(deadline.0, Ordering::Relaxed);
+        writer.check_erased_since(&basis, &cancellation).await.expect("a read finishing within the deadline is served");
+        witnessed.store(deadline.0 + 1, Ordering::Relaxed);
+        let refused = writer.check_erased_since(&basis, &cancellation).await.unwrap_err();
+        assert_eq!((refused.code.as_str(), refused.category), (ERASED_SINCE_BASIS, AnomalyCategory::Busy));
+
+        let rebased = writer.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
+        writer.check_erased_since(&InflightBasis::of(&rebased.snapshot), &cancellation).await
+            .expect("a stream re-based past the erase holds it");
+        assert_eq!(titles(rebased, &cell).await, Vec::<Value>::new());
+    }
+
     /// Every title a change page over all of `driver`'s history shows, in its before and after images.
     async fn imaged_titles(driver: &MultiServing) -> Result<Vec<Value>> {
         let request = Changes {
@@ -3300,7 +3363,7 @@ mod tests {
         let produced = attach(&node, &cell, "tenant", db_id, 2, 1).await;
         let delivery = |attachment: &Arc<Database>| MultiSqlDelivery {
             catalog: Arc::clone(node.catalog()), name: "tenant".into(), attachment: Arc::downgrade(attachment),
-            token: attachment.placement_token().cloned(), groups: BTreeSet::new(),
+            token: attachment.placement_token().cloned(), groups: BTreeSet::new(), inflight: None,
         };
         let under_a = delivery(&produced);
         assert!(Arc::ptr_eq(&under_a.delivering().await.unwrap(), &produced), "the producing attachment delivers while current");
