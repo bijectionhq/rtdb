@@ -139,7 +139,7 @@ impl OpenTransaction<'_> {
 
         let store = self.context.storage.object_store().as_ref();
         let hold = HeldView::catalog_at(store, base.clone(), base.catalog_cut(), base.catalog_checkpoint()).await?;
-        let (mut data_history, log_history) = IoRegion::reading(hold, async {
+        let (mut data_history, mut log_history) = IoRegion::reading(hold, async {
             let mut bytes_left = MAX_FILE_BYTES;
             let mut file_slots = MAX_FILES;
             let data = self.read_adoption_history(&base, &data, captured.data_events as usize, &mut bytes_left, &mut file_slots).await?;
@@ -147,6 +147,8 @@ impl OpenTransaction<'_> {
             Ok::<_, Anomaly>((data, db_log))
         }).await?;
         verify_log(&data_history.events, &log_history.events, &self.buffer.iids(&data), &self.buffer.iids(&db_log), &previous)?;
+        rekey(&mut data_history.events, &self.buffer.iids(&destination.table(owner)))?;
+        rekey(&mut log_history.events, &self.buffer.iids(&destination.change_log(owner)?))?;
         let mut converted_bytes = MAX_INVENTORY_BYTES;
         for event in &mut data_history.events {
             self.context.check_cancelled()?;
@@ -518,8 +520,9 @@ fn history_positions<'a>(
     }
     if positions.len() != events.len() { return Ok(None); }
     positions.sort_unstable_by_key(|event| event.header().position);
+    // The verified events are already keyed under the destination table, so a source row matches on all but its iid.
     let complete = positions.iter().zip(events).all(|(source, verified)| {
-        source.header() == verified.header() && source.origin() == verified.origin
+        EventHeader { iid: verified.iid, ..source.header() } == verified.header() && source.origin() == verified.origin
             && source.recency() == verified.recency && source.entity_key() == verified.entity_key()
     });
     Ok(complete.then_some(positions))
@@ -592,6 +595,20 @@ impl EncodedEvent for PositionedAdoptionEvent<'_> {
         let StoredOperation::Put(document) = &self.verified.operation else { return None; };
         positioned_cell(&self.source, source, document.get(name))
     }
+}
+
+/// Re-derives each verified event's iid under `destination`, the table its history is adopted into.
+fn rekey(events: &mut [StoredEvent], destination: &TableIids) -> Result<()> {
+    for event in events {
+        event.iid = match (event.entity_key.as_deref(), &event.operation) {
+            (Some([tag, payload @ ..]), _) => destination.of_handle(*tag, payload),
+            (_, StoredOperation::Put(document)) => destination.of(
+                &document.get("_id").ok_or_else(|| uncovered("An adopted event has no identity"))?.entity_id()?,
+            ),
+            _ => return Err(uncovered("An adopted event has no identity")),
+        };
+    }
+    Ok(())
 }
 
 fn verify_log(
@@ -1142,6 +1159,7 @@ mod tests {
         let data = reopened.writes.tables()[&table].batch().expect("adopted data");
         let db_log = reopened.writes.tables()[&target.change_log(owner)?].batch().expect("adopted log");
         assert_eq!((data.len(), db_log.len()), (4, 3));
+        assert_eq!(data.header(0)?.iid, LineageKeys::for_tests().table(&table).of(&id), "adopted history is keyed under its destination table");
         let stored = data.view().read_event(0)?;
         assert_eq!(stored.system_from, Timestamp(200));
         assert_eq!(stored.valid_time.lower(), Timestamp(180));
