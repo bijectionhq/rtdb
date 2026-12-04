@@ -609,19 +609,7 @@ impl ObjectStore for EncryptingStore {
     async fn search_staging_owner(&self) -> Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
         self.inner.search_staging_owner().await
     }
-    async fn search_staging_drained(&self, owner: rtdb_format::search_manifest::SearchStagingOwner) -> rtdb_types::Result<bool> {
-        self.inner.search_staging_drained(owner).await
-    }
     fn requires_search_publication(&self) -> bool { self.inner.requires_search_publication() }
-    fn releases_exact_search_runs(&self) -> bool { self.inner.releases_exact_search_runs() }
-    async fn permits_search_release(&self, key: &ObjectKey, publication: Option<&rtdb_format::log::proto::PublishedObjectVersion>,
-        cut: Option<rtdb_types::CatalogCut>) -> Result<bool> {
-        self.inner.permits_search_release(key, publication, cut).await
-    }
-    async fn permits_search_tombstone_prune(&self, key: &ObjectKey, publication: Option<&rtdb_format::log::proto::PublishedObjectVersion>,
-        checkpoint: rtdb_types::kernel::Pos, cut: rtdb_types::CatalogCut) -> Result<bool> {
-        self.inner.permits_search_tombstone_prune(key, publication, checkpoint, cut).await
-    }
     async fn head(&self, key: &ObjectKey) -> crate::Result<StoredObject> {
         self.inner.head(key).await.and_then(|stored| self.plain(stored))
     }

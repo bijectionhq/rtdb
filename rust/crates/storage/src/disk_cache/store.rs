@@ -118,21 +118,7 @@ impl ObjectStore for CachedStore {
     async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
         self.remote.search_staging_owner().await
     }
-    async fn search_staging_drained(&self, owner: rtdb_format::search_manifest::SearchStagingOwner) -> rtdb_types::Result<bool> {
-        self.remote.search_staging_drained(owner).await
-    }
     fn requires_search_publication(&self) -> bool { self.remote.requires_search_publication() }
-    fn releases_exact_search_runs(&self) -> bool { self.remote.releases_exact_search_runs() }
-    async fn permits_search_release(&self, key: &ObjectKey, publication: Option<&rtdb_format::log::proto::PublishedObjectVersion>,
-        cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<bool> {
-        let _scope = self.io.admit()?;
-        self.remote.permits_search_release(key, publication, cut).await
-    }
-    async fn permits_search_tombstone_prune(&self, key: &ObjectKey, publication: Option<&rtdb_format::log::proto::PublishedObjectVersion>,
-        checkpoint: rtdb_types::kernel::Pos, cut: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
-        let _scope = self.io.admit()?;
-        self.remote.permits_search_tombstone_prune(key, publication, checkpoint, cut).await
-    }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
         let _operation = self.cache.operations.admit()?;

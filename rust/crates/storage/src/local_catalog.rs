@@ -146,20 +146,6 @@ impl LocalCatalogLedger {
         Ok(attachment)
     }
 
-    pub(crate) fn search_drained(&self, attachment: uuid::Uuid) -> crate::Result<bool> {
-        let path = self.directory.join(format!("search-writer-{attachment}"));
-        let file = match OpenOptions::new().write(true).read(true).open(&path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-            Err(error) => return Err(Error::io(&path, error)),
-        };
-        match FileExt::try_lock_exclusive(&file) {
-            Ok(()) => Ok(true),
-            Err(error) if error.kind() == fs2::lock_contended_error().kind() => Ok(false),
-            Err(error) => Err(Error::io(path, error)),
-        }
-    }
-
     pub(crate) fn hold_recovery_open(&self) -> Result<File> {
         let path = self.directory.join("recovery-open");
         let gate = self.open_gate(&path)?;

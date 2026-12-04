@@ -113,11 +113,6 @@ pub struct StoredObject {
     pub size: u64,
 }
 
-pub enum DrainedSearchUpload {
-    Present(StoredObject),
-    Absent,
-}
-
 pub fn strong_entity_tag(tag: &str) -> bool {
     tag.strip_prefix('"').and_then(|tag| tag.strip_suffix('"')).is_some_and(|value| {
         !value.is_empty() && value != "*"
@@ -457,35 +452,7 @@ pub trait ObjectStore: Send + Sync {
     async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
         Err(unsupported_search_staging())
     }
-    /// Checks that the staged writer was superseded and its provider work drained.
-    async fn search_staging_drained(&self, _owner: rtdb_format::search_manifest::SearchStagingOwner)
-        -> rtdb_types::Result<bool> { Ok(false) }
-    async fn head_drained_search_upload(&self, key: &ObjectKey, owner: rtdb_format::search_manifest::SearchStagingOwner)
-        -> rtdb_types::Result<Option<DrainedSearchUpload>> {
-        if !self.search_staging_drained(owner).await? { return Ok(None); }
-        let body = match self.head_fresh(key).await {
-            Ok(object) => DrainedSearchUpload::Present(object),
-            Err(Error::MissingObject(_)) => DrainedSearchUpload::Absent,
-            Err(error) => return Err(error.into()),
-        };
-        Ok(Some(body))
-    }
     fn requires_search_publication(&self) -> bool { false }
-    /// Whether installed search-run retirement uses the exact publication grant.
-    fn releases_exact_search_runs(&self) -> bool { false }
-    /// Checks storage-side dependencies before attempting to release a retired search run.
-    async fn permits_search_release(&self, _key: &ObjectKey, _publication: Option<&rtdb_format::log::proto::PublishedObjectVersion>,
-        _cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<bool> { Ok(true) }
-    /// Checks that the retirement is recorded before a search tombstone is pruned; `checkpoint` is the `through` of the
-    /// oldest retained root.
-    /// On Classic local storage the caller holds the exclusive recovery gate during this check and durable publication.
-    async fn permits_search_tombstone_prune(&self, key: &ObjectKey, publication: Option<&rtdb_format::log::proto::PublishedObjectVersion>,
-        _checkpoint: rtdb_types::kernel::Pos, cut: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
-        if self.defers_trie_releases() {
-            if self.local_maintenance_store().is_none() || !self.advance_catalog_floor(cut).await? { return Ok(false); }
-        }
-        self.permits_search_release(key, publication, Some(cut)).await
-    }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject>;
     /// Reads current metadata for the key from the backing provider.
     /// The default is suitable when `head` already obtains current provider metadata.
@@ -1563,15 +1530,6 @@ impl ObjectStore for LocalStore {
         let attachment = self.io.read(ledger, (), |ledger, _| ledger.search_attachment()).await?;
         Ok(Some(SearchStagingOwner::Local { attachment }))
     }
-
-    async fn search_staging_drained(&self, owner: rtdb_format::search_manifest::SearchStagingOwner)
-        -> rtdb_types::Result<bool> {
-        let (Some(ledger), rtdb_format::search_manifest::SearchStagingOwner::Local { attachment }) = (self.catalog.clone(), owner)
-            else { return Ok(false); };
-        Ok(self.io.read(ledger, attachment, |ledger, &attachment| ledger.search_drained(attachment)).await?)
-    }
-
-    fn releases_exact_search_runs(&self) -> bool { self.catalog.is_some() }
 
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         let segments = Arc::clone(&self.segments);

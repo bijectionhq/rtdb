@@ -364,8 +364,7 @@ impl ObjectStore for RemoteStore {
         self.io.run_async(async move { Ok(ledger.advance(cut).await) }).await?
     }
 
-    fn requires_search_publication(&self) -> bool { self.releases_exact_search_runs() }
-    fn releases_exact_search_runs(&self) -> bool { self.catalog.is_some() && self.classic_versions.is_some() }
+    fn requires_search_publication(&self) -> bool { self.catalog.is_some() && self.classic_versions.is_some() }
 
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move { objects.head(&key).await }).await
