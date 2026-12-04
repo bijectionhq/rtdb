@@ -12,7 +12,7 @@ async fn eligible_trie_collection_strands_an_admitted_native_reader() {
     let data_key = ObjectKey::new(slug.data_key(&old_trie)).unwrap();
     let metadata_key = ObjectKey::new(slug.metadata_key(&old_trie)).unwrap();
     struct ServingCatalog(Arc<rtdb_index::PartitionValue>);
-    impl rtdb_maintenance::SnapshotSource for ServingCatalog {
+    impl rtdb_index::artefact::SnapshotSource for ServingCatalog {
         fn snapshot(&self) -> Arc<rtdb_index::PartitionValue> { Arc::clone(&self.0) }
     }
     #[derive(Default)]

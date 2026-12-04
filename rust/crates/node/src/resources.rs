@@ -106,7 +106,7 @@ pub struct OpenedRecoveryStore {
 
 #[async_trait]
 pub trait RemoteStorageFactory: Send + Sync {
-    fn table_history(&self, _configuration: &Any) -> Result<Option<Arc<dyn rtdb_maintenance::TableHistorySource>>> { Ok(None) }
+    fn table_history(&self, _configuration: &Any) -> Result<Option<Arc<dyn rtdb_index::table_history::TableHistorySource>>> { Ok(None) }
 
     /// The returned store is scoped to `storage_root`, under the provider's configured prefix.
     /// Retained provider operations belong to the supplied database region, including after caller cancellation.
@@ -196,7 +196,7 @@ pub trait ResourceFactory: Send + Sync {
     /// Holds the default `xtdb` database's checkpoint generation.
     fn native_checkpoint_keys(&self) -> Option<Arc<dyn rtdb_crypt::KeyService>> { None }
     fn log_native_sql(&self) -> bool { false }
-    fn table_history(&self, _configuration: &DatabaseConfig) -> Result<Option<Arc<dyn rtdb_maintenance::TableHistorySource>>> { Ok(None) }
+    fn table_history(&self, _configuration: &DatabaseConfig) -> Result<Option<Arc<dyn rtdb_index::table_history::TableHistorySource>>> { Ok(None) }
     /// Holds each database's token keys. Without one, only an in-memory database issues tokens, under a volatile key service.
     fn key_service(&self) -> Option<Arc<dyn rtdb_crypt::KeyService>> { None }
     /// The key home of every database's lineage secret, which the database derives its iids from when it opens.
@@ -453,7 +453,7 @@ impl ResourceFactory for NativeResources {
         Ok(self.serving_authorities.get(name).cloned())
     }
 
-    fn table_history(&self, configuration: &DatabaseConfig) -> Result<Option<Arc<dyn rtdb_maintenance::TableHistorySource>>> {
+    fn table_history(&self, configuration: &DatabaseConfig) -> Result<Option<Arc<dyn rtdb_index::table_history::TableHistorySource>>> {
         let Some(database_config::Storage::RemoteStorage(storage)) = &configuration.storage else { return Ok(None); };
         let configuration = storage.object_store.as_ref().ok_or_else(|| invalid("Remote storage has no provider configuration"))?;
         let factory = self.storage_factories.get(type_name(configuration)?).ok_or_else(|| invalid("Native storage factory is unavailable"))?;

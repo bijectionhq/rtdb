@@ -1,3 +1,4 @@
+pub mod artefact;
 pub mod catalog;
 pub mod derived;
 pub mod erase_inflight;
@@ -14,6 +15,7 @@ mod partition;
 mod row_address;
 mod snapshot;
 pub mod store;
+pub mod table_history;
 mod tiered_publication;
 mod trie_catalog;
 pub mod visibility;

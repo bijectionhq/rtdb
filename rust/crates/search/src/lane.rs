@@ -7,7 +7,7 @@ use parking_lot::Mutex;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::ArrowFile, keys::{ArtefactId, ArtefactOwner}, log::proto::ArtefactRecord};
 use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
-use rtdb_maintenance::{ArtefactBuilder, ArtefactDefinition, ArtefactJob};
+use rtdb_index::artefact::{ArtefactBuilder, ArtefactDefinition, ArtefactJob};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool};
 use rtdb_types::{Anomaly, EventOp, Result, kernel::{Digest, Pos}};
@@ -36,10 +36,10 @@ impl SearchArtefacts {
     pub fn with_runtime(runtime: Arc<crate::SearchRuntime>) -> Self { Self { runtime } }
 }
 
-impl rtdb_maintenance::ArtefactKind for SearchArtefacts {
+impl rtdb_index::artefact::ArtefactKind for SearchArtefacts {
     fn name(&self) -> &str { KIND }
     fn enables_event_history(&self) -> bool { self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION }
-    fn builder(&self, database: rtdb_maintenance::ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder>> {
+    fn builder(&self, database: rtdb_index::artefact::ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder>> {
         let clock = Arc::clone(&database.clock);
         Ok(Arc::new(SearchBuilder::new(database.name, database.store, database.storage, database.memory, Arc::new(move || clock().into()), Arc::clone(&self.runtime)).with_history(database.history)))
     }
@@ -55,7 +55,7 @@ pub struct SearchBuilder {
     runtime: Arc<crate::SearchRuntime>,
     /// Each artefact id's indexed columns and analyzer, by table, id and definition version.
     columns: Mutex<BTreeMap<(rtdb_types::TableRef, ArtefactId, i64), (Vec<String>, rtdb_text::Analyzer)>>,
-    history: Option<Arc<dyn rtdb_maintenance::TableHistorySource>>,
+    history: Option<Arc<dyn rtdb_index::table_history::TableHistorySource>>,
     scrubbed: Mutex<BTreeMap<(rtdb_types::TableRef, ArtefactId, i64), [u8; 32]>>,
     unmergeable: Mutex<logical::UnmergeablePairs>,
 }
@@ -64,7 +64,7 @@ impl SearchBuilder {
     pub fn new(database: String, store: Arc<dyn ObjectStore>, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, clock: Arc<dyn Fn() -> rtdb_types::Instant + Send + Sync>, runtime: Arc<crate::SearchRuntime>) -> Self {
         Self { database, store, storage, memory, clock, runtime, columns: Mutex::new(BTreeMap::new()), history: None, scrubbed: Mutex::new(BTreeMap::new()), unmergeable: Mutex::default() }
     }
-    fn with_history(mut self, history: Option<Arc<dyn rtdb_maintenance::TableHistorySource>>) -> Self {
+    fn with_history(mut self, history: Option<Arc<dyn rtdb_index::table_history::TableHistorySource>>) -> Self {
         self.history = history;
         self
     }
@@ -157,7 +157,7 @@ impl ArtefactBuilder for SearchBuilder {
         }
     }
 
-    async fn maintain_independent(&self, snapshots: &dyn rtdb_maintenance::SnapshotSource, publisher: &dyn rtdb_maintenance::ArtefactPublisher,
+    async fn maintain_independent(&self, snapshots: &dyn rtdb_index::artefact::SnapshotSource, publisher: &dyn rtdb_index::artefact::ArtefactPublisher,
         _storage: (rtdb_types::StorageVersion, rtdb_types::StorageEpoch), cancellation: &CancellationToken) -> Result<()> {
         if self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION {
             let before = snapshots.snapshot();
@@ -241,7 +241,7 @@ impl ArtefactBuilder for SearchBuilder {
 
     async fn wait_for_work(&self) { self.runtime.repairs().reported(&self.database).await }
 
-    async fn build_derived(&self, job: &ArtefactJob, source: rtdb_maintenance::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Pos,
+    async fn build_derived(&self, job: &ArtefactJob, source: rtdb_index::artefact::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Pos,
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let definition = &job.definition;
         let staged = if definition.id.encoding.ends_with("f16w") {
@@ -276,7 +276,7 @@ impl Staged {
 }
 
 impl SearchBuilder {
-    async fn stage(&self, job: &ArtefactJob, source: rtdb_maintenance::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Staged> {
+    async fn stage(&self, job: &ArtefactJob, source: rtdb_index::artefact::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Staged> {
         let definition = &job.definition;
         let history = definition.id.encoding.ends_with("f16h");
         let format = definition.id.encoding.rsplit_once('f').and_then(|(_, format)| {
@@ -305,7 +305,7 @@ impl SearchBuilder {
         let identity = artefact_identity(entry.slug.as_str(), &job.owner, &definition.id, definition.version);
         let workdir = tempfile::Builder::new().prefix("rtdb-search-").tempdir().map_err(fault)?;
         let seal = match (&job.owner, source) {
-            (ArtefactOwner::Trie(trie), rtdb_maintenance::ArtefactSource::Local { .. })
+            (ArtefactOwner::Trie(trie), rtdb_index::artefact::ArtefactSource::Local { .. })
                 if format == crate::file::PACKED_FORMAT_VERSION && trie.level() == 0 => {
                     let view = snapshot.snapshot();
                     view.iter_segments(&definition.table).next().cloned()
@@ -314,13 +314,13 @@ impl SearchBuilder {
             _ => None,
         };
         let (inputs, size) = match source {
-            rtdb_maintenance::ArtefactSource::Local { data, size } => {
+            rtdb_index::artefact::ArtefactSource::Local { data, size } => {
                 if !matches!(job.owner, ArtefactOwner::Trie(_)) {
                     return Err(fault("A local compaction output covers one trie"));
                 }
                 (vec![std::fs::File::open(data).map_err(fault)?], i64::try_from(size).unwrap_or(i64::MAX))
             }
-            rtdb_maintenance::ArtefactSource::Stored => {
+            rtdb_index::artefact::ArtefactSource::Stored => {
                 let tries = job.tries();
                 let catalog = snapshot.trie_catalog();
                 let mut inputs = Vec::with_capacity(tries.len());

@@ -310,7 +310,7 @@ async fn definition_ready(context: Arc<QueryContext>, definition: &definition::D
         let available = trie.artefact(&artefact.kind, &artefact.id, artefact.version)
             .is_some_and(|record| postings::Root::from_record(record).is_ok());
         if available { continue; }
-        if rtdb_maintenance::wants(&artefact, &trie.key, trie.data_file_size, snapshot.trie_catalog().file_size_target()) {
+        if rtdb_index::artefact::wants(&artefact, &trie.key, trie.data_file_size, snapshot.trie_catalog().file_size_target()) {
             return Ok(false);
         }
         let size = u64::try_from(trie.data_file_size).map_err(|_| postings::work_limit())?;

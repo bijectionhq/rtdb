@@ -6,7 +6,7 @@ use arrow_array::{Float32Array, Float64Array, RecordBatch};
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, estimate_read_value_bytes, read_execution_value};
 use rtdb_format::keys::ArtefactId;
 use rtdb_index::Snapshot;
-use rtdb_maintenance::ArtefactDefinition;
+use rtdb_index::artefact::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_types::{Anomaly, Instant, ListKind, LogicalType, Result, ScalarType, TableRef, Value};
 use rtdb_plan::Catalog;

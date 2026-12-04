@@ -4,7 +4,7 @@ use arrow_schema::DataType;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
 use rtdb_format::keys::spatial_posting_id;
 use rtdb_index::Snapshot;
-use rtdb_maintenance::ArtefactDefinition;
+use rtdb_index::artefact::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCursor, QueryOptions};
 use rtdb_types::{Anomaly, OwnedRelation, Result, SpatialGeometryEncoding, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;

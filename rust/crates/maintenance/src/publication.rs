@@ -1,17 +1,9 @@
 use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_format::PublishRecord;
-use rtdb_index::{PartitionState, PartitionValue, catalog::{BoundedCatalog, Decision}};
+use rtdb_index::catalog::{BoundedCatalog, Decision};
 use rtdb_types::{Result, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
-
-pub trait SnapshotSource: Send + Sync {
-    fn snapshot(&self) -> Arc<PartitionValue>;
-}
-
-impl SnapshotSource for PartitionState {
-    fn snapshot(&self) -> Arc<PartitionValue> { self.value() }
-}
 
 /// The database's current bounded catalog, which compaction plans over.
 pub trait CatalogSource: Send + Sync {

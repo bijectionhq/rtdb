@@ -20,7 +20,8 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
-use crate::{ArtefactDefinition, ArtefactJob, CompactionJob};
+use crate::CompactionJob;
+use rtdb_index::artefact::{ArtefactDefinition, ArtefactJob};
 
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
 pub const MAX_FRAME_BYTES: u32 = 16 << 20;

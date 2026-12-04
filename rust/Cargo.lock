@@ -5451,6 +5451,7 @@ dependencies = [
  "serde",
  "sha2 0.10.9",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -5982,7 +5983,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-format",
  "rtdb-index",
- "rtdb-maintenance",
  "rtdb-plan",
  "rtdb-query",
  "rtdb-sql",
@@ -6101,7 +6101,6 @@ dependencies = [
  "rtdb-expr",
  "rtdb-format",
  "rtdb-index",
- "rtdb-maintenance",
  "rtdb-plan",
  "rtdb-query",
  "rtdb-storage",
@@ -6364,7 +6363,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-format",
  "rtdb-index",
- "rtdb-maintenance",
  "rtdb-plan",
  "rtdb-query",
  "rtdb-sql",

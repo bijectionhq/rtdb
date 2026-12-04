@@ -66,7 +66,7 @@ pub struct NodeServices {
     /// Splits a placed database's large scans into fragments other nodes read; absent, every scan reads its tries here.
     pub scan_fragmenter: Option<Arc<dyn rtdb_query::ScanFragmenter>>,
     /// The kinds of derived artefact this node builds; empty disables the artefact lane.
-    pub artefact_kinds: Vec<Arc<dyn rtdb_maintenance::ArtefactKind>>,
+    pub artefact_kinds: Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>>,
     /// Consulted by every scan before it opens, unless `NodeOptions::scan_acceleration` is off.
     pub scan_accelerators: Vec<Arc<dyn rtdb_query::ScanAccelerator>>,
 }
@@ -86,10 +86,10 @@ pub enum SearchFileFormat {
 
 /// The derived artefacts a node builds by default: search in `format`, spatial and vector, and entity history when
 /// any of them reads it.
-pub fn default_artefact_kinds(format: SearchFileFormat) -> Vec<Arc<dyn rtdb_maintenance::ArtefactKind>> {
-    let mut kinds: Vec<Arc<dyn rtdb_maintenance::ArtefactKind>> = default_search(format).artefact_kinds.into_iter().chain([
-        Arc::new(rtdb_spatial::SpatialArtefacts) as Arc<dyn rtdb_maintenance::ArtefactKind>,
-        Arc::new(rtdb_vector::VectorArtefacts) as Arc<dyn rtdb_maintenance::ArtefactKind>,
+pub fn default_artefact_kinds(format: SearchFileFormat) -> Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>> {
+    let mut kinds: Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>> = default_search(format).artefact_kinds.into_iter().chain([
+        Arc::new(rtdb_spatial::SpatialArtefacts) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
+        Arc::new(rtdb_vector::VectorArtefacts) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
     ]).collect();
     if kinds.iter().any(|kind| kind.enables_event_history()) {
         kinds.push(Arc::new(rtdb_maintenance::EntityHistoryArtefacts));
@@ -110,7 +110,7 @@ fn default_search(_format: SearchFileFormat) -> SearchServices {
     }
     #[cfg(not(feature = "search"))] { SearchServices { artefact_kinds: Vec::new(), scan_accelerators: Vec::new() } }
 }
-struct SearchServices { artefact_kinds: Vec<Arc<dyn rtdb_maintenance::ArtefactKind>>, scan_accelerators: Vec<Arc<dyn rtdb_query::ScanAccelerator>> }
+struct SearchServices { artefact_kinds: Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>>, scan_accelerators: Vec<Arc<dyn rtdb_query::ScanAccelerator>> }
 impl NodeServices {
     pub fn local(authorization: Arc<dyn TransactionAuthorization>, observer: Arc<dyn CollectionObserver>, users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>) -> Self {
         Self::local_with_search_format(authorization, observer, users, metrics, SearchFileFormat::default())
@@ -122,8 +122,8 @@ impl NodeServices {
         Self { resources: Arc::new(NativeResources::default()), transaction_authorization: authorization, collection_observer: observer, external_sources: BTreeMap::new(), clock: Arc::new(SystemClock), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
             decision_clock: None, compaction_relay: None, world_constraints: None, scan_fragmenter: None,
             artefact_kinds: search.artefact_kinds.into_iter().chain([
-                Arc::new(rtdb_spatial::SpatialArtefacts) as Arc<dyn rtdb_maintenance::ArtefactKind>,
-                Arc::new(rtdb_vector::VectorArtefacts) as Arc<dyn rtdb_maintenance::ArtefactKind>,
+                Arc::new(rtdb_spatial::SpatialArtefacts) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
+                Arc::new(rtdb_vector::VectorArtefacts) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
             ]).collect(),
             scan_accelerators: search.scan_accelerators.into_iter()
                 .chain([Arc::new(rtdb_vector::VectorAccelerator::default()) as Arc<dyn rtdb_query::ScanAccelerator>]).collect() }

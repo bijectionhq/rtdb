@@ -6,7 +6,8 @@ use rtdb_format::log::proto::{SourceReceipt, TermDirectoryRoot};
 use rtdb_query::ObjectPageStore;
 use rtdb_format::{Retirement, entity_history::forward_owner, keys::{ArtefactId, TableSlug, TrieKey}, log::proto::{ArtefactRecord, SearchRun, SearchRunChange}};
 use rtdb_index::{PartitionValue, Snapshot, StagedDerived, TrieCatalog, catalog::Decision};
-use rtdb_maintenance::{ArtefactDefinition, ArtefactPublisher, HistoryCoverage, HistoryRead, HistoryRow, SnapshotSource};
+use rtdb_index::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
+use rtdb_index::artefact::{ArtefactDefinition, ArtefactPublisher, SnapshotSource};
 use rtdb_storage::input::download;
 use rtdb_storage::{HeldView, IoRegion, ObjectKey};
 use rtdb_types::{kernel::{ObjectName, Pos}, AnomalyCategory, EventHeader, EventOp, Iid, Interval, Result, TableRef, Timestamp};
@@ -1050,7 +1051,7 @@ mod tests {
         log::proto::publication};
     use rtdb_index::{BoundedCatalog, CatalogTrie, DerivedPublisher, PartitionState, TableCatalog, TableMeta, TrieCatalog,
         catalog::PageCache, fold_meta::FoldMeta};
-    use rtdb_maintenance::{HistoryVisitor, TableHistorySource};
+    use rtdb_index::table_history::{HistoryVisitor, TableHistorySource};
     use rtdb_storage::{LocalStore, MemoryStore, ObjectStore, cache::BufferPool};
     use rtdb_types::{CatalogCut, LogicalType, ReplicaPosition, ScalarType, StorageEpoch, StorageVersion, StructFields, Value, kernel::DatabaseId};
 
@@ -1386,7 +1387,7 @@ mod tests {
         assert_eq!(builder.unmergeable.lock().len(), 1);
         assert!(published.records.lock().is_empty());
 
-        use rtdb_maintenance::ArtefactBuilder;
+        use rtdb_index::artefact::ArtefactBuilder;
         builder.maintain_independent(&published.partition, &published, TEST_STORAGE, &CancellationToken::new()).await.unwrap();
 
         assert!(index.records(&published.partition.value().snapshot()).is_empty());

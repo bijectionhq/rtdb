@@ -12,11 +12,8 @@ rtdb-kafka rtdb-fold  # band: log -> fold
 rtdb-kafka rtdb-format  # band: log -> fold
 rtdb-kafka rtdb-storage  # band: log -> store
 rtdb-s3 rtdb-format  # band: store -> fold
-rtdb-search rtdb-maintenance  # band: fold -> writer
-rtdb-spatial rtdb-maintenance  # band: fold -> writer
 rtdb-storage rtdb-crypt  # band: store -> keys
 rtdb-storage rtdb-format  # band: store -> fold
 rtdb-storage rtdb-reclaim  # band: store -> erasure; the store port carries erasure verbs, and removing them is the post-M4 store/erasure design change
 rtdb-store rtdb-crypt  # band: store -> keys
 rtdb-store rtdb-format  # band: store -> fold
-rtdb-vector rtdb-maintenance  # band: fold -> writer

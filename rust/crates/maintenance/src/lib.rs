@@ -11,10 +11,8 @@ mod merge;
 mod publication;
 pub mod rewrite;
 pub mod storage_requests;
-mod table_history;
 
-pub use artefact::{ArtefactBuilder, ArtefactSource, wants, ArtefactDatabase, ArtefactDefinition, ArtefactKind, ArtefactDriver, ArtefactHandle, ArtefactJob, ArtefactPublisher, available_artefact_jobs, retired_artefacts, stray_artefacts};
-pub use table_history::{HistoryCoverage, HistoryRead, HistoryRow, HistoryVisitor, TableHistorySource};
+pub use artefact::{ArtefactDriver, ArtefactHandle};
 pub use driver::{CompactionDriver, CompactionHandle, CompactionExecutor, CycleDriver, CycleHandle, CycleWorker};
 pub use entity_history::EntityHistoryArtefacts;
 pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver};
@@ -27,7 +25,7 @@ pub use job::{
 };
 pub use merge::allocation::{AllocatedTrieFiles, TrieFileInput, allocate_trie_files};
 pub use merge::{MergeConfig, RecencyPartition, SegmentCompactor, recency_partition};
-pub use publication::{CatalogSource, CompactionPublisher, SnapshotSource, TableRetirements};
+pub use publication::{CatalogSource, CompactionPublisher, TableRetirements};
 
 /// Reading a stored file within the memory budget, as compaction reads its inputs.
 

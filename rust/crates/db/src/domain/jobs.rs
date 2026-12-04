@@ -17,11 +17,8 @@ use rtdb_index::{
     LiveIndex, PartitionValue, catalog::{BoundedCatalog, Decision, root_name},
     head::HeadState,
 };
-use rtdb_maintenance::{
-    ArtefactBuilder, ArtefactDatabase, ArtefactSource, CompactionExecutor, MergeConfig, ScopedErase, SegmentCompactor, SnapshotSource,
-    available_artefact_jobs, available_jobs_erasing, retired_artefacts,
-    jobs::{JobBuilder, JobKind, JobRequest, JobRoot, LedgerMark, offered_compaction},
-};
+use rtdb_maintenance::{CompactionExecutor, MergeConfig, ScopedErase, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, LedgerMark, offered_compaction}};
+use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactSource, SnapshotSource, available_artefact_jobs, retired_artefacts};
 use rtdb_storage::{HeldView, IoRegion, ObjectStore, sealing::keyrings::PublicationKeys};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{

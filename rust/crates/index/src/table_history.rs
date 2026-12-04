@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use rtdb_format::data::EventBatch;
-use rtdb_index::Snapshot;
+use crate::Snapshot;
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{
     EventHeader, EventOrigin, MemoryBudget, ReplicaPosition, Result, TableRef, kernel::Pos,

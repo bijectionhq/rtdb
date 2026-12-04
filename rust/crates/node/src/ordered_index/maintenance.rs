@@ -11,10 +11,8 @@ use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{data::EventBatch, ipc::PageDecoder};
 use rtdb_index::Snapshot;
 use rtdb_query::DatabaseSnapshot;
-use rtdb_maintenance::{
-    CycleWorker, SnapshotSource,
-    input::read_page,
-};
+use rtdb_maintenance::{CycleWorker, input::read_page};
+use rtdb_index::artefact::SnapshotSource;
 use rtdb_storage::{HeldView, IoRegion, ObjectKey, ObjectStore, ReadReservation, cache::BufferPool};
 use rtdb_types::{kernel::Pos, Anomaly, AnomalyCategory, EventHeader, Iid, PhysicalObjectVersion, Result, TableRef, Timestamp, WorldShadow};
 use rtdb_types::AnomalyKind;

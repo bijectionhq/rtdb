@@ -6,7 +6,8 @@ use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::{PublishRecord, database::proto::{DatabaseConfig, database_config}, keys::TrieKey};
 use rtdb_index::{DerivedPublisher, PartitionState, catalog::{BoundedCatalog, Decision, PageCache}, fold_meta::FoldMetaLimits};
-use rtdb_maintenance::{ArtefactBuilder, ArtefactDatabase, ArtefactDriver, ArtefactHandle, ArtefactKind, CatalogSource, CollectionObserver, CompactionDriver, CompactionExecutor, CompactionHandle, CompactionJob, CompactionPublisher, CycleDriver, CycleHandle, CycleWorker, SegmentCompactor, SnapshotSource};
+use rtdb_maintenance::{ArtefactDriver, ArtefactHandle, CatalogSource, CollectionObserver, CompactionDriver, CompactionExecutor, CompactionHandle, CompactionJob, CompactionPublisher, CycleDriver, CycleHandle, CycleWorker, SegmentCompactor};
+use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactKind, SnapshotSource};
 use rtdb_replication::{PartitionLogs, ProgressMonitor, ReplicationDriver, ReplicationHandle, Role, TermHandle};
 use rtdb_storage::{IoRegion, ObjectStore, cache::{BufferPool, CacheBudget}};
 use rtdb_tx::{ResolveContext, TransactionAuthorization};
@@ -787,7 +788,7 @@ pub(crate) struct DatabaseDriver {
     replication: ReplicationDriver,
     compactor: Option<CompactionDriver>,
     artefacts: Vec<ArtefactDriver>,
-    live_artefacts: Vec<Arc<dyn rtdb_maintenance::ArtefactBuilder>>,
+    live_artefacts: Vec<Arc<dyn rtdb_index::artefact::ArtefactBuilder>>,
     supervisor: MaintenanceSupervisor,
     logs: Vec<ResourceDriver>,
     log_cancellation: CancellationToken,

@@ -51,7 +51,7 @@
 -- The core knows a search file only as an artefact of kind `search`: trie-cat.allium records artefacts on trie entries, db.allium carries ArtefactsAdded through the leader, and gc.allium deletes artefacts with their owner.
 -- This spec owns what an artefact of kind `search` holds, which definitions and jobs produce them, and how a query reads them.
 --
--- See: rust/crates/search, rust/crates/text, rust/crates/maintenance/src/artefact.rs, rust/crates/query/src/accelerate.rs; plan: fts-implementation.adoc
+-- See: rust/crates/search, rust/crates/text, rust/crates/index/src/artefact.rs, rust/crates/maintenance/src/artefact.rs, rust/crates/query/src/accelerate.rs; plan: fts-implementation.adoc
 
 use "./trie-cat.allium" as trie_cat
 use "./db.allium" as db
@@ -205,7 +205,7 @@ rule DropSearchIndex {
 -- Rules: Index lane
 ------------------------------------------------------------
 
--- Search jobs are the artefact lane's jobs (maintenance/src/artefact.rs: available_artefact_jobs) for the definitions in force:
+-- Search jobs are the artefact lane's jobs (index/src/artefact.rs: available_artefact_jobs) for the definitions in force:
 -- a live trie above level 0, other than a level-1 current trie below the file size target, and other than a historical trie for a definition without history, lacking an artefact for the definition's artefact id and version.
 -- Level 0 and the partial level-1 current trie are rewritten within a block or two, so a node builds their search files itself when a query needs them.
 -- A partition group whose members are all live, lack the file, and fit the size limit is one job.
@@ -723,7 +723,7 @@ surface FullTextSearch {
 --   BuildAndUploadSearchFile(job)       — tokenise the data file's rows and upload the bundled index under the owner's artefact key
 --   EachCandidateCutByItsEntitysLaterEvents(scan) — CutByLaterEvents' subtraction, before narrowing and ranking
 --   EachResolvedRowMatchedFromItsSearchFileOrValue(scan, predicate) — MatchEvaluatedByTheScan's evaluation, in the scan, before its filter
---   retired_records(table)               — the records RetireSearchFiles retires (maintenance/src/artefact.rs: retired_artefacts)
+--   retired_records(table)               — the records RetireSearchFiles retires (index/src/artefact.rs: retired_artefacts)
 --   RetiredSearchFilesDeleted(table)     — delete the retired records' objects, and list the table's artefact objects to delete the unrecorded ones RetireSearchFiles names (stray_artefacts)
 
 ------------------------------------------------------------

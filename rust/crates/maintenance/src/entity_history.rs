@@ -10,8 +10,8 @@ use rtdb_types::{Result, TableRef, kernel::Pos};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_storage::input::read_page;
-use crate::{ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactJob, ArtefactKind, ArtefactSource,
-    merge::{PrimaryData, primary_data_budget}};
+use crate::merge::{PrimaryData, primary_data_budget};
+use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactJob, ArtefactKind, ArtefactSource};
 
 pub struct EntityHistoryArtefacts;
 
