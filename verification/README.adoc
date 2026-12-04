@@ -383,9 +383,9 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The link:tla/RTDBTakeoverReceipts.cfg[receipt configuration] checks exact attempt identity, applied bases and receipt removal after close.
 * The reader configuration checks that closing a reader preserves its admitted I/O through drain.
   The controls reject releasing the hold at reader close or writer installation. link:tla/RTDBReclaim-reader.cfg[RTDBReclaim reader configuration] · link:rtdb/evidence/W3-reader-authority-landed.md[Reader and authority checks]
-* `tla/DelegatedScan.tla` separates a worker's preliminary progress observation, actual snapshot capture, provider drain and the coordinator's fallback.
-  The delegated-scan laws check that a matching worker capture and a coordinator fallback both return the answer at the admitted capture. link:rtdb/RTDB/Query/DelegatedScan.lean[Capture and fallback laws]
-  The native scan replay checks the exact worker admission and I/O lifetime against separately weakened production source.
+* The delegated-scan laws check that a matching worker capture and a coordinator fallback both return the answer at the admitted capture. link:rtdb/RTDB/Query/DelegatedScan.lean[Capture and fallback laws]
+  The native regressions reach a matching reply, refuse an ahead worker after preliminary admission, preserve definite refusals, and keep the fragment snapshot through cancelled I/O. link:../rust/crates/query/tests/scan.rs[Native scan regressions] · link:rtdb/evidence/W9-delegated-scan-published-schema-landed.md[Landed native gate]
+  The reader configurations retain admitted reads through close and writer installation, and reach collection once the dependencies drain. link:rtdb/evidence/W3-reader-authority-landed.md[Reader retention checks]
 * The catalog publication configuration compares a jointly captured cut with progress inferred from replica delivery, a later sample or a transaction basis. link:tla/RTDBReclaim-catalog-cut.cfg[Catalog publication].
   It checks the claim that an admitted snapshot can still read its dependencies when collection moves ahead.
 * The retirement publication configuration checks a certificate published after installation with a matching admission floor and an identity-scoped provider deletion. link:tla/RTDBReclaim-retirement-publication.cfg[Retirement publication] · link:rtdb/evidence/W3-retirement-publication-repair-anchor-landed.md[Publication and repair checks]

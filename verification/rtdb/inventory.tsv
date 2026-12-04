@@ -604,8 +604,8 @@ verification/tla/CompactionGroup.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction
 verification/tla/CompactionGroup.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	retired
 verification/tla/CompactionOverlap.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	retired
 verification/tla/CompactionOverlap.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	retired
-verification/tla/DelegatedScan.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
-verification/tla/DelegatedScan.tla	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
+verification/tla/DelegatedScan.cfg	-	tla	retire	r-w9-retire-docs	RTDB.Query.DelegatedScan (f8f8cb2db7) / native four-case gate (76f019a57e) / RTDBReclaim reader checks (c57962767b)	design	retired
+verification/tla/DelegatedScan.tla	-	tla	retire	r-w9-retire-docs	RTDB.Query.DelegatedScan (f8f8cb2db7) / native four-case gate (76f019a57e) / RTDBReclaim reader checks (c57962767b)	design	retired
 verification/tla/ErasureCustody.cfg	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
 verification/tla/ErasureCustody.tla	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
 verification/tla/ExactMarkerSettlement.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	inferred	active

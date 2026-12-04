@@ -1383,7 +1383,7 @@ The clean `fragment.rs` SHA-256 was `daa8f4818572d306c8b0ee7e7ef293bff73873479b8
 The proofs model the same database history on both nodes.
 Physical collection by another authority and transport checks that bind both captures to the same residence remain separate obligations.
 From `rust/`, the selected command is `BIJECTION_LOCAL_EXECUTION=owner-authorized cargo test --offline --locked -p rtdb-query -p rtdb-multi -p rtdb-node -p rtdb-replication --lib --test scan --test cell --test resources --test native`.
-The original combined runner executed the Lean and TLC cases and added both source controls with `--native-replay`. link:https://github.com/bijectionhq/rtdb/blob/2c89ffb515d4035d6be5ac142829ab7a4aa6d0a1/verification/lean/DelegatedScan.lean[Lean laws at the measured revision] · link:../tla/DelegatedScan.tla[TLA+ protocol] · link:../README.adoc#_run_the_studies[Runner]
+The original combined runner executed the Lean and TLC cases and added both source controls with `--native-replay`. link:https://github.com/bijectionhq/rtdb/blob/2c89ffb515d4035d6be5ac142829ab7a4aa6d0a1/verification/lean/DelegatedScan.lean[Lean laws at the measured revision] · link:https://github.com/bijectionhq/rtdb/blob/2c89ffb515d4035d6be5ac142829ab7a4aa6d0a1/verification/tla/DelegatedScan.tla[TLA+ protocol at the measured revision] · link:../README.adoc#_run_the_studies[Runner]
 The maintained Lean port and its declaration controls passed the clean retirement gate. link:../rtdb/RTDB/Query/DelegatedScan.lean[Maintained laws] · link:../rtdb/evidence/W4-query-delegated-scan-landed.md[Lean gate]
 
 === Catalog cut at cross-node reader admission

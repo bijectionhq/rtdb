@@ -283,7 +283,6 @@ verification/cases/tla-CheckpointTableManifest.json	r-w5-compaction
 verification/cases/tla-CollectorTurnover.json	r-w3-reclaim
 verification/cases/tla-CompactionGroup.json	r-w5-compaction
 verification/cases/tla-CompactionOverlap.json	r-w5-compaction
-verification/cases/tla-DelegatedScan.json	r-w9-retire-docs
 verification/cases/tla-ErasureCustody.json	r-w7-erase
 verification/cases/tla-ExactMarkerSettlement.json	r-w9-retire-docs
 verification/cases/tla-ExactRetirementRetry.json	r-w3-reclaim
@@ -1003,8 +1002,6 @@ verification/tla/CompactionGroup.cfg	r-w5-compaction
 verification/tla/CompactionGroup.tla	r-w5-compaction
 verification/tla/CompactionOverlap.cfg	r-w5-compaction
 verification/tla/CompactionOverlap.tla	r-w5-compaction
-verification/tla/DelegatedScan.cfg	r-w9-retire-docs
-verification/tla/DelegatedScan.tla	r-w9-retire-docs
 verification/tla/ErasureCustody.cfg	r-w7-erase
 verification/tla/ErasureCustody.tla	r-w7-erase
 verification/tla/ExactMarkerSettlement.cfg	r-w9-retire-docs

@@ -968,10 +968,10 @@ The provider admission inherits this context, including its captured snapshot, u
 Local collection therefore accounts for a delegated snapshot even when the executor's caller has cancelled.
 Physical collection by other nodes still needs the shared residence authority described above.
 
-Lean proves that delegation plus local fallback preserves the reference point observation for a common committed history.
-TLC checks the timing between catching up, capturing, cancelling and draining.
-Native replays exercise the actual coordinator fallback and a cancelled read at the delegated storage boundary.
-A separate finite model checks scope identity while placement and worker opening change independently. link:../../verification/rtdb/RTDB/Query/DelegatedScan.lean[Observation laws] · link:../../verification/tla/DelegatedScan.tla[Interleaving model]
+Lean proves that delegation plus local fallback preserves the reference point observation for a common committed history. link:../../verification/rtdb/RTDB/Query/DelegatedScan.lean[Observation laws]
+Native replays check exact capture and local fallback, preserve definite refusals, and exercise a cancelled read at the delegated storage boundary. link:../../rust/crates/query/tests/scan.rs[Native scan regressions] · link:../../verification/rtdb/evidence/W9-delegated-scan-published-schema-landed.md[Landed native gate]
+The reclamation profiles cover admission, close, writer installation, drain and subsequent collection. link:../../verification/rtdb/evidence/W3-reader-authority-landed.md[Reader retention checks]
+The fragment residence profile checks scope identity while placement and worker opening change independently. link:../../verification/tla/RTDBReclaim-fragment-residence.cfg[Fragment residence configuration]
 
 === Multi replica recovery holds
 

@@ -490,13 +490,13 @@ tlc-compaction-overlap-watermarks
 tlc-complete-compaction-group
 tlc-coordinated-reader-pin
 tlc-copied-reader
-tlc-delegated-scan
-tlc-delegated-scan-ahead
-tlc-delegated-scan-collection-witness
-tlc-delegated-scan-fallback-witness
-tlc-delegated-scan-forget-drain
-tlc-delegated-scan-matching-reply
-tlc-delegated-scan-trust-probe
+# tlc-delegated-scan retired after the delegated scan port.
+# tlc-delegated-scan-ahead retired after the delegated scan port.
+# tlc-delegated-scan-collection-witness retired after the delegated scan port.
+# tlc-delegated-scan-fallback-witness retired after the delegated scan port.
+# tlc-delegated-scan-forget-drain retired after the delegated scan port.
+# tlc-delegated-scan-matching-reply retired after the delegated scan port.
+# tlc-delegated-scan-trust-probe retired after the delegated scan port.
 tlc-duplicate-retry
 tlc-early-ack
 tlc-enrollment-forgets-tombstone
