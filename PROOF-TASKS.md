@@ -603,7 +603,7 @@ No prover runs until the final pass: a written task names its checker command in
 - wave3-epoch: In the P35 serving obligation, replace “and otherwise refuse `Suspended` under a `Suspended` admission, before route reads or writes. Read-only Heads may proceed with that header.” with “refuse `WriterEpochStale` for any other epoch mismatch, and refuse `Suspended` for a matching epoch under a `Suspended` admission. Revalidate each scoped read batch and changes page after taking its snapshot and each head confirmation before answering. Read the suspension register at every scope check. Compare the epoch against the writer seat only while local monotonic elapsed time from send plus the clock-rate drift margin and timer precision is strictly below the quiet window on the same segment, with no observed fence or head movement. Otherwise read Logkeeper’s current head.”
 - mutation controls for that replacement: in `rust/crates/store/src/directory/registers/suspension.rs`, replace `writer_epoch != current_epoch || current_epoch == 0` with `current_epoch == 0`; `writer_epoch_mismatch_refuses_reads_retained_reads_range_batches_and_changes` must fail. In `rust/crates/adapter-server/src/adapter.rs`, replace `if delivery.is_some() && let Err(reason) = admitted.bound_scope().await {` with `if let Some(reason) = None::<Reason> {`; `a_read_delayed_past_writer_retirement_returns_gone_without_a_page` must fail.
 
-- status: claimed
+- status: written 669ebff4e8
 - claimed: codex-rtdb 2026-12-05T00:57:53+01:00
 - proof: A gap ahead of the verified cut and before any breach holds the release cut and selects the verified cut for the retry.
   A nonempty range can release only after the register accepts it, and every scan begins at or above the fence.
