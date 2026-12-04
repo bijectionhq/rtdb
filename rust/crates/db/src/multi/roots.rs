@@ -576,7 +576,7 @@ pub(crate) async fn root_objects(store: &dyn ObjectStore, db: Uuid) -> Result<Ve
 /// - none still `tagged` for its tenure, which leaves through that tenure's tags;
 /// - not published after `floor`, the database's read floor lowered by its holds and pins, nor the newest published
 ///   root at or below it, from which a restore to the floor reads. Below the oldest root the registry records, a root
-///   object counts as published once its tag is gone, which happens only after the registry recorded it published.
+///   object counts as published once its tag is gone, which happens only once its root has landed.
 ///   A `ForkRoot` stands at or below every floor.
 pub(crate) fn retired(
     objects: &[(ObjectKey, ColdRoot)], root_published: &BTreeSet<(u64, Digest)>, protected: &BTreeSet<(u64, Digest)>,

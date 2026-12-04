@@ -3193,6 +3193,28 @@ async fn one_databases_collection_touches_no_other_databases_objects() {
 }
 
 #[tokio::test]
+async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    publish_root(&mut writer, 1).await;
+    let landed = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
+    // A cut whose `RootPublish` never landed: its record and its tagged root object are written, then nothing names it.
+    let unlanded = super::roots::root_key(DATABASE, Lsn(landed + 1)).unwrap();
+    crate::domain::tags::tag(cell.store.as_ref(), DATABASE, writer.authority().unwrap().epoch.0, &unlanded).await.unwrap();
+    let record = crate::domain::Retirement::new(landed + 1, [9; 32], Default::default(), [unlanded.clone()].into());
+    crate::domain::record_retirement(cell.store.as_ref(), DATABASE, &record).await.unwrap();
+    publish_root(&mut writer, 2).await;
+    publish_root(&mut writer, 3).await;
+
+    collect_all(&cell).await;
+    let tags = crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap();
+    assert!(tags.contains_key(&unlanded), "the unlanded root's object leaves through its tenure's tag");
+    assert!(!tags.contains_key(&super::roots::root_key(DATABASE, Lsn(landed)).unwrap()),
+        "the landed root a later cut superseded is governed by reachability");
+}
+
+#[tokio::test]
 async fn each_root_cut_records_what_it_retires_until_a_pass_carries_it_out() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

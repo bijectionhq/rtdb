@@ -470,9 +470,9 @@ impl DomainStorage {
         if records.is_empty() {
             return Ok(Collected::default());
         }
-        let root_published: BTreeSet<(u64, [u8; 32])> = read_registry(store, db).await?.iter().flat_map(Registry::root_published).collect();
+        let landed = self.landed_roots(db, &records).await?;
         let tags = super::tags::of(store, db).await?;
-        for (_, record) in records.iter().filter(|(_, record)| root_published.contains(&(record.at, record.root))) {
+        for (_, record) in records.iter().filter(|(_, record)| landed.contains(&(record.at, record.root))) {
             for key in record.added()? {
                 if let Some(tags) = tags.get(&key) { super::tags::untag(store, tags).await?; }
             }
@@ -517,6 +517,25 @@ impl DomainStorage {
             }
         }
         Ok(collected)
+    }
+
+    /// The roots of `db`'s retirement `records` whose `RootPublish` landed: those its registry records as published, and
+    /// each one a cut's record retires the top page of. A cut names as superseded only the newest root its state has
+    /// folded, so the naming is evidence that root landed even where the naming cut's own did not.
+    async fn landed_roots(&self, db: Uuid, records: &[(ObjectKey, Retirement)]) -> Result<BTreeSet<(u64, [u8; 32])>> {
+        let mut landed: BTreeSet<(u64, [u8; 32])> =
+            read_registry(self.store.as_ref(), db).await?.iter().flat_map(Registry::root_published).collect();
+        let superseded: BTreeSet<&str> = records.iter()
+            .filter(|(_, record)| record.at != retirements::DISPOSED_AT)
+            .flat_map(|(_, record)| record.retired.iter().map(String::as_str)).collect();
+        let names = self.object_names(db).await?;
+        for (_, record) in records.iter().filter(|(_, record)| record.at != retirements::DISPOSED_AT) {
+            let top = rtdb_index::catalog::pages::root_key(&root_ref(db, record.at, record.root), &names)?;
+            if superseded.contains(top.as_str()) {
+                landed.insert((record.at, record.root));
+            }
+        }
+        Ok(landed)
     }
 
     /// The seals of those of `keys` stored and sealed under a keyring.

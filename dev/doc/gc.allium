@@ -212,7 +212,8 @@ rule CollectionPass {
     -- Every manifest, unrooted-publication manifest and registry it reads leads with its format, and the pass refuses, deleting nothing, at a format it does not know.
     -- It walks only the current roots of those members, each at most once a pass, one at a time, and stops as soon as a walked root reaches the object it is deciding.
     -- A member's current roots are its registered and pinned roots, the roots its open fork edges record, and its newest root object, or for a child not yet rooted the parent's root its birth `ForkRoot` names; a disposed member keeps only its pins and edges.
-    -- First it removes the tags of what a record's root adds, once the registry records that root as published.
+    -- First it removes the tags of what a record's root adds, once that root has landed: the registry records it as published, or another record of the database retires its top page.
+    -- A cut retires the top page only of the newest root its state has folded, so that naming proves the root landed, whether or not the naming cut's own `RootPublish` did.
     -- A root of the database at or past a record's position reaches nothing the record retires, since a retired object never reappears, so a record waits only while the database has a current root before its position.
     -- A record goes once nothing it retires is left and every object it retires is punctured.
     -- Before its first deletion, a pass records beside the record the seal of each object it retires, so a pass that failed between its deletions and its punctures has the next puncture them though they are gone.
@@ -284,7 +285,7 @@ rule DeleteOrphan {
 rule RetireRootObject {
     -- Part of each `CollectionPass`, reading only the database's own root objects, registry and lineage manifest, and its fork children's birth roots.
     -- Root objects are ranked by the roots the registry records as published: a root registered before its `RootPublish` is marked pending until a later registration.
-    -- Below the oldest root the registry records, a root object counts as published once its tenure tag is gone, which happens only after the registry recorded it published; a tagged one is never retired here, nor chosen as the floor's root, and leaves through its tag.
+    -- Below the oldest root the registry records, a root object counts as published once its tenure tag is gone, which happens only once its root has landed; a tagged one is never retired here, nor chosen as the floor's root, and leaves through its tag.
     -- A hold or pin that expires or is released changes the floor only at the next root.
     -- The floor is the newest published root's read floor, lowered to its oldest scoped hold, Store hold and pin, as its compaction horizon is.
     -- A root object stays while it is the newest published root's or the one before it, because a writer cuts two roots per epoch trim and a failover opens from the newest.
