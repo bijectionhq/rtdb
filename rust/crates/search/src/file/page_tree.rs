@@ -6,12 +6,12 @@ use arrow_array::{Array, ArrayRef, BinaryArray, RecordBatch, StructArray, UInt8A
     builder::{BinaryBuilder, FixedSizeBinaryBuilder}, cast::AsArray, types::{UInt8Type, UInt32Type, UInt64Type}};
 use arrow_buffer::Buffer;
 use arrow_ipc::{MetadataVersion, reader::FileDecoder};
+use async_lock::OnceCell;
 use parking_lot::Mutex;
 use futures::{StreamExt, TryStreamExt};
 use rtdb_storage::{ObjectKey, cache::BufferPool};
 use rtdb_types::{MemoryBudget, MemoryReservation, Result};
 use rtdb_types::AnomalyKind;
-use tokio::sync::OnceCell;
 
 use super::{corrupt, fault, layout::{AuthenticatedPage, PageRef, RootSpan, Table, Writer, schema, table}};
 
@@ -252,7 +252,7 @@ impl PageCache {
                 Err(error) => return Err(error),
             };
             let mut state = self.state.lock();
-            let Some(key) = state.entries.iter().filter(|(_, entry)| entry.fill.initialized())
+            let Some(key) = state.entries.iter().filter(|(_, entry)| entry.fill.is_initialized())
                 .min_by_key(|(_, entry)| entry.touched).map(|(key, _)| CacheKey {
                     pool: key.pool, object: key.object.clone(), page: key.page,
                 }) else { return Err(error); };
@@ -279,7 +279,7 @@ impl PageCache {
         if bytes > self.limit { return fill; }
         while state.bytes > self.limit - bytes {
             let Some(key) = state.entries.iter()
-                .filter(|(_, entry)| entry.fill.initialized() || Arc::strong_count(&entry.fill) == 1)
+                .filter(|(_, entry)| entry.fill.is_initialized() || Arc::strong_count(&entry.fill) == 1)
                 .min_by_key(|(_, entry)| entry.touched).map(|(key, _)| CacheKey {
                     pool: key.pool, object: key.object.clone(), page: key.page,
                 }) else { return fill; };

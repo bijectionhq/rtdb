@@ -23,6 +23,7 @@ rtdb-plan.workspace = true
 rtdb-sql.workspace = true
 rtdb-query.workspace = true
 rtdb-vector.workspace = true
+async-lock = "3.5"
 async-trait.workspace = true
 parking_lot.workspace = true
 tokio.workspace = true

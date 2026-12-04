@@ -41,15 +41,14 @@ purity	rust/crates/query/src/spill.rs	fs	3
 purity	rust/crates/query/src/trace.rs	clock	7
 purity	rust/crates/query/src/window.rs	runtime	1
 purity	rust/crates/query/src/window/top_k.rs	runtime	2
-purity	rust/crates/search/src/accelerate/tree.rs	runtime	1
-purity	rust/crates/search/src/file/page_tree.rs	runtime	2
+purity	rust/crates/search/src/file/page_tree.rs	runtime	1
 purity	rust/crates/search/src/lane.rs	fs	7
 purity	rust/crates/search/src/lane.rs	runtime	6
 purity	rust/crates/search/src/lane/forward.rs	fs	3
 purity	rust/crates/search/src/lane/forward.rs	runtime	1
 purity	rust/crates/search/src/lane/logical.rs	fs	3
 purity	rust/crates/search/src/lane/logical.rs	runtime	3
-purity	rust/crates/search/src/runtime.rs	runtime	5
+purity	rust/crates/search/src/runtime.rs	runtime	3
 purity	rust/crates/spatial/src/lane.rs	fs	3
 purity	rust/crates/spatial/src/lane.rs	runtime	1
 purity	rust/crates/spatial/src/postings.rs	fs	1

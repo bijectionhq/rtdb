@@ -7,6 +7,7 @@ use arrow_array::{Array, BooleanArray, Float64Array, Int64Array, LargeListArray,
     builder::{Float64Builder, Int64Builder, LargeListBuilder, StringBuilder, UInt32Builder}, cast::AsArray, types::UInt32Type};
 use arrow_buffer::{BooleanBuffer, NullBuffer, OffsetBuffer};
 use arrow_schema::{DataType, Field};
+use async_lock::OnceCell;
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{PutText, PutTextColumn};
@@ -680,7 +681,7 @@ pub struct SearchRuntime {
     files: Mutex<Bounded<(String, String), OpenedFile>>,
     built: Arc<Mutex<BuiltFiles>>,
     /// Builds in progress, which a second query for the same file awaits rather than repeats.
-    building: Mutex<BTreeMap<(usize, String, String), Arc<tokio::sync::OnceCell<Arc<SearchFile>>>>>,
+    building: Mutex<BTreeMap<(usize, String, String), Arc<OnceCell<Arc<SearchFile>>>>>,
     mapped: Mutex<Bounded<(String, String), OpenedFile>>,
     match_sets: ResidentCache<(String, String, String, rtdb_text::Query), (std::sync::Weak<SearchFile>, Arc<crate::file::MatchSet>)>,
     repairs: Repairs,
@@ -1026,7 +1027,7 @@ impl SearchRuntime {
             }
             Arc::clone(building.entry(build_key.clone()).or_default())
         } else {
-            Arc::new(tokio::sync::OnceCell::new())
+            Arc::new(OnceCell::new())
         };
         let outcome = cell.get_or_try_init(|| async {
             let lease = storage.get(data).await.map_err(rtdb_types::Anomaly::from)?;
