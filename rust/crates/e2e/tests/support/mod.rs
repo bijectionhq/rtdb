@@ -52,6 +52,7 @@ use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_fold::meta::{RankedIndexDefinition, RankedIndexKind};
 use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Receipt, Row, Transact, Window};
 use rtdb_session::cut::{QuerySource, Reads};
+use rtdb_session::{AdapterAttachment, AdapterReadEvidence};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::{At, RANKED_INDEX_DECLARATIONS}};
 use logkeeper::PortError;
 use logkeeper_contract::Clock as _;
@@ -647,6 +648,16 @@ impl Node {
         let versioned = self.lifecycle().log().database(db.0).head().await
             .map_err(|error| Anomaly::fault("rtdb.e2e/head", format!("{error:?}")))?;
         Ok((versioned.value, versioned.version))
+    }
+
+    pub async fn adapter_read_at_head(&self, db: Db, writer_epoch: u64) -> Result<u64> {
+        let name = catalog_name(LineageDbId(db.0));
+        let database = self.server.node().catalog().database(&name)?;
+        let adapter = database.adapter().ok_or_else(|| Anomaly::fault("rtdb.e2e/adapter", "The database has no adapter"))?;
+        adapter.adapter_scope(writer_epoch, Some(&self.pool)).await?;
+        let (read, _) = adapter.adapter_read(Vec::new(), None, AdapterReadEvidence::None, &self.cancellation).await?;
+        adapter.adapter_scope(writer_epoch, Some(&self.pool)).await?;
+        Ok(read.cut.basis.position())
     }
 
     /// A planned handoff of `db`, which this node writes, to `to` in the same pool: this node fences its segment and

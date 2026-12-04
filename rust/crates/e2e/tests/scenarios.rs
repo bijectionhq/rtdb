@@ -966,6 +966,9 @@ async fn a_session_reads_on_across_a_roll_on_its_node() {
     let db = node.create("orders").await.unwrap();
     node.put(db, &[(1, "kept")]).await.unwrap();
     let (Head::Hot { segment: s1, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
+    let serving = node.lifecycle().serving_scope(db).await.unwrap();
+    let writer_epoch = serving.r#ref.writer_epoch;
+    let cut = node.adapter_read_at_head(db, writer_epoch).await.unwrap();
     let session = node.session(db).await.unwrap();
     let kept = docs(&[(1, "kept")]);
     let mut rolled_at = None;
@@ -973,6 +976,8 @@ async fn a_session_reads_on_across_a_roll_on_its_node() {
         assert_eq!(session.docs(None).await.unwrap(), kept, "the session opened before the roll");
         assert_eq!(node.session(db).await.unwrap().docs(None).await.unwrap(), kept, "a session opened for this read");
         if rolled_at.is_none() && matches!(node.head_version(db).await.unwrap().0, Head::Hot { segment, .. } if segment != s1) {
+            assert_eq!(node.lifecycle().serving_scope(db).await.unwrap(), serving);
+            assert!(node.adapter_read_at_head(db, writer_epoch).await.unwrap() >= cut);
             rolled_at = Some(std::time::Instant::now());
         }
         if rolled_at.is_some_and(|at| at.elapsed() >= Duration::from_secs(1)) {
