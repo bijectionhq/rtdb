@@ -18,10 +18,11 @@ RTDB W11 owns the new protocol and W8 wires its serving endpoints.
 Bijection's D4 removes the regional controller and selects the installed adapter for release and local startup.
 The live S10 gate still has to exercise the provider selected by that change. [Bijection D4 source](https://github.com/bijectionhq/bijection/commit/69a1cf16f42ee826609d381c2fab96d17f0d56c0)
 Bijection's draft-4 funded timing decision uses the original authenticated Store commit reference and its recorded time against the exclusive cutoff.
-The authorization commit strictly follows the guarded read basis within the same installation incarnation.
+The authorization commit strictly follows the guarded read basis within the same Bijection installation generation.
 Recovery checks that order before requesting custody and matches the act, cutoff and authenticated commit on the retained decision. [Bijection timing decision](https://github.com/bijectionhq/bijection/blob/5e7f275b6379f939a443d838811726cc1af1a047/verification/kernel/DECISIONS.md) · [Original authorization binding](https://github.com/bijectionhq/bijection/commit/8a25929b8be297e02eb92f469d5fdb9a226cbdc3)
 The live adapter gate still needs to show that Apply, held Read and replay agree on the authorization position, its recorded time and the digest of the original RTDB frame.
 The independent inclusion check must verify the sealed keeper record and establish its authenticated opening at that same cut.
+A `Conflict` receipt additionally binds the definite guard refusal to the original Admit, act, effect MAC and guarded basis, with a later receipt commit for that act in the same database. [Bijection refusal decision](https://github.com/bijectionhq/bijection/commit/df3114644902a7f5dc18bb5cfad5a2b4663f2c61)
 The holder's new Submit frame encodes the principal, retry key, fingerprint and original decision together.
 Its applied receipt pairs that decision with its original cut and the outer frame digest from authenticated read-back.
 The Flight data route binds a journal and tenure epoch, then resolves the submission as one adapter operation in the ordered transaction pipeline.
