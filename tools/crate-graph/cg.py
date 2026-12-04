@@ -13,42 +13,51 @@ PROD, FEATURE, TEST, BUILD = 'prod', 'feature', 'test', 'build'
 RANK = {PROD: 0, FEATURE: 1, TEST: 2, BUILD: 3}
 
 
+BLANK_TOKEN = re.compile(r'//|/\*|(?<![A-Za-z0-9_])b?r(#*)"|"|\'')
+STRING = re.compile(r'"(?:[^"\\]|\\.)*"', re.S)
+CHAR = re.compile(r"'(?:\\.[^']*|[^'\\])'")
+NOT_NL = re.compile(r'[^\n]')
+COMMENT_EDGE = re.compile(r'/\*|\*/')
+
+
 def blank(src, keep_strings=False):
     """Replace comments (and string contents unless keep_strings) with spaces, preserving every offset."""
-    out, i, n = list(src), 0, len(src)
+    out, pos, i, n = [], 0, 0, len(src)
     def wipe(a, b):
-        for k in range(a, b):
-            if out[k] != '\n': out[k] = ' '
-    while i < n:
-        c = src[i]
-        if c == '/' and src.startswith('//', i):
-            j = src.find('\n', i); j = n if j < 0 else j
-            wipe(i, j); i = j; continue
-        if c == '/' and src.startswith('/*', i):
-            depth, j = 1, i + 2
-            while j < n and depth:
-                if src.startswith('/*', j): depth += 1; j += 2
-                elif src.startswith('*/', j): depth -= 1; j += 2
-                else: j += 1
-            wipe(i, j); i = j; continue
-        m = re.match(r'(?:b?r(#*)")', src[i:i + 8]) if c in 'rb' and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] == '_')) else None
-        if m:
-            hashes = m.group(1); start = i + len(m.group(0)); end = src.find('"' + hashes, start)
+        nonlocal pos
+        out.append(src[pos:a]); out.append(NOT_NL.sub(' ', src[a:b])); pos = b
+    while True:
+        m = BLANK_TOKEN.search(src, i)
+        if not m: break
+        s, t = m.start(), m.group(0)
+        if t == '//':
+            j = src.find('\n', s); j = n if j < 0 else j
+            wipe(s, j); i = j
+        elif t == '/*':
+            depth, j = 1, s + 2
+            while depth:
+                e = COMMENT_EDGE.search(src, j)
+                if not e: j = n; break
+                depth += 1 if e.group(0) == '/*' else -1; j = e.end()
+            wipe(s, j); i = j
+        elif t == '"':
+            e = STRING.match(src, s)
+            j = e.end() - 1 if e else n
+            if not keep_strings: wipe(s + 1, j)
+            i = j + 1
+        elif t == "'":
+            e = CHAR.match(src, s, min(s + 12, n))
+            if e:
+                if not keep_strings: wipe(s + 1, e.end() - 1)
+                i = e.end()
+            else:
+                i = s + 1
+        else:
+            hashes = m.group(1); start = m.end(); end = src.find('"' + hashes, start)
             end = n if end < 0 else end
             if not keep_strings: wipe(start, end)
-            i = end + 1 + len(hashes); continue
-        if c == '"':
-            j = i + 1
-            while j < n and src[j] != '"':
-                j += 2 if src[j] == '\\' else 1
-            if not keep_strings: wipe(i + 1, j)
-            i = j + 1; continue
-        if c == "'":
-            m = re.match(r"'(?:\\.[^']*|[^'\\])'", src[i:i + 12])
-            if m:
-                if not keep_strings: wipe(i + 1, i + len(m.group(0)) - 1)
-                i += len(m.group(0)); continue
-        i += 1
+            i = end + 1 + len(hashes)
+    out.append(src[pos:])
     return ''.join(out)
 
 
@@ -111,6 +120,7 @@ def item_end(code, i):
 CFG_ATTR = re.compile(r'#\s*\[\s*cfg\s*\(')
 INNER_CFG = re.compile(r'#!\s*\[\s*cfg\s*\(')
 MOD_DECL = re.compile(rf'((?:#\s*\[[^\]]*\]\s*)*)(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+({IDENT})\s*;')
+HAS_MOD_DECL = re.compile(rf'\bmod\s+{IDENT}\s*;')
 PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]')
 
 
@@ -203,9 +213,11 @@ class Crate:
         base = os.path.dirname(path)
         stem = os.path.splitext(os.path.basename(path))[0]
         mod_dir = base if is_root or stem == 'mod' else os.path.join(base, stem)
-        for m in MOD_DECL.finditer(f.code):
+        depth, seen = 0, 0
+        for m in (MOD_DECL.finditer(f.code) if HAS_MOD_DECL.search(f.code) else ()):
             # skip declarations inside an inline module or fn body: depth of braces before m
-            if f.code.count('{', 0, m.start()) != f.code.count('}', 0, m.start()): continue
+            depth += f.code.count('{', seen, m.start()) - f.code.count('}', seen, m.start()); seen = m.start()
+            if depth: continue
             attrs = f.attrs[m.start(1):m.end(1)]
             r, ff = f.region_at(m.start(2))
             for c in re.finditer(r'cfg\s*\((.*?)\)\s*\]', attrs, re.S):
