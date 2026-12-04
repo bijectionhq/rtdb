@@ -1,5 +1,8 @@
 = Kafka Connect ingestion
 
+Runs Kafka Connect ingestion through the external source port.
+Its band is `serve`.
+
 `SourceDriver` owns one explicit partition assignment and its consumer, converters, transform chain, indexer, and cancellation choice.
 `SourceConfig`, `ConnectConfig`, schema/value descriptions, and resume tokens are immutable values.
 Converters, predicates, transforms, and record indexers are passive capabilities opened for that assignment.

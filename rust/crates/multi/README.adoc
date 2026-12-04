@@ -1,5 +1,8 @@
 = Server composition source
 
+Assembles placed applications, listeners, backend providers and process lifetimes.
+Its band is `process`.
+
 `HealthDriver` owns the health HTTP listener and a bounded set of joined connection tasks.
 `HealthHandle` is a passive shutdown capability and retains the resolved address.
 Each connection selects HTTP progress or cancellation, requests graceful shutdown, and closes after its drain deadline.

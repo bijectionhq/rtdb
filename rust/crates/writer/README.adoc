@@ -1,0 +1,4 @@
+= rtdb-writer
+
+Sequences, submits and flushes database writes.
+Its band is `writer`.

@@ -1,5 +1,8 @@
 = Native plan representation
 
+Owns logical plans, relational rewrites and funded cursor contracts.
+Its band is `fold`.
+
 The canonical expression, relation and statement types define the native plan representation.
 Their current public serialization traits remain part of that API while exact-text tree ownership and format-specific replacements are implemented.
 

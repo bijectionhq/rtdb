@@ -1,0 +1,4 @@
+= rtdb-conformance
+
+Compares RTDB results with the reference implementation and SQL fixtures.
+Its band is `test`.

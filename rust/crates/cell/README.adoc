@@ -1,0 +1,4 @@
+= rtdb-cell
+
+Owns database placement, membership, routing and lifecycle within a cell.
+Its band is `cell`.

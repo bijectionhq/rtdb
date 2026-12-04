@@ -1,5 +1,8 @@
 = Storage publication contracts
 
+Owns lineage keyrings, sealing, admitted byte access and caches.
+Its band is `keys`.
+
 Object stores are passive I/O capabilities.
 `put` and `put_file` publish immutable objects and accept an existing destination only when its bytes are identical.
 `put_file` takes a closed source file that the caller keeps unchanged and alive until the operation completes.

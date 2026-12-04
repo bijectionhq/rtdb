@@ -1,0 +1,4 @@
+= rtdb-native-api
+
+Defines the native database protocol and its shared Flight framing.
+Its band is `serve`.

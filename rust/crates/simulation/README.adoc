@@ -1,0 +1,4 @@
+= rtdb-simulation
+
+Supplies deterministic schedules and checks for RTDB protocols.
+Its band is `test`.

@@ -1,5 +1,8 @@
 = rtdb-query-columnar
 
+Owns funded Arrow layouts, projections, selections and IPC frames.
+Its band is `fold`.
+
 Funded Arrow batches, selected rows, layouts and float-vector packing.
 
 Borrowed scalar and ordered Arrow keys support equality indexes and stable sorting.

@@ -1,0 +1,4 @@
+= rtdb-erasure
+
+Executes reachability collection, physical erasure and custody retirement.
+Its band is `erasure`.

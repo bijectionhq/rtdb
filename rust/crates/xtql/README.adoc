@@ -1,5 +1,8 @@
 = XTQL query preparation
 
+Binds XTQL forms into logical query plans.
+Its band is `fold`.
+
 `random` and duration-valued `sleep` use the shared scalar evaluator.
 Their result types are double and null respectively; sleep's unit arithmetic is documented in the expression crate.
 `tests/volatile.rs` retains type, range, null and awaited-duration source assertions without executing them.

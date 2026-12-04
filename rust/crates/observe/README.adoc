@@ -1,0 +1,4 @@
+= rtdb-observe
+
+Defines the passive observation ports and values used by folds and storage.
+Its band is `base`.

@@ -1,5 +1,8 @@
 = Transactions and writer admission
 
+Admits and replays database transactions through resolution ports.
+Its band is `writer`.
+
 SQL containing PG_SLEEP or PG_SLEEP_FOR remains a SQL source operation through submission-time static expansion.
 The resolving transaction evaluates it through its ordinary asynchronous query path, under transaction/database cancellation.
 `../resolve/tests/submission.rs` checks that sleep and query-clock operations retain the SQL union leg in the actual encoded source payload and that an unregistered RANDOM call fails SQL admission; the tests have not run.

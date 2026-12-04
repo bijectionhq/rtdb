@@ -1,5 +1,8 @@
 = Maintenance
 
+Plans and executes compaction and derived-file maintenance.
+Its band is `writer`.
+
 `available_jobs` selects work from an immutable trie-catalog snapshot.
 Selection covers L0 plus partial L1C, historical L1 size tiering with partial L2H, and four-way IID tiering.
 Only live inputs participate, and every recorded output shard contributes its high-water mark, including a nascent output awaiting its siblings.

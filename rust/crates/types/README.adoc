@@ -1,5 +1,8 @@
 = Logical types and physical encodings
 
+Defines shared value, identity, time, budget and error contracts.
+Its band is `base`.
+
 Logical types are passive immutable values.
 `LogicalType::run_end_encoded` replaces the outer run-end width while preserving nested child encodings and nullability.
 Null and bottom types reject run-end encoding.

@@ -1,5 +1,8 @@
 = Azure Blob Storage adapter
 
+Implements byte storage against Azure Blob Storage.
+Its band is `backend`.
+
 Configuration and credential aliases are passive values and lookups.
 The connection parser produces one immutable account, endpoint, and credential choice.
 Inline account keys and node-local alias connection strings retain the JVM precedence rules.

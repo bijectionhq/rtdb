@@ -1,0 +1,4 @@
+= rtdb-resolve
+
+Resolves submitted SQL and prepared writes at an admitted cut.
+Its band is `writer`.

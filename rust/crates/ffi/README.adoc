@@ -1,5 +1,8 @@
 = Native embedded ABI
 
+Exposes the in-process RTDB service through a C ABI.
+Its band is `process`.
+
 Bound Arrow arguments retain raw imported fields and cells until query or DML admission.
 Execution uses signed integer widths for unsigned storage and preserves field types for nulls and empty containers.
 Bulk ingestion applies the same cell admission before constructing logical documents.

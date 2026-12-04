@@ -1,5 +1,8 @@
 = Native PostgreSQL frontend
 
+Serves the PostgreSQL frontend protocol through the session host port.
+Its band is `serve`.
+
 `rtdb-pgwire` implements a PostgreSQL v3 frontend over native Rust sockets and `rtdb-node` sessions.
 It uses native SQL preparation, query cursors, transaction resolution, authentication, Arrow IPC, and Transit codecs.
 It starts no JVM process and delegates no application operation to a JVM server.

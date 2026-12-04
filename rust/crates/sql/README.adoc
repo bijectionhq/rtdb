@@ -1,5 +1,8 @@
 = SQL source implementation
 
+Parses and binds SQL into admitted operations and plans.
+Its band is `fold`.
+
 PG_SLEEP and PG_SLEEP_FOR cast their operand to a millisecond duration before calling SLEEP, following `sql.clj/visitPgSleepFunction` and `visitPgSleepForFunction`.
 Floating-point seconds and the existing duration-text formats follow the shared cast path; integer seconds do not acquire an implicit floating-point cast.
 `tests/volatile.rs` retains the `pg2_test.clj/pg-sleep-test` and `pg-sleep-for-test` inputs, lazy conditional branches, null/error cases and rejection of expression-only RANDOM calls.

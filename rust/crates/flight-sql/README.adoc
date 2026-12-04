@@ -1,5 +1,8 @@
 = Native Flight SQL and ADBC transport
 
+Serves SQL and database actions over Arrow Flight.
+Its band is `serve`.
+
 `rtdb-flight-sql` serves Arrow Flight SQL through native tonic HTTP/2 and Arrow IPC.
 ADBC Flight SQL drivers use the same `rtdb-node` sessions, SQL preparation, query cursors, transaction resolver, and authentication as the PostgreSQL frontend.
 The source and regression cases remain uncompiled and unexecuted during Phase 1.

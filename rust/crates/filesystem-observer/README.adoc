@@ -1,5 +1,8 @@
 = Local filesystem provider observation
 
+Runs the filesystem ingestion observer process.
+Its band is `process`.
+
 `rtdb-filesystem-observer` mounts an isolated Linux FUSE filesystem over an empty backing directory and exposes cumulative counters on a loopback listener.
 Both packaged engines use this same measurement artifact.
 

@@ -1,5 +1,8 @@
 = S3 adapter
 
+Implements byte storage against Amazon S3.
+Its band is `backend`.
+
 `S3Config` and `S3Credentials` are immutable passive configuration values.
 `S3CredentialResolver` is a passive node-local alias lookup; alias secrets do not enter persisted database configuration.
 `open` constructs an owned native `object_store` client behind the shared immutable-publication adapter.

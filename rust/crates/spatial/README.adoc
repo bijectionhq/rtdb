@@ -1,0 +1,4 @@
+= rtdb-spatial
+
+Builds and reads spatial index artefacts.
+Its band is `fold`.

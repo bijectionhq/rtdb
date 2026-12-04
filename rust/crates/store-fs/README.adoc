@@ -1,0 +1,4 @@
+= rtdb-store-fs
+
+Implements byte storage using the local filesystem.
+Its band is `backend`.

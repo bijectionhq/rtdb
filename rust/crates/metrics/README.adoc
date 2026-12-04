@@ -1,5 +1,8 @@
 = Native telemetry source
 
+Records and exports runtime observations.
+Its band is `base`.
+
 `Registry` is a passive allocation owner shared by node services and frontend sessions.
 Its fixed counter and timer accumulators are updated synchronously under one lock.
 Metric snapshots retain their own execution-budget reservation after the registry or a source registration is dropped.

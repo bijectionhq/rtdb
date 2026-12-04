@@ -1,0 +1,4 @@
+= rtdb-fold
+
+Owns the installed index, catalog folds, held snapshots and persisted reads.
+Its band is `fold`.

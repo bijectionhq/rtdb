@@ -1,5 +1,8 @@
 = OpenJDK legacy Date
 
+Supplies Java-compatible date, time and value operations.
+Its band is `base`.
+
 `rtdb-java-date` owns the Java and Clojure compatibility primitives used by the native engine.
 The `legacy-date` feature includes the captured locale, legacy calendar and `SimpleDateFormat` paths used by Kafka Connect.
 The `arrow` feature enables the Arrow decimal-coefficient adapters.

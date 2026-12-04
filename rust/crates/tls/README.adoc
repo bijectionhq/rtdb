@@ -1,5 +1,8 @@
 = TLS key material
 
+Handles key stores and TLS material used by process and source adapters.
+Its band is `base`.
+
 `KeyStore` and its borrowed `Identity` values are passive immutable key material.
 Decoding completes on the caller and retains the caller's preallocated memory reservation.
 Private PKCS8 buffers and temporary PEM encodings are zeroized on release.

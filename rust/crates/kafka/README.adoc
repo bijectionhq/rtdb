@@ -1,5 +1,8 @@
 = Native Kafka client
 
+Provides the Kafka log backend and its client transport.
+Its band is `log`.
+
 Configuration properties merge bootstrap servers, the property map, then the ISO-8859-1 Java properties file.
 The documented PLAIN JAAS configuration and SCRAM username/password configuration translate to native SASL properties.
 JAAS lexical rules follow the pinned Java tokenizer: slash comments, Java control whitespace, quoted octal escapes and word/number boundaries.

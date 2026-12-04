@@ -1,5 +1,8 @@
 = Columnar values and retained pages
 
+Owns funded Arrow arrays, batches and column operations.
+Its band is `base`.
+
 Columnar builders and readers are passive call-owned transforms.
 `OwnedBatch`, `OwnedColumn`, and cloned Arrow arrays retain their allocation reservations independently of the query cursor.
 When a caller supplies a reservation, array slices sharing a buffer are charged for its capacity once.

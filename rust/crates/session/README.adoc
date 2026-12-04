@@ -1,5 +1,8 @@
 = Native authentication
 
+Owns authentication, connection state and caller-scoped reads and writes.
+Its band is `serve`.
+
 This crate implements the pinned `Authenticator`, `PasswordHash`, and `Principal` contracts using native Rust password hashing and HTTP.
 The source reference is `core/src/main/kotlin/xtdb/api/Authenticator.kt`, `PasswordHash.kt`, `core/src/main/clojure/xtdb/authn.clj`, and the corresponding upstream authentication tests.
 No authentication request or test has run in Phase 1.

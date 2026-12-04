@@ -1,0 +1,4 @@
+= rtdb-log
+
+Owns database log framing, fencing, witnessed time and Logkeeper integration.
+Its band is `log`.

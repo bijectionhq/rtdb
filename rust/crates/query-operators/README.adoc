@@ -1,5 +1,8 @@
 = rtdb-query-operators
 
+Owns compiled operator templates, join filters and spill cursors.
+Its band is `fold`.
+
 Relational rewrites, cardinality estimates, join ordering and optimizer column identifiers.
 The caller supplies table statistics and identifies which tables support MATCH evaluation in their scans.
 

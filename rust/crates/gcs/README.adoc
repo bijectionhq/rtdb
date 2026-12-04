@@ -1,5 +1,8 @@
 = Google Cloud Storage adapter
 
+Implements byte storage against Google Cloud Storage.
+Its band is `backend`.
+
 `GcsConfig` is an immutable passive value.
 `open` constructs a native storage client behind the shared immutable-publication adapter.
 The configured prefix and supplied storage-version and epoch root determine every object key.

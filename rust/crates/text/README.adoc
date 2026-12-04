@@ -1,0 +1,4 @@
+= rtdb-text
+
+Supplies the shared search tokenizer and text normalization.
+Its band is `base`.

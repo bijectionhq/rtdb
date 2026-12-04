@@ -1,5 +1,8 @@
 = Expression source implementation
 
+Evaluates typed scalar expressions and SQL values.
+Its band is `fold`.
+
 `evaluate_batch` accepts expressions compiled against the execution field view from `rtdb_columnar::execution_field_type`.
 Its borrowed Arrow input can retain unsigned physical fields; decoded cells and external parameters are admitted at their signed vector widths before evaluation.
 Input buffers remain unchanged and returned output fields use the compiled execution types.

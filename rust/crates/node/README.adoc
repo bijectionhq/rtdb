@@ -1,5 +1,8 @@
 = Node and session source
 
+Assembles local database attachments and connects them to session services.
+Its band is `serve`.
+
 Session control expressions and transaction characteristics use caller-owned asynchronous evaluation.
 BEGIN validates its preconditions and evaluates characteristics before publishing transaction state, so dropping a pending option evaluation leaves the session idle.
 Successful BEGIN still installs the same transaction characteristics atomically through `begin_with`.

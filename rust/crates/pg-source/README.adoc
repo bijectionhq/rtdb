@@ -1,5 +1,8 @@
 = Native PostgreSQL source
 
+Streams PostgreSQL change data through the external source port.
+Its band is `serve`.
+
 `rtdb-pg-source` imports an exported PostgreSQL snapshot and then consumes the slot's `pgoutput` stream through native Rust sockets.
 The source owns no JVM connection, subprocess, or background transport task.
 These sources and their test cases have not been compiled or executed.

@@ -1,5 +1,8 @@
 = Query execution source checkpoint
 
+Prepares and executes funded query plans and installs scan sources.
+Its band is `fold`.
+
 Scalar waits remain inside the cursor's active pull or opening future.
 Query and database cancellation each interrupt SLEEP; dropping a pull releases its timer without cancelling sibling cursors.
 Projection, filters, scan bounds, ordering, aggregates, correlated arguments and UNNEST use the same asynchronous evaluator.

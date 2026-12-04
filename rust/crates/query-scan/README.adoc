@@ -1,5 +1,8 @@
 = rtdb-query-scan
 
+Executes partition scans, page selection and bitemporal row resolution.
+Its band is `fold`.
+
 IID page planning, merge ordering and identity predicate narrowing, statistics-based pruning and resolved batch projection for scans.
 This crate also owns the passive scan source and delegated request values, dispatch ports and funded Arrow IPC frames.
 The scan source supplies persisted range metadata, funded page reads and read-ahead.

@@ -1,0 +1,4 @@
+= rtdb-store
+
+Defines byte transport and conditional register operations.
+Its band is `store`.

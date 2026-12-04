@@ -1,0 +1,4 @@
+= rtdb-edge
+
+Routes ingress and peer traffic to the selected cell member.
+Its band is `edge`.
