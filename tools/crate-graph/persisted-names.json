@@ -1204,7 +1204,6 @@
    "rtdb/invalid-valid-time",
    "rtdb/invalid-window",
    "rtdb/invalid-world-clock",
-   "rtdb/java-hash-map",
    "rtdb/jvm-half-float",
    "rtdb/key-home",
    "rtdb/key-reclamation",

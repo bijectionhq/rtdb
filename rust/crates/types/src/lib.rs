@@ -19,7 +19,6 @@ mod float_text;
 mod id;
 mod text_fingerprint;
 mod java_map;
-pub mod java_hash_map;
 mod logical;
 mod ordered;
 mod position;

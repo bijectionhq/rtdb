@@ -21,6 +21,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(storage): drop the three storage::Log capability flags nothing overrides` (w5-iface): run `cargo check --locked -p rtdb-storage -p rtdb-replication --tests`; nothing was compiled.
 - `test(e2e): a handoff, a failover, a restore, a pool move and a drop each end a session's placement` (ROLLDELIV-v2 token scope): run `cargo test -p rtdb-e2e --test scenarios ends_a_sessions_placement`; nothing was compiled. Park and wake are covered by `a_park_and_a_wake_on_the_same_node_end_a_sessions_placement` (23d93249e3); a declared loss has no test.
 - `test(e2e): an append in flight while a fork rolls the parent is never lost`: run `cargo test -p rtdb-e2e --test scenarios an_append_in_flight_while_a_fork_rolls_the_parent_is_never_lost` (x5); nothing was compiled.
+- `tidy(types): delete java_hash_map, which nothing uses` (cgmove): not built; run `cargo check --locked -p rtdb-types --tests`.
 
 ## Regressions
 

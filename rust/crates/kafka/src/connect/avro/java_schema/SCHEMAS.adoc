@@ -86,5 +86,5 @@ Nothing in this module establishes execution parity or resolves that conflict by
 link:sources.sha256[] pins 71 primary-source and notice entries: Apache Avro 1.11.4, Confluent AvroData 7.8.0, Temurin 25.0.1+8 and Jackson databind 2.16.0/2.21.7.
 link:source-profile.json[] records exact archive identities, the valid node domain, witnesses and producer boundary.
 link:COPYRIGHT[] retains every Java source's complete available pre-package prefix, and link:NOTICE-JACKSON[] retains both Jackson notices.
-Shared collection provenance remains in link:../../../../../types/src/java_hash_map/sources.sha256[the shared HashMap profile].
+The shared Java `HashMap` port and its provenance profile (`rust/crates/types/src/java_hash_map/`) were deleted after 29dbd2fa75 because no code used them.
 Existing Java name character-policy provenance remains in link:../names/sources.sha256[the canonical-name source profile].
