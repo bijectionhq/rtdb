@@ -141,9 +141,11 @@ contract DomainCollection {
 
     @invariant FilteredForkInheritsItsSelection
         -- A filtered fork prepares a child-owned catalog with the history of the byte keys in the requested prefix or half-open interval through its exact parent cut.
+        -- The child starts with depth zero and a closed active parent edge.
         -- The request digest binds the selection to the caller's retry key.
         -- The birth root records the selection, holds the parent checkpoint root bytes as evidence and names the filtered catalog for replay and collection.
         -- The child's writer commits the birth root's selection in the first batch, whose Exact seal authenticates the `Forked` record.
+        -- Replay validates that first record against the fold's immutable birth edge.
         -- The adapter's `Forked` receipt and each replay of it report the same selection.
         -- A node that cannot retrieve that root refuses the transition.
 

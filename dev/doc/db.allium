@@ -2771,12 +2771,14 @@ rule ForkReincarnatesCatalog {
     -- Derived indexes stand aside for the primary scan per partition: a scan of a partition whose file view holds a capped file consults no accelerator, and one whose view holds none does, whatever the other partitions hold.
     -- How many capped files each table's view still holds is the database's `restoring-indexes` status, reported as a metric per database and per table and on the trace of each scan whose accelerators stood aside.
     -- Compaction rewrites inherited files under any applicable cap.
-    -- Once all inherited current files have been rewritten, `ForkMaterialized` clears the caps, localizes the catalog pages and closes the active parent edge.
+    -- A sharing fork starts one level deeper than its parent's fold at the inherited root.
+    -- Once all inherited current files have been rewritten, `ForkMaterialized` clears the caps, localizes the catalog pages, closes the active parent edge and resets its depth to zero.
     -- A filtered fork writes the selected byte-key history through its exact parent cut into its own catalog before adopting its head.
+    -- That projected catalog is materialized at birth and opens at depth zero with a closed active parent edge.
     -- Its birth root authenticates that catalog and carries the immutable parent checkpoint root bytes used by RootFetch.
     -- A filtered child's first wake and log recovery use the catalog its birth root names.
     -- The child's first batch records the selection from its birth root in `Forked`, under the batch's Exact seal.
-    -- A replay from the birth root refuses a first record whose selection differs from the one in that root.
+    -- Replay checks the first record against the immutable birth edge and the birth root's selection.
     -- An erase the parent admits after c reaches the child through the parent's erase job, which reads the root the child reads and records successors the child follows.
     -- Until the job has run, the child's reads, flushes and compactions apply the parent's erase ledger by reference, its entries after c included: a read within `L_KEY` of the parent's writer advancing its masking mark, a flush or compaction at once (rtdb-multi.allium EraseCoversTheIssuerAndItsDescendants).
     when: ForkReincarnatesCatalog(parent_root, child)
@@ -2827,21 +2829,9 @@ value ColdRoot {
     -- A fork child's `Cold` head is at its basis's cap.
     -- While the child's newest root object is its birth root, collection walks the catalog it names.
     -- `Empty` stands at the empty chain on Logkeeper's `RootBasis::Empty`; a `ForkRoot` stands at the parent root's chain on `RootBasis::Fork`.
-    -- The bytes lead with format number 10, and a node refuses any other format.
+    -- Opening a root checks its effective depth against the fold's depth.
+    -- The bytes lead with format number 11, and a node refuses any other format.
     kind: empty | root | fork
-}
-
-rule ForkDepthBounded {
-    -- A fork child is one fork deeper than its parent, as the parent's fold carries it: a child woken and forked again before it cut a root of its own counts its own fork.
-    -- The depth is a fold field, so a replay from any root keeps it, and opening a root whose depth is not its fold's is a fault.
-    -- A materialized fork has depth zero, and its next child starts at depth one.
-    -- See: fold/src/meta/fold_meta/fork_child.rs, writer/src/multi/fork.rs (Forks::fork_root, cold_fork_point, fork_cold)
-    when: ForkRequested(parent, child)
-
-    requires: parent.fold_meta.fork_depth + 1 <= 8
-
-    ensures:
-        child.fold_meta.fork_depth = parent.fold_meta.fork_depth + 1
 }
 
 rule WriterOpensOnWonHead {

@@ -208,7 +208,8 @@ pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoo
     let mut meta = catalog.fold_meta::<FoldMeta>()?.ok_or_else(|| refused("the filtered root records no fold metadata"))?;
     FormatFloor::require(meta.format_floor().into())?;
     let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(fork.parent), through: Pos(fork.at) }, evidence: fork.root };
-    if meta.lineage().edge() != Some(edge) || meta.head().basis != Basis::new(*image.owner.as_bytes(), fork.at)
+    if meta.lineage().birth_edge() != Some(edge) || meta.lineage().fork_depth() != 0
+        || meta.head().basis != Basis::new(*image.owner.as_bytes(), fork.at)
         || catalog.at() != Pos(fork.at)
     {
         return Err(refused("the filtered root does not match the fork it belongs to"));

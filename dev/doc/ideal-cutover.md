@@ -307,6 +307,8 @@ Recovery uses the cutoff in the publication to reproduce the same metadata and d
 Compaction rewrites inherited current files even for a fork taken at the head.
 The materialized fold closes its active parent edge and resets fork depth to zero.
 The child rewrites inherited catalog pages under its own database ID and preserves the original birth evidence for retained cuts.
+Filtered forks publish a child-owned catalog at birth and open at depth zero.
+Their first log batch proves the original parent cut and selection from the immutable birth evidence.
 Each birth record names the family's key directly.
 
 

@@ -28,7 +28,7 @@ async fn fork_byte_rows(database: &MultiDatabase) -> Vec<(Vec<u8>, Vec<u8>)> {
 }
 
 #[tokio::test]
-async fn a_filtered_fork_keeps_its_cut_rows_through_parent_collection_and_child_wake() {
+async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collection_and_child_wake() {
     use rtdb_types::applied_cut::Cut;
     use rtdb_fold::meta::{DEFAULT_HISTORY_WINDOW};
     use rtdb_fold::persisted::history::ForkFrom;
@@ -52,6 +52,7 @@ async fn a_filtered_fork_keeps_its_cut_rows_through_parent_collection_and_child_
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &range, cut).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
     assert_eq!(fork.catalog_owner(), CHILD);
+    assert_eq!(birth.depth().unwrap(), 0);
     let parent_files = table_files(&parked.head().catalog, &bytes_table()).await;
     assert!(!parent_files.is_empty());
     put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
@@ -61,6 +62,9 @@ async fn a_filtered_fork_keeps_its_cut_rows_through_parent_collection_and_child_
     let expected = vec![(b"left/a".to_vec(), b"at cut".to_vec())];
     let cold_child = cell.reader(CHILD).await;
     assert_eq!(fork_byte_rows(&cold_child).await, expected);
+    let cold_head = cold_child.head();
+    assert_eq!(cold_head.meta.lineage().fork_depth(), 0);
+    assert_eq!(cold_head.meta.lineage().edge(), None);
     let child_files = table_files(&cold_child.head().catalog, &bytes_table()).await;
     assert!(!child_files.is_empty());
     assert!(child_files.iter().all(|file| !parent_files.contains(file)));
@@ -74,6 +78,7 @@ async fn a_filtered_fork_keeps_its_cut_rows_through_parent_collection_and_child_
     assert!(present(&cell, &child_files).await);
     let writer = cell.writer(CHILD, 1).await;
     assert_eq!(fork_byte_rows(&writer).await, expected);
+    assert_eq!(writer.head().meta.lineage().fork_depth(), 0);
     let seat = writer.db_log.seat().unwrap();
     let segment = seat.segment();
     let at = segment.genesis.base;

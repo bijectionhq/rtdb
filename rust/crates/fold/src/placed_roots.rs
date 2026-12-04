@@ -76,8 +76,8 @@ pub enum ForkCut {
 /// A fork child's root: `parent`'s publication at `at` with top-page digest `root`, which the child inherits, read as of
 /// its `cut`. The child's `RootBasis::Fork` names the checkpoint of the parent root object holding that publication and
 /// caps it at `at`, the one copy of the cap; the child's log starts a fresh chain there.
-/// `depth` is the child's, its parent's plus one. `window` is the child's history window from its birth, which its
-/// creator chose; the parent's does not carry over.
+/// `depth` counts the inherited chain before any projection into a child-owned catalog.
+/// `window` is the history window the creator chose for the child.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForkRoot {
     pub parent: Uuid,
@@ -306,7 +306,7 @@ impl ColdRoot {
 
     pub fn depth(&self) -> u32 {
         match self {
-            Self::Empty { .. } => 0,
+            Self::Empty { .. } | Self::Fork(ForkRoot { filtered: Some(_), .. }) => 0,
             Self::Root(root) => root.depth,
             Self::Fork(fork) => fork.depth,
         }
@@ -796,6 +796,7 @@ mod tests {
             }),
             ..fork.clone()
         });
+        assert_eq!(filtered.depth(), 0);
         for cold in [ColdRoot::Empty { window: DAY, lost: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, loss, filtered] {
             assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
         }
