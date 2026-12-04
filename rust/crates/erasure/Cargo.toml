@@ -34,6 +34,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-testkit.workspace = true
 rtdb-writer = { workspace = true, features = ["test-util"] }
 rtdb-search.workspace = true
 

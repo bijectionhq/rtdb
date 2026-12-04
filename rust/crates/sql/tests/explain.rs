@@ -137,7 +137,7 @@ fn materialized_cte_rejects_postfix_forms_in_every_lexical_scope() {
 #[tokio::test]
 async fn optimized_scan_predicate_runs_after_latest_visible_version_resolution() {
     let memory = MemoryBudget::new(1 << 27);
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     for (tx, value) in [(0, 1), (1, 2)] {
         let mut transaction = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(tx), system_time: Timestamp(tx + 1) }, Arc::clone(&memory)).unwrap();
         transaction.put(TableRef::new("public", "history"), StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::I64(value))]), Interval::ALL).unwrap();
@@ -153,7 +153,7 @@ async fn optimized_scan_predicate_runs_after_latest_visible_version_resolution()
 #[tokio::test]
 async fn api_test_explain_projection_rename_and_scan_predicate_describe_executed_columns() {
     let memory = MemoryBudget::new(1 << 27);
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut transaction = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: Timestamp(1) }, Arc::clone(&memory)).unwrap();
     transaction.put(TableRef::new("public", "foo"), StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::Utf8("one".into())), ("unused".into(), Value::I64(99))]), Interval::ALL).unwrap();
     state.apply(&transaction.stage().unwrap()).unwrap();

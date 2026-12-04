@@ -323,7 +323,7 @@ mod tests {
         let memory = MemoryBudget::new(64 << 20);
         Catalogs {
             store: Arc::new(MemoryStore::default()), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
-            fold_meta_limits: FoldMetaLimits::default(), lineage_keys: rtdb_types::LineageKeys::for_tests(),
+            fold_meta_limits: FoldMetaLimits::default(), lineage_keys: rtdb_testkit::keys::lineage_keys(),
             adapter_receipt_retention: rtdb_tx::transact::ADAPTER_RECEIPT_RETENTION,
             successors: Arc::new(NoneFollowed),
         }

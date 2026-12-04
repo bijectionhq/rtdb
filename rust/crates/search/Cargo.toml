@@ -52,7 +52,6 @@ rtdb-index-meta.workspace = true
 rtdb-metrics.workspace = true
 rtdb-vector.workspace = true
 rtdb-testkit.workspace = true
-rtdb-types = { workspace = true, features = ["test-key"] }
 object_store = { workspace = true, features = ["aws", "azure", "gcp"] }
 rtdb-storage = { workspace = true, features = ["remote"] }
 

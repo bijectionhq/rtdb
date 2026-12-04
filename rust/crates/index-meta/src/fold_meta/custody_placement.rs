@@ -404,7 +404,7 @@ pub(super) fn placement_conflict() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use rtdb_format::data::StoredOperation;
-    use rtdb_types::{LineageKeys, StructFields, Timestamp, Value};
+    use rtdb_types::{StructFields, Timestamp, Value};
 
     use super::*;
     use crate::fold_meta::FoldMetaEffect;
@@ -417,7 +417,7 @@ mod tests {
     fn a_placed_row_is_found_by_the_keyed_iid_its_occurrence_folded() -> Result<()> {
         let secrets = TableRef::new("public", "secrets");
         let catalog = TableCatalog::default().with_entries_for([secrets.clone()])?;
-        let key = LineageKeys::for_tests();
+        let key = rtdb_testkit::keys::lineage_keys();
         let (group, written, envelope) = ([5; 16], Basis::new([1; 16], 1), b"sealed".to_vec());
         let meta = FoldMeta::new([1; 16]).advance(Cut { basis: written, system_time: Timestamp(1) })?
             .apply(FoldMetaEffect::CreateCustodyGroup { group })?

@@ -480,16 +480,17 @@ fn schema_sources_bound<'a>(
 #[test]
 fn the_store_key_index_refuses_iids_derived_from_its_id() {
     let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()),
-        Arc::new(LiveIndex::new(None, rtdb_trie::TrieConfig::default())), LineageKeys::for_tests());
+        Arc::new(LiveIndex::new(None, rtdb_trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
     let refused = snapshot.id_iids(&crate::store::store_keys_table()).unwrap_err();
     assert_eq!(refused.code, "rtdb.index/store-keys-not-id-keyed");
     assert!(snapshot.id_iids(&crate::store::store_table()).is_ok());
 }
 
 
+#[cfg(test)]
 #[test]
 fn column_types_are_joined_again_under_another_table_catalog() {
-    let state = crate::PartitionState::empty(Default::default(), LineageKeys::for_tests()).unwrap();
+    let state = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(10) };
     let mut transaction = crate::live::TransactionBuffer::new(state.value().snapshot(), key, rtdb_columnar::MemoryBudget::new(1 << 24)).unwrap();
     let table = TableRef::new("public", "docs");
@@ -499,17 +500,18 @@ fn column_types_are_joined_again_under_another_table_catalog() {
     let types = applied.column_types(&table);
     assert_eq!(types, applied.column_types_for(&table, applied.column_names(&table)));
     assert!(types.get("v").is_some());
-    let other = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::clone(&applied.visible.durable), LineageKeys::for_tests());
+    let other = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::clone(&applied.visible.durable), rtdb_testkit::keys::lineage_keys());
     assert_eq!(other.column_types(&table), other.column_types_for(&table, other.column_names(&table)));
 }
 
+#[cfg(test)]
 #[test]
 fn ordered_index_snapshot_memos_follow_the_captured_basis() {
     #[derive(Default)]
     struct Memo;
     let transaction = TransactionKey { tx_id: rtdb_types::TxId(1), system_time: Timestamp(10) };
     let live = LiveIndex::new(Some(transaction), rtdb_trie::TrieConfig::default());
-    let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::new(live), LineageKeys::for_tests());
+    let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::new(live), rtdb_testkit::keys::lineage_keys());
     let memo = snapshot.memo::<Memo>();
     assert!(Arc::ptr_eq(&memo, &snapshot.clone().memo::<Memo>()));
     assert!(Arc::ptr_eq(&memo, &snapshot.clone().with_catalog_publication(None).memo::<Memo>()));

@@ -544,10 +544,10 @@ mod tests {
     use rtdb_format::metadata::LeafColumns;
     use rtdb_types::{EntityId, StructFields, TableIids};
 
-    fn seed() -> StatsSeed { StatsSeed::for_tests() }
+    fn seed() -> StatsSeed { rtdb_testkit::keys::stats_seed() }
     fn seeded() -> SeededBloom { SeededBloom { seed: seed(), filter: BloomFilter::default() } }
 
-    fn probe_iids() -> TableIids { rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")) }
+    fn probe_iids() -> TableIids { rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")) }
     use std::sync::Arc;
 
     #[test]

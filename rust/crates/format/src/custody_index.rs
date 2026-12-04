@@ -331,7 +331,7 @@ mod tests {
         for seed in 0..256u64 {
             let groups = if seed % 4 == 0 { 255 } else { 1 + (seed % 9) as u8 };
             let (pages, held) = random_file(seed, groups, 1 + (seed % 5) as usize);
-            let mut metadata = crate::metadata::MetadataBuilder::new(false, true, rtdb_types::StatsSeed::for_tests());
+            let mut metadata = crate::metadata::MetadataBuilder::new(false, true, rtdb_testkit::keys::stats_seed());
             for page in &pages { metadata.write_leaf(page).unwrap(); }
             let index = metadata.custody();
             assert!(held.iter().all(|group| index.may_hold(group)), "seed {seed}: {index:?} omits one of {held:?}");

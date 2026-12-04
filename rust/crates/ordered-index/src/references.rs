@@ -414,7 +414,7 @@ mod tests {
     #[test]
     fn arrow_posting_fences_share_reserved_bytes_without_changing_full_identities() {
         let first = EntityId::String("entity".into());
-        let iid = rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&first);
+        let iid = rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&first);
         let last = EntityId::Uuid(iid.0);
         let first = Address::new(iid, first.handle_bytes().into());
         let last = Address::new(iid, last.handle_bytes().into());

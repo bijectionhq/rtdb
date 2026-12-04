@@ -438,7 +438,7 @@ mod bulk_tests {
         let values = [Value::Null, Value::Keyword(Keyword::from_name("ns/x")), Value::Binary(vec![0, 0xff]), Value::Uuid([3; 16])];
         let field = rtdb_columnar::to_field("id", &logical).unwrap();
         let array = rtdb_columnar::build_array(&logical, &values).unwrap();
-        let seed = StatsSeed::for_tests();
+        let seed = rtdb_testkit::keys::stats_seed();
         let mut expected = BloomFilter::default();
         let mut actual = BloomFilter::default();
         for (row, value) in values.iter().enumerate() {
@@ -465,14 +465,14 @@ mod bulk_tests {
         ]).unwrap();
         let field = Field::new("id", array.data_type().clone(), false);
         let expected = rtdb_columnar::read_value(&field, &array, 0).unwrap_err();
-        let actual = BloomFilter::default().insert_cell(&field, &array, 0, StatsSeed::for_tests()).unwrap_err();
+        let actual = BloomFilter::default().insert_cell(&field, &array, 0, rtdb_testkit::keys::stats_seed()).unwrap_err();
         assert_eq!(actual, expected);
     }
 
     #[test]
     fn selected_byte_cells_produce_the_same_bloom_bytes_as_individual_inserts() {
         let field = Field::new("sku", arrow_schema::DataType::Utf8, true);
-        let seed = StatsSeed::for_tests();
+        let seed = rtdb_testkit::keys::stats_seed();
         for len in [128, 1024] {
             let array = arrow_array::StringArray::from_iter(
                 (0..len).map(|row| (row % 7 != 0).then(|| format!("sku-{}", row % 500))),
@@ -491,7 +491,7 @@ mod bulk_tests {
     #[test]
     fn positions_added_in_bulk_set_the_same_bits_as_values_added_one_by_one() {
         let values: Vec<Value> = (0..5000).map(|index| if index % 7 == 0 { Value::Utf8(format!("k{}", index % 300)) } else { Value::I64(index % 1000) }).collect();
-        let seed = StatsSeed::for_tests();
+        let seed = rtdb_testkit::keys::stats_seed();
         let mut single = BloomFilter::default();
         for value in &values { single.insert_value(value, seed).unwrap(); }
         let mut bulk = BloomFilter::default();

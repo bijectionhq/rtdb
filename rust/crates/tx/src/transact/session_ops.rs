@@ -182,10 +182,10 @@ fn catalog_row(catalog: &TableRef) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_index::{PartitionState, TransactionBuffer};
-    use rtdb_types::{LineageKeys, TransactionKey, TxId};
+    use rtdb_types::{TransactionKey, TxId};
 
     fn buffer(system_time: Timestamp) -> TransactionBuffer {
-        let partition = PartitionState::empty(Default::default(), LineageKeys::for_tests()).unwrap();
+        let partition = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let memory = rtdb_columnar::MemoryBudget::new(64 << 20);
         TransactionBuffer::new(partition.snapshot(), TransactionKey { tx_id: TxId(0), system_time }, memory).unwrap()
     }
@@ -201,7 +201,7 @@ mod tests {
         buffer.delete(docs(), &EntityId::Integer(2), Interval::new(Timestamp(10), Timestamp::MAX).unwrap()).unwrap();
         let staged = buffer.stage().unwrap();
         let unnamed = unnamed_entities(&staged).unwrap();
-        let two = LineageKeys::for_tests().table(&docs()).of(&EntityId::Integer(2));
+        let two = rtdb_testkit::keys::lineage_keys().table(&docs()).of(&EntityId::Integer(2));
         assert_eq!(unnamed, BTreeMap::from([(docs(), BTreeSet::from([two]))]), "the deleted entity is named by iid alone");
         let ids = BTreeMap::from([(docs(), BTreeMap::from([(two, EntityId::Integer(2))]))]);
         let ops = session_ops(&staged, &ids, |_| None).unwrap();
@@ -232,7 +232,7 @@ mod tests {
         dropping.delete(catalog.clone(), &EntityId::String("body_text".into()), Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
         let dropping = dropping.stage().unwrap();
         let unnamed = unnamed_entities(&dropping).unwrap();
-        let iid = LineageKeys::for_tests().table(&catalog).of(&EntityId::String("body_text".into()));
+        let iid = rtdb_testkit::keys::lineage_keys().table(&catalog).of(&EntityId::String("body_text".into()));
         assert_eq!(unnamed, BTreeMap::from([(catalog.clone(), BTreeSet::from([iid]))]));
         let ids = BTreeMap::from([(catalog, BTreeMap::from([(iid, EntityId::String("body_text".into()))]))]);
         let ops = session_ops(&dropping, &ids, |name| (name == "body_text").then(docs)).unwrap();

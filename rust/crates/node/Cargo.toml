@@ -83,7 +83,6 @@ rtdb-search.workspace = true
 rtdb-testkit.workspace = true
 rtdb-text.workspace = true
 rtdb-trie.workspace = true
-rtdb-types = { workspace = true, features = ["test-key"] }
 rtdb-lineage.workspace = true
 rtdb-identity.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

@@ -268,7 +268,7 @@ fn outer_build_estimates_use_catalog_rows_and_preserve_unknown_live_only_counts(
             None => TableCatalog::default(),
             Some(rows) => TableCatalog::default().fold(&BTreeMap::from([(table_name.clone(),TableMeta { row_count: rows,..Default::default() })])).unwrap(),
         };
-        let snapshot = Snapshot::new(Arc::new(TrieCatalog::new(1 << 20).unwrap()),Arc::new(catalog),Arc::new(LiveIndex::new(None, rtdb_trie::TrieConfig::default())), rtdb_types::LineageKeys::for_tests());
+        let snapshot = Snapshot::new(Arc::new(TrieCatalog::new(1 << 20).unwrap()),Arc::new(catalog),Arc::new(LiveIndex::new(None, rtdb_trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
         let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(snapshot), Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20)));
         let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false).unwrap();
         let context = QueryContext::new(catalog,MemoryBudget::new(1 << 24),Timestamp(0),"UTC",QueryOptions::default(),&CancellationToken::new()).unwrap();
@@ -385,7 +385,7 @@ fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
     assert!(key.cached(3).is_none());
     assert_eq!(key.equal_at(&key, 0, false, context, None).unwrap(), Some(true));
     assert_eq!(key.equal_at(&key, 3, false, context, None).unwrap(), None);
-    let seed = rtdb_types::StatsSeed::for_tests();
+    let seed = rtdb_testkit::keys::stats_seed();
     let bloom = rtdb_query_set_keys::direct_bloom_hashes(&batch.columns[2], 0, seed).unwrap();
     assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&timestamp, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&timestamp, seed.bloom.1).unwrap()));
     drop(key);

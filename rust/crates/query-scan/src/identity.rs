@@ -151,7 +151,7 @@ mod tests {
     fn an_id_equality_or_disjunction_narrows_the_scan_only_when_every_value_names_known_iids() {
         let id = Field { id: ColumnId(0), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) };
         let table = rtdb_plan::TableBinding { name: QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") }, oid: None, columns: Default::default() };
-        let iids = rtdb_types::LineageKeys::for_tests().table(&table.name.table);
+        let iids = rtdb_testkit::keys::lineage_keys().table(&table.name.table);
         let scan = |predicate: Expr| Scan { table: table.clone(), columns: vec![id.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
             clamp_valid_time: false, iids: None, predicates: vec![predicate], top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() };
         let equals = |value: Expr| Expr::binary(rtdb_plan::BinaryOp::Eq, id.expression(), value);
@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn keyword_and_uuid_id_equalities_select_the_one_keyed_iid_their_table_writes() {
         let table = rtdb_plan::TableBinding { name: QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") }, oid: None, columns: Default::default() };
-        let iids = rtdb_types::LineageKeys::for_tests().table(&table.name.table);
+        let iids = rtdb_testkit::keys::lineage_keys().table(&table.name.table);
         let scan = |data_type: ScalarType, value: Expr| {
             let id = Field { id: ColumnId(0), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(data_type) };
             Scan { table: table.clone(), columns: vec![id.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,

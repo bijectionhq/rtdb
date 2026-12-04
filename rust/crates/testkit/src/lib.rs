@@ -2,6 +2,7 @@
 
 pub mod cell;
 pub mod identity;
+pub mod keys;
 pub mod placed;
 pub mod snapshot;
 pub mod visible_rows;

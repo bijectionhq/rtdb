@@ -426,7 +426,7 @@ fn receipt_erasure_iids_match_raw_value_id_semantics() -> Result<()> {
     let field = to_field("_id", &ty)?;
     let array = build_array(&ty, &values)?;
     let reader = ColumnReader::new(&field)?;
-    let iids = rtdb_types::LineageKeys::for_tests().table(&TableRef::new("xt", "txs"));
+    let iids = rtdb_testkit::keys::lineage_keys().table(&TableRef::new("xt", "txs"));
     for row in 0..values.len() {
         let expected = read_value(&field, array.as_ref(), row).and_then(|value| value.entity_id()).map(|id| iids.of(&id));
         assert_eq!(receipt_erasure_iid(&iids, &reader, array.as_ref(), row), expected);

@@ -465,7 +465,7 @@ mod tests {
         use rtdb_types::object_keys::TrieKey;
         use rtdb_types::{kernel::Pos, TableRef};
 
-        let state = crate::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = crate::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let table = TableRef::new("public", "docs");
         let key = TrieKey::l0(Pos(0)).unwrap();
         let source = crate::CatalogTrie::notification(key.clone(), 1024, None).unwrap();

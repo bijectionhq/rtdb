@@ -402,7 +402,7 @@ mod tests {
             let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
             let head = HeadState::empty(
                 rtdb_types::object_keys::legacy_database_id(Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), &store,
-                rtdb_index::catalog::pages::read::PageCache::new(MemoryBudget::new(1 << 20)), Default::default(), rtdb_types::LineageKeys::for_tests(),
+                rtdb_index::catalog::pages::read::PageCache::new(MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys(),
             );
             let storage = Arc::new(BufferPool::new(store, 1 << 20));
             let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));

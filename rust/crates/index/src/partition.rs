@@ -418,7 +418,7 @@ mod tests {
         use rtdb_storage::{MemoryStore, ObjectStore};
         let flushed = TransactionKey { tx_id: TxId(1), system_time: Timestamp(1_000) };
         let state = PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), TableCatalog::default().with_system_tables().unwrap(),
-            Some(flushed), TrieConfig::default(), LineageKeys::for_tests()));
+            Some(flushed), TrieConfig::default(), rtdb_testkit::keys::lineage_keys()));
         assert!(state.read(state.snapshot()).is_err(), "a partition with no installed root has no floor to read under");
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -426,7 +426,7 @@ mod tests {
         fold.fold_publish(Timestamp(1_000), std::time::Duration::from_micros(500), None);
         let catalog = BoundedCatalog::empty(
             rtdb_types::kernel::DatabaseId([7; 32]), state.value().table_catalog().as_ref().clone(), &store,
-            LineageKeys::for_tests().object_names().clone(), crate::catalog::pages::read::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
+            rtdb_testkit::keys::lineage_keys().object_names().clone(), crate::catalog::pages::read::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
         ).with_fold(fold);
         let meta = FoldMeta::new([7; 16])
             .advance(rtdb_index_meta::Cut { basis: rtdb_types::rtdb_v1::Basis::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();
@@ -442,7 +442,7 @@ mod tests {
     fn the_published_snapshot_keeps_its_published_checkpoint() {
         use rtdb_types::{StorageEpoch, StorageVersion};
 
-        let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let cut = CatalogCut {
             storage_version: StorageVersion(1), storage_epoch: StorageEpoch(0),
             replica_epoch: StorageEpoch(0), through: ReplicaPosition(5),
@@ -470,7 +470,7 @@ mod tests {
     fn a_frozen_cut_is_absorbed_while_later_writes_stay_live() {
         use rtdb_columnar::MemoryBudget;
         use rtdb_types::{Interval, StructFields, Value};
-        let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let table = TableRef::new("public", "docs");
         let write = |id: i64| {
             let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(10 + id) };
@@ -488,7 +488,7 @@ mod tests {
 
     #[test]
     fn a_reader_of_a_superseded_catalog_never_protects_a_garbage_trie() {
-        let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let reader = state.snapshot();
         let collection = state.trie_collection();
         assert!(Arc::ptr_eq(collection.current().trie_catalog(), reader.trie_catalog_ref()),
@@ -501,7 +501,7 @@ mod tests {
     fn definitions_resolved_concurrently_take_distinct_ordinals_in_commit_order() {
         use rtdb_columnar::MemoryBudget;
         use rtdb_types::{EntityId, Interval, StructFields, Value};
-        let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let definitions = TableRef::new("xt", "search_indexes");
         let row = |name: &str, version: i64| StructFields::from([
             ("_id".into(), Value::Utf8(name.into())), ("version".into(), Value::I64(version)),
@@ -532,7 +532,7 @@ mod tests {
     fn a_definition_row_that_sets_its_own_ordinal_is_refused() {
         use rtdb_columnar::MemoryBudget;
         use rtdb_types::{AnomalyCategory, Interval, StructFields, Value};
-        let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(10) };
         for table in [TableRef::new("xt", "search_indexes"), TableRef::new("xt", "vector_indexes")] {
             let mut tx = crate::TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
@@ -549,7 +549,7 @@ mod tests {
     fn a_write_that_no_longer_follows_the_live_index_is_refused_and_leaves_it_unchanged() {
         use rtdb_columnar::MemoryBudget;
         use rtdb_types::{Interval, StructFields, Value};
-        let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let table = TableRef::new("public", "docs");
         let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(10) };
         let mut transaction = crate::TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();

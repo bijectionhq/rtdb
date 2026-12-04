@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn a_count_row_reads_back_as_the_count_it_was_written_from() -> Result<()> {
-        let group = CountedGroup::keyed(&LineageKeys::for_tests(), &table(), "per_room", 7, b"r1");
+        let group = CountedGroup::keyed(&rtdb_testkit::keys::lineage_keys(), &table(), "per_room", 7, b"r1");
         let count = GroupCount::default().merged(&[(Timestamp::MIN, 2), (Timestamp(50), -1)], Timestamp(10))?;
         let cells = count.cells(&group);
         assert_eq!(cells.get("_id").unwrap().owned_entity_id()?, group.id());
@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn a_count_row_holds_no_group_key() {
-        let group = CountedGroup::keyed(&LineageKeys::for_tests(), &table(), "per_room", 7, b"room-salary");
+        let group = CountedGroup::keyed(&rtdb_testkit::keys::lineage_keys(), &table(), "per_room", 7, b"room-salary");
         let encoded = bincode::serialize(&group).unwrap();
         assert!(!encoded.windows(b"room-salary".len()).any(|window| window == b"room-salary"));
         let EntityId::Binary(id) = group.id() else { panic!("a count row is keyed by bytes") };

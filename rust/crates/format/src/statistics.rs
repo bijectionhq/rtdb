@@ -609,7 +609,7 @@ mod tests {
                     (26, 0, 0, None),
                 ] {
                     let mut columns = Vec::new();
-                    column_metadata(&field, &runs.slice(start, len), true, false, StatsSeed::for_tests(), &mut columns).unwrap();
+                    column_metadata(&field, &runs.slice(start, len), true, false, rtdb_testkit::keys::stats_seed(), &mut columns).unwrap();
                     assert_eq!(columns[0].field("count"), Some(&Value::I64(count)));
                     let numbers = columns[0].field("numbers").unwrap();
                     for name in ["min", "max"] {
@@ -634,14 +634,14 @@ mod tests {
         let keys = BinaryArray::from(vec![Some(&b"m"[..]), None, Some(&b"c"[..]), Some(long.as_slice())]);
         let field = Field::new("_id", DataType::Binary, true);
         let mut columns = Vec::new();
-        column_metadata(&field, &keys, true, false, StatsSeed::for_tests(), &mut columns).unwrap();
+        column_metadata(&field, &keys, true, false, rtdb_testkit::keys::stats_seed(), &mut columns).unwrap();
         let leaf = crate::metadata::LeafColumns::new(columns);
         let statistics = leaf.statistics().unwrap();
         let bounds = statistics.root_column("_id").unwrap().byte_bounds().unwrap();
         assert_eq!(bounds, (&b"c"[..], &b"m"[..]));
 
         let mut columns = Vec::new();
-        column_metadata(&field, &BinaryArray::from(vec![Some(long.as_slice())]), true, false, StatsSeed::for_tests(), &mut columns).unwrap();
+        column_metadata(&field, &BinaryArray::from(vec![Some(long.as_slice())]), true, false, rtdb_testkit::keys::stats_seed(), &mut columns).unwrap();
         let leaf = crate::metadata::LeafColumns::new(columns);
         let statistics = leaf.statistics().unwrap();
         let (min, max) = statistics.root_column("_id").unwrap().byte_bounds().unwrap();
@@ -688,7 +688,7 @@ mod tests {
         ));
         let field = Field::new("outer", outer.data_type().clone(), true);
         let mut columns = Vec::new();
-        column_metadata(&field, &outer, true, true, StatsSeed::for_tests(), &mut columns).unwrap();
+        column_metadata(&field, &outer, true, true, rtdb_testkit::keys::stats_seed(), &mut columns).unwrap();
 
         let encoded = &columns[0];
         assert_eq!(encoded.field("col-name"), Some(&Value::Utf8("encoded".into())));
@@ -696,7 +696,7 @@ mod tests {
         assert_eq!(encoded.field("numbers").unwrap().field("max"), Some(&Value::Null));
         let mut bloom = BloomFilter::default();
         for value in ["first", "second"] {
-            bloom.insert_value(&Value::Utf8(value.into()), StatsSeed::for_tests()).unwrap();
+            bloom.insert_value(&Value::Utf8(value.into()), rtdb_testkit::keys::stats_seed()).unwrap();
         }
         assert_eq!(encoded.field("bytes").unwrap().field("bloom"), Some(&Value::Binary(bloom.to_bytes().unwrap())));
     }
@@ -713,7 +713,7 @@ mod tests {
         for (nullable, max) in [(true, 7.0), (false, 999.0)] {
             let field = Field::new("root", array.data_type().clone(), nullable);
             columns.clear();
-            column_metadata(&field, &array, true, false, StatsSeed::for_tests(), &mut columns).unwrap();
+            column_metadata(&field, &array, true, false, rtdb_testkit::keys::stats_seed(), &mut columns).unwrap();
             assert_eq!(columns[0].field("numbers").unwrap().field("max"), Some(&Value::F64(max)));
         }
     }
@@ -762,7 +762,7 @@ mod tests {
             let field = rtdb_columnar::to_field("d", &value.logical_type()).unwrap();
             let array = rtdb_columnar::copy_array(&value.logical_type(), &[value]).unwrap();
             let mut columns = Vec::new();
-            column_metadata(&field, array.as_ref(), true, false, StatsSeed::for_tests(), &mut columns).unwrap();
+            column_metadata(&field, array.as_ref(), true, false, rtdb_testkit::keys::stats_seed(), &mut columns).unwrap();
             let Value::Struct(column) = &columns[0] else { panic!("Expected column metadata"); };
             let Value::Struct(numbers) = &column["numbers"] else { panic!("Expected numeric statistics"); };
             let Value::F64(min) = numbers["min"] else { panic!("Expected the minimum"); };
@@ -808,14 +808,14 @@ mod float_list_tests {
             Some(ScalarBuffer::from(vec![0, 0, 0, 1, 1])), vec![sets, more_sets, texts]).unwrap();
         let field = Field::new("payload", union.data_type().clone(), false);
         let mut actual = Vec::new();
-        column_metadata(&field, &union, true, true, StatsSeed::for_tests(), &mut actual).unwrap();
+        column_metadata(&field, &union, true, true, rtdb_testkit::keys::stats_seed(), &mut actual).unwrap();
         let scalar_count = (0..union.len()).filter(|&row| {
             !matches!(rtdb_columnar::read_value(&field, &union, row).unwrap(), Value::Null | Value::Undefined)
         }).count();
         assert_eq!(scalar_count, 3);
         let mut bloom = BloomFilter::default();
-        bloom.insert_value(&Value::Utf8("word".into()), StatsSeed::for_tests()).unwrap();
-        bloom.insert_value(&Value::Null, StatsSeed::for_tests()).unwrap();
+        bloom.insert_value(&Value::Utf8("word".into()), rtdb_testkit::keys::stats_seed()).unwrap();
+        bloom.insert_value(&Value::Null, rtdb_testkit::keys::stats_seed()).unwrap();
         let mut expected = actual.clone();
         let Value::Struct(root) = expected.last_mut().unwrap() else { unreachable!() };
         root.insert("count".into(), Value::I64(scalar_count as i64));

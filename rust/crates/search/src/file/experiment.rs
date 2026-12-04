@@ -109,7 +109,7 @@ mod tests {
     #[test]
     fn exact_bounds_cover_every_score_and_order_uniform_windows_by_sql_id() {
         let columns = ["body".to_string()];
-        let ids: std::collections::BTreeMap<_, _> = (-512..512).map(|id| (rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), id)).collect();
+        let ids: std::collections::BTreeMap<_, _> = (-512..512).map(|id| (rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), id)).collect();
         let rows: Vec<_> = ids.keys().map(|iid| SearchRow {
             position: None,
             identity: None, iid: iid.0,

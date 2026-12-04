@@ -520,7 +520,7 @@ mod tests {
 
     #[test]
     fn cluster_fanout_leaves_room_for_range_and_decode_bytes() -> Result<()> {
-        let snapshot = rtdb_index::PartitionValue::loaded(Default::default(), Default::default(), None, Default::default(), rtdb_types::LineageKeys::for_tests()).snapshot();
+        let snapshot = rtdb_index::PartitionValue::loaded(Default::default(), Default::default(), None, Default::default(), rtdb_testkit::keys::lineage_keys()).snapshot();
         let storage = Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 0));
         let memory = MemoryBudget::new(65_536);
         let cancellation = CancellationToken::new();
@@ -687,7 +687,7 @@ mod tests {
         assert_eq!(scores.by_iid.len(), 70);
         assert_eq!(scores.by_iid[&iid(64)], 64.0);
 
-        let snapshot = rtdb_index::PartitionValue::loaded(Default::default(), Default::default(), None, Default::default(), rtdb_types::LineageKeys::for_tests()).snapshot();
+        let snapshot = rtdb_index::PartitionValue::loaded(Default::default(), Default::default(), None, Default::default(), rtdb_testkit::keys::lineage_keys()).snapshot();
         let storage = Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 0));
         let cancellation = CancellationToken::new();
         let point = Interval::at(Timestamp(10))?;

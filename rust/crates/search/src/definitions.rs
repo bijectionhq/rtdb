@@ -146,7 +146,7 @@ mod tests {
     use rtdb_index_meta::{Cut, FoldMeta};
     use rtdb_index_mask::{LineageErasures, ErasedSubjects};
     use rtdb_storage::{MemoryStore, ObjectStore, cache::BufferPool};
-    use rtdb_types::{EntityId, Interval, LineageKeys, StructFields, Timestamp, TransactionKey, TxId, Value, kernel::DatabaseId, rtdb_v1::Basis};
+    use rtdb_types::{EntityId, Interval, StructFields, Timestamp, TransactionKey, TxId, Value, kernel::DatabaseId, rtdb_v1::Basis};
 
     use super::*;
 
@@ -157,7 +157,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_definition_naming_an_erased_entity_is_not_read() -> Result<()> {
-        let keys = LineageKeys::for_tests();
+        let keys = rtdb_testkit::keys::lineage_keys();
         let table = TableRef::new(DEFINITIONS.0, DEFINITIONS.1);
         let state = PartitionState::empty(Default::default(), keys.clone())?;
         let mut tx = TransactionBuffer::new(state.snapshot(), TransactionKey { tx_id: TxId(1), system_time: Timestamp(1_000) },

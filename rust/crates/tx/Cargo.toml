@@ -48,6 +48,6 @@ store.workspace = true
 store_judge = { package = "bijection-store-judge", path = "../../vendor/bijection-store-judge" }
 
 [dev-dependencies]
+rtdb-testkit.workspace = true
 rtdb-java-date.workspace = true
-rtdb-types = { workspace = true, features = ["test-key"] }
 rtdb-trie.workspace = true

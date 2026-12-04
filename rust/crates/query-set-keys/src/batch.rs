@@ -1557,7 +1557,7 @@ mod tests {
                 let cell = direct.clone().hash();
                 assert_eq!(cell, rtdb_columnar::hash_value(&value, 0).unwrap(), "direct and vector cell hash of {value:?}");
                 assert_eq!(cell as u32, crate::equality_cell_hash(&value, context.timezone), "direct and set cell hash of {value:?}");
-                let seed = StatsSeed::for_tests();
+                let seed = rtdb_testkit::keys::stats_seed();
                 assert_eq!(direct_bloom_hashes(&batch.columns[0], 0, seed).map(|key| key.hashes),
                     Some((rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap())),
                     "Bloom hashes of {value:?}");
@@ -1595,7 +1595,7 @@ mod tests {
                 assert!(key.cached(0).is_none());
                 assert_eq!(hash, crate::equality_hash(std::slice::from_ref(&value), context.timezone));
                 assert_eq!(key.vector_hash().unwrap(), crate::hash_values([&value]).unwrap());
-                let seed = StatsSeed::for_tests();
+                let seed = rtdb_testkit::keys::stats_seed();
                 let bloom = direct_bloom_hashes(&decorated.columns[0], row, seed).unwrap();
                 assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap()));
             }
@@ -1645,7 +1645,7 @@ mod tests {
             assert_eq!(hash, crate::equality_hash(&days[row..=row], context.timezone));
             assert_eq!(l.vector_hash().unwrap(), crate::hash_values(&days[row..=row]).unwrap());
             assert_eq!(r.vector_hash().unwrap(), crate::hash_values(&millis[row..=row]).unwrap());
-            let seed = StatsSeed::for_tests();
+            let seed = rtdb_testkit::keys::stats_seed();
             let bloom = direct_bloom_hashes(&probe.columns[0], row, seed).unwrap();
             assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&millis[row], seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&millis[row], seed.bloom.1).unwrap()));
             assert!(bloom.scalar.is_none() && bloom.retain_iid_limit);
@@ -2078,7 +2078,7 @@ mod tests {
         assert_eq!(first.vector_hash().unwrap(), crate::hash_values(&expected).unwrap());
         assert_eq!(first.equal_at(&second, 0, false, &context, None).unwrap(), Some(true));
         assert!(!first.equals(ArrowKey { columns: &batch.columns, row: 1, projected: false }, None, &context).unwrap());
-        let seed = StatsSeed::for_tests();
+        let seed = rtdb_testkit::keys::stats_seed();
         assert_eq!(direct_bloom_hashes(&batch.columns[0], 0, seed).unwrap().hashes, (
             rtdb_columnar::hash_value(&expected[0], seed.bloom.0).unwrap(),
             rtdb_columnar::hash_value_murmur3(&expected[0], seed.bloom.1).unwrap(),

@@ -966,7 +966,7 @@ mod tests {
     }
 
     fn define_at(meta: &FoldMeta, table: &TableRef, position: u64, definition: BranchTable, floor: Timestamp) -> Result<FoldMeta> {
-        let (catalog, key) = (rtdb_index_catalog::TableCatalog::default(), rtdb_types::LineageKeys::for_tests());
+        let (catalog, key) = (rtdb_index_catalog::TableCatalog::default(), rtdb_testkit::keys::lineage_keys());
         meta.advance(timed(position, position as i64 * 10))?
             .apply_above(FoldMetaEffect::Define { table: table.clone(), definition }, floor, &Addresses::new(&catalog, &key))
     }
@@ -1070,7 +1070,7 @@ mod tests {
     #[test]
     fn a_scoped_hold_keeps_the_floor_it_was_decided_under_until_it_is_released() -> Result<()> {
         let docs = TableRef::new("public", "docs");
-        let (catalog, key) = (rtdb_index_catalog::TableCatalog::default().with_entries_for([docs.clone()])?, rtdb_types::LineageKeys::for_tests());
+        let (catalog, key) = (rtdb_index_catalog::TableCatalog::default().with_entries_for([docs.clone()])?, rtdb_testkit::keys::lineage_keys());
         let addresses = Addresses::new(&catalog, &key);
         let hold = hold_request(docs.clone(), EntityId::Integer(1));
         let retain = FoldMetaEffect::ScopedHold { command: ScopedHoldCommand::Retain(hold), observed_at: Timestamp(10), floor: Timestamp(5) };
@@ -1102,7 +1102,7 @@ mod tests {
         let secret = EntityId::String("patient-4711-record".into());
         let publication = EntityId::String("release-2026-ward-b".into());
         let catalog = rtdb_index_catalog::TableCatalog::default().with_entries_for([secrets.clone(), publications.clone()])?;
-        let key = rtdb_types::LineageKeys::for_tests();
+        let key = rtdb_testkit::keys::lineage_keys();
         let addresses = Addresses::new(&catalog, &key);
         let group = [5; 16];
         let meta = FoldMeta::new([1; 16]).advance(cut(1))?

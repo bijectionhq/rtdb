@@ -957,7 +957,7 @@ mod shared_plan_tests {
     async fn preparation_trace_separates_cold_parse_warm_rebind_and_execution() {
         let node = MemoryBudget::new(1 << 30);
         let plans = Arc::new(SharedPlans::new(&node));
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         put(&state, 1, "public", Value::I64(11), &node);
         let stages: Stages = Arc::default();
         let at = |timezone| session(&[("xtdb", &state)], "xtdb", timezone, &plans)
@@ -987,7 +987,7 @@ mod shared_plan_tests {
     fn an_inflight_rebind_keeps_evicted_plan_metadata_charged() {
         let node = MemoryBudget::new(1 << 30);
         let plans = Arc::new(SharedPlans::new(&node));
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let context = session(&[("xtdb", &state)], "xtdb", "UTC", &plans);
         let statement = PreparedSql::prepare("SELECT 1 AS one", &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
         let reader = statement.0.plan.lock().as_ref().unwrap().plan.acquire().unwrap();
@@ -1006,7 +1006,7 @@ mod shared_plan_tests {
     fn repeated_postgres_prepare_reuses_syntax_and_only_matching_plan_options() {
         let node = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&node));
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let source = "/* é */\nSELECT ? AS value; ";
 
         let prepare = |oid| {
@@ -1040,7 +1040,7 @@ mod shared_plan_tests {
     fn syntax_hit_preserves_the_catalog_diagnostic_and_original_source() {
         let memory = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&memory));
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         put(&state, 1, "public", Value::I64(1), &memory);
         let initial = session(&[("xtdb", &state), ("other", &state)], "xtdb", "UTC", &plans);
         let source = "/* é */\nSELECT v FROM other.public.docs; ";
@@ -1059,7 +1059,7 @@ mod shared_plan_tests {
     fn evicted_read_syntax_stays_charged_until_its_last_reader_releases_it() {
         let node = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&node));
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let context = session(&[("xtdb", &state)], "xtdb", "UTC", &plans);
         let source = "SELECT 1 AS one";
         plan_of(source, &context);
@@ -1082,7 +1082,7 @@ mod shared_plan_tests {
     async fn a_session_on_another_default_database_reads_its_own_table() {
         let memory = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
-        let (a, b) = (PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap(), PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap());
+        let (a, b) = (PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap(), PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap());
         put(&a, 1, "public", Value::I64(1), &memory);
         put(&b, 1, "public", Value::I64(2), &memory);
         let databases = [("a", &a), ("b", &b)];
@@ -1097,7 +1097,7 @@ mod shared_plan_tests {
     async fn a_session_with_another_search_path_reads_its_own_schema() {
         let memory = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         put(&state, 1, "public", Value::I64(1), &memory);
         put(&state, 2, "alt", Value::I64(2), &memory);
         let databases = [("xtdb", &state)];
@@ -1109,7 +1109,7 @@ mod shared_plan_tests {
     #[tokio::test]
     async fn a_session_in_another_timezone_does_not_reuse_the_plan() {
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let sql = "SELECT CAST(TIMESTAMP '2020-01-01 00:00:00' AS TIMESTAMP WITH TIME ZONE) AS t";
         let utc = value_of(sql, &session(&[("xtdb", &state)], "xtdb", "UTC", &plans), &[]).await;
         let paris = value_of(sql, &session(&[("xtdb", &state)], "xtdb", "Europe/Paris", &plans), &[]).await;
@@ -1119,7 +1119,7 @@ mod shared_plan_tests {
     #[tokio::test]
     async fn sessions_binding_other_parameter_types_get_their_own_signature() {
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let typed = |ty| PrepareOptions { parameter_types: BTreeMap::from([(0, ty)]), ..Default::default() };
         let sql = "SELECT $1 AS x";
         let int = PreparedSql::prepare(sql, &session(&[("xtdb", &state)], "xtdb", "UTC", &plans), typed(LogicalType::Scalar(rtdb_types::ScalarType::I32)), ResultSignaturePolicy::Exact).unwrap();
@@ -1131,7 +1131,7 @@ mod shared_plan_tests {
     async fn a_column_type_change_replans_for_a_later_session() {
         let memory = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         put(&state, 1, "public", Value::I32(1), &memory);
         let sql = "SELECT v FROM docs";
         let before = PreparedSql::prepare(sql, &session(&[("xtdb", &state)], "xtdb", "UTC", &plans), Default::default(), ResultSignaturePolicy::Exact).unwrap();
@@ -1153,7 +1153,7 @@ mod shared_plan_tests {
 
         let memory = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         put(&state, 1, "public", Value::I64(1), &memory);
         put(&state, 2, "alt", Value::I64(1), &memory);
         put(&state, 3, "alt", Value::I64(1), &memory);
@@ -1196,7 +1196,7 @@ mod shared_plan_tests {
     async fn a_table_created_earlier_on_the_search_path_replans_for_a_later_session() {
         let memory = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         put(&state, 1, "public", Value::I64(1), &memory);
         let sql = "SELECT v FROM docs";
         assert_eq!(value_of(sql, &session(&[("xtdb", &state)], "xtdb", "UTC", &plans), &["alt", "public"]).await, Value::I64(1));
@@ -1208,7 +1208,7 @@ mod shared_plan_tests {
     fn explain_and_dml_never_plan_into_the_shared_cache() {
         let node = MemoryBudget::new(1 << 30);
         let plans = Arc::new(SharedPlans::new(&node));
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let context = session(&[("xtdb", &state)], "xtdb", "UTC", &plans);
         let explain = PreparedSql::prepare("EXPLAIN SELECT 1 AS one", &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
         explain.bind(&context, &[], true).unwrap();
@@ -1221,7 +1221,7 @@ mod shared_plan_tests {
 
     #[test]
     fn inline_xtql_and_over_budget_syntax_can_prepare_without_syntax_retention() {
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
         let context = session(&[("xtdb", &state)], "xtdb", "UTC", &plans);
         let large = format!("SELECT 1 AS n /* {} */", "x".repeat(1024));
@@ -1237,7 +1237,7 @@ mod shared_plan_tests {
     fn a_full_cache_budget_evicts_old_plans_for_new_ones() {
         let node = MemoryBudget::new(1 << 30);
         let plans = Arc::new(SharedPlans::new(&node));
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let wide = |n: usize| format!("SELECT {} AS c{n}", (0..20).map(|i| format!("{}", i + n)).collect::<Vec<_>>().join(" + "));
         for n in 0..100 {
             drop(PreparedSql::prepare(&wide(n), &session(&[("xtdb", &state)], "xtdb", "UTC", &plans), Default::default(), ResultSignaturePolicy::Dynamic).unwrap());
@@ -1253,7 +1253,7 @@ mod shared_plan_tests {
 
     #[test]
     fn an_evicted_plan_stops_charging_the_cache_while_its_statement_lives_on() {
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let sql = "SELECT 1 AS one";
         let after_eviction = |keep: bool| {
             let node = MemoryBudget::new(1 << 30);
@@ -1279,7 +1279,7 @@ mod shared_plan_tests {
     fn shared_preparation_preserves_a_prepare_childs_batch_offsets() {
         use rtdb_sql::{BatchExecution, ExecutableSyntax, SqlPrepareChild, parse_statement_batch};
 
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let cache_memory = MemoryBudget::new(1 << 30);
         let plans = Arc::new(SharedPlans::new(&cache_memory));
         let context = session(&[("xtdb", &state)], "xtdb", "UTC", &plans);
@@ -1305,7 +1305,7 @@ mod shared_plan_tests {
 
     #[test]
     fn shared_plan_propagates_planning_errors_and_declines_only_on_cache_budget() {
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
         let context = session(&[("xtdb", &state)], "xtdb", "UTC", &plans);
         let source = "SELECT * FROM (SELECT 1) AS a CROSS JOIN (SELECT 2) AS a";

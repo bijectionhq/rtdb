@@ -447,7 +447,7 @@ async fn plain_match_scans_historical_pages_with_independent_recency_order() {
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
 
     let mut entities: Vec<i64> = (0..24).collect();
-    let iids = rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs"));
+    let iids = rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs"));
     entities.sort_by_key(|id| iids.of(&rtdb_types::EntityId::Integer(*id)));
     let operations = entities.iter().enumerate().map(|(offset, id)| {
         let end = instant(1970, 1, 5, if offset % 2 == 1 { 1 } else { 12 });

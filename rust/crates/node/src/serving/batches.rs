@@ -236,7 +236,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 22);
         let key = |tx: i64| TransactionKey { tx_id: TxId(tx), system_time: Timestamp(tx * 10) };
         let put = |tx: i64| {
-            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_types::LineageKeys::for_tests().table(&docs()).of(&EntityId::Integer(tx)),
+            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_testkit::keys::lineage_keys().table(&docs()).of(&EntityId::Integer(tx)),
                 system_from: Timestamp(tx * 10), valid_time: Interval::ALL,
                 operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(tx))])), recency: None };
             let batch = IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap();
@@ -251,19 +251,19 @@ mod tests {
             }
             live.freeze(key(txs[1])).unwrap()
         };
-        let mut catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_system_tables().unwrap().with_entries_for([docs()]).unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let mut catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_system_tables().unwrap().with_entries_for([docs()]).unwrap(), &store, rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
         let stores = |_: &TableRef| Arc::clone(&store);
-        for (at, record) in (3..).zip(rtdb_writer::flush_cut::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &stores, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()) {
+        for (at, record) in (3..).zip(rtdb_writer::flush_cut::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &stores, &memory, rtdb_testkit::keys::stats_seed()).await.unwrap()) {
             catalog = catalog.step(Pos(at), &CatalogEvent::Publish(record)).unwrap();
         }
-        let later = rtdb_writer::flush_cut::flush_cut(&frozen(Some(key(2)), [5, 6]), Pos(6), &catalog, &stores, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap();
+        let later = rtdb_writer::flush_cut::flush_cut(&frozen(Some(key(2)), [5, 6]), Pos(6), &catalog, &stores, &memory, rtdb_testkit::keys::stats_seed()).await.unwrap();
         let data = later.iter().find(|record| catalog.published_table(record).unwrap() == &docs()).unwrap().publication().outputs[0].name;
         for (at, record) in (7..).zip(later) {
             catalog = catalog.step(Pos(at), &CatalogEvent::Publish(record)).unwrap();
         }
         store.delete(&ObjectKey::new(published_object_key(data).unwrap()).unwrap()).await.unwrap();
         let meta = FoldMeta::new([1; 16]).advance(Cut { basis: Basis::new([1; 16], 9), system_time: Timestamp(90) }).unwrap();
-        let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(key(6)), TrieConfig::default()), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(key(6)), TrieConfig::default()), rtdb_testkit::keys::lineage_keys()).unwrap();
         (head, Arc::new(BufferPool::new(store, 1 << 20)))
     }
 

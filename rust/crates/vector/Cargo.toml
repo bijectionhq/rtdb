@@ -34,7 +34,7 @@ tokio.workspace = true
 tokio-util.workspace = true
 
 [dev-dependencies]
-rtdb-types = { workspace = true, features = ["test-key"] }
+rtdb-testkit.workspace = true
 
 [lints]
 workspace = true

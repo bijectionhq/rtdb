@@ -197,7 +197,7 @@ mod tests {
             tuple: keys.row(0),
         };
         let id = rtdb_types::EntityId::String("complete-identity".into());
-        let iid = rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&id);
+        let iid = rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&id);
         let handle = id.handle_bytes();
         let address = AddressRef {
             iid,

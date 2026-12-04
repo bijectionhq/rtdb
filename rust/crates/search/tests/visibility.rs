@@ -22,7 +22,7 @@ fn docs() -> TableRef {
 }
 
 fn history(include_hidden: bool) -> Result<Snapshot> {
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
     let mut rows = vec![(1, 1, "audit report", 1)];
     if include_hidden {
         rows.push((2, 2, "report report report", 0));
@@ -104,7 +104,7 @@ async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Resu
     };
     let erased = ErasureWitness {
         table: table.clone(),
-        iid: rtdb_types::LineageKeys::for_tests().table(&table).of(&EntityId::Integer(1)),
+        iid: rtdb_testkit::keys::lineage_keys().table(&table).of(&EntityId::Integer(1)),
         at: Pos(3),
         time: system.next()?,
         ordinal: 0,
@@ -184,7 +184,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
     let cut = Cut { database_id: DatabaseId([3; 32]), through: Pos(2) };
     let erased = ErasureWitness {
         table: docs(),
-        iid: rtdb_types::LineageKeys::for_tests().table(&docs()).of(&EntityId::Integer(1)),
+        iid: rtdb_testkit::keys::lineage_keys().table(&docs()).of(&EntityId::Integer(1)),
         at: Pos(3),
         time: SYSTEM,
         ordinal: 0,

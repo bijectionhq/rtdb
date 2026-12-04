@@ -38,8 +38,6 @@ pub mod search_staging;
 pub mod transit_value;
 
 pub use text_fingerprint::text_pair_fingerprint;
-#[cfg(any(test, feature = "test-key"))]
-pub use id::TestLineageSecret;
 pub use id::{PLACED_ATTEMPT_OUTCOME_TABLE, FUNDED_RECEIPTS_TABLE, EntityId, Iid, IidReader, LineageKeys, Keyword, LineageSecret, LineageSecrets, ObjectNameKey, RangeRelation, StatsSeed, TableIids, TableRef, TypedRange, INVALID_TYPED_RANGE};
 pub use ordered::{OrderedSet, StructFields, StructFieldsIter};
 pub use relation_types::{absent_type, add_declarations, declare_column_types, merge_column_types};

@@ -54,6 +54,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(cell): own terminal seal ordering` (codex-writer-split): built: no. Run `cargo test --locked -p rtdb-cell --lib terminal::order::tests` and `cargo check --locked -p rtdb-multi --tests`.
 - `refactor(query): move system table page construction into its crate` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-system --tests`, `cargo test --locked -p rtdb-query --lib system::tests` and `cargo test --locked -p rtdb-query-system`.
+- `test(types): move fixed lineage keys to testkit` (codex-testkit-db): built: no. cargo check --locked -p rtdb-types -p rtdb-testkit -p rtdb-columnar -p rtdb-crypt -p rtdb-erasure -p rtdb-flight-sql -p rtdb-format -p rtdb-index -p rtdb-index-meta -p rtdb-kafka-connect -p rtdb-maintenance -p rtdb-node -p rtdb-ordered-index -p rtdb-query -p rtdb-query-scan -p rtdb-query-set-keys -p rtdb-resolve -p rtdb-search -p rtdb-sql -p rtdb-tx -p rtdb-vector -p rtdb-writer --tests; cargo test --locked -p rtdb-types --lib iid_tests
 
 - `dev(lint): resolve ordered-effect source paths at their pinned revisions` (codex-testkit-db): built: no. dev/lint-vocabulary.sh
 

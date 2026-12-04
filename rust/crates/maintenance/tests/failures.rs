@@ -49,7 +49,7 @@ fn stored_object(name: ObjectName, bytes: &[u8]) -> publication::PhysicalObject 
 
 fn flushed_catalog(store: &Arc<dyn ObjectStore>, tables: TableCatalog, file: publication::File) -> Arc<FixedCatalog> {
     let table_oid = tables.entry(&TableRef::new("public", "foo")).unwrap().oid;
-    let catalog = BoundedCatalog::empty(DatabaseId([1; 32]), tables, store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+    let catalog = BoundedCatalog::empty(DatabaseId([1; 32]), tables, store, rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
     let flush = Publication { table_oid, base: Pos(1), inputs: Vec::new(),
         tail: Some((Pos(0), Pos(1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
         drop_markers_below: None, absorbs_erase: None, horizon: None };
@@ -339,7 +339,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         let rows = [StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([0; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(1))])), recency: None }];
         let data = build_event_batch(&rows, Some(StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::I64))])), None).unwrap();
-        let mut metadata = MetadataBuilder::new(false, true, rtdb_types::StatsSeed::for_tests()); metadata.write_leaf(&data).unwrap();
+        let mut metadata = MetadataBuilder::new(false, true, rtdb_testkit::keys::stats_seed()); metadata.write_leaf(&data).unwrap();
         let (metadata, _) = metadata.finish().unwrap();
         let data = Bytes::from(write_file(&data.schema(), &[data]).unwrap());
         let metadata = Bytes::from(metadata.write().unwrap());
@@ -351,7 +351,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         let tables = TableCatalog::default().with_seeded_table(table.clone(), ["value".into()]).unwrap();
         let objects: Arc<dyn ObjectStore> = store.clone();
         let catalog = flushed_catalog(&objects, tables.clone(), file);
-        let state = Arc::new(PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), tables, None, TrieConfig::default(), rtdb_types::LineageKeys::for_tests())));
+        let state = Arc::new(PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), tables, None, TrieConfig::default(), rtdb_testkit::keys::lineage_keys())));
         let memory = MemoryBudget::new(64 << 20);
         let executor = Arc::new(SegmentCompactor::new(objects, state, memory.clone(),
             MergeConfig { temporary_directory: temporary.path().into(), ..Default::default() }).unwrap());

@@ -89,7 +89,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 rtdb-plan.workspace = true
-rtdb-types = { workspace = true, features = ["test-key"] }
 rtdb-query.workspace = true
 store.workspace = true
 arrow-flight = "=58.4.1"

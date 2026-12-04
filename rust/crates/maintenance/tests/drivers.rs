@@ -31,7 +31,7 @@ struct Catalogs { catalog: Mutex<Arc<BoundedCatalog>>, calls: AtomicUsize }
 impl Catalogs {
     fn new() -> Arc<Self> {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_entries_for([TableRef::new("public", "foo")]).unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)));
+        let catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_entries_for([TableRef::new("public", "foo")]).unwrap(), &store, rtdb_testkit::keys::object_name_key(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)));
         Arc::new(Self { catalog: Mutex::new(Arc::new(catalog)), calls: AtomicUsize::new(0) })
     }
 

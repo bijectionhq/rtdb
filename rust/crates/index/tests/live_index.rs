@@ -52,7 +52,7 @@ fn stored_event_copy_preserves_raw_decimal_and_retains_charge_after_index_releas
 
 #[test]
 fn uncommitted_rows_are_visible_only_to_transaction_snapshot() {
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();
     tx.put(table(), document(0, 42), Interval::ALL).unwrap();
@@ -68,7 +68,7 @@ fn uncommitted_rows_are_visible_only_to_transaction_snapshot() {
 
 #[test]
 fn live_relation_packs_uneven_writes_and_keeps_pinned_table_prefixes() {
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let memory = MemoryBudget::new(64 << 20);
     let table = table();
     let markers = TableRef::new("public", "markers");
@@ -122,7 +122,7 @@ fn live_relation_packs_uneven_writes_and_keeps_pinned_table_prefixes() {
 
 #[test]
 fn rejected_event_releases_its_reservation_and_does_not_create_a_table() {
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(4096);
     let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();
     assert!(tx.put(table(), document(0, 42), Interval::ALL).is_err());
@@ -133,7 +133,7 @@ fn rejected_event_releases_its_reservation_and_does_not_create_a_table() {
 #[test]
 fn events_appended_by_reference_and_by_value_stage_as_one_tables_rows() {
     use rtdb_index::StoredEvent;
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();
     let iids = tx.iids(&table());
@@ -148,7 +148,7 @@ fn events_appended_by_reference_and_by_value_stage_as_one_tables_rows() {
 
 #[test]
 fn staged_predecessors_and_own_writes_are_each_scanned_once() {
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     state.apply(&stage(&state, &budget, 0)).unwrap();
     let staged = Arc::new(stage(&state, &budget, 1));
@@ -165,7 +165,7 @@ fn staged_predecessors_and_own_writes_are_each_scanned_once() {
 
 #[test]
 fn an_applied_write_installs_once_and_a_rejected_one_leaves_the_partition_unchanged() {
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let first = stage(&state, &budget, 0);
     state.apply(&first).unwrap();
@@ -183,7 +183,7 @@ fn an_applied_write_installs_once_and_a_rejected_one_leaves_the_partition_unchan
 
 #[test]
 fn writes_to_registered_tables_share_the_table_catalog_and_a_new_table_registers_once() {
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let seeded = Arc::clone(state.value().table_catalog());
     assert!(seeded.entry(&table()).is_none());
@@ -214,7 +214,7 @@ fn writes_to_registered_tables_share_the_table_catalog_and_a_new_table_registers
 
 #[test]
 fn cached_snapshot_rebuilds_only_when_a_newer_basis_is_demanded() {
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     state.apply(&stage(&state, &budget, 0)).unwrap();
     let held = state.open_snapshot(Some(key(0).tx_id));
@@ -231,7 +231,7 @@ fn cached_snapshot_rebuilds_only_when_a_newer_basis_is_demanded() {
 
 #[test]
 fn an_absorbed_flush_cut_hides_live_rows_but_keeps_pinned_snapshots() {
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     state.apply(&stage(&state, &budget, 0)).unwrap();
     let held = state.open_snapshot(None);
@@ -253,7 +253,7 @@ fn an_absorbed_flush_cut_hides_live_rows_but_keeps_pinned_snapshots() {
 
 #[test]
 fn empty_declared_table_is_visible_to_later_staged_transactions() {
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let mut creator = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();
     creator.declare_table(table(), ["v".into()]).unwrap();
@@ -273,7 +273,7 @@ fn empty_declared_table_is_visible_to_later_staged_transactions() {
 
 #[test]
 fn put_omitting_a_declared_column_preserves_its_null_field() {
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();
     tx.declare_table(table(), ["v".into()]).unwrap();
@@ -291,7 +291,7 @@ fn put_omitting_a_declared_column_preserves_its_null_field() {
 
 #[test]
 fn declared_document_types_do_not_make_written_columns_nullable() {
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();
     tx.put(table(), StructFields::from([("_id".into(), Value::I64(1)), ("error".into(), Value::Null)]), Interval::ALL).unwrap();
@@ -304,7 +304,7 @@ fn declared_document_types_do_not_make_written_columns_nullable() {
 
 #[test]
 fn table_membership_includes_seeded_empty_catalogs_and_keeps_its_captured_generation() {
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let before = state.open_snapshot(None);
     for name in [TableRef::new("xt", "txs"), TableRef::new("xt", "role_membership")] {
         assert!(before.contains_table(&name));
@@ -320,7 +320,7 @@ fn table_membership_includes_seeded_empty_catalogs_and_keeps_its_captured_genera
 
 #[test]
 fn retained_row_keeps_its_memory_budget_charged_after_partition_close() {
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     state.apply(&stage(&state, &budget, 0)).unwrap();
     let snapshot = state.open_snapshot(None);
@@ -335,7 +335,7 @@ fn retained_row_keeps_its_memory_budget_charged_after_partition_close() {
 
 #[test]
 fn staging_releases_the_segments_the_transactions_reads_built_before_building_the_write() {
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 26);
     let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();
     for id in 0..500 { tx.put(table(), document(id, id), Interval::ALL).unwrap(); }
@@ -348,7 +348,7 @@ fn staging_releases_the_segments_the_transactions_reads_built_before_building_th
 
 #[test]
 fn a_write_and_a_point_read_through_another_snapshot_agree_on_the_iid() {
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let writing = state.resolving_snapshot(&[]).unwrap();
     state.apply(&stage(&state, &budget, 1)).unwrap();
@@ -376,7 +376,7 @@ fn databases_of_two_lineages_store_one_entity_under_two_iids() {
 
 #[test]
 fn one_id_in_two_tables_of_a_database_has_two_iids() {
-    let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let other = TableRef::new("public", "other");
     let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();

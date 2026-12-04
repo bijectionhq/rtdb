@@ -62,7 +62,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 rtdb-testkit.workspace = true
-rtdb-types = { workspace = true, features = ["test-key"] }
 bytes.workspace = true
 
 [lints]

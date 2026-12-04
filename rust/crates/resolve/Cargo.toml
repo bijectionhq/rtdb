@@ -36,7 +36,6 @@ rtdb-java-date.workspace = true
 rtdb-metrics.workspace = true
 rtdb-trie.workspace = true
 rtdb-tx = { workspace = true, features = ["test-support"] }
-rtdb-types = { workspace = true, features = ["test-key"] }
 prost.workspace = true
 tempfile.workspace = true
 tokio.workspace = true

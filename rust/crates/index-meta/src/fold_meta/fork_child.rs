@@ -142,7 +142,7 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let secrets = TableRef::new("public", "secrets");
         let catalog = rtdb_index_catalog::TableCatalog::default().with_entries_for([secrets.clone()])?;
-        let key = rtdb_types::LineageKeys::for_tests();
+        let key = rtdb_testkit::keys::lineage_keys();
         FoldMeta::new(PARENT).advance(timed(1, 100))?
             .apply(FoldMetaEffect::Define { table: table.clone(), definition: BranchTable { generation: 1, ..BranchTable::default() } })?
             .apply(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })?
@@ -269,7 +269,7 @@ mod tests {
     fn placed_after_the_cut() -> Result<FoldMeta> {
         let secrets = TableRef::new("public", "secrets");
         let catalog = rtdb_index_catalog::TableCatalog::default().with_entries_for([secrets.clone()])?;
-        let key = rtdb_types::LineageKeys::for_tests();
+        let key = rtdb_testkit::keys::lineage_keys();
         FoldMeta::new(PARENT).advance(timed(1, 100))?
             .apply(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })?
             .advance(timed(2, 200))?

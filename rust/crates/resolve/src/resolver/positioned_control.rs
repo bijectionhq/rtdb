@@ -57,7 +57,7 @@ pub(super) fn assert_control_bytes(
 
     let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
     let valid_time = Interval::ALL;
-    let base = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
+    let base = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
     let mut legacy = TransactionBuffer::new(base.snapshot(), key, Arc::clone(memory))?;
     let mut typed = TransactionBuffer::new(base.snapshot(), key, Arc::clone(memory))?;
     for tx in [&mut legacy, &mut typed] {

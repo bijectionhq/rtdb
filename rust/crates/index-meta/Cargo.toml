@@ -18,8 +18,8 @@ serde.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+rtdb-testkit.workspace = true
 rtdb-index-catalog.workspace = true
-rtdb-types = { workspace = true, features = ["test-key"] }
 bincode.workspace = true
 ciborium.workspace = true
 

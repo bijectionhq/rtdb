@@ -85,7 +85,7 @@ async fn vector_query_does_not_decode_an_unreached_case_arm() {
 
     let memory = MemoryBudget::new(1 << 24);
     let source = MemoryBudget::new(1 << 24);
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     write(&state, 1, Value::I64(10), &memory);
     let context = context(Some(&state), &memory);
     let schema = Arc::new(Schema::new(vec![Field::new("left", DataType::Utf8, false), Field::new("right", DataType::Utf8, false)]));
@@ -643,7 +643,7 @@ async fn typed_unsigned_nulls_and_empty_lists_keep_opened_vector_fields() {
 #[tokio::test]
 async fn unsigned_stored_aggregate_outputs_open_signed_and_keep_declared_setter_failures() {
     let memory = MemoryBudget::new(1 << 27);
-    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
     write(&state, 1, Value::U64(u64::MAX), &memory);
     let context = context(Some(&state), &memory);
     let statement = PreparedSql::prepare("SELECT SUM(v) AS total,AVG(v) AS average,PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY v) AS median FROM docs", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
@@ -726,7 +726,7 @@ async fn prepared_unqualified_decimal_rebinds_scale_and_preserves_annotated_deci
 #[tokio::test]
 async fn pgwire_prepared_query_out_of_date_detects_current_snapshot_type_changes() {
     let memory = MemoryBudget::new(1 << 27);
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     write(&state, 1, Value::I32(1), &memory);
     let initial = context(Some(&state), &memory);
     let statement = PreparedSql::prepare_postgres("SELECT v FROM docs", &initial, vec!["public".into()], &[]).unwrap();
@@ -1229,7 +1229,7 @@ fn a_thousand_unpushable_conjuncts_plan_and_run_on_a_worker_stack() {
 #[tokio::test]
 async fn a_list_holding_a_null_among_mixed_types_reads_back_through_every_valid_time() {
     let memory = MemoryBudget::new(1 << 26);
-    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
     write(&state, 1, Value::list(vec![Value::Bool(false), Value::Null, Value::I64(0)]), &memory);
     let context = context(Some(&state), &memory);
     let statement = PreparedSql::prepare("SELECT v FROM docs FOR VALID_TIME ALL", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
@@ -1242,7 +1242,7 @@ async fn a_list_holding_a_null_among_mixed_types_reads_back_through_every_valid_
 #[tokio::test]
 async fn a_join_on_two_set_columns_raises_set_equality() {
     let memory = MemoryBudget::new(1 << 26);
-    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
     write(&state, 1, Value::Set(vec![Value::I64(1)]), &memory);
     let context = context(Some(&state), &memory);
     let sql = "SELECT a._id FROM docs a JOIN docs b ON a.v = b.v";
@@ -1259,7 +1259,7 @@ async fn a_join_on_two_set_columns_raises_set_equality() {
 #[tokio::test]
 async fn a_column_join_returns_the_row_joins_rows_in_its_order() {
     let memory = MemoryBudget::new(1 << 28);
-    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut buffer = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(1), system_time: Timestamp(1) }, Arc::clone(&memory)).unwrap();
     for id in 0..400i64 {
         let customer = match id % 11 { 0 => Value::Null, 1 => Value::Utf8(format!("c{}", id % 7)), _ => Value::I64(id % 37) };
@@ -1303,7 +1303,7 @@ async fn rows_of(mut cursor: rtdb_query::QueryCursor) -> Vec<Vec<Value>> {
 #[tokio::test]
 async fn a_mixed_width_id_column_filters_and_reads_as_the_row_path_does() {
     let memory = MemoryBudget::new(1 << 28);
-    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut buffer = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(1), system_time: Timestamp(1) }, Arc::clone(&memory)).unwrap();
     for n in 0..600i64 {
         let id = match n % 3 { 0 => Value::I16(n as i16), 1 => Value::I32(40_000 + n as i32), _ => Value::I64(n) };
@@ -1328,7 +1328,7 @@ async fn a_mixed_width_id_column_filters_and_reads_as_the_row_path_does() {
 #[tokio::test]
 async fn a_column_written_at_several_widths_across_transactions_reads_and_filters_as_written() {
     let memory = MemoryBudget::new(1 << 28);
-    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut written = Vec::new();
     for tx in 0..4i64 {
         let mut buffer = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(tx + 1), system_time: Timestamp(tx + 1) }, Arc::clone(&memory)).unwrap();
@@ -1359,7 +1359,7 @@ async fn a_column_written_at_several_widths_across_transactions_reads_and_filter
 #[tokio::test]
 async fn a_prepared_query_replans_once_a_write_changes_the_columns_it_read() {
     let memory = MemoryBudget::new(1 << 28);
-    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let write = |tx: i64, doc: StructFields<Value>| {
         let mut buffer = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(tx), system_time: Timestamp(tx) }, Arc::clone(&memory)).unwrap();
         buffer.put(TableRef::new("public", "docs"), doc, Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
@@ -1382,7 +1382,7 @@ async fn a_prepared_query_replans_once_a_write_changes_the_columns_it_read() {
 #[tokio::test]
 async fn a_join_and_aggregate_over_integer_keys_of_several_widths_and_null_keys_match_the_data() {
     let memory = MemoryBudget::new(1 << 28);
-    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let regions = ["eu", "us", "apac"];
     let mut tx = 0;
     let mut write = |table: &str, docs: Vec<StructFields<Value>>| {
@@ -1421,7 +1421,7 @@ async fn a_join_and_aggregate_over_integer_keys_of_several_widths_and_null_keys_
 #[tokio::test]
 async fn an_inner_join_whose_left_input_exceeds_the_build_limit_builds_its_right_input_and_keeps_its_columns() {
     let memory = MemoryBudget::new(1 << 28);
-    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(rtdb_trie::TrieConfig::new(32, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut buffer = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(1), system_time: Timestamp(1) }, Arc::clone(&memory)).unwrap();
     for id in 0..30i64 { buffer.put(TableRef::new("public", "customers"), StructFields::from([("_id".into(), Value::I64(id)), ("name".into(), Value::Utf8(format!("c{id}")))]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap(); }
     for id in 0..300i64 { buffer.put(TableRef::new("public", "orders"), StructFields::from([("_id".into(), Value::I64(1000 + id)), ("customer_id".into(), Value::I64(id % 40))]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap(); }

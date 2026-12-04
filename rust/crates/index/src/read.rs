@@ -203,7 +203,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use rtdb_storage::{MemoryStore, ObjectStore};
-    use rtdb_types::{Iid, LineageKeys, kernel::DatabaseId, rtdb_v1::Basis};
+    use rtdb_types::{Iid, kernel::DatabaseId, rtdb_v1::Basis};
 
     use super::*;
     use crate::catalog::pages::read::PageCache;
@@ -212,7 +212,7 @@ mod tests {
     fn head() -> HeadState {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         HeadState::empty(DatabaseId([7; 32]), FoldMeta::new([7; 16]), &store,
-            PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), LineageKeys::for_tests())
+            PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys())
     }
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
@@ -268,7 +268,7 @@ mod tests {
             .apply(FoldMetaEffect::Define { table: docs(), definition: altered.clone() })?;
         let empty = head();
         let live = LiveIndex::new(Some(TransactionKey { tx_id: TxId(2), system_time: Timestamp(300) }), Default::default());
-        let snapshot = Snapshot::new(Arc::default(), Arc::clone(empty.catalog.table_catalog()), Arc::new(live), LineageKeys::for_tests());
+        let snapshot = Snapshot::new(Arc::default(), Arc::clone(empty.catalog.table_catalog()), Arc::new(live), rtdb_testkit::keys::lineage_keys());
         let root = HeadState { snapshot, catalog: empty.catalog, meta: Arc::new(meta) };
         assert_eq!(read(&root, None, timed(1, 100))?.definition(&docs()), Some(&old));
         assert_eq!(read(&root, None, root.cut())?.definition(&docs()), Some(&altered));
@@ -308,7 +308,7 @@ mod tests {
         use rtdb_index_meta::{Addresses, CustodyTarget, FoldMetaEffect, PlacedOccurrence};
         use rtdb_index_catalog::TableCatalog;
         let catalog = TableCatalog::default().with_entries_for([docs()])?;
-        let keys = LineageKeys::for_tests();
+        let keys = rtdb_testkit::keys::lineage_keys();
         let timed = |position, time| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
         let group = [5; 16];
         let meta = FoldMeta::new([7; 16]).advance(timed(1, 100))?

@@ -23,7 +23,7 @@ const AFTER_CUT: &[Write] = &[Write::Put(2, "two again"), Write::Delete(3), Writ
 type Documents = BTreeMap<Iid, StructFields<Value>>;
 
 /// The IID the writer and reader derive under the test lineage secret.
-fn iid(id: i64) -> Iid { rtdb_types::LineageKeys::for_tests().table(&docs()).of(&EntityId::Integer(id)) }
+fn iid(id: i64) -> Iid { rtdb_testkit::keys::lineage_keys().table(&docs()).of(&EntityId::Integer(id)) }
 
 /// Each live entity's text by `_id` at the end of each cut.
 const EXPECTED: [&[(i64, &str)]; 2] = [&[(1, "one"), (2, "two"), (3, "three")], &[(1, "one"), (2, "two again"), (4, "four")]];
@@ -75,7 +75,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         search_audit: Arc::new(rtdb_search::SearchRunAudit),
         read_cache: None,
         plaintext_cache: None,
-        lineage_secrets: Arc::new(rtdb_types::TestLineageSecret),
+        lineage_secrets: Arc::new(rtdb_testkit::keys::TestLineageSecret),
         adapter_erasure: Arc::new(rtdb_erasure::OrderedAdapterErasure),
         erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
         erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,

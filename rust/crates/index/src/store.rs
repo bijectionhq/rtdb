@@ -996,7 +996,7 @@ mod tests {
 
     impl StoreReads for Rows {
         fn point(&self, _table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
-            let iids = LineageKeys::for_tests().table(&store_table());
+            let iids = rtdb_testkit::keys::lineage_keys().table(&store_table());
             Ok(self.0.iter().find(|(key, _)| iids.of(&EntityId::Binary(key.clone())) == iid).map_or(&[], |(_, events)| events.as_slice()))
         }
 
@@ -1009,7 +1009,7 @@ mod tests {
 
     #[test]
     fn a_key_index_iid_carries_no_byte_of_its_key() {
-        let iids = LineageKeys::for_tests().table(&store_table());
+        let iids = rtdb_testkit::keys::lineage_keys().table(&store_table());
         let keys: [&[u8]; 3] = [b"abcdefghijklmnop", b"abcdefghijklmnopq", b"abcdefghijklmnoq"];
         for key in keys {
             let iid = store_key_iid(&iids, key);
@@ -1041,9 +1041,9 @@ mod tests {
         let meta = FoldMeta::new(DATABASE_ID).advance(cut(2))?;
         let all = KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) };
         let read = StoreRead { range: all.clone(), after: None, limit: 10, projection: Projection::Values, filter: None, reverse: false };
-        let early = StoreView::new(&rows, &meta, cut(1), &LineageKeys::for_tests()).store_page(&read)?;
+        let early = StoreView::new(&rows, &meta, cut(1), &rtdb_testkit::keys::lineage_keys()).store_page(&read)?;
         assert_eq!(early.entries.iter().map(|entry| entry.key.as_slice()).collect::<Vec<_>>(), [b"a1".as_slice(), b"a3"]);
-        let late = StoreView::new(&rows, &meta, cut(2), &LineageKeys::for_tests());
+        let late = StoreView::new(&rows, &meta, cut(2), &rtdb_testkit::keys::lineage_keys());
         let page = late.store_page(&StoreRead { limit: 1, ..read })?;
         assert_eq!(page.entries[0].value.as_deref(), Some(b"x".as_slice()));
         assert_eq!(page.entries[0].written, cut(1).basis);

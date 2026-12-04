@@ -58,7 +58,7 @@ async fn a_static_insert_preserves_interleaved_assertion_order_for_one_identity(
     use rtdb_format::envelope::SourceMessage;
 
     let context = context();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let source = prepare_submission(vec![
         sql("INSERT INTO docs (_id, v, _valid_from, _valid_to) VALUES
@@ -92,7 +92,7 @@ async fn ordinary_sql_asserts_the_ordered_ceiling_and_places_offsets_from_the_sa
     let replay = || SourceTransaction::decode(&message, &context.memory).unwrap();
 
     for previous in [100, 101] {
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
         resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(previous), request(vec![], &context)).await.unwrap();
         state.apply(resolver.take_head().unwrap().writes()).unwrap();
@@ -119,7 +119,7 @@ async fn supplied_time_is_strict_bounded_and_aborts_at_the_automatic_time() {
     use rtdb_format::envelope::SourceMessage;
 
     let context = context();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone())))
         .unwrap()
         .with_system_time_lead(800);
@@ -166,7 +166,7 @@ async fn supplied_time_hint_is_clamped_before_stepping_past_the_predecessor() {
     }
 
     let context = context();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     for (now, requested, system_time) in [
         (100, Some(50), 50),
@@ -193,7 +193,7 @@ async fn sql_source_replay_keeps_unreached_parameter_cells_in_arrow() {
     use rtdb_format::envelope::SourceMessage;
 
     let context = context();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, false), Field::new("payload", DataType::Utf8, false)]));
     let text = "x".repeat(1 << 21);
@@ -230,7 +230,7 @@ async fn sql_source_replay_validates_an_unreached_uri_before_evaluation() {
     use rtdb_types::{LogicalType, ScalarType};
 
     let context = context();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let fields = vec![Field::new("id", DataType::Int64, false), to_field("payload", &LogicalType::Scalar(ScalarType::Uri)).unwrap()];
     let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), vec![Arc::new(Int64Array::from(vec![1])), Arc::new(StringArray::from(vec!["http://["]))]).unwrap();
@@ -264,7 +264,7 @@ async fn the_typed_replay_guard_returns_the_original_without_reapplying_effects(
     source.guard = Some(SourceGuard::Replay(permit));
     let encoded = source.encode().unwrap();
     let command = SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let mut resolve = async |position| {
         let request = SourceTransaction::decode(&command, &context.memory).unwrap();
@@ -332,7 +332,7 @@ async fn external_writer_query_admits_sql_and_reads_its_own_staged_rows() {
         }
     }
 
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let mut writer = ReadBackWriter(Arc::clone(&context.memory));
@@ -345,7 +345,7 @@ async fn external_writer_query_admits_sql_and_reads_its_own_staged_rows() {
 
 #[tokio::test]
 async fn insert_queries_build_independent_subqueries_before_probing_an_empty_input() {
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     for source in [
         "INSERT INTO docs (_id, v) SELECT 1, (SELECT 1 / 0) WHERE FALSE",
@@ -362,7 +362,7 @@ async fn insert_queries_build_independent_subqueries_before_probing_an_empty_inp
 
 #[tokio::test]
 async fn replayed_unsigned_argument_payloads_bind_signed_and_keep_source_bytes() {
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let args = SqlArguments::new(vec![rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::U64)], vec![vec![Value::U64(u64::MAX)]], &context.memory).unwrap();
     let source = request(vec![TxOp::Sql { sql: "INSERT INTO docs (_id, v) SELECT 1, ? + 2".into(), args: Some(args) }], &context);
@@ -378,13 +378,13 @@ async fn replayed_unsigned_argument_payloads_bind_signed_and_keep_source_bytes()
     assert_eq!(document["v"], Value::I64(1));
     let body = resolved.to_replica_body(&context.memory).unwrap();
     let rtdb_format::envelope::ReplicaBody::ResolvedTx(body) = body.body() else { panic!("Expected resolved payload") };
-    let ReplayedTransaction { writes: replica, .. } = decode_replica(body, None, &context.memory, &rtdb_types::LineageKeys::for_tests()).unwrap();
+    let ReplayedTransaction { writes: replica, .. } = decode_replica(body, None, &context.memory, &rtdb_testkit::keys::lineage_keys()).unwrap();
     assert_eq!(replica.tables()[&table()].batch().unwrap().view().read_event(0).unwrap().operation, StoredOperation::Put(document));
 }
 
 #[tokio::test]
 async fn transaction_trace_counts_sql_operations_and_reports_zero_for_a_source_abort() {
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut context = context();
     let (tracer, mut receiver) = rtdb_metrics::TraceRecorder::new(Arc::clone(&context.memory), 16, false, true).unwrap();
     context.tracer = Some(tracer.clone());
@@ -415,7 +415,7 @@ impl rtdb_observe::ExecutionObserver for Metrics {
 
 #[tokio::test]
 async fn ingestion_metrics_count_operation_aborts() {
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let metrics = Arc::new(Metrics::default()); let mut context = context(); context.execution_observer = Some(metrics.clone());
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![sql("ASSERT FALSE")], &context)).await.unwrap();
@@ -427,7 +427,7 @@ async fn ingestion_metrics_count_operation_aborts() {
 
 #[tokio::test]
 async fn source_abort_stages_only_its_aborted_row_and_smooths_time() {
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let first = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![put(&context, 9, 0, i64::MAX)], &context)).await.unwrap();
@@ -447,7 +447,7 @@ async fn source_abort_stages_only_its_aborted_row_and_smooths_time() {
 
 #[tokio::test]
 async fn staged_txs_read_your_writes_across_a_batch_and_each_argument_row() {
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let first = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![put(&context, 1, 0, i64::MAX)], &context)).await.unwrap();
@@ -468,7 +468,7 @@ async fn staged_txs_read_your_writes_across_a_batch_and_each_argument_row() {
 async fn create_only_insert_checks_staged_intervals_and_replays_atomic_outcomes() {
     use rtdb_format::envelope::{ReplicaBody, SourceMessage};
 
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let insert = |id, from, to| TxOp::InsertDocs {
@@ -518,12 +518,12 @@ async fn create_only_insert_checks_staged_intervals_and_replays_atomic_outcomes(
     assert_eq!(intra_batch.result().error().unwrap().code, "rtdb.tx/exists");
     assert!(!intra_batch.writes().tables().contains_key(&table()));
 
-    let follower = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let follower = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     for resolved in [first, adjacent, overlapping, intra_transaction, intra_batch] {
         let body = resolved.to_replica_body(&context.memory).unwrap();
         let ReplicaBody::ResolvedTx(body) = body.body() else { panic!("expected resolved payload"); };
         let snapshot = follower.snapshot();
-        let replayed = decode_replica(body, snapshot.tx_basis(), &context.memory, &rtdb_types::LineageKeys::for_tests()).unwrap();
+        let replayed = decode_replica(body, snapshot.tx_basis(), &context.memory, &rtdb_testkit::keys::lineage_keys()).unwrap();
         assert_eq!(&replayed.result, resolved.result());
         follower.apply(&replayed.writes).unwrap();
     }
@@ -539,7 +539,7 @@ async fn arrow_replay_insert_batches_keep_replica_bytes_and_first_failure() {
     let mut context = context();
     let runs = Arc::new(QueryRuns::default());
     context.tracer = Some(runs.clone());
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let timestamp = |value| Value::Timestamp {
         value, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()),
     };
@@ -587,7 +587,7 @@ async fn arrow_replay_insert_batches_keep_replica_bytes_and_first_failure() {
 #[tokio::test]
 async fn later_argument_rows_resolve_relation_names_against_the_transactions_own_tables() {
     let context = context();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let rows = vec![vec![Value::I64(1)], vec![Value::I64(2)], vec![Value::I64(3)]];
     let insert = TxOp::Sql {
         sql: "INSERT INTO docs (_id, made) VALUES (?, 'made_here'::regclass)".into(),
@@ -609,7 +609,7 @@ async fn arrow_replay_dynamic_insert_batches_independent_bindings_without_changi
     let mut context = context();
     let runs = Arc::new(QueryRuns::default());
     context.tracer = Some(runs.clone());
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let rows = vec![
         vec![Value::I64(7), Value::F64(-0.0)],
         vec![Value::I64(7), Value::F64(f64::from_bits(0x7ff8000000000123))],
@@ -658,7 +658,7 @@ async fn arrow_replay_dynamic_insert_batches_independent_bindings_without_changi
 
 #[tokio::test]
 async fn staged_snapshot_requires_the_predecessor_of_each_overlay() {
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let captured = state.value().snapshot();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
@@ -687,7 +687,7 @@ async fn staged_snapshot_requires_the_predecessor_of_each_overlay() {
 
 #[tokio::test]
 async fn indexer_cleans_up_aborted_transactions_2489_and_advances_the_clock() {
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let aborted = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![put(&context, 1, 0, i64::MAX), sql("ASSERT FALSE")], &context)).await.unwrap();
@@ -702,7 +702,7 @@ async fn indexer_cleans_up_aborted_transactions_2489_and_advances_the_clock() {
 
 #[tokio::test]
 async fn patch_operator_3879_fills_both_gaps_and_preserves_null_rhs_fields() {
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![put(&context, 7, 10, 20)], &context)).await.unwrap();
@@ -722,7 +722,7 @@ async fn patch_operator_3879_fills_both_gaps_and_preserves_null_rhs_fields() {
 
 #[tokio::test]
 async fn staged_empty_create_table_visible_across_a_batch_5507() {
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let declared = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![sql("CREATE TABLE empty_table (_id, v)")], &context)).await.unwrap();
@@ -734,14 +734,14 @@ async fn staged_empty_create_table_visible_across_a_batch_5507() {
     assert!(!next.writes().tables().contains_key(&TableRef::new("public", "untouched")));
     let body = declared.to_replica_body(&context.memory).unwrap();
     let rtdb_format::envelope::ReplicaBody::ResolvedTx(body) = body.body() else { panic!("Expected resolved payload") };
-    let ReplayedTransaction { writes: decoded, result, .. } = decode_replica(body, None, &context.memory, &rtdb_types::LineageKeys::for_tests()).unwrap();
+    let ReplayedTransaction { writes: decoded, result, .. } = decode_replica(body, None, &context.memory, &rtdb_testkit::keys::lineage_keys()).unwrap();
     assert_eq!(&result, declared.result());
     assert_eq!(decoded.tables()[&empty].column_types(), declared.writes().tables()[&empty].column_types());
 }
 
 #[tokio::test]
 async fn explicit_empty_sql_batch_executes_zero_times_and_absent_arguments_abort() {
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let args = SqlArguments::new(vec![rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::I64)], vec![], &context.memory).unwrap();
@@ -754,7 +754,7 @@ async fn explicit_empty_sql_batch_executes_zero_times_and_absent_arguments_abort
 
 #[tokio::test]
 async fn grant_and_revoke_require_explicit_authorization() {
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let denied = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![sql("GRANT reader TO alice")], &context)).await.unwrap();
@@ -766,7 +766,7 @@ async fn grant_and_revoke_require_explicit_authorization() {
 async fn raw_decimal_cells_survive_source_replay_resolution_sum_and_replica_staging() {
     use rtdb_types::DecimalValue;
     for precision in [-1, 1, 256, i32::MAX] {
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let context = context();
         let value = Value::Decimal(DecimalValue::new(18i128.to_be_bytes().to_vec(), precision, 129, 128).unwrap());
         let documents = Documents::new([1, 2].into_iter().map(|id| StructFields::from([("_id".into(), Value::I64(id)), ("v".into(), value.clone())])).collect(), &context.memory).unwrap();
@@ -792,7 +792,7 @@ async fn raw_decimal_cells_survive_source_replay_resolution_sum_and_replica_stag
         assert_eq!(document["v"], Value::Decimal(DecimalValue::new(36i128.to_be_bytes().to_vec(), precision, 129, 128).unwrap()));
         let body = resolved.to_replica_body(&context.memory).unwrap();
         let rtdb_format::envelope::ReplicaBody::ResolvedTx(body) = body.body() else { panic!("Expected resolved payload") };
-        let ReplayedTransaction { writes: replica, result, .. } = decode_replica(body, None, &context.memory, &rtdb_types::LineageKeys::for_tests()).unwrap();
+        let ReplayedTransaction { writes: replica, result, .. } = decode_replica(body, None, &context.memory, &rtdb_testkit::keys::lineage_keys()).unwrap();
         assert_eq!(&result, resolved.result());
         for table in [table(), sums] {
             let expected = resolved.writes().tables()[&table].batch().unwrap();
@@ -811,7 +811,7 @@ async fn raw_decimal_cells_survive_source_replay_resolution_sum_and_replica_stag
 #[tokio::test]
 async fn compiled_values_rejects_raw_decimal_arguments_at_the_expression_writer() {
     for precision in [-1, 0, 1] {
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let context = context();
         let value = Value::Decimal(rtdb_types::DecimalValue::new(18i128.to_be_bytes().to_vec(), precision, 129, 128).unwrap());
         let arguments = SqlArguments::new(vec![value.logical_type()], vec![vec![value]], &context.memory).unwrap();
@@ -829,7 +829,7 @@ async fn compiled_values_rejects_raw_decimal_arguments_at_the_expression_writer(
 #[tokio::test]
 async fn resolved_series_dml_uses_the_resolving_nodes_endpoint_policy() {
     for end_exclusive in [false,true] {
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let mut context = context();
         context.query_options.generate_series_end_exclusive = end_exclusive;
         let source = request(vec![sql("INSERT INTO docs (_id,v) SELECT 1,GENERATE_SERIES(1,3)")],&context);
@@ -873,7 +873,7 @@ async fn a_bounded_identity_survives_a_writer_epoch_change_but_is_local_to_its_p
     use rtdb_format::PlacedAttemptScope;
 
     let context = context();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let metadata = UserMetadata::new(Value::Struct(StructFields::from([
         ("rtdb_retry_v1".into(), Value::Struct(StructFields::from([
@@ -959,7 +959,7 @@ async fn historical_union_tags_distinguish_retry_bodies_after_replica_replay() {
         };
 
         for (original, alternative) in [(custom, ordinal), (ordinal, custom)] {
-            let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+            let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
             let mut leader = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
             let first = leader.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), readback(original)).await.unwrap();
             assert!(first.result().committed(), "{:?}", first.result().error());
@@ -972,7 +972,7 @@ async fn historical_union_tags_distinguish_retry_bodies_after_replica_replay() {
             let ReplicaBody::ResolvedTx(frame) = ReplicaEnvelope::decode(&wire).unwrap().unwrap().message else {
                 panic!("expected a resolved transaction");
             };
-            let replayed = decode_replica(&frame, None, &context.memory, &rtdb_types::LineageKeys::for_tests()).unwrap();
+            let replayed = decode_replica(&frame, None, &context.memory, &rtdb_testkit::keys::lineage_keys()).unwrap();
             let key = replayed.result.tx_key();
             assert_eq!(key, first.result().tx_key());
             state.apply(&replayed.writes).unwrap();
@@ -1010,7 +1010,7 @@ async fn redacted_receipts_refuse_matching_and_different_bodies_without_effects(
 
     for bounded in [false, true] {
         let context = context();
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
         let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone())))?;
         let metadata = if bounded {
             StructFields::from([(
@@ -1109,7 +1109,7 @@ async fn redacted_receipts_refuse_matching_and_different_bodies_without_effects(
 async fn supplied_time_retries_use_the_receipt_before_assigning_a_new_time() -> Result<()> {
     for (bounded, apply_first) in [(false, false), (false, true), (true, false), (true, true)] {
         let context = context();
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
         let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone())))?;
         let metadata = if bounded {
             StructFields::from([(BOUNDED_RETRY_METADATA_KEY.into(), Value::Struct(StructFields::from([
@@ -1152,7 +1152,7 @@ async fn supplied_time_retries_use_the_receipt_before_assigning_a_new_time() -> 
 
 #[tokio::test]
 async fn a_retry_identity_answers_its_own_body_and_refuses_another_within_its_window() {
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let keyed = |user: &str, id: i64| {
@@ -1212,7 +1212,7 @@ async fn external_event_writer_cannot_erase_private_replay_markers() {
         }
     }
 
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let resolved = resolver.resolve_external(over_bare_snapshot(state.value().snapshot()), resolver.next_position().unwrap(), Timestamp(100), None, None, &mut ExternalWriter).await.unwrap();
@@ -1240,7 +1240,7 @@ impl TransactionWriter for ExternalCommit {
 #[tokio::test]
 async fn an_external_successor_cannot_reopen_an_expired_bounded_retry() {
     let context = context();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let metadata = Value::Struct(StructFields::from([(
         "rtdb_retry_v1".into(), Value::Struct(StructFields::from([
@@ -1281,7 +1281,7 @@ async fn recovery_refuses_a_result_without_a_receipt_clock() -> Result<()> {
     use rtdb_types::{TimeUnit, TransactionKey, TxId};
 
     let context = context();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone())))?;
     let first = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![], &context)).await?;
     state.apply(first.writes())?;
@@ -1303,7 +1303,7 @@ async fn recovery_refuses_a_result_without_a_receipt_clock() -> Result<()> {
     let batch = without_clock.tables()[&results].batch().unwrap().arrow();
     frame.table_data.insert(results.schema_and_table(),
         rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(batch))?.into());
-    let error = decode_replica(&frame, Some(first.result().tx_key()), &context.memory, &rtdb_types::LineageKeys::for_tests())
+    let error = decode_replica(&frame, Some(first.result().tx_key()), &context.memory, &rtdb_testkit::keys::lineage_keys())
         .err().expect("replica recovery must refuse a result without a clock");
     assert_eq!(error.code, "rtdb.tx/invalid-replica-transaction");
 
@@ -1324,7 +1324,7 @@ async fn erasing_a_record_retires_only_metadata_bound_to_that_record() {
     use rtdb_types::EntityId;
 
     let context = context();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let bound = |entity| {
         let metadata = Value::Struct(StructFields::from([(
@@ -1351,7 +1351,7 @@ async fn erasing_a_record_retires_only_metadata_bound_to_that_record() {
     let events = erased.writes().tables()[&sidecar].batch().unwrap();
     assert_eq!(events.len(), 1);
     let event = events.view().read_event(0).unwrap();
-    assert_eq!(event.iid, rtdb_types::LineageKeys::for_tests().table(&sidecar).of(&EntityId::Integer(0)));
+    assert_eq!(event.iid, rtdb_testkit::keys::lineage_keys().table(&sidecar).of(&EntityId::Integer(0)));
     assert!(matches!(event.operation, StoredOperation::Erase));
     let tombstone = erased.writes().tables()[&table()].batch().unwrap().header(0).unwrap();
     assert!(tombstone.position.unwrap().ordinal < event.position.unwrap().ordinal);
@@ -1364,7 +1364,7 @@ async fn retiring_a_legacy_receipt_uses_the_id_hash_even_with_a_noncanonical_sto
     use rtdb_types::{EntityId, Iid, TransactionKey, TxId};
 
     let context = context();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
     let predecessor = TransactionKey { tx_id: TxId(63), system_time: Timestamp(100) };
     let receipts = TableRef::new("xt", "idempotency_receipts");
     let id = EntityId::String("historical/reçu".into());
@@ -1384,7 +1384,7 @@ async fn retiring_a_legacy_receipt_uses_the_id_hash_even_with_a_noncanonical_sto
     assert_eq!(batch.len(), 1);
     let event = batch.view().read_event(0)?;
     assert_ne!(event.iid, stored_iid);
-    assert_eq!(event.iid, rtdb_types::LineageKeys::for_tests().table(&receipts).of(&id));
+    assert_eq!(event.iid, rtdb_testkit::keys::lineage_keys().table(&receipts).of(&id));
     assert_eq!(event.operation, StoredOperation::Erase);
     assert_eq!(event.valid_time, Interval::ALL);
     assert_eq!(event.system_from, retired.result().tx_key().system_time);
@@ -1397,7 +1397,7 @@ async fn source_metadata_expires_at_the_installed_cut_but_its_historical_outcome
     use rtdb_types::EntityId;
 
     let context = context();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let metadata = Value::Struct(StructFields::from([("note".into(), Value::Utf8("transient".into()))]));
     let source = SourceTransaction::new(vec![], SubmitOptions {
@@ -1416,7 +1416,7 @@ async fn source_metadata_expires_at_the_installed_cut_but_its_historical_outcome
     };
     copied.tx_id = Some(10);
     copied.src_msg_id = Some(10);
-    let recovered = decode_replica(&copied, None, &context.memory, &rtdb_types::LineageKeys::for_tests()).unwrap();
+    let recovered = decode_replica(&copied, None, &context.memory, &rtdb_testkit::keys::lineage_keys()).unwrap();
     state.apply(&recovered.writes).unwrap();
     let mut resolver = TxResolver::new(Some(recovered.result.tx_key()), SourcePosition(10), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
 
@@ -1455,7 +1455,7 @@ async fn source_metadata_expires_at_the_installed_cut_but_its_historical_outcome
     let cut = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(12), SourcePosition(12), Timestamp(expiry), request(vec![], &context)).await.unwrap();
     let sidecar = cut.writes().tables()[&TableRef::new("xt", "idempotency_receipts")].batch().unwrap();
     let erased = sidecar.view().read_event(0).unwrap();
-    assert_eq!(erased.iid, rtdb_types::LineageKeys::for_tests().table(&TableRef::new("xt", "idempotency_receipts")).of(&EntityId::Integer(0)));
+    assert_eq!(erased.iid, rtdb_testkit::keys::lineage_keys().table(&TableRef::new("xt", "idempotency_receipts")).of(&EntityId::Integer(0)));
     assert!(matches!(erased.operation, StoredOperation::Erase));
     state.apply(resolver.take_head().unwrap().writes()).unwrap();
     assert_eq!(query(state.snapshot(), history).await, [vec![Value::Bool(true), Value::Null]]);
@@ -1468,7 +1468,7 @@ async fn a_placed_outcome_retires_expired_receipts_and_requires_the_marked_forma
     use rtdb_types::{EntityId, PLACED_ATTEMPT_OUTCOME_TABLE};
     use rtdb_format::{PlacedAttempt, PlacedAttemptScope};
 
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let placed = |epoch, context: &ResolveContext| {
@@ -1487,11 +1487,11 @@ async fn a_placed_outcome_retires_expired_receipts_and_requires_the_marked_forma
         let attempt = decode_replica_outcome_attempt(tx.placed_attempt.as_deref().unwrap()).unwrap();
         assert!(decode_replica_outcome_attempt(&attempt.encode()).is_err());
         if position < 2 {
-            old.push(rtdb_types::LineageKeys::for_tests().table(&TableRef::new("xt", rtdb_types::PLACED_ATTEMPT_OUTCOME_TABLE)).of(&EntityId::String(attempt.outcome_key())));
+            old.push(rtdb_testkit::keys::lineage_keys().table(&TableRef::new("xt", rtdb_types::PLACED_ATTEMPT_OUTCOME_TABLE)).of(&EntityId::String(attempt.outcome_key())));
         } else {
             future = Some(attempt);
         }
-        let recovered = decode_replica(tx, predecessor, &context.memory, &rtdb_types::LineageKeys::for_tests()).unwrap();
+        let recovered = decode_replica(tx, predecessor, &context.memory, &rtdb_testkit::keys::lineage_keys()).unwrap();
         state.apply(&recovered.writes).unwrap();
         resolver.take_head().unwrap();
     }
@@ -1507,17 +1507,17 @@ async fn a_placed_outcome_retires_expired_receipts_and_requires_the_marked_forma
     assert!(PlacedAttempt::decode(tx.placed_attempt.as_deref().unwrap()).is_err());
     let mut wrong_decision = tx.clone();
     wrong_decision.committed = tx.committed.map(|committed| !committed);
-    assert!(decode_replica(&wrong_decision, predecessor, &context.memory, &rtdb_types::LineageKeys::for_tests()).is_err());
+    assert!(decode_replica(&wrong_decision, predecessor, &context.memory, &rtdb_testkit::keys::lineage_keys()).is_err());
     wrong_decision.committed = None;
-    assert!(decode_replica(&wrong_decision, predecessor, &context.memory, &rtdb_types::LineageKeys::for_tests()).is_err());
+    assert!(decode_replica(&wrong_decision, predecessor, &context.memory, &rtdb_testkit::keys::lineage_keys()).is_err());
 
     let mut unmarked = tx.clone();
     unmarked.placed_attempt = Some(attempt.encode().to_vec().into());
-    assert!(decode_replica(&unmarked, predecessor, &context.memory, &rtdb_types::LineageKeys::for_tests()).is_err());
+    assert!(decode_replica(&unmarked, predecessor, &context.memory, &rtdb_testkit::keys::lineage_keys()).is_err());
     unmarked.placed_attempt = None;
-    assert!(decode_replica(&unmarked, predecessor, &context.memory, &rtdb_types::LineageKeys::for_tests()).is_err());
+    assert!(decode_replica(&unmarked, predecessor, &context.memory, &rtdb_testkit::keys::lineage_keys()).is_err());
 
-    let recovered = decode_replica(tx, predecessor, &context.memory, &rtdb_types::LineageKeys::for_tests()).unwrap();
+    let recovered = decode_replica(tx, predecessor, &context.memory, &rtdb_testkit::keys::lineage_keys()).unwrap();
     assert_eq!(recovered.placed_attempt, Some(attempt));
     let rows = recovered.writes.tables()[&table].batch().unwrap();
     let retired: std::collections::BTreeSet<_> = (0..rows.len()).filter_map(|row| {
@@ -1565,8 +1565,8 @@ async fn keyed_writes_resolve_the_same_whether_their_plans_are_reused_or_planned
             _ => ("ERASE FROM docs WHERE _id = ?", vec![Value::I64(id)]),
         }
     };
-    let reused = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
-    let fresh = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let reused = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+    let fresh = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut long_lived = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let mut previous = None;
     let (mut committed, mut rows) = (0, 0);
@@ -1608,7 +1608,7 @@ async fn keyed_writes_resolve_the_same_whether_their_plans_are_reused_or_planned
 #[tokio::test]
 async fn empty_delete_docs_skips_valid_time_validation_while_still_forbidding_system_tables() {
     let context = context();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
 
     let empty = TxOp::DeleteDocs {
@@ -1642,7 +1642,7 @@ async fn empty_delete_docs_skips_valid_time_validation_while_still_forbidding_sy
 #[tokio::test]
 async fn resolver_refuses_empty_valid_spans() {
     let context = context();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let source = request(vec![put(&context, 1, 200, 200)], &context);
     let resolved = resolver
@@ -1665,7 +1665,7 @@ async fn resolver_refuses_empty_valid_spans() {
 #[tokio::test]
 async fn resolver_stages_erase_docs_as_one_event_per_iid() {
     let context = context();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let ids = [
         rtdb_types::EntityId::Integer(1),
@@ -1673,7 +1673,7 @@ async fn resolver_stages_erase_docs_as_one_event_per_iid() {
     ];
     let expected = ids
         .iter()
-        .map(|id| rtdb_types::LineageKeys::for_tests().table(&table()).of(id))
+        .map(|id| rtdb_testkit::keys::lineage_keys().table(&table()).of(id))
         .collect::<std::collections::BTreeSet<_>>();
     let source = request(
         vec![TxOp::EraseDocs {
@@ -1716,7 +1716,7 @@ async fn a_submitted_delete_or_erase_by_id_removes_the_entity() {
     use rtdb_types::{EntityId, Keyword};
 
     let context = context();
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let ids = [EntityId::String("a".into()), EntityId::Keyword(Keyword::from_name("b")), EntityId::Integer(3)];
     let submitted = |ops| {
@@ -1743,7 +1743,7 @@ async fn a_submitted_delete_or_erase_by_id_removes_the_entity() {
                 let event = batch.view().read_event(row).unwrap();
                 (event.iid, matches!(event.operation, StoredOperation::Erase))
             }).collect::<std::collections::BTreeSet<_>>();
-            let iids = rtdb_types::LineageKeys::for_tests().table(&table());
+            let iids = rtdb_testkit::keys::lineage_keys().table(&table());
             assert_eq!(events, [(iids.of(&ids[0]), false), (iids.of(&ids[1]), true)].into());
         }
         state.apply(resolved.writes()).unwrap();

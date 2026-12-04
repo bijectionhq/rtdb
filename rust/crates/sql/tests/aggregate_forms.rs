@@ -16,7 +16,7 @@ fn context() -> Arc<QueryContext> {
 }
 
 fn multiple_query_tails_context() -> Arc<QueryContext> {
-    let partition = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let partition = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let time = Timestamp(100);
     let mut transaction = TransactionBuffer::new(
         partition.value().snapshot(),

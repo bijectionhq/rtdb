@@ -131,7 +131,7 @@ mod tests {
             (keys[3].clone(), record(&[], &locator, 127)),
         ]);
         let tables = TableCatalog::default().with_entries_for([table]).unwrap();
-        let snapshot = PartitionValue::loaded(catalog, tables, None, Default::default(), rtdb_types::LineageKeys::for_tests()).snapshot();
+        let snapshot = PartitionValue::loaded(catalog, tables, None, Default::default(), rtdb_testkit::keys::lineage_keys()).snapshot();
         let routing = TableRouting::open(&snapshot, &definition, true, None).unwrap();
         let [pack] = routing.packs.as_slice() else { panic!("expected one pack"); };
 

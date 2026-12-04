@@ -75,7 +75,7 @@ impl TestCell {
             search_audit: Arc::new(rtdb_search::SearchRunAudit),
             read_cache: None,
             plaintext_cache: None,
-            lineage_secrets: Arc::new(rtdb_types::TestLineageSecret),
+            lineage_secrets: Arc::new(crate::keys::TestLineageSecret),
             adapter_erasure: Arc::new(rtdb_erasure::OrderedAdapterErasure),
             erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,

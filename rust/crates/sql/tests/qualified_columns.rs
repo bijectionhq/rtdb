@@ -15,7 +15,7 @@ fn context(transaction_scoped: bool) -> Arc<QueryContext> {
     let mut databases = BTreeMap::new();
     for (database, number) in [("xtdb", 10), ("archive", 20)] {
         if transaction_scoped && database != "xtdb" { continue; }
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let mut tx = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) }, Arc::clone(&memory)).unwrap();
         for (schema, table, value) in [("public", "foo", number), ("other", "foo", number + 20)] {
             let payload = Value::Struct(StructFields::from([("leaf".into(), Value::I64(7)), ("child".into(), Value::Struct(StructFields::from([("leaf".into(), Value::I64(8))])))]));

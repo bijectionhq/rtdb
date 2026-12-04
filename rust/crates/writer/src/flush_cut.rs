@@ -457,7 +457,7 @@ mod tests {
             DatabaseId([3; 32]),
             TableCatalog::default().with_system_tables().unwrap(),
             &store,
-            rtdb_types::ObjectNameKey::for_tests(),
+            rtdb_testkit::keys::object_name_key(),
             PageCache::new(MemoryBudget::new(1 << 20)),
         );
         let memory = MemoryBudget::new(1 << 22);
@@ -499,11 +499,11 @@ mod tests {
         );
 
         let stores = |_: &TableRef| Arc::clone(&store);
-        let error = flush_cut(&frozen, Pos(2), &catalog, &stores, &memory, rtdb_types::StatsSeed::for_tests())
+        let error = flush_cut(&frozen, Pos(2), &catalog, &stores, &memory, rtdb_testkit::keys::stats_seed())
             .await
             .unwrap_err();
         assert_eq!(error.code, "rtdb.replication/invalid-flush");
-        let records = flush_cut(&frozen, Pos(3), &catalog, &stores, &memory, rtdb_types::StatsSeed::for_tests())
+        let records = flush_cut(&frozen, Pos(3), &catalog, &stores, &memory, rtdb_testkit::keys::stats_seed())
             .await
             .unwrap();
         assert_eq!(records.len(), 1);
@@ -546,7 +546,7 @@ mod tests {
             .step(Pos(4), &CatalogEvent::Publish(record))
             .unwrap();
         assert!(
-            flush_cut(&frozen, Pos(3), &applied, &stores, &memory, rtdb_types::StatsSeed::for_tests())
+            flush_cut(&frozen, Pos(3), &applied, &stores, &memory, rtdb_testkit::keys::stats_seed())
                 .await
                 .unwrap()
                 .is_empty()
@@ -568,7 +568,7 @@ mod tests {
             &store,
             PageCache::new(Arc::clone(&memory)),
             TrieConfig::default(),
-            rtdb_types::LineageKeys::for_tests(),
+            rtdb_testkit::keys::lineage_keys(),
         );
         let key = TransactionKey {
             tx_id: TxId(1),

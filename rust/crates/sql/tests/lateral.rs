@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
     let memory = MemoryBudget::new(128 << 20);
-    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut transaction = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) }, memory.clone()).unwrap();
     for (table, rows) in [
         ("x", vec![vec![("_id", Value::I64(1)), ("x", Value::I64(1)), ("y", Value::I64(1))]]),

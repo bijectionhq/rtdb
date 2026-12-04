@@ -38,7 +38,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 rtdb-metrics.workspace = true
-rtdb-types = { workspace = true, features = ["test-key"] }
+rtdb-testkit.workspace = true
 arrow-ipc.workspace = true
 
 [lints]

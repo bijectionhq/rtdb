@@ -114,9 +114,6 @@ impl LineageKeys {
         })))
     }
 
-    #[cfg(any(test, feature = "test-key"))]
-    pub fn for_tests() -> Self { Self::derive(&[0x5a; 32]).expect("the fixed test secret derives a key") }
-
     /// The key of the lineage `secret` reads, derived once when a database opens.
     pub async fn of(secret: &dyn LineageSecret) -> Result<Self> { Self::derive(&secret.lineage_secret().await?) }
 
@@ -197,9 +194,6 @@ impl StatsSeed {
         hasher.write(&canonical.to_be_bytes());
         hasher.finish() as i32
     }
-
-    #[cfg(any(test, feature = "test-key"))]
-    pub fn for_tests() -> Self { Self::derive(&[0x5a; 32]).expect("the fixed test secret derives a seed") }
 }
 
 /// The key behind the names of a lineage's content-addressed objects: such an object is named by
@@ -214,9 +208,6 @@ impl ObjectNameKey {
     pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
         Ok(Self(std::sync::Arc::new(LineageKeyMaterial::derive(lineage_secret, Self::INFO)?)))
     }
-
-    #[cfg(any(test, feature = "test-key"))]
-    pub fn for_tests() -> Self { Self::derive(&[0x5a; 32]).expect("the fixed test secret derives a key") }
 
     /// The name of the object whose plaintext has `digest`.
     pub fn name(&self, digest: &[u8; 32]) -> [u8; 32] {
@@ -244,23 +235,6 @@ pub trait LineageSecret: Send + Sync {
 /// Every database of a fork family has its lineage's secret, so a fork child's is its parent's.
 pub trait LineageSecrets: Send + Sync {
     fn of(&self, database: [u8; 16]) -> std::sync::Arc<dyn LineageSecret>;
-}
-
-/// The secret `LineageKeys::for_tests` derives from, for every database.
-#[cfg(any(test, feature = "test-key"))]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct TestLineageSecret;
-
-#[cfg(any(test, feature = "test-key"))]
-impl LineageSecret for TestLineageSecret {
-    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<[u8; 32]>> + Send + '_>> {
-        Box::pin(async { Ok([0x5a; 32]) })
-    }
-}
-
-#[cfg(any(test, feature = "test-key"))]
-impl LineageSecrets for TestLineageSecret {
-    fn of(&self, _database: [u8; 16]) -> std::sync::Arc<dyn LineageSecret> { std::sync::Arc::new(Self) }
 }
 
 /// The iids of one table of a lineage:
@@ -556,19 +530,21 @@ impl fmt::Display for TableRef {
 mod iid_tests {
     use super::*;
 
+    const TEST_SECRET: [u8; 32] = [0x5a; 32];
+
     fn docs() -> TableRef { TableRef::new("public", "docs") }
 
 
     #[test]
     fn the_same_id_in_two_tables_has_two_iids() {
-        let key = LineageKeys::for_tests();
+        let key = LineageKeys::derive(&TEST_SECRET).unwrap();
         let id = EntityId::String("foo".into());
         assert_ne!(key.table(&docs()).of(&id), key.table(&TableRef::new("public", "orders")).of(&id));
     }
 
     #[test]
     fn the_schema_and_table_boundary_is_part_of_the_name() {
-        let key = LineageKeys::for_tests();
+        let key = LineageKeys::derive(&TEST_SECRET).unwrap();
         let id = EntityId::Integer(1);
         assert_ne!(key.table(&TableRef::new("a.b", "c")).of(&id), key.table(&TableRef::new("a", "b.c")).of(&id));
     }
@@ -582,8 +558,8 @@ mod iid_tests {
         assert_eq!(one.name(&digest), ObjectNameKey::derive(&[1; 32]).unwrap().name(&digest));
         assert_ne!(one.name(&digest), digest);
         assert_ne!(one.name(&digest), one.name(&[8; 32]));
-        assert_ne!(ObjectNameKey::for_tests().0.bytes, LineageKeys::for_tests().0.iid.bytes, "each label derives its own key");
-        assert_eq!(LineageKeys::for_tests().object_names(), &ObjectNameKey::for_tests(), "a lineage's keys come from one secret");
+        assert_ne!(ObjectNameKey::derive(&TEST_SECRET).unwrap().0.bytes, LineageKeys::derive(&TEST_SECRET).unwrap().0.iid.bytes, "each label derives its own key");
+        assert_eq!(LineageKeys::derive(&TEST_SECRET).unwrap().object_names(), &ObjectNameKey::derive(&TEST_SECRET).unwrap(), "a lineage's keys come from one secret");
     }
 
     #[test]
@@ -617,19 +593,19 @@ mod iid_tests {
     #[test]
     fn an_iid_is_stable_for_its_secret_table_and_id() {
         let derived = LineageKeys::derive(&[0x5a; 32]).unwrap();
-        assert_eq!(derived, LineageKeys::for_tests());
+        assert_eq!(derived, LineageKeys::derive(&TEST_SECRET).unwrap());
         for (id, expected) in [
             (EntityId::String("foo".into()), "4555b782ce52fd5fa99e9871671f6b21"),
             (EntityId::Integer(5), "56af769f2a7a673d56dc735e05741d24"),
         ] {
             assert_eq!(derived.table(&docs()).of(&id).to_string(), expected, "{id:?}");
-            assert_eq!(LineageKeys::for_tests().table(&docs()).of(&id), derived.table(&docs()).of(&id));
+            assert_eq!(LineageKeys::derive(&TEST_SECRET).unwrap().table(&docs()).of(&id), derived.table(&docs()).of(&id));
         }
     }
 
     #[test]
     fn id_types_with_the_same_payload_have_distinct_iids() {
-        let table = LineageKeys::for_tests().table(&docs());
+        let table = LineageKeys::derive(&TEST_SECRET).unwrap().table(&docs());
         let uuid = [7; 16];
         let iids = [
             table.of(&EntityId::String("solo".into())),
@@ -647,13 +623,13 @@ mod iid_tests {
 
     #[test]
     fn lineage_keys_do_not_print_their_material() {
-        assert_eq!(format!("{:?}", LineageKeys::for_tests()), "LineageKeys(..)");
+        assert_eq!(format!("{:?}", LineageKeys::derive(&TEST_SECRET).unwrap()), "LineageKeys(..)");
     }
 
     #[test]
     fn a_counted_group_is_named_by_the_lineage_key_alone() {
         let table = TableRef::new("public", "seats");
-        let keys = LineageKeys::for_tests();
+        let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
         let name = keys.counted_group(&table, "per_room", b"salary");
         assert_eq!(name, keys.counted_group(&table, "per_room", b"salary"), "a group keeps its name");
         assert_ne!(name, keys.counted_group(&table, "per_room", b"salarz"));

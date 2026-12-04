@@ -237,7 +237,7 @@ mod tests {
             ..Default::default()
         };
         let memory = MemoryBudget::new(1 << 20);
-        let refused = decode_replica(&retired, None, &memory, &LineageKeys::for_tests()).err().unwrap();
+        let refused = decode_replica(&retired, None, &memory, &rtdb_testkit::keys::lineage_keys()).err().unwrap();
         assert_eq!(refused.code, "rtdb.tx/invalid-replica-transaction");
         assert_eq!(refused.message.as_deref(), Some("Resolved transaction targets a retired owned relation"));
     }
@@ -245,7 +245,7 @@ mod tests {
     #[test]
     fn a_replica_preserves_only_explicit_declarations_as_provenance() -> Result<()> {
         let memory = MemoryBudget::new(1 << 24);
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
         let table = TableRef::new("public", "orders");
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let mut transaction = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory))?;
@@ -269,7 +269,7 @@ mod tests {
             ..Default::default()
         };
         frame.table_data.insert(table.schema_and_table(), bytes.into_parts().0);
-        let replayed = decode_replica(&frame, None, &memory, &rtdb_types::LineageKeys::for_tests())?;
+        let replayed = decode_replica(&frame, None, &memory, &rtdb_testkit::keys::lineage_keys())?;
         let replayed_batch = replayed.writes.tables()[&table].batch().unwrap();
         assert!(!replayed_batch.arrow().schema_ref().metadata().contains_key(DECLARED_COLUMNS));
         state.apply(&replayed.writes)?;

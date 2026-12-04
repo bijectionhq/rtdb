@@ -54,8 +54,8 @@ fn a_predecessor_read_names_every_receipt_and_batch_time_it_checks() {
     let request = Request {
         point: point(), namespace: [9; 32], expires_at: Timestamp(100), operation: Operation::Predecessor(predecessor),
     };
-    let keys = request.read_keys(&rtdb_types::LineageKeys::for_tests());
-    assert!(keys.contains(&db_writer::point(&rtdb_types::LineageKeys::for_tests(), &request.point.table, &request.point.id)));
+    let keys = request.read_keys(&rtdb_testkit::keys::lineage_keys());
+    assert!(keys.contains(&db_writer::point(&rtdb_testkit::keys::lineage_keys(), &request.point.table, &request.point.id)));
     assert!(keys.contains(&placement_marker_key()));
     for (namespace, position) in [(1, 3), (2, 4), (3, 5)] {
         assert!(keys.contains(&db_writer::ReceiptRow::read_key(Some([namespace; 32]), &[namespace; 16])));

@@ -42,7 +42,6 @@ workspace = true
 
 [dev-dependencies]
 rtdb-index.workspace = true
-rtdb-types = { workspace = true, features = ["test-key"] }
 rtdb-storage.workspace = true
 rtdb-trie.workspace = true
 tempfile.workspace = true
