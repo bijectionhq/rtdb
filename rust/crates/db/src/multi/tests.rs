@@ -219,6 +219,8 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
         head.snapshot.stats_seed(),
         writer.publications(),
         rtdb_types::MemoryBudget::new(1 << 20),
+        Arc::clone(&writer.store),
+        DATABASE,
     );
     let uploaded = upload.upload().await.unwrap();
     let [Record::Publish(record)] = uploaded.publications.as_slice() else {
@@ -1925,7 +1927,8 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     let tenure = writer.authority().unwrap();
     let upload = writer.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     let cut = writer.state().cut.clone().expect("the FlushCut folded");
-    let prefix = writer.stream.read(Lsn(1)).await.unwrap();
+    let mut prefix = writer.stream.read(Lsn(1)).await.unwrap();
+    prefix.records.retain(|(lsn, _)| lsn.0 <= cut.at);
     assert_eq!(prefix.records.last().map(|(lsn, _)| lsn.0), Some(cut.at));
     let chain = prefix.records.iter().fold(
         rtdb_fold::digest::chain_seed(crate::head::database_id(DATABASE)),

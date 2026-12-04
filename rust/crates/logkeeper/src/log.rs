@@ -362,6 +362,10 @@ pub trait Log: Send + Sync {
     /// `NotWriter` unless this handle writes `segment`, `NotFound` if `through` is no batch end it holds, `Unavailable`
     /// while uncommitted.
     fn checkpoint(&self, segment: &SegmentRef, through: Lsn, root: Digest32, last_masking: Lsn) -> LogResult<Checkpoint>;
+    /// Writer only: the seal [`Self::checkpoint`] would put in `Committed` evidence for the batch end `through` of
+    /// `segment`, which any later writer turns into that checkpoint with [`Checkpoint::committed_from`]. Refuses as
+    /// [`Self::checkpoint`] does.
+    fn committed_seal(&self, segment: &SegmentRef, through: Lsn) -> LogResult<BatchSeal>;
     /// Deletes the segment's `K_S`, then asks the members to drop its bytes. Refused, with nothing dropped, unless the
     /// segment is fenced (`NotFenced`), the head does not name it, and `coverage` is a checkpoint of the database whose
     /// `through` reaches the segment's end (`Needed`, [`check_drop`]).

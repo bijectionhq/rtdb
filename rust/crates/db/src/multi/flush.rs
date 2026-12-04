@@ -143,6 +143,9 @@ pub(crate) struct CutUpload {
     seed: StatsSeed,
     publications: Publications,
     memory: Arc<MemoryBudget>,
+    /// Where the cut's objects are recorded unrooted, and the database they belong to.
+    store: Arc<dyn ObjectStore>,
+    database: uuid::Uuid,
     #[cfg(test)]
     gate: Option<Arc<tokio::sync::Semaphore>>,
 }
@@ -157,9 +160,10 @@ pub(crate) struct UploadedCut {
 impl CutUpload {
     pub(super) fn new(
         at: u64, frozen: FrozenLive, catalog: Arc<BoundedCatalog>, seed: StatsSeed, publications: Publications, memory: Arc<MemoryBudget>,
+        store: Arc<dyn ObjectStore>, database: uuid::Uuid,
     ) -> Self {
         Self {
-            at, frozen, catalog, seed, publications, memory,
+            at, frozen, catalog, seed, publications, memory, store, database,
             #[cfg(test)]
             gate: None,
         }
@@ -167,6 +171,7 @@ impl CutUpload {
 
     /// Writes one L0 file per table with frozen rows, each sealed under a keyring of its own, and returns one `Publish`
     /// per table. Nothing is appended: the files are durable objects that only an applied `RootPublish` makes reachable.
+    /// They are recorded unrooted at the cut, so that collection keeps them for a successor that publishes the cut.
     pub(crate) async fn upload(self) -> Result<UploadedCut> {
         #[cfg(test)]
         if let Some(gate) = &self.gate {
@@ -178,10 +183,10 @@ impl CutUpload {
         } else {
             let through = Pos(u64::try_from(self.frozen.hi().tx_id.0)
                 .map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?);
-            flush_cut(&self.frozen, through, &self.catalog, &stores, &self.memory, self.seed).await?
-                .into_iter()
-                .map(Record::Publish)
-                .collect()
+            let records = flush_cut(&self.frozen, through, &self.catalog, &stores, &self.memory, self.seed).await?;
+            let keys = records.iter().map(published_keys).collect::<Result<Vec<_>>>()?.concat();
+            crate::domain::record_unrooted(self.store.as_ref(), self.database, self.at, &keys).await?;
+            records.into_iter().map(Record::Publish).collect()
         };
         Ok(UploadedCut { at: self.at, publications, keys: stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) })
     }
@@ -286,6 +291,7 @@ impl MultiDatabase {
             let tx_lsn = state.coordinates.lsn(position)?;
             self.append_group(tenure, vec![Record::FlushCut { tx_lsn: tx_lsn.0 }]).await?;
         }
+        self.seal_cut(tenure).await?;
         // A cut re-reads the lineage chain's ledgers, so no version an entry written before it erases reaches its files.
         self.refresh_ledgers().await?;
         let erased = self.ledger_reads.current();
@@ -300,10 +306,29 @@ impl MultiDatabase {
             head.snapshot.stats_seed(),
             self.publications(),
             Arc::clone(&self.flush_cut.memory),
+            Arc::clone(&self.store),
+            self.options.database,
         );
         #[cfg(test)]
         let upload = CutUpload { gate: self.upload_gate.clone(), ..upload };
         Ok(Some(upload))
+    }
+
+    /// Appends the pending cut's `CutSeal` if its `FlushCut` is in this writer's own segment and none has folded, so that
+    /// a writer of a later segment can build the cut's checkpoint after this one is gone.
+    async fn seal_cut(&mut self, tenure: Tenure) -> Result<()> {
+        let Some(cut) = self.state().cut.clone().filter(|cut| cut.seal.is_none()) else { return Ok(()) };
+        let Some(seat) = self.stream.seat() else { return Ok(()) };
+        let through = self.state().coordinates.lsn(cut.at)?;
+        if through < seat.segment.genesis.base {
+            return Ok(());
+        }
+        let seal = seat.log.committed_seal(&seat.segment, through)
+            .map_err(|error| crate::db_log::db_log_error(crate::db_log::log_error(error)))?;
+        let mut bytes = Vec::with_capacity(rtdb_format::db_log::CUT_SEAL_BYTES);
+        seal.put(&mut bytes);
+        let seal = bytes.try_into().map_err(|_| Anomaly::fault("rtdb/flush", "A batch seal is not a cut seal's size"))?;
+        self.append_group(tenure, vec![Record::CutSeal { seal }]).await.map(drop)
     }
 
     /// Records each of an uploaded cut's publications in its keyring, then appends its `Publish` records, which the
@@ -499,8 +524,14 @@ impl MultiDatabase {
         let root = super::roots::RootRef { root_publish, through, last_masking, depth };
         let digest = rtdb_logkeeper::log::root_digest(&super::roots::ColdRoot::Root(root.clone()).encode()?);
         let seat = self.stream.seat().ok_or_else(no_writer)?;
-        let checkpoint = seat.log.checkpoint(&seat.segment, through, digest, last_masking)
-            .map_err(|error| crate::db_log::db_log_error(crate::db_log::log_error(error)))?;
+        let sealed = self.state().cut.as_ref().and_then(|cut| cut.seal).filter(|seal| seal.last == through);
+        let predecessor = seat.tail.iter().rev().find(|segment| segment.genesis.base <= through);
+        let checkpoint = match (sealed, predecessor) {
+            (Some(seal), Some(predecessor)) if through < seat.segment.genesis.base => rtdb_logkeeper::log::Checkpoint::committed_from(
+                predecessor.genesis.header(), through, seal.chain, digest, last_masking, seal),
+            _ => seat.log.checkpoint(&seat.segment, through, digest, last_masking)
+                .map_err(|error| crate::db_log::db_log_error(crate::db_log::log_error(error)))?,
+        };
         super::roots::put_root(self.store.as_ref(), self.options.database, tenure.epoch.0, &root, checkpoint).await
     }
 

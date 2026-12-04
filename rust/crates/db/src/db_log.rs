@@ -533,7 +533,7 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         Record::Punctured { .. } => true,
         Record::HistoryWindow { .. } | Record::StorePurgeFloor { .. } | Record::StorePurgeReclaim { .. } => false,
         Record::FormatFloor { .. } => false,
-        Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
+        Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } | Record::CutSeal { .. } => false,
         // Sketches feed planning's estimates, never a row a cut reads.
         Record::SketchesDropped { .. } => false,
         Record::Pin(_) | Record::Unpin { .. } | Record::Hold(_) | Record::Unhold { .. } | Record::StoreHold { .. } => false,

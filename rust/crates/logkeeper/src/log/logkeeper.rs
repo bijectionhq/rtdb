@@ -348,6 +348,10 @@ impl Log for LogkeeperLog {
         self.log.checkpoint(segment, through, root, last_masking).map_err(error)
     }
 
+    fn committed_seal(&self, segment: &SegmentRef, through: Lsn) -> LogResult<super::BatchSeal> {
+        self.log.committed_seal(segment, through).map_err(error)
+    }
+
     fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a Checkpoint) -> BoxFuture<'a, LogResult<()>> {
         Box::pin(async move { self.log.drop_segment(segment, coverage).await.map_err(error) })
     }

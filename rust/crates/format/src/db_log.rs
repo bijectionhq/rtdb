@@ -279,6 +279,11 @@ pub enum Record {
     FlushCut {
         tx_lsn: u64,
     },
+    /// The pending flush cut's `FlushCut` is committed, and `seal` is its writer's committed seal over that record's
+    /// batch end: a later writer builds the cut's checkpoint from it once that writer's segment is sealed.
+    CutSeal {
+        seal: [u8; CUT_SEAL_BYTES],
+    },
     /// Carries nothing of its own. A writer appends it when no other append follows its newest within β, so that
     /// append's keeper-witnessed interval folds into a signed entry's header.
     Beacon,
@@ -288,6 +293,9 @@ pub enum Record {
         tables: Vec<DroppedSketches>,
     },
 }
+
+/// The bytes of a [`Record::CutSeal`]'s seal: Logkeeper's batch seal, `last ‖ chain ‖ commit ‖ signature`.
+pub const CUT_SEAL_BYTES: usize = 8 + 32 + 8 + 64;
 
 /// One table of a `SketchesDropped`: its catalog oid, and the latest admission time, in microseconds, of an inherited
 /// erase naming it that the drop covers.

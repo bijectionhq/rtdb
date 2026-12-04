@@ -569,6 +569,9 @@ impl Log for Hooked {
     fn checkpoint(&self, segment: &SegmentRef, through: Lsn, root: Digest32, last_masking: Lsn) -> LogResult<Checkpoint> {
         self.inner.checkpoint(segment, through, root, last_masking)
     }
+    fn committed_seal(&self, segment: &SegmentRef, through: Lsn) -> LogResult<rtdb_logkeeper::log::BatchSeal> {
+        self.inner.committed_seal(segment, through)
+    }
     fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a Checkpoint) -> BoxFuture<'a, LogResult<()>> {
         self.inner.drop_segment(segment, coverage)
     }

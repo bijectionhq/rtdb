@@ -293,6 +293,9 @@ mod tests {
         {
             self.inner.checkpoint(segment, through, root, last_masking)
         }
+        fn committed_seal(&self, segment: &SegmentRef, through: Lsn) -> rtdb_logkeeper::log::LogResult<rtdb_logkeeper::log::BatchSeal> {
+            self.inner.committed_seal(segment, through)
+        }
         fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> rtdb_logkeeper::log::BoxFuture<'_, rtdb_logkeeper::log::LogResult<rtdb_logkeeper::log::Versioned>> {
             self.inner.seal(db, expected, next)
         }

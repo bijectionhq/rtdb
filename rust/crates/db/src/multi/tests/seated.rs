@@ -951,8 +951,8 @@ async fn a_root_written_whose_publish_never_commits_does_not_advance_the_trim() 
     let root_published = crate::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().expect("a root").through;
 
     writer.transact(&put(3, 3, "unpublished")).await.unwrap();
-    log.limit_appends(KEY, 2);
-    writer.flush().await.expect_err("the crash: the cut's FlushCut and Publish records commit, its RootPublish does not");
+    log.limit_appends(KEY, 3);
+    writer.flush().await.expect_err("the crash: the cut's FlushCut, CutSeal and Publish records commit, its RootPublish does not");
     let orphan = crate::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().expect("a root").through;
     assert!(orphan > root_published, "the root object was written ahead of its RootPublish");
 
@@ -1032,6 +1032,9 @@ impl Log for Forged {
     fn witness(&self, nonce: [u8; 32]) -> BoxFuture<'_, LogResult<rtdb_logkeeper::log::Witnessed>> { self.inner.witness(nonce) }
     fn checkpoint(&self, segment: &SegmentRef, through: Lsn, root: Digest32, last_masking: Lsn) -> LogResult<rtdb_logkeeper::log::Checkpoint> {
         self.inner.checkpoint(segment, through, root, last_masking)
+    }
+    fn committed_seal(&self, segment: &SegmentRef, through: Lsn) -> LogResult<rtdb_logkeeper::log::BatchSeal> {
+        self.inner.committed_seal(segment, through)
     }
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.seal(db, expected, next) }
     fn reseal(&self, db: DbId, checkpoint: Option<rtdb_logkeeper::log::Checkpoint>) -> BoxFuture<'_, LogResult<Versioned>> {
@@ -1338,4 +1341,29 @@ async fn an_open_erase_forces_a_held_drop_at_its_erase_by_less_l_key() {
     assert!(!log.holds_key(s1.id), "at erase_by - L_KEY the drop goes ahead under the hold, before W_max");
     assert!(erasure_incidents::segment_drop_forced() > forced, "as a counted incident");
     assert_eq!(handle.read(&s1, Lsn(1), 1).await, Err(rtdb_logkeeper::log::LogError::Punctured));
+}
+
+#[tokio::test]
+async fn a_cut_its_writer_left_below_a_rolled_segments_end_publishes_from_its_seal_after_failover() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.transact(&put(1, 1, "under the cut")).await.unwrap();
+    let tenure = first.authority().unwrap();
+    first.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    assert!(first.state().cut.as_ref().is_some_and(|cut| cut.seal.is_some()), "the cut's writer sealed its FlushCut");
+    first.transact(&put(2, 2, "past the cut on S1")).await.unwrap();
+    let s1 = segment(&handle).await;
+    let (mut second, _) = resealed(&cell, &log, &handle, first).await;
+    second.transact(&put(3, 3, "on S2")).await.unwrap();
+    drop(second);
+
+    let (mut third, won) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
+    assert!(won.tail.contains(&s1), "the failover's tail holds the cut's segment");
+    third.flush().await.unwrap().expect("the successor publishes the cut from its predecessor's seal");
+    assert!(third.state().cut.is_none());
+    let newest = crate::multi::roots::newest_object(cell.store.as_ref(), DATABASE).await.unwrap().expect("a root");
+    assert!(newest.basis.checkpoint().is_some(), "the root carries a checkpoint");
+    assert_eq!(super::visible_docs(&third).await, 3);
 }

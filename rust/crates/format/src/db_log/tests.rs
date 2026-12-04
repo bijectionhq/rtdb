@@ -67,9 +67,10 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::EraseRecorded { at: u64::MAX },
         Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 150 }, DroppedSketches { oid: 9, through: i64::MAX }] },
         Record::Punctured { issuer: Uuid::from_u128(11), erase: 4 },
+        Record::CutSeal { seal: [12; CUT_SEAL_BYTES] },
     ];
     // Fields 2, 3, 6, 9, 10, 11, 12, 13, 20 and 27 belonged to removed records and stay unused.
-    let fields = [1u32, 4, 5, 7, 8, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 33, 34, 35, 35, 37, 38, 39];
+    let fields = [1u32, 4, 5, 7, 8, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 33, 34, 35, 35, 37, 38, 39, 40];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();

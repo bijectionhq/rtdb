@@ -145,6 +145,9 @@ pub(crate) struct PendingCut {
     pub(crate) at: u64,
     pub(crate) hi: TransactionKey,
     pub(crate) meta: Arc<FoldMeta>,
+    /// The cut's writer's committed seal over its `FlushCut`, once its `CutSeal` folds: what a writer of a later
+    /// segment builds the cut's checkpoint from.
+    pub(crate) seal: Option<rtdb_logkeeper::log::BatchSeal>,
 }
 
 /// A fork's basis, pinned by content: the catalog root published at `at` and its top-page digest, read as of the
@@ -860,8 +863,20 @@ impl Committed {
                         return Err(invalid("A flush cut begins while another is unpublished or a write is undecided"));
                     }
                     let head = self.transactions.head().seal_live();
-                    self.cut = Some(PendingCut { at: self.coordinates.position(lsn)?, hi, meta: Arc::clone(&head.meta) });
+                    self.cut = Some(PendingCut { at: self.coordinates.position(lsn)?, hi, meta: Arc::clone(&head.meta), seal: None });
                     self.transactions.rebase(head)?;
+                }
+            }
+            Record::CutSeal { seal } => {
+                if !self.rooted(lsn)? {
+                    let seal = rtdb_logkeeper::log::BatchSeal::decode(seal).ok_or_else(|| invalid("A cut seal does not decode"))?;
+                    let coordinates = &self.coordinates;
+                    match self.cut.as_mut() {
+                        Some(cut) if cut.seal.is_none() && coordinates.lsn(cut.at)? == seal.last => cut.seal = Some(seal),
+                        // The opened flush root's own cut, whose `FlushCut` the root object already holds.
+                        None if self.opened_before_publish => {}
+                        _ => return Err(invalid("A cut seal names no unsealed pending flush cut")),
+                    }
                 }
             }
             Record::RootPublish(root_publish) => {

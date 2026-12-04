@@ -716,6 +716,14 @@ impl Log for MemoryLogHandle {
     }
 
     fn checkpoint(&self, segment: &SegmentRef, through: Lsn, root: Digest32, last_masking: Lsn) -> LogResult<Checkpoint> {
+        if last_masking < segment.genesis.masking_base || last_masking > through {
+            return Err(LogError::InvalidBasis);
+        }
+        let seal = self.committed_seal(segment, through)?;
+        Ok(Checkpoint::committed(segment, through, seal.chain, root, last_masking, seal))
+    }
+
+    fn committed_seal(&self, segment: &SegmentRef, through: Lsn) -> LogResult<super::BatchSeal> {
         self.log.locked(|state| {
             let held = state.segment(segment)?;
             if held.genesis.writer != self.key.0 {
@@ -724,12 +732,8 @@ impl Log for MemoryLogHandle {
             if !held.batch_ends.contains(&through.0) {
                 return Err(LogError::NotFound);
             }
-            if last_masking < held.genesis.masking_base || last_masking > through {
-                return Err(LogError::InvalidBasis);
-            }
             let chain = held.chain_at(through.0).ok_or(LogError::NotFound)?;
-            let seal = super::BatchSeal::sign_batch(&held.signer, segment.id, through, chain, Lsn(held.end()));
-            Ok(Checkpoint::committed(segment, through, chain, root, last_masking, seal))
+            Ok(super::BatchSeal::sign_batch(&held.signer, segment.id, through, chain, Lsn(held.end())))
         })
     }
 
@@ -789,6 +793,7 @@ pub enum LogCall {
     Read,
     Fence,
     Checkpoint,
+    CommittedSeal,
     DropSegment,
     Witness,
 }
@@ -893,6 +898,10 @@ impl Log for FaultLog {
 
     fn checkpoint(&self, segment: &SegmentRef, through: Lsn, root: Digest32, last_masking: Lsn) -> LogResult<Checkpoint> {
         match self.fault(LogCall::Checkpoint) { Some(error) => Err(error), None => self.inner.checkpoint(segment, through, root, last_masking) }
+    }
+
+    fn committed_seal(&self, segment: &SegmentRef, through: Lsn) -> LogResult<super::BatchSeal> {
+        match self.fault(LogCall::CommittedSeal) { Some(error) => Err(error), None => self.inner.committed_seal(segment, through) }
     }
 
     fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a Checkpoint) -> BoxFuture<'a, LogResult<()>> {
