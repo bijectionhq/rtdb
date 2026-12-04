@@ -195,7 +195,8 @@ impl Cell {
         let tier = LogTier::new(port, Arc::new(HeadRegisters(Arc::clone(self.registers.store()))), self.keepers.members(), cell, LIMITS, config,
             self.keepers.identities(), segment_keys)
             .map_err(|error| Anomaly::fault("rtdb.e2e/log-tier", error.to_string()))?;
-        let logs = Arc::new(TierLogs(tier));
+        let parent_roots = Arc::new(rtdb_db::ParentRoots::cached());
+        let logs = Arc::new(TierLogs { tier, parent_roots: Arc::clone(&parent_roots) });
 
         // `bucket` is never opened: this harness opens the domain's objects itself, over the cell's object store.
         let yaml = format!(
@@ -214,7 +215,8 @@ impl Cell {
         let (storage, keyrings) = self.domain_storage(&memory).await?;
         let storage = storage
             .with_obligation_sink(Agent::timer_sink(self.registers.clone(), pool, &node_id))
-            .with_format_gate(gate);
+            .with_format_gate(gate)
+            .with_parent_roots(parent_roots);
         let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::fault("rtdb.e2e/pgwire", "The node has no pgwire listener"))?.address();
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let agent = Agent::new(AgentParts {
@@ -403,13 +405,23 @@ impl RawKeeper {
     }
 }
 
-/// One node's log tier as the agent's [`Logs`].
-struct TierLogs(LogTier);
+/// One node's log tier as the agent's [`Logs`], sharing its root cache with the node's residences as
+/// `rtdb_multi::cell::LogkeeperLogs` does.
+struct TierLogs {
+    tier: LogTier,
+    parent_roots: Arc<rtdb_db::ParentRoots>,
+}
 
 impl Logs for TierLogs {
     fn of(&self, pool: &Pool) -> Result<Arc<dyn Log>> {
         let pool = PoolId::new(pool.as_str()).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/pool", "not a pool name"))?;
-        Ok(self.0.log(&pool).map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/log-tier", error.to_string()))? as Arc<dyn Log>)
+        let log = self.tier.log(&pool).map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/log-tier", error.to_string()))?;
+        log.set_root_fetch(self.parent_roots.clone());
+        Ok(log as Arc<dyn Log>)
+    }
+
+    fn parent_roots(&self) -> Option<Arc<rtdb_db::ParentRoots>> {
+        Some(Arc::clone(&self.parent_roots))
     }
 }
 

@@ -99,7 +99,7 @@ async fn a_parked_database_wakes_from_its_root_with_every_write() {
 }
 
 #[tokio::test]
-async fn a_tail_adopted_at_recovery_ends_up_in_the_parked_root() {
+async fn a_record_a_keeper_accepted_past_the_parked_root_refuses_the_park_as_tail_moving() {
     let cell = Cell::new();
     let log = MemoryLog::default();
     let (handle, cold) = born(&cell, &log).await;
@@ -108,17 +108,13 @@ async fn a_tail_adopted_at_recovery_ends_up_in_the_parked_root() {
     writer.flush().await.unwrap();
     adopt_window(&log, &handle, &writer, 3_600_000_000).await;
 
-    let parked = writer.park_cold().await.unwrap();
-    let end = handle.query(&segment(&handle).await).await.unwrap().commit;
-    assert_eq!(parked.root.through, end, "the root is exact at the end the fence recovered, past the flush");
-    let sealed = writer.seal_parked(parked).await.unwrap();
-
-    let woken = wake(&cell, &handle, sealed).await;
-    assert_eq!(woken.history_window(), Duration::from_secs(3600), "the adopted record is in the root");
+    assert_eq!(writer.park_cold().await.unwrap_err().code, "rtdb/park-tail-moving",
+        "the fence recovered an end past the root the park cut, which the fenced writer cannot fold");
+    assert!(matches!(handle.head(db()).await.unwrap().head, Head::Hot { .. }), "nothing was sealed");
 }
 
 #[tokio::test]
-async fn park_folds_a_record_a_keeper_accepted_after_its_fence_and_seals_again() {
+async fn a_seal_whose_fence_recovers_a_record_past_the_parked_root_refuses_as_tail_moving() {
     let cell = Cell::new();
     let log = MemoryLog::default();
     let (handle, cold) = born(&cell, &log).await;
@@ -127,12 +123,8 @@ async fn park_folds_a_record_a_keeper_accepted_after_its_fence_and_seals_again()
     let parked = writer.park_cold().await.unwrap();
     adopt_window(&log, &handle, &writer, 7_200_000_000).await;
 
-    let sealed = writer.seal_parked(parked.clone()).await.unwrap();
-    let Head::Cold { through, .. } = &sealed.head else { panic!("the seal parks the database") };
-    assert_eq!(*through, Lsn(parked.root.through.0 + 1), "the retry's root covers the record the second fence adopted");
-
-    let woken = wake(&cell, &handle, sealed).await;
-    assert_eq!(woken.history_window(), Duration::from_secs(7200));
+    assert_eq!(writer.seal_parked(parked).await.unwrap_err().code, "rtdb/park-tail-moving");
+    assert!(matches!(handle.head(db()).await.unwrap().head, Head::Hot { .. }), "nothing was sealed");
 }
 
 #[tokio::test]

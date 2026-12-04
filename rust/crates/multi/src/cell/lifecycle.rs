@@ -352,6 +352,11 @@ impl CellLifecycle {
         }
         let awake = awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake);
         self.arm(&awake, None).await?;
+        // The log checks a `Cold` head's checkpoint against the root bytes it names before it seals `Hot` over it, and
+        // the parking node, which alone cached them, may be gone.
+        if let (Head::Cold { .. }, Some(roots)) = (&current.head, self.logs.parent_roots()) {
+            roots.remember(self.own.db_ref(db_id(db)), &current.head, self.own.verifier());
+        }
         Ok(self.own.seal(db_id(db), current.version, Next::Hot { writer: self.options.me, checkpoint: None }).await)
     }
 

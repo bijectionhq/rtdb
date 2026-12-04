@@ -125,7 +125,6 @@ async fn a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it
 //    `keys/e2e/seg/<S2>` exists. B reads `{1:"parked"}`, writes (2,"woken") and reads both rows.
 // Must NOT happen: A withdrawn before the Cold CAS; the Cold head's basis anything but `Checkpoint`; a wake on A.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "waits on db park (rtdb-db multi/park.rs): park_cold fences its own segment, then root_at still writes under the fenced tenure and refuses rtdb/writer-fenced (Fenced { current: Epoch(3), tenure: Writer })"]
 async fn a_parked_database_wakes_on_another_node_with_every_write() {
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
