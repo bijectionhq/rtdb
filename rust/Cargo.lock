@@ -5108,7 +5108,6 @@ dependencies = [
  "rtdb-affinity",
  "rtdb-db",
  "rtdb-directory",
- "rtdb-erasure",
  "rtdb-identity",
  "rtdb-lineage",
  "rtdb-log",

@@ -153,6 +153,10 @@ pub struct ByReachability;
 
 #[async_trait::async_trait]
 impl crate::erasure_writer::domain::Collection for ByReachability {
+    async fn dispose(&self, storage: &crate::erasure_writer::domain::DomainStorage, ended: crate::erasure_writer::LogEnded) -> Result<()> {
+        Collector::over(storage).dispose(ended).await
+    }
+
     async fn collect(&self, storage: &crate::erasure_writer::domain::DomainStorage, log: &DatabaseLog) -> Result<()> {
         Reclamation::over(storage).collect_db(log).await.map(drop)
     }

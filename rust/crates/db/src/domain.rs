@@ -136,6 +136,8 @@ pub trait AdapterErasure: Send + Sync {
 /// The domain's collection and erase passes, as its writers ask for them.
 #[async_trait::async_trait]
 pub trait Collection: Send + Sync {
+    async fn dispose(&self, storage: &DomainStorage, ended: crate::LogEnded) -> Result<()>;
+
     /// Deletes what `db`'s roots retired that nothing current in its lineage still reaches.
     async fn collect(&self, storage: &DomainStorage, log: &rtdb_log::DatabaseLog) -> Result<()>;
 
@@ -418,6 +420,10 @@ impl DomainStorage {
 }
 
 impl DomainStorage {
+    pub async fn dispose(&self, ended: crate::LogEnded) -> Result<()> {
+        self.collection.dispose(self, ended).await
+    }
+
     /// Asks the domain's [`Collection`] to collect the database of `log`.
     pub(crate) async fn collect(&self, log: &rtdb_log::DatabaseLog) -> Result<()> {
         self.collection.collect(self, log).await

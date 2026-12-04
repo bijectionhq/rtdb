@@ -14,7 +14,6 @@ logkeeper-net.workspace = true
 logkeeper-proto.workspace = true
 rtdb-affinity.workspace = true
 rtdb-db.workspace = true
-rtdb-erasure.workspace = true
 rtdb-tx.workspace = true
 rtdb-directory.workspace = true
 rtdb-identity.workspace = true
