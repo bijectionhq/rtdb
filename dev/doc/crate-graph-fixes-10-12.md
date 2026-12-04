@@ -211,3 +211,95 @@ Each slice updates the Verus `area.json` bindings that name the files it moves (
 - **The plan memo.** A kept plan reused across a catalog change would make a hit and a miss differ; slice 5 keeps the memo's catalog-lookup check and its test.
 - **Persisted names.** The resolver's error codes (`rtdb.tx/…`, `rtdb.owned/…`) are persisted names and keep their spelling in the new crate.
 - **Verification paths.** About a hundred references in `verification/` name `tx/src/resolver`; each slice updates them in the same commit, or the lint fails.
+
+## Fix 12: what the store knows of pages
+
+### Decision
+
+The store knows no page format, and §13's store is a leaf of the kernel: `rtdb-storage` depends on base crates only.
+Every module of `storage` that reads a fold format moves to the fold, and `storage::log` moves to the log band; the store keeps the byte-level machinery, which knows objects, ranges, versions and memory, never pages.
+No `store → fold` codec edge is accepted, and the target graph drops `store → log`, which nothing in the store needs.
+
+What decides it is what each module asks of a format:
+- the disk cache, read tiers and peer cache keep ciphertext objects as stored, in blocks and extents, and the one format question they ask, whether a fetched frame matches its digest, is a hash any layer can own;
+- `cow_pages`, `input` and `pack` interpret bytes as the fold's trees, Arrow files and packs, which is the fold's question;
+- the page projections on `ObjectStore` (`SealedPages`, `PointProjection`, `ScanProjection`, `ColumnNullness`, the `ObjectForm` parameters, `search_staging_owner`) are fold reads that the five-primitive cut takes off the trait.
+
+For `storage::log`, the log band takes the backends, and the policy and record knowledge leave them first.
+That is the order Stage 3 needs: it replaces `storage::Log` and `logkeeper::Log` with Logkeeper API-v1's one log (`append(entries, expected) -> Position | Fenced`, `read(from)`, `head`, `seal(expected_end)`) once API-v1 exists, and it does so inside `rtdb-log`, over backends already there, so no backend moves crates twice.
+The Kafka log backend follows the same line: it frames bytes for the log, and its sealing, erasure, barrier and envelope parts go to keys, erasure and the writer.
+
+### Placement
+
+Into the fold:
+- `storage::cow_pages` (`ObjectPageStore`, `AllocatedPages`, `FreshPages`) → `rtdb-index::cow_pages`; its consumers `query` and `search` already depend on `rtdb-index`
+- `storage::input` (the artefact lanes' object input reads over Arrow IPC) → `rtdb-index::input`, beside the artefact lane contract fix 6 put there
+- `storage::pack` (`encode_pack`, `PackIndex`, `PackWriter`, `pack::extent`) → `rtdb-format::pack`, a pure codec read by `index::derived`
+- the page projections of `ObjectStore` → a passive `PageReader` in `rtdb-index` over `get(key, range)` and `UnitStore::open`, as the read half of the five-primitive cut
+
+Into base:
+- `format::page_directory::frame_digest` → `rtdb-types`, called by `page_directory` and by the disk cache's frame check
+- `storage::object_store::ReadReservation` → base beside `IoRegion` (fix 4), so the log's ranges name no store type
+
+Staying in the store:
+- `object_store` (the five primitives), `cache` (`BufferPool`), `disk_cache`, `read_tiers`, `peer_cache`, `remote`, `remote_catalog`, `remote_version_step`, `segments`, `durability`, `read_lease`, `write_vectored`, `local_catalog`, `publication_batch`, `io_lane`, `error`, `cache_metrics`
+- `cache` takes a store-owned object version in place of `format::log::proto::PublishedObjectVersion`, and the fold caller converts
+
+Into the log band (`rtdb-log`), after the policy has left:
+- `storage::log::{local, log_file, memory, read_only, intake, guarded_sample}` and the log traits → `rtdb-log::{local, memory, read_only, intake}`
+
+Out of `storage::log` before that move:
+- `replica_objects` (`ReplicaPayload`, `ReplicaPayloadBroker`, `ReplicaObjectCustody`, `ReplicaObjectScope`, `ReplicaPayloadReference`) and `Log::publish_replica_payload` → the writer (`rtdb-replication`), which encodes replica records and writes their payload objects
+- `confirms_recovery_checkpoint` and `establish_source_checkpoint` → the writer
+- `CheckpointKeyRetirement` and `log::local::erasure` → the erasure band (`rtdb-reclaim`), behind a port the writer holds
+- the local and read-only logs' sealing under `ClassicKeyVault` → a keys wrapper that seals a record before append and opens it after read, so the log stores the bytes it is given
+- the `format::envelope` reads (`SealHeader`, `Barrier`, the replica frames) → the writer's record codec, as `rtdb-log` already frames record bytes the writer encodes
+
+Out of `rtdb-kafka`, leaving the log backend over `rtdb-log` and base:
+- `kafka::sealed` (`rtdb-crypt` sealing of frames) → the keys wrapper above
+- `kafka::{erasure, trim}` (`KafkaPrefixRetirement`, the reclamation ledger) → the erasure band
+- `kafka::barrier`'s read-back of the fold's barrier identity → the writer
+- the `format::envelope` reads → the writer's record codec
+
+### Roles
+
+- `ObjectPageStore` is passive: it writes one build's directory pages on its caller's coroutine and keeps their allocation receipts until publication.
+- `PageReader`, the input reads and the pack codec are passive; the pack codec is pure functions.
+- The disk cache stays a Monitor Object: a reader waits on another reader's fetch of the same object through its `Claims` signal, and it stays in the store.
+- The local log's driver is an Active Object, a thread that selects over appends and shutdown, and moves whole into `rtdb-log`.
+- The memory log, read-only log and intake are passive.
+- The record-sealing wrapper is passive, and holds its lease on the record key the way `Sealer` does.
+- The replica payload broker is passive and becomes the writer's, under the writer's Active Object.
+
+### Edges removed and depth
+
+- `storage → format` (45 production references at the §3 count) goes entirely: fix 10 takes the key, envelope and sealing references, and this fix takes `cow_tree`, `page_directory`, `page_layout`, `search_manifest`, `ipc` and `log::proto`.
+- `storage → reclaim` loses `cow_pages`' references, and `storage → crypt` its last, the log's sealing.
+- `kafka → format`, `kafka → crypt`, `kafka → storage` and `kafka → fold` go; `kafka → log` is new and points within the log band.
+- No new edge points up: the fold already depends on the store, and `rtdb-log` gains no dependency outside the log band and base.
+
+`rtdb-storage` falls from depth 4 to one more than its deepest base dependency, and its closure loses `format`, `trie`, `crypt` and `reclaim`.
+`rtdb-kafka`'s depth is then set by its configuration client stack (`expr`, `compat`), which fix 8 kept and this fix does not touch.
+
+### Commit slices
+
+Slices 1 to 6 are equivalence moves and can run before Stage 3; slice 7 needs fix 10's sealing move; slice 8 is the crate move of the backends.
+Each slice reruns `ideal.py --check` and deletes the allowlist lines it clears.
+
+1. `refactor(types,format,storage)`: move `frame_digest` to `rtdb-types`, and give `cache` its own object version value.
+2. `refactor(index,storage,query,search)`: move `cow_pages` to `rtdb-index`.
+3. `refactor(index,storage,maintenance,search,vector,spatial)`: move `input` to `rtdb-index`.
+4. `refactor(format,storage,index)`: move `pack` to `rtdb-format`.
+5. `refactor(storage,replication)`: move `replica_objects`, `publish_replica_payload` and the recovery-checkpoint methods out of `storage::log` into the writer.
+6. `refactor(storage,reclaim)`: move `CheckpointKeyRetirement` and `log::local::erasure` into the erasure band behind a writer-held port.
+7. `refactor(crypt,storage,kafka)`: the record-sealing wrapper in `rtdb-crypt`; the local, read-only and Kafka logs take sealed bytes, and the writer's record codec takes the `envelope` reads.
+8. `refactor(log,storage,kafka,replication,node)`: move the log backends and traits into `rtdb-log`, move `ReadReservation` to base, and switch `rtdb-kafka` to `rtdb-log`.
+
+The page projections leave `ObjectStore` with the five-primitive cut, not as a slice of this fix.
+
+### Risks
+
+- **The log is on the leader path.** Slices 5 to 8 move code that `allium/log-processor-lifecycle.allium` and `dev/doc/db.allium` describe; they change no behaviour, and each runs the log's own tests where they now live, but a lost default method on `Log` would silently change what a backend reports, so slice 5 makes each moved method's caller name its new owner rather than leave a default behind.
+- **Record sealing.** Slice 7 moves where a record is sealed; a record must be sealed exactly once, so its tests read back a record written before the slice and one written after.
+- **Stage 3 in flight.** If API-v1 lands first, slice 8 moves the backends onto the new trait instead, and slices 5 to 7 are unchanged.
+- **Persisted names.** The local log's file format and the pack index are persisted; the moves keep them byte for byte, and `persisted.py --check` guards the names.

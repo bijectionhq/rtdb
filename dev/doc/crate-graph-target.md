@@ -94,7 +94,7 @@ flowchart TB
   WR --> FOLD
   FOLD --> KEYS
   KEYS --> STORE
-  STORE --> LOG
+  STORE --> BASE
   WR --> LOG & STORE
   FOLD --> FMT
 
@@ -131,6 +131,7 @@ flowchart TB
 - The writer's crate never depends on SQL or query: it resolves DML in sequence through a `Resolve` port that `rtdb-resolve` implements and `rtdb-node` injects ([fix 11](crate-graph-fixes-10-12.md#fix-11-where-admission-compiles-sql)), and its own reads go through fold's read interface.
 - Query depends on fold and never on the writer; the writer exposes its live state to readers through the same fold interface.
 - Store knows nothing of erasure or reclamation: ledger state lives in fold and ledger acts in erasure.
+- The store is a leaf of the kernel: it depends on base only and knows no page, record or key format ([fix 12](crate-graph-fixes-10-12.md#fix-12-what-the-store-knows-of-pages)).
 - Of keys, the store knows only the key home as a place and the KMS port; sealing, keyrings and page layout are keys' ([fix 10](crate-graph-fixes-10-12.md#fix-10-what-the-store-may-know-of-keys)).
 - Keys sits above store and below fold, so fold knows which key seals a unit without holding key material.
 - Search, vector and spatial implement query's extension trait and are registered by `rtdb-node`.
