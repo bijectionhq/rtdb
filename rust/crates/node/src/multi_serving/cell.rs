@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::{LocalKeyService, StorageDomain};
 use rtdb_db::{ByReachability, Collector, DomainOptions, DomainStorage, LogCell, MultiDatabase};
-use rtdb_index::catalog::Limits;
+use rtdb_index::{artefact::ArtefactKind, catalog::Limits};
 use rtdb_storage::{cache::BufferPool, sealing::keyrings::{L_KEY, ManualClock, UnitKeyrings}};
 use rtdb_storage::{MemoryStore, ObjectStore};
 use rtdb_logkeeper::{LogId, log::LogLimits};
@@ -38,6 +38,14 @@ impl TestCell {
     pub fn over(
         store: Arc<dyn ObjectStore>, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, time_witnesses: Arc<dyn WitnessSource>,
     ) -> Self {
+        Self::building(store, clock, time_witnesses, Vec::new())
+    }
+
+    /// [`Self::over`], whose writers' job passes also build `artefact_kinds`.
+    pub fn building(
+        store: Arc<dyn ObjectStore>, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, time_witnesses: Arc<dyn WitnessSource>,
+        artefact_kinds: Vec<Arc<dyn ArtefactKind>>,
+    ) -> Self {
         let memory = MemoryBudget::new(64 << 20);
         let options = DomainOptions {
             drift_micros: 1,
@@ -49,7 +57,7 @@ impl TestCell {
             buffer_bytes: 1 << 20,
             clock,
             disposal_pace: Duration::from_secs(5 * 60),
-            artefact_kinds: Vec::new(),
+            artefact_kinds,
             read_cache: None,
             plaintext_cache: None,
             lineage_secrets: Arc::new(rtdb_types::TestLineageSecret),

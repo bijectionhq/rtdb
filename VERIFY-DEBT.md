@@ -121,6 +121,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(query,spatial,node,tx): spatial readiness is a path extension the node registers, and the writer names no side index` (w5-cg1012, fix 11 slice 2): not built; run `cargo check --locked -p rtdb-query -p rtdb-spatial -p rtdb-tx -p rtdb-node -p rtdb-replication -p rtdb-kafka-connect -p rtdb-conformance --tests`, `cargo test --locked -p rtdb-tx` filtered to `spatial`, `cargo test --locked -p rtdb-node spatial` and `cargo test --locked -p rtdb-node --test search`.
 - `docs(dev): moving the read set waits for the persisted-trie reader it calls` (w5-cg1012): docs only, nothing to run.
 - `refactor(node): move held points and valid history into the row reader` (readsession): deferred `cargo check --locked -p rtdb-node --features testing --tests`, `cargo test --locked -p rtdb-node --features testing --test native held_owned` and `cargo test --locked -p rtdb-node --features testing --test native derived_owned_root_points`, and `cargo test --locked -p rtdb-node --lib expiry_nomination_v1`.
+- `test(node): the history suite runs on a placed Multi writer, through a shared placed-cell fixture` (eg-s5/port-node): not built; run `cargo check --locked -p rtdb-node --tests` and `cargo test --locked -p rtdb-node --test history`; the fixture (`tests/support/placed.rs`) flushes through `MultiDatabase::retained_root(None)` and compacts through in-process `JobDispatcher::dispatch` + `accept_job`, both unexercised until then.
 
 ## Regressions
 
