@@ -1,0 +1,85 @@
+use std::{future::Future, sync::Arc};
+
+use rtdb_keys::storage::sealing::{DeliveryDeadline, PlaintextDelivery, PlaintextView};
+use rtdb_types::{HostClock, MemoryBudget, Result};
+use tokio::time::Instant;
+
+/// A transport cutoff under both the cell's scheduling and wall clocks.
+#[derive(Clone, Copy)]
+pub struct DeliveryCutoff(DeliveryDeadline);
+
+impl DeliveryCutoff {
+    pub fn answer_window(clock: &'static dyn HostClock) -> Self {
+        Self(DeliveryDeadline::answer_window(clock))
+    }
+
+    pub fn earlier(self, other: Self) -> Self {
+        Self(self.0.earlier(other.0))
+    }
+
+    pub fn covers(self, other: Self) -> bool {
+        self.0.covers(other.0)
+    }
+
+    pub fn is_live(self) -> bool {
+        self.0.is_live()
+    }
+
+    pub fn instant(self) -> Instant {
+        self.0.instant()
+    }
+
+    pub fn wire_nanos(self) -> Option<u64> {
+        self.0.wire_nanos()
+    }
+}
+
+impl From<DeliveryDeadline> for DeliveryCutoff {
+    fn from(deadline: DeliveryDeadline) -> Self {
+        Self(deadline)
+    }
+}
+
+/// Holds custody and storage leases until the transport finishes delivering the answer.
+pub struct DeliveryGrant(PlaintextDelivery);
+
+impl DeliveryGrant {
+    pub fn check(&self) -> Result<()> {
+        self.0.check()
+    }
+
+    pub fn observe_answer(&self) {
+        self.0.observe_answer();
+    }
+
+    pub fn is_bounded(&self) -> bool {
+        self.0.is_bounded()
+    }
+
+    pub fn transport_deadline(&self) -> Option<DeliveryCutoff> {
+        self.0.transport_deadline().map(DeliveryCutoff::from)
+    }
+}
+
+impl From<PlaintextDelivery> for DeliveryGrant {
+    fn from(grant: PlaintextDelivery) -> Self {
+        Self(grant)
+    }
+}
+
+/// Collects tokens and leases during a read that may return protected bytes.
+pub struct AnswerRead(Arc<PlaintextView>);
+
+impl AnswerRead {
+    pub fn new(memory: Arc<MemoryBudget>, clock: &'static dyn HostClock) -> Self {
+        Self(PlaintextView::new(memory, clock))
+    }
+
+    pub async fn reading<T>(&self, work: impl Future<Output = T>) -> T {
+        self.0.reading(work).await
+    }
+
+    pub async fn grant(&self) -> Result<DeliveryGrant> {
+        self.0.grant().await.map(DeliveryGrant::from)
+    }
+}

@@ -18,6 +18,7 @@ use rtdb_session::auth::{Clock, Principal, ServingAdmission, ServingGrantRoute, 
 use rtdb_columnar::MemoryBudget;
 use rtdb_session::retained_changes::{GroupAdmission, Retained, feed::{Effect, KeyRange, Poll, Wait}};
 use rtdb_cell::AdapterLifecycle;
+use rtdb_cell::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_session::{Adapter, AdapterAttachment};
 use rtdb_session::{AdapterRow, AdapterWork, auth::{DatabaseAccess, SessionIdentity}};
 use rtdb_session::{AdapterReadDelivery, AdapterReadGrant};
@@ -32,7 +33,7 @@ use rtdb_native_api::flight::{
 };
 use rtdb_native_api::deployment::DeploymentLifecycle;
 
-type Call<D> = Box<dyn ExchangeCall<D, Principal>>;
+type Call<D> = Box<dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>>;
 
 pub struct AdapterServer<D: AdapterAttachment> {
     pub read: Option<Arc<dyn AdapterRoute<D>>>,
@@ -79,7 +80,7 @@ impl<D: AdapterAttachment> Debug for AdapterServer<D> {
 }
 
 #[async_trait::async_trait]
-impl<D: AdapterAttachment> FlightExchange<D, Principal> for AdapterServer<D> {
+impl<D: AdapterAttachment> FlightExchange<D, Principal, DeliveryGrant, DeliveryCutoff> for AdapterServer<D> {
     fn enabled(&self) -> bool {
         self.read.is_some() || self.submit.is_some() || self.erase.is_some() || self.hold.is_some()
     }
@@ -1269,7 +1270,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
 }
 
 async fn next_frame<D: AdapterAttachment>(
-    call: &dyn ExchangeCall<D, Principal>,
+    call: &dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>,
     frames: &mut Output<FlightData>,
 ) -> Result<Option<FlightData>, Status> {
     call.cancellation()
@@ -1281,7 +1282,7 @@ async fn next_frame<D: AdapterAttachment>(
 }
 
 async fn read_grant<D: AdapterAttachment>(
-    call: &dyn ExchangeCall<D, Principal>,
+    call: &dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>,
     view: &dyn AdapterReadDelivery,
 ) -> Result<AdapterReadGrant, Status> {
     let grant = call.cancellation()

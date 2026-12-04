@@ -1,3 +1,4 @@
+use rtdb_cell::delivery::DeliveryGrant;
 use std::{collections::BTreeMap, sync::Arc};
 use arrow_flight::FlightData;
 use arrow_schema::Schema;
@@ -284,7 +285,7 @@ impl Service {
             return crate::service::result_stream(call, vec![Ok(wire::schema_data(&Schema::empty(), self.memory())?)]);
         };
         let schema = wire::plan_schema(cursor.schema(), self.memory()).map_err(|error| call.error(error))?;
-        let initial = cursor.delivery_grant().await.map_err(status)?;
+        let initial = cursor.delivery_grant().await.map(DeliveryGrant::from).map_err(status)?;
         let (headers, cutoff) = call.delivery_headers(&initial, true)?;
         let service = self.clone();
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
@@ -309,7 +310,7 @@ impl Service {
                 read.admit(&service, &_call).await?;
                 for data in encoded {
                     {
-                        let grant = cursor.delivery_grant().await.map_err(status)?;
+                        let grant = cursor.delivery_grant().await.map(DeliveryGrant::from).map_err(status)?;
                         _call.handoff(grant, cutoff)?;
                     }
                     yield data;

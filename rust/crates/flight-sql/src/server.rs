@@ -6,7 +6,7 @@ use futures::{Stream, StreamExt, task::AtomicWaker};
 use rtdb_session::auth::Authenticator;
 use rtdb_session::node_runtime::Node;
 use rtdb_session::auth::Clock;
-use rtdb_keys::storage::sealing::{DeliveryDeadline, PlaintextDelivery};
+use rtdb_cell::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_types::{Anomaly, Result};
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, net::{TcpListener, TcpStream}, sync::watch};
 use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};
@@ -226,14 +226,14 @@ pub struct FlightEgress {
 
 #[derive(Default)]
 struct EgressState {
-    cutoff: Option<DeliveryDeadline>,
+    cutoff: Option<DeliveryCutoff>,
     closed: bool,
-    grants: Vec<PlaintextDelivery>,
+    grants: Vec<DeliveryGrant>,
     store_replies: Vec<(crate::store::StoreReplyGuard, Option<Arc<rtdb_session::StoreReadLease>>)>,
 }
 
 impl FlightEgress {
-    pub(crate) fn admit(&self, grant: PlaintextDelivery, relay: Option<DeliveryDeadline>) -> Result<()> {
+    pub(crate) fn admit(&self, grant: DeliveryGrant, relay: Option<DeliveryCutoff>) -> Result<()> {
         grant.check()?;
         if let (Some(grant), Some(relay)) = (grant.transport_deadline(), relay) && !grant.covers(relay) {
             return Err(network(expired()));
@@ -253,7 +253,7 @@ impl FlightEgress {
     }
 
     /// Retains the issuer's exclusive cutoff for downstream socket writes.
-    pub fn restrict(&self, cutoff: DeliveryDeadline) -> io::Result<()> {
+    pub fn restrict(&self, cutoff: DeliveryCutoff) -> io::Result<()> {
         self.state.lock().expect("Flight egress state").restrict(cutoff)?;
         self.socket.wake();
         Ok(())
@@ -274,7 +274,7 @@ impl FlightEgress {
         Ok(())
     }
 
-    fn cutoff(&self, cx: &mut Context<'_>) -> io::Result<Option<DeliveryDeadline>> {
+    fn cutoff(&self, cx: &mut Context<'_>) -> io::Result<Option<DeliveryCutoff>> {
         self.socket.register(cx.waker());
         let state = self.state.lock().expect("Flight egress state");
         let cutoff_live = state.cutoff.is_none_or(|cutoff| cutoff.is_live());
@@ -295,7 +295,7 @@ impl FlightEgress {
 }
 
 impl EgressState {
-    fn restrict(&mut self, cutoff: DeliveryDeadline) -> io::Result<()> {
+    fn restrict(&mut self, cutoff: DeliveryCutoff) -> io::Result<()> {
         let prior_live = self.cutoff.is_none_or(|prior| prior.is_live());
         if !egress_gate::admits_restrict(self.closed, cutoff.is_live(), prior_live) {
             return Err(expired());
@@ -455,7 +455,7 @@ mod tests {
             HeldView::recovery(Arc::new(())), Some(Arc::new(ReadLease::new(2_000_000, clock))),
         );
         let egress = Arc::new(FlightEgress::default());
-        egress.admit(grant, None).unwrap();
+        egress.admit(grant.into(), None).unwrap();
         let mut output = Vec::new();
 
         time.store(2_000_000, Ordering::Relaxed);

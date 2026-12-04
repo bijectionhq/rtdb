@@ -17,7 +17,6 @@ arrow-schema.workspace = true
 arrow-data.workspace = true
 arrow-array.workspace = true
 tokio-util.workspace = true
-rtdb-keys.workspace = true
 futures.workspace = true
 rtdb-fold.workspace = true
 arrow-flight = { version = "=58.4.1", features = ["flight-sql"] }

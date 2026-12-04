@@ -1427,3 +1427,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(ordered-index): inject branch decode scheduling` (query-rest): built: no. Run `cargo test --locked -p rtdb-ordered-index ordered_replay_overlapped_branch_decode_validates_the_reference` and `cargo check --locked -p rtdb-multi`.
 
 - `refactor(session): bind frontend SQL control arguments` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib execute_forwards_the_fixed_float_parameter_buffer` and `cargo check --locked -p rtdb-flight-sql -p rtdb-pgwire -p rtdb-ffi --tests`.
+
+- `refactor(cell): supply transport delivery grants to protocol adapters` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-flight-sql --lib egress` and `cargo check --locked -p rtdb-adapter-server -p rtdb-flight-sql --all-features --tests`.

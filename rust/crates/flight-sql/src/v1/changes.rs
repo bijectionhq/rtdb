@@ -1,3 +1,4 @@
+use rtdb_cell::delivery::DeliveryGrant;
 use rtdb_native_api::{error, tokens::{self, cursor_expired}};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -924,7 +925,7 @@ impl Service {
                 None
             };
             self.check_attachment(&call, &database)?;
-            let initial = context.delivery_grant().await.map_err(error::anomaly)?;
+            let initial = context.delivery_grant().await.map(DeliveryGrant::from).map_err(error::anomaly)?;
             let (headers, cutoff) = call
                 .delivery_headers(&initial, true)
                 .map_err(error::map_status)?;
@@ -989,7 +990,7 @@ impl Service {
                     let batch = RecordBatch::try_new(Arc::clone(&schema), columns)
                         .map_err(|error| error::map_status(Status::internal(error.to_string())))?;
                     for frame in encoder.batch(&batch, &memory).map_err(error::map_status)? {
-                        let grant = context.delivery_grant().await.map_err(error::anomaly)?;
+                        let grant = context.delivery_grant().await.map(DeliveryGrant::from).map_err(error::anomaly)?;
                         service.check_query_delivery(&call, &database, page.through, page.key_generation, &page.custody_groups).await?;
                         service.check_attachment(&call, &database)?;
                         call.handoff(grant, cutoff).map_err(error::map_status)?;
@@ -997,7 +998,7 @@ impl Service {
                     }
                 }
             }
-            let grant = context.delivery_grant().await.map_err(error::anomaly)?;
+            let grant = context.delivery_grant().await.map(DeliveryGrant::from).map_err(error::anomaly)?;
             service.check_query_delivery(&call, &database, page.through, page.key_generation, &page.custody_groups).await?;
             service.check_attachment(&call, &database)?;
             call.handoff(grant, cutoff).map_err(error::map_status)?;

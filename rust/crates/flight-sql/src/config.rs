@@ -1,5 +1,6 @@
 use std::{net::{IpAddr, Ipv4Addr, SocketAddr}, sync::Arc, time::Duration};
 use rtdb_columnar::MemoryBudget;
+use rtdb_cell::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::ServingDriver;
 use rtdb_tx::CertifiedDecisionClock;
@@ -155,7 +156,7 @@ pub struct FlightConfig {
     #[cfg(feature = "multi")]
     pub deployment_admin: Option<Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_session::auth::Principal>>>,
     #[cfg(feature = "multi")]
-    pub adapter: Option<Arc<dyn rtdb_native_api::flight::exchange::FlightExchange<Database, rtdb_session::auth::Principal>>>,
+    pub adapter: Option<Arc<dyn rtdb_native_api::flight::exchange::FlightExchange<Database, rtdb_session::auth::Principal, DeliveryGrant, DeliveryCutoff>>>,
     pub workload_scope: Option<Arc<dyn rtdb_session::auth::WorkloadScopeLookup>>,
     #[cfg(feature = "multi")]
     pub deployment_lifecycle: Option<Arc<dyn rtdb_native_api::deployment::DeploymentLifecycle>>,

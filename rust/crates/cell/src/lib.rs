@@ -34,6 +34,7 @@ pub mod admin;
 pub mod custody_retirement;
 pub mod databases;
 pub mod decide;
+pub mod delivery;
 pub mod due;
 pub mod edge;
 pub mod format_gate;

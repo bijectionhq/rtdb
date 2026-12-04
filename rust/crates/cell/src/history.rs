@@ -60,8 +60,8 @@ impl StoreReadTurn {
         self.0.basis()
     }
 
-    pub fn delivery_deadline(&self) -> Option<rtdb_keys::storage::sealing::DeliveryDeadline> {
-        self.0.delivery_deadline()
+    pub fn delivery_deadline(&self) -> Option<crate::delivery::DeliveryCutoff> {
+        self.0.delivery_deadline().map(crate::delivery::DeliveryCutoff::from)
     }
 
     pub fn bound_watch_deadline(&self, deadline: tokio::time::Instant) -> Result<tokio::time::Instant, rtdb_types::Anomaly> {

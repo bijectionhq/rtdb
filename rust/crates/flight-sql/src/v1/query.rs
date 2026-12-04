@@ -1,3 +1,4 @@
+use rtdb_cell::delivery::DeliveryGrant;
 
 use rtdb_native_api::{error, tokens::cursor_expired, transact::require_main_source};
 use std::{
@@ -230,7 +231,7 @@ impl Service {
             QueryTarget::ExactReplica(replica) => Arc::clone(&replica.memory),
         };
         let schema = wire::plan_schema(cursor.schema(), &memory).map_err(error::map_status)?;
-        let initial = cursor.delivery_grant().await.map_err(error::anomaly)?;
+        let initial = cursor.delivery_grant().await.map(DeliveryGrant::from).map_err(error::anomaly)?;
         let (headers, cutoff) = call
             .delivery_headers(&initial, true)
             .map_err(error::map_status)?;
@@ -274,7 +275,7 @@ impl Service {
                 let Some((data, more)) = encoded else { break; };
                 for item in data {
                     if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(error::anomaly)?; }
-                    let grant = cursor.delivery_grant().await.map_err(error::anomaly)?;
+                    let grant = cursor.delivery_grant().await.map(DeliveryGrant::from).map_err(error::anomaly)?;
                     service.check_target_delivery(&call, &target, page.basis, key_generation, &custody_groups, exact_read.as_deref(), inflight.as_ref()).await?;
                     service.check_hold_deadline(scoped_hold_until)?;
                     call.handoff(grant, cutoff).map_err(error::map_status)?;
@@ -289,7 +290,7 @@ impl Service {
             }
             if skip != 0 { Err(cursor_expired())?; }
             if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(error::anomaly)?; }
-            let grant = cursor.delivery_grant().await.map_err(error::anomaly)?;
+            let grant = cursor.delivery_grant().await.map(DeliveryGrant::from).map_err(error::anomaly)?;
             service.check_target_delivery(&call, &target, page.basis, key_generation, &custody_groups, exact_read.as_deref(), inflight.as_ref()).await?;
             service.check_hold_deadline(scoped_hold_until)?;
             call.handoff(grant, cutoff).map_err(error::map_status)?;

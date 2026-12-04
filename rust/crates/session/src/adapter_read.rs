@@ -313,25 +313,25 @@ pub trait AdapterReader: Send + Sync {
 }
 
 /// The session's custody grant for handing one adapter response frame to the transport.
-pub struct AdapterReadGrant(PlaintextDelivery);
+pub struct AdapterReadGrant(rtdb_cell::delivery::DeliveryGrant);
 
 impl AdapterReadGrant {
     pub fn is_bounded(&self) -> bool {
         self.0.is_bounded()
     }
 
-    pub fn transport(&self) -> &PlaintextDelivery {
+    pub fn transport(&self) -> &rtdb_cell::delivery::DeliveryGrant {
         &self.0
     }
 
-    pub fn into_transport(self) -> PlaintextDelivery {
+    pub fn into_transport(self) -> rtdb_cell::delivery::DeliveryGrant {
         self.0
     }
 }
 
 impl From<PlaintextDelivery> for AdapterReadGrant {
     fn from(delivery: PlaintextDelivery) -> Self {
-        Self(delivery)
+        Self(delivery.into())
     }
 }
 

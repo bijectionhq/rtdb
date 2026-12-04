@@ -13,7 +13,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
 use uuid::Uuid;
-use rtdb_keys::storage::sealing::{DeliveryDeadline, PlaintextDelivery};
+use rtdb_cell::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_native_api::flight::error::{arrow, cancelled, status, unsupported};
 use rtdb_native_api::flight::wire;
 use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Credentials}, server::{Binding, ServerStatus}, state::{ConnectionResource, FlightNode, Prepared, PreparedScope, TimedStoreSession, Transaction}};
@@ -24,10 +24,10 @@ use store_drain::{REQUEST_STORE_DRAIN_HEADER, STORE_DRAIN_PROOF_HEADER};
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
 
-fn routed_answer_deadline(grant: Option<DeliveryDeadline>, streaming: bool, clock: &'static dyn rtdb_types::HostClock) -> Option<DeliveryDeadline> {
+fn routed_answer_deadline(grant: Option<DeliveryCutoff>, streaming: bool, clock: &'static dyn rtdb_types::HostClock) -> Option<DeliveryCutoff> {
     if !streaming { return grant; }
     // Later batches may load encrypted objects whose delivery grants last only one answer window.
-    let window = DeliveryDeadline::answer_window(clock);
+    let window = DeliveryCutoff::answer_window(clock);
     Some(grant.map_or(window, |grant| grant.earlier(window)))
 }
 
@@ -174,7 +174,7 @@ impl Call {
         Ok(self.store_reply.get_mut().map_err(|_| Status::internal("Store reply ownership is unavailable"))?.take())
     }
 
-    pub(crate) fn handoff(&self, grant: PlaintextDelivery, relay: Option<DeliveryDeadline>) -> Result<(), Status> {
+    pub(crate) fn handoff(&self, grant: DeliveryGrant, relay: Option<DeliveryCutoff>) -> Result<(), Status> {
         if let Some(egress) = &self.egress { return egress.admit(grant, relay).map_err(status); }
         grant.check().map_err(status)?;
         if grant.is_bounded() || relay.is_some() { return Err(Status::unavailable("Flight answer transport has no delivery fence")); }
@@ -183,8 +183,8 @@ impl Call {
     }
 
     pub(crate) fn delivery_headers(
-        &self, grant: &PlaintextDelivery, streaming: bool,
-    ) -> Result<(tonic::metadata::MetadataMap, Option<DeliveryDeadline>), Status> {
+        &self, grant: &DeliveryGrant, streaming: bool,
+    ) -> Result<(tonic::metadata::MetadataMap, Option<DeliveryCutoff>), Status> {
         let mut headers = self.response(())?.metadata().clone();
         let cutoff = if self.routed_delivery {
             routed_answer_deadline(grant.transport_deadline(), streaming, self.runtime_clock())
@@ -205,7 +205,7 @@ impl Call {
     }
 
     pub(crate) fn fence_store_reply(
-        &self, headers: &mut tonic::metadata::MetadataMap, deadline: DeliveryDeadline,
+        &self, headers: &mut tonic::metadata::MetadataMap, deadline: DeliveryCutoff,
     ) -> Result<(), Status> {
         let egress = self.egress.as_ref().ok_or_else(|| Status::unavailable("The retained Store watch has no socket fence"))?;
         egress.restrict(deadline).map_err(|_| Status::unavailable("The retained Store watch expired before delivery"))?;
@@ -273,7 +273,7 @@ struct AdapterExchangeCall {
 }
 
 #[cfg(feature = "multi")]
-impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime::Database, rtdb_session::auth::Principal> for AdapterExchangeCall {
+impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime::Database, rtdb_session::auth::Principal, DeliveryGrant, DeliveryCutoff> for AdapterExchangeCall {
     fn verified_credential(&self) -> bool { self.call.session.caller.verified_credential }
     fn principal(&self) -> &Arc<rtdb_session::auth::Principal> { &self.call.session.caller.principal }
     fn database_name(&self) -> &str { &self.call.database }
@@ -309,12 +309,12 @@ impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime:
     fn error(&self, error: Status) -> Status { self.call.error(error) }
 
     fn delivery_headers(
-        &self, grant: &PlaintextDelivery, streaming: bool,
-    ) -> Result<(tonic::metadata::MetadataMap, Option<DeliveryDeadline>), Status> {
+        &self, grant: &DeliveryGrant, streaming: bool,
+    ) -> Result<(tonic::metadata::MetadataMap, Option<DeliveryCutoff>), Status> {
         self.call.delivery_headers(grant, streaming)
     }
 
-    fn handoff(&self, grant: PlaintextDelivery, cutoff: Option<DeliveryDeadline>) -> Result<(), Status> {
+    fn handoff(&self, grant: DeliveryGrant, cutoff: Option<DeliveryCutoff>) -> Result<(), Status> {
         self.call.handoff(grant, cutoff)
     }
 }
@@ -785,7 +785,7 @@ pub(crate) fn result_stream<T: Send + 'static>(call: Call, values: Vec<Result<T,
 
 pub(crate) async fn action_result_stream(
     call: Call, values: Vec<Result<flight::Result, Status>>,
-    plaintext: Arc<rtdb_keys::storage::sealing::PlaintextView>,
+    plaintext: rtdb_cell::delivery::AnswerRead,
 ) -> Result<Response<Output<flight::Result>>, Status> {
     if !values.iter().any(Result::is_ok) { return result_stream(call, values); }
     let first = call.cancellation.run_until_cancelled(plaintext.grant()).await.ok_or_else(cancelled)?.map_err(status)?;
@@ -1086,7 +1086,7 @@ pub(crate) fn query_ticket(ticket: Bytes, memory: &Arc<MemoryBudget>) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{Any, CallKind, DeliveryDeadline, MemoryBudget, TicketStatementQuery, query_ticket, routed_answer_deadline, session_error, wire};
+    use super::{Any, CallKind, DeliveryCutoff, MemoryBudget, TicketStatementQuery, query_ticket, routed_answer_deadline, session_error, wire};
     use arrow_flight::sql::ProstMessageExt;
     use bytes::Bytes;
     use prost::Message;
@@ -1212,15 +1212,15 @@ mod tests {
         let plaintext = PlaintextView::new(MemoryBudget::new(1 << 20), &rtdb_testkit::TestHostClock);
         let long = plaintext.grant().await.unwrap().holding(HeldView::recovery(Arc::new(())),
             Some(Arc::new(ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(60)).into_std(), &rtdb_testkit::TestHostClock))));
-        let long = long.transport_deadline().unwrap();
+        let long = DeliveryCutoff::from(long.transport_deadline().unwrap());
         let selected = routed_answer_deadline(Some(long), true, &rtdb_testkit::TestHostClock).unwrap();
         assert!(long.covers(selected));
         assert!(!selected.covers(long));
-        assert!(DeliveryDeadline::answer_window(&rtdb_testkit::TestHostClock).covers(selected));
+        assert!(DeliveryCutoff::answer_window(&rtdb_testkit::TestHostClock).covers(selected));
 
         let short = plaintext.grant().await.unwrap().holding(HeldView::recovery(Arc::new(())),
             Some(Arc::new(ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(5)).into_std(), &rtdb_testkit::TestHostClock))));
-        let short = short.transport_deadline().unwrap();
+        let short = DeliveryCutoff::from(short.transport_deadline().unwrap());
         let selected = routed_answer_deadline(Some(short), true, &rtdb_testkit::TestHostClock).unwrap();
         assert!(short.covers(selected) && selected.covers(short));
         assert!(routed_answer_deadline(Some(long), false, &rtdb_testkit::TestHostClock).unwrap().covers(long));
