@@ -122,6 +122,12 @@ impl MultiDatabase {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake",
                     "The database is awake; its writer restores it"));
             };
+            // A re-root leaves no checkpoint naming the parked segment, so one a crashed parker left is dropped here.
+            if let Some(checkpoint) = head.head.checkpoint()
+                && let Some(segment) = super::seat::parked_undropped(log, db, checkpoint).await?
+            {
+                log.drop_segment(&segment, checkpoint).await.map_err(log_anomaly)?;
+            }
             let ColdRoot::Root(parked) = ColdImage::of_head(root, parked_basis.clone(), through, last_masking).decode()? else {
                 return Err(Anomaly::unsupported("rtdb/restore-unrooted", "A database restores only once it has a root of its own"));
             };

@@ -247,7 +247,7 @@ async fn a_park_sealed_on_a_chain_other_than_the_recovered_one_is_refused() {
 }
 
 #[tokio::test]
-async fn a_parked_database_restores_with_one_seal_and_wakes_at_the_restored_state() {
+async fn a_parked_database_restores_with_one_seal_drops_the_segment_its_parker_left_and_wakes_at_the_restored_state() {
     let cell = Cell::new();
     let log = MemoryLog::default();
     let (handle, cold) = born(&cell, &log).await;
@@ -257,11 +257,14 @@ async fn a_parked_database_restores_with_one_seal_and_wakes_at_the_restored_stat
     let c = writer.head().cut().system_time;
     writer.transact(&put(2, 2, "undone")).await.unwrap();
     let parked = writer.park_cold().await.unwrap();
+    let parked_on = segment(&handle).await;
     let parked_head = writer.seal_parked(parked.clone()).await.unwrap();
     let parked_root = ColdImage::of_cold_head(&parked_head.head).unwrap().root;
+    assert!(log.holds_key(parked_on.id), "the parker crashed before its drop");
 
     let mut restorer = cell.storage.scratch(DATABASE).await.unwrap();
     let (sealed, restored) = restorer.restore_cold(&handle, db(), c).await.unwrap();
+    assert!(!log.holds_key(parked_on.id), "the restore dropped the parked segment before it re-rooted");
     assert_eq!(restored.cap, c);
     let Head::Cold { through, chain, basis: RootBasis::Reroot { prev, leaves }, .. } = &sealed.head else {
         panic!("a cold restore leaves the database parked on a re-root of the parked root")

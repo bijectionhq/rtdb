@@ -8,7 +8,7 @@ use crate::db_log::Epoch;
 use rtdb_logkeeper::{
     Lsn,
     log::{
-        CheckpointEvidence, DbId, Head, HeadVersion, IdentityVerifier, Log, LogError, Predecessor, RootBasis, SegmentRef, Versioned, root_digest,
+        Checkpoint, CheckpointEvidence, DbId, Head, HeadVersion, IdentityVerifier, Log, LogError, Predecessor, RootBasis, SegmentRef, Versioned, root_digest,
     },
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
@@ -104,10 +104,10 @@ impl Won {
 }
 
 /// The segment a park sealed Cold that its parker did not drop, as a crash between the seal and the drop leaves it: the
-/// woken genesis's checkpoint names it, and no head does. It joins the writer's tail, so the next covered drop or park
-/// drops it. `None` once it is dropped, or for a checkpoint of another database's log, such as a fork parent's.
-async fn parked_undropped(log: &dyn Log, db: DbId, predecessor: &Predecessor) -> Result<Option<SegmentRef>> {
-    let Predecessor::Checkpoint(checkpoint) = predecessor else { return Ok(None) };
+/// park's `Sealed` checkpoint names it, and no head does. A woken writer takes it into its tail, and a cold restore drops
+/// it before re-rooting. `None` once it is dropped, or for a checkpoint of another database's log, such as a fork
+/// parent's.
+pub(super) async fn parked_undropped(log: &dyn Log, db: DbId, checkpoint: &Checkpoint) -> Result<Option<SegmentRef>> {
     let CheckpointEvidence::Sealed { genesis, .. } = &checkpoint.evidence else { return Ok(None) };
     if genesis.db != log.db_ref(db) {
         return Ok(None);
@@ -204,7 +204,8 @@ impl MultiDatabase {
         };
         let mut tail = won.tail;
         if tail.is_empty()
-            && let Some(parked) = parked_undropped(won.log.as_ref(), won.db, &won.segment.genesis.predecessor).await?
+            && let Predecessor::Checkpoint(checkpoint) = &won.segment.genesis.predecessor
+            && let Some(parked) = parked_undropped(won.log.as_ref(), won.db, checkpoint).await?
         {
             tail.push(parked);
         }
