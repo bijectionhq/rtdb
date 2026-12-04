@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(writer): writer owns its work drain gate` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-writer --lib owned_writer_gate_closes_and_drains_without_reopening` and `cargo check --locked -p rtdb-node --tests`.
+
 - `fix(verification): follow the session change-feed shell bindings` (codex-p29-resume): built: no. Run `python3 verification/rtdb/shell_gate.py change-feed`.
 - `refactor(tx): transaction admission owns Store cutoff checks` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-tx --lib a_timed_store_is_admitted_only_for_its_database_id` and `cargo check --locked -p rtdb-flight-sql --all-features --tests`.
 

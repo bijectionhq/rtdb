@@ -2,6 +2,8 @@ mod acknowledged;
 pub mod flush_cut;
 pub mod domain;
 mod multi;
+mod work_gate;
+pub use work_gate::WriterWorkGate;
 
 pub use domain::{
     Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, JobPacing,

@@ -38,8 +38,7 @@ mod derived;
 mod source_ingest;
 use source_ingest::IngestActivity;
 mod view_cache;
-mod work_gate;
-pub use work_gate::WriterWorkGate;
+use rtdb_writer::WriterWorkGate;
 
 pub(crate) struct MultiSqlDelivery {
     pub(crate) clock: &'static dyn rtdb_types::HostClock,
