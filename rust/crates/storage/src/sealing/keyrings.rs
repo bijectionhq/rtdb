@@ -8,7 +8,7 @@
 //!   one keyring update when the publication is published.
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
     time::Duration,
 };
@@ -224,6 +224,20 @@ impl UnitKeyrings {
         Ok((0..pages.max(1)).flat_map(|page| {
             keyring.successors(Leaf { object: u32::from(seal.object), page }).cloned().map(move |successor| (page, successor))
         }).collect())
+    }
+
+    /// The pages of the `pages`-page object `seal` names that are punctured with no successor to read in their place,
+    /// neither on the page nor on the object's first page: rows no reader can reach again. Read from the key home past
+    /// every lease.
+    pub async fn lost_pages(&self, object: &ObjectKey, seal: UnitSeal, pages: u32) -> Result<BTreeSet<u32>> {
+        let keyring = self.keyrings.read(home(seal.lineage), &keyring_name(seal.keyring)).await
+            .map_err(|error| key_error(object, error))?
+            .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })?;
+        let leaf = |page| Leaf { object: u32::from(seal.object), page };
+        if keyring.successors(leaf(0)).next().is_some() {
+            return Ok(BTreeSet::new());
+        }
+        Ok((0..pages.max(1)).filter(|page| keyring.is_punctured(leaf(*page)) && keyring.successors(leaf(*page)).next().is_none()).collect())
     }
 
     /// Every successor recorded for page `page` of the object `seal` names, in any scope, read from the key home past

@@ -914,7 +914,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
 }
 
 #[tokio::test]
-async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_ones_and_the_job_refuses_to_rewrite_past_them() {
+async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_ones_and_the_job_raises_the_lost_pages() {
     use rtdb_storage::sealing::keyrings::{ObjectErasure, Puncture};
     let (cell, writer, data) = one_row_of_many_erased().await;
     let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
@@ -927,13 +927,20 @@ async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_one
 
     // Every batch page but the one holding the erased row punctured, as a wrong locator would leave them.
     let wrong: BTreeSet<u32> = (1..data.pages - 1).filter(|page| !holding.contains(page)).collect();
-    let edit = ObjectErasure { object: data.key.clone(), seal: data.seal, successors: Vec::new(), puncture: Puncture::Pages(wrong) };
+    let edit = ObjectErasure { object: data.key.clone(), seal: data.seal, successors: Vec::new(), puncture: Puncture::Pages(wrong.clone()) };
     cell.keyrings.erase(data.seal.ring(), &[edit]).await.unwrap();
     let audit = cell.storage.audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(audit.data_files > 0, "the page holding the erased row still opens: {audit:?}");
 
-    let refused = cell.storage.run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_index::fold_meta::UNIT_UNREADABLE, "the whole-file rewrite cannot read the rows the wrong puncture lost: {refused:?}");
+    let before = rtdb_maintenance::gc::erasure_incidents::lost_page();
+    let raised = cell.storage.run_erasures(DATABASE).await.unwrap_err();
+    assert_eq!(raised.code, crate::domain::ERASURE_INCIDENT, "{raised:?}");
+    let message = raised.message.as_deref().unwrap_or_default();
+    assert!(message.contains("LostPage") && message.contains(data.key.as_str()) && message.contains(&format!("{:?}", wrong)),
+        "the incident names the object and its lost pages: {message}");
+    assert!(rtdb_maintenance::gc::erasure_incidents::lost_page() > before, "and is counted");
+    let opens = opening_pages(&cell, &data).await;
+    assert!(holding.iter().all(|page| opens[*page as usize]), "the job punctured nothing past the lost pages: {opens:?}");
     let audit = cell.storage.audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(audit.data_files > 0, "a refused pass records the leftover page clean nowhere: {audit:?}");
 }

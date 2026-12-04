@@ -310,6 +310,9 @@ pub struct EraseOutcome {
     pub late: Option<Timestamp>,
     /// What the audit after the pass found, where the pass reached a database.
     pub audit: Option<EraseAudit>,
+    /// The files it refused to rewrite, by data object: the pages of each punctured with no successor, whose rows a
+    /// rewrite cannot read.
+    pub lost: BTreeMap<ObjectKey, BTreeSet<u32>>,
 }
 
 /// An erase whose deadline the domain missed (IDEAL §6.2 step 5, §7 Disposal). Each is counted
@@ -322,6 +325,10 @@ pub enum ErasureIncident {
     /// A disposed database's object, condemned by an erase due at `erase_by`, is still reached by the live database
     /// `reader` past that deadline.
     ReachedPastDeadline { object: ObjectKey, erase_by: Timestamp, reader: Uuid },
+    /// The erase at `position` of `issuer` cannot rewrite `object`, a data object holding an erased version, before
+    /// `erase_by`: its `pages` are punctured with no successor. The job refuses rather than puncture the file whole,
+    /// which would destroy the rows on those pages nobody erased.
+    LostPage { issuer: Uuid, position: u64, object: ObjectKey, pages: BTreeSet<u32>, erase_by: Timestamp },
 }
 
 pub const ERASURE_INCIDENT: &str = "rtdb.multi/erasure-incident";
@@ -340,6 +347,11 @@ impl ErasureIncident {
                 erasure_incidents::record_reached_past_deadline();
                 tracing::error!(metric = erasure_incidents::REACHED_PAST_DEADLINE_TOTAL, %object, erase_by = erase_by.0, %reader,
                     "A live database still reaches a file an erase condemned, past the erase's deadline");
+            }
+            Self::LostPage { issuer, position, object, pages, erase_by } => {
+                erasure_incidents::record_lost_page();
+                tracing::error!(metric = erasure_incidents::LOST_PAGE_TOTAL, %issuer, position, %object, ?pages, erase_by = erase_by.0,
+                    "An erase job cannot rewrite a file holding an erased version: pages of it are punctured with no successor");
             }
         }
     }
@@ -639,6 +651,11 @@ impl DomainStorage {
             if outcome.punctured > 0 {
                 erase_ledger::record_punctured(marking.as_ref(), &domain, issuer, position).await?;
             }
+            for (object, pages) in &outcome.lost {
+                let incident = ErasureIncident::LostPage { issuer, position, object: object.clone(), pages: pages.clone(), erase_by: entry.erase_by };
+                incident.raise();
+                incidents.push(incident);
+            }
             if let Some(landed) = outcome.late {
                 let incident = ErasureIncident::PunctureLate { issuer, position, erase_by: entry.erase_by, landed };
                 incident.raise();
@@ -664,6 +681,9 @@ impl DomainStorage {
             marks.publish().await?;
             outcomes.insert(position, outcome);
         }
+        if !incidents.is_empty() {
+            return Err(ErasureIncident::failure(&incidents));
+        }
         // The timer that ran this pass stays armed, and coverage was not recorded, so the next pass walks them again.
         if !failed.is_empty() {
             return Err(Anomaly::fault("rtdb.multi/erase-audit-failed",
@@ -672,9 +692,6 @@ impl DomainStorage {
         if !unfinished.is_empty() {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-audit-unfinished",
                 format!("The audit after {issuer}'s erase job read its page budget before finishing the erases at {unfinished:?}")));
-        }
-        if !incidents.is_empty() {
-            return Err(ErasureIncident::failure(&incidents));
         }
         Ok(outcomes)
     }
@@ -909,6 +926,12 @@ impl DomainStorage {
                                 content.data_file(table, slug, descriptor).await? != Read::Holds
                             };
                             if skip { continue; }
+                        }
+                        let (_, seal, pages) = data_object(descriptor)?.ok_or_else(|| corrupt("a reached file without a sealed data object"))?;
+                        let lost = self.units.keys().lost_pages(&key, seal, pages).await?;
+                        if !lost.is_empty() {
+                            outcome.lost.insert(key, lost);
+                            continue;
                         }
                         let fold = catalog.fold_meta()?;
                         let job = successor_job(&tries, position, catalog.at(), fold.as_ref(), scoped.clone())?;
