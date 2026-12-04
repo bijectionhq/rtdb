@@ -1974,14 +1974,14 @@ mod tests {
             panic!("expected the exact key grant");
         };
 
-        let service = LocalKeyService::default();
+        let (service, retirement) = LocalKeyService::default().with_retirement();
         let other = KeyName {
             generation: 2,
             ..key
         };
         service.create(key).await.unwrap();
         service.create(other).await.unwrap();
-        assert!(destroy_key_grant(&foreign, grant, async |key| Ok(service.destroy(key).await?.generation)).await.is_err());
+        assert!(destroy_key_grant(&foreign, grant, async |key| Ok(retirement.destroy(key).await?.generation)).await.is_err());
         assert!(!service.destroyed(key).await.unwrap());
         assert_eq!(
             ledger.read().await.unwrap().key_settlement_revision(&key),
@@ -1992,7 +1992,7 @@ mod tests {
         assert_eq!(wrong.code, "rtdb.storage/key-destruction-generation");
         assert!(!service.destroyed(key).await.unwrap());
 
-        let confirmed = destroy_key_grant(&ledger, grant, async |key| Ok(service.destroy(key).await?.generation)).await.unwrap();
+        let confirmed = destroy_key_grant(&ledger, grant, async |key| Ok(retirement.destroy(key).await?.generation)).await.unwrap();
         assert!(service.destroyed(key).await.unwrap());
         assert!(!service.destroyed(other).await.unwrap());
         let before = ledger.read().await.unwrap();
@@ -2128,7 +2128,7 @@ mod tests {
     #[tokio::test]
     async fn ledger_terminal_arm_emits_only_the_prepared_ledger_record() {
         use rtdb_reclaim::erase::{
-            Arm, ArmPolicy, ArmSample, DisposalRecord, ErasureProfile, ErasureState,
+            Arm, ArmPolicy, ArmSample, DisposalRecord, ErasureState,
             TerminalReadback, arm_disposal, disposal_inventory,
         };
 
@@ -2138,7 +2138,7 @@ mod tests {
             database,
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         );
-        let initial = ErasureState::new(database, 1, ErasureProfile::Qualified);
+        let initial = ErasureState::new(database, 1, rtdb_types::kernel::ErasureProfile::Qualified);
         ledger
             .initialize_with_erasure(
                 1,
@@ -2310,7 +2310,7 @@ mod tests {
     #[tokio::test]
     async fn ledger_erasure_clip_commits_the_cut_and_erasure_state_together() {
         use rtdb_reclaim::erase::{
-            Arm, ArmPolicy, ArmSample, CommittedErase, Erase, ErasureProfile, ErasureState,
+            Arm, ArmPolicy, ArmSample, CommittedErase, Erase, ErasureState,
             RotationReadback, Scope, arm, clipped_key_candidates, confirm_arm, plan_rotation,
             record_applied_rotation,
         };
@@ -2323,7 +2323,7 @@ mod tests {
             database,
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
-        let initial = ErasureState::new(database, 1, ErasureProfile::Qualified);
+        let initial = ErasureState::new(database, 1, rtdb_types::kernel::ErasureProfile::Qualified);
         let birth = |generation| ErasureKeyBirth {
             producer,
             generation,

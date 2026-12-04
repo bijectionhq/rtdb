@@ -251,7 +251,8 @@ fn payload_error(error: serde_json::Error) -> Anomaly {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_crypt::{DestructionGrant, LocalKeyService, ServiceGeneration};
+    use rtdb_crypt::{KeyRetirement, LocalKeyService, ServiceGeneration};
+    use rtdb_storage::reclaim::kernel::erase::CondemnedKey;
     use sha2::{Digest, Sha256};
     use rtdb_tx::transact::{Cell, CustodyPlacement, Op, Row, Transact, Window};
     use rtdb_types::{EntityId, TableRef, kernel::DatabaseId};
@@ -259,7 +260,7 @@ mod tests {
 
     use super::*;
 
-    fn condemn(generation: ServiceGeneration) -> DestructionGrant {
+    fn condemn(generation: ServiceGeneration) -> CondemnedKey {
         use rtdb_storage::reclaim::kernel::{
             EdgeSet, Edges, Name, Position, SourcePosition, SourceWatermarks, Src, State, grant, install, release_allocation,
         };
@@ -280,7 +281,7 @@ mod tests {
             .unwrap();
         let released = release_allocation(&allocated, producer, &name).unwrap();
         let (committed, grants) = grant(released.require_installed(1).unwrap(), &Empty(Default::default()), &[name]);
-        DestructionGrant::from_committed(&committed, grants.into_iter().next().unwrap()).unwrap()
+        CondemnedKey::from_committed(&committed, grants.into_iter().next().unwrap()).unwrap()
     }
 
     #[tokio::test]
@@ -328,10 +329,15 @@ mod tests {
         let live_group = [12; 16];
         let erased_group = [13; 16];
         let table = TableRef::new("public", "documents");
-        let vault = CustodyVault::new(Uuid::from_bytes(database_id), Arc::new(LocalKeyService::default()));
+        let (keys, retirement) = LocalKeyService::default().with_retirement();
+        let vault = CustodyVault::new(Uuid::from_bytes(database_id), keys);
         vault.create(live_group).await.unwrap();
         vault.create(erased_group).await.unwrap();
-        vault.destroy(erased_group, &condemn(vault.generation(erased_group))).await.unwrap();
+        let grant = condemn(vault.generation(erased_group));
+        let (_, other_retirement) = LocalKeyService::default().with_retirement();
+        assert!(vault.destroy(erased_group, &other_retirement, &grant).await.is_err());
+        assert!(!vault.destroyed(erased_group).await.unwrap());
+        vault.destroy(erased_group, &retirement, &grant).await.unwrap();
 
         let row = |id: i64, group: [u8; 16], text: &str| Row {
             id: EntityId::Integer(id), valid: None,
@@ -392,8 +398,9 @@ mod tests {
         }
 
         /// A head holding one public row and one row sealed under `GROUP`, and the vault that sealed it.
-        async fn sealed() -> (HeadState, CustodyVault, Arc<BufferPool>) {
-            let vault = CustodyVault::new(Uuid::from_bytes(DATABASE_ID), Arc::new(LocalKeyService::default()));
+        async fn sealed() -> (HeadState, CustodyVault, Arc<BufferPool>, KeyRetirement<CondemnedKey>) {
+            let (keys, retirement) = LocalKeyService::default().with_retirement();
+            let vault = CustodyVault::new(Uuid::from_bytes(DATABASE_ID), keys);
             vault.create(GROUP).await.unwrap();
             let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
             let head = HeadState::empty(
@@ -414,7 +421,7 @@ mod tests {
             }]);
             prepare(&mut put, &vault).await.unwrap();
             commit(&mut state, &storage, put).await;
-            (state.head().clone(), vault, storage)
+            (state.head().clone(), vault, storage, retirement)
         }
 
         async fn rows(head: &HeadState, scan: Option<&CustodyScan>) -> Result<Vec<Vec<Value>>> {
@@ -447,7 +454,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_custody_group_scan_reads_the_sealed_cells_as_plaintext() {
-            let (head, vault, _) = sealed().await;
+            let (head, vault, _, _) = sealed().await;
             let scan = CustodyScan::at(&head, vault).unwrap();
             assert_eq!(rows(&head, Some(&scan)).await.unwrap(), [
                 vec![Value::I64(1), Value::Utf8("public".into())],
@@ -457,19 +464,19 @@ mod tests {
 
         #[tokio::test]
         async fn once_its_group_is_revoked_and_destroyed_a_sealed_row_reads_as_absent() {
-            let (head, vault, storage) = sealed().await;
+            let (head, vault, storage, retirement) = sealed().await;
             let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));
             let inventory_sha256 = state.head().meta.custody_inventory(GROUP).unwrap().sha256;
             commit(&mut state, &storage, request(3, vec![Op::RevokeCustodyGroup { group: GROUP, inventory_sha256 }])).await;
             let head = state.head().clone();
-            vault.destroy(GROUP, &condemn(vault.generation(GROUP))).await.unwrap();
+            vault.destroy(GROUP, &retirement, &condemn(vault.generation(GROUP))).await.unwrap();
             let scan = CustodyScan::at(&head, vault).unwrap();
             assert_eq!(rows(&head, Some(&scan)).await.unwrap(), [vec![Value::I64(1), Value::Utf8("public".into())]]);
         }
 
         #[tokio::test]
         async fn a_revoked_group_reads_absent_via_sql_without_opening_its_envelope() {
-            let (head, _vault, storage) = sealed().await;
+            let (head, _vault, storage, _) = sealed().await;
             let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));
             let inventory_sha256 = state.head().meta.custody_inventory(GROUP).unwrap().sha256;
             commit(&mut state, &storage, request(3, vec![Op::RevokeCustodyGroup { group: GROUP, inventory_sha256 }])).await;
@@ -479,7 +486,7 @@ mod tests {
         #[tokio::test]
         async fn a_change_feed_read_without_opening_omits_a_revoked_groups_rows() {
             use crate::serving::{ChangeImages, ChangeOrder, ChangeSource, Changes, change_page};
-            let (head, _vault, storage) = sealed().await;
+            let (head, _vault, storage, _) = sealed().await;
             let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));
             let inventory_sha256 = state.head().meta.custody_inventory(GROUP).unwrap().sha256;
             commit(&mut state, &storage, request(3, vec![Op::RevokeCustodyGroup { group: GROUP, inventory_sha256 }])).await;
@@ -496,15 +503,15 @@ mod tests {
 
         #[tokio::test]
         async fn a_sealed_row_whose_key_is_destroyed_with_its_group_live_refuses_unit_unreadable() {
-            let (head, vault, _) = sealed().await;
-            vault.destroy(GROUP, &condemn(vault.generation(GROUP))).await.unwrap();
+            let (head, vault, _, retirement) = sealed().await;
+            vault.destroy(GROUP, &retirement, &condemn(vault.generation(GROUP))).await.unwrap();
             let scan = CustodyScan::at(&head, vault).unwrap();
             assert_eq!(rows(&head, Some(&scan)).await.unwrap_err().code, rtdb_index::fold_meta::UNIT_UNREADABLE);
         }
 
         #[tokio::test]
         async fn a_scan_opening_more_than_its_admission_refuses_overloaded() {
-            let (head, vault, _) = sealed().await;
+            let (head, vault, _, _) = sealed().await;
             let scan = CustodyScan::at(&head, vault).unwrap().with_bytes(1);
             let refusal = rows(&head, Some(&scan)).await.unwrap_err();
             assert!(refusal.overload_cause().is_some(), "{refusal:?}");

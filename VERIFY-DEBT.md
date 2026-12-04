@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(crypt): bind key retirement to a grant type at open` (codex-cg-inversions): built: no. Run `cargo test --locked -p rtdb-crypt --doc`, `cargo test --locked -p rtdb-storage --lib ledger_key_destructor_requires_a_committed_grant_and_exact_provider_confirmation`, `cargo test --locked -p rtdb-node --lib prepare_leaves_request_unsealed_when_a_later_row_is_erased` and `cargo test --locked -p rtdb-flight-sql --test flight exact_replica_mid_stream_erasure_and_revocation_abort_delivery`.
+
 - `docs(testkit): record the landed fixture cutovers` (codex-testkit): built: no. Documentation and deferred commands only, so no Cargo check or test filter.
 - `fix(cell): keep keeper disposal pending after a quarantine drop` (codex-equiv-recover): built: no. Run `cargo test --locked -p rtdb-testkit quarantine` and `cargo test --locked -p rtdb-multi a_quarantined_drop_does_not_issue_an_erasure_receipt`.
 - `refactor(plan): own allocation bounds for query plans` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-plan -p rtdb-query -p rtdb-resolve --tests` and `cargo test --locked -p rtdb-query --lib cursor::tests`.

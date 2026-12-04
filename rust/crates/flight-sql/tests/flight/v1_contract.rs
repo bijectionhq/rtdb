@@ -584,7 +584,8 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     let installation = uuid::Uuid::new_v4();
     let instance = uuid::Uuid::new_v4();
     let database = support::database_uuid("writer-db", 0);
-    let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::default());
+    let (keys, retirement) = LocalKeyService::default().with_retirement();
+    let keys: Arc<dyn KeyService> = keys;
     let token_gen = fixture_generation(database, 0);
     let data_gen = fixture_generation(database, 1);
     let successor_gen = fixture_generation(database, 2);
@@ -764,7 +765,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     assert!(!ints(&batch_one).is_empty());
 
     tokio::time::timeout(Duration::from_secs(5), fenced.paused.notified()).await.unwrap();
-    keys.destroy(&condemn(data_gen)).await.unwrap();
+    retirement.destroy(&condemn(data_gen)).await.unwrap();
     fenced.resume.notify_one();
 
     let mid_stream_err = stream.next().await.unwrap().unwrap_err();
@@ -815,7 +816,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     assert_eq!(ints(&batches), vec![1]);
     let token = page_one.next.expect("continuation token");
 
-    keys.destroy(&condemn(token_gen)).await.unwrap();
+    retirement.destroy(&condemn(token_gen)).await.unwrap();
     let token_err = get::<_, v1::QueryTrailer>(&mut replica, paged_query(token)).await.unwrap_err();
     assert_eq!(token_err.code(), tonic::Code::NotFound);
     error(token_err, v1::AnomalyCategory::NotFound, "rtdb/erased-under-view");
@@ -2486,7 +2487,7 @@ fn fixture_generation(database: uuid::Uuid, generation: u64) -> rtdb_crypt::Serv
     rtdb_crypt::ServiceGeneration { domain: rtdb_storage::reclaim::names::legacy_database_id(database), generation }
 }
 
-fn condemn(generation: rtdb_crypt::ServiceGeneration) -> rtdb_crypt::DestructionGrant {
+fn condemn(generation: rtdb_crypt::ServiceGeneration) -> rtdb_storage::reclaim::kernel::erase::CondemnedKey {
     use rtdb_storage::reclaim::kernel::{
         EdgeSet, Edges, Name, Position, SourcePosition, SourceWatermarks, Src, State, grant, install, release_allocation,
     };
@@ -2507,7 +2508,7 @@ fn condemn(generation: rtdb_crypt::ServiceGeneration) -> rtdb_crypt::Destruction
         .unwrap();
     let released = release_allocation(&allocated, producer, &name).unwrap();
     let (committed, grants) = grant(released.require_installed(1).unwrap(), &Empty(Default::default()), &[name]);
-    rtdb_crypt::DestructionGrant::from_committed(&committed, grants.into_iter().next().unwrap()).unwrap()
+    rtdb_storage::reclaim::kernel::erase::CondemnedKey::from_committed(&committed, grants.into_iter().next().unwrap()).unwrap()
 }
 
 #[async_trait]

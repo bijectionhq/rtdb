@@ -27,13 +27,13 @@ use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_types::{Anomaly, Result};
+use rtdb_types::{Anomaly, Result, kernel::RetirementGrant};
 use zeroize::Zeroizing;
 
 use crate::{
     DataKey, ServiceGeneration, aead,
     service::{
-        Destroyed, DestructionGrant, KeyFailure, KeyService, Qualification, condemned_generation,
+        Destroyed, KeyFailure, KeyRetirement, KeyService, Qualification, RetirementBackend,
         unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
     },
 };
@@ -185,6 +185,10 @@ pub struct BucketKeyService {
 }
 
 impl BucketKeyService {
+    pub fn with_retirement<G: RetirementGrant>(self) -> (Arc<Self>, KeyRetirement<G>) {
+        KeyRetirement::for_service(self)
+    }
+
     /// Reads both media and refuses to open on drift. In the recovery region
     /// the caller passes the recovery bucket as `primary`.
     pub async fn open(domain: StorageDomain, primary: Medium, replica: Medium) -> Result<Self> {
@@ -428,16 +432,6 @@ impl KeyService for BucketKeyService {
         unwrap_wrapped_key(&master, wrapped, context)
     }
 
-    async fn destroy(&self, grant: &DestructionGrant) -> Result<Destroyed> {
-        self.require_qualified()?;
-        let generation = condemned_generation(grant);
-        let name = self.object(generation);
-        self.masters.lock().remove(&generation);
-        self.primary.bucket.replace(&name, TOMBSTONE).await?;
-        self.replica.bucket.replace(&name, TOMBSTONE).await?;
-        Ok(Destroyed { generation })
-    }
-
     async fn destroyed(&self, generation: ServiceGeneration) -> Result<bool> {
         Ok(matches!(
             self.read(self.primary.bucket.as_ref(), &self.object(generation))
@@ -445,6 +439,18 @@ impl KeyService for BucketKeyService {
                 .map_err(Anomaly::from)?,
             Some(Stored::Destroyed)
         ))
+    }
+}
+
+#[async_trait]
+impl RetirementBackend for BucketKeyService {
+    async fn destroy_key(&self, generation: ServiceGeneration) -> Result<Destroyed> {
+        self.require_qualified()?;
+        let name = self.object(generation);
+        self.masters.lock().remove(&generation);
+        self.primary.bucket.replace(&name, TOMBSTONE).await?;
+        self.replica.bucket.replace(&name, TOMBSTONE).await?;
+        Ok(Destroyed { generation })
     }
 }
 

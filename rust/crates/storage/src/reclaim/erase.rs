@@ -1,11 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
+use rtdb_types::kernel::ErasureProfile;
 use rtdb_reclaim::{
     State,
     erase::{
         CommittedErase, CommittedReceipt, DeadlineImage, DisposalArmImage, DisposalPlan, Erase,
-        ErasureArmImage, ErasureIdentity, ErasureProfile, ErasureState, ErasureStateImage,
+        ErasureArmImage, ErasureIdentity, ErasureState, ErasureStateImage,
         InheritedErase, InheritedOp, Scope, TerminalReadback,
     },
 };

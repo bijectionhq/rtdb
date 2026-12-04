@@ -1,13 +1,10 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, marker::PhantomData, sync::Arc};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_reclaim::erase::{CondemnedKey, ErasureProfile};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::{ErasureProfile, RetirementGrant}};
 
 use crate::{DataKey, ServiceGeneration, aead, invalid_envelope, key_state};
-
-pub type DestructionGrant = CondemnedKey;
 
 /// What a key service guarantees (SPEC P5 `qualification()`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -106,15 +103,43 @@ pub trait KeyService: Send + Sync {
         wrapped: &[u8],
         context: &[u8],
     ) -> std::result::Result<DataKey, KeyFailure>;
-    /// ```compile_fail
-    /// use rtdb_crypt::{Generation, KeyService};
-    ///
-    /// async fn destroy_without_grant(service: &dyn KeyService, generation: Generation) {
-    ///     service.destroy(&generation).await.unwrap();
-    /// }
-    /// ```
-    async fn destroy(&self, grant: &DestructionGrant) -> Result<Destroyed>;
     async fn destroyed(&self, generation: ServiceGeneration) -> Result<bool>;
+}
+
+#[async_trait]
+pub(crate) trait RetirementBackend: KeyService {
+    async fn destroy_key(&self, generation: ServiceGeneration) -> Result<Destroyed>;
+}
+
+/// The retirement capability the opener keeps before sharing the key service with readers and writers.
+///
+/// ```compile_fail
+/// use rtdb_crypt::{KeyService, ServiceGeneration};
+///
+/// async fn destroy_without_retirement(service: &dyn KeyService, generation: ServiceGeneration) {
+///     service.destroy(&generation).await.unwrap();
+/// }
+/// ```
+pub struct KeyRetirement<G> {
+    backend: Arc<dyn RetirementBackend>,
+    grant: PhantomData<fn(&G)>,
+}
+
+impl<G: RetirementGrant> KeyRetirement<G> {
+    pub(crate) fn for_service<S: RetirementBackend + 'static>(service: S) -> (Arc<S>, Self) {
+        let service = Arc::new(service);
+        let backend: Arc<dyn RetirementBackend> = service.clone();
+        (service, Self { backend, grant: PhantomData })
+    }
+
+    pub async fn destroy(&self, grant: &G) -> Result<Destroyed> {
+        self.backend.destroy_key(grant.condemned_key()).await
+    }
+
+    pub(crate) fn belongs_to(&self, service: &dyn KeyService) -> bool {
+        let backend: &dyn KeyService = self.backend.as_ref();
+        std::ptr::addr_eq(service, backend)
+    }
 }
 
 enum Slot {
@@ -136,6 +161,10 @@ pub struct LocalKeyService {
 }
 
 impl LocalKeyService {
+    pub fn with_retirement<G: RetirementGrant>(self) -> (Arc<Self>, KeyRetirement<G>) {
+        KeyRetirement::for_service(self)
+    }
+
     fn with_key<T>(
         &self,
         generation: ServiceGeneration,
@@ -198,18 +227,6 @@ impl KeyService for LocalKeyService {
         })
     }
 
-    async fn destroy(&self, grant: &DestructionGrant) -> Result<Destroyed> {
-        let generation = condemned_generation(grant);
-        let mut keys = self.keys.lock();
-        match key_state::destroy(slot_state(keys.get(&generation))) {
-            key_state::DestroyKey::WriteTombstone => {
-                keys.insert(generation, Slot::Destroyed);
-            }
-            key_state::DestroyKey::AlreadyDestroyed => (),
-        }
-        Ok(Destroyed { generation })
-    }
-
     async fn destroyed(&self, generation: ServiceGeneration) -> Result<bool> {
         Ok(matches!(
             self.keys.lock().get(&generation),
@@ -218,10 +235,17 @@ impl KeyService for LocalKeyService {
     }
 }
 
-pub fn condemned_generation(grant: &DestructionGrant) -> ServiceGeneration {
-    ServiceGeneration {
-        domain: grant.domain(),
-        generation: grant.generation(),
+#[async_trait]
+impl RetirementBackend for LocalKeyService {
+    async fn destroy_key(&self, generation: ServiceGeneration) -> Result<Destroyed> {
+        let mut keys = self.keys.lock();
+        match key_state::destroy(slot_state(keys.get(&generation))) {
+            key_state::DestroyKey::WriteTombstone => {
+                keys.insert(generation, Slot::Destroyed);
+            }
+            key_state::DestroyKey::AlreadyDestroyed => (),
+        }
+        Ok(Destroyed { generation })
     }
 }
 

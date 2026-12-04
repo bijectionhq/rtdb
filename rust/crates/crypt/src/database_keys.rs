@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use crate::{
-    Context, Destroyed, DestructionGrant, KeyService, ServicePlaintext, condemned_generation, open_with_service,
+    Context, Destroyed, KeyRetirement, KeyService, ServicePlaintext, open_with_service,
     seal_with_service,
 };
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result,
-    kernel::{DatabaseId, KeyName},
+    kernel::{DatabaseId, KeyName, RetirementGrant},
 };
 use uuid::Uuid;
 
@@ -65,10 +65,10 @@ impl DatabaseKeys {
     }
 
     /// Destroys the generation `grant` condemns, which must be one of this database's.
-    pub async fn destroy(&self, grant: &DestructionGrant) -> Result<Destroyed> {
-        if condemned_generation(grant).domain != self.domain {
+    pub async fn destroy<G: RetirementGrant>(&self, retirement: &KeyRetirement<G>, grant: &G) -> Result<Destroyed> {
+        if !retirement.belongs_to(self.service.as_ref()) || grant.condemned_key().domain != self.domain {
             return Err(Anomaly::incorrect("rtdb.store/key-grant", "The destruction grant condemns another database's generation"));
         }
-        self.service.destroy(grant).await
+        retirement.destroy(grant).await
     }
 }

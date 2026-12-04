@@ -1,14 +1,14 @@
 use std::{collections::BTreeMap, future::Future, pin::Pin, sync::Arc};
 
 use ring::{aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey}, rand::{SecureRandom, SystemRandom}};
-use rtdb_types::{Anomaly, Result, kernel::DatabaseId};
+use rtdb_types::{Anomaly, Result, kernel::{DatabaseId, RetirementGrant}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
-    Context, Destroyed, DestructionGrant, KeyFailure, KeyService, Plaintext, SealedRecord, ServiceGeneration, ServicePlaintext,
-    condemned_generation, erased_under_view, open_in_generation, record_key_failure, seal_with_service,
+    Context, Destroyed, KeyFailure, KeyRetirement, KeyService, Plaintext, SealedRecord, ServiceGeneration, ServicePlaintext,
+    erased_under_view, open_in_generation, record_key_failure, seal_with_service,
 };
 
 type Boxed<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
@@ -116,17 +116,17 @@ impl CustodyVault {
     }
 
     /// Destroys a classic group's generation. The grant must condemn exactly that generation.
-    pub async fn destroy(&self, group: [u8; 16], grant: &DestructionGrant) -> Result<Destroyed> {
+    pub async fn destroy<G: RetirementGrant>(&self, group: [u8; 16], retirement: &KeyRetirement<G>, grant: &G) -> Result<Destroyed> {
         let Keys::Service(keys) = &self.keys else {
             return Err(Anomaly::incorrect("rtdb.crypt/custody-grant", "A key-home custody group is revoked, not destroyed under a grant"));
         };
-        if condemned_generation(grant) != self.generation(group) {
+        if !retirement.belongs_to(keys.as_ref()) || grant.condemned_key() != self.generation(group) {
             return Err(Anomaly::incorrect(
                 "rtdb.crypt/custody-grant",
                 "The destruction grant does not condemn this custody group's generation",
             ));
         }
-        keys.destroy(grant).await
+        retirement.destroy(grant).await
     }
 
     /// Destroys the key of `group`, one this database id owns, for every fork of its family; repeatable.

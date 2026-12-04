@@ -63,6 +63,9 @@ Injected rather than moved:
 
 ### Roles
 
+The opener holds the passive `KeyRetirement` capability for one key service and fixes the type of grant it accepts.
+The reclaim kernel's `CondemnedKey` implements the lower `RetirementGrant` port and still requires the exact grant from committed ledger state.
+
 - `DatabaseKeys` is a passive value: a key service handle and two ids, with no state that outlives a call.
 - `StoredTokenKeys` is passive. Its `hint` is a monotone cache of the newest generation it has read; nobody waits on it, so it is not a monitor.
 - `EncryptingStore` is today a passive `ObjectStore` wrapper. It moves whole, then dissolves into `ClassicObjectKeys` as the `Seal::Classic` source of a `Sealer` and into the `UnitStore` implementation (SEAL-ALL commit 5), both passive.

@@ -16,7 +16,6 @@ aws-sdk-kms = { version = "1", default-features = false, features = ["default-ht
 aws-sdk-s3 = { workspace = true, optional = true }
 async-trait.workspace = true
 bytes.workspace = true
-rtdb-reclaim = { path = "../reclaim" }
 rtdb-storage.workspace = true
 rtdb-types.workspace = true
 parking_lot.workspace = true

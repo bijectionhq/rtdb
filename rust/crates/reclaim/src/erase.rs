@@ -119,7 +119,7 @@ mod model {
 
     use rtdb_types::{
         Iid, TableRef,
-        kernel::{DatabaseId as HistoryDatabaseId, KeyName, Op, Pos, Receipt},
+        kernel::{DatabaseId as HistoryDatabaseId, ErasureProfile, KeyName, Op, Pos, Receipt},
     };
 
     use super::{
@@ -175,12 +175,6 @@ mod model {
 
     fn key_name(domain: HistoryDatabaseId, generation: u64) -> crate::Name {
         crate::Name::Key(KeyName { domain, generation })
-    }
-
-    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-    pub enum ErasureProfile {
-        Qualified,
-        NoIrreversibleGuarantee,
     }
 
     impl ErasureState {
@@ -2020,6 +2014,12 @@ mod model {
         grant: crate::Grant,
         domain: crate::DatabaseId,
         generation: u64,
+    }
+
+    impl rtdb_types::kernel::RetirementGrant for CondemnedKey {
+        fn condemned_key(&self) -> KeyName {
+            KeyName { domain: self.domain, generation: self.generation }
+        }
     }
 
     impl CondemnedKey {

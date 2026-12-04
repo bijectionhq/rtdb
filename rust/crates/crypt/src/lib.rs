@@ -27,8 +27,8 @@ pub use bucket::{
 };
 pub use rtdb_types::kernel::{KeyName as ServiceGeneration, ObjectName};
 pub use service::{
-    Destroyed, DestructionGrant, ErasureRequirement, KeyFailure, KeyService, LocalKeyService,
-    Qualification, condemned_generation, qualify_key_service, unwrap_wrapped_key, wrap_with_key,
+    Destroyed, ErasureRequirement, KeyFailure, KeyRetirement, KeyService, LocalKeyService,
+    Qualification, qualify_key_service, unwrap_wrapped_key, wrap_with_key,
     wrapped_data_key_size,
 };
 
