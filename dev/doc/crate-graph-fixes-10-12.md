@@ -162,7 +162,8 @@ Staying in `rtdb-tx`, the writer's own:
 - `TxResolver` (the staged queue and the RESOLVED head), `transact` (the pipeline, `db_writer`, `receipts`), `decision_clock`, `system_time`, `values`, `source`, `replica`, `adapter`, `ipc`, `inspection`, `idempotency_window`, `bounded_retry`, `replay_submission`, `guard_attribution`, and the `Resolve` port (new)
 
 Out of `rtdb-query` into the fold (`rtdb-index`):
-- `query::read_set` (`ReadKey`, `ReadSet`, `CountRange`, `prefetch`), which reads only `rtdb-index`, `rtdb-storage` and `rtdb-temporal`, so the pipeline's prefetch and `rtdb-db`'s and `rtdb-replication`'s reads of it stop naming `rtdb-query`
+- `query::read_set` (`ReadKey`, `ReadSet`, `CountRange`, `prefetch`), so the pipeline's prefetch and `rtdb-db`'s and `rtdb-replication`'s reads of it stop naming `rtdb-query`
+- `read_set` reads persisted tries through `query::scan`'s reader (`trie_events_in`, `trie_events_admitted`, `KeyedTrie`, `trie_predecessor`, over `route_pages`, `read_metadata` and `DataFileReader`) and `query::entity_history`, so it moves only after that reader is the fold's own, the `PageReader` of fix 12
 
 Out of `rtdb-tx` into the erasure band (`rtdb-reclaim`), behind a port `rtdb-tx` declares:
 - `resolver::{footprint_grant, footprint_grant_state}`, the footprint grant a resolved transaction needs before it stages, as §7 maps them
@@ -202,6 +203,7 @@ Each slice updates the Verus `area.json` bindings that name the files it moves (
 1. `refactor(types,spatial,tx)`: `SpatialGeometryEncoding::parse_declared` in `rtdb-types`; the resolver reads the cell and parses with it.
 2. `refactor(query,spatial,node,tx)`: the path-extension trait in `rtdb-query`, implemented by `rtdb-spatial`, registered by `rtdb-node` into `ResolveContext`; delete `tx → spatial`.
 3. `refactor(index,query,tx,db,replication)`: move `query::read_set` to `rtdb-index`.
+   It waits for the persisted-trie reader it calls in `query::scan` to move into `rtdb-index` first, as `PageReader` with the five-primitive cut.
 4. `refactor(tx)`: declare `Resolve` in `rtdb-tx`, and route `TxResolver` and the pipeline through an implementation of it that wraps today's resolver, still inside the crate.
 5. `refactor(resolve,tx,node)`: create `rtdb-resolve` with the modules placed above, have `rtdb-node` inject it, delete `tx → sql` and `tx → query`, add the crate to `ideal.py` (writer band, above `rtdb-tx`) and to `purity.py`'s `PURE`.
 6. `refactor(reclaim,tx)`: move the footprint grant into `rtdb-reclaim` behind the port `rtdb-tx` declares.

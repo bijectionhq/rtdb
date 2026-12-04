@@ -112,6 +112,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(types,spatial,tx): an undeclared spatial encoding is parsed in rtdb-types` (w5-cg1012, fix 11 slice 1): not built; run `cargo check --locked -p rtdb-types -p rtdb-spatial -p rtdb-tx --tests`, `cargo test --locked -p rtdb-types an_undeclared_encoding`, `cargo test --locked -p rtdb-spatial definition` and `cargo test --locked -p rtdb-tx owned_path`.
 - `refactor(storage): a store has one local-file read, since no store told a cached one apart` (w5-iface5): run `cargo check --locked -p rtdb-storage --tests`, `cargo check --locked -p rtdb-search -p rtdb-maintenance --tests`, `cargo test --locked -p rtdb-search runtime`, `cargo test --locked -p rtdb-maintenance merge` and `cargo test --locked -p rtdb-storage --test storage local_file`; nothing was compiled.
 - `refactor(query,spatial,node,tx): spatial readiness is a path extension the node registers, and the writer names no side index` (w5-cg1012, fix 11 slice 2): not built; run `cargo check --locked -p rtdb-query -p rtdb-spatial -p rtdb-tx -p rtdb-node -p rtdb-replication -p rtdb-kafka-connect -p rtdb-conformance --tests`, `cargo test --locked -p rtdb-tx` filtered to `spatial`, `cargo test --locked -p rtdb-node spatial` and `cargo test --locked -p rtdb-node --test search`.
+- `docs(dev): moving the read set waits for the persisted-trie reader it calls` (w5-cg1012): docs only, nothing to run.
 
 ## Regressions
 
