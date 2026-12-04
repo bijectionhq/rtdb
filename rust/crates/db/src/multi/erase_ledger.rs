@@ -1,6 +1,7 @@
 //! The writer's side of the erase ledger (`domain::erase_ledger`): the entry each erase owes is written before the
 //! erase is acknowledged, and a writer that stopped between the two writes it on its next pass.
 
+use rtdb_directory::registers::masking_mark::MaskingMark;
 use rtdb_index::fold_meta::EraseBy;
 use rtdb_types::{Anomaly, Result};
 
@@ -51,7 +52,7 @@ impl MultiDatabase {
         ).await?;
         publication.keys.publish().await?;
         if let Some(marks) = self.options.domain_storage.masking_marks() {
-            marks.advance(self.options.database, rtdb_directory::MaskingMark { erase: Some(position), revocation: None }).await?;
+            marks.advance(self.options.database, MaskingMark { erase: Some(position), revocation: None }).await?;
         }
         Ok(())
     }

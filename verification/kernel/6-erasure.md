@@ -109,7 +109,7 @@ What one database or job keeps of its chain's ledgers is bounded by `erase_ledge
 **Revocation records.** One create-only record per log position that revoked custody groups, at `data/<domain>/erase-ledger/revoked/<issuer>/<position>`, naming the groups (`write_revocation`, written from `db/src/multi/reclaim.rs` `record_revocations` once the revocation commits).
 Descendants read them with the ledgers, made before or after the fork; the writer arms a `Revoke` due item on every descendant so a parked one is woken to rewrite its own copies.
 
-**Masking marks.** `masking-mark/<domain>/<db>` in the directory registers, `MaskingMark { erase, revocation }`, the newest ledger entry and revocation record (`directory/src/registers.rs`).
+**Masking marks.** `masking-mark/<domain>/<db>` in the directory registers, `MaskingMark { erase, revocation }`, the newest ledger entry and revocation record (`directory/src/registers/masking_mark.rs`).
 The writer advances it by conditional put, never backwards (`advance_masking_mark`), after writing the entry or record and before acknowledging the erase or revocation (`db/src/multi/erase_ledger.rs`, `write_owed_ledger_entry`).
 A writer opening the database advances it over whatever its ledgers carry (`MaskingMarks::repair`).
 A read lists a ledger only where the mark has moved past what it last read, so a steady read costs one mark read per ancestor per `L_KEY` and no listing.
@@ -243,7 +243,7 @@ Tests in `db/src/multi/tests/erasure.rs` are cited by name alone.
 3. **ER-3 Pending refuses, never answers.** Between an erase's commit and its ledger entry, a read below it that could see its rows refuses `rtdb/erasure-pending`, and the receipt stays `Pending` until `EraseRecorded`.
    Evidence: `a_read_before_an_erase_its_masks_do_not_hold_is_refused_while_a_file_holds_the_row` (`node/src/multi_serving.rs`); `an_erase_receipt_its_retry_and_its_status_are_armed_under_the_erases_deadline`, `a_follower_folds_an_erase_receipt_armed_as_its_writer_does`.
 4. **ER-4 Descendants within `L_KEY`.** A descendant masks an ancestor's new erase or revocation within `L_KEY` of the ancestor's mark advancing; marks only move forward.
-   Evidence: `a_descendant_reads_an_ancestors_new_erase_within_l_key_and_reads_its_mark_once_per_l_key`, `a_writer_stopped_between_an_erase_entry_and_its_masking_mark_leaves_its_successor_a_mark_covering_the_entry`; `directory/src/registers.rs` `a_masking_mark_only_moves_forward`.
+   Evidence: `a_descendant_reads_an_ancestors_new_erase_within_l_key_and_reads_its_mark_once_per_l_key`, `a_writer_stopped_between_an_erase_entry_and_its_masking_mark_leaves_its_successor_a_mark_covering_the_entry`; `directory/src/registers/masking_mark.rs` `a_masking_mark_only_moves_forward`.
 5. **ER-5 Missing key needs an explanation.** A missing key reads as absent only where an erase or revocation in the read's masks explains it, after one fresh re-read of ancestors' marks; otherwise `rtdb/unit-unreadable`.
    Evidence: `index/src/fold_meta/missing_key.rs` tests; `node/src/serving/restart.rs` `a_read_that_finds_a_unit_punctured_under_its_root_answers_from_the_newest`, `a_unit_still_unreadable_on_the_newest_root_is_returned_after_one_restart`. The page-level `explain_missing_page_remasked` path: unverified by a named test.
 6. **ER-6 Puncture only within scope.** An object is punctured only where no root outside the issuer's subtree reaches it; every other database keeps reading it.

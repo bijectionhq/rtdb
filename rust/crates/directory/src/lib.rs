@@ -22,7 +22,7 @@ pub mod store;
 pub mod s3;
 
 pub use registers::{
-    Db, DueKind, DueMarker, LossRecord, LossStage, MaskingMark, NamedRecord, Registers, RetryId, RetryRecord, RetryTimer, SegmentSubject, SubjectMember, SurvivingCut, Tagged,
+    Db, DueKind, DueMarker, LossRecord, LossStage, NamedRecord, Registers, RetryId, RetryRecord, RetryTimer, SegmentSubject, SubjectMember, SurvivingCut, Tagged,
 };
 pub use store::{ConditionalStore, Expect, FileStore, Put, Tag};
 #[cfg(feature = "s3")]

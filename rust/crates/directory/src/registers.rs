@@ -40,7 +40,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 
@@ -51,6 +51,7 @@ pub mod route;
 pub mod name;
 pub mod pool_domain;
 pub mod member;
+pub mod masking_mark;
 pub mod terminal;
 
 /// The format every record this module writes carries (L8).
@@ -283,28 +284,6 @@ fn component(what: &str, value: &str) -> Result<()> {
     crate::store::check_key(value)
 }
 
-/// `masking-mark/<domain>/<db>`: the newest position of each of a database's erase ledgers, which a descendant reads
-/// in place of listing them. Its writer advances it before acknowledging the erase or revocation at that position, so
-/// a ledger listing that ends past the mark holds only what was never acknowledged.
-///
-/// Wire shape (format 1): `{"erase": <position> | null, "revocation": <position> | null}`, positions as the ledgers
-/// name their entries and records.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MaskingMark {
-    /// The newest entry of the database's erase ledger.
-    pub erase: Option<u64>,
-    /// The newest custody revocation record of the database.
-    pub revocation: Option<u64>,
-}
-
-impl MaskingMark {
-    /// The newer of each position of `self` and `other`.
-    pub fn joined(self, other: Self) -> Self {
-        Self { erase: self.erase.max(other.erase), revocation: self.revocation.max(other.revocation) }
-    }
-}
-
 async fn read<T: DeserializeOwned>(store: &dyn ConditionalStore, key: &str) -> Result<Option<Tagged<T>>> {
     match store.get(key).await? {
         None => Ok(None),
@@ -342,6 +321,10 @@ impl Registers {
 
     pub fn store(&self) -> &Arc<dyn ConditionalStore> { &self.store }
 
+    pub fn masking_marks(&self) -> masking_mark::MaskingMarkRegisters<'_> {
+        masking_mark::MaskingMarkRegisters { store: self.store.as_ref() }
+    }
+
     pub fn members(&self) -> member::MemberRegisters<'_> {
         member::MemberRegisters { store: self.store.as_ref() }
     }
@@ -360,31 +343,6 @@ impl Registers {
 
     pub fn terminals(&self) -> terminal::TerminalRegisters<'_> {
         terminal::TerminalRegisters { store: self.store.as_ref() }
-    }
-
-    // masking-mark/<domain>/<db>
-
-    pub fn masking_mark_key(domain: &str, db: Db) -> Result<String> {
-        component("domain", domain)?;
-        Ok(format!("masking-mark/{domain}/{db}"))
-    }
-
-    pub async fn masking_mark(&self, domain: &str, db: Db) -> Result<Option<Tagged<MaskingMark>>> {
-        read(self.store.as_ref(), &Self::masking_mark_key(domain, db)?).await
-    }
-
-    /// Advances `db`'s masking mark to at least `to`, by CAS from the mark as read; a mark already there is left as it
-    /// is, so a mark never moves back.
-    pub async fn advance_masking_mark(&self, domain: &str, db: Db, to: MaskingMark) -> Result<()> {
-        let key = Self::masking_mark_key(domain, db)?;
-        for _ in 0..16 {
-            let observed = read::<MaskingMark>(self.store.as_ref(), &key).await?;
-            let joined = observed.as_ref().map_or(to, |observed| observed.value.joined(to));
-            if observed.as_ref().is_some_and(|observed| observed.value == joined) { return Ok(()) }
-            if cas(self.store.as_ref(), &key, observed.as_ref().map(|observed| &observed.tag), &joined).await?.applied().is_some() { return Ok(()) }
-        }
-        Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.directory/masking-mark-contended",
-            format!("{key} kept changing under its advance")))
     }
 
     // due/<pool>/<hh>/<at>/<kind>/<id>
@@ -695,15 +653,6 @@ mod tests {
     pub(super) fn registers() -> Registers { Registers::new(Arc::new(FileStore::in_memory())) }
 
     pub(super) fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
-
-    #[tokio::test]
-    async fn a_masking_mark_only_moves_forward() {
-        let registers = registers();
-        assert_eq!(registers.masking_mark("blue", db(1)).await.unwrap(), None);
-        registers.advance_masking_mark("blue", db(1), MaskingMark { erase: Some(7), revocation: None }).await.unwrap();
-        registers.advance_masking_mark("blue", db(1), MaskingMark { erase: Some(3), revocation: Some(5) }).await.unwrap();
-        assert_eq!(registers.masking_mark("blue", db(1)).await.unwrap().unwrap().value, MaskingMark { erase: Some(7), revocation: Some(5) });
-    }
 
     #[test]
     fn a_source_marker_round_trips_as_a_database_timer() {

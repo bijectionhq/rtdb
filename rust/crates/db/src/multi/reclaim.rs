@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use rtdb_directory::registers::masking_mark::MaskingMark;
 use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::EraseBy;
 use rtdb_tx::transact::{Erasure, Op, Receipt, ScopedTransact, Transact, Window};
@@ -126,7 +127,7 @@ impl MultiDatabase {
             publication.keys.publish().await?;
         }
         if let Some(marks) = self.options.domain_storage.masking_marks() {
-            marks.advance(self.options.database, rtdb_directory::MaskingMark { erase: None, revocation: newest }).await?;
+            marks.advance(self.options.database, MaskingMark { erase: None, revocation: newest }).await?;
         }
         let Some(sink) = self.options.obligation_sink.clone() else { return Ok(()) };
         let set = super::ObligationSet { through: 0, obligations: vec![super::Obligation { at: meta.head().system_time, reason: super::ObligationReason::Revoke }] };

@@ -226,6 +226,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(directory): split out pool domain registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-multi --tests` and `cargo test --locked -p rtdb-directory --lib registers::pool_domain::tests`.
 - `refactor(directory): split out member registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-cell -p rtdb-multi -p rtdb-edge --tests` and `cargo test --locked -p rtdb-directory --lib registers::member::tests`.
 - `fix(db,maintenance): an erase pass that fails within the margin of its deadline raises PassFailedNearDeadline` (eg-s6/starve2): not built; run `cargo check --locked -p rtdb-db -p rtdb-maintenance --tests`, then `cargo test --locked -p rtdb-db a_pass_whose_audit_runs_out_of_budget`, `cargo test --locked -p rtdb-db a_pass_that_keeps_losing_its_swap`, `cargo test --locked -p rtdb-db multi::tests::erasure` and `cargo test --locked -p rtdb-maintenance erasure_incidents_are_counters`; the new test counts its incident through a thread-local `tracing` subscriber, which needs the default current-thread `tokio::test` runtime.
+- `refactor(directory): split out masking mark registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-db --tests`, `cargo test --locked -p rtdb-directory --lib registers::masking_mark::tests` and `cargo test --locked -p rtdb-db --lib a_descendant_reads_an_ancestors_new_erase`.
 
 ## Regressions
 

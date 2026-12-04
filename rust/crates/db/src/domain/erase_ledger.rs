@@ -9,7 +9,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use rtdb_directory::{Db, MaskingMark, Registers};
+use rtdb_directory::{Db, Registers};
+use rtdb_directory::registers::masking_mark::MaskingMark;
 use rtdb_storage::{ObjectForm, UnitName, sealing::keyrings::{L_KEY, LeaseClock}};
 use rtdb_index::{LineageErasures, erase_inflight::EraseInflight, fold_meta::SourceCursor, footprint::ErasedSubjects};
 use rtdb_maintenance::jobs::LedgerMark;
@@ -246,11 +247,11 @@ impl MaskingMarks {
     pub(crate) async fn read(&self, db: Uuid) -> Result<MaskingMark> {
         #[cfg(test)]
         counted(&MARK_READS);
-        Ok(self.registers.masking_mark(&self.domain, Db(db)).await?.map(|mark| mark.value).unwrap_or_default())
+        Ok(self.registers.masking_marks().masking_mark(&self.domain, Db(db)).await?.map(|mark| mark.value).unwrap_or_default())
     }
 
     pub(crate) async fn advance(&self, db: Uuid, to: MaskingMark) -> Result<()> {
-        self.registers.advance_masking_mark(&self.domain, Db(db), to).await
+        self.registers.masking_marks().advance_masking_mark(&self.domain, Db(db), to).await
     }
 
     /// Advances `db`'s mark to the newest entry and record its ledgers hold, for a writer that may have stopped between
