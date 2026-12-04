@@ -17,6 +17,17 @@ Routing records identify candidate members, and the head register decides which 
 The winning node opens its authenticated basis and applies the fenced tail before accepting writes.
 An acknowledgement follows read-back of the admitted effect. [Logkeeper interface](../../rust/crates/logkeeper/src/log.rs) · [Activation and takeover](../../rust/crates/multi/src/cell/lifecycle.rs)
 
+**Format admission.** The writer node uses its member alias to find its ring position.
+The format gate caches the minimum advertised read format for ten seconds.
+It checks the bounded ring neighbourhood that contains the node's takeover candidates and the worker records shared with job dispatch.
+Workers can read any database's published pages within the pool.
+A node that cannot read the selected head format refuses installation. [Neighbourhood format gate](https://github.com/bijectionhq/rtdb/commit/4ae54a2b594fc7931f38ab68058b01be47d537a8) · [Worker read-format check](https://github.com/bijectionhq/rtdb/commit/69216710d16e8f89bb0dbfa2e3312e89e524b4a9)
+
+**Pin expiry.** The timer asks the sealed segment's keepers for a fresh fence witness.
+It starts family collection while the database stays parked when the earliest keeper time is past the recorded expiry.
+An earlier witness schedules one retry for the remaining gap.
+The storage pass still needs time-based pin filtering to release an expired pin before the next fold. [Pin-expiry control and storage follow-up](https://github.com/bijectionhq/rtdb/commit/e54b9b0b0978e13e4b15c330d300e0e7f1d14ae8)
+
 **Handoff and park.** The departing writer fences its segment and withdraws.
 The adapter reply identifies the departing writer, its recorded applied cut and the successor head version.
 The target compares the old writer and exact predecessor version before claiming the successor.

@@ -141,6 +141,11 @@ For any deployment serving epoch-key records, the release gate has to preserve t
 The newer Terraform deployment grants segment-key operations to node roles and removes key-home and KMS access from keeper roles.
 Upstream Logkeeper seals each payload on append, binding the segment, position and masking class.
 Dropping a fenced, displaced segment requires a verified checkpoint covering its end, then deletes the key before asking keepers to remove the ciphertext. link:https://github.com/bijectionhq/logkeeper/commit/d23ae83039587ff353679a841acce0c4ff3ba08d[Segment-key implementation]
+A failed or ambiguous head installation preserves the candidate key.
+A later successful installation gives orphan-key collection a chain and a base to check.
+The release gate needs an unreadable predecessor to preserve the candidate key until the chain establishes that the segment is outside it.
+If key deletion fails, segment drop returns unavailable and leaves keeper ciphertext for retry.
+The `2^30` limit counts every encryption under the key, including writes that were never acknowledged. link:https://github.com/bijectionhq/logkeeper/commit/50cf34e19ecbe8d8e207c99cadb6868f1da97e89[Head installation, encryption count and drop controls]
 RTDB's `5645e66c` pin precedes that implementation.
 The segment-key release gate needs the native writer and reader on that identity, and a drop that removes both wrapped copies and drains every opened copy within the declared bound. link:https://github.com/bijectionhq/rtdb/commit/ca78bd32db7c5153f6870780b22c7d72f3cad94f[Segment-key deployment]
 Default-mode physical erasure requires sealed log frames.
@@ -176,6 +181,8 @@ For fixed identities, grants, bases and statement context, a database's answers,
 Erasure inherited by a same-tenant sharing fork is the cross-database exception.
 The child's own writer commits the inherited erasure in the child's history.
 A sharing fork uses its family's lineage key so exact entity lookups keep addressing the inherited rows.
+Multi activation admission follows immutable birth records to the family founder and keys its local unwrap admission by that identity.
+If the founder is unresolved, admission uses the database id while storage resolves the lineage before opening. link:https://github.com/bijectionhq/rtdb/commit/b1d1d0bf6091f7b2a7996a2dd45367ccedae6a3c[Fork-family admission and budget regression]
 Independent lineages derive their own table-bound IIDs, and a restore preserves the database's lineage key.
 Multi opens each residence's root, data and derived units through its family's confined store.
 The plaintext cache returns entries to a confined reader only for that family.
@@ -190,6 +197,8 @@ G16 Name binding and lineage::
 At each control observation a name resolves to at most one active database id.
 A conditional update changes the binding, and a retired or superseded database id cannot commit or reuse its identity.
 Multi's head-register cutover changes name bindings by compare-and-swap in the selected pool's name register. link:../../rust/crates/directory/src/registers.rs[Pool name register]
+Create and move require a data pool.
+The names `control` and `keepers` are reserved for the corresponding service roles. link:https://github.com/bijectionhq/rtdb/commit/36075da06e18fcd0b1634caa2684fa763f16f25e[Reserved pool admission]
 Creation establishes its head before publishing the name, and disposal ends the head before dropping the binding.
 The G16 gate needs concurrent creation, orphan cleanup and wake to preserve that ordering and keep a successful name attached to a live head.
 Default mode orders `Attach` and `Detach` operations in its primary database's history.
