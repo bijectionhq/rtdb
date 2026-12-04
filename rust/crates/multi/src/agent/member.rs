@@ -18,7 +18,7 @@ impl Agent {
     /// pool another domain's nodes bound first exits rather than join it.
     pub(crate) async fn run_member(self: Arc<Self>, cancellation: CancellationToken) {
         let refresh = (self.options.member_ttl / 3).max(Duration::from_millis(100));
-        let domain = Domain::new(self.residences.storage().domain().as_str());
+        let domain = Domain::new(self.databases.storage().domain().as_str());
         let mut bound = false;
         loop {
             // A draining node's record is written by the drain and then withdrawn; refreshing it would resurrect it.

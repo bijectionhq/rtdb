@@ -283,7 +283,7 @@ async fn a_flush_cut_publishes_the_live_rows_and_a_fresh_residence_opens_from_it
 
     let reader = cell.reader(DATABASE).await;
     assert_eq!(reader.head().cut().basis, last.basis);
-    let opened = reader.state().root.clone().expect("the residence opens from a root");
+    let opened = reader.state().root.clone().expect("the database opens from a root");
     assert_eq!((opened.root_publish.through, opened.root), (published.root_publish.through, published.root));
 }
 
@@ -348,7 +348,7 @@ async fn a_fresh_challenge_is_answered_by_the_keepers_now_never_by_the_last_appe
     assert_eq!((signed.lower, signed.upper), (Timestamp(5_000), Timestamp(5_000)));
 
     let reader = cell.reader(DATABASE).await;
-    assert!(crate::signed_time::fresh(reader.keepers.as_ref()).await.is_err(), "an unseated residence has no keepers to ask");
+    assert!(crate::signed_time::fresh(reader.keepers.as_ref()).await.is_err(), "an unseated database has no keepers to ask");
 }
 
 #[tokio::test]
@@ -1539,7 +1539,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     let (_, at, _) = pinned[0].clone();
     let oldest = super::roots::object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.unwrap().decode().unwrap();
     // A head at the pinned root itself: a reader opened from it would fold the log up to the newest root.
-    let scratch = cell.storage.scratch(DATABASE).await.unwrap();
+    let scratch = cell.storage.reader_database(DATABASE).await.unwrap();
     let head = crate::replay::Committed::from_cold(DATABASE, &scratch.catalogs, &oldest).await.unwrap().transactions.head().clone();
     let files = catalog_files(&head.catalog).await;
 
@@ -1986,7 +1986,7 @@ async fn roots_with_equal_images_at_different_positions_both_replay() {
     assert_eq!((newest.through, newest.root), (roots[1].through, roots[1].root), "the follower folds both as new roots");
     assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap());
     let mut reopened = cell.reader(DATABASE).await;
-    assert!(reopened.tx_status(&[1; 16]).await.is_ok(), "a residence opens from the later root");
+    assert!(reopened.tx_status(&[1; 16]).await.is_ok(), "a database opens from the later root");
 }
 
 #[tokio::test]

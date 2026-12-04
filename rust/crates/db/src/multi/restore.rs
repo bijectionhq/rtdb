@@ -101,7 +101,7 @@ impl MultiDatabase {
 
     /// Restores a parked database in place to system time `time` with one CAS and nothing woken (SPEC r4 §3.3 restore,
     /// step 1c): from the `Cold` head's root, folds `Restored { cap: time }` at the position after the root's `through`
-    /// into a catalog-only root exact there, and seals the head to it. Run on a residence with no writer.
+    /// into a catalog-only root exact there, and seals the head to it. Run on a database with no writer.
     /// The seal names the folded record's leaf digest, as a masking record of its plaintext, and the head's chain
     /// extended by it, so Logkeeper's re-root basis binds the new root to the parked one; a head whose basis does not
     /// admit its `through` and chain is refused `rtdb/fence-certificate`.

@@ -16,15 +16,15 @@ use rtdb_types::{MemoryBudget, Result};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::Residences;
+use crate::agent::WriterDatabases;
 use crate::peer::LineageDbId;
 use crate::worker::JobService;
 
-/// A node's residences, built once the serving node is open. Its writers:
+/// A node's databases, built once the serving node is open. Its writers:
 /// - arm what a commit owes before acknowledging it, through `obligation_sink` (`cell::timers::TimerSink`, as
 ///   `DomainStorage::with_obligation_sink`);
 /// - advance each database's masking mark in `registers` before acknowledging an erase or revocation, which every
-///   residence of a descendant reads in place of listing the ledgers (`DomainStorage::with_masking_marks`);
+///   database of a descendant reads in place of listing the ledgers (`DomainStorage::with_masking_marks`);
 /// - raise a log's format floor only once every node of its ring neighbourhood and every worker of the pool reads it
 ///   (`format_gate::PoolFormatGate`, as `DomainStorage::with_format_gate`), from the same worker list job dispatch
 ///   reads (`MemberWorkers`).
@@ -33,13 +33,13 @@ use crate::worker::JobService;
 /// (`rtdb_db::KeeperWitness`, as `DomainStorage::with_collection_witnesses`), so a parked database's expired pin lets its
 /// roots go without waking it.
 #[allow(clippy::too_many_arguments)]
-pub async fn residences(
+pub async fn writer_databases(
     configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>,
     registers: &Registers, pool: &Pool, cache: Option<&Arc<DiskCache>>,
     obligation_sink: Arc<dyn rtdb_db::ObligationSink>,
     parent_roots: Option<Arc<ParentRoots>>,
     own_log: Result<Arc<dyn rtdb_logkeeper::log::Log>>,
-) -> Result<Arc<dyn Residences>> {
+) -> Result<Arc<dyn WriterDatabases>> {
     let witnesses = Arc::new(rtdb_db::KeeperWitness::new(own_log?, rtdb_logkeeper::log::DbId(uuid::Uuid::nil())));
     let node = rtdb_directory::NodeId::new(identity.node().to_string());
     let workers = MemberWorkers::new(registers.clone(), pool.clone());
@@ -54,7 +54,7 @@ pub async fn residences(
         Some(roots) => storage.with_parent_roots(roots),
         None => storage,
     };
-    Ok(Arc::new(DomainResidences { storage, workers }))
+    Ok(Arc::new(DomainDatabases { storage, workers }))
 }
 
 /// A worker's job service: compaction jobs from the pool's writers, over the
@@ -69,23 +69,23 @@ pub async fn jobs(
     Ok(Arc::new(Jobs { storage }))
 }
 
-struct DomainResidences {
+struct DomainDatabases {
     storage: DomainStorage,
     workers: Arc<MemberWorkers>,
 }
 
 #[async_trait::async_trait]
-impl Residences for DomainResidences {
-    async fn residence(&self, db_id: LineageDbId) -> Result<MultiDatabase> {
-        self.storage.residence(db_id.0).await
+impl WriterDatabases for DomainDatabases {
+    async fn writer_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> {
+        self.storage.writer_database(db_id.0).await
     }
 
     async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<rtdb_db::ColdImage>> {
         self.storage.newest_root(db_id.0).await
     }
 
-    async fn scratch(&self, db_id: LineageDbId) -> Result<MultiDatabase> {
-        self.storage.scratch(db_id.0).await
+    async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> {
+        self.storage.reader_database(db_id.0).await
     }
 
     async fn dispose(&self, db_id: LineageDbId) -> Result<()> {

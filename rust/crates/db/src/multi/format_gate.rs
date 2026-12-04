@@ -17,7 +17,7 @@ pub trait FormatGate: Send + Sync {
 impl MultiDatabase {
     /// A build that writes above the floor the log has raised so far raises it before its first write, once the
     /// pool's gate admits the build's format; until then the tenure is refused, so a node that still reads the floor
-    /// holds the database. With no gate, as in a scratch residence or a test, the floor is raised unconditionally.
+    /// holds the database. With no gate, as in a scratch database or a test, the floor is raised unconditionally.
     pub(super) async fn raise_format_floor(&mut self, tenure: Tenure) -> Result<()> {
         let version = rtdb_format::FORMAT_VERSION;
         if !rtdb_format::raises_format_floor(self.state().transactions.head().meta.format_floor()) {

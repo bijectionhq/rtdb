@@ -3,7 +3,7 @@
 //! appending. Its task role may create and read, never delete (OD-SP14).
 //!
 //! This module owns the worker's place in the control plane: its member record under `member/<pool>/` with the
-//! `worker` role, which writers dispatch jobs over (`residence::MemberWorkers`) and the zone's peers read for its disk
+//! `worker` role, which writers dispatch jobs over (`databases::MemberWorkers`) and the zone's peers read for its disk
 //! cache, refreshed with `expires_at`; and its verified peer listener. The job protocol itself belongs to storage,
 //! behind `JobService`. A worker never collects: its role cannot delete, so the domain's nodes collect
 //! (`agent::collect`).

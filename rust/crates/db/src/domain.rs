@@ -1,4 +1,4 @@
-//! One storage domain's objects and keys, and the residences opened over them (SPEC §5.7–§5.9).
+//! One storage domain's objects and keys, and the databases opened over them (SPEC §5.7–§5.9).
 //!
 //! The store a `DomainStorage` is given is rooted at `data/<domain>/`. Every object key under it already names the
 //! database id that wrote it, so a fork child reads its parent's objects in place.
@@ -47,7 +47,7 @@ pub use dispatch::{JobDispatcher, WorkerDirectory};
 
 pub use rtdb_crypt::StorageDomain as DomainId;
 
-/// What every residence of the domain shares. Each field is the deployment's choice, so none defaults.
+/// What every database of the domain shares. Each field is the deployment's choice, so none defaults.
 #[derive(Clone)]
 pub struct DomainOptions {
     /// Each database's `MultiOptions::drift_micros`: an ordering hint for the Store ordering clock only.
@@ -58,7 +58,7 @@ pub struct DomainOptions {
     pub flush_max_age: Duration,
     pub cache_bytes: u64,
     pub memory: Arc<rtdb_types::MemoryBudget>,
-    /// The bytes of the buffer pool every residence of the domain reads its units through.
+    /// The bytes of the buffer pool every database of the domain reads its units through.
     pub buffer_bytes: usize,
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     /// How long a control plane waits before another pass over a disposal still in progress.
@@ -86,7 +86,7 @@ pub struct DomainOptions {
     pub adapter_receipt_retention: Duration,
 }
 
-/// Passive: the domain's collaborators, shared by every residence it opens.
+/// Passive: the domain's collaborators, shared by every database it opens.
 #[derive(Clone)]
 pub struct DomainStorage {
     domain: DomainId,
@@ -197,14 +197,14 @@ impl DomainStorage {
         Self { parent_roots: roots, ..self }
     }
 
-    /// The domain's roots, as Logkeeper's `RootFetch` reads them: from the domain's store, and those its residences
+    /// The domain's roots, as Logkeeper's `RootFetch` reads them: from the domain's store, and those its databases
     /// remembered.
     pub fn parent_roots(&self) -> Arc<crate::multi::parent_roots::ParentRoots> {
         Arc::clone(&self.parent_roots)
     }
 
     /// The domain's buffer pool, which reads every fork family's units, for collection, GC and the control plane's root
-    /// objects; a residence reads through its own pool, confined to its fork family, on the same budget.
+    /// objects; a database reads through its own pool, confined to its fork family, on the same budget.
     pub fn buffers(&self) -> Arc<rtdb_storage::cache::BufferPool> {
         Arc::clone(&self.buffers)
     }
@@ -261,9 +261,9 @@ impl DomainStorage {
         MultiDatabase::open(options, stream, Arc::clone(&self.options.clock))
     }
 
-    /// A residence of `db_id` that writes once [`MultiDatabase::open_writer`] installs it on a `Hot` head this node's CAS
+    /// A database of `db_id` that writes once [`MultiDatabase::open_writer`] installs it on a `Hot` head this node's CAS
     /// won: the head's version is its fencing token, and the `Log` in `Won` is the only log it appends to.
-    pub async fn residence(&self, db_id: Uuid) -> Result<MultiDatabase> {
+    pub async fn writer_database(&self, db_id: Uuid) -> Result<MultiDatabase> {
         let database = self.open(db_id).await?;
         database.create_keys().await?;
         Ok(database)
@@ -271,7 +271,7 @@ impl DomainStorage {
 
     /// A reader of `db_id` that never appends or creates keys, over what storage holds: it restores, forks and closes
     /// fork edges from `Cold` images, and has no segment to read from.
-    pub async fn scratch(&self, db_id: Uuid) -> Result<MultiDatabase> {
+    pub async fn reader_database(&self, db_id: Uuid) -> Result<MultiDatabase> {
         self.open(db_id).await
     }
 

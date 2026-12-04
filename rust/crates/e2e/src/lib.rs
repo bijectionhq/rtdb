@@ -24,12 +24,12 @@ use rtdb_logkeeper::log::logkeeper::{Condition, KeeperPort, LogConfig, LogTier, 
 use logkeeper_contract::next::log::HeadRecord;
 use rtdb_logkeeper::log::{BoxFuture, CellId, Checkpoint, DbId, Head, HeadVersion, KeeperId, Log, LogLimits, LogResult, Lsn, PoolId, SegmentId, SegmentRef, WriterKey};
 use rtdb_multi::agent::admission::AdmissionOptions;
-use rtdb_multi::agent::{Agent, AgentOptions, AgentParts, Residences};
+use rtdb_multi::agent::{Agent, AgentOptions, AgentParts, WriterDatabases};
 use rtdb_multi::cell::Logs;
 use rtdb_multi::cell::lifecycle::{CellLifecycle, Outcome};
 use rtdb_multi::format_gate::PoolFormatGate;
 use rtdb_multi::peer::{LineageDbId, Verdict, catalog_name};
-use rtdb_multi::residence::MemberWorkers;
+use rtdb_multi::databases::MemberWorkers;
 use rtdb_server::config::NodeConfiguration;
 use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_storage::MemoryStore;
@@ -92,7 +92,7 @@ impl Default for NodeOptions {
 }
 
 /// The code of a session the node refused to open, as one does while a roll reopens the database on a fresh
-/// residence.
+/// writer.
 pub const PGWIRE_CONNECT: &str = "rtdb.e2e/pgwire-connect";
 
 /// What the key home holds for a segment's key, K_S.
@@ -236,7 +236,7 @@ impl Cell {
             identity: identity.clone(),
             registers: self.registers.clone(),
             logs,
-            residences: Arc::new(DomainResidences { storage: storage.clone(), workers }),
+            databases: Arc::new(DomainDatabases { storage: storage.clone(), workers }),
             node: server.node().clone(),
             // No peer listener: a planned move's dial to this address fails, and the database fails over after `q`.
             addr: "127.0.0.1:9".into(),
@@ -438,7 +438,7 @@ impl RawKeeper {
     }
 }
 
-/// One node's log tier as the agent's [`Logs`], sharing its root cache with the node's residences as
+/// One node's log tier as the agent's [`Logs`], sharing its root cache with the node's databases as
 /// `rtdb_multi::cell::LogkeeperLogs` does.
 struct TierLogs {
     tier: LogTier,
@@ -511,16 +511,16 @@ impl RegisterStore for HeadRegisters {
     }
 }
 
-/// The node's residences over its own opening of the storage domain, as `rtdb_multi::residence::residences` builds them.
-struct DomainResidences {
+/// The node's databases over its own opening of the storage domain, as `rtdb_multi::databases::writer_databases` builds them.
+struct DomainDatabases {
     storage: DomainStorage,
     workers: Arc<MemberWorkers>,
 }
 
 #[async_trait::async_trait]
-impl Residences for DomainResidences {
-    async fn residence(&self, db_id: LineageDbId) -> Result<MultiDatabase> { self.storage.residence(db_id.0).await }
-    async fn scratch(&self, db_id: LineageDbId) -> Result<MultiDatabase> { self.storage.scratch(db_id.0).await }
+impl WriterDatabases for DomainDatabases {
+    async fn writer_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> { self.storage.writer_database(db_id.0).await }
+    async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> { self.storage.reader_database(db_id.0).await }
     async fn dispose(&self, db_id: LineageDbId) -> Result<()> { self.storage.dispose(db_id.0).await }
     async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>> { self.storage.newest_root(db_id.0).await }
     fn storage(&self) -> &DomainStorage { &self.storage }

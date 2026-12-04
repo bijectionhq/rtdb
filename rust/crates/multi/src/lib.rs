@@ -21,6 +21,6 @@ pub mod lifecycle_api;
 pub mod peer;
 pub mod process;
 pub mod relay;
-pub mod residence;
+pub mod databases;
 pub mod worker;
 pub mod zone_peers;

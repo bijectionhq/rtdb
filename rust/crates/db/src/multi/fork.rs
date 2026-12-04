@@ -282,7 +282,7 @@ impl MultiDatabase {
         }
     }
 
-    /// The `Cold` head a fork child `child` of this parked database is born with, cut `from`, on a residence with no
+    /// The `Cold` head a fork child `child` of this parked database is born with, cut `from`, on a scratch database with no
     /// writer, inheriting this database's newest root. The edge goes into this database's lineage manifest first,
     /// naming the root, and only then is the root read (IDEAL §7): a parked database's root reaches every cut at or
     /// below its head, so nothing is flushed.

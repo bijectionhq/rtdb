@@ -314,7 +314,7 @@ pub trait AdapterSubmitRoute: Debug + Send + Sync {
     ) -> Outcome<SubmitResult>;
 }
 
-/// The submit route over the attachment's own database: the writer binds the residence's log and tenure epoch at
+/// The submit route over the attachment's own database: the writer binds its log and tenure epoch at
 /// admission, and each submission resolves as one adapter operation in its ordered transaction pipeline, under the
 /// authenticated principal, refusing `Fenced` once that epoch no longer holds the tenure.
 #[derive(Debug)]

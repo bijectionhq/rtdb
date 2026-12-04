@@ -33,7 +33,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};
 use tokio::sync::watch::Receiver;
 use tokio_util::sync::CancellationToken;
 
-use crate::residence::{MemberWorkers, worker_client_tls};
+use crate::databases::{MemberWorkers, worker_client_tls};
 use crate::cell::edge::writer_digest;
 use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing, checked, log_error, loss_undeclared};
 use crate::cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Storage, Writer};
@@ -102,11 +102,11 @@ impl Default for AgentOptions {
 
 /// What the node needs from storage to build and dispose of databases.
 #[async_trait::async_trait]
-pub trait Residences: Send + Sync {
+pub trait WriterDatabases: Send + Sync {
     /// A database over `db_id`'s storage, not yet seated: `MultiDatabase::open_writer` seats it on a head this node won.
-    async fn residence(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
+    async fn writer_database(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
     /// A database over `db_id` that never writes: a cold restore's, a cold fork's and the drill's.
-    async fn scratch(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
+    async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
     /// Disposal of an ended database by reachability. Idempotent.
     async fn dispose(&self, db_id: LineageDbId) -> Result<()>;
     /// The newest root object of `db_id` (`rtdb_db::newest_root`), from which a failover or a move opens.
@@ -160,7 +160,7 @@ pub struct Agent {
     registers: Registers,
     /// Dials the node a planned move hands a database to, so that it seals the head to itself.
     dialer: Dialer,
-    residences: Arc<dyn Residences>,
+    databases: Arc<dyn WriterDatabases>,
     jobs: Arc<JobDispatcher>,
     node: Node,
     /// This node's own pool's head registers.
@@ -188,7 +188,7 @@ pub struct AgentParts {
     pub identity: NodeIdentity,
     pub registers: Registers,
     pub logs: Arc<dyn Logs>,
-    pub residences: Arc<dyn Residences>,
+    pub databases: Arc<dyn WriterDatabases>,
     pub node: Node,
     pub addr: String,
     pub standing: Receiver<Standing>,
@@ -197,14 +197,14 @@ pub struct AgentParts {
 
 impl Agent {
     pub fn new(parts: AgentParts) -> Result<Arc<Self>> {
-        let AgentParts { identity, registers, logs, residences, node, addr, standing, options } = parts;
+        let AgentParts { identity, registers, logs, databases, node, addr, standing, options } = parts;
         let node_id = identity.node().to_string();
         let pool = crate::peer::own_pool(&identity.scope())?;
         let writer_key = WriterKey(identity.key().digest());
         let member = MemberNode::new(node_id.clone());
         let jobs = Arc::new(JobDispatcher::new(
-            residences.storage().clone(),
-            residences.workers().unwrap_or_else(|| MemberWorkers::new(registers.clone(), pool.clone())),
+            databases.storage().clone(),
+            databases.workers().unwrap_or_else(|| MemberWorkers::new(registers.clone(), pool.clone())),
             worker_client_tls(&identity)?,
         ));
         let storage = Arc::new(NodeStorage { agent: OnceLock::new() });
@@ -219,7 +219,7 @@ impl Agent {
         let dialer = Dialer::new(identity.clone(), TAKEOVER_WITHIN)?;
         let admission = Admission::new(options.admission);
         let agent = Arc::new_cyclic(|me| Self {
-            me: me.clone(), node_id, pool, member, registers, dialer, residences, jobs, node,
+            me: me.clone(), node_id, pool, member, registers, dialer, databases, jobs, node,
             fresh: FreshProbes::new(Arc::clone(&log)), log, cell,
             writer_key, addr, options, standing, holdings: Default::default(), admission,
             draining: AtomicBool::new(false), cover_failures: AtomicU64::new(0), exit: CancellationToken::new(),
@@ -235,7 +235,7 @@ impl Agent {
 
     /// How many eager flushes after an open (`Agent::cover_rolled`) failed. None withdrew its writer.
     pub fn cover_failures(&self) -> u64 { self.cover_failures.load(Ordering::Relaxed) }
-    pub fn residences(&self) -> &Arc<dyn Residences> { &self.residences }
+    pub fn databases(&self) -> &Arc<dyn WriterDatabases> { &self.databases }
     pub fn cell(&self) -> &Arc<CellLifecycle> { &self.cell }
     /// The node's admission: what every activation here is admitted against, and what it decided
     /// ([`Admission::observed`]).
@@ -394,7 +394,7 @@ impl Agent {
     /// Node admission over the node's budgets (`admission::decide`): a recovery queues where a wake refuses.
     /// The unwrap pace is kept per fork family, named by the founder `db`'s birth records lead to.
     async fn admit(&self, activation: Activation, db: Db) -> std::result::Result<Admitted<'_>, OverloadCause> {
-        let buffers = self.residences.storage().buffers();
+        let buffers = self.databases.storage().buffers();
         let family = self.admission.family(buffers.object_store().as_ref(), db.0).await;
         self.admission.admit(activation, family, store_prefix(db.0), || self.load()).await
     }
@@ -491,7 +491,7 @@ impl Agent {
             // A failover or planned move: storage walks the genesis predecessors down to the newest root object, and the
             // fenced segments above it are the tail.
             Head::Hot { .. } => {
-                let store = self.residences.storage().buffers();
+                let store = self.databases.storage().buffers();
                 Won::failover(log, store.object_store().as_ref(), DbId(db.0), won).await?
             }
             Head::End { .. } => return Err(Anomaly::fault("rtdb.multi/open", "An ended head has no writer to open")),
@@ -511,7 +511,7 @@ impl Agent {
         let permit = self.node.try_reserve_placed_open()?.ok_or_else(|| {
             Anomaly::overloaded_with(OverloadCause::AwakeState, "The node has no free database open slot")
         })?;
-        let mut database = self.residences.residence(db_id).await?;
+        let mut database = self.databases.writer_database(db_id).await?;
         database.read_fresh(self.fresh.of(db));
         database.open_writer(won).await?;
         if !self.loss_declared(db, database.lost_parent()).await? {
@@ -642,8 +642,8 @@ impl Agent {
     /// Disposal of an ended database by reachability, as its `dispose` timer asks. `Some(at)`: files remain, fire again
     /// at `at` (milliseconds).
     pub async fn dispose_until(&self, db_id: LineageDbId) -> Result<Option<Millis>> {
-        self.residences.dispose(db_id).await?;
-        match self.residences.storage().collect_disposed(db_id.0).await {
+        self.databases.dispose(db_id).await?;
+        match self.databases.storage().collect_disposed(db_id.0).await {
             Ok(DisposalProgress::Gone) => Ok(None),
             Ok(DisposalProgress::Remaining { until }) => Ok(Some(until.0.div_euclid(1_000).max(now_ms() + 1_000))),
             Err(error) if error.code == "rtdb/not-disposed" => Ok(Some(now_ms() + 30_000)),
@@ -712,7 +712,7 @@ impl Storage for NodeStorage {
         Box::pin(async move {
             let cold = ColdImage::empty(window)?;
             // Before `Log::create`: a failover finds the birth window only in this object.
-            let buffers = self.agent()?.residences.storage().buffers();
+            let buffers = self.agent()?.databases.storage().buffers();
             rtdb_db::put_birth_root(buffers.object_store().as_ref(), db.0, &cold).await?;
             Ok(cold.root)
         })
@@ -725,7 +725,7 @@ impl Storage for NodeStorage {
     fn reseal_writer(&self, db: Db, log: Arc<dyn Log>) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)> {
         Box::pin(async move {
             let agent = self.agent()?;
-            let buffers = agent.residences.storage().buffers();
+            let buffers = agent.databases.storage().buffers();
             let won = Won::reseal(log, buffers.object_store().as_ref(), DbId(db.0)).await?;
             let version = won.version;
             Ok((version, agent.open_won(db, won).await?))
@@ -743,13 +743,13 @@ impl Storage for NodeStorage {
                 Some(lost) => agent.lost_to(lost).await?,
                 None => None,
             };
-            Ok(agent.residences.storage().admits_cold_root(db.0, &root, lost_end))
+            Ok(agent.databases.storage().admits_cold_root(db.0, &root, lost_end))
         })
     }
 
     fn cold_restore(&self, db: Db, log: Arc<dyn Log>, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>> {
         Box::pin(async move {
-            let mut database = self.agent()?.residences.scratch(LineageDbId(db.0)).await?;
+            let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
             // The scratch opening has no fold to count restores in: a restore that sealed a new head is new.
             let before = log.head(DbId(db.0)).await.ok().map(|head| head.version);
             let (after, _) = database.restore_cold(log.as_ref(), DbId(db.0), Timestamp(as_of_micros)).await?;
@@ -760,11 +760,11 @@ impl Storage for NodeStorage {
 
     fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
-            let mut database = self.agent()?.residences.scratch(LineageDbId(parent.0)).await?;
+            let mut database = self.agent()?.databases.reader_database(LineageDbId(parent.0)).await?;
             let basis = database.cold_fork_point(child.0, fork_from(at)).await?;
             let cold = basis.cold(window.of(basis.point.window))?;
             // Before the child's `Log::adopt`: its failover finds the fork root by digest.
-            let buffers = self.agent()?.residences.storage().buffers();
+            let buffers = self.agent()?.databases.storage().buffers();
             rtdb_db::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
             Ok(ForkPoint { fork_root: cold.root, basis: basis.basis() })
         })
@@ -772,7 +772,7 @@ impl Storage for NodeStorage {
 
     fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>> {
         Box::pin(async move {
-            let database = self.agent()?.residences.scratch(LineageDbId(db.0)).await?;
+            let database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
             Ok(database.restore_cap_time(position).await?.map(|time| time.0))
         })
     }
@@ -780,7 +780,7 @@ impl Storage for NodeStorage {
     fn durable(&self, db: Db) -> Fut<'_, Option<crate::cell::seam::Durable>> {
         Box::pin(async move {
             let agent = self.agent()?;
-            let buffers = agent.residences.storage().buffers();
+            let buffers = agent.databases.storage().buffers();
             let store = buffers.object_store();
             Ok(rtdb_db::durable_point(store.as_ref(), db.0).await?.map(|(point, root)| crate::cell::seam::Durable { point, root }))
         })
@@ -790,11 +790,11 @@ impl Storage for NodeStorage {
         Box::pin(async move {
             let (cold, basis) = match &durable {
                 rtdb_logkeeper::log::DurablePoint::Checkpoint(checkpoint) => {
-                    self.agent()?.residences.scratch(LineageDbId(lost.0)).await?.fork_lost(checkpoint, successor.0).await?
+                    self.agent()?.databases.reader_database(LineageDbId(lost.0)).await?.fork_lost(checkpoint, successor.0).await?
                 }
                 rtdb_logkeeper::log::DurablePoint::Fork { .. } | rtdb_logkeeper::log::DurablePoint::Empty => {
                     let agent = self.agent()?;
-                    let buffers = agent.residences.storage().buffers();
+                    let buffers = agent.databases.storage().buffers();
                     let store = buffers.object_store();
                     rtdb_db::put_unflushed_loss_successor(store.as_ref(), lost.0, successor.0).await?
                 }
@@ -806,7 +806,7 @@ impl Storage for NodeStorage {
     /// From the parent's lineage manifest alone, whether the parent is awake here, elsewhere or parked.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
         Box::pin(async move {
-            rtdb_db::close_fork_edge(self.agent()?.residences.storage(), parent.0, child.0).await
+            rtdb_db::close_fork_edge(self.agent()?.databases.storage(), parent.0, child.0).await
         })
     }
 
@@ -816,17 +816,17 @@ impl Storage for NodeStorage {
 
     fn collect(&self, db: Db) -> Fut<'_, ()> {
         Box::pin(async move {
-            self.agent()?.residences.storage().collect_db(db.0).await?;
+            self.agent()?.databases.storage().collect_db(db.0).await?;
             Ok(())
         })
     }
 
     fn disposed(&self, db: Db) -> Fut<'_, bool> {
-        Box::pin(async move { self.agent()?.residences.storage().disposed(db.0).await })
+        Box::pin(async move { self.agent()?.databases.storage().disposed(db.0).await })
     }
 
     fn erase(&self, db: Db) -> Fut<'_, ()> {
-        Box::pin(async move { self.agent()?.residences.storage().run_erasures(db.0).await.map(drop) })
+        Box::pin(async move { self.agent()?.databases.storage().run_erasures(db.0).await.map(drop) })
     }
 }
 
@@ -905,7 +905,7 @@ impl Writer for NodeWriter {
             let cold = basis.cold(window.of(basis.point.window))?;
             // Before the child's `Log::adopt`: its failover finds the fork root by digest. A restore's kept fork comes
             // through here too.
-            let buffers = self.agent()?.residences.storage().buffers();
+            let buffers = self.agent()?.databases.storage().buffers();
             rtdb_db::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
             Ok(ForkPoint { fork_root: cold.root, basis: basis.basis() })
         })

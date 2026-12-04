@@ -42,7 +42,7 @@ The integration pass made these changes:
 - **Lifecycle over the peer channel.** `peer::Request::Lifecycle(application::Request)` and `peer::Answer::Lifecycle(application::Outcome)` were added. Only the `Reconcile` role may send them. The node's `NodeHandler` answers them through `install::answer`.
 - **Node wiring.** `NodeSettings.domain` is the storage domain of the node's pool. `start_node` builds the `Lifecycle` over the agent, the table and the keepers. `rtdb-multi node` takes a new `--domain` flag, and the new `rtdb-multi lifecycle IDENTITY --node ADDR --request JSON` sends one lifecycle request.
 - **Reconciler handler.** `LifecycleHandler::resume(&DueKey, &DueItem, &dyn Acts)` now has one signature for both the reconciler and the forwarder.
-- **Residences.** `application::{residences, scratch_residences, jobs}` are glue over one storage entry point, `DomainStorage` (listed below).
+- **Writer databases.** `databases::{writer_databases, jobs}` are glue over one storage entry point, `DomainStorage` (listed below).
 - **Simulation.** `rtdb-simulation` uses the new `Session`/`Router` API and no longer uses the directory.
 - **Deletions:**
   - `rtdb-keystore-file`, the leftover `server/src/multi/activation/held.rs` and `multi/src/deployment.rs`;
@@ -80,7 +80,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf
   A node collects one database at a time, `DomainStorage::collect_db`, on the events that retire its files: a root cut's `collect` timer, an epoch trim, a fork edge closing, a pin released, a tenure ending and a disposal (`bounded-writer-cutover.md` §11.13).
   `Agent::run` drives only `DomainStorage::audit()` every `domainStorage.collectionInterval` (`AgentOptions::collection_every`, 10 minutes by default), jittered between 0.5 and 1.5 times, on the first node of the node's own pool by `rank` for the domain (`multi/src/agent/collect.rs`); the audit counts pending records, tags and disposals, names strays as incidents, and deletes nothing.
   Concurrent collectors of one database are safe: each re-reads the lineage's registries and manifests before each delete, and a delete of a missing object succeeds.
-  The node reaches its domain through `Residences::storage()`, which returns the `DomainStorage` that `domain_storage` built (`DomainStorage` is `Clone`).
+  The node reaches its domain through `WriterDatabases::storage()`, which returns the `DomainStorage` that `domain_storage` built (`DomainStorage` is `Clone`).
   `MemberItem` carries a `role` (`node` or `worker`) that the member writes from its certificate.
   Each worker also writes its entry in its storage domain's roster, `worker#<domain>#<node>`.
   This is a P4 key class: a member item in the domain's partition (`Table::{query_workers, advertise_worker, withdraw_worker}`).
@@ -427,7 +427,7 @@ instances, a statement and `confirmed`.
 - Ingress resolves through `cell::edge::Edge` (`route/` → `name/` → ranked ring) and moves a redirect target to the
   front of the cached ring.
 - Workers advertise `member/<pool>/` records with `role: worker`; writers dispatch jobs over them
-  (`residence::MemberWorkers`). They take no slot of `rank`'s ring, so a pool with workers still yields `k` node
+  (`databases::MemberWorkers`). They take no slot of `rank`'s ring, so a pool with workers still yields `k` node
   candidates (`rank::tests::workers_take_no_ring_slot`).
 - `PoolFormatGate` reads `reads_up_to` from `member/<pool>/` through `records_format_gate`.
 - The waker arms a `due/` `erasure` timer in the node's pool.

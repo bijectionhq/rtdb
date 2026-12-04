@@ -655,7 +655,7 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     assert!(matches!(cell.segment_key(POOL, s3).await.unwrap(), SegmentKey::Present(_)));
     put_after_roll(&node, db, &[(3, "third segment")]).await;
     assert!(retired(&cell, s2).await, "S2's K_S is deleted under its own covering checkpoint");
-    // The roll reopened the database on a fresh residence, which a client reconnects to.
+    // The roll reopened the database on a fresh writer, which a client reconnects to.
     assert_eq!(written(&node, db).await, docs(&[(1, "first segment"), (2, "second segment"), (3, "third segment")]));
     node.kill().await;
 }
@@ -702,7 +702,7 @@ async fn versions(node: &Node, db: Db, id: i64) -> usize {
     panic!("no session on {db} read row {id}'s versions within 10s");
 }
 
-/// Whether a session's refusal is a roll moving the database off this node's residence, or a connect while the roll
+/// Whether a session's refusal is a roll moving the database off this node's writer, or a connect while the roll
 /// reopens it, which a client reconnects past.
 fn moved_off(error: &rtdb_types::Anomaly) -> bool {
     error.code == "rtdb.e2e/not-accepted" || error.code == rtdb_e2e::PGWIRE_CONNECT
@@ -710,7 +710,7 @@ fn moved_off(error: &rtdb_types::Anomaly) -> bool {
 }
 
 /// `docs` as a fresh session on `node` reads it, without row 100, which [`rolled_past`] keeps rewriting. A session the
-/// next roll moves off this node's residence mid-read is refused as no longer held, and a client reconnects: so does
+/// next roll moves off this node's writer mid-read is refused as no longer held, and a client reconnects: so does
 /// this, within 10s.
 async fn written(node: &Node, db: Db) -> BTreeMap<i64, String> {
     for _ in 0..100 {

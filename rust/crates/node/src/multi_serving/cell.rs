@@ -1,4 +1,4 @@
-//! One test cell for Multi serving: a memory head register, a domain store and key service, and residences over them.
+//! One test cell for Multi serving: a memory head register, a domain store and key service, and databases over them.
 
 use std::{sync::Arc, time::Duration};
 

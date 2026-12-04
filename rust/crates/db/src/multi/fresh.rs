@@ -153,17 +153,17 @@ impl WeakFreshProbe {
 }
 
 impl MultiDatabase {
-    /// Has this residence's fresh reads, and its exact mirror's probe, share `probe`'s rounds. A writer that opens
+    /// Has this database's fresh reads, and its exact mirror's probe, share `probe`'s rounds. A writer that opens
     /// without one takes a probe of its own over its won log.
     pub fn read_fresh(&mut self, probe: FreshProbe) {
         self.fresh = Some(probe);
     }
 
-    /// The probe this residence's fresh reads go through, once it has one.
+    /// The probe this database's fresh reads go through, once it has one.
     pub fn fresh_probe(&self) -> Option<FreshProbe> { self.fresh.clone() }
 
-    /// Makes this residence's state cover every commit up to now, or refuses: what a linearizable read and a lookup
-    /// that must see every commit wait on. It never guesses; a residence with no probe refuses.
+    /// Makes this database's state cover every commit up to now, or refuses: what a linearizable read and a lookup
+    /// that must see every commit wait on. It never guesses; a database with no probe refuses.
     pub(super) async fn confirm_fresh_read(&mut self) -> Result<Lsn> {
         let Some(probe) = self.fresh.clone() else { return Err(unprobed()) };
         let cut = probe.cut().await?;
@@ -196,7 +196,7 @@ impl MultiDatabase {
                 FreshCut::Hot { target, .. } => self.catch_up(target).await?,
                 FreshCut::Cold { through, .. } if self.committed.as_ref().is_some_and(|state| state.head == through) => {}
                 FreshCut::Cold { .. } => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/parked",
-                    "The database is parked at a root this residence has not opened")),
+                    "The database is parked at a root this database has not opened")),
             }
         }
         self.refresh_ledgers().await?;
@@ -205,7 +205,7 @@ impl MultiDatabase {
 }
 
 pub(super) fn unprobed() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/fresh-unprobed", "A residence with no fresh probe cannot confirm a fresh read")
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/fresh-unprobed", "A database with no fresh probe cannot confirm a fresh read")
 }
 
 #[cfg(test)]

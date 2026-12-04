@@ -292,7 +292,7 @@ async fn worker(arguments: &Arguments) -> Result<()> {
         Some(settings) => Some(DiskCache::open(&settings.path, settings.maximum_bytes.unwrap_or(WORKER_CACHE_BYTES), Arc::clone(&memory))?),
         None => None,
     };
-    let jobs = rtdb_multi::residence::jobs(&configuration, &identity, &memory, disk.as_ref()).await?;
+    let jobs = rtdb_multi::databases::jobs(&configuration, &identity, &memory, disk.as_ref()).await?;
     let zone = arguments.optional("zone").unwrap_or("local").to_owned();
     let cancellation = cancel_on_signal();
     let mut peer_tasks = tokio::task::JoinSet::new();

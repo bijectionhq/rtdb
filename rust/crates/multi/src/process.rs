@@ -34,7 +34,7 @@ pub struct NodeSettings {
     pub logs: Arc<dyn crate::cell::Logs>,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     pub standing: watch::Receiver<Standing>,
-    /// Also opens the pool's storage domain (`residence::residences`), once the serving node exists: its writers
+    /// Also opens the pool's storage domain (`databases::writer_databases`), once the serving node exists: its writers
     /// tell the node's erasure observer, and wake parked descendants through the cell.
     pub configuration: NodeConfiguration,
     pub allocation_limit_bytes: usize,
@@ -78,7 +78,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         settings.configuration.disk_cache = Some(rtdb_server::config::DiskCacheSettings { path: settings.cache_dir.clone(), maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
     }
     if !settings.local_compaction { settings.configuration.compactor.threads = 0; }
-    // Validates the adjusted configuration; the budget itself was sized before the residences were built.
+    // Validates the adjusted configuration; the budget itself was sized before the databases were built.
     settings.configuration.node_options(settings.allocation_limit_bytes)?;
     let cache_root = settings.configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
     let peer_cache_settings = settings.configuration.peer_cache.clone();
@@ -92,15 +92,15 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let (server, driver) = Box::pin(ServerDriver::open_placed_application(
         settings.configuration, settings.allocation_limit_bytes, memory, placed,
     )).await?;
-    // The writers' residences are built once the node is open. Their commit-time obligations become `due/` timers
+    // The writers' databases are built once the node is open. Their commit-time obligations become `due/` timers
     // before the commit is acknowledged (`cell::timers::TimerSink`).
     let pool = crate::peer::own_pool(&settings.identity.scope())?;
     let timer_sink = Agent::timer_sink(settings.registers.clone(), pool.clone(), &settings.identity.node().to_string());
-    let residences = match crate::residence::residences(
+    let databases = match crate::databases::writer_databases(
         &storage_configuration, &settings.identity, &settings.memory, &settings.registers, &pool,
         server.disk_cache(), timer_sink as Arc<dyn rtdb_db::ObligationSink>, settings.logs.parent_roots(), settings.logs.of(&pool),
     ).await {
-        Ok(residences) => residences,
+        Ok(databases) => databases,
         Err(error) => {
             server.shutdown();
             return Err(error);
@@ -131,7 +131,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     }
     let agent = Agent::new(AgentParts {
         identity: settings.identity.clone(), registers: settings.registers.clone(),
-        logs: settings.logs, residences, node: server.node().clone(), addr, standing: settings.standing, options: agent_options,
+        logs: settings.logs, databases, node: server.node().clone(), addr, standing: settings.standing, options: agent_options,
     })?;
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }

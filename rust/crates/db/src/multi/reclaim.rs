@@ -158,7 +158,7 @@ impl MultiDatabase {
     /// still holds live a group an ancestor's revocation records name, which a reclaim pass revokes here.
     /// Reads no key home: a destroyed key stays destroyed, so only a revocation folded after the last pass that found
     /// every key destroyed can owe another.
-    /// A residence with no recovered prefix (not yet opened, or withdrawn) owes nothing it could act on yet.
+    /// A database with no recovered prefix (not yet opened, or withdrawn) owes nothing it could act on yet.
     pub fn revocation_owed(&self) -> bool {
         let Some(committed) = self.committed.as_ref() else { return false };
         let latest = committed.transactions.head().meta.latest_custody_revocation();

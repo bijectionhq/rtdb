@@ -451,7 +451,7 @@ pub(crate) async fn write(
 
 /// Passive: one database's read of its lineage chain's erase ledgers (IDEAL §4), each ledger's erases cached by its
 /// newest entry so that a refresh re-reads only a ledger that gained one, and bounded by `erase_ledger_bytes`. Its
-/// residence owns it and nobody waits on it.
+/// database owns it and nobody waits on it.
 #[derive(Debug, Default)]
 pub(crate) struct LedgerReads {
     ledgers: BTreeMap<Uuid, (Option<u64>, LineageErasures)>,

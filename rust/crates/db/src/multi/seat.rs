@@ -90,7 +90,7 @@ impl Won {
 
     /// The writer's self-seal (SPEC r4 Q1(a)): seals the head, which names this key's segment, onto fresh members with
     /// this key as writer, handing over `checkpoint`, the newest one a root object carries in that segment, and returns
-    /// the `Won` a fresh residence opens with. The residence writing the old segment withdraws first
+    /// the `Won` a fresh database opens with. The database writing the old segment withdraws first
     /// ([`MultiDatabase::needs_reseal`] says when).
     pub async fn reseal(log: Arc<dyn Log>, store: &dyn ObjectStore, db: DbId) -> Result<Self> {
         let head = log.head(db).await.map_err(log_anomaly)?;
@@ -140,7 +140,7 @@ fn continues(older: &SegmentRef, predecessor: &Predecessor, verifier: &dyn Ident
         && fence.check_for(older.id, older.genesis.predecessor_end(), &older.genesis.members, verifier).is_ok_and(|(recovered, at, _)| recovered == *end && at == *chain)
 }
 
-/// The head this residence writes under: its database and the version its next seal expects.
+/// The head this database writes under: its database and the version its next seal expects.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct WriterSeat {
     pub(crate) db: DbId,
@@ -149,13 +149,13 @@ pub(crate) struct WriterSeat {
     pub(crate) opened: Lsn,
 }
 
-/// Where this residence stands on the head register, as a writer.
+/// Where this database stands on the head register, as a writer.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Seating {
-    /// Not seated: a scratch residence, or one whose seat a move or a park ended.
+    /// Not seated: a scratch database, or one whose seat a move or a park ended.
     Unseated,
     Seated(WriterSeat),
-    /// An adapter handoff fenced this residence's segment and withdrew its writer. The head still names the segment
+    /// An adapter handoff fenced this database's segment and withdrew its writer. The head still names the segment
     /// until a successor's claim seals over it; only [`MultiDatabase::open_writer`] here leaves this state.
     HandedOff,
 }
@@ -170,7 +170,7 @@ impl Seating {
 }
 
 impl MultiDatabase {
-    /// Installs this residence as the writer of the `Hot` head `won` names, and reports the position it opened at.
+    /// Installs this database as the writer of the `Hot` head `won` names, and reports the position it opened at.
     ///
     /// It reads the head first and refuses `rtdb/no-writer` unless the head names `won.segment` at `won.version`: a
     /// writer appends nothing until it has observed its own CAS (SPEC r4 §2.3). It opens from `won.root`, replays the
@@ -182,7 +182,7 @@ impl MultiDatabase {
     pub async fn open_writer(&mut self, won: Won) -> Result<Pos> {
         if self.writer.is_some() {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/open-writer",
-                "An active writer reopens only through a fresh residence"));
+                "An active writer reopens only through a fresh database"));
         }
         let head = won.log.head(won.db).await.map_err(log_anomaly)?;
         match head.head {
@@ -307,7 +307,7 @@ impl MultiDatabase {
         self.seat.held().map(|seat| seat.version)
     }
 
-    /// An adapter handoff ([`MultiDatabase::adapter_handoff`]) fenced this residence's segment and withdrew its writer,
+    /// An adapter handoff ([`MultiDatabase::adapter_handoff`]) fenced this database's segment and withdrew its writer,
     /// and no writer was opened here since. A writer recovering an interrupted write is not handed off.
     pub fn handed_off(&self) -> bool {
         matches!(self.seat, Seating::HandedOff)

@@ -328,7 +328,7 @@ impl WritePipeline {
 
     /// Admits a linearizable read under the seal: its fresh round is shared with every concurrent read and runs
     /// outside the command queue; the cut it returns is then confirmed between commit groups, and the read returns
-    /// only once the residence covers every commit (`MultiDatabase::confirm_cut`). Answers the cut the round answered
+    /// only once the database covers every commit (`MultiDatabase::confirm_cut`). Answers the cut the round answered
     /// at, which the read is at or above ([`super::FreshCut::position`]).
     pub async fn confirm_read(&self) -> Result<super::FreshCut> {
         let cut = self.fresh_cut().await?;

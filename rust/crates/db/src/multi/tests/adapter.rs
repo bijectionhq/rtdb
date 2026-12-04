@@ -208,7 +208,7 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
         .seal(DbId(DATABASE), HeadVersion(handed.version), Next::Hot { writer: LogCell::key(2), checkpoint: None }).await
         .expect("the successor's seal does not wait for the keepers to find the old writer silent");
     assert_eq!(claimed.version, HeadVersion(handed.version + 1));
-    assert!(writer.handed_off(), "a successor's claim elsewhere leaves this residence handed off");
+    assert!(writer.handed_off(), "a successor's claim elsewhere leaves this database handed off");
 }
 
 #[tokio::test]

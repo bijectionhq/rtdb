@@ -66,8 +66,8 @@ pub use reclaim::ReclaimedKeys;
 pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use store_hold::{StoreReadTurn, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 
-/// Wakes a waiter when its residence applies a new log position, or when the log holds an entry the residence has not applied, such as one another writer appended.
-/// It never holds the residence, so the waiter reads afresh after each wake.
+/// Wakes a waiter when its database applies a new log position, or when the log holds an entry the database has not applied, such as one another writer appended.
+/// It never holds the database, so the waiter reads afresh after each wake.
 pub struct AppliedWatch {
     applied: tokio::sync::watch::Receiver<u64>,
     stream: DbLog,
@@ -76,39 +76,39 @@ pub struct AppliedWatch {
 impl AppliedWatch {
     pub fn position(&self) -> u64 { *self.applied.borrow() }
 
-    /// Marks the residence's current applied position seen.
+    /// Marks the database's current applied position seen.
     pub fn mark_seen(&mut self) {
         let _ = self.applied.borrow_and_update();
     }
 
-    /// Returns at `until`, or once the residence applies a position not marked seen, or once the log holds an entry past the residence's applied position.
+    /// Returns at `until`, or once the database applies a position not marked seen, or once the log holds an entry past the database's applied position.
     pub async fn changed(&mut self, until: tokio::time::Instant) -> Result<()> {
         let applied = Lsn(*self.applied.borrow());
         tokio::select! {
             changed = self.applied.changed() => changed.map_err(|_| Anomaly::new(
-                AnomalyCategory::Unavailable, "rtdb/residence-closed", "The database residence closed",
+                AnomalyCategory::Unavailable, "rtdb/database-closed", "The database closed",
             )),
             held = self.stream.wait_after(applied, until) => held,
             _ = tokio::time::sleep_until(until) => Ok(()),
         }
     }
 
-    /// Waits until this residence applies a local log position not yet marked seen,
+    /// Waits until this database applies a local log position not yet marked seen,
     /// without starting a log long poll.
     pub async fn local_changed(&mut self) -> Result<()> {
         self.applied.changed().await.map_err(|_| Anomaly::new(
-            AnomalyCategory::Unavailable, "rtdb/residence-closed", "The database residence closed",
+            AnomalyCategory::Unavailable, "rtdb/database-closed", "The database closed",
         ))
     }
 
-    /// Waits until this residence's applied position reaches at least `target`.
+    /// Waits until this database's applied position reaches at least `target`.
     pub async fn wait_local_at_least(&mut self, target: u64) -> Result<()> {
         self.applied
             .wait_for(|&applied| applied >= target)
             .await
             .map(|_| ())
             .map_err(|_| Anomaly::new(
-                AnomalyCategory::Unavailable, "rtdb/residence-closed", "The database residence closed",
+                AnomalyCategory::Unavailable, "rtdb/database-closed", "The database closed",
             ))
     }
 }
@@ -255,7 +255,7 @@ pub struct MultiOptions {
     pub cache_bytes: u64,
     /// The node budget the flush, the prefetched read sets and the page cache charge.
     pub memory: Arc<MemoryBudget>,
-    /// The node budget the database's buffer pool, over `units`, shares with every other residence's.
+    /// The node budget the database's buffer pool, over `units`, shares with every other database's.
     pub buffer_budget: Arc<rtdb_storage::cache::CacheBudget>,
     /// Replaces the keeper-witnessed interval timed and funded writes are decided on, for a simulation that drives
     /// time itself.
@@ -296,7 +296,7 @@ pub enum Role {
     Writer(Epoch),
 }
 
-/// The Writer tenure this residence appends under: the epoch the control plane claimed before handing over the log.
+/// The Writer tenure this database appends under: the epoch the control plane claimed before handing over the log.
 /// The keepers fence it; nothing here can extend or renew it.
 #[derive(Clone, Copy)]
 struct Tenure {
@@ -384,7 +384,7 @@ impl Writer {
     }
 }
 
-/// One serialized database residence: a writer when its residence was given a tenure, else a scratch reader.
+/// One serialized database: a writer when it was given a tenure, else a scratch reader.
 pub struct MultiDatabase {
     options: MultiOptions,
     stream: DbLog,
@@ -393,17 +393,17 @@ pub struct MultiDatabase {
     /// The pool prefetch, queries and serving read the database's files through, over `store`.
     buffers: Arc<rtdb_storage::cache::BufferPool>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-    /// The tenure this residence was opened under; `None` for a scratch residence, which never appends.
+    /// The tenure this database was opened under; `None` for a scratch database, which never appends.
     tenure: Option<Tenure>,
-    /// The head this residence writes under, once `open_writer` installed it.
+    /// The head this database writes under, once `open_writer` installed it.
     seat: seat::Seating,
     /// The head register a reader's fresh reads query, once the control plane handed it over.
     fresh: Option<FreshProbe>,
     token_keys: Arc<StoredTokenKeys>,
     tokens: TokenAuthority,
-    /// One per residence, so each observation covers the ones before it.
+    /// One per database, so each observation covers the ones before it.
     decision_clock: Arc<rtdb_tx::WitnessDecisionClock>,
-    /// The interval the keepers witnessed at this residence's newest append, which its seat takes.
+    /// The interval the keepers witnessed at this database's newest append, which its seat takes.
     witnessed: Arc<crate::WitnessedTime>,
     /// Bound to the log each seating installs.
     keepers: Arc<crate::signed_time::SeatedKeeperWitness>,
@@ -436,7 +436,7 @@ pub struct MultiDatabase {
     /// Set once the log moved backwards (`rtdb/log-regressed`). Every
     /// later catch-up refuses with it: nothing rebuilds a rewound log.
     regressed: Option<Anomaly>,
-    /// A scratch residence's lease on the root it installed last.
+    /// A scratch database's lease on the root it installed last.
     /// Holds each cut's upload until a test releases a permit.
     #[cfg(test)]
     upload_gate: Option<Arc<tokio::sync::Semaphore>>,
@@ -446,7 +446,7 @@ pub struct MultiDatabase {
 }
 
 impl MultiDatabase {
-    /// A residence over `stream`, through `DomainStorage`. It only reads until [`MultiDatabase::open_writer`] seats it.
+    /// A database over `stream`, through `DomainStorage`. It only reads until [`MultiDatabase::open_writer`] seats it.
     pub(crate) fn open(
         options: MultiOptions,
         stream: DbLog,
@@ -586,7 +586,7 @@ impl MultiDatabase {
                 self.withdraw_writer();
                 return Err(no_writer());
             }
-            // No writer is installed yet: the tenure this residence was opened under is what authorises the terminal.
+            // No writer is installed yet: the tenure this database was opened under is what authorises the terminal.
             if self.tenure.is_none_or(|opened| opened.epoch != tenure.epoch) {
                 return Err(no_writer());
             }
@@ -854,7 +854,7 @@ impl MultiDatabase {
         })
     }
 
-    /// Settles what a previous writer left pending, installs this residence's writer at the head and appends `first`
+    /// Settles what a previous writer left pending, installs this database's writer at the head and appends `first`
     /// as its first record, then raises the format floor, finishes a pending erasure and destroys revoked custody keys.
     /// Registering under the new tenure ends every earlier one, so it collects what an earlier tenure uploaded and left
     /// unpublished (IDEAL §5), when one has left a tag.
@@ -954,7 +954,7 @@ impl MultiDatabase {
         Ok((cut.basis, state.coordinates.position(state.head)?))
     }
 
-    /// Watches the log position this residence has applied, and the log past it.
+    /// Watches the log position this database has applied, and the log past it.
     pub fn watch_applied(&self) -> AppliedWatch {
         AppliedWatch { applied: self.applied.subscribe(), stream: self.stream.clone() }
     }
@@ -1056,7 +1056,7 @@ impl MultiDatabase {
     }
 
     /// Settles what the writer left pending and withdraws it. The control plane releases the tenure afterwards; this
-    /// residence appends nothing more under it.
+    /// database appends nothing more under it.
     pub async fn shutdown_writer(&mut self) -> Result<()> {
         let result = async {
             let Ok(tenure) = self.authority() else { return Ok(()) };
@@ -1123,7 +1123,7 @@ impl MultiDatabase {
             return self.refresh_ledgers().await;
         }
         match self.replay(None).await {
-            // A successor fenced the seat: this residence keeps the prefix it has and no longer writes.
+            // A successor fenced the seat: this database keeps the prefix it has and no longer writes.
             Err(error) if error.code == "rtdb/writer-fenced" && self.committed.is_some() => {
                 self.tenure = None;
                 self.withdraw_writer();
@@ -1240,7 +1240,7 @@ impl MultiDatabase {
         Err(no_writer())
     }
 
-    /// An admitted operation continues only while the writer it was admitted under is still this residence's writer.
+    /// An admitted operation continues only while the writer it was admitted under is still this database's writer.
     fn require_authority(&mut self, tenure: Tenure) -> Result<()> {
         if self.writer.as_ref().is_none_or(|writer| writer.tenure.epoch != tenure.epoch) {
             return Err(no_writer());

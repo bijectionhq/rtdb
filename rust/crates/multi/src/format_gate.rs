@@ -17,7 +17,7 @@ use rtdb_directory::{NodeId, Pool, Registers, now_ms, records_format_gate};
 
 use crate::cell::rank::{K, Neighbourhood};
 use crate::cell::seam::Fut;
-use crate::residence::MemberWorkers;
+use crate::databases::MemberWorkers;
 
 /// How long one read of the neighbourhood answers the gate.
 pub const GATE_EVERY: Duration = Duration::from_secs(10);

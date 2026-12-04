@@ -77,7 +77,7 @@ pub struct MultiServing {
     placement_cpu: Option<Arc<rtdb_query::QueryCpu>>,
     route: Option<Arc<dyn MultiWriteRoute>>,
     work_gate: Option<Arc<WriterWorkGate>>,
-    residence_gate: Option<WriterWorkGate>,
+    writer_gate: Option<WriterWorkGate>,
     heads: view_cache::FreshViewCoalescer<Arc<HeadState>>,
     exact_mirror: rtdb_db::ExactQuorumMirror,
     quorum_head: view_cache::FreshViewCoalescer<rtdb_db::QuorumHead>,
@@ -352,7 +352,7 @@ impl MultiServing {
     }
 
     async fn serve_owned<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
-        let _residence = self.residence_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
+        let _writer = self.writer_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
         operation.await
     }
 
@@ -414,7 +414,7 @@ impl MultiServing {
             placement_cpu: None,
             route: None,
             work_gate: None,
-            residence_gate: None,
+            writer_gate: None,
             heads: view_cache::FreshViewCoalescer::default(),
             exact_mirror,
             quorum_head: view_cache::FreshViewCoalescer::default(),
@@ -426,20 +426,20 @@ impl MultiServing {
         self
     }
 
-    pub fn with_residence_gate(mut self) -> Self {
-        self.residence_gate = Some(WriterWorkGate::default());
+    pub fn with_writer_gate(mut self) -> Self {
+        self.writer_gate = Some(WriterWorkGate::default());
         self
     }
 
-    pub async fn drain_residence(&self) -> Result<()> {
-        let gate = self.residence_gate.as_ref().ok_or_else(interrupted)?;
+    pub async fn drain_writer(&self) -> Result<()> {
+        let gate = self.writer_gate.as_ref().ok_or_else(interrupted)?;
         gate.close();
         gate.wait_drained().await;
         Ok(())
     }
 
-    pub async fn close_residence(&self) -> Result<()> {
-        self.drain_residence().await?;
+    pub async fn close_writer(&self) -> Result<()> {
+        self.drain_writer().await?;
         self.shutdown_writer().await
     }
 
@@ -448,7 +448,7 @@ impl MultiServing {
         self
     }
 
-    /// The writer's log-confirmed head; without a writer lease, this residence's head replayed to the log.
+    /// The writer's log-confirmed head; without a writer lease, this database's head replayed to the log.
     async fn current_head(&self) -> Result<HeadState> {
         match self.confirmed_head().await {
             Err(error) if error.is(AnomalyKind::NoWriter) => {
@@ -1120,16 +1120,16 @@ impl ServingDriver for MultiServing {
     ) -> Result<Option<rtdb_storage::sealing::ReleasePermit>> {
         cancellation.run_until_cancelled(async {
             let work = self.work_gate.as_ref().map(|gate| gate.enter()).transpose()?;
-            let residence = self.residence_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
+            let writer = self.writer_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
             let started = std::time::Instant::now();
             if !groups.is_empty() {
                 let head = self.current_head().await?;
                 head.meta.require_local_custody()?;
                 crate::serving::custody::check_delivery(&head.meta, &self.tokens.custody_vault(), groups).await?;
             }
-            if work.is_none() && residence.is_none() { return Ok(None); }
+            if work.is_none() && writer.is_none() { return Ok(None); }
             let deadline = started + rtdb_storage::sealing::PLAINTEXT_DELIVERY_WINDOW;
-            Ok(Some(rtdb_storage::sealing::ReleasePermit::new(deadline, (work, residence))))
+            Ok(Some(rtdb_storage::sealing::ReleasePermit::new(deadline, (work, writer))))
         }).await.ok_or_else(interrupted)?
     }
 

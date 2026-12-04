@@ -1,7 +1,7 @@
 //! The adapter's submit and handoff: the entry points a route calls, over this database's ordered transaction pipeline.
 //!
 //! A submission is one adapter operation under its principal-scoped key, so an identical retry returns the original
-//! receipt. It applies only while the writer binding's epoch is this residence's tenure epoch at the ordered append:
+//! receipt. It applies only while the writer binding's epoch is this database's tenure epoch at the ordered append:
 //! the check runs under the database's lock, and the append itself is fenced by the keepers under that tenure.
 
 use rtdb_index::head::Cut;
@@ -66,7 +66,7 @@ impl MultiDatabase {
         Ok(rtdb_fold::digest::stored_frame_digest(&bytes))
     }
 
-    /// The writer this residence appends as, for an exchange to bind; refuses `rtdb/no-writer` on a follower.
+    /// The writer this database appends as, for an exchange to bind; refuses `rtdb/no-writer` on a follower.
     pub async fn adapter_writer(&mut self) -> Result<AdapterWriter> {
         self.refresh().await?;
         match self.role() {
@@ -84,7 +84,7 @@ impl MultiDatabase {
     }
 
     /// Resolves one submission by `principal` under the writer epoch its exchange bound.
-    /// Refuses [`ADAPTER_FENCED`] once that epoch no longer holds this residence's tenure.
+    /// Refuses [`ADAPTER_FENCED`] once that epoch no longer holds this database's tenure.
     pub async fn adapter_submit(&mut self, epoch: u64, principal: [u8; 32], submit: adapter::Submit) -> Result<Receipt> {
         self.refresh().await?;
         self.require_adapter_epoch(epoch)?;
@@ -93,9 +93,9 @@ impl MultiDatabase {
 
     /// Hands the writer tenure off from `from_epoch`, or the current epoch when none is named: flushes and publishes
     /// the head, fences this writer's own segment as [`MultiDatabase::fence_for_move`] does, then withdraws this
-    /// residence's writer so no submission bound to the departing epoch applies here again. The successor claims its
+    /// database's writer so no submission bound to the departing epoch applies here again. The successor claims its
     /// epoch through the cell lifecycle, as [`AdapterHandoff`] describes; the fence lets its seal land at once rather
-    /// than after the keepers find this writer silent. The residence is then [`MultiDatabase::handed_off`].
+    /// than after the keepers find this writer silent. The database is then [`MultiDatabase::handed_off`].
     pub async fn adapter_handoff(&mut self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {
         self.refresh().await?;
         let epoch = match self.role() {

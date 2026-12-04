@@ -32,7 +32,7 @@ pub struct Epoch(pub u64);
 pub(crate) struct DbLog {
     pub(crate) database: Uuid,
     tail: Arc<TailPoll>,
-    /// The segment this residence writes, once it observed its own head CAS install it (SPEC r4 §2.3).
+    /// The segment this database writes, once it observed its own head CAS install it (SPEC r4 §2.3).
     seat: Option<Seat>,
 }
 
@@ -49,7 +49,7 @@ pub(crate) struct Seat {
     pub(crate) witnessed: Arc<crate::WitnessedTime>,
 }
 
-/// A fresh round's answer to a seated residence (SPEC §5).
+/// A fresh round's answer to a seated database (SPEC §5).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum FreshHead {
     /// The round answered on the seat's own segment: `head` is its committed target.
@@ -70,7 +70,7 @@ impl FreshHead {
         }
     }
 
-    /// The head, while this residence writes the head's segment at `epoch`; `Unavailable` while the tail is moving.
+    /// The head, while this database writes the head's segment at `epoch`; `Unavailable` while the tail is moving.
     pub(crate) fn held_at(self, epoch: Epoch) -> DbLogResult<Option<Lsn>> {
         match self {
             Self::Held { head, epoch: held, .. } if held == epoch => Ok(Some(head)),
@@ -130,7 +130,7 @@ impl DbLog {
 
     pub(crate) fn seat(&self) -> Option<&Seat> { self.seat.as_ref() }
 
-    /// The seat a page, an append or a drop goes through: a residence with none reads only what storage holds.
+    /// The seat a page, an append or a drop goes through: a database with none reads only what storage holds.
     fn seated_on(&self) -> DbLogResult<&Seat> {
         self.seat.as_ref().ok_or(DbLogError::Unavailable)
     }

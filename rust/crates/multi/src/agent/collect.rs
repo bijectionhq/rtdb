@@ -21,7 +21,7 @@ use super::Agent;
 
 impl Agent {
     pub(crate) async fn run_audit(self: Arc<Self>, cancellation: CancellationToken) {
-        let storage = self.residences.storage().clone();
+        let storage = self.databases.storage().clone();
         let domain = Domain::new(storage.domain().as_str());
         loop {
             tokio::select! {

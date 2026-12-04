@@ -148,7 +148,7 @@ impl LogCell {
             }
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
         };
-        let mut database = self.storage.residence(db_id).await?;
+        let mut database = self.storage.writer_database(db_id).await?;
         database.open_writer(won).await?;
         Ok(database)
     }
@@ -181,7 +181,7 @@ impl LogCell {
         let log: Arc<dyn Log> = Arc::new(self.handle(OBSERVER));
         let head = log.head(db).await.map_err(log_anomaly)?;
         checked_head(log.as_ref(), db, &head.head)?;
-        let mut database = self.storage.scratch(db_id).await?;
+        let mut database = self.storage.reader_database(db_id).await?;
         let root = match head.head.clone() {
             cold @ Head::Cold { .. } => ColdImage::of_cold_head(&cold).ok_or_else(super::no_writer)?,
             Head::Hot { .. } => {

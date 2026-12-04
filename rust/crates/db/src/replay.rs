@@ -206,7 +206,7 @@ impl Committed {
     pub(crate) fn store_holds(&self) -> StoreHolds<'_> { StoreHolds::of(&self.transactions.head().meta) }
 
     /// The compaction horizon: the history floor, lowered to the floor any folded scoped or Store hold was decided
-    /// under. It reads the fold metadata and image alone, which a root carries, so every residence opened from a root
+    /// under. It reads the fold metadata and image alone, which a root carries, so every database opened from a root
     /// computes the value its writer planned under. It never falls: the floor only rises, a new hold records a floor no
     /// lower than the current one, and a released hold only raises the minimum.
     pub(crate) fn compaction_horizon(&self) -> Timestamp {

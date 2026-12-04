@@ -5,7 +5,7 @@
 //! a move's adopted basis, a handover or declared-loss checkpoint, and the basis of every parked head a seal moves.
 //! A root is read from the domain's object store, where every root object is kept under its database and position
 //! ([`super::roots::root_key`]): the database's root objects are read newest first until one has the digest asked for.
-//! The store is the one the domain's residences write through ([`ParentRoots::read_objects`]); before it is given, and
+//! The store is the one the domain's databases write through ([`ParentRoots::read_objects`]); before it is given, and
 //! when no root object has the digest, the fetch fails closed.
 //! Roots are immutable, so each fetched is cached under its database and digest, as are the root object a fork child's
 //! basis names when it opens and any root remembered from a head.
@@ -62,7 +62,7 @@ impl ParentRoots {
         Self { read: Some(Read { runtime, logs, bound }), ..Self::cached() }
     }
 
-    /// Reads root objects from `store`, the domain's object store as its residences write through it.
+    /// Reads root objects from `store`, the domain's object store as its databases write through it.
     pub fn read_objects(&self, store: Arc<dyn ObjectStore>) {
         *self.objects.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(store);
     }

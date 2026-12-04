@@ -73,7 +73,7 @@ pub struct Fixture {
     cell: TestCell,
     /// The last node to mount, 1 or 2, which stays the writer while a successor fails to mount.
     db_writer: Writer,
-    residence: Option<Residence>,
+    mount: Option<Mount>,
     connections: Arc<AtomicU64>,
     deployment_admin: Option<Arc<dyn DeploymentAdminAuthority>>,
 }
@@ -90,7 +90,7 @@ impl Fixture {
         Self::start_with(seed, io, None).await
     }
 
-    /// Like `start`, with each residence's Flight listener serving `rtdb.admin.v1` under `deployment_admin`.
+    /// Like `start`, with each mount's Flight listener serving `rtdb.admin.v1` under `deployment_admin`.
     pub async fn start_administered(seed: u64, io: Io, deployment_admin: Arc<dyn DeploymentAdminAuthority>) -> Result<Self> {
         Self::start_with(seed, io, Some(deployment_admin)).await
     }
@@ -121,18 +121,18 @@ impl Fixture {
             clock,
             cell,
             db_writer: Writer { placement: 1, epoch: 0 },
-            residence: None,
+            mount: None,
             connections: Arc::new(AtomicU64::new(0)),
             deployment_admin,
         };
-        let (residence, db_writer) = fixture.open(1, &[]).await?;
-        fixture.residence = Some(residence);
+        let (mount, db_writer) = fixture.open(1, &[]).await?;
+        fixture.mount = Some(mount);
         fixture.db_writer = db_writer;
         Ok(fixture)
     }
 
-    /// The writer residence of node `placement`, which seals the head through a log that first faults `faults`.
-    async fn open(&self, placement: u64, faults: &[(LogCall, LogError)]) -> Result<(Residence, Writer)> {
+    /// The writer mount of node `placement`, which seals the head through a log that first faults `faults`.
+    async fn open(&self, placement: u64, faults: &[(LogCall, LogError)]) -> Result<(Mount, Writer)> {
         let node = u8::try_from(placement)?;
         let log = Arc::new(FaultLog::new(Arc::new(self.cell.logs().handle(node))));
         for (call, error) in faults {
@@ -142,20 +142,20 @@ impl Fixture {
         let db_writer = Writer { placement, epoch: multi.head_version().context("an opened writer seals a head version")?.0 };
         let multi = Arc::new(
             MultiServing::new(multi, Arc::clone(&self.cell.memory))
-                .with_residence_gate(),
+                .with_writer_gate(),
         );
-        let residence = Residence::start(self.database, db_writer, log, multi, self.deployment_admin.clone(), self.clock.clone(), self.io.clone())
+        let mount = Mount::start(self.database, db_writer, log, multi, self.deployment_admin.clone(), self.clock.clone(), self.io.clone())
             .await?;
-        Ok((residence, db_writer))
+        Ok((mount, db_writer))
     }
 
     /// Opens an independent HTTP/2 connection over an in-memory byte stream.
     pub async fn channel(&self) -> Result<Channel> {
-        let residence = self
-            .residence
+        let mount = self
+            .mount
             .as_ref()
-            .context("RTDB residence is closed")?;
-        let incoming = residence.incoming.clone();
+            .context("RTDB mount is closed")?;
+        let incoming = mount.incoming.clone();
         let io = self.io.clone();
         let connections = self.connections.clone();
         let placement = self.db_writer.placement;
@@ -169,7 +169,7 @@ impl Fixture {
                     .await?;
                 let (client, server) = tokio::io::duplex(128 << 10);
                 incoming.send(server).await.map_err(|_| {
-                    io::Error::new(io::ErrorKind::ConnectionRefused, "RTDB residence is closed")
+                    io::Error::new(io::ErrorKind::ConnectionRefused, "RTDB mount is closed")
                 })?;
                 Ok::<_, io::Error>(TokioIo::new(client))
             }
@@ -189,9 +189,9 @@ impl Fixture {
 
     /// Faults the writer's next `call` to the log with `error`.
     pub fn inject(&self, call: LogCall, error: LogError) -> Result<()> {
-        self.residence
+        self.mount
             .as_ref()
-            .context("RTDB residence is closed")?
+            .context("RTDB mount is closed")?
             .log
             .inject(call, error);
         Ok(())
@@ -208,14 +208,14 @@ impl Fixture {
         self.mount_successor(&[]).await
     }
 
-    /// Crashes the writer, leaving the database without a residence until a successor mounts.
+    /// Crashes the writer, leaving the database without a mount until a successor mounts.
     pub async fn crash(&mut self) -> Result<()> {
         self.io
-            .complete(Effect::new(Owner::Rtdb, "multi", "residence.crash"))
+            .complete(Effect::new(Owner::Rtdb, "multi", "mount.crash"))
             .await?;
-        self.residence
+        self.mount
             .take()
-            .context("RTDB residence is closed")?
+            .context("RTDB mount is closed")?
             .crash()
             .await
     }
@@ -223,9 +223,9 @@ impl Fixture {
     /// Mounts a successor on the other node, whose seal goes through a log that first faults `faults`. A successor
     /// that fails to seal leaves the head as it was, so a retry seals over the same version.
     pub async fn mount_successor(&mut self, faults: &[(LogCall, LogError)]) -> Result<()> {
-        ensure!(self.residence.is_none(), "the writer is still mounted");
-        let (residence, successor) = self.open(3 - self.db_writer.placement, faults).await?;
-        self.residence = Some(residence);
+        ensure!(self.mount.is_none(), "the writer is still mounted");
+        let (mount, successor) = self.open(3 - self.db_writer.placement, faults).await?;
+        self.mount = Some(mount);
         self.db_writer = successor;
         Ok(())
     }
@@ -242,14 +242,14 @@ impl Fixture {
     }
 
     pub async fn shutdown(mut self) -> Result<()> {
-        if let Some(residence) = self.residence.take() {
-            residence.stop().await?;
+        if let Some(mount) = self.mount.take() {
+            mount.stop().await?;
         }
         Ok(())
     }
 }
 
-struct Residence {
+struct Mount {
     log: Arc<FaultLog>,
     multi: Arc<MultiServing>,
     node: Node,
@@ -259,7 +259,7 @@ struct Residence {
     incoming: mpsc::Sender<DuplexStream>,
 }
 
-impl Residence {
+impl Mount {
     async fn start(
         database: Uuid,
         db_writer: Writer,
@@ -315,7 +315,7 @@ impl Residence {
         };
         let (flight, server) = ServerDriver::for_dst(config, node.clone(), authenticator, clock)?;
         let (incoming, connections) = mpsc::channel(16);
-        let residence = Self {
+        let mount = Self {
             log,
             multi,
             node,
@@ -324,11 +324,11 @@ impl Residence {
             node_task: tokio::spawn(driver.run()),
             flight_task: tokio::spawn(server.run_dst(connections, io, db_writer.placement)),
         };
-        residence
+        mount
             .node
             .attach_multi(
                 DATABASE.to_owned(),
-                residence.multi.clone(),
+                mount.multi.clone(),
                 ApplicationPlacement {
                     installation: database,
                     directory_epoch: db_writer.placement,
@@ -336,7 +336,7 @@ impl Residence {
                 permit,
             )
             .await?;
-        Ok(residence)
+        Ok(mount)
     }
 
     async fn crash(mut self) -> Result<()> {
@@ -355,7 +355,7 @@ impl Residence {
     async fn stop(mut self) -> Result<()> {
         self.flight.shutdown();
         let flight = (&mut self.flight_task).await;
-        let multi = self.multi.close_residence().await;
+        let multi = self.multi.close_writer().await;
         self.node.shutdown();
         let node = (&mut self.node_task).await;
         flight??;
@@ -365,7 +365,7 @@ impl Residence {
     }
 }
 
-impl Drop for Residence {
+impl Drop for Mount {
     fn drop(&mut self) {
         self.flight_task.abort();
         self.node_task.abort();

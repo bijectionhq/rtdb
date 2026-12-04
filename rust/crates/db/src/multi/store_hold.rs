@@ -152,7 +152,7 @@ pub enum StoreVersionHoldReply {
     WatchDrained { key: StoreVersionHoldKey, receiver: [u8; 16] },
 }
 
-/// Passive: a view of the Store holds folded into the head's fold metadata, which a root carries, so that a residence
+/// Passive: a view of the Store holds folded into the head's fold metadata, which a root carries, so that a database
 /// opened from a root holds every hold admitted before it.
 pub(crate) struct StoreHolds<'a>(&'a FoldMeta);
 

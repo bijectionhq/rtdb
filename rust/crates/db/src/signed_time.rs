@@ -106,7 +106,7 @@ impl WitnessSource for KeeperWitness {
     }
 }
 
-/// A residence's [`KeeperWitness`], once it is seated on a log: before then it refuses every challenge.
+/// A database's [`KeeperWitness`], once it is seated on a log: before then it refuses every challenge.
 #[derive(Default)]
 pub(crate) struct SeatedKeeperWitness(std::sync::RwLock<Option<KeeperWitness>>);
 
