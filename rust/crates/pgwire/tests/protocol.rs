@@ -732,6 +732,31 @@ async fn shutdown_joins_connections_waiting_for_authentication_and_extended_sync
 }
 
 #[tokio::test]
+async fn bound_portal_executes_the_same_expression_as_a_simple_query() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let simple = client.query("SELECT CAST(40 AS BIGINT) + 2 AS n").await;
+    assert_eq!(rows(&simple), vec![vec![Some(b"42".to_vec())]]);
+
+    client.parse("s", "SELECT CAST($1 AS BIGINT) + 2 AS n", &[20]).await;
+    let mut bind = cstring("p");
+    bind.extend_from_slice(&cstring("s"));
+    bind.extend_from_slice(&0u16.to_be_bytes());
+    bind.extend_from_slice(&1u16.to_be_bytes());
+    bind.extend_from_slice(&2i32.to_be_bytes());
+    bind.extend_from_slice(b"40");
+    bind.extend_from_slice(&0u16.to_be_bytes());
+    client.send(b'B', &bind).await;
+    client.execute("p", 0).await;
+    client.send(b'S', &[]).await;
+    let extended = client.through(b'Z').await;
+    assert_eq!(tags(&extended), b"12DCZ");
+    assert_eq!(rows(&extended), rows(&simple));
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn binary_bind_parameters_and_result_formats_use_declared_oids() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;

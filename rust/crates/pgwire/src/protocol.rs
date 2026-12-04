@@ -3,12 +3,11 @@ use std::sync::{Arc, Weak};
 use arrow_schema::SchemaRef;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_session::NativeSessionHost;
-use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, ResultSignaturePolicy, control_schema};
+use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, ResultCursor, StatementRead, control_schema};
 use rtdb_session::{CommitResult, ReplaySubmissionPermit, TransactionStatus};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
 use rtdb_pg_codec::{ArrowWrite, Format, SessionEnvironment};
 use rtdb_plan::{ControlStatement, DiscardTarget};
-use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_session::ControlArguments;
 use rtdb_session::BoundSqlArguments;
 use rtdb_sql::{AdmittedControl, BatchExecution, ContextualStatementDiagnostic, ExecutableSyntax, ExtendedStatement, SqlPrepareChild, SqlPrepareSyntax, StatementKind};
@@ -83,7 +82,7 @@ impl Prepared {
 }
 struct RegisteredStatement { prepared: Arc<Prepared>, _reservation: Arc<MemoryReservation> }
 struct QueryPortal {
-    cursor: QueryCursor,
+    cursor: ResultCursor,
     batch: Option<OwnedBatch>,
     layout: Option<ResultLayout>,
     row: usize,
@@ -93,7 +92,7 @@ struct QueryPortal {
 }
 
 impl QueryPortal {
-    fn new(cursor: QueryCursor) -> Self {
+    fn new(cursor: ResultCursor) -> Self {
         Self { cursor, batch: None, layout: None, row: 0, sent: 0, exhausted: false }
     }
 
@@ -184,7 +183,7 @@ struct Portal {
 impl Portal {
     fn retention_deadline(&self) -> Option<tokio::time::Instant> {
         match &self.state {
-            PortalState::Query(query) => query.cursor.context().retention_deadline().map(tokio::time::Instant::from_std),
+            PortalState::Query(query) => query.cursor.retention_deadline().map(tokio::time::Instant::from_std),
             PortalState::Ready => None,
         }
     }
@@ -622,10 +621,10 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 _ => control_shape(PreparedControl::Extended(control), oids.len())?,
             }
         } else {
-            let context = self.session.prepare_context_with_timezone(settings.map(|settings| settings.timezone), &self.token()).await?;
-            let _rewrite_syntax = admit_rewrite_syntax(original.len(), source.len(), &context.memory)?;
-            let prepared = PreparedSql::prepare_postgres_with_syntax_error(source, &context, options.search_path, &oids, self.session.shared_plans(),
-                |error| extended_syntax_error(source, original, error, &context.memory))?;
+            let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
+            let _rewrite_syntax = admit_rewrite_syntax(original.len(), source.len(), context.memory())?;
+            let prepared = context.prepare_postgres(source, options.search_path, &oids, self.session.shared_plans(),
+                |error| extended_syntax_error(source, original, error, context.memory()))?;
             sql_shape(prepared, oids.len())
         };
         self.retain_prepared(source, oids, shape)
@@ -634,7 +633,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
 
     async fn prepare_batch_command(&mut self, syntax: ExecutableSyntax<'_>, allocation: Arc<MemoryReservation>,
         settings: Option<PreparationSettings<'_>>, executing: bool,
-    ) -> Result<(Arc<Prepared>, Option<(Arc<QueryContext>, CancellationToken)>)> {
+    ) -> Result<(Arc<Prepared>, Option<(StatementRead, CancellationToken)>)> {
         let source = syntax.source();
         let mut options = self.options();
         if let Some(settings) = settings { options.search_path = search_path(settings.search_path); }
@@ -646,7 +645,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                     if self.session.state().is_read_write() { return Err(protocol("COPY TO requires a read transaction")); }
                     let token = self.token();
                     let _active = self.cancellations.enter(&token);
-                    let context = self.session.query_context_with(&token, true).await?;
+                    let context = self.session.open_statement_read(&token, true).await?;
                     let shape = Self::copy_out_shape(&query, format, options, &[], &context, self.session.shared_plans())?;
                     read = Some((context, token));
                     shape
@@ -659,11 +658,11 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 let admitting = executing && syntax.kind() == StatementKind::Query && !self.session.state().is_read_write();
                 let _active = admitting.then(|| self.cancellations.enter(&token));
                 let context = if admitting {
-                    self.session.query_context_with(&token, true).await?
+                    self.session.open_statement_read(&token, true).await?
                 } else {
-                    self.session.prepare_context_with_timezone(settings.map(|settings| settings.timezone), &token).await?
+                    self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &token).await?
                 };
-                let shape = sql_shape(PreparedSql::prepare_postgres_statement(syntax, &context, options.search_path, &[], self.session.shared_plans())?, 0);
+                let shape = sql_shape(context.prepare_postgres_statement(syntax, options.search_path, self.session.shared_plans())?, 0);
                 if admitting { read = Some((context, token)); }
                 shape
             }
@@ -675,23 +674,16 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
     async fn prepare_copy_out(
         &mut self, query: &str, format: rtdb_plan::CopyOutFormat, options: rtdb_sql::PrepareOptions, oids: &[i32], settings: Option<PreparationSettings<'_>>,
     ) -> Result<PreparedShape> {
-        let context = self.session.prepare_context_with_timezone(settings.map(|settings| settings.timezone), &self.token()).await?;
+        let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
         Self::copy_out_shape(query, format, options, oids, &context, self.session.shared_plans())
     }
 
     fn copy_out_shape(
-        query: &str, format: rtdb_plan::CopyOutFormat, mut options: rtdb_sql::PrepareOptions, oids: &[i32],
-        context: &Arc<QueryContext>, plans: Option<&Arc<rtdb_session::SharedPlans>>,
+        query: &str, format: rtdb_plan::CopyOutFormat, options: rtdb_sql::PrepareOptions, oids: &[i32],
+        context: &StatementRead, plans: Option<&Arc<rtdb_session::SharedPlans>>,
     ) -> Result<PreparedShape> {
-        for (index, &oid) in oids.iter().enumerate() {
-            if let Some(ty) = PgType::from_oid(oid).and_then(PgType::logical_type) {
-                options.parameter_types.insert(index, ty.maybe());
-            }
-        }
-        let query = PreparedSql::prepare_with_cache(query, context, options, ResultSignaturePolicy::Dynamic, plans)?;
-        if query.is_dml() { return Err(protocol("COPY TO requires a read query")); }
+        let query = context.prepare_postgres_copy(query, options, oids, plans)?;
         let parameter_count = query.parameter_count();
-        if oids.len() > parameter_count { return Err(protocol("Too many COPY parameter types")); }
         Ok(PreparedShape { kind: PreparedKind::CopyOut(query, format), columns: None, parameter_count })
     }
 
@@ -743,7 +735,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
     }
 
     async fn bind(&mut self, prepared: Arc<Prepared>, arguments: Option<BoundSqlArguments>, mut charges: Vec<Arc<MemoryReservation>>,
-        formats: &[Format], read: Option<(Arc<QueryContext>, CancellationToken)>,
+        formats: &[Format], read: Option<(StatementRead, CancellationToken)>,
     ) -> Result<Portal> {
         Box::pin(async move {
         let (read, token) = match read {
@@ -775,7 +767,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
             (_, Some(statement)) if statement.is_show() => {
                 let args = bind_control_arguments(portal.arguments.as_ref(), self.node.memory())?;
                 match Box::pin(self.session.execute_control_arrow_with(statement, args.as_ref(), &token, control_options)).await? {
-                    ControlResult::Rows(cursor) => Some(cursor),
+                    ControlResult::Rows(cursor) => Some(ResultCursor::from(cursor)),
                     _ => return Err(protocol("SHOW did not produce rows")),
                 }
             },
@@ -809,7 +801,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
     /// Opens the portal's query and pulls its first batch, opening it again on the newest root while a file it reads
     /// has gone. Nothing reaches the client before the first batch, so a restart never shows part of an answer.
     /// `read` is the context the statement was prepared on, if it is to run there; a restart takes a fresh one.
-    async fn open_primed(&mut self, portal: &mut Portal, query: &PreparedSql, opened: Opened, mut read: Option<Arc<QueryContext>>) -> Result<QueryPortal> {
+    async fn open_primed(&mut self, portal: &mut Portal, query: &PreparedSql, opened: Opened, mut read: Option<StatementRead>) -> Result<QueryPortal> {
         let token = portal.cancellation.clone();
         let memory = Arc::clone(self.node.memory());
         let mut restarts = Restarts::default();
@@ -822,18 +814,14 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                         // A type probe reads the catalog, not the transaction: it leaves a read-write transaction unread.
                         let probe = matches!(&portal.prepared.body, PreparedBody::Ordinary { source, .. } if is_type_probe(source));
                         let checked = opened == Opened::CopyOut || !self.session.state().is_read_write() || !probe;
-                        self.session.query_context_with(&token, checked).await?
+                        self.session.open_statement_read(&token, checked).await?
                     }
                 };
                 let arguments = portal.arguments.as_ref();
                 token.run_until_cancelled(Box::pin(async {
-                    let page = arguments.map(|args| args.page());
-                    let cursor = match (opened, page, arguments) {
-                        (Opened::CopyOut, Some(page), Some(args)) => query.try_open_query_arrow(context, page, args.types()).await?
-                            .ok_or_else(|| protocol("Portal arguments have no rows"))?,
-                        (Opened::CopyOut, _, _) => query.open_query_columns_typed(context, Vec::new(), &[]).await?,
-                        (Opened::Rows, Some(page), Some(args)) => query.open_query_arrow_rows(context, page, args.types()).await?,
-                        (Opened::Rows, _, _) => query.open_query(context, Vec::new()).await?,
+                    let cursor = match opened {
+                        Opened::CopyOut => context.execute_postgres_copy(query, arguments).await?,
+                        Opened::Rows => context.execute_postgres(query, arguments).await?,
                     };
                     let mut primed = QueryPortal::new(cursor);
                     primed.advance(&memory).await?;

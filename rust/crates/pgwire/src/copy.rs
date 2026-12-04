@@ -147,7 +147,7 @@ impl CopyArrowEncoder {
 /// them before waiting on the connection. `first` is the batch the portal pulled before it ran; `None` once the cursor
 /// had nothing to answer.
 pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
-    mut cursor: rtdb_query::QueryCursor, first: Option<OwnedBatch>, format: CopyOutFormat, memory: &Arc<MemoryBudget>,
+    mut cursor: rtdb_session::ResultCursor, first: Option<OwnedBatch>, format: CopyOutFormat, memory: &Arc<MemoryBudget>,
     token: &tokio_util::sync::CancellationToken, wire: &mut Writer<W>,
 ) -> Result<()> {
     let schema = cursor.runtime_schema();

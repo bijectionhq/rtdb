@@ -84,6 +84,8 @@ pub use native::{DurableRange, FundedMutationClock, MAX_DURABLE_RANGE_BYTES, MAX
 mod shared_plan_entries;
 mod shared_plans;
 mod statement;
+mod statement_read;
+pub use statement_read::{ResultCursor, StatementRead};
 pub use shared_plans::SharedPlans;
 pub use statement::{AdmittedSqlControl, PreparedSql, ResultSignaturePolicy, StatementOptions, prepare_query, prepare_query_at_snapshot};
 

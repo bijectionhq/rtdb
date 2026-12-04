@@ -56,6 +56,10 @@ impl From<DeliveryDeadline> for DeliveryCutoff {
 pub struct DeliveryGrant(PlaintextDelivery);
 
 impl DeliveryGrant {
+    pub async fn deliver<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
+        self.0.deliver(work).await
+    }
+
     pub fn check(&self) -> Result<()> {
         self.0.check()
     }
