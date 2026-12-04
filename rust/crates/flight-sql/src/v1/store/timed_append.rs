@@ -203,12 +203,7 @@ impl Service {
             let service = service.clone();
             Box::new(move |commitment| Box::pin(async move {
                 call.cancellation.run_until_cancelled(async {
-                    if commitment.database_id.as_bytes() != &database_id
-                        || commitment.db_log != application_log
-                        || commitment.effect == [0; 32]
-                    {
-                        return Err(Anomaly::fault("rtdb/timed-store-authorization", "The prepared effect differs from its Store and clock binding"));
-                    }
+                    commitment.require_binding(database_id, application_log)?;
                     service.check_attachment(&call, &database).map_err(protocol_error)?;
                     send.send(commitment).map_err(|_| disconnected())?;
                     let (message, memory) = input.message(&call).await.map_err(protocol_error)?;

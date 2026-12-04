@@ -28,6 +28,17 @@ pub struct TimedStoreCommitment {
     pub effect: [u8; 32],
 }
 
+impl TimedStoreCommitment {
+    pub fn require_binding(&self, database_id: [u8; 16], application_log: LogId) -> Result<()> {
+        if *self.database_id.as_bytes() != database_id || self.db_log != application_log || self.effect == [0; 32] {
+            return Err(Anomaly::fault(
+                "rtdb/timed-store-authorization", "The prepared effect differs from its Store and clock binding",
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Receives the exact prepared effect and returns the Kernel's final Store append recording its authorization.
 /// It runs within the current writer turn.
 pub type TimedStoreAuthorizer =
