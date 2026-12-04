@@ -1,3 +1,5 @@
+pub mod request;
+
 use crate::{Anomaly, AnomalyCategory, Timestamp, rtdb_v1::Basis};
 
 pub const BRANCHES_RETIRED: &str = "rtdb/branches-retired";

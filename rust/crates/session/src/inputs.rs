@@ -38,6 +38,10 @@ impl UploadedSqlArguments {
         SqlArguments::from_arrow(batch, memory).map(Self)
     }
 
+    pub fn types(&self) -> &[LogicalType] {
+        self.0.types()
+    }
+
     pub fn append(&mut self, next: Self) -> Result<()> {
         self.0.append(next.0)
     }
@@ -48,12 +52,6 @@ impl UploadedSqlArguments {
 
     pub(crate) fn into_arguments(self) -> SqlArguments {
         self.0
-    }
-}
-
-impl From<SqlArguments> for UploadedSqlArguments {
-    fn from(arguments: SqlArguments) -> Self {
-        Self(arguments)
     }
 }
 

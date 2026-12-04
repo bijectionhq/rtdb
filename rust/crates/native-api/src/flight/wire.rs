@@ -8,7 +8,6 @@ use bytes::Bytes;
 use rtdb_columnar::{BufferIdentity, MemoryBudget, MemoryReservation, OwnedBatch, RetainedArray};
 use rtdb_format::ipc::normalize_stream_slices;
 use rtdb_columnar::query_arguments::{ParameterTypes, validate_argument_columns};
-use rtdb_tx::SqlArguments;
 use rtdb_types::LogicalType;
 #[cfg(test)]
 use rtdb_types::Value;
@@ -497,8 +496,13 @@ impl BoundParameters {
         rtdb_columnar::query_arguments::first_query_row(self.batch(), types, memory).map_err(status)
     }
 
-    pub fn arguments(&self, memory: &Arc<MemoryBudget>) -> Result<SqlArguments, Status> {
-        arguments(&self.batch, memory)
+    pub fn admit_arguments<T>(
+        &self,
+        memory: &Arc<MemoryBudget>,
+        bind: impl FnOnce(OwnedBatch, &Arc<MemoryBudget>) -> rtdb_types::Result<T>,
+        types: impl FnOnce(&T) -> &[LogicalType],
+    ) -> Result<T, Status> {
+        admit_arguments(&self.batch, memory, bind, types)
     }
 }
 fn parameter_data_bound(bytes: &[u8], mut position: usize, schema: &Schema) -> Result<usize, Status> {
@@ -541,11 +545,16 @@ fn parameter_header<'a>(bytes: &'a [u8], position: &mut usize) -> Result<Option<
     Ok(Some(header))
 }
 
-pub(crate) fn arguments(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<SqlArguments, Status> {
+fn admit_arguments<T>(
+    batch: &OwnedBatch,
+    memory: &Arc<MemoryBudget>,
+    bind: impl FnOnce(OwnedBatch, &Arc<MemoryBudget>) -> rtdb_types::Result<T>,
+    types: impl FnOnce(&T) -> &[LogicalType],
+) -> Result<T, Status> {
     let record = batch.batch();
     let _check = memory.reserve(schema_bound(record.schema_ref())?).map_err(status)?;
-    let arguments = SqlArguments::from_arrow(batch.clone(), memory).map_err(status)?;
-    validate_argument_columns(record, arguments.types(), memory).map_err(status)?;
+    let arguments = bind(batch.clone(), memory).map_err(status)?;
+    validate_argument_columns(record, types(&arguments), memory).map_err(status)?;
     Ok(arguments)
 }
 
@@ -555,7 +564,12 @@ mod tests {
     use arrow_array::Int64Array;
     use rtdb_columnar::{from_field, read_value};
     use rtdb_types::Value;
+    use rtdb_tx::SqlArguments;
     use arrow_schema::Field;
+
+    fn arguments(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<SqlArguments, Status> {
+        admit_arguments(batch, memory, SqlArguments::from_arrow, SqlArguments::types)
+    }
 
     #[test]
     fn flight_results_send_declared_dictionary_ids_for_each_batch() {
@@ -749,7 +763,7 @@ mod tests {
         let schema = Arc::new(Schema::new(vec![Field::new("arg", DataType::Int64, false)]));
 
         let bound = BoundParameters::empty(&schema, &memory).unwrap();
-        let args = bound.arguments(&memory).unwrap();
+        let args = bound.admit_arguments(&memory, SqlArguments::from_arrow, SqlArguments::types).unwrap();
         drop(bound);
 
         assert!(memory.used_bytes() > 0);
@@ -822,7 +836,7 @@ mod tests {
         let schema = Arc::new(Schema::new(vec![Field::new("client-name", DataType::Int64, true)]));
         let batch = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![None, Some(17)]))]).unwrap();
         let bound = BoundParameters::new(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
-        let restore = bound.arguments(&memory).unwrap();
+        let restore = bound.admit_arguments(&memory, SqlArguments::from_arrow, SqlArguments::types).unwrap();
         drop(bound);
         let obstruction = memory.reserve(memory.limit_bytes() - memory.used_bytes()).unwrap();
 

@@ -1,3 +1,6 @@
+mod native_request;
+pub use native_request::native_transaction;
+
 use rtdb_tx::transact::{Erasure, FundedReceipt, Outcome, Receipt, STORE_DENIAL_COMMITTED};
 use rtdb_types::{Anomaly, transaction_api::{DecisionClockEvidence, NativeOutcome, NativeReceipt}};
 

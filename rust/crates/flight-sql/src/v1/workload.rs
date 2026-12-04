@@ -310,9 +310,8 @@ fn request_operation(
                     if request.key != key {
                         return Err(denied());
                     }
-                    let mut tx = transact::request(request, call.memory())?;
-                    tx.request_memory = Some(call.request_reservation());
-                    Ok(tx)
+                    let request = transact::request(request, call.memory())?;
+                    Ok(rtdb_cell::transaction::native_transaction(request, call.request_reservation()))
                 })
                 .transpose()?;
             Ok((

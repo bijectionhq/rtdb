@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(native-api): decode native values through cell and session ports` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-native-api --lib`, `cargo test --locked -p rtdb-cell --lib native_request` and `cargo test --locked -p rtdb-flight-sql --lib`.
+
 - `refactor(edge): resolve routing through the cell` (wire-ingest): built: no. Run `cargo test --locked -p rtdb-host --features hosted --test edge_ingress` and `cargo test --locked -p rtdb-edge --lib ingress`.
 
 - `refactor(ingest): share source binding and cursor values` (wire-ingest): built: no. Run `cargo test --locked -p rtdb-types --lib source::tests`, `cargo test --locked -p rtdb-tx --lib source_start_carries_the_folded_binding_and_cursor`, `cargo test --locked -p rtdb-kafka-connect --test connect_source`, and `cargo test --locked -p rtdb-pg-source --lib integration`.

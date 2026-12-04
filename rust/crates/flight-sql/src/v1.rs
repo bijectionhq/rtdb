@@ -268,8 +268,8 @@ impl Service {
         };
         let database = self.wire_attachment(call, access).await?;
         let driver = database.serving_driver();
-        let mut transaction = transact::request(request, call.memory())?;
-        transaction.request_memory = Some(call.request_reservation());
+        let request = transact::request(request, call.memory())?;
+        let transaction = rtdb_cell::transaction::native_transaction(request, call.request_reservation());
         if transaction.uses_reviewed_custody() {
             return Err(error::anomaly(rtdb_types::transaction_api::branches_retired()));
         }

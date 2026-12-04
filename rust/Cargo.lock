@@ -5803,7 +5803,6 @@ dependencies = [
  "prost-build",
  "protoc-bin-vendored",
  "rtdb-columnar",
- "rtdb-fold",
  "rtdb-format",
  "rtdb-plan",
  "rtdb-tx",

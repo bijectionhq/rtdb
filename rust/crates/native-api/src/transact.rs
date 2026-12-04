@@ -1,12 +1,17 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{ArrowCell, ColumnReader, MemoryBudget};
-use rtdb_tx::transact::{Cell, Declaration, Guard, Op, Row, Transact, Version, CustodyPlacement, ValidTime, ValidTimeBound, When, Window};
-use rtdb_types::{custody_release::CustodyGroupId, transaction_api::{DecisionClockEvidence, NativeOutcome, NativeReceipt}};
-use rtdb_fold::meta::{CountRange, GroupedCount, IndexDefinition, CustodyReservation, CustodyTarget, DerivedCustodyReservation, ReservationRequest, RankedIndexDefinition, RankedIndexKind};
 use rtdb_types::{
     EntityId, TableRef, Timestamp, Value,
-    rtdb_v1::{Basis, Claim},
+    custody_release::CustodyGroupId,
+    rtdb_v1::{Basis, Claim, ValidTime, ValidTimeBound},
+    transaction_api::{
+        DecisionClockEvidence, NativeOutcome, NativeReceipt,
+        request::{
+            Cell, CountRange, CustodyPlacement, CustodyTarget, Declaration, DerivedCustodyReservation,
+            GroupedCount, Guard, Op, RankedIndexKind, ReservationRequest, Row, Transact, Version, When, Window,
+        },
+    },
 };
 use tonic::Status;
 
@@ -27,8 +32,6 @@ pub fn request(
     require.sort_unstable();
     require.dedup();
     Ok(Transact {
-        custody_request_digest: None,
-        request_memory: None,
         key: request.key,
         require,
         window: request
@@ -60,7 +63,7 @@ pub fn request(
     })
 }
 
-pub fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard, Status> {
+fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard, Status> {
     use proto::guard::Guard as WireGuard;
     use proto::version::Expect;
     Ok(
@@ -137,7 +140,6 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
                     .into_iter()
                     .map(|id| entity(Some(id), memory))
                     .collect::<Result<_, _>>()?,
-                permit_digest: None,
             },
             WireOp::Declare(declare) => {
                 let table = table(&declare.table)?;
@@ -180,7 +182,7 @@ fn decode_custody_reservation(
     reserve: proto::ReserveCustodyPlacement, memory: &Arc<MemoryBudget>,
 ) -> Result<(CustodyGroupId, ReservationRequest), Status> {
     let target = reserve.target.ok_or_else(|| error::incorrect("Missing custody placement target"))?;
-    Ok((custody_identity(&reserve.group)?, CustodyReservation {
+    Ok((custody_identity(&reserve.group)?, ReservationRequest {
         original: commitment(&reserve.original_occurrence_sha256)?,
         source: commitment(&reserve.source_occurrence_sha256)?,
         destination: custody_identity(&reserve.destination)?,
@@ -192,9 +194,9 @@ fn decode_custody_reservation(
     }))
 }
 
-pub fn custody_target(
+fn custody_target(
     target: proto::CustodyPlacementTarget, memory: &Arc<MemoryBudget>,
-) -> Result<CustodyTarget<ValidTime>, Status> {
+) -> Result<CustodyTarget, Status> {
     let valid = target.valid.ok_or_else(|| error::incorrect("Missing custody placement interval"))?;
     Ok(CustodyTarget {
         table: { main(&target.branch)?; table(&target.table)? },
@@ -222,7 +224,6 @@ fn decode_custody_placement(
         }).transpose()?,
         carrier_column: place.carrier_column,
         link_column: place.link_column,
-        commitments: None,
     };
     let row = decode_row(place.row.ok_or_else(|| error::incorrect("Missing custody row"))?, memory)?;
     main(&place.branch)?;
@@ -268,7 +269,7 @@ fn declaration(
                     (IndexKind::Ordered, None) => {
                         let mut columns = index.columns.into_iter();
                         let column = columns.next().ok_or_else(|| error::incorrect("Ordered index needs a column"))?;
-                        return Ok(Declaration::Index(IndexDefinition { name: index.name, column, additional_columns: columns.collect() }));
+                        return Ok(Declaration::Index { name: index.name, column, additional_columns: columns.collect() });
                     }
                     (IndexKind::Search, Some(Options::Search(options))) => RankedIndexKind::Search {
                         analyzer: options.analyzer, history: options.history,
@@ -282,7 +283,7 @@ fn declaration(
                     (IndexKind::Unspecified, _) => return Err(error::unsupported("declare.index.kind")),
                     _ => return Err(error::incorrect("Index kind and options must agree; the vector method is ivf")),
                 };
-                Declaration::RankedIndex { name: index.name, definition: RankedIndexDefinition { columns: index.columns, kind: ranked } }
+                Declaration::RankedIndex { name: index.name, columns: index.columns, kind: ranked }
             }
             Change::Ttl(ttl) => Declaration::Ttl(ttl.duration_micros),
             Change::Constraint(constraint) => {
@@ -315,7 +316,7 @@ fn declaration(
                 Declaration::Constraint { name: constraint.name, range }
             }
             Change::Drop(_) => Declaration::Drop,
-            Change::Visibility(value) => Declaration::Visibility(rtdb_fold::meta::Visibility { column: value.column }),
+            Change::Visibility(value) => Declaration::Visibility { column: value.column },
             Change::SingleLabelPerTx(_) => Declaration::SingleLabelPerTx,
             Change::Erasable(_) => Declaration::Erasable,
         },
@@ -352,7 +353,6 @@ fn decode_row(row: proto::Row, memory: &Arc<MemoryBudget>) -> Result<Row, Status
         cells,
         custody_group,
         protected_columns,
-        custody_payload: None,
     })
 }
 

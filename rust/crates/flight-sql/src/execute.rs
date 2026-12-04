@@ -151,7 +151,7 @@ impl Service {
         let mut cut_charge = None;
         let (schema, ticket) = if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
             let Some(schema) = control_schema(control.statement()).map_err(status)? else {
-                let arguments = params.as_ref().map(|params| params.arguments(self.memory()).map(UploadedSqlArguments::from)).transpose()?;
+                let arguments = params.as_ref().map(|params| params.admit_arguments(self.memory(), UploadedSqlArguments::from_arrow, UploadedSqlArguments::types)).transpose()?;
                 execute_control_update(&mut native, control.statement(), arguments.as_ref(), &token, self.memory()).await?;
                 drop(control);
                 return self.empty_update_info();
@@ -166,7 +166,7 @@ impl Service {
                 }
             };
             if prepared.is_dml() {
-                let arguments = params.as_ref().map(|params| params.arguments(self.memory()).map(UploadedSqlArguments::from)).transpose()?;
+                let arguments = params.as_ref().map(|params| params.admit_arguments(self.memory(), UploadedSqlArguments::from_arrow, UploadedSqlArguments::types)).transpose()?;
                 native.prepare_statement_read(None, &token).await.map_err(status)?;
                 execute_prepared_update(&mut native, &prepared, arguments, previous.is_some()).await?;
                 return self.empty_update_info();
