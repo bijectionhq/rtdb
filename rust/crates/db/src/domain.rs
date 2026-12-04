@@ -32,6 +32,7 @@ pub(crate) mod lineage;
 mod lineage_secrets;
 mod retirements;
 mod root_registry;
+mod source_credentials;
 mod unrooted;
 pub(crate) mod tags;
 pub(crate) use tags::WriterUploadTag;
@@ -39,6 +40,7 @@ mod versioned;
 
 pub use lineage::MAX_FORK_FANOUT;
 pub use lineage_secrets::{KeyHomeLineageSecrets, lineage_of};
+pub use source_credentials::KeyHomeSourceCredentials;
 pub(crate) use lineage_secrets::record_birth;
 pub(crate) use lineage::{Birth, close_edge, lineage as lineage_manifest, open_edge, record_child, root_edge};
 #[cfg(test)]

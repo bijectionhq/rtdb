@@ -9,7 +9,6 @@ pub const DIRECT_MIRROR_TYPE: &str = "proto.xtdb.com/xtdb.postgres.proto.DirectM
 
 #[derive(Clone, Debug)]
 pub struct SourceConfig {
-    pub remote: String,
     pub slot_name: String,
     pub publication_name: String,
     pub indexer: Any,
@@ -19,6 +18,9 @@ impl SourceConfig {
     pub fn decode(any: &Any) -> Result<Self> {
         if any.type_url != CONFIG_TYPE { return Err(invalid("Configuration is not a PostgreSQL source")); }
         let wire = PostgresSourceConfig::decode(any.value.as_slice()).map_err(invalid)?;
+        if wire.remote.is_some_and(|remote| !remote.is_empty()) {
+            return Err(invalid("A PostgreSQL source's connection is its key-home credential; its settings name no remote"));
+        }
         let mut ignore_tables = BTreeSet::new();
         for table in wire.ignore_tables {
             let table = if let Some((schema, name)) = table.split_once('.') {
@@ -30,12 +32,12 @@ impl SourceConfig {
             ignore_tables.insert(table);
         }
         let indexer = wire.indexer.ok_or_else(|| invalid("PostgreSQL source requires an indexer"))?;
-        let config = Self { remote: wire.remote.unwrap_or_default(), slot_name: wire.slot_name.unwrap_or_default(), publication_name: wire.publication_name.unwrap_or_default(), indexer, ignore_tables };
+        let config = Self { slot_name: wire.slot_name.unwrap_or_default(), publication_name: wire.publication_name.unwrap_or_default(), indexer, ignore_tables };
         config.validate()?;
         Ok(config)
     }
     pub fn validate(&self) -> Result<()> {
-        if self.remote.is_empty() || self.slot_name.is_empty() || self.publication_name.is_empty() { return Err(invalid("PostgreSQL remote, slot name, and publication name are required")); }
+        if self.slot_name.is_empty() || self.publication_name.is_empty() { return Err(invalid("PostgreSQL slot name and publication name are required")); }
         if self.slot_name.as_bytes().iter().any(|byte| !byte.is_ascii_lowercase() && !byte.is_ascii_digit() && *byte != b'_') { return Err(invalid("PostgreSQL slot names require lowercase letters, digits, or underscores")); }
         if self.publication_name.contains('\0') { return Err(invalid("Publication name contains a zero byte")); }
         if self.indexer.type_url.is_empty() { return Err(invalid("PostgreSQL source requires an indexer type")); }

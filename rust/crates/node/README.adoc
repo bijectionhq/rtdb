@@ -65,10 +65,10 @@ Production local-log writers sample the configured clock for source transactions
 `with_log_clock` replaces that clock with a fallible host clock for in-memory and local source transactions, keeping the local log's policy for other messages.
 The clock is sampled during append, after queue admission.
 Feature-gated provider factories supply Kafka, S3, Azure, and GCS implementations.
-`PostgresSourceFactory` is a passive immutable registry of node-local remotes and native indexer factories.
+`PostgresSourceFactory` and `KafkaConnectSourceFactory` are passive: each holds the domain's `SourceCredentials` and its native indexer factories, and dereferences a binding's credential from the key home when it opens or polls the binding.
 The database source retains its native indexer and metric registration across leader changes; each active assignment driver owns its PostgreSQL sockets and confirmation state until teardown.
 Kafka Connect likewise retains its custom mutable indexer across assignments, with converter and transform state scoped to one assignment.
-Remote credentials stay out of persisted database configurations.
+Source credentials stay in the key home, out of persisted database configurations and source bindings.
 Catalog admission checks shared configuration shape without consulting node-local provider registries.
 A skipped member retains its durable configuration even when its backend is not configured on this node.
 Provider availability is checked only when the database opens locally.

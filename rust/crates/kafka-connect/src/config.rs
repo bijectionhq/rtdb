@@ -9,21 +9,25 @@ pub const SOURCE_TYPE: &str = "proto.xtdb.com/xtdb.kafka.connectsrc.proto.KafkaC
 pub const DOCS_TYPE: &str = "proto.xtdb.com/xtdb.kafka.connectsrc.proto.DocsIndexerConfig";
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct SourceConfig { pub remote: String, pub topic: String, pub connect_config: BTreeMap<String, String>, pub indexer: Any }
+pub struct SourceConfig { pub topic: String, pub connect_config: BTreeMap<String, String>, pub indexer: Any }
 impl SourceConfig {
-    /// Durable decoding preserves historic configuration; validate before accepting a new attachment.
+    /// Durable decoding preserves historic plugin configuration; validate before accepting a new attachment. Settings that
+    /// name a remote are refused: the connection is the binding's key-home credential.
     pub fn decode(value: &Any) -> Result<Self> {
         if value.type_url != SOURCE_TYPE { return Err(error("invalid-config", "Unexpected Kafka Connect source protobuf type")); }
         let value = proto::KafkaConnectSourceConfig::decode(value.value.as_slice()).map_err(|cause| error("invalid-config", cause))?;
-        Ok(Self { remote: value.remote.unwrap_or_default(), topic: value.topic.unwrap_or_default(), connect_config: value.connect_config,
+        if value.remote.is_some_and(|remote| !remote.is_empty()) {
+            return Err(error("invalid-config", "A Kafka Connect source's connection is its key-home credential; its settings name no remote"));
+        }
+        Ok(Self { topic: value.topic.unwrap_or_default(), connect_config: value.connect_config,
             indexer: value.indexer.ok_or_else(|| error("invalid-config", "Kafka Connect indexer is required"))? })
     }
     pub fn encode(&self) -> Any {
-        Any { type_url: SOURCE_TYPE.into(), value: proto::KafkaConnectSourceConfig { remote: Some(self.remote.clone()), topic: Some(self.topic.clone()),
+        Any { type_url: SOURCE_TYPE.into(), value: proto::KafkaConnectSourceConfig { remote: None, topic: Some(self.topic.clone()),
             connect_config: self.connect_config.clone(), indexer: Some(self.indexer.clone()) }.encode_to_vec() }
     }
     pub fn validate(&self) -> Result<ConnectConfig> {
-        if self.remote.is_empty() || self.topic.is_empty() { return Err(error("invalid-config", "Kafka remote and topic must be nonempty")); }
+        if self.topic.is_empty() { return Err(error("invalid-config", "Kafka topic must be nonempty")); }
         ConnectConfig::parse(&self.connect_config)
     }
 }

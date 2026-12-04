@@ -5,7 +5,8 @@
 Converters, predicates, transforms, and record indexers are passive capabilities opened for that assignment.
 The status channel is a monitor with one writer.
 The node registers `KafkaConnectSourceFactory` under the existing external-source protobuf type.
-The durable configuration stores a Kafka remote alias, topic, Connect plugin options, and an indexer `Any`.
+The durable configuration stores a topic, Connect plugin options, and an indexer `Any`, and names no remote.
+The cluster's connection and credentials are the binding's key-home credential, which the node's factory dereferences.
 Node-local native plugin and indexer registries provide extension points.
 Converter options are retained in the durable source configuration.
 

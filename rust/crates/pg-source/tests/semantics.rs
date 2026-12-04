@@ -9,7 +9,7 @@ use rtdb_types::{TableRef, TimeUnit, Value};
 
 fn persisted_config(indexer: Option<Any>, ignore_tables: Vec<String>) -> Any {
     let config = PostgresSourceConfig {
-        remote: Some("pg".into()),
+        remote: None,
         slot_name: Some("mirror".into()),
         publication_name: Some("changes".into()),
         indexer,
@@ -25,6 +25,14 @@ fn persisted_ignored_tables_accept_unqualified_names_and_preserve_case() {
     let config = SourceConfig::decode(&config).unwrap();
     assert_eq!(config.indexer.type_url, DIRECT_MIRROR_TYPE);
     assert_eq!(config.ignore_tables, BTreeSet::from([TableRef::new("public", "Audit"), TableRef::new("Custom", "events")]));
+}
+
+#[test]
+fn settings_that_name_a_remote_are_refused() {
+    let indexer = Any { type_url: DIRECT_MIRROR_TYPE.into(), value: Vec::new() };
+    let config = PostgresSourceConfig { remote: Some("pg".into()), ..PostgresSourceConfig::decode(persisted_config(Some(indexer), Vec::new()).value.as_slice()).unwrap() };
+    let error = SourceConfig::decode(&Any { type_url: CONFIG_TYPE.into(), value: config.encode_to_vec() }).unwrap_err();
+    assert_eq!(error.code, "xtdb.postgres/invalid-config");
 }
 
 #[test]

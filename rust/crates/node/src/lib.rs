@@ -15,11 +15,11 @@ pub use health::{HealthChecks, HealthResponse};
 #[cfg(feature = "pg-source")]
 mod postgres;
 #[cfg(feature = "pg-source")]
-pub use postgres::{PostgresIndexerFactory, PostgresSourceFactory, PostgresSourceRemote};
+pub use postgres::{PostgresCredential, PostgresIndexerFactory, PostgresSourceFactory};
 #[cfg(feature = "kafka-connect")]
 mod kafka_connect;
 #[cfg(feature = "kafka-connect")]
-pub use kafka_connect::{KafkaConnectSourceFactory, KafkaIndexerFactory};
+pub use kafka_connect::{KafkaConnectSourceFactory, KafkaCredential, KafkaIndexerFactory};
 
 pub use session::*;
 pub use resources::*;

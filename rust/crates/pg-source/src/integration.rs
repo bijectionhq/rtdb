@@ -6,7 +6,6 @@ use crate::{ConfirmationState, Remote, SourceConfig, SslMode, snapshot::Snapshot
 
 fn mirror_config(slot: &str, publication: &str) -> SourceConfig {
     SourceConfig {
-        remote: "test".into(),
         slot_name: slot.into(),
         publication_name: publication.into(),
         indexer: prost_types::Any { type_url: crate::DIRECT_MIRROR_TYPE.into(), value: Vec::new() },

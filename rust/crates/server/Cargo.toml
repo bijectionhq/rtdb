@@ -96,6 +96,7 @@ rtdb-query.workspace = true
 store.workspace = true
 arrow-flight = "=58.4.1"
 prost.workspace = true
+prost-types.workspace = true
 rcgen = "=0.14.10"
 tokio-postgres = "0.7"
 

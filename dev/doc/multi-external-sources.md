@@ -47,9 +47,13 @@ That puts the cursor in every checkpoint root, so a wake, a restore and a fork a
 `FoldMetaEffect::BindSource { binding, cursor }` declares the source and the cursor it starts from, `None` for upstream's start.
 The `SourceBinding` holds the source's `kind`, its connection `settings` with no secret in them, its `credential`, and its `owner`, the database id that declared it.
 A source runs only on the database whose id equals `owner`.
-`credential` is a reference to a credential wrapped in the key home under the database's lineage, as the S1 rule has every secret stored: the fold never holds the secret itself.
-Only the owner's writer, and the control process polling for it, dereference it; a fork child never does.
-The PostgreSQL and Kafka Connect factories do not dereference it yet: they take the connection settings and credentials of the node's configured remote that the binding's settings name by alias.
+`credential` is a reference to a credential kept in the storage domain's key home, as the S1 rule has every secret stored: the fold never holds the secret itself.
+The entry is the domain's rather than a lineage's, because a create names its source's credential before the database exists.
+It sits in the key home's two buckets at `source-credentials/<domain>/<name>`: a random data key wrapped by the home's KMS, and the credential sealed under it, both bound to the domain and the name.
+The operator stores and rotates it with `rtdb-multi source-credential`, which runs where the key home's write role is held; no lifecycle request carries a secret.
+Only the owner's writer, and the pool's timer runner polling for it, dereference it, through the `SourceCredentials` the PostgreSQL and Kafka Connect factories are built with; a fork child never does.
+The credential holds the whole connection: host, port, database, user and password for PostgreSQL, and bootstrap servers, client properties and schema registry for Kafka.
+A binding's settings name no node remote, and settings that do are refused.
 
 The binding is declared through the lifecycle API at create, as the create request's optional `SourceSpec`.
 Rebind, rebind at an explicit cursor, and unbind are lifecycle API commands too, never client SQL; the owning writer turns each into its own `BindSource` or `UnbindSource`.
@@ -165,7 +169,7 @@ Upstream is acknowledged only below a keeper-acknowledged cursor, so upstream ne
 ## Refusals
 
 - `rtdb/source-cursor-kind`: an ingest cursor of a different kind from the folded one, such as an LSN against a partition map.
-- `rtdb/source-credential`: a binding whose credential reference names no key-home entry.
+- `rtdb/source-credential`: a binding whose credential reference names no key-home entry, or whose entry is not its kind's credential.
 - `rtdb/source-behind-upstream`: upstream no longer retains from the folded cursor.
 - `rtdb/source-not-owner`: an ingest submitted on a database whose binding names another owner.
 - `rtdb/source-not-running`: a batch on a database that runs no source, because none is bound, the binding is another owner's, or a restore rewound it.

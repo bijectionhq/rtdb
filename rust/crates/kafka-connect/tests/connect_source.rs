@@ -88,7 +88,7 @@ async fn registry_avro_records_become_documents_and_a_rule_failure_reaches_the_d
 
     let memory = MemoryBudget::new(1 << 30);
     let registry = schema_registry().await;
-    let source = SourceConfig { remote: "kafka".into(), topic: "events".into(), indexer: prost_types::Any { type_url: "test/docs".into(), value: vec![] },
+    let source = SourceConfig { topic: "events".into(), indexer: prost_types::Any { type_url: "test/docs".into(), value: vec![] },
         connect_config: BTreeMap::from([
             ("key.converter".into(), "org.apache.kafka.connect.storage.StringConverter".into()),
             ("value.converter".into(), "io.confluent.connect.avro.AvroConverter".into()),
@@ -150,7 +150,7 @@ async fn a_source_resumes_after_its_cursor_and_reads_its_watermarks_from_the_bro
     }
     let memory = MemoryBudget::new(1 << 30);
     let kafka = KafkaClusterConfig::new(cluster.bootstrap_servers());
-    let source = SourceConfig { remote: "kafka".into(), topic: "events".into(), indexer: prost_types::Any { type_url: "test/docs".into(), value: vec![] },
+    let source = SourceConfig { topic: "events".into(), indexer: prost_types::Any { type_url: "test/docs".into(), value: vec![] },
         connect_config: BTreeMap::from([
             ("key.converter".into(), "org.apache.kafka.connect.storage.StringConverter".into()),
             ("value.converter".into(), "org.apache.kafka.connect.json.JsonConverter".into()),

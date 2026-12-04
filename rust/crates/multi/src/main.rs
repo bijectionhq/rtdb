@@ -45,7 +45,8 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR [--lifecycle-pool POOL] [--lifecycle-tier TIER] [--local [--ready-file FILE] [--parent-stdin]]\n\
        rtdb-multi admin IDENTITY --control ADDR --request JSON\n\
        rtdb-multi move IDENTITY --node ADDR --db-id UUID [--to NODE-ID]\n\
-       rtdb-multi drain IDENTITY --node ADDR\n\n\
+       rtdb-multi drain IDENTITY --node ADDR\n\
+       rtdb-multi source-credential --config FILE --name NAME --credential-file FILE [--local]\n\n\
 IDENTITY is --trust FILE and either --identity-url URL (the issuance function; needs the `aws` feature) or\n\
 --certificate FILE --private-key FILE (a PKCS#8 DER key; the certificate is not renewed).\n\
 REGISTERS is file:PATH (a directory, for development) or s3://BUCKET/PREFIX (needs the `s3` feature).\n\
@@ -57,6 +58,9 @@ An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P}
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
 route, set_history_window (window_secs, at most 1 day free or 35 days standard), set_tier (tier: free or standard)\n\
 resolve or restore_points; see `admin::Request`.\n\
+source-credential stores the file's credential in the key home of the configuration's storage domain as NAME, the name a\n\
+source binding's credential reference gives; it replaces what NAME held. It runs where the operator holds the key home's\n\
+write role, never over the wire: a source's credential never travels in a lifecycle request.\n\
 The control process also serves the adapter's lifecycle actions for nodes, each only for its own pool: a node's\n\
 create places its database in that pool, and an operator's in --lifecycle-pool (without one, refused), at\n\
 --lifecycle-tier (free or standard, default standard).\n\
@@ -149,6 +153,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             operator(&arguments, "node", Request::Move { db_id, to }).await
         }
         "drain" => operator(&arguments, "node", Request::Drain).await,
+        "source-credential" => source_credential(&arguments).await,
         _ => Err(usage(format!("Unknown command {command}"))),
     }
 }
@@ -168,6 +173,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
     };
     let settings = configuration.domain_storage.as_ref()
         .ok_or_else(|| usage("A node needs its pool's domain storage, whose key home keeps its log's segment keys".into()))?;
+    let credentials: Arc<dyn rtdb_db::SourceCredentials> = Arc::new(rtdb_server::domain_source_credentials(settings).await?);
     let logs = LogkeeperLogs::connect(&identity, &registers, limits, rtdb_server::domain_segment_keys(settings).await?).await?;
     tokio::spawn(Arc::clone(&logs).run_keepers(KEEPER_HINTS_EVERY, CancellationToken::new()));
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
@@ -215,7 +221,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
     let client_tls = client_tls(arguments.required("tls-certificate")?, arguments.required("tls-private-key")?)?;
     let client = SocketAddr::new(peer.ip(), arguments.number("client-port", rtdb_edge::ingress::NODE_CLIENT_PORT)?);
     let local_registers = ready.map(|_| registers.clone());
-    let sources = rtdb_server::source_factories(&configuration, &memory)?;
+    let sources = rtdb_server::source_factories(&credentials, &memory);
     let running = process::start_node(NodeSettings {
         identity, registers, logs, standing, configuration,
         allocation_limit_bytes, memory,
@@ -461,6 +467,17 @@ fn execution_memory(configuration: &NodeConfiguration, allocation_limit_bytes: u
     Ok(rtdb_types::MemoryBudget::new(configuration.node_options(allocation_limit_bytes)?.execution_memory_bytes))
 }
 
+/// `source-credential`: one credential stored in the storage domain's key home.
+async fn source_credential(arguments: &Arguments) -> Result<()> {
+    let yaml = std::fs::read_to_string(arguments.required("config")?).map_err(io)?;
+    let configuration = if arguments.present("local") { NodeConfiguration::from_local_multi_yaml(&yaml)? } else { NodeConfiguration::from_hosted_yaml(&yaml)? };
+    let settings = configuration.domain_storage.as_ref()
+        .ok_or_else(|| usage("A source credential is kept in the key home of the configuration's domain storage".into()))?;
+    let name = rtdb_db::CredentialRef::new(arguments.required("name")?)?;
+    let secret = rtdb_db::SourceSecret::new(std::fs::read(arguments.required("credential-file")?).map_err(io)?);
+    rtdb_server::domain_source_credentials(settings).await?.put(&name, &secret).await
+}
+
 fn configuration(arguments: &Arguments, bind_flag: &str) -> Result<NodeConfiguration> {
     let yaml = std::fs::read_to_string(arguments.required("config")?).map_err(io)?;
     if !arguments.present("local") { return NodeConfiguration::from_hosted_yaml(&yaml); }
@@ -576,6 +593,7 @@ impl Arguments {
             "admin" => &["control", "request"],
             "move" => &["node", "db-id", "to"],
             "drain" => &["node"],
+            "source-credential" => &["config", "name", "credential-file", "local"],
             _ => return Err(usage(format!("Unknown command {command}"))),
         };
         let mut flags = BTreeMap::new();

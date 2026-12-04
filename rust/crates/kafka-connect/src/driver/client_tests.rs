@@ -12,7 +12,7 @@ fn driver(memory: &Arc<MemoryBudget>) -> SourceDriver {
         ("key.deserializer".into(), "ignored.Deserializer".into()), ("value.deserializer".into(), "ignored.Deserializer".into()),
         ("enable.auto.commit".into(), "true".into()), ("enable.auto.offset.store".into(), "true".into()),
     ]);
-    let source = SourceConfig { remote: "remote".into(), topic: "topic".into(), indexer: prost_types::Any { type_url: "test/indexer".into(), value: vec![] },
+    let source = SourceConfig { topic: "topic".into(), indexer: prost_types::Any { type_url: "test/indexer".into(), value: vec![] },
         connect_config: BTreeMap::from([("key.converter".into(), "org.apache.kafka.connect.storage.StringConverter".into()), ("value.converter".into(), "org.apache.kafka.connect.storage.StringConverter".into())]) };
     let environment = DateEnvironment::from_inputs(DateEnvironmentInput {
         language: "en".into(), script: String::new(), region: "US".into(), variant: String::new(), unicode: BTreeMap::new(), timezone: "UTC".into(),

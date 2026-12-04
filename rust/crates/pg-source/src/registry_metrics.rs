@@ -89,7 +89,7 @@ mod tests {
     fn observer(memory: Arc<MemoryBudget>) -> SourceObserver {
         let mut remote = Remote::new("unused.invalid".into(), "db".into(), "user".into(), "password".into()); remote.ssl = SslMode::Disable;
         let mut source = SourceConfig {
-            remote: "remote".into(), slot_name: "slot".into(), publication_name: "publication".into(),
+            slot_name: "slot".into(), publication_name: "publication".into(),
             indexer: Default::default(), ignore_tables: Default::default(),
         };
         source.indexer.type_url = crate::DIRECT_MIRROR_TYPE.into();

@@ -119,7 +119,7 @@ fn closed_config_namespace_preserves_plugin_options_and_validates_aliases() {
 }
 #[test]
 fn source_protobuf_round_trips_without_validating_historic_plugin_configuration() {
-    let source = SourceConfig { remote: "remote".into(), topic: "topic".into(), connect_config: BTreeMap::new(), indexer: Any { type_url: "custom/indexer".into(), value: vec![0, 1] } };
+    let source = SourceConfig { topic: "topic".into(), connect_config: BTreeMap::new(), indexer: Any { type_url: "custom/indexer".into(), value: vec![0, 1] } };
     assert_eq!(source.encode().type_url, SOURCE_TYPE);
     assert_eq!(SourceConfig::decode(&source.encode()).unwrap(), source);
     assert!(source.validate().is_err());

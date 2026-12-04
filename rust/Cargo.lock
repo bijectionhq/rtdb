@@ -6205,6 +6205,7 @@ dependencies = [
  "mimalloc",
  "object_store",
  "prost",
+ "prost-types",
  "rcgen",
  "regex",
  "reqwest 0.13.4",

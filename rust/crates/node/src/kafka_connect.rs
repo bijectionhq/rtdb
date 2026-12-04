@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use prost::Message;
 use prost_types::Any;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_db::{IngestPort, SourceBinding, SourceCursor, SourceFactory, SourceStart};
+use rtdb_db::{IngestPort, SourceBinding, SourceCredentials, SourceCursor, SourceFactory, SourceSecret, SourceStart};
 use rtdb_kafka::KafkaClusterConfig;
 use rtdb_kafka_connect::{DateEnvironment, DocsIndexer, PluginRegistry, RecordIndexer, SourceConfig, SourceDriver, SourceObserver, SourceOptions, DOCS_TYPE, SOURCE_TYPE, proto, resume_offset, watermarks};
 use rtdb_types::{Anomaly, Result, TableRef};
@@ -14,8 +14,44 @@ pub trait KafkaIndexerFactory: Send + Sync {
     fn validate(&self, configuration: &Any) -> Result<()>;
     fn open(&self, configuration: &Any) -> Result<Box<dyn RecordIndexer>>;
 }
+/// A Kafka Connect source's credential, as its key-home entry holds it: the cluster's connection, its client properties
+/// (SASL secrets included) and its schema registry.
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct KafkaCredential {
+    pub bootstrap_servers: String,
+    #[serde(default)]
+    pub properties: BTreeMap<String, String>,
+    #[serde(default)]
+    pub schema_registry_url: Option<String>,
+}
+
+impl std::fmt::Debug for KafkaCredential {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("KafkaCredential").field("bootstrap_servers", &self.bootstrap_servers)
+            .field("property_names", &self.properties.keys().collect::<Vec<_>>()).finish_non_exhaustive()
+    }
+}
+
+impl KafkaCredential {
+    /// The credential as its key-home entry holds it.
+    pub fn secret(&self) -> Result<SourceSecret> {
+        serde_json::to_vec(self).map(SourceSecret::new).map_err(|cause| invalid_credential(cause.to_string()))
+    }
+
+    fn of(secret: &SourceSecret) -> Result<KafkaClusterConfig> {
+        let credential: Self = serde_json::from_slice(secret.expose()).map_err(|cause| invalid_credential(cause.to_string()))?;
+        if credential.bootstrap_servers.is_empty() { return Err(invalid_credential("A Kafka credential names its bootstrap servers")); }
+        Ok(KafkaClusterConfig {
+            bootstrap_servers: credential.bootstrap_servers, properties_map: credential.properties, properties_file: None,
+            schema_registry_url: credential.schema_registry_url,
+        })
+    }
+}
+
+/// Passive: the Kafka Connect source kind, with the domain's source credentials and the node's plugins and indexers.
 pub struct KafkaConnectSourceFactory {
-    remotes: BTreeMap<String, KafkaClusterConfig>,
+    credentials: Arc<dyn SourceCredentials>,
     indexers: BTreeMap<String, Arc<dyn KafkaIndexerFactory>>,
     plugins: PluginRegistry,
     options: SourceOptions,
@@ -26,9 +62,11 @@ pub struct KafkaConnectSourceFactory {
 }
 impl KafkaConnectSourceFactory {
     /// `clock` supplies provider initialization and the retained formatter clock capability, independently of SQL sessions.
-    pub fn new(remotes: BTreeMap<String, KafkaClusterConfig>, memory: Arc<MemoryBudget>, clock: Arc<dyn Clock>) -> Self {
+    /// A binding's cluster connection and credentials are its key-home credential, dereferenced through `credentials`
+    /// when the binding opens or is polled.
+    pub fn new(credentials: Arc<dyn SourceCredentials>, memory: Arc<MemoryBudget>, clock: Arc<dyn Clock>) -> Self {
         let initialized_at = clock.now().0.div_euclid(1000);
-        Self { remotes, indexers: BTreeMap::new(), plugins: PluginRegistry::default(), options: SourceOptions::default(), memory, observer: None, clock, initialized_at }
+        Self { credentials, indexers: BTreeMap::new(), plugins: PluginRegistry::default(), options: SourceOptions::default(), memory, observer: None, clock, initialized_at }
     }
     pub fn with_observer(mut self, observer: Arc<dyn SourceObserver>) -> Self { self.observer = Some(observer); self }
     pub fn with_plugins(mut self, plugins: PluginRegistry) -> Self { self.plugins = plugins; self }
@@ -37,12 +75,17 @@ impl KafkaConnectSourceFactory {
         if type_url == DOCS_TYPE || self.indexers.contains_key(&type_url) { return Err(invalid("Indexer protobuf type is already registered")); }
         self.indexers.insert(type_url, indexer); Ok(self)
     }
-    fn configuration(&self, settings: &[u8]) -> Result<(SourceConfig, &KafkaClusterConfig)> {
+    fn configuration(&self, settings: &[u8]) -> Result<SourceConfig> {
         let source = SourceConfig::decode(&Any { type_url: SOURCE_TYPE.into(), value: settings.to_vec() })?;
         source.validate()?;
-        let remote = self.remotes.get(&source.remote).ok_or_else(|| Anomaly::incorrect("xtdb.kafka-connect-source/missing-remote", format!("No Kafka remote configured with alias '{}'", source.remote)))?;
         if source.indexer.type_url == DOCS_TYPE { docs_table(&source.indexer)?; }
         else { self.indexers.get(&source.indexer.type_url).ok_or_else(|| invalid("Kafka Connect indexer type is not registered"))?.validate(&source.indexer)?; }
+        Ok(source)
+    }
+    /// `binding`'s settings and the cluster connection its credential holds.
+    async fn connection(&self, binding: &SourceBinding) -> Result<(SourceConfig, KafkaClusterConfig)> {
+        let source = self.configuration(&binding.settings)?;
+        let remote = KafkaCredential::of(&self.credentials.dereference(&binding.credential).await?)?;
         Ok((source, remote))
     }
     fn remote_bound(&self, remote: &KafkaClusterConfig) -> Result<usize> {
@@ -52,23 +95,22 @@ impl KafkaConnectSourceFactory {
             .and_then(|bytes| bytes.checked_add(self.plugins.clone_allocation_bound().ok()?)).ok_or_else(allocation_overflow)
     }
     async fn watermarks(&self, binding: &SourceBinding) -> Result<(i64, i64)> {
-        let (source, remote) = self.configuration(&binding.settings)?;
-        watermarks(remote, &source, &self.options, &self.memory).await
+        let (source, remote) = self.connection(binding).await?;
+        watermarks(&remote, &source, &self.options, &self.memory).await
     }
 }
 #[async_trait]
 impl SourceFactory for KafkaConnectSourceFactory {
-    fn validate(&self, settings: &[u8]) -> Result<()> { self.configuration(settings).map(|_| ()) }
+    fn validate(&self, settings: &[u8]) -> Result<()> { self.configuration(settings).map(drop) }
 
-    /// Opens a driver for `binding`, with the connection settings and credentials of the node-local remote its settings
-    /// name, and a date environment captured for it.
+    /// Opens a driver for `binding`, with the cluster connection and credentials its key-home credential holds, and a
+    /// date environment captured for it.
     async fn open(&self, binding: &SourceBinding) -> Result<Box<dyn rtdb_db::SourceDriver>> {
-        let (source, remote) = self.configuration(&binding.settings)?;
+        let (source, remote) = self.connection(binding).await?;
         let indexer = if source.indexer.type_url == DOCS_TYPE { Box::new(DocsIndexer::new(docs_table(&source.indexer)?)) as Box<dyn RecordIndexer> }
         else { self.indexers.get(&source.indexer.type_url).ok_or_else(|| invalid("Kafka Connect indexer type is not registered"))?.open(&source.indexer)? };
-        let bound = binding.settings.len().checked_mul(512).and_then(|bytes| bytes.checked_add(self.remote_bound(remote).ok()?)).ok_or_else(allocation_overflow)?;
+        let bound = binding.settings.len().checked_mul(512).and_then(|bytes| bytes.checked_add(self.remote_bound(&remote).ok()?)).ok_or_else(allocation_overflow)?;
         let reservation = self.memory.reserve(bound)?;
-        let remote = remote.clone();
         let clock = Arc::new(ConnectDateClock(Arc::clone(&self.clock)));
         let (memory, initialized_at) = (Arc::clone(&self.memory), self.initialized_at);
         let environment = tokio::task::spawn_blocking(move || DateEnvironment::capture_process(&memory, initialized_at, clock))
@@ -106,6 +148,7 @@ fn docs_table(configuration: &Any) -> Result<TableRef> {
 }
 fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("xtdb.kafka-connect-source/invalid-config", message) }
 fn allocation_overflow() -> Anomaly { invalid("Source allocation exceeds addressable memory") }
+fn invalid_credential(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb/source-credential", message) }
 
 #[cfg(test)]
 mod tests {
@@ -124,39 +167,62 @@ mod tests {
         }
         fn open(&self, _configuration: &Any) -> Result<Box<dyn RecordIndexer>> { self.opens.fetch_add(1, Ordering::SeqCst); Ok(Box::new(Indexer)) }
     }
-    fn settings(remote: &str, indexer: Any) -> Vec<u8> {
-        SourceConfig { remote: remote.into(), topic: "topic".into(), indexer,
+    /// The key home's credentials, as a map from name to entry.
+    struct Credentials(BTreeMap<String, Vec<u8>>);
+    #[async_trait]
+    impl SourceCredentials for Credentials {
+        async fn dereference(&self, credential: &CredentialRef) -> Result<SourceSecret> {
+            self.0.get(credential.key_home_name()).map(|secret| SourceSecret::new(secret.clone()))
+                .ok_or_else(|| Anomaly::incorrect("rtdb/source-credential", "The credential names no key-home entry"))
+        }
+    }
+    fn settings(indexer: Any) -> Vec<u8> {
+        SourceConfig { topic: "topic".into(), indexer,
             connect_config: BTreeMap::from([("key.converter".into(), "org.apache.kafka.connect.storage.StringConverter".into()), ("value.converter".into(), "org.apache.kafka.connect.storage.StringConverter".into())]) }
             .encode().value
     }
     fn factory(memory: &Arc<MemoryBudget>, opens: &Arc<AtomicUsize>) -> KafkaConnectSourceFactory {
-        KafkaConnectSourceFactory::new(BTreeMap::from([("remote".into(), KafkaClusterConfig::new("unused.invalid"))]), Arc::clone(memory), Arc::new(crate::SystemClock))
+        let cluster = KafkaCredential { bootstrap_servers: "unused.invalid".into(), properties: BTreeMap::new(), schema_registry_url: None };
+        let credentials = Credentials(BTreeMap::from([("kafka".into(), cluster.secret().unwrap().expose().to_vec())]));
+        KafkaConnectSourceFactory::new(Arc::new(credentials), Arc::clone(memory), Arc::new(crate::SystemClock))
             .with_indexer("fixture".into(), Arc::new(Factory { opens: Arc::clone(opens) })).unwrap()
     }
+    fn binding(credential: &str) -> SourceBinding {
+        SourceBinding {
+            owner: [1; 16], kind: "xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig".into(),
+            settings: settings(Any { type_url: "fixture".into(), value: Vec::new() }), credential: CredentialRef::new(credential).unwrap(),
+            rewound: false, bound_at: 1, snapshot_until: None,
+        }
+    }
     #[test]
-    fn a_binding_names_a_configured_remote_and_a_registered_indexer() {
+    fn a_binding_names_a_registered_indexer_and_no_remote() {
         let factory = factory(&MemoryBudget::new(64 << 20), &Arc::new(AtomicUsize::new(0)));
-        let fixture = Any { type_url: "fixture".into(), value: Vec::new() };
-        factory.validate(&settings("remote", fixture.clone())).unwrap();
-        assert_eq!(factory.validate(&settings("absent", fixture)).unwrap_err().code, "xtdb.kafka-connect-source/missing-remote");
+        factory.validate(&settings(Any { type_url: "fixture".into(), value: Vec::new() })).unwrap();
         let unregistered = Any { type_url: "unregistered".into(), value: Vec::new() };
-        assert_eq!(factory.validate(&settings("remote", unregistered)).unwrap_err().code, "xtdb.kafka-connect-source/invalid-config");
+        assert_eq!(factory.validate(&settings(unregistered)).unwrap_err().code, "xtdb.kafka-connect-source/invalid-config");
         let docs = Any { type_url: DOCS_TYPE.into(), value: proto::DocsIndexerConfig { table: Some("docs".into()) }.encode_to_vec() };
-        factory.validate(&settings("remote", docs)).unwrap();
+        factory.validate(&settings(docs)).unwrap();
+        let mut aliased = proto::KafkaConnectSourceConfig::decode(settings(Any { type_url: "fixture".into(), value: Vec::new() }).as_slice()).unwrap();
+        aliased.remote = Some("kafka".into());
+        assert_eq!(factory.validate(&aliased.encode_to_vec()).unwrap_err().code, "xtdb.kafka-connect-source/invalid-config");
     }
     #[tokio::test]
     async fn an_opened_driver_holds_its_charge_until_it_is_dropped() {
         let memory = MemoryBudget::new(64 << 20);
         let opens = Arc::new(AtomicUsize::new(0));
-        let binding = SourceBinding {
-            owner: [1; 16], kind: "xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig".into(),
-            settings: settings("remote", Any { type_url: "fixture".into(), value: Vec::new() }), credential: CredentialRef::new("kafka").unwrap(),
-            rewound: false, bound_at: 1, snapshot_until: None,
-        };
-        let driver = factory(&memory, &opens).open(&binding).await.unwrap();
+        let driver = factory(&memory, &opens).open(&binding("kafka")).await.unwrap();
         assert_eq!(opens.load(Ordering::SeqCst), 1);
         assert!(memory.used_bytes() > 0);
         drop(driver);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+    #[tokio::test]
+    async fn a_binding_whose_credential_names_no_key_home_entry_does_not_open() {
+        let memory = MemoryBudget::new(64 << 20);
+        let opens = Arc::new(AtomicUsize::new(0));
+        let refused = factory(&memory, &opens).open(&binding("absent")).await.err().expect("an absent credential opens nothing");
+        assert_eq!(refused.code, "rtdb/source-credential");
+        assert_eq!(opens.load(Ordering::SeqCst), 0);
         assert_eq!(memory.used_bytes(), 0);
     }
 }

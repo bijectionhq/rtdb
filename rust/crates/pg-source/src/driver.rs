@@ -226,7 +226,6 @@ mod metric_tests {
         let memory = MemoryBudget::new(1 << 20);
         let mut remote = Remote::new("unused.invalid".into(), "db".into(), "user".into(), "password".into()); remote.ssl = crate::SslMode::Disable;
         let driver = SourceDriver::new(remote, SourceConfig {
-            remote: "remote".into(),
             slot_name: "slot".into(),
             publication_name: "publication".into(),
             indexer: prost_types::Any { type_url: DIRECT_MIRROR_TYPE.into(), value: Vec::new() },

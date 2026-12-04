@@ -7,7 +7,8 @@ mod multi;
 mod replay;
 
 pub use domain::{
-    Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, KeyHomeLineageSecrets, WorkerDirectory, lineage_of,
+    Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, KeyHomeLineageSecrets, KeyHomeSourceCredentials, WorkerDirectory,
+    lineage_of,
 };
 pub use domain::collection::{Audit, ByReachability, Collected, Collector, DisposalProgress};
 pub use domain::erasure::DISPOSAL_AWAITS_RESOLUTION;
@@ -26,7 +27,8 @@ pub use multi::log_cell::LogCell;
 pub use multi::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSelector, ErasedRows, erase_rows};
 pub use multi::adapter_submit::{AdapterHandoff, AdapterWriter};
 pub use multi::ingest::{
-    IngestBatch, IngestPort, IngestRow, Ingested, SourceDriver, SourceFactories, SourceFactory, SourceStart, SourceWrite,
+    IngestBatch, IngestPort, IngestRow, Ingested, SourceCredentials, SourceDriver, SourceFactories, SourceFactory, SourceSecret, SourceStart,
+    SourceWrite,
     unknown_source_kind,
 };
 pub use rtdb_index::fold_meta::{CredentialRef, PgPosition, SourceBinding, SourceCursor, SourcePosition};

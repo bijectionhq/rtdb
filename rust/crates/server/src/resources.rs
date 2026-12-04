@@ -107,47 +107,32 @@ pub fn open_backend_resources_with_keys(
 
 pub(crate) use open_backend_resources_with_keys as open;
 
-/// The external source kinds a Multi node runs, by binding kind, with the connection settings and credentials of the
-/// node's configured remotes.
+/// The external source kinds a Multi node runs, by binding kind, each dereferencing a binding's credential through
+/// `credentials`, its storage domain's key home.
 #[cfg(feature = "multi")]
-pub fn source_factories(config: &NodeConfiguration, memory: &Arc<MemoryBudget>) -> Result<rtdb_db::SourceFactories> {
+pub fn source_factories(credentials: &Arc<dyn rtdb_db::SourceCredentials>, memory: &Arc<MemoryBudget>) -> rtdb_db::SourceFactories {
     #[allow(unused_mut)]
     let mut sources = rtdb_db::SourceFactories::new();
     #[cfg(feature = "pg-source")]
     {
-        use rtdb_node::{PostgresSourceFactory, PostgresSourceRemote};
-
-        let remotes = config.remotes.iter().map(|(name, remote)| {
-            let entry = match remote {
-                RemoteConfig::Postgres { hostname, port, database, username, password } => {
-                    let mut remote = rtdb_pg_source::Remote::new(hostname.clone(), database.clone(), username.clone(), password.expose().into());
-                    remote.port = *port;
-                    PostgresSourceRemote::Postgres(remote)
-                }
-                RemoteConfig::Kafka { .. } => PostgresSourceRemote::Other("KafkaCluster"),
-                RemoteConfig::S3 { .. } => PostgresSourceRemote::Other("S3Remote"),
-                RemoteConfig::Azure { .. } => PostgresSourceRemote::Other("AzureRemote"),
-            };
-            (name.clone(), entry)
-        }).collect();
-        let factory = PostgresSourceFactory::from_remote_registry(remotes, Arc::clone(memory))?;
+        let factory = rtdb_node::PostgresSourceFactory::new(Arc::clone(credentials), Arc::clone(memory));
         sources.insert("xtdb.postgres.proto.PostgresSourceConfig".into(), Arc::new(factory));
     }
     #[cfg(feature = "kafka-connect")]
     {
-        let clusters = config.remotes.iter().filter_map(|(name, remote)| match remote {
-            RemoteConfig::Kafka { bootstrap_servers, properties, properties_file, schema_registry_url } => Some((name.clone(), rtdb_kafka::KafkaClusterConfig {
-                bootstrap_servers: bootstrap_servers.clone(), properties_map: properties.iter().map(|(name, secret)| (name.clone(), secret.expose().to_owned())).collect(),
-                properties_file: properties_file.clone(), schema_registry_url: schema_registry_url.clone(),
-            })),
-            _ => None,
-        }).collect();
-        let factory = rtdb_node::KafkaConnectSourceFactory::new(clusters, Arc::clone(memory), Arc::new(rtdb_node::SystemClock));
+        let factory = rtdb_node::KafkaConnectSourceFactory::new(Arc::clone(credentials), Arc::clone(memory), Arc::new(rtdb_node::SystemClock));
         sources.insert("xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig".into(), Arc::new(factory));
     }
     #[cfg(not(any(feature = "pg-source", feature = "kafka-connect")))]
-    let _ = (config, memory);
-    Ok(sources)
+    let _ = (credentials, memory);
+    sources
+}
+
+/// The source credentials kept in the key home of `settings`' storage domain.
+#[cfg(feature = "multi")]
+pub async fn domain_source_credentials(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_db::KeyHomeSourceCredentials> {
+    let (primary, secondary, kms) = domain_key_media(settings).await?;
+    rtdb_db::KeyHomeSourceCredentials::new(settings.domain.as_str(), primary, secondary, kms)
 }
 
 /// The key service of `config`'s storage domain, or `None` when it names none.
@@ -216,16 +201,27 @@ pub async fn domain_segment_keys(settings: &crate::config::DomainStorageSettings
 }
 
 #[cfg(feature = "multi")]
+fn key_home_error(error: keyhome::Error) -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.server/key-home",
+        format!("The domain's key home does not open: {error}"))
+}
+
+#[cfg(feature = "multi")]
 async fn domain_key_home(
     settings: &crate::config::DomainStorageSettings,
 ) -> Result<(Arc<keyhome::KeyHome>, Arc<dyn keyhome::Kms>)> {
-    use crate::config::KeyServiceSettings;
-    use keyhome::{KeyBucket, KeyHome, Kms};
+    let (primary, secondary, kms) = domain_key_media(settings).await?;
+    let home = keyhome::KeyHome::open(settings.domain.as_str(), primary, secondary).await.map_err(key_home_error)?;
+    Ok((Arc::new(home), kms))
+}
 
-    fn key_home_error(error: keyhome::Error) -> rtdb_types::Anomaly {
-        rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.server/key-home",
-            format!("The domain's key home does not open: {error}"))
-    }
+/// The two buckets and the KMS of `settings`' key home.
+#[cfg(feature = "multi")]
+async fn domain_key_media(
+    settings: &crate::config::DomainStorageSettings,
+) -> Result<(Arc<dyn keyhome::KeyBucket>, Arc<dyn keyhome::KeyBucket>, Arc<dyn keyhome::Kms>)> {
+    use crate::config::KeyServiceSettings;
+    use keyhome::{KeyBucket, Kms};
 
     let (primary, secondary, kms): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>, Arc<dyn Kms>) = match &settings.key_service {
         KeyServiceSettings::Files(path) => {
@@ -270,8 +266,7 @@ async fn domain_key_home(
         KeyServiceSettings::Buckets { .. } => return Err(rtdb_types::Anomaly::incorrect(
             "rtdb.server/domain-storage", "domainStorage.keyService buckets require the s3 feature")),
     };
-    let home = KeyHome::open(settings.domain.as_str(), primary, secondary).await.map_err(key_home_error)?;
-    Ok((Arc::new(home), kms))
+    Ok((primary, secondary, kms))
 }
 
 /// Refuses a key-home bucket with any versioning configuration, suspended included: a suspended bucket still holds

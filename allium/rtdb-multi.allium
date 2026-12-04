@@ -1279,6 +1279,21 @@ rule SourceIsDeclaredThroughTheLifecycleApi {
         OwningWriterAppendsItsOwnSourceCommand(database, spec)
 }
 
+rule SourceCredentialIsDereferencedFromTheKeyHome {
+    -- A binding's credential reference names an entry of its storage domain's key home, kept in the home's two buckets beside its own objects: a data key wrapped by the home's KMS and the credential sealed under it, both bound to the domain and the name.
+    -- The entry belongs to the domain, not to a lineage, since a create names its source's credential before the database exists.
+    -- The source factory dereferences it each time it opens the binding's driver or polls upstream for a parked database; nothing else holds the secret, and no node configuration, remote alias or lifecycle request carries it.
+    -- Settings that name a remote are refused, and a reference that names no entry refuses `rtdb/source-credential`.
+    -- The operator provisions and rotates an entry with the key home's write role, out of band.
+    -- See: db/src/domain/source_credentials.rs (KeyHomeSourceCredentials), node/src/postgres.rs, node/src/kafka_connect.rs, multi/src/main.rs (source-credential)
+    when: SourceOpenedOrPolled(database, binding)
+
+    requires: SourceRunsOn(database)
+
+    ensures:
+        CredentialReadFromTheKeyHome(binding)
+}
+
 rule PoolMoveStaysInsideOneDomain {
     -- A pool is bound to one storage domain by the first of its nodes to start, in a create-only `domain/<pool>/domain` register, and a node serving another domain exits rather than join it.
     -- The control plane's pool move compares the two pools' bound domains before it acts, refusing `rtdb.multi/move-domain` when they differ and `rtdb.multi/pool-domain-unknown` while either is unbound.
@@ -1302,7 +1317,6 @@ rule PoolMoveStaysInsideOneDomain {
 
 deferred SourceLifecycleCommandsAreServed
   -- The control plane routes a create's `SourceSpec`, `bind_source` and `unbind_source` to the database's writer, waking it, as it routes a history-window change.
-  -- A source factory dereferences the binding's credential from the key home; until then it takes the credentials of the node's configured remote that the settings name.
 
 deferred LongTermSnapshotsAreParkedForks
   -- A snapshot kept past the 35-day maximum window is a parked fork: an ordinary database, billed for the bytes it keeps, reached by erasure as a descendant, and never holding its parent's floor.
