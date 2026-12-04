@@ -2344,11 +2344,11 @@ impl<'a> OpenTransaction<'a> {
                 if record.0.dropped || self.decision_time() >= record.0.until {
                     return Err(unavailable());
                 }
-                self.footprint.worlds.insert(world, record);
+                self.footprint.reach(world, record);
             }
         }
         if publications.iter().any(|(world, _, _, _, _, _, parent_pin)| {
-            self.footprint.worlds.get(world).is_none_or(|(record, _)| record.pin != *parent_pin)
+            !self.footprint.holds_at(*world, *parent_pin)
         }) {
             return Err(unavailable());
         }
@@ -2577,9 +2577,7 @@ impl<'a> OpenTransaction<'a> {
             }
         }
         if let Some(world) = proposal_overlay {
-            if self.footprint.worlds.get(&world).is_none_or(|(record, _)| {
-                record.mode != rtdb_types::WorldClockMode::Proposal
-            }) {
+            if !self.footprint.holds_proposal(world) {
                 return Err(unavailable());
             }
         }
@@ -2588,7 +2586,7 @@ impl<'a> OpenTransaction<'a> {
             let Some(write) = crate::hosted_control::proposal_overlay_write(operation) else { continue; };
             let world = write.relation.world().ok_or_else(unavailable)?;
             let root = write.relation.root_relation().ok_or_else(unavailable)?;
-            let (record, _) = self.footprint.worlds.get(&world).ok_or_else(unavailable)?;
+            let record = self.footprint.world(world).ok_or_else(unavailable)?;
             let schema = record.schemas.relation(&root).ok_or_else(unavailable)?;
             let bounded = schema.requires_bounded_period();
             let custody_control = root.is_world_custody_control();
@@ -2641,7 +2639,7 @@ impl<'a> OpenTransaction<'a> {
         }
         if let Some(crate::hosted_control::HostedProposalLanding { world, pin, effect }) = proposal_land {
             use crate::hosted_control::ProposalLandingEffect;
-            let (record, _) = self.footprint.worlds.get(&world).ok_or_else(unavailable)?;
+            let record = self.footprint.world(world).ok_or_else(unavailable)?;
             let parent = record.parent_publication.ok_or_else(unavailable)?;
             if record.mode != rtdb_types::WorldClockMode::Proposal || record.pin != pin
                 || record.basis.system_time != parent || deadline.is_none()
@@ -2680,10 +2678,7 @@ impl<'a> OpenTransaction<'a> {
             });
             let represented = operations.len().saturating_add(2);
             if represented > 4096 || deadline.is_none()
-                || self.footprint.worlds.get(&world).is_none_or(|(record, _)| {
-                    record.mode != rtdb_types::WorldClockMode::Retained
-                        || original_pin.is_some_and(|pin| pin != record.pin)
-                })
+                || !self.footprint.releases_retained(world, original_pin)
                 || operations.iter().filter(|op| matches!(op, Operation::Public(TxOp::OwnedCheckWorldScope { .. }))).count() != 1
             {
                 return Err(unavailable());
@@ -2762,7 +2757,7 @@ impl<'a> OpenTransaction<'a> {
                 if effects > 4096 { return Err(unavailable()); }
             }
             if deadline.is_none() || scoped_checks != 1 || !hosted
-                || self.footprint.worlds.len() != publications.len() + observing_worlds.len()
+                || self.footprint.world_count() != publications.len() + observing_worlds.len()
             {
                 return Err(unavailable());
             }
@@ -2776,8 +2771,7 @@ impl<'a> OpenTransaction<'a> {
             }
             for (world, attempt, own_fingerprint, advance_to, drop_world, settlement_pin, _) in publications {
                 let (rows, witnesses) = counts.remove(&world).ok_or_else(unavailable)?;
-                let proposal_drop = drop_world && self.footprint.worlds.get(&world).is_none_or(|(record, _)|
-                    record.mode == rtdb_types::WorldClockMode::Proposal);
+                let proposal_drop = drop_world && self.footprint.drops_proposal(world);
                 if (witnesses == 0 && (proposal_drop || (proposal_overlay.is_some() && settlement_pin.is_none())))
                     || witnesses > 128 || !attempts.insert(attempt) || own_fingerprint != fingerprint
                     || (rows == 0 && advance_to.is_none() && !drop_world && settlement_pin.is_none())
@@ -2787,13 +2781,13 @@ impl<'a> OpenTransaction<'a> {
                     return Err(unavailable());
                 }
                 if let Some(at) = advance_to.filter(|_| rows != 0) {
-                    let (record, _) = self.footprint.worlds.get(&world).ok_or_else(unavailable)?;
+                    let record = self.footprint.world(world).ok_or_else(unavailable)?;
                     if !matches!(record.mode, rtdb_types::WorldClockMode::Held { .. })
                         || !record.admits_clock_publication(at, self.decision_time())
                     {
                         return Err(unavailable());
                     }
-                    self.footprint.timed_overlays.insert(world, at);
+                    self.footprint.overlay_at(world, at);
                 }
             }
             if counts.iter().any(|(world, (rows, witnesses))| {
@@ -2822,14 +2816,14 @@ impl<'a> OpenTransaction<'a> {
         }
         for operation in operations {
             if let Operation::Public(TxOp::OwnedCheckWorldScope { scope, clock }) = operation {
-                if self.footprint.worlds.is_empty() || deadline.is_none()
+                if self.footprint.reaches_no_world() || deadline.is_none()
                     || Some(*scope) != source_scope || Some(*scope) != self.context.owned_witness_scope
                 {
                     return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/world-witness-unavailable",
                         "Owned world point witness is no longer admissible"));
                 }
                 if let Some(clock) = clock {
-                    let (world, _) = self.footprint.worlds.get(&clock.world).ok_or_else(unavailable)?;
+                    let world = self.footprint.world(clock.world).ok_or_else(unavailable)?;
                     if world.pin != clock.pin { return Err(unavailable()); }
                     use rtdb_types::WorldClockMode;
                     let reading = match world.mode {
@@ -2847,8 +2841,7 @@ impl<'a> OpenTransaction<'a> {
             if let Operation::Public(TxOp::OwnedCheckWorldPurge { relation, pin, frontier, local_frontier }) = operation {
                 let root = relation.root_relation().ok_or_else(unavailable)?;
                 let base = self.buffer.base_snapshot();
-                if relation.world().and_then(|world| self.footprint.worlds.get(&world))
-                    .is_none_or(|(record, _)| record.pin != *pin || (local_frontier.is_some() && !record.mode.is_writable()))
+                if !self.footprint.witnesses_purge(relation.world(), *pin, local_frontier.is_some())
                     || *frontier < 0
                     || base.contains_table(&rtdb_types::OwnedRelation::obsolete_purge_table(owner))
                     || base.relation_event_frontier(&root.purge_table(owner))? != *frontier
@@ -3017,8 +3010,8 @@ impl<'a> OpenTransaction<'a> {
     async fn held_overlay_reading(
         &self, owner: &str, world: &rtdb_types::OwnedWorld,
     ) -> Result<Timestamp> {
-        if let Some(reading) = self.footprint.timed_overlays.get(&world.id) {
-            return Ok(*reading);
+        if let Some(reading) = self.footprint.overlay_reading(world.id) {
+            return Ok(reading);
         }
         self.owned_world_clock(owner, world.id).await?.unwrap_or(world.initial_clock()).next()
     }
@@ -3029,7 +3022,7 @@ impl<'a> OpenTransaction<'a> {
     ) -> Result<()> {
         use rtdb_types::{OwnedRelation, OwnedWorld, WorldClockMode};
         let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        let record = &self.footprint.worlds.get(&world).ok_or_else(OwnedWorld::unavailable)?.0;
+        let record = self.footprint.world(world).ok_or_else(OwnedWorld::unavailable)?;
         if record.pin != parent_pin || (!record.mode.is_writable() && !drop_world) {
             return Err(OwnedWorld::unavailable());
         }
@@ -3066,7 +3059,7 @@ impl<'a> OpenTransaction<'a> {
                 ("_id".into(), Value::Uuid(world.0)), ("clock".into(), Value::I64(next.0)),
             ]), Interval::ALL);
         }
-        let mut terminal = self.footprint.worlds.get(&world).ok_or_else(OwnedWorld::unavailable)?.0.record();
+        let mut terminal = self.footprint.world(world).ok_or_else(OwnedWorld::unavailable)?.record();
         terminal.insert("dropped".into(), Value::Bool(true));
         let documents = crate::Documents::new(vec![terminal], &self.context.memory)?;
         self.write_owned(&OwnedRelation::world_catalog(), &documents, None, None, false).await
@@ -3339,16 +3332,7 @@ impl<'a> OpenTransaction<'a> {
         let bytes = id.as_value().retained_bytes()?.checked_mul(2)
             .and_then(|bytes| bytes.checked_add(1024)).ok_or_else(overflow)?;
         let key = (relation.clone(), id);
-        match self.footprint.bounded_period_writes.entry(key) {
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(self.context.memory.reserve(bytes)?);
-                Ok(())
-            }
-            std::collections::btree_map::Entry::Occupied(_) => Err(Anomaly::incorrect(
-                "rtdb.owned/repeated-period",
-                "One ordered transaction may assert one period per complete bounded-period key",
-            )),
-        }
+        self.footprint.claim_bounded_period(key, || Ok(self.context.memory.reserve(bytes)?))
     }
 
     async fn delete_owned(&mut self, relation: &rtdb_types::OwnedRelation, id: &rtdb_types::EntityId, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
@@ -3579,7 +3563,7 @@ impl<'a> OpenTransaction<'a> {
         let unavailable = rtdb_types::OwnedWorld::unavailable;
         if matches!(root.name(), SHARED_COLUMN_CARRIERS | ROOT_ROW_CARRIERS) { return Err(unavailable()); }
         let world = relation.world().ok_or_else(unavailable)?;
-        let (record, _) = self.footprint.worlds.get(&world).ok_or_else(unavailable)?;
+        let record = self.footprint.world(world).ok_or_else(unavailable)?;
         let schema = record.schemas.relation(root)
             .ok_or_else(|| Anomaly::incorrect("rtdb.owned/world-undeclared", "World writes require a schema retained from the parent cut"))?;
         if schema.lifetime_micros().is_some() { return Err(lifetime_uncovered()); }
@@ -6164,7 +6148,7 @@ mod tests {
                 schemas: WorldSchemas::new(BTreeMap::from([(relation.name().into(), schema.clone())]))?,
             };
             let mut tx = OpenTransaction::new(base.clone(), ordered, &options, &context)?;
-            tx.footprint.worlds.insert(world, (record, memory.reserve(4096)?));
+            tx.footprint.reach(world, (record, memory.reserve(4096)?));
             let overlay = relation.in_world(world)?;
             let error = tx.write_owned(&overlay, &charged, None, None, false).await.unwrap_err();
             assert_eq!(error.code, "rtdb.owned/world-capacity-uncovered");
@@ -6177,7 +6161,7 @@ mod tests {
             tx.write_owned(&overlay, &withdrawn, None, None, false).await?;
             if matches!(mode, WorldClockMode::Held { .. }) {
                 let period_schema = OwnedSchema::from_json(br#"{"fields":[{"name":"partition","type":{"kind":"binary"},"optional":false,"nullable":false}],"validity":"bounded_period"}"#)?;
-                let (world, _) = tx.footprint.worlds.get_mut(&world).expect("original test world");
+                let world = tx.footprint.world_mut(world).expect("original test world");
                 world.schemas = WorldSchemas::new(BTreeMap::from([(relation.name().into(), period_schema)]))?;
                 let from = Timestamp(10);
                 let to = Timestamp(30);
@@ -6272,7 +6256,7 @@ mod tests {
                     parent.clone(), TransactionKey { tx_id: TxId(2), system_time: Timestamp(200) },
                     &options, &context,
                 )?;
-                tx.footprint.worlds.insert(world, (record.clone(), memory.reserve(4096)?));
+                tx.footprint.reach(world, (record.clone(), memory.reserve(4096)?));
                 let mut writes = vec![write(&local, start, 40, false)?];
                 if let Some((id, from)) = shadow { writes.push(write(id, from, 30, true)?); }
                 if let Some(from) = another_start { writes.push(write(&other, from, 50, false)?); }
@@ -6363,7 +6347,7 @@ mod tests {
         let mut duplicate = OpenTransaction::new(
             parent, TransactionKey { tx_id: TxId(2), system_time: Timestamp(150) }, &options, &context,
         )?;
-        duplicate.footprint.worlds.insert(world, (record.clone(), memory.reserve(4096)?));
+        duplicate.footprint.reach(world, (record.clone(), memory.reserve(4096)?));
         let inherited_key = [write(WorldShadow::Present(fact(&one, b"inherited")), &one)?];
         duplicate.apply(&inherited_key[0]).await?;
         assert_eq!(duplicate.check_final_constraints(&inherited_key).await.unwrap_err().code, "rtdb.owned/unique-taken");
@@ -6376,8 +6360,8 @@ mod tests {
             cap.snapshot()?, TransactionKey { tx_id: TxId(3), system_time: Timestamp(300) },
             &options, &context,
         )?;
-        timed.footprint.worlds.insert(world, (held, memory.reserve(4096)?));
-        timed.footprint.timed_overlays.insert(world, Timestamp(700));
+        timed.footprint.reach(world, (held, memory.reserve(4096)?));
+        timed.footprint.overlay_at(world, Timestamp(700));
         timed.apply(&inherited_key[0]).await?;
         assert_eq!(
             timed.check_final_constraints(&inherited_key).await.unwrap_err().code,
@@ -6414,11 +6398,11 @@ mod tests {
         let mut accepted = OpenTransaction::new(
             base.clone(), key, &options, &context,
         )?;
-        accepted.footprint.worlds.insert(world, (record.clone(), memory.reserve(4096)?));
+        accepted.footprint.reach(world, (record.clone(), memory.reserve(4096)?));
         accepted.apply(&first[0]).await?;
         accepted.check_final_constraints(&first).await?;
         let mut typed = OpenTransaction::new(base, key, &options, &context)?;
-        typed.footprint.worlds.insert(world, (record.clone(), memory.reserve(4096)?));
+        typed.footprint.reach(world, (record.clone(), memory.reserve(4096)?));
         typed.apply(&replay.operations[0]).await?;
         typed.check_final_constraints(&replay.operations).await?;
         let table = overlay.table("owner");
@@ -6432,14 +6416,14 @@ mod tests {
         let before = accepted.snapshot()?;
         let ordered = TransactionKey { tx_id: TxId(4), system_time: Timestamp(400) };
         let mut duplicate = OpenTransaction::new(before.clone(), ordered, &options, &context)?;
-        duplicate.footprint.worlds.insert(world, (record.clone(), memory.reserve(4096)?));
+        duplicate.footprint.reach(world, (record.clone(), memory.reserve(4096)?));
         let local_key = [write(WorldShadow::Present(fact(&two, b"one")), &two)?];
         duplicate.apply(&local_key[0]).await?;
         assert_eq!(duplicate.check_final_constraints(&local_key).await.unwrap_err().code, "rtdb.owned/unique-taken");
 
         let claim = write(WorldShadow::Present(fact(&two, b"two")), &two)?;
         let mut overflow = OpenTransaction::new(before.clone(), ordered, &options, &context)?;
-        overflow.footprint.worlds.insert(world, (record.clone(), memory.reserve(4096)?));
+        overflow.footprint.reach(world, (record.clone(), memory.reserve(4096)?));
         overflow.apply(&claim).await?;
         assert_eq!(
             overflow.check_final_constraints(std::slice::from_ref(&claim)).await.unwrap_err().code,
@@ -6450,7 +6434,7 @@ mod tests {
             write(WorldShadow::Deleted, &inherited)?,
         ];
         let mut accepted = OpenTransaction::new(before, ordered, &options, &context)?;
-        accepted.footprint.worlds.insert(world, (record, memory.reserve(4096)?));
+        accepted.footprint.reach(world, (record, memory.reserve(4096)?));
         for write in &replacement { accepted.apply(write).await?; }
         accepted.check_final_constraints(&replacement).await
     }

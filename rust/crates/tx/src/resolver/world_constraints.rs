@@ -567,8 +567,7 @@ impl OpenTransaction<'_> {
             if !unique_policy.paths.is_empty() && frontier != unique_policy.through_events {
                 return Err(unique_uncovered());
             }
-            let world = overlay.world().and_then(|id| self.footprint.worlds.get(&id))
-                .map(|(world, _)| world).ok_or_else(uncovered)?;
+            let world = overlay.world().and_then(|id| self.footprint.world(id)).ok_or_else(uncovered)?;
             let schema = world.schemas.relation(&root).ok_or_else(uncovered)?;
             if period_maximum.is_some() && (!schema.requires_bounded_period() || schema.has_opaque_columns()
                 || world.mode != WorldClockMode::Proposal)

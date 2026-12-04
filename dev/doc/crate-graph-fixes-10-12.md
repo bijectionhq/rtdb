@@ -180,7 +180,7 @@ w5-iface's split of `OpenTransaction` lands inside this placement: the passive b
 - `TxResolver` is passive state owned by the pipeline: the queue is read only by the transaction resolving behind it, on the pipeline's coroutine.
 - The `Resolve` implementation is passive and stateless but for `MutationPlans`, a memo behind a lock that nobody waits on.
 - `OpenTransaction`, `TransactionBuffer`, `Footprint` and `ErasureAdmission` are transients owned by one call to `resolve`, never read mid-flight, and handed over complete as the `ResolvedTx`.
-- `Attempt` is an immutable value once the transaction opens.
+- `Attempt` is passive state with one writer, the resolver: it sets the placed attempt and the clock slot when it opens the transaction, and sets the clock slot again before `finish_source` once the transaction commits.
 - `ResolveContext` is a passive value built once per database.
 - The footprint grant and the spatial path extension are passive services behind ports.
 
