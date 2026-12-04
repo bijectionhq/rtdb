@@ -832,7 +832,6 @@ impl BlockPages<'_> {
     pub fn live_table(&self) -> &LiveTable { self.table }
     /// The captured layout every copied page has, which is also the layout of a table with no rows.
     pub fn schema(&self) -> &SchemaRef { &self.schema }
-    pub(crate) fn uses_aligned_sources(&self) -> bool { self.sources.is_some() }
 
     /// Writes a leaf's distinct, ordered rows using the captured table layout.
     pub fn copy(&self, rows: &[u32]) -> Result<OwnedBatch> {
