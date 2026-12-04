@@ -48,11 +48,11 @@ mod tests {
 pub struct StoreReadTurn(rtdb_writer::StoreReadTurn);
 
 impl StoreReadTurn {
-    pub fn from_writer(turn: rtdb_writer::StoreReadTurn) -> Self {
+    pub(crate) fn from_writer(turn: rtdb_writer::StoreReadTurn) -> Self {
         Self(turn)
     }
 
-    pub fn writer(&self) -> &rtdb_writer::StoreReadTurn {
+    pub(crate) fn writer(&self) -> &rtdb_writer::StoreReadTurn {
         &self.0
     }
 

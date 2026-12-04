@@ -935,14 +935,14 @@ impl Adapter for MultiServing {
 #[async_trait]
 impl TimedStore for MultiServing {
     async fn admits_timed_append(&self) -> bool {
-        self.handle.kernel().lock().await.write_view().supports_timed_store_append()
+        self.handle.admits_timed_append().await
     }
 
     async fn append_timed_store(
         &self, request: TimedStoreRequest, cancellation: &CancellationToken,
     ) -> Result<TimedStoreReceipt> {
         self.serve(async {
-            cancellation.run_until_cancelled(request.append(self.handle.write_pipeline()))
+            cancellation.run_until_cancelled(self.handle.append_timed_store(request))
                 .await.ok_or_else(interrupted)?
         }).await
     }
@@ -969,7 +969,7 @@ impl Lifecycle for MultiServing {
     async fn store_version_hold(
         &self, reader: [u8; 32], request: StoreVersionHoldRequest, cancellation: &CancellationToken,
     ) -> Result<StoreVersionHoldReply> {
-        cancellation.run_until_cancelled(self.serve(self.handle.write_pipeline().store_version_hold(reader, request)))
+        cancellation.run_until_cancelled(self.serve(self.handle.store_version_hold(reader, request)))
             .await.ok_or_else(interrupted)?
     }
 
@@ -978,7 +978,7 @@ impl Lifecycle for MultiServing {
         memory: Arc<MemoryReservation>, cancellation: &CancellationToken,
     ) -> Result<()> {
         cancellation.run_until_cancelled(self.serve(
-            self.handle.write_pipeline().publish_store_purge_floor(since, keep_from, retention_micros, reads, Some(writer), memory),
+            self.handle.publish_store_purge_floor(since, keep_from, retention_micros, reads, writer, memory),
         )).await.ok_or_else(interrupted)?
     }
 
@@ -1001,7 +1001,7 @@ impl StoreSurface for MultiServing {
                 let head = self.head_for(at).await?;
                 require_unlabelled_store(&head.meta)?;
                 let selected = cut::resolve(&head, &self.storage, at).await?;
-                self.handle.kernel().lock().await.store_retention().require_store_basis_retained(selected.basis)?;
+                self.handle.require_store_basis_retained(selected.basis).await?;
                 crate::store_page(&head, &self.storage, selected, &read).await
             }).await.ok_or_else(interrupted)?
         }).await
@@ -1010,7 +1010,7 @@ impl StoreSurface for MultiServing {
     async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], cancellation: &CancellationToken, turn: Option<&StoreReadTurn>) -> Result<()> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.handle.write_pipeline().check_local_store_basis(basis, ranges, turn.map(StoreReadTurn::writer)).await
+                self.handle.check_local_store_basis(basis, ranges, turn).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1018,7 +1018,7 @@ impl StoreSurface for MultiServing {
     async fn enter_local_store_read(&self, at: At, cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.handle.kernel().lock().await.store_retention().enter_local_store_read(at).await.map(|turn| Some(StoreReadTurn::from_writer(turn)))
+                self.handle.enter_local_store_read(at).await.map(Some)
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1026,7 +1026,7 @@ impl StoreSurface for MultiServing {
     async fn enter_local_store_watch(&self, after: Basis, cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.handle.kernel().lock().await.store_retention().enter_local_store_watch(after).await.map(|turn| Some(StoreReadTurn::from_writer(turn)))
+                self.handle.enter_local_store_watch(after).await.map(Some)
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1034,15 +1034,15 @@ impl StoreSurface for MultiServing {
     async fn enter_held_store_read(
         &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::db_log::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
-        cancellation.run_until_cancelled(self.serve(self.handle.write_pipeline().enter_held_store_read(at, retention_window, reader, hold, receiver)))
-            .await.ok_or_else(interrupted)?.map(StoreReadTurn::from_writer)
+        cancellation.run_until_cancelled(self.serve(self.handle.enter_held_store_read(at, retention_window, reader, hold, receiver)))
+            .await.ok_or_else(interrupted)?
     }
 
     async fn enter_held_store_watch(
         &self, after: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::db_log::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
-        cancellation.run_until_cancelled(self.serve(self.handle.write_pipeline().enter_held_store_watch(after, reader, hold, receiver)))
-            .await.ok_or_else(interrupted)?.map(StoreReadTurn::from_writer)
+        cancellation.run_until_cancelled(self.serve(self.handle.enter_held_store_watch(after, reader, hold, receiver)))
+            .await.ok_or_else(interrupted)?
     }
 
     async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StorageSizes> {
@@ -1595,6 +1595,7 @@ mod tests {
         writer.publish_store_purge_floor(floor, floor.position(), 0, guards(), first_writer, reserve(), &cancellation)
             .await.unwrap();
 
+        assert_eq!(writer.handle().require_store_basis_retained(first).await.unwrap_err().code, "rtdb/cursor-expired");
         match writer.enter_local_store_read(At::Exactly(first), &cancellation).await {
             Err(error) => assert_eq!(error.code, "rtdb/cursor-expired"),
             Ok(_) => panic!("the purged basis cannot start another writer read"),
