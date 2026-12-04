@@ -88,9 +88,9 @@ impl LegacyTimeZone {
         if let Some((_,total,saving)) = rules.transitions.get(index as usize) { return Ok((total - saving,*saving)); }
         let Some(future) = &rules.future else { return Ok(rules.transitions.last().map_or((rules.raw,0),|(_,total,saving)|(total - saving,*saving))); };
         let time = if wall { date.wrapping_sub(i64::from(rules.raw)) } else { date };
-        let offset = future.offset(time,rules.raw,canonical == "Africa/Cairo")?;
+        let offset = recurring_offset(future,time,rules.raw,canonical == "Africa/Cairo")?;
         let saving = offset - rules.raw;
-        if wall && saving > 0 && future.offset(time.wrapping_sub(i64::from(saving)),rules.raw,canonical == "Africa/Cairo")? == rules.raw { return Ok((rules.raw,0)); }
+        if wall && saving > 0 && recurring_offset(future,time.wrapping_sub(i64::from(saving)),rules.raw,canonical == "Africa/Cairo")? == rules.raw { return Ok((rules.raw,0)); }
         Ok((rules.raw,saving))
     }
 }
@@ -121,41 +121,39 @@ fn transition_index(table: &[(i64,i32,i32)],date: i64,wall: bool) -> isize {
     if low >= table.len() as isize { low } else { low - 1 }
 }
 
-impl LegacyRecurring {
-    fn offset(&self,date: i64,raw: i32,cairo: bool) -> Result<i32> {
-        if self.saving <= 0 { return Err(invalid_rule()); }
-        self.start.validate()?;self.end.validate()?;
-        let year = CivilDate::from_epoch_day(date.wrapping_add(i64::from(raw)).div_euclid(86_400_000))?.year();
-        if year < 0 { return Ok(raw); }
-        let start = self.start.at(year,raw,0,false)?;
-        let end = self.end.at(year,raw,self.saving,cairo)?;
-        let daylight = if start <= end { date >= start && date < end }
-            else if date < end { date >= self.start.at(year - 1,raw,0,false)? }
-            else if date >= start { date < self.end.at(year + 1,raw,self.saving,cairo)? }
-            else { false };
-        Ok(if daylight { raw + self.saving } else { raw })
-    }
+fn recurring_offset(recurring: &LegacyRecurring,date: i64,raw: i32,cairo: bool) -> Result<i32> {
+    if recurring.saving <= 0 { return Err(invalid_rule()); }
+    validate_transition(recurring.start)?;validate_transition(recurring.end)?;
+    let year = CivilDate::from_epoch_day(date.wrapping_add(i64::from(raw)).div_euclid(86_400_000))?.year();
+    if year < 0 { return Ok(raw); }
+    let start = transition_at(recurring.start,year,raw,0,false)?;
+    let end = transition_at(recurring.end,year,raw,recurring.saving,cairo)?;
+    let daylight = if start <= end { date >= start && date < end }
+        else if date < end { date >= transition_at(recurring.start,year - 1,raw,0,false)? }
+        else if date >= start { date < transition_at(recurring.end,year + 1,raw,recurring.saving,cairo)? }
+        else { false };
+    Ok(if daylight { raw + recurring.saving } else { raw })
 }
-impl LegacyTransition {
-    fn validate(self) -> Result<()> {
-        let maximum = match self.month { 2 => 28,4 | 6 | 9 | 11 => 30,_ => 31 };
-        if !(1..=12).contains(&self.month) || self.weekday > 7 || self.second > 86_400 || self.definition > 2
-            || self.last && self.weekday == 0 || !self.last && !(1..=maximum).contains(&self.day) { return Err(invalid_rule()); }
-        Ok(())
+
+fn validate_transition(transition: LegacyTransition) -> Result<()> {
+    let maximum = match transition.month { 2 => 28,4 | 6 | 9 | 11 => 30,_ => 31 };
+    if !(1..=12).contains(&transition.month) || transition.weekday > 7 || transition.second > 86_400 || transition.definition > 2
+        || transition.last && transition.weekday == 0 || !transition.last && !(1..=maximum).contains(&transition.day) { return Err(invalid_rule()); }
+    Ok(())
+}
+
+fn transition_at(mut transition: LegacyTransition,year: i32,raw: i32,saving: i32,cairo: bool) -> Result<i64> {
+    if cairo && transition.last && transition.weekday == 5 && transition.second == 0 { transition.weekday = 4;transition.second = 86_400; }
+    let mut date = if transition.last { CivilDate::from_ymd(year,u32::from(transition.month),CivilDate::month_length(year,u32::from(transition.month)))? }
+        else { CivilDate::from_ymd(year,u32::from(transition.month),1)?.plus_days(i64::from(transition.day) - 1)? };
+    if transition.weekday != 0 {
+        let difference = i64::from(transition.weekday) - i64::from(date.iso_day_of_week());
+        date = date.plus_days(if transition.last { -(-difference).rem_euclid(7) } else { difference.rem_euclid(7) })?;
     }
-    fn at(mut self,year: i32,raw: i32,saving: i32,cairo: bool) -> Result<i64> {
-        if cairo && self.last && self.weekday == 5 && self.second == 0 { self.weekday = 4;self.second = 86_400; }
-        let mut date = if self.last { CivilDate::from_ymd(year,u32::from(self.month),CivilDate::month_length(year,u32::from(self.month)))? }
-            else { CivilDate::from_ymd(year,u32::from(self.month),1)?.plus_days(i64::from(self.day) - 1)? };
-        if self.weekday != 0 {
-            let difference = i64::from(self.weekday) - i64::from(date.iso_day_of_week());
-            date = date.plus_days(if self.last { -(-difference).rem_euclid(7) } else { difference.rem_euclid(7) })?;
-        }
-        let mut time = i64::from(self.second) * 1000;
-        if self.definition != 0 { time -= i64::from(raw); }
-        if self.definition == 1 { time -= i64::from(saving); }
-        Ok(date.epoch_day().wrapping_mul(86_400_000).wrapping_add(time))
-    }
+    let mut time = i64::from(transition.second) * 1000;
+    if transition.definition != 0 { time -= i64::from(raw); }
+    if transition.definition == 1 { time -= i64::from(saving); }
+    Ok(date.epoch_day().wrapping_mul(86_400_000).wrapping_add(time))
 }
 
 fn custom(name: &str) -> Option<(i32,bool)> {
@@ -197,8 +195,8 @@ mod tests {
     #[test]
     fn simple_timezone_exact_february_rule_rejects_leap_day_at_construction() {
         let rule = LegacyTransition { month: 2, day: 29, weekday: 0, last: false, second: 0, definition: 1 };
-        assert!(rule.validate().is_err());
-        assert!(LegacyTransition { day: 28, ..rule }.validate().is_ok());
-        assert!(LegacyTransition { day: -1, weekday: 7, last: true, ..rule }.validate().is_ok());
+        assert!(validate_transition(rule).is_err());
+        assert!(validate_transition(LegacyTransition { day: 28, ..rule }).is_ok());
+        assert!(validate_transition(LegacyTransition { day: -1, weekday: 7, last: true, ..rule }).is_ok());
     }
 }
