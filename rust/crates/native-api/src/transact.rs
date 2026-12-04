@@ -9,13 +9,13 @@ use rtdb_types::{
 };
 use tonic::Status;
 
-use super::{error, proto};
+use crate::{error, v1 as proto};
 
-pub(super) fn request(
+pub fn request(
     request: proto::TransactRequest,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Transact, Status> {
-    super::check_key(&request.key)?;
+    check_key(&request.key)?;
     if request.decision_clock_offer.is_some() {
         return Err(error::incorrect("A DecisionClock booking must be consumed through Transact"));
     }
@@ -59,7 +59,7 @@ pub(super) fn request(
     })
 }
 
-pub(super) fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard, Status> {
+pub fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard, Status> {
     use proto::guard::Guard as WireGuard;
     use proto::version::Expect;
     Ok(
@@ -144,7 +144,7 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
                 Op::Declare { table, change }
             }
             WireOp::Fork(_) | WireOp::Renew(_) | WireOp::Merge(_) | WireOp::DropBranch(_) => {
-                return Err(error::anomaly(rtdb_node::serving::branches_retired()));
+                return Err(error::anomaly(tx::branches_retired()));
             }
             WireOp::CreateCustodyGroup(create) => Op::CreateCustodyGroup {
                 group: custody_identity(&create.group)?,
@@ -163,14 +163,14 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
             }
             WireOp::ReserveReviewedCustodyPlacement(reserve) => {
                 if reserve.source.is_some() || !reserve.read_proof.is_empty() {
-                    return Err(error::anomaly(rtdb_node::serving::branches_retired()));
+                    return Err(error::anomaly(tx::branches_retired()));
                 }
                 let (group, reservation) = decode_custody_reservation(
                     reserve.placement.ok_or_else(|| error::incorrect("Missing custody reservation"))?, memory,
                 )?;
                 Op::ReserveReviewedCustodyPlacement { group, reservation }
             }
-            WireOp::LandCustodyBranch(_) => return Err(error::anomaly(rtdb_node::serving::branches_retired())),
+            WireOp::LandCustodyBranch(_) => return Err(error::anomaly(tx::branches_retired())),
         },
     )
 }
@@ -191,7 +191,7 @@ fn decode_custody_reservation(
     }))
 }
 
-pub(super) fn custody_target(
+pub fn custody_target(
     target: proto::CustodyPlacementTarget, memory: &Arc<MemoryBudget>,
 ) -> Result<CustodyTarget<ValidTime>, Status> {
     let valid = target.valid.ok_or_else(|| error::incorrect("Missing custody placement interval"))?;
@@ -469,7 +469,7 @@ fn bound_bytes(bound: proto::Cell, memory: &Arc<MemoryBudget>) -> Result<Vec<u8>
 }
 
 fn main(branch: &str) -> Result<(), Status> {
-    super::require_main_source(branch, proto::Layer::Merged)
+    require_main_source(branch, proto::Layer::Merged)
 }
 
 fn table(name: &str) -> Result<TableRef, Status> {
@@ -480,7 +480,7 @@ fn basis(basis: proto::Basis) -> Result<Basis, Status> {
     Basis::from_bytes(&basis.value).map_err(error::anomaly)
 }
 
-pub(super) fn receipt(receipt: tx::Receipt) -> proto::Receipt {
+pub fn receipt(receipt: tx::Receipt) -> proto::Receipt {
     use proto::receipt::Outcome;
     proto::Receipt {
         key: receipt.key,
@@ -512,12 +512,29 @@ pub(super) fn receipt(receipt: tx::Receipt) -> proto::Receipt {
     }
 }
 
-pub(super) fn decision_clock(offer: tx::FundedReceipt, scoped: bool) -> proto::DecisionClockOffer {
+pub fn decision_clock(offer: tx::FundedReceipt, scoped: bool) -> proto::DecisionClockOffer {
     proto::DecisionClockOffer {
         booking: offer.booking().to_vec(),
         predecessor: Some(offer.predecessor().into()),
         reading_micros: (!scoped).then(|| offer.reading().0),
         before_micros: (!scoped).then(|| offer.before().0),
+    }
+}
+
+pub fn check_key(key: &[u8]) -> Result<(), Status> {
+    if (16..=64).contains(&key.len()) {
+        Ok(())
+    } else {
+        Err(error::incorrect("Key must contain 16 to 64 bytes"))
+    }
+}
+
+/// The wire still carries a source branch and layer; the database's own history is the only one left.
+pub fn require_main_source(branch: &str, layer: proto::Layer) -> Result<(), Status> {
+    if (branch.is_empty() || branch == "main") && layer == proto::Layer::Merged {
+        Ok(())
+    } else {
+        Err(error::anomaly(tx::branches_retired()))
     }
 }
 

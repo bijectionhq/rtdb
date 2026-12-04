@@ -3,7 +3,7 @@ use rtdb_tx::transact::{LATE_DURABILITY, REQUIREMENT_FAILED};
 use rtdb_types::{Anomaly, AnomalyCategory as Native};
 use tonic::{Code, Status, metadata::MetadataValue};
 
-use rtdb_native_api::v1::{AnomalyCategory as Category, Error};
+use crate::v1::{AnomalyCategory as Category, Error};
 
 pub fn incorrect(message: &str) -> Status {
     error(
@@ -90,7 +90,7 @@ fn code(category: Category) -> &'static str {
     }
 }
 
-pub(crate) fn funding_kernel_unavailable() -> Status {
+pub fn funding_kernel_unavailable() -> Status {
     anomaly(rtdb_tx::transact::funding_kernel_unavailable())
 }
 
@@ -99,14 +99,14 @@ pub fn anomaly(native: Anomaly) -> Status {
 }
 
 /// Whether `status` carries a file gone from under a read, which restarts the read on the newest root.
-pub(super) fn restarts_read(status: &Status) -> bool {
+pub fn restarts_read(status: &Status, restarts_code: impl FnOnce(&str) -> bool) -> bool {
     status.metadata().get_bin("rtdb-error-bin")
         .and_then(|value| value.to_bytes().ok())
         .and_then(|bytes| Error::decode(bytes).ok())
-        .is_some_and(|error| rtdb_node::serving::restart::restarts_code(&error.code))
+        .is_some_and(|error| restarts_code(&error.code))
 }
 
-pub(super) fn purge_floor(native: Anomaly) -> Status {
+pub fn purge_floor(native: Anomaly) -> Status {
     let stable = (native.code.starts_with("rtdb.store/purge-")
         || matches!(native.code.as_str(), "rtdb.store/outside-grant" | "rtdb.store/stale-writer" | "rtdb/no-writer"
             | "rtdb/basis-ahead" | "rtdb/unknown-basis" | "rtdb/foreign-basis"))
@@ -117,7 +117,7 @@ pub(super) fn purge_floor(native: Anomaly) -> Status {
 }
 
 #[cfg(feature = "multi")]
-pub(super) fn timed_append(native: Anomaly) -> Status {
+pub fn timed_append(native: Anomaly) -> Status {
     let stable = (native.code == "rtdb/no-writer").then(|| native.code.clone());
     let mut error = detail(native);
     if let Some(code) = stable { error.code = code; }
@@ -125,7 +125,7 @@ pub(super) fn timed_append(native: Anomaly) -> Status {
 }
 
 #[cfg(feature = "multi")]
-pub(crate) fn follower(native: Anomaly) -> Status {
+pub fn follower(native: Anomaly) -> Status {
     let stable = matches!(native.code.as_str(), "rtdb/basis-ahead" | "rtdb/foreign-basis" | "rtdb/unknown-basis"
         | "rtdb/cursor-expired" | "rtdb/follower-assignment" | "rtdb/follower-unavailable" | "rtdb/follower-progress-unavailable")
         .then(|| native.code.clone());
@@ -134,7 +134,7 @@ pub(crate) fn follower(native: Anomaly) -> Status {
     as_status(error)
 }
 
-pub(super) fn detail(native: Anomaly) -> Error {
+pub fn detail(native: Anomaly) -> Error {
     let category = match native.category {
         _ if matches!(
             native.code.as_str(),
@@ -204,7 +204,7 @@ struct FlightAnomaly {
     data: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
-pub(crate) fn map_read_status(status: Status) -> Status {
+pub fn map_read_status(status: Status) -> Status {
     if status.code() != Code::Unauthenticated {
         return map_status(status);
     }

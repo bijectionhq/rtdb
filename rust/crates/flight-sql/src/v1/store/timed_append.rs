@@ -1,3 +1,4 @@
+use rtdb_native_api::error;
 use std::{sync::Arc, time::Duration};
 
 use arrow_flight::FlightData;
@@ -12,7 +13,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, TimedLogCutoff, Timestamp};
 use tokio::sync::oneshot;
 use tonic::{Response, Status, Streaming, metadata::MetadataMap};
 
-use super::{StoreAppendInput, TIMED_APPEND_CAPABILITY, append_reply, error, proto};
+use super::{StoreAppendInput, TIMED_APPEND_CAPABILITY, append_reply, proto};
 use rtdb_flight_wire as wire;
 use crate::{
     TimedStoreWriter,

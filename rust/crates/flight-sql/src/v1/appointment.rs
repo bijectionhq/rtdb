@@ -6,7 +6,8 @@ use rtdb_tx::transact::{FUNDED_APPOINTMENT, FundedReceipt, Receipt, workload};
 use rtdb_types::Timestamp;
 use tonic::Status;
 
-use super::{Call, Service, error, funding_owner, proto, transact};
+use super::{Call, Service, funding_owner, proto};
+use rtdb_native_api::{error, transact};
 
 pub(crate) const PREPARE: &str = "rtdb.v1.PrepareFundedAppointment";
 pub(crate) const ACTIVATE: &str = "rtdb.v1.ActivateFundedAppointment";

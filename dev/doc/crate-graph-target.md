@@ -238,6 +238,7 @@ The session and writer own the work behind that boundary.
 `rtdb-adapter` owns the shared frames and exchange codecs.
 The process registers the exchange with Flight through its call port.
 `rtdb-native-api` owns the `rtdb.v1` and `rtdb.admin.v1` messages in the protocol band.
+It lowers native transaction messages to writer inputs and encodes replies, cuts and protocol error details.
 The administration schema imports the native database schema for shared basis and error messages.
 `rtdb-store-api` owns the `rtdb.store.v1` messages and the release handshake in the protocol band.
 

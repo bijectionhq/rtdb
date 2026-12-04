@@ -12,7 +12,7 @@ use tonic::Status;
 
 use crate::service::{Call, Service};
 
-use super::error;
+use rtdb_native_api::error;
 
 pub(super) const ACTION: &str = "rtdb.v1.ScopedHold";
 pub(super) const FEATURE: &str = "row-visibility.exact-hold";
@@ -139,7 +139,7 @@ impl Service {
             .map_err(error::anomaly)?;
         match receipt.outcome {
             Outcome::Then => Ok(()),
-            Outcome::Refused { error } => Err(super::error::anomaly(error)),
+            Outcome::Refused { error } => Err(rtdb_native_api::error::anomaly(error)),
             Outcome::Otherwise { .. } | Outcome::StoreDenied | Outcome::StoreWriterClosed { .. } => Err(hold_unavailable()),
         }
     }

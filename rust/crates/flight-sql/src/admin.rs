@@ -1,4 +1,4 @@
-use rtdb_native_api::{DeploymentLifecycle, admin::v1 as proto};
+use rtdb_native_api::{DeploymentLifecycle, admin::v1 as proto, error};
 use bytes::Bytes;
 use prost::Message;
 use rtdb_auth::{Principal, WorkloadOperation};
@@ -6,7 +6,6 @@ use tonic::Status;
 
 use crate::{
     service::{Call, Service},
-    v1::error,
 };
 
 pub(crate) use crate::v1::MANAGED_CREATE as CREATE;

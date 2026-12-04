@@ -1,4 +1,4 @@
-use rtdb_native_api::v1 as proto;
+use rtdb_native_api::{error, transact::{self, check_key, require_main_source}, v1 as proto};
 use std::{sync::Arc, time::Duration};
 
 use arrow_flight::{self as flight, FlightData, sql::Any};
@@ -17,14 +17,11 @@ use crate::{
 
 mod changes;
 pub(crate) mod custody;
-pub(crate) mod error;
 pub(crate) mod exact_read;
 mod query;
 mod scoped_hold;
 pub(crate) mod store;
-mod tokens;
 pub(crate) mod appointment;
-mod transact;
 mod workload;
 
 const API: &str = "rtdb.v1";
@@ -287,7 +284,7 @@ impl Service {
             exact_read::CLOSE => decode::<proto::CloseExactReadRequest>(action.body)
                 .and_then(|request| self.close_exact_read(&call, &request.scope)),
             scoped_hold::ACTION => rtdb_types::boxed(|| self.scoped_hold_action(&call, &action.body)).await,
-            name if RETIRED_BRANCH_ACTIONS.contains(&name) => Err(error::anomaly(rtdb_node::serving::branches_retired())),
+            name if RETIRED_BRANCH_ACTIONS.contains(&name) => Err(error::anomaly(rtdb_tx::transact::branches_retired())),
             name if store::ACTIONS.contains(&name) => rtdb_types::boxed(|| self.store_action(&call, name, action.body)).await,
             TRANSACT => rtdb_types::boxed(|| self.v1_transact(&call, action.body)).await,
             MANAGED_WORKLOAD => rtdb_types::boxed(|| self.managed_workload_action(&call, action.body)).await,
@@ -344,7 +341,7 @@ impl Service {
         let mut transaction = transact::request(request, call.memory())?;
         transaction.request_memory = Some(call.request_reservation());
         if transaction.uses_reviewed_custody() {
-            return Err(error::anomaly(rtdb_node::serving::branches_retired()));
+            return Err(error::anomaly(rtdb_tx::transact::branches_retired()));
         }
         let target = transaction_writer(driver, self.serving_scope(call, driver)?, "transact")?;
         let receipt = target.transact(transaction, &call.cancellation).await.map_err(error::anomaly)?;
@@ -514,14 +511,6 @@ impl Service {
     }
 }
 
-fn check_key(key: &[u8]) -> Result<(), Status> {
-    if (16..=64).contains(&key.len()) {
-        Ok(())
-    } else {
-        Err(error::incorrect("Key must contain 16 to 64 bytes"))
-    }
-}
-
 fn trailer(message: impl Message) -> FlightData {
     FlightData {
         app_metadata: message.encode_to_vec().into(),
@@ -549,15 +538,6 @@ mod store_only_tests {
         for action in [CAPABILITIES, TX_STATUS, MANAGED_WORKLOAD, "rtdb.v1.Transact", custody::RELEASE] {
             assert!(!store_only_admits(action), "{action}");
         }
-    }
-}
-
-/// The wire still carries a source branch and layer; the database's own history is the only one left.
-pub(crate) fn require_main_source(branch: &str, layer: proto::Layer) -> Result<(), Status> {
-    if (branch.is_empty() || branch == "main") && layer == proto::Layer::Merged {
-        Ok(())
-    } else {
-        Err(error::anomaly(rtdb_node::serving::branches_retired()))
     }
 }
 

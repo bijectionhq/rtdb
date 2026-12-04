@@ -12,3 +12,7 @@ pub mod admin {
 
 mod deployment;
 pub use deployment::DeploymentLifecycle;
+
+pub mod error;
+pub mod tokens;
+pub mod transact;

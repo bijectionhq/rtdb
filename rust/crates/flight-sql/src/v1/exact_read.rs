@@ -10,7 +10,8 @@ use tokio_util::sync::CancellationToken;
 use tonic::Status;
 use uuid::Uuid;
 
-use super::{error, proto};
+use super::proto;
+use rtdb_native_api::error;
 use rtdb_session::{Leased, Lookup};
 use crate::service::{Call, Service};
 

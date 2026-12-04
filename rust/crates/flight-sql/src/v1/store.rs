@@ -37,7 +37,8 @@ use rtdb_metrics::dst_trace;
 use rtdb_types::{Anomaly, AnomalyCategory, Timestamp, rtdb_v1::{At, Basis}};
 use tonic::Status;
 
-use super::{MAX_WAIT, check_key, error};
+use super::MAX_WAIT;
+use rtdb_native_api::{error, transact::check_key};
 use rtdb_store_api::v1 as proto;
 use crate::service::{Call, Service};
 

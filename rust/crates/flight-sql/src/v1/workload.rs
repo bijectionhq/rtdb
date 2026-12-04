@@ -11,7 +11,8 @@ use rtdb_tx::transact::workload::{
 use sha2::{Digest, Sha256};
 use tonic::Status;
 
-use super::{Call, Service, check_key, decode, error, proto, transact};
+use super::{Call, Service, decode, proto};
+use rtdb_native_api::{error, transact::{self, check_key}};
 
 impl Service {
     pub(super) async fn require_workload_root_read(
@@ -225,7 +226,7 @@ fn request_operation(
             },
             Some(required(value.transaction)?),
         ),
-        Wire::ProvisionBranch(_) => return Err(error::anomaly(rtdb_node::serving::branches_retired())),
+        Wire::ProvisionBranch(_) => return Err(error::anomaly(rtdb_tx::transact::branches_retired())),
         Wire::CloseWriter(value) => {
             let fence = fence(required(value.fence)?)?;
             let writer = applied(required(value.writer)?)?;
@@ -388,7 +389,7 @@ fn family(value: i32) -> Result<Family, Status> {
         Ok(proto::WorkloadFamily::CloseWriter) => Ok(Family::CloseWriter),
         Ok(proto::WorkloadFamily::CustodyWrite) => Ok(Family::CustodyWrite),
         Ok(proto::WorkloadFamily::CloseEmptyAssignment) => Ok(Family::CloseEmptyAssignment),
-        Ok(proto::WorkloadFamily::ProvisionBranch) => Err(error::anomaly(rtdb_node::serving::branches_retired())),
+        Ok(proto::WorkloadFamily::ProvisionBranch) => Err(error::anomaly(rtdb_tx::transact::branches_retired())),
         _ => Err(error::incorrect(
             "Invalid managed workload operation family",
         )),

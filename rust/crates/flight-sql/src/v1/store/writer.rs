@@ -1,3 +1,4 @@
+use rtdb_native_api::error;
 use prost::Message;
 use rtdb_index_writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
 use rtdb_auth::PlacementFence;
@@ -5,7 +6,7 @@ use rtdb_node::{DatabaseAccess, SessionIdentity};
 use rtdb_tx::transact::{Outcome, Receipt, Transact};
 use tonic::Status;
 
-use super::{Call, Service, error, database_id, proto};
+use super::{Call, Service, database_id, proto};
 
 pub(crate) const FENCE_WRITER: &str = "rtdb.store.v1.FenceWriter";
 pub(crate) const HANDOFF_WRITER: &str = "rtdb.store.v1.HandoffWriter";

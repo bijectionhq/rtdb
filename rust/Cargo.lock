@@ -5953,11 +5953,18 @@ dependencies = [
 name = "rtdb-native-api"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
  "async-trait",
  "prost",
  "prost-build",
  "protoc-bin-vendored",
+ "rtdb-columnar",
+ "rtdb-flight-wire",
+ "rtdb-format",
+ "rtdb-tx",
  "rtdb-types",
+ "tonic",
+ "uuid",
 ]
 
 [[package]]

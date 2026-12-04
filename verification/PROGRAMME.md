@@ -524,7 +524,7 @@ Unit opens can use a cached keyring for at most 30 seconds on the boot-time cloc
 The local plaintext cache expires an entry at the end of the keyring lease that opened it.
 The inventory needs timed evidence for remote cache reads, resident plaintext and process-key-readable spill while a node is idle. [Keyring leases](../rust/crates/storage/src/sealing/keyrings.rs) · [Plaintext cache](../rust/crates/storage/src/sealing/plaintext_cache.rs)
 Work waiting on erasure returns `rtdb/erasure-pending` with SQLSTATE `40001` or a Flight SQL retry delay.
-A punctured unit key surfaces as the `rtdb/unit-unreadable` storage fault, with SQLSTATE `XX000` or Flight SQL `Internal` when the read law cannot account for the lost rows. [Pgwire error mapping](../rust/crates/pgwire/src/error.rs) · [Flight SQL error mapping](../rust/crates/flight-sql/src/v1/error.rs)
+A punctured unit key surfaces as the `rtdb/unit-unreadable` storage fault, with SQLSTATE `XX000` or Flight SQL `Internal` when the read law cannot account for the lost rows. [Pgwire error mapping](../rust/crates/pgwire/src/error.rs) · [Flight SQL error mapping](../rust/crates/native-api/src/error.rs)
 The scan omits versions covered by an erasure at the admitted cut.
 The keyring opener reports `rtdb/unit-key-missing` when its keyring is absent and `rtdb/unit-unreadable` for a punctured page or retired keyring. [Keyring opener](../rust/crates/storage/src/sealing/keyrings.rs)
 A Multi read at an older cut receives `rtdb/erasure-pending` when a scanned table has a later erase and a file that still needs its rewrite. [Read admission](../rust/crates/node/src/serving/cut.rs)

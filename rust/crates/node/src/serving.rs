@@ -370,11 +370,6 @@ pub(crate) async fn change_page(source: ChangeSource<'_>, request: &Changes) -> 
     })
 }
 
-/// The refusal of every in-database branch feature: forks are sharing forks of whole databases now.
-pub fn branches_retired() -> Anomaly {
-    Anomaly::unsupported("rtdb/branches-retired", "In-database branches are retired")
-}
-
 /// A scope that names the whole database, the only read scope since in-database branches retired.
 pub fn claim_scope(basis: Basis) -> ClaimScope {
     ClaimScope { branch: "main".into(), basis, layer: Layer::Merged }

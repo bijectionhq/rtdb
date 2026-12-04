@@ -1,3 +1,4 @@
+use rtdb_native_api::error;
 use std::sync::Arc;
 
 use prost::Message;
@@ -9,7 +10,7 @@ use rtdb_types::{Timestamp, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use tonic::Status;
 
-use super::{Call, HOLD_VERSION, Service, error, database_id, proto::{self, hold_version_reply::Outcome, hold_version_request::Operation}};
+use super::{Call, HOLD_VERSION, Service, database_id, proto::{self, hold_version_reply::Outcome, hold_version_request::Operation}};
 use rtdb_store_api::StoreRelease;
 
 pub(super) fn reader_account(call: &Call) -> Result<(Option<&str>, &str), Status> {

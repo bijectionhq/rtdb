@@ -100,7 +100,7 @@ impl CallKind {
         if matches!(self, Self::StoreRead) && status.code() == tonic::Code::Unauthenticated {
             return status;
         }
-        crate::v1::error::map_status(status)
+        rtdb_native_api::error::map_status(status)
     }
 
     fn action(name: &str) -> Self {
@@ -419,7 +419,7 @@ impl Service {
         let follower_attachment: Option<Arc<rtdb_node::Database>> = None;
         #[cfg(feature = "multi")]
         let (requested_database, follower_attachment) = if let Some(follower) = self.follower() {
-            (Some(follower.select(request.metadata()).map_err(crate::v1::error::follower)?), Some(follower.current(&self.0.node).map_err(crate::v1::error::follower)?))
+            (Some(follower.select(request.metadata()).map_err(rtdb_native_api::error::follower)?), Some(follower.current(&self.0.node).map_err(rtdb_native_api::error::follower)?))
         } else { (requested_database, follower_attachment) };
         let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
         let admit_workload = |principal: &rtdb_auth::Principal, fresh_replica| {
@@ -598,7 +598,7 @@ impl Service {
             };
             if let Some(expected) = store_access_probe {
                 if fresh_replica {
-                    return Err(crate::v1::error::unsupported("store.access-probe"));
+                    return Err(rtdb_native_api::error::unsupported("store.access-probe"));
                 }
                 let attachment = match verified_attachment {
                     Some(attachment) => attachment,
@@ -715,10 +715,10 @@ impl Service {
     }
     pub(crate) fn exact_replica(&self, call: &Call) -> Result<crate::ExactReplicaAttachment, Status> {
         let (name, installation, instance) = call.session.exact_replica()
-            .ok_or_else(|| crate::v1::error::unsupported("rtdb.v1.route"))?;
+            .ok_or_else(|| rtdb_native_api::error::unsupported("rtdb.v1.route"))?;
         self.0.config.exact_replicas.as_ref()
             .and_then(|resolver| resolver.resolve(name, installation, instance))
-            .ok_or_else(|| crate::v1::error::map_status(crate::state::placement_changed()))
+            .ok_or_else(|| rtdb_native_api::error::map_status(crate::state::placement_changed()))
     }
     pub async fn connection(&self, call: &Call, database: &str) -> Result<Arc<ConnectionResource>, Status> {
         call.session.connection(database, &self.0.node)
@@ -960,7 +960,7 @@ impl FlightService for Service {
                 crate::v1::Ticket::Changes(_) => CallKind::V1Changes,
             };
             let call = self.call_with_kind(&request, request.get_ref().encoded_len(), kind)
-                .await.map_err(crate::v1::error::map_read_status)?;
+                .await.map_err(rtdb_native_api::error::map_read_status)?;
             return self.v1_get(call, command).await;
         }
         let call = self.call(&request, request.get_ref().encoded_len()).await?;
@@ -978,7 +978,7 @@ impl FlightService for Service {
         let name = request.get_ref().r#type.as_str();
         let drain_proof = self.store_drain_proof(&request)?;
         if crate::v1::requests_funded_offer(name) {
-            return Err(crate::v1::error::funding_kernel_unavailable());
+            return Err(rtdb_native_api::error::funding_kernel_unavailable());
         }
         if crate::v1::is_action(name) {
             if self.0.config.store_only && name != crate::v1::TRANSACT && !crate::v1::store_only_admits(name) {

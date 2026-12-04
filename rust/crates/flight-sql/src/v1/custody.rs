@@ -24,7 +24,8 @@ use tokio::{sync::Mutex, time::Instant};
 use tonic::{Response, Status};
 use uuid::Uuid;
 
-use super::{error, proto};
+use super::proto;
+use rtdb_native_api::error;
 use crate::service::{Call, Output, Service, result_stream};
 
 pub(crate) const RELEASE: &str = "rtdb.custody.v1.Release";
