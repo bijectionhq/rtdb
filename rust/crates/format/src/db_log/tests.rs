@@ -162,7 +162,16 @@ fn malformed_record_envelopes_are_refused() {
     assert!(Record::Pin(Pin { id: Uuid::from_u128(1), manifest: object(ObjectKind::File), until: None }).encode().is_err());
     let mut reversed_tail = publication();
     reversed_tail.tail = Some((Pos(8), Pos(3)));
-    assert!(Record::decode(&Record::publish(&reversed_tail, files()).unwrap().encode().unwrap()).is_err());
+    assert!(Record::publish(&reversed_tail, files()).is_err());
+}
+
+#[test]
+fn a_record_of_a_retired_tag_is_refused_without_a_kind() {
+    for field in [2u32, 6, 9, 12, 13, 27, 30] {
+        let mut retired = RECORD_HEADER.to_vec();
+        retired.extend_from_slice(&[((field << 3) | 2) as u8, 0]);
+        assert_eq!(Record::decode(&retired).unwrap_err().code, "rtdb.format/invalid-log-envelope", "field {field}");
+    }
 }
 
 #[test]
