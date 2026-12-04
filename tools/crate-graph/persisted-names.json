@@ -1557,6 +1557,7 @@
    "rtdb.replica.commit.ordered_to_durable",
    "rtdb.replica.commit.staged_clock_invalid",
    "rtdb.replica.commit.staged_to_durable",
+   "rtdb.storage.refused_retry",
    "rtdb.tx.readback.apply",
    "rtdb.tx.replica.append",
    "rtdb.tx.resolve",

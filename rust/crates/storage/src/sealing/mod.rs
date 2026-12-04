@@ -32,6 +32,7 @@ use crate::{
     Error, ExpectedObject, ObjectKey, ObjectObservation, ObjectReadAllocation, ObjectStore, ReadReservation,
     RetainedBytes, StoredObject, cache::reserve_read, object_store::{IndexPageLifecycle, ScanRange, ScanRead},
 };
+use crate::cache_metrics::refused_retries;
 use cipher::{
     Cipher,
     object::{self, FramedObject},
@@ -547,29 +548,27 @@ fn frame_window(key: &ObjectKey, plaintext: Bytes, range: &Range<u64>) -> crate:
 }
 
 /// `error`, met opening the object a retry compares against: a provider failure stands, and anything else means the
-/// object is not one this store sealed, so the retry refuses with an incident rather than skip the write. Keys
-/// retired or destroyed are `KeyringRetired`; an object stored unsealed or that does not open is `Unsealed`, the
-/// erasure incident of that name.
+/// object is not one this store sealed, so the retry refuses with an incident, counted under
+/// [`refused_retries::NAME`], rather than skip the write.
 fn refused_retry(key: &ObjectKey, error: Error) -> Error {
     match error {
         Error::Remote { .. } | Error::Io { .. } | Error::Closed(_) | Error::PermissionDenied { .. }
         | Error::ReadLeaseExpired { .. } | Error::MemoryLimit { .. } | Error::IoLaneFull | Error::ReadQueueFull
         | Error::ReadTransferLimit { .. } | Error::MissingObject(_) => error,
         Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } => {
-            tracing::error!(incident = RETRY_KEYRING_RETIRED, object = %key,
+            refused_retries::record_keyring_retired();
+            tracing::error!(metric = refused_retries::NAME, incident = refused_retries::KEYRING_RETIRED, object = %key,
                 "A retried write found its key holding an object sealed under keys retired or destroyed");
             Error::KeyPunctured { key: key.to_string() }
         }
         error => {
-            tracing::error!(incident = RETRY_UNSEALED, object = %key, %error,
+            refused_retries::record_unsealed();
+            tracing::error!(metric = refused_retries::NAME, incident = refused_retries::UNSEALED, object = %key, %error,
                 "A retried write found its key holding an object stored unsealed or not sealed under this store's keys");
             Error::CorruptUnit { key: key.to_string(), reason: "the existing object is not sealed under this store's keys".into() }
         }
     }
 }
-
-pub const RETRY_UNSEALED: &str = "Unsealed";
-pub const RETRY_KEYRING_RETIRED: &str = "KeyringRetired";
 
 #[async_trait]
 impl ObjectStore for EncryptingStore {
@@ -1155,8 +1154,10 @@ mod tests {
         let store = EncryptingStore::new(raw.clone(), &[7; 32]).unwrap();
         let key = ObjectKey::new("tables/data").unwrap();
         raw.put(&key, Bytes::from_static(b"plaintext")).await.unwrap();
+        let before = refused_retries::unsealed();
 
         assert!(matches!(store.put(&key, Bytes::from_static(b"plaintext")).await, Err(Error::CorruptUnit { .. })));
+        assert!(refused_retries::unsealed() > before, "the refusal is counted");
         assert_eq!(raw.get(&key).await.unwrap(), Bytes::from_static(b"plaintext"));
     }
 
@@ -1169,8 +1170,10 @@ mod tests {
         store.put(&key, Bytes::from_static(b"plaintext")).await.unwrap();
         let stored = raw.get(&key).await.unwrap();
         cipher.retired.store(true, Ordering::Relaxed);
+        let before = refused_retries::keyring_retired();
 
         assert!(matches!(store.put(&key, Bytes::from_static(b"plaintext")).await, Err(Error::KeyPunctured { .. })));
+        assert!(refused_retries::keyring_retired() > before, "the refusal is counted");
         assert_eq!(raw.get(&key).await.unwrap(), stored);
     }
 
