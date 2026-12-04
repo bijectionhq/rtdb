@@ -43,6 +43,18 @@ verus! {
     pub open spec fn revocation_covers_input(base: nat, revoked: nat, output_lists_group: bool) -> bool {
         revoked <= base && !output_lists_group
     }
+
+    pub open spec fn output_proves_exclusion(listed: bool, may_hold: bool, plan_filtered: bool) -> bool {
+        !may_hold && (listed || plan_filtered)
+    }
+
+    pub open spec fn carry_revocation(base: nat, revoked: nat, filter_full: bool, plan_filtered: bool) -> bool {
+        revoked <= base && filter_full && !plan_filtered
+    }
+
+    pub open spec fn exclusion_follows_plan(excluded: bool, plan_filtered: bool) -> bool {
+        !excluded || plan_filtered
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -121,14 +133,23 @@ pub fn revocation_witness_covers_input(base: u64, revoked: u64, output_lists_gro
     revoked <= base && !output_lists_group
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == output_proves_exclusion(listed, may_hold, plan_filtered),
+))]
 pub fn output_excludes_revoked_group(listed: bool, may_hold: bool, plan_filtered: bool) -> bool {
     !may_hold && (listed || plan_filtered)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == carry_revocation(base as nat, revoked as nat, filter_full, plan_filtered),
+))]
 pub fn revocation_carried(base: u64, revoked: u64, filter_full: bool, plan_filtered: bool) -> bool {
     revoked <= base && filter_full && !plan_filtered
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == exclusion_follows_plan(excluded, plan_filtered),
+))]
 pub fn exclusion_backed_by_plan(excluded: bool, plan_filtered: bool) -> bool {
     !excluded || plan_filtered
 }

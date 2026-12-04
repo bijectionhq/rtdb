@@ -12,9 +12,11 @@
 | P10 same-head read admission | `node/src/multi_serving.rs` `MultiServing::admit_read` | `shells/view-cache.json` `read admission selects the cut and checks erasure on the same head` |
 | P12 serving role dispatch | `node/src/{multi_serving.rs,serving.rs,serving/default.rs,database.rs}` and Flight's `v1` request paths | `shells/view-cache.json`, `shells/change-feed.json`, and the existing no-trim rule in `shells/default-writer.json` |
 | P14 bounded replay and confined residence | `db/src/{replay.rs,domain.rs,multi.rs}` and `node/src/multi_serving.rs` `mirrored_head` | `shells/multi-replay.json`, `shells/view-cache.json`, and the P10 same-head rule |
+| P16 exclusion and carried taint | `index/src/catalog/publish.rs` `TableCat::revocation_carry` and `Life::revocation_admitted_in` | `catalog_publish` contracts on `output_excludes_revoked_group`, `exclusion_backed_by_plan`, and `revocation_carried` |
 
-P1's trigger uses `CustodyIndex::may_hold` for both an index listing the group and `Any`, with P2 covering index membership.
-Its witness uses explicit output listings, with `Any` left to the plan-position check as `DecideRevokedInput` specifies.
+P1's trigger uses `CustodyIndex::may_hold`, with P2 covering membership for the original listed and `Any` indexes.
+P16 extends the witness binding so an output must exclude the group through a listing or a plan-backed exclusion.
+A carried output is judged at the input's earlier position and stays tainted whenever its index may hold the group.
 
 P2 lives in `RTDB.Repr.Catalog.CustodyIndex`.
 Its page input is the sequence of custody groups projected from put cells by `with_page`.

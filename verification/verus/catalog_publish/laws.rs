@@ -1,6 +1,6 @@
 use crate::publish_step::{
-    attaches_tail, can_close_below, covers_cut, erase_since_plan, revocation_taints_input,
-    revocation_witness_covers_input,
+    attaches_tail, can_close_below, covers_cut, erase_since_plan, exclusion_backed_by_plan,
+    output_excludes_revoked_group, revocation_carried, revocation_taints_input, revocation_witness_covers_input,
 };
 use vstd::prelude::*;
 
@@ -54,6 +54,29 @@ pub fn a_plan_before_revocation_cannot_clear_the_taint(base: u64, revoked: u64, 
 pub fn an_output_listing_the_group_cannot_clear_the_taint(base: u64, revoked: u64) {
     let covers = revocation_witness_covers_input(base, revoked, true);
     assert(!covers);
+}
+
+pub fn an_unlisted_output_that_may_hold_the_group_cannot_clear_taint(base: u64, revoked: u64, plan_filtered: bool) {
+    let excluded = output_excludes_revoked_group(false, true, plan_filtered);
+    assert(!excluded);
+    let covers = revocation_witness_covers_input(base, revoked, !excluded);
+    assert(!covers);
+}
+
+pub fn an_unbacked_exclusion_is_neither_accepted_nor_a_witness() {
+    let backed = exclusion_backed_by_plan(true, false);
+    let excluded = output_excludes_revoked_group(false, false, false);
+    assert(!backed && !excluded);
+}
+
+pub fn a_carried_output_that_may_hold_the_group_remains_tainted(admitted: u64, base: u64, revoked: u64, listed: bool)
+    requires admitted < revoked, revoked <= base,
+{
+    let excluded = output_excludes_revoked_group(listed, true, false);
+    let covers = revocation_witness_covers_input(base, revoked, !excluded);
+    let carried = revocation_carried(base, revoked, true, false);
+    let tainted = revocation_taints_input(admitted, revoked, true);
+    assert(!covers && carried && tainted);
 }
 
 }
