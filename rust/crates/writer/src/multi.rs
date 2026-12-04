@@ -41,7 +41,6 @@ pub mod adapter_submit;
 pub mod ingest;
 pub mod backup;
 pub mod restore;
-mod roots;
 pub(crate) mod seat;
 pub use seat::Roll;
 mod park;

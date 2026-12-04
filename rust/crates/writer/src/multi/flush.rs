@@ -671,7 +671,7 @@ impl FlushWriter<'_> {
     }
 
     /// Cuts a root of the head exact at `end`, with nothing appended, and returns it; its object is written once the
-    /// seal that installs it gives it a basis ([`super::roots::put_cold`]). `chain` is the log's frame chain at `end`, which the root's `RootPublish` names; the log's
+    /// seal that installs it gives it a basis ([`rtdb_index::placed_roots::publication::put_cold`]). `chain` is the log's frame chain at `end`, which the root's `RootPublish` names; the log's
     /// record chain there is the `Cold` head's, not the root's. Every row must already be in files.
     pub(super) async fn cut_root(
         &mut self, writer_epoch: WriterEpoch, end: Lsn, chain: rtdb_fold::digest::Digest, last_masking: Lsn,
@@ -814,7 +814,7 @@ impl FlushRead<'_> {
             _ => seat.writer.checkpoint(through, digest, last_masking).await
                 .map_err(|error| rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error)))?,
         };
-        super::roots::put_root(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root, checkpoint).await
+        rtdb_index::placed_roots::publication::put_root(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root, checkpoint).await
     }
 
     /// Where this writer's publications seal their objects: in the database's fork family, tagged with its writer epoch.

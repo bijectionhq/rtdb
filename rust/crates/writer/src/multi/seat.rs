@@ -222,7 +222,7 @@ impl SeatLifecycle<'_> {
             rtdb_index::placed_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root).await?;
         }
         if matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_) | RootBasis::Reroot { .. }) {
-            super::roots::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;
+            rtdb_index::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;
         }
         let first = match cold {
             ColdRoot::Fork(fork) if unwritten => Some(rtdb_format::db_log::Record::Forked {

@@ -2,7 +2,7 @@
 //! recovered end, then `seal(Cold { root, through })`. Nothing touches the log between the fence and the seal.
 
 use rtdb_directory::obligations::Owing;
-use rtdb_index::placed_roots::{ColdImage, RootRef};
+use rtdb_index::placed_roots::{ColdImage, RootRef, publication::put_cold};
 use rtdb_log::no_writer;
 use rtdb_log::write_anomaly;
 use logkeeper_contract::{Digest32, FenceCertificate, Head, IdentityVerifier, Lsn, Refusal, SegmentRef, Versioned, WriteError};
@@ -11,7 +11,6 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 use super::{
     WriterEpoch,
     flush::Trigger,
-    roots::put_cold,
     seat::{SeatLifecycle, Seating},
 };
 

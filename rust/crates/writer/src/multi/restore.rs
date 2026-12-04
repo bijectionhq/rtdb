@@ -180,7 +180,7 @@ impl Forks<'_> {
                 .map_err(write_anomaly)?.into_head();
             let image = ColdImage::of_cold_head(&sealed.value)
                 .ok_or_else(|| Anomaly::fault("rtdb/restore-head", "A cold restore's seal installed no Cold head"))?;
-            super::roots::put_cold(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &image).await?;
+            rtdb_index::placed_roots::publication::put_cold(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &image).await?;
             Ok((sealed, Restored { cap: time, ..unchanged }))
         }).await
     }

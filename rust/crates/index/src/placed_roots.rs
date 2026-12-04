@@ -16,6 +16,7 @@
 //! A fork child's log starts a fresh chain at its cap, the position of the parent publication it inherits, so the
 //! child's positions are its parent's up to the cap and its own after it.
 
+pub mod publication;
 pub mod recovery;
 
 use rtdb_store::ObjectRead;
