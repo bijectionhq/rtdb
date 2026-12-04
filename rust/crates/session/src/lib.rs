@@ -2,6 +2,9 @@
 
 pub mod cut;
 
+mod placed_session;
+pub use placed_session::{PlacedSession, REOPEN_WAIT};
+
 mod applied_time;
 pub use applied_time::await_applied_time;
 

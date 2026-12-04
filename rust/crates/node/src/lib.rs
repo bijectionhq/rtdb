@@ -28,7 +28,7 @@ mod sql_write;
 pub use rtdb_writer::ReclaimedKeys;
 pub use multi_serving::{FollowerStoreDelivery, MultiFollower, MultiFollowerProgress, MultiServing, MultiWriteAdmission, MultiWriteRoute};
 pub use node::{SearchFileFormat, default_artefact_kinds};
-pub use node::{PlacedOpenPermit, REOPEN_WAIT, Reopen};
+pub use node::{PlacedOpenPermit, Reopen};
 pub use node::{REPLICA_BEHIND, NativeSessionService, Node, NodeDriver, NodeServices};
 
 

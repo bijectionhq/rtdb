@@ -52,7 +52,7 @@ pub(crate) struct MultiSqlDelivery {
 
 impl MultiSqlDelivery {
     /// The attachment that delivers: the producing one while it is current, or the one a reopen replaced it with in
-    /// the same placement, waited for up to [`crate::REOPEN_WAIT`]. A roll changes neither masking nor custody, which
+    /// the same placement, waited for up to [`rtdb_session::REOPEN_WAIT`]. A roll changes neither masking nor custody, which
     /// production bound; any other attachment, or none, is refused.
     async fn delivering(&self) -> Result<Arc<Database>> {
         if let Some(attachment) = self.attachment.upgrade()
@@ -61,7 +61,7 @@ impl MultiSqlDelivery {
             return Ok(attachment);
         }
         let token = &self.token;
-        let deadline = Instant::from_std(self.clock.runtime_now()) + crate::REOPEN_WAIT;
+        let deadline = Instant::from_std(self.clock.runtime_now()) + rtdb_session::REOPEN_WAIT;
         loop {
             if let Ok(current) = self.catalog.database(&self.name)
                 && current.placement_token().continues(token)

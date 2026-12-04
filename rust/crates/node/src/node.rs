@@ -16,7 +16,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, TimeBasis, Timestamp, TxBasis
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_session::{CaptureResidency, LogQueryCapture, NativeSession, NativeSessionBackend, OpenWrite, QueryBasis, QueryCapture, SessionService, is_placed_token};
+use rtdb_session::{CaptureResidency, PlacedSession, REOPEN_WAIT, LogQueryCapture, NativeSession, NativeSessionBackend, OpenWrite, QueryBasis, QueryCapture, SessionService, is_placed_token};
 
 use rtdb_session::placed_receipts::{AwaitAuthority, invalid_token};
 
@@ -265,7 +265,7 @@ impl Node {
         self.ensure_open()?;
         identity.authorize_database(&database, DatabaseAccess::Read)?;
         let local = self.catalog.database(&database)?;
-        let placement = SessionPlacement::new(&local);
+        let placement = PlacedSession::new(&local, local.placement_token());
         let memory = Arc::clone(self.memory());
         let service = Arc::new(NativeSessionService { node: self.clone(), identity, database: database.clone(), placement, memory });
         NativeSession::new(service, database, &self.factory.options.default_timezone, &self.run.token)
@@ -608,37 +608,13 @@ pub struct NativeSessionService {
     pub(crate) node: Node,
     pub(crate) identity: Arc<dyn SessionIdentity>,
     pub(crate) database: String,
-    placement: SessionPlacement,
+    placement: PlacedSession<Database, crate::PlacementToken>,
     memory: Arc<MemoryBudget>,
-}
-
-/// The attachment a session on a placed node was opened on, and the placement it continues.
-struct SessionPlacement {
-    attachment: parking_lot::Mutex<Weak<Database>>,
-    token: Arc<crate::PlacementToken>,
-}
-
-impl SessionPlacement {
-    fn new(attachment: &Arc<Database>) -> Self {
-        Self { attachment: parking_lot::Mutex::new(Arc::downgrade(attachment)), token: Arc::clone(attachment.placement_token()) }
-    }
-
-    /// The attachment the session reads: `current`, the one now attached at its name, once a reopen replaced the
-    /// session's in the same placement. Any other is a move, a park or a drop, which the session's commands refuse.
-    fn attachment(&self, current: Option<Arc<Database>>) -> Weak<Database> {
-        let mut attachment = self.attachment.lock();
-        if let Some(current) = current
-            && current.placement_token().continues(&self.token)
-        {
-            *attachment = Arc::downgrade(&current);
-        }
-        attachment.clone()
-    }
 }
 
 impl NativeSessionService {
     fn placement(&self) -> Weak<Database> {
-        self.placement.attachment(self.node.catalog.database(&self.database).ok())
+        self.placement.attachment(self.node.catalog.database(&self.database).ok(), |current, token| current.placement_token().continues(token))
     }
 
     fn database(&self) -> Result<Arc<Database>> {
@@ -651,26 +627,12 @@ impl NativeSessionService {
         self.while_placed(database, || self.query_context_on_attachment(database, basis, cut, cancellation)).await
     }
 
-    /// A read refused as no longer held while the node still holds the session's placement is read again, within
-    /// [`REOPEN_WAIT`]: a reopen replacing the attachment ([`Node::reopen`]), or a writer recovering or about to roll,
-    /// which answers `NoWriter` until it does, leaves the database here.
-    async fn while_placed<T, F: Future<Output = Result<T>>>(&self, database: &str, mut read: impl FnMut() -> F) -> Result<T> {
-        let deadline = self.node.runtime_now() + REOPEN_WAIT;
-        loop {
-            match read().await {
-                Err(error) if error.code == rtdb_types::NOT_HELD && self.still_placed(database, deadline).await => {}
-                read => return read,
-            }
-        }
-    }
-
-    /// Whether `database` is still held here in the session's placement, before `deadline`: once a reopen settles, or,
-    /// after a pause, while its attachment continues that placement.
-    async fn still_placed(&self, database: &str, deadline: tokio::time::Instant) -> bool {
-        if self.node.catalog.reopen_settled(database, deadline).await { return true; }
-        let token = &self.placement.token;
-        let placed = self.node.catalog.database(database).is_ok_and(|current| current.placement_token().continues(token));
-        placed && tokio::time::timeout_at(deadline, tokio::time::sleep(REOPEN_PAUSE)).await.is_ok()
+    async fn while_placed<T, F: Future<Output = Result<T>>>(&self, database: &str, read: impl FnMut() -> F) -> Result<T> {
+        self.placement.while_placed(
+            self.node.runtime_now(), read,
+            |deadline| self.node.catalog.reopen_settled(database, deadline),
+            |token| self.node.catalog.database(database).is_ok_and(|current| current.placement_token().continues(token)),
+        ).await
     }
 
     async fn query_context_on_attachment(&self, database: &str, basis: &QueryBasis<PlacedQueryCapture>, cut: CatalogReadCut,
@@ -759,7 +721,7 @@ impl SessionService<PlacedQueryCapture, OpenWrite<PlacedWrite>> for NativeSessio
         self.node.ensure_open()?;
         // A reopen of the session's own placement leaves it open: its reads wait for the replacement.
         match self.database() {
-            Err(_) if self.node.catalog.reopens(&self.database, &self.placement.token) => Ok(()),
+            Err(_) if self.node.catalog.reopens(&self.database, self.placement.token()) => Ok(()),
             attached => attached.map(drop),
         }
     }
@@ -833,11 +795,7 @@ impl SessionService<PlacedQueryCapture, OpenWrite<PlacedWrite>> for NativeSessio
 
 
 
-/// How long a command waits for a reopen of its database ([`Node::reopen`]) to attach the replacement.
-pub const REOPEN_WAIT: Duration = Duration::from_secs(10);
 
-/// How long a read refused while its placement is still held here pauses before it is read again.
-const REOPEN_PAUSE: Duration = Duration::from_millis(20);
 
 /// A reopen of a placed database ([`Node::reopen`]), ended when dropped.
 pub struct Reopen {
