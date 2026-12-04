@@ -37,7 +37,7 @@ rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_record_opening	verus	r
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_replay_pages	verus	retire	eg-multi-holder	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 787e811835	inferred	retired
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_replay_prefix	verus	retire	eg-multi-holder	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 rust/crates/db/src/commissioning/entry.rs	retained_watch_journal	verus	retire	eg-multi-holder	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 58340013f4	design	retired
-rust/crates/log/src/db_log/replay_order.rs	fold	verus	park	eg-multi-holder	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/log/src/db_log/replay_order.rs	fold	verus	park	eg-multi-holder	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_checkpoint_prefix	verus	retire	eg-multi-holder	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_multikey_replay	verus	retire	eg-multi-holder	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_record_opening	verus	retire	eg-multi-holder	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 3c2871af61	inferred	retired
@@ -69,16 +69,16 @@ rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_replay_pages	v
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_replay_prefix	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_store_read_clock	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-rust/crates/fold/src/ack.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-rust/crates/fold/src/admission_bounds.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/fold/src/ack.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+rust/crates/fold/src/admission_bounds.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/fold/src/changes.rs	retained_change_history	verus	keep	r-w2-fold	fold/src/changes.rs	design	active
 rust/crates/fold/src/codec.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
-rust/crates/fold/src/cover.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-rust/crates/fold/src/cursor_decision.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-rust/crates/fold/src/intake.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-rust/crates/fold/src/kafka.rs	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-rust/crates/fold/src/ready.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-rust/crates/fold/src/select.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/fold/src/cover.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+rust/crates/fold/src/cursor_decision.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+rust/crates/fold/src/intake.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+rust/crates/fold/src/kafka.rs	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+rust/crates/fold/src/ready.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+rust/crates/fold/src/select.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/format/src/catalog/checkpoint_files.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	retired
 rust/crates/format/src/catalog/checkpoint_files.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/format/src/certified_checkpoint.rs	certified_checkpoint	verus	retire	r-w2-fold	block catalog retired at d90bf7cfbc	design	retired
@@ -93,14 +93,14 @@ rust/crates/format/src/envelope/prost_port.rs	protobuf_wire_port	verus	keep	r-w2
 rust/crates/format/src/envelope/wire.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/format/src/envelope/wire.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
 rust/crates/format/src/publication_identity.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
-rust/crates/format/src/publication_identity.rs	certified_checkpoint	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-rust/crates/format/src/publication_identity.rs	fold	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/format/src/publication_identity.rs	certified_checkpoint	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+rust/crates/format/src/publication_identity.rs	fold	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/format/src/publication_identity.rs	local_repair	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
-rust/crates/format/src/reset_retirement_step.rs	reclaim_kernel	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/format/src/reset_retirement_step.rs	reclaim_kernel	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/format/src/reset_retirement_step.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/format/src/stage_binding.rs	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
 rust/crates/format/src/stage_journal.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
-rust/crates/format/src/trie_retirement_step.rs	reclaim_kernel	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/format/src/trie_retirement_step.rs	reclaim_kernel	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/format/src/trie_retirement_step.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/index/src/store/closure_fence/admission.rs	erase_kernel	verus	keep	r-w9-retire-docs	RTDB.Erase exact closure floor coverage (b173a4a68c)	design	active
 rust/crates/index/src/branches/store/effect_key.rs	hosted_held_index_apply	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
@@ -214,29 +214,29 @@ rust/crates/query/src/owned_range_order.rs	temporal_admission	verus	merge	r-w4-t
 rust/crates/query/src/rank_cutoff.rs	rank_cutoff	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/query/src/settings/retained_position.rs	retained_control_position	verus	move	r-w9-retire-docs	hosted platform	design	active
 rust/crates/query/src/shared_plan_entries.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
-rust/crates/reclaim/src/decision.rs	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/reclaim/src/decision.rs	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/reclaim/src/erase.rs	erase_kernel	verus	keep	r-w7-erase	RTDB.Erase	design	active
-rust/crates/replication/src/admission_step.rs	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/replication/src/admission_step.rs	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/replication/src/catalog_cut.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
-rust/crates/replication/src/catalog_cut.rs	certified_checkpoint	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-rust/crates/replication/src/catalog_cut.rs	fold	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/replication/src/catalog_cut.rs	certified_checkpoint	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+rust/crates/replication/src/catalog_cut.rs	fold	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/replication/src/checkpoint_discovery.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
-rust/crates/replication/src/maintenance_class.rs	maintenance_class	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-rust/crates/replication/src/promotion.rs	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-rust/crates/replication/src/readback_identity.rs	fold	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/replication/src/maintenance_class.rs	maintenance_class	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+rust/crates/replication/src/promotion.rs	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+rust/crates/replication/src/readback_identity.rs	fold	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/replication/src/readback_identity.rs	native_acknowledgement	verus	merge	r-w2-fold	fold	design	retired
-rust/crates/replication/src/readback_identity.rs	readback_identity	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-rust/crates/replication/src/recovery_promotion.rs	fold	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/replication/src/readback_identity.rs	readback_identity	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+rust/crates/replication/src/recovery_promotion.rs	fold	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/replication/src/recovery_promotion.rs	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	retired
-rust/crates/replication/src/recovery_promotion.rs	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/replication/src/recovery_promotion.rs	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/replication/src/repair_decision.rs	local_repair	verus	retire	r-w9-retire-docs	bounded cutover removed replay helper at bd2a85c117, archived evidence in W9-checkpoint-repair-coverage	design	retired
 rust/crates/replication/src/replay_closure_algorithm.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	retired
 rust/crates/replication/src/replay_closure_algorithm.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-rust/crates/replication/src/replay_floor.rs	fold	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/replication/src/replay_floor.rs	fold	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/replication/src/replay_floor.rs	replay_floor	verus	merge	r-w2-fold	fold	design	retired
-rust/crates/replication/src/replay_progress.rs	fold	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/replication/src/replay_progress.rs	fold	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/replication/src/replay_progress.rs	replay_progress	verus	merge	r-w2-fold	fold	design	retired
-rust/crates/replication/src/retirement_receipt.rs	reclaim_kernel	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/replication/src/retirement_receipt.rs	reclaim_kernel	verus	park	r-w2-replication	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/replication/src/retirement_receipt.rs	trie_removal_receipt	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/search/src/member_bounds.rs	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/search/src/rank_windows.rs	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active
@@ -245,7 +245,7 @@ rust/crates/server/src/multi/activation/retirement/decision.rs	replicated_termin
 rust/crates/storage/src/lease_decision.rs	read_lease	verus	retire	r-w3-storage	legacy cutoff covered by Storage regression during caller migration	design	retired
 rust/crates/storage/src/log/guarded_sample.rs	guarded_append_sample	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 rust/crates/storage/src/read_drain_decision.rs	hosted_replay_custody	verus	retire	r-w9-retire-docs	rooted provider lifetime covered by RTDB.Reclaim.Process and the handoff drain control	design	retired
-rust/crates/storage/src/remote_version_step.rs	reclaim_kernel	verus	park	r-w3-storage	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/storage/src/remote_version_step.rs	reclaim_kernel	verus	park	r-w3-storage	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/storage/src/remote_version_step.rs	s3_object_version	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/storage/src/repair_anchor_decision.rs	local_repair	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
 rust/crates/temporal/src/basis_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
@@ -271,7 +271,7 @@ rust/crates/tx/src/hosted_control/direct_plan.rs	direct_archive_plan	verus	retir
 rust/crates/tx/src/idempotency_window.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 rust/crates/tx/src/control_order.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/tx/src/resolver/footprint_grant.rs	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-rust/crates/tx/src/resolver/footprint_grant.rs	reclaim_kernel	verus	park	r-w4-temporal	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/tx/src/resolver/footprint_grant.rs	reclaim_kernel	verus	park	r-w4-temporal	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/tx/src/resolver/owned_flight_decision.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/tx/src/resolver/prepared_landing_basis.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/tx/src/resolver/resolution_candidate.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve	design	active
@@ -302,7 +302,7 @@ rust/crates/tx/src/transact/store_writer/close_cut.rs	hosted_same_incarnation_wr
 rust/crates/tx/src/transact/store_writer/close_cut.rs	retired_store_range	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/types/src/interval_step.rs	interval_intersection	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 rust/crates/types/src/journal_evidence.rs	sealed_stage_audit	verus	retire	r-w1-core	W4 cutoff preservation 218352096a; runtime helper detached by 7fc0b05ac9	design	retired
-rust/crates/types/src/term.rs	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+rust/crates/types/src/term.rs	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 rust/crates/base/src/timestamp.rs	ceiling	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
 rust/crates/base/src/timestamp.rs	temporal	verus	keep	r-w1-core	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
@@ -1198,11 +1198,11 @@ verification/verus/ceiling/laws.rs	-	verus	merge	r-w4-temporal	temporal; merged 
 verification/verus/ceiling/laws.rs	ceiling	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
 verification/verus/ceiling/proof.rs	-	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
 verification/verus/ceiling/proof.rs	ceiling	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
-verification/verus/certified_checkpoint/area.json	certified_checkpoint	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/certified_checkpoint/laws.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/certified_checkpoint/laws.rs	certified_checkpoint	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/certified_checkpoint/proof.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/certified_checkpoint/proof.rs	certified_checkpoint	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+verification/verus/certified_checkpoint/area.json	certified_checkpoint	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/certified_checkpoint/laws.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/certified_checkpoint/laws.rs	certified_checkpoint	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/certified_checkpoint/proof.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/certified_checkpoint/proof.rs	certified_checkpoint	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 verification/verus/checkpoint_discovery/area.json	-	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
 verification/verus/checkpoint_discovery/area.json	checkpoint_discovery	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
 verification/verus/checkpoint_discovery/laws.rs	-	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
@@ -1239,27 +1239,27 @@ verification/verus/erase_kernel/area.json	-	verus	keep	r-w7-erase	RTDB.Erase	des
 verification/verus/erase_kernel/area.json	erase_kernel	verus	keep	r-w7-erase	RTDB.Erase	design	active
 verification/verus/erase_kernel/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase	design	active
 verification/verus/erase_kernel/proof.rs	erase_kernel	verus	keep	r-w7-erase	RTDB.Erase	design	active
-verification/verus/fold/applied_watermark.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/fold/applied_watermark.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/fold/area.json	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/fold/journal_checkpoint.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/fold/journal_checkpoint.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/fold/journal_pages.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/fold/journal_pages.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/fold/laws.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/fold/laws.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/fold/offset_coverage.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/fold/offset_coverage.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/fold/projections.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/fold/projections.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/fold/proof.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/fold/proof.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/fold/snapshot_publication.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/fold/snapshot_publication.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/fold/transaction_completion.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/fold/transaction_completion.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/fold/writer_recovery.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/fold/writer_recovery.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+verification/verus/fold/applied_watermark.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/fold/applied_watermark.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/fold/area.json	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/fold/journal_checkpoint.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/fold/journal_checkpoint.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/fold/journal_pages.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/fold/journal_pages.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/fold/laws.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/fold/laws.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/fold/offset_coverage.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/fold/offset_coverage.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/fold/projections.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/fold/projections.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/fold/proof.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/fold/proof.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/fold/snapshot_publication.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/fold/snapshot_publication.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/fold/transaction_completion.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/fold/transaction_completion.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/fold/writer_recovery.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/fold/writer_recovery.rs	fold	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 verification/verus/footprint_grant_order/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/footprint_grant_order/area.json	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/footprint_grant_order/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
@@ -1451,12 +1451,12 @@ verification/verus/local_repair/laws.rs	-	verus	retire	r-w9-retire-docs	local an
 verification/verus/local_repair/laws.rs	local_repair	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
 verification/verus/local_repair/proof.rs	-	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
 verification/verus/local_repair/proof.rs	local_repair	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
-verification/verus/maintenance_class/README.md	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/maintenance_class/area.json	maintenance_class	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/maintenance_class/laws.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/maintenance_class/laws.rs	maintenance_class	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/maintenance_class/proof.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/maintenance_class/proof.rs	maintenance_class	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+verification/verus/maintenance_class/README.md	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/maintenance_class/area.json	maintenance_class	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/maintenance_class/laws.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/maintenance_class/laws.rs	maintenance_class	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/maintenance_class/proof.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/maintenance_class/proof.rs	maintenance_class	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 verification/verus/member_probe/area.json	-	verus	retire	eg-multi-route	historical dual-endpoint prober at 57fd618d5f (production removal at d9fdf7d43d)	design	retired
 verification/verus/member_probe/area.json	member_probe	verus	retire	eg-multi-route	historical dual-endpoint prober at 57fd618d5f (production removal at d9fdf7d43d)	design	retired
 verification/verus/member_probe/laws.rs	-	verus	retire	eg-multi-route	historical dual-endpoint prober at 57fd618d5f (production removal at d9fdf7d43d)	design	retired
@@ -1519,39 +1519,39 @@ verification/verus/read_lease/laws.rs	-	verus	retire	r-w3-storage	Serve.Lease.va
 verification/verus/read_lease/laws.rs	read_lease	verus	retire	r-w3-storage	Serve.Lease.valid remains. c394c7713d removed activation link_fresh. link_lease_valid pending.	design	retired
 verification/verus/read_lease/proof.rs	-	verus	retire	r-w3-storage	Serve.Lease.valid remains. c394c7713d removed activation link_fresh. link_lease_valid pending.	design	retired
 verification/verus/read_lease/proof.rs	read_lease	verus	retire	r-w3-storage	Serve.Lease.valid remains. c394c7713d removed activation link_fresh. link_lease_valid pending.	design	retired
-verification/verus/readback_identity/area.json	readback_identity	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/readback_identity/projection.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/readback_identity/projection.rs	readback_identity	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/readback_identity/proof.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/readback_identity/proof.rs	readback_identity	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+verification/verus/readback_identity/area.json	readback_identity	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/readback_identity/projection.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/readback_identity/projection.rs	readback_identity	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/readback_identity/proof.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/readback_identity/proof.rs	readback_identity	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 verification/verus/receiver_clock/area.json	-	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
 verification/verus/receiver_clock/area.json	receiver_clock	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
 verification/verus/receiver_clock/laws.rs	-	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
 verification/verus/receiver_clock/laws.rs	receiver_clock	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
 verification/verus/receiver_clock/proof.rs	-	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
 verification/verus/receiver_clock/proof.rs	receiver_clock	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
-verification/verus/reclaim_kernel/area.json	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+verification/verus/reclaim_kernel/area.json	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 verification/verus/reclaim_kernel/catalog_retention_laws.rs	-	verus	retire	r-w3-reclaim	block retention laws GC-1-GROUP and GC-2-LATEST lost with maintenance/src/retention.rs at 116a1d18f0; reachability collection has no block horizon	design	retired
 verification/verus/reclaim_kernel/catalog_retention_laws.rs	reclaim_kernel	verus	retire	r-w3-reclaim	block retention laws GC-1-GROUP and GC-2-LATEST lost with maintenance/src/retention.rs at 116a1d18f0; reachability collection has no block horizon	design	retired
-verification/verus/reclaim_kernel/footprint_grant_laws.rs	-	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/reclaim_kernel/footprint_grant_laws.rs	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/reclaim_kernel/laws.rs	-	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/reclaim_kernel/laws.rs	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/reclaim_kernel/proof.rs	-	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/reclaim_kernel/proof.rs	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/reclaim_kernel/provider_laws.rs	-	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/reclaim_kernel/provider_laws.rs	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/reclaim_kernel/replay_closure.md	-	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
+verification/verus/reclaim_kernel/footprint_grant_laws.rs	-	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/reclaim_kernel/footprint_grant_laws.rs	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/reclaim_kernel/laws.rs	-	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/reclaim_kernel/laws.rs	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/reclaim_kernel/proof.rs	-	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/reclaim_kernel/proof.rs	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/reclaim_kernel/provider_laws.rs	-	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/reclaim_kernel/provider_laws.rs	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/reclaim_kernel/replay_closure.md	-	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
 verification/verus/reclaim_kernel/replay_closure_laws.rs	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	retired
 verification/verus/reclaim_kernel/replay_closure_laws.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	retired
 verification/verus/reclaim_kernel/replay_closure_program.rs	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	retired
 verification/verus/reclaim_kernel/replay_closure_program.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	retired
-verification/verus/reclaim_kernel/reset_retirement_laws.rs	-	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/reclaim_kernel/reset_retirement_laws.rs	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs	-	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs	-	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+verification/verus/reclaim_kernel/reset_retirement_laws.rs	-	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/reclaim_kernel/reset_retirement_laws.rs	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs	-	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs	-	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs	reclaim_kernel	verus	park	r-w3-reclaim	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 verification/verus/recovered_writer_activation/README.md	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/recovered_writer_activation/area.json	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/recovered_writer_activation/area.json	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	retired
@@ -1605,14 +1605,14 @@ verification/verus/replayed_store_row/area.json	-	verus	retire	r-w9-retire-docs	
 verification/verus/replayed_store_row/area.json	replayed_store_row	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
 verification/verus/replayed_store_row/proof.rs	-	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
 verification/verus/replayed_store_row/proof.rs	replayed_store_row	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
-verification/verus/replica_admission/README.md	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/replica_admission/area.json	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/replica_admission/kernel_laws.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/replica_admission/kernel_laws.rs	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/replica_admission/laws.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/replica_admission/laws.rs	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
-verification/verus/replica_admission/proof.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	active
-verification/verus/replica_admission/proof.rs	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P24	design	retired
+verification/verus/replica_admission/README.md	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/replica_admission/area.json	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/replica_admission/kernel_laws.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/replica_admission/kernel_laws.rs	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/replica_admission/laws.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/replica_admission/laws.rs	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
+verification/verus/replica_admission/proof.rs	-	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	active
+verification/verus/replica_admission/proof.rs	replica_admission	verus	park	r-w2-fold	suspended: the harness mounts the classic replication crate the non-Multi deletion removes; re-register per PROOF-TASKS P25	design	retired
 verification/verus/replicated_terminal_disposal/area.json	-	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
 verification/verus/replicated_terminal_disposal/area.json	replicated_terminal_disposal	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
 verification/verus/replicated_terminal_disposal/proof.rs	-	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
