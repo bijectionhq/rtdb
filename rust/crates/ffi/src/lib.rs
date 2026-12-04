@@ -55,12 +55,52 @@ pub unsafe extern "C" fn rtdb_v1_database_attach(
     unsafe { call(error, || {
         let out = output(out)?;
         *out = 0;
-        if properties_length > 4096 { return Err(invalid("Native system properties exceed 4096 bytes")); }
-        let properties = optional_text(properties, properties_length)?.unwrap_or("{}");
-        let region = region::EmbeddedRegion::open(text(arguments, arguments_length)?, text(name, name_length)?, memory_bytes, properties)?;
+        let region = attach_region(arguments, arguments_length, name, name_length, memory_bytes, properties, properties_length)?;
         *out = handles::insert(Handle::Database(Arc::new(region::DatabaseHandle(region))))?;
         Ok(())
     }) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rtdb_v1_database_attach_scoped(
+    arguments: *const u8, arguments_length: usize, name: *const u8, name_length: usize, memory_bytes: usize,
+    properties: *const u8, properties_length: usize, out: *mut u64, scope: *mut u64, error: *mut u64,
+) -> i32 {
+    unsafe { call(error, || {
+        if out == scope { return Err(invalid("Database and scope outputs must be distinct")); }
+        let out = output(out)?;
+        *out = 0;
+        let scope = output(scope)?;
+        *scope = 0;
+        let region = attach_region(arguments, arguments_length, name, name_length, memory_bytes, properties, properties_length)?;
+        let opened_scope = scope_handle(&region)?;
+        match handles::insert(Handle::Database(Arc::new(region::DatabaseHandle(region)))) {
+            Ok(database) => {
+                *out = database;
+                *scope = opened_scope;
+                Ok(())
+            }
+            Err(error) => {
+                let _ = handles::release(opened_scope);
+                Err(error)
+            }
+        }
+    }) }
+}
+
+unsafe fn attach_region(
+    arguments: *const u8, arguments_length: usize, name: *const u8, name_length: usize, memory_bytes: usize,
+    properties: *const u8, properties_length: usize,
+) -> Result<Arc<region::EmbeddedRegion>> {
+    if properties_length > 4096 { return Err(invalid("Native system properties exceed 4096 bytes")); }
+    let properties = unsafe { optional_text(properties, properties_length)? }.unwrap_or("{}");
+    unsafe { region::EmbeddedRegion::open(text(arguments, arguments_length)?, text(name, name_length)?, memory_bytes, properties) }
+}
+
+fn scope_handle(region: &region::EmbeddedRegion) -> Result<u64> {
+    let memory = region.memory();
+    let value = rtdb_tx::RetainedBytes::new(region.serving_scope_json()?, memory)?;
+    handles::insert(Handle::Bytes(Arc::new(handles::NativeBytes { value, memory: Arc::clone(memory) })))
 }
 
 #[unsafe(no_mangle)]
@@ -70,10 +110,7 @@ pub unsafe extern "C" fn rtdb_v1_database_serving_scope(database: u64, out: *mut
         *out = 0;
         let database = handles::database(database)?;
         let _admitted = database.0.enter()?;
-        let memory = database.0.memory();
-        let bytes = database.0.serving_scope_json()?;
-        let value = rtdb_tx::RetainedBytes::new(bytes, memory)?;
-        *out = handles::insert(Handle::Bytes(Arc::new(handles::NativeBytes { value, memory: Arc::clone(memory) })))?;
+        *out = scope_handle(&database.0)?;
         Ok(())
     }) }
 }

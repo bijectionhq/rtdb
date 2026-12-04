@@ -22,15 +22,15 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, WRITER_EPOCH_STALE};
 
 /// One database served under one writer epoch: the head version the writer's seal installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ServingScope {
-    pub db: Db,
+pub struct ScopeRef {
+    pub database_id: Db,
     pub writer_epoch: u64,
 }
 
 /// A decided suspension: what every answer to it carries.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Suspension {
-    pub scope: ServingScope,
+    pub scope: ScopeRef,
     pub retry_key: Vec<u8>,
     /// The head the suspension's park fixed.
     pub fence: TerminalCut,
@@ -56,7 +56,7 @@ pub struct Resume {
 /// retired by a resume, and a call naming one is `Gone`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SuspensionRecord {
-    Suspending { scope: ServingScope, retry_key: Vec<u8>, retired_through: u64 },
+    Suspending { scope: ScopeRef, retry_key: Vec<u8>, retired_through: u64 },
     /// `non_erase_at` is the first record past the fence a reading found not to be erasure, which no resume clears.
     Suspended {
         suspension: Suspension,
@@ -75,7 +75,7 @@ pub enum WriterAdmission {
     /// Writes and calls naming the current, unretired writer epoch.
     Serving { retired_through: u64 },
     /// No commit but an erase, and no call naming a writer epoch. `fence` is absent while the suspension is decided.
-    Suspended { scope: ServingScope, fence: Option<TerminalCut>, retired_through: u64 },
+    Suspended { scope: ScopeRef, fence: Option<TerminalCut>, retired_through: u64 },
 }
 
 impl WriterAdmission {
@@ -86,7 +86,7 @@ impl WriterAdmission {
             Anomaly::new(AnomalyCategory::Conflict, WRITER_EPOCH_STALE,
                 format!("Writer epoch {writer_epoch} is outside the current serving scope"))
         } else {
-            return self.require_unsuspended();
+            return self.require_unsuspended(db);
         };
         Err(error
             .with_context("database", rtdb_types::log_address::database(db).simple().to_string().into())
@@ -96,11 +96,11 @@ impl WriterAdmission {
     }
 
     /// Refuses writer actions and commits that require an unsuspended database.
-    pub fn require_unsuspended(self) -> Result<()> {
+    pub fn require_unsuspended(self, db: &DbRef) -> Result<()> {
         match self {
             Self::Suspended { scope, fence, .. } => Err(Anomaly::suspended(
-                *scope.db.0.as_bytes(), scope.writer_epoch, fence.map(|fence| (fence.position, fence.time_micros)),
-            )),
+                *scope.database_id.0.as_bytes(), scope.writer_epoch, fence.map(|fence| (fence.position, fence.time_micros)),
+            ).with_context("pool", db.pool.as_str().into()).with_context("cell", db.cell.as_str().into())),
             Self::Serving { .. } => Ok(()),
         }
     }
@@ -122,7 +122,7 @@ pub enum SuspendStep {
     /// This suspend is decided: answer its receipt.
     Answer(Suspension),
     /// Another suspension stands or is being decided.
-    Suspended { scope: ServingScope, fence: Option<TerminalCut> },
+    Suspended { scope: ScopeRef, fence: Option<TerminalCut> },
     /// A resume is being decided: retry.
     Busy,
     /// A resume retired the scope's epoch.
@@ -143,7 +143,7 @@ pub enum ResumeStep {
     /// Nothing suspends the scope.
     Nothing,
     /// Another scope is suspended.
-    Suspended { scope: ServingScope, fence: Option<TerminalCut> },
+    Suspended { scope: ScopeRef, fence: Option<TerminalCut> },
     /// A suspend is being decided: retry.
     Busy,
     /// A resume under another retry key retired the scope's epoch.
@@ -170,7 +170,7 @@ impl SuspensionRecord {
         }
     }
 
-    pub fn suspend_step(current: Option<&SuspensionRecord>, scope: ServingScope, retry_key: &[u8]) -> SuspendStep {
+    pub fn suspend_step(current: Option<&SuspensionRecord>, scope: ScopeRef, retry_key: &[u8]) -> SuspendStep {
         let retired_through = current.map_or(0, SuspensionRecord::retired_through);
         match current {
             Some(Self::Suspended { suspension, .. }) if suspension.scope == scope && suspension.retry_key == retry_key => {
@@ -185,7 +185,7 @@ impl SuspensionRecord {
         }
     }
 
-    pub fn resume_step(current: Option<&SuspensionRecord>, scope: ServingScope, retry_key: &[u8]) -> ResumeStep {
+    pub fn resume_step(current: Option<&SuspensionRecord>, scope: ScopeRef, retry_key: &[u8]) -> ResumeStep {
         let retired_through = current.map_or(0, SuspensionRecord::retired_through);
         match current {
             Some(Self::Suspended { suspension, non_erase_at: Some(position), .. }) if suspension.scope == scope => {
@@ -304,7 +304,13 @@ impl SuspensionRegisters<'_> {
 mod tests {
     use super::*;
 
-    fn scope(writer_epoch: u64) -> ServingScope { ServingScope { db: Db(uuid::Uuid::from_u128(1)), writer_epoch } }
+    #[test]
+    fn a_suspension_scope_from_the_previous_format_is_refused() {
+        let old_scope = r#"{"db":"00000000-0000-0000-0000-000000000001","writer_epoch":4}"#;
+        assert!(serde_json::from_str::<ScopeRef>(old_scope).is_err());
+    }
+
+    fn scope(writer_epoch: u64) -> ScopeRef { ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch } }
 
     fn suspension(writer_epoch: u64, key: u8, fence: u64) -> Suspension {
         Suspension {

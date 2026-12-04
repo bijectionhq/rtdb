@@ -27,11 +27,11 @@ impl CellLifecycle {
     }
 
     pub(super) async fn wake_locked(&self, db: Db, failover: bool) -> Result<Outcome> {
-        self.wake_with_admission(db, failover, |_| Ok(())).await
+        self.wake_with_admission(db, failover, |_, _| Ok(())).await
     }
 
     pub(super) async fn wake_with_admission(
-        &self, db: Db, failover: bool, require: fn(WriterAdmission) -> Result<()>,
+        &self, db: Db, failover: bool, require: fn(WriterAdmission, &logkeeper_contract::DbRef) -> Result<()>,
     ) -> Result<Outcome> {
         self.registers.quarantines().require_clear(&self.options.cell, db).await?;
         if let Some(writer) = self.writer(db) {
@@ -53,7 +53,7 @@ impl CellLifecycle {
             }
             self.registers.quarantines().require_clear(&self.options.cell, db).await?;
             let admission = self.admission(db).await?;
-            require(admission)?;
+            require(admission, &self.db_log(db).db)?;
             match self.seal_me(db, &current).await? {
                 Ok(sealed) => return self.install(db, sealed, current.value, admission).await,
                 Err(error) => match decide::wake_refused(&error, &place, self.options.me) {

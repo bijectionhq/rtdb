@@ -4,6 +4,12 @@
 
 pub mod proto {
     include!(concat!(env!("OUT_DIR"), "/rtdb.adapter.v1.rs"));
+
+    impl ServingScope {
+        pub fn placed(scope: ScopeRef, pool: impl Into<String>, cell: impl Into<String>) -> Self {
+            Self { r#ref: Some(scope), pool: pool.into(), cell: cell.into() }
+        }
+    }
 }
 
 mod anomaly;
@@ -15,14 +21,13 @@ mod retention;
 pub mod seal_evidence;
 mod validate;
 
-/// The header a call bound to a serving writer epoch names it in, in decimal ([`proto::ServingScope`]).
 
 pub use anomaly::anomaly_refusal;
 pub use database::{DatabaseId, gone};
 pub(crate) use flight::read_refusal_frame;
 pub use feed::{FeedPage, FeedValue, select_changes};
 pub use flight::{
-    Backend, ChangePoll, ChangeResponse, ChangesBackend, EraseBackend, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome,
+    Backend, ChangePoll, ChangeResponse, ChangesBackend, EraseBackend, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, SuspensionRead,
     ReadStream, Row, Rows, SubmitBackend, SubmitResult, Verb, WriterBinding, erase_exchange, exchange,
     changes_exchange, handoff_exchange, heads_exchange, hold_exchange, lifecycle_exchange, read_exchange, submit_exchange,
 };

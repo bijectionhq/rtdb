@@ -1,5 +1,6 @@
 use rtdb_fold::meta::{Restore, RestoreScopeChange};
 use rtdb_store::directory::{Cell, Db, Pool};
+use rtdb_store::directory::registers::suspension::ScopeRef;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::{self, Outcome, Place};
@@ -68,7 +69,7 @@ impl CellLifecycle {
         let successor_epoch = version.0.checked_add(1)
             .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-epoch", "The restore head version is exhausted"))?;
         let scope_change = RestoreScopeChange {
-            retry_digest, predecessor_epoch: predecessor.writer_epoch, successor_epoch,
+            retry_digest, predecessor_epoch: predecessor.r#ref.writer_epoch, successor_epoch,
             pool: predecessor.pool.to_string(), cell: predecessor.cell.to_string(), cut_time_micros: None,
         };
         let restored = self.storage.cold_restore(db, log, as_of_micros, version, scope_change).await?;
@@ -87,7 +88,7 @@ fn unchanged(scope: ServingScope) -> RestoreReceipt {
 fn receipt(db: Db, restore: Restore) -> Result<RestoreReceipt> {
     let scope = restore.scope_change.ok_or_else(|| Anomaly::fault("rtdb.multi/restore-scope", "The recorded restore has no scope transition"))?;
     let at = |writer_epoch| ServingScope {
-        database_id: db, writer_epoch, pool: Pool::new(&scope.pool), cell: Cell::new(&scope.cell),
+        r#ref: ScopeRef { database_id: db, writer_epoch }, pool: Pool::new(&scope.pool), cell: Cell::new(&scope.cell),
     };
     Ok(RestoreReceipt {
         predecessor: at(scope.predecessor_epoch),

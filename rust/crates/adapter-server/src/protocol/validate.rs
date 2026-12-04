@@ -675,9 +675,18 @@ pub(super) fn serving_scope_request(request: &proto::ServingScopeRequest) -> Res
     database(&request.database_id)
 }
 
-pub(super) fn serving_scope_reply<'a>(scope: Option<&'a proto::ServingScope>, database: &[u8]) -> Result<&'a proto::ServingScope, Status> {
-    scope.filter(|scope| scope.database_id.as_ref() == database && !scope.pool.is_empty() && !scope.cell.is_empty())
+pub(super) fn serving_scope_reply<'a>(scope: Option<&'a proto::ServingScope>, database: &[u8]) -> Result<&'a proto::ScopeRef, Status> {
+    scope.filter(|scope| !scope.pool.is_empty() && !scope.cell.is_empty())
+        .and_then(|scope| scope.r#ref.as_ref())
+        .filter(|reference| reference.database_id.as_ref() == database)
         .ok_or_else(|| Status::internal("adapter reply omitted the database's serving scope"))
+}
+
+pub(super) fn matching_scope(answer: Option<&proto::ServingScope>, asked: Option<&proto::ScopeRef>) -> Result<(), Status> {
+    let asked = asked.ok_or_else(|| Status::internal("adapter request omitted its scope reference"))?;
+    let actual = serving_scope_reply(answer, &asked.database_id)?;
+    if actual != asked { return Err(Status::internal("adapter reply names another scope reference")); }
+    Ok(())
 }
 
 pub(super) fn restore(request: &proto::RestoreRequest) -> Result<(), Status> {
@@ -689,9 +698,10 @@ pub(super) fn restore(request: &proto::RestoreRequest) -> Result<(), Status> {
     )
 }
 
-fn scope(scope: Option<&proto::ServingScope>) -> Result<&proto::ServingScope, Status> {
+fn scope(scope: Option<&proto::ScopeRef>) -> Result<&proto::ScopeRef, Status> {
     let scope = scope.ok_or_else(|| Status::invalid_argument("adapter suspension requests name their serving scope"))?;
     database(&scope.database_id)?;
+    require(scope.writer_epoch > 0, "adapter scope reference requires an installed writer epoch")?;
     Ok(scope)
 }
 
@@ -713,9 +723,10 @@ pub(super) fn resume(request: &proto::ResumeRequest) -> Result<(), Status> {
 /// database with an exact seal that verifies with nothing else: its genesis inlined, signed under that genesis's segment
 /// key, of the batch holding the cut. Only a fence at position zero, which no batch holds, carries none.
 pub(super) fn suspension_receipt(
-    receipt: &proto::SuspensionReceipt, asked: Option<&proto::ServingScope>, retry_key: Option<&[u8]>,
+    receipt: &proto::SuspensionReceipt, asked: Option<&proto::ScopeRef>, retry_key: Option<&[u8]>,
 ) -> Result<(), Status> {
-    if receipt.scope.as_ref() != asked || retry_key.is_some_and(|key| key != &receipt.retry_key[..]) {
+    matching_scope(receipt.scope.as_ref(), asked)?;
+    if retry_key.is_some_and(|key| key != &receipt.retry_key[..]) {
         return Err(Status::internal("adapter suspend answered another scope or retry key"));
     }
     let database: &[u8] = asked.map_or(&[], |scope| &scope.database_id[..]);
@@ -729,11 +740,10 @@ pub(super) fn suspension_receipt(
 pub(super) fn resumption_receipt(receipt: &proto::ResumptionReceipt, asked: &proto::ResumeRequest) -> Result<(), Status> {
     let suspension = receipt.suspension.as_ref().ok_or_else(|| Status::internal("adapter resume names no suspension"))?;
     suspension_receipt(suspension, asked.scope.as_ref(), None)?;
-    let (Some(scope), Some(successor)) = (asked.scope.as_ref(), receipt.successor.as_ref()) else {
-        return Err(Status::internal("adapter resume names no successor scope"));
-    };
+    let scope = scope(asked.scope.as_ref())?;
+    let successor = serving_scope_reply(receipt.successor.as_ref(), &scope.database_id)?;
     let fence = suspension.fence_cut.as_ref().map_or(0, |cut| cut.position);
-    if receipt.retry_key != asked.retry_key || successor.database_id != scope.database_id || successor.writer_epoch <= scope.writer_epoch
+    if receipt.retry_key != asked.retry_key || successor.writer_epoch <= scope.writer_epoch
         || receipt.resumed_cut.as_ref().is_none_or(|cut| cut.position < fence)
     {
         return Err(Status::internal("adapter resume answered another scope, key or cut"));
@@ -772,7 +782,8 @@ pub(super) fn unbind_source(request: &proto::UnbindSourceRequest) -> Result<(), 
 pub(super) fn restore_done(done: &proto::RestoreDone, database_id: &[u8], keeps: bool) -> Result<(), Status> {
     let predecessor = serving_scope_reply(done.predecessor.as_ref(), database_id)?;
     let successor = serving_scope_reply(done.successor.as_ref(), database_id)?;
-    let placement = predecessor.pool == successor.pool && predecessor.cell == successor.cell;
+    let placement = done.predecessor.as_ref().zip(done.successor.as_ref())
+        .is_some_and(|(predecessor, successor)| predecessor.pool == successor.pool && predecessor.cell == successor.cell);
     let marked = match (&done.restored, &done.cut_evidence) {
         (None, None) => predecessor == successor,
         (Some(marker), Some(evidence)) => {
@@ -804,11 +815,11 @@ mod restore_tests {
     #[test]
     fn a_rewind_advances_the_epoch_and_proves_its_surviving_cut() {
         let database_id: bytes::Bytes = vec![1; 16].into();
-        let scope = proto::ServingScope { database_id: database_id.clone(), writer_epoch: 7, pool: "p".into(), cell: "c".into() };
+        let scope = proto::ServingScope::placed(proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 7 }, "p", "c");
         let mut done = proto::RestoreDone { predecessor: Some(scope.clone()), successor: Some(scope), ..Default::default() };
         assert!(restore_done(&done, &database_id, false).is_ok());
         assert!(restore_done(&done, &database_id, true).is_err());
-        done.successor.as_mut().unwrap().writer_epoch += 1;
+        done.successor.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch += 1;
         assert!(restore_done(&done, &database_id, false).is_err());
         done.restored = Some(proto::ChangesRestored { cap: Some(3), at: Some(9), cap_time_micros: None });
         assert!(restore_done(&done, &database_id, false).is_err());
@@ -900,7 +911,7 @@ mod seal_terminal_tests {
             database_id: vec![3; 16].into(),
             at: Some(proto::Cut { database_id: parent.clone(), position, time_micros: None }),
             sealed: Some(sealed),
-            scope: Some(proto::ServingScope { database_id: vec![3; 16].into(), writer_epoch: 1, pool: "p".into(), cell: "c".into() }),
+            scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id: vec![3; 16].into(), writer_epoch: 1 }, "p", "c")),
         };
         assert!(forked(&reply(3, exact.clone()), &parent, 3).is_ok());
         assert!(forked(&reply(3, other_batch), &parent, 3).is_err(), "the seal is of the batch holding the fork's cut");
@@ -939,8 +950,12 @@ mod suspension_tests {
 
     const DATABASE: [u8; 16] = [1; 16];
 
-    fn scope(writer_epoch: u64) -> proto::ServingScope {
-        proto::ServingScope { database_id: DATABASE.to_vec().into(), writer_epoch, ..Default::default() }
+    fn scope(writer_epoch: u64) -> proto::ScopeRef {
+        proto::ScopeRef { database_id: DATABASE.to_vec().into(), writer_epoch }
+    }
+
+    fn placed(writer_epoch: u64) -> proto::ServingScope {
+        proto::ServingScope::placed(scope(writer_epoch), "p", "c")
     }
 
     fn cut(position: u64) -> proto::Cut {
@@ -958,7 +973,7 @@ mod suspension_tests {
 
     fn receipt(fence: u64, sealed: Option<proto::SealEvidence>) -> proto::SuspensionReceipt {
         proto::SuspensionReceipt {
-            scope: Some(scope(4)), retry_key: vec![9; 16].into(), fence_cut: Some(cut(fence)), cut_evidence: None, sealed,
+            scope: Some(placed(4)), retry_key: vec![9; 16].into(), fence_cut: Some(cut(fence)), cut_evidence: None, sealed,
         }
     }
 
@@ -993,7 +1008,7 @@ mod suspension_tests {
         let asked = proto::ResumeRequest { scope: Some(scope(4)), retry_key: vec![8; 16].into() };
         let resumed = |successor: u64, at: u64, sealed| proto::ResumptionReceipt {
             suspension: Some(receipt(7, Some(exact(&writer, 3, 7)))),
-            successor: Some(scope(successor)), retry_key: asked.retry_key.clone(), resumed_cut: Some(cut(at)), sealed,
+            successor: Some(placed(successor)), retry_key: asked.retry_key.clone(), resumed_cut: Some(cut(at)), sealed,
         };
         assert!(resumption_receipt(&resumed(6, 7, Some(exact(&writer, 3, 7))), &asked).is_ok());
         assert!(resumption_receipt(&resumed(6, 9, Some(exact(&writer, 7, 9))), &asked).is_ok(), "erases moved the head past the fence");
@@ -1008,7 +1023,17 @@ mod suspension_tests {
         assert!(suspend(&proto::SuspendRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into() }).is_ok());
         assert!(suspend(&proto::SuspendRequest { scope: None, retry_key: vec![9; 16].into() }).is_err());
         assert!(suspend(&proto::SuspendRequest { scope: Some(scope(4)), retry_key: vec![9; 4].into() }).is_err());
-        assert!(read_suspension(&proto::ReadSuspensionRequest { scope: Some(proto::ServingScope { database_id: vec![1; 3].into(), writer_epoch: 4, ..Default::default() }) }).is_err());
+        assert!(read_suspension(&proto::ReadSuspensionRequest { scope: Some(proto::ScopeRef { database_id: vec![1; 3].into(), writer_epoch: 4 }) }).is_err());
         assert!(resume(&proto::ResumeRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into() }).is_ok());
+    }
+
+    #[test]
+    fn suspension_matching_uses_the_reference_and_requires_placement_in_replies() {
+        let reference = scope(4);
+        let placed_elsewhere = proto::ServingScope::placed(reference.clone(), "other-pool", "other-cell");
+        assert!(matching_scope(Some(&placed_elsewhere), Some(&reference)).is_ok());
+        assert!(matching_scope(Some(&placed_elsewhere), Some(&scope(5))).is_err());
+        let empty = proto::ServingScope::placed(reference.clone(), "", "");
+        assert!(matching_scope(Some(&empty), Some(&reference)).is_err());
     }
 }

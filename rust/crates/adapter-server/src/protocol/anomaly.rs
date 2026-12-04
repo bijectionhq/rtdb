@@ -6,7 +6,7 @@ use rtdb_types::{
 };
 
 use crate::protocol::proto::{
-    Cut, Empty, ServingScope,
+    Cut, Empty, ScopeRef, ServingScope,
     refusal::{Fenced, Gone, GoneCause, OutOfWindow, OverloadDimension, Overloaded, Reason, Suspended, Unsupported, WriterEpochStale},
 };
 
@@ -89,18 +89,17 @@ fn serving_scope(error: &Anomaly) -> Option<ServingScope> {
     let hex = error.context.get("database")?.as_str()?;
     let database: Vec<u8> = (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok()).collect::<Option<_>>()?;
     if database.len() != 16 { return None; }
-    Some(ServingScope {
-        database_id: database.into(),
-        writer_epoch: error.context.get("writer-epoch")?.as_u64()?,
-        pool: error.context.get("pool").and_then(|pool| pool.as_str()).unwrap_or_default().into(),
-        cell: error.context.get("cell").and_then(|cell| cell.as_str()).unwrap_or_default().into(),
-    })
+    let reference = ScopeRef { database_id: database.into(), writer_epoch: error.context.get("writer-epoch")?.as_u64()? };
+    let pool = error.context.get("pool")?.as_str()?;
+    let cell = error.context.get("cell")?.as_str()?;
+    Some(ServingScope::placed(reference, pool, cell))
 }
 
 fn suspended(error: &Anomaly) -> Option<Reason> {
     let scope = serving_scope(error)?;
+    let reference = scope.r#ref.as_ref()?;
     let fence_cut = error.context.get("fence-position").and_then(|position| position.as_u64()).map(|position| Cut {
-        database_id: scope.database_id.clone(),
+        database_id: reference.database_id.clone(),
         position,
         time_micros: error.context.get("fence-time").and_then(|time| time.as_i64()),
     });
@@ -145,15 +144,17 @@ mod tests {
     #[test]
     fn a_suspended_anomaly_names_its_scope_and_its_fence_once_decided() {
         let database = [7; 16];
-        let decided = Anomaly::suspended(database, 9, Some((40, Some(4_000))));
+        let suspended = |fence| Anomaly::suspended(database, 9, fence)
+            .with_context("pool", "p".into()).with_context("cell", "c".into());
+        let decided = suspended(Some((40, Some(4_000))));
         assert_eq!(anomaly_refusal(&decided), Some(Reason::Suspended(Suspended {
-            scope: Some(ServingScope { database_id: bytes::Bytes::copy_from_slice(&database), writer_epoch: 9, ..Default::default() }),
+            scope: Some(ServingScope::placed(ScopeRef { database_id: bytes::Bytes::copy_from_slice(&database), writer_epoch: 9 }, "p", "c")),
             fence_cut: Some(Cut { database_id: bytes::Bytes::copy_from_slice(&database), position: 40, time_micros: Some(4_000) }),
         })));
-        let deciding = Anomaly::suspended(database, 9, None);
+        let deciding = suspended(None);
         let Some(Reason::Suspended(suspended)) = anomaly_refusal(&deciding) else { panic!("a suspension being decided is Suspended") };
         assert_eq!(suspended.fence_cut, None, "no fence before the suspension is decided");
-        let unfenced_genesis = Anomaly::suspended(database, 9, Some((0, None)));
+        let unfenced_genesis = suspended(Some((0, None)));
         let Some(Reason::Suspended(at_zero)) = anomaly_refusal(&unfenced_genesis) else { panic!("Suspended") };
         assert_eq!(at_zero.fence_cut.map(|cut| (cut.position, cut.time_micros)), Some((0, None)));
     }

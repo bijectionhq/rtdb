@@ -60,7 +60,7 @@ impl CellLifecycle {
         self.registers.quarantines().require_clear(&self.options.cell, db).await?;
         let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
         let admission = self.admission(db).await?;
-        admission.require_unsuspended()?;
+        admission.require_unsuspended(&self.db_log(db).db)?;
         if self.held.lock().contains_key(&db) {
             return Ok(Outcome::Writing { db });
         }

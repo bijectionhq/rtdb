@@ -573,6 +573,7 @@ The register of formats:
 | 102 | Folded restores retain their scope transition and the cut time for retry. The restore retry reply carries both scopes and evidence of the surviving cut. Format 101 roots and old restore receipts are refused. |
 | 103 | Drop records and successful retry replies carry the first caller label. A deadline-only record or reply is refused. |
 | 104 | The directory head object stores its writer installation epoch beside the canonical Logkeeper head. In-place segment rolls preserve the epoch in the same CAS. Earlier head records are refused. |
+| 105 | Lifecycle replies encode the database id and writer epoch as a nested scope reference. The suspension register stores that reference by database id. Flat scope receipts and suspension records from the previous format are refused. |
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

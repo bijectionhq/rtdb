@@ -432,11 +432,14 @@ impl AdapterLifecycleRoute for RecordedLifecycle {
 }
 
 fn created_scope() -> proto::ServingScope {
-    proto::ServingScope { database_id: TENANT.to_wire(), writer_epoch: 1, pool: "p".into(), cell: "c".into() }
+    proto::ServingScope::placed(proto::ScopeRef { database_id: TENANT.to_wire(), writer_epoch: 1 }, "p", "c")
 }
 
 fn admin_scope() -> admin::ServingScope {
-    admin::ServingScope { database_id: TENANT.to_wire().to_vec(), writer_epoch: 1, pool: "p".into(), cell: "c".into() }
+    admin::ServingScope {
+        r#ref: Some(admin::ScopeRef { database_id: TENANT.to_wire().to_vec(), writer_epoch: 1 }),
+        pool: "p".into(), cell: "c".into(),
+    }
 }
 
 const DROPPED_DEADLINE: i64 = 1_000_000 + 30 * 24 * 3600 * 1_000_000;
@@ -515,7 +518,7 @@ impl rtdb_adapter_server::protocol::LifecycleBackend for BoundLifecycle {
     async fn bind_source(&self, _: proto::BindSourceRequest) -> Outcome<proto::SourceBound> { unreachable!() }
     async fn unbind_source(&self, _: proto::UnbindSourceRequest) -> Outcome<proto::SourceUnbound> { unreachable!() }
     async fn suspend(&self, _: proto::SuspendRequest) -> Outcome<proto::SuspensionReceipt> { unreachable!() }
-    async fn read_suspension(&self, _: proto::ReadSuspensionRequest) -> Outcome<Option<proto::SuspensionReceipt>> { unreachable!() }
+    async fn read_suspension(&self, _: proto::ReadSuspensionRequest) -> Outcome<rtdb_adapter_server::protocol::SuspensionRead> { unreachable!() }
     async fn resume(&self, _: proto::ResumeRequest) -> Outcome<proto::ResumptionReceipt> { unreachable!() }
 }
 
@@ -557,7 +560,7 @@ mod writer_scope {
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::MultiServing;
     use rtdb_store::directory::{Cell, Db, FileStore, Put, Registers, registers::{
-        suspension::{Resume, ServingScope, Suspension, SuspensionRecord}, terminal::TerminalCut,
+        suspension::{Resume, ScopeRef, Suspension, SuspensionRecord}, terminal::TerminalCut,
     }};
     use rtdb_testkit::placed::TestCell;
     use rtdb_types::Timestamp;
@@ -608,12 +611,9 @@ mod writer_scope {
     }
 
     fn scope(epoch: u64) -> Option<proto::ServingScope> {
-        Some(proto::ServingScope {
-            database_id: TENANT.to_wire(),
-            writer_epoch: epoch,
-            pool: "pool".into(),
-            cell: "cell".into(),
-        })
+        Some(proto::ServingScope::placed(
+            proto::ScopeRef { database_id: TENANT.to_wire(), writer_epoch: epoch }, "pool", "cell",
+        ))
     }
 
     async fn scoped_exchange(client: &mut Client, epoch: u64, command: &str, body: impl Message) -> Bytes {
@@ -684,7 +684,7 @@ mod writer_scope {
         let db = Db(DATABASE);
         let cut = TerminalCut { position: 0, time_micros: None };
         let suspension = Suspension {
-            scope: ServingScope { db, writer_epoch: epoch }, retry_key: vec![1; 16],
+            scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16],
             fence: cut, frame_digest: None, sealed: None,
         };
         let resumed = SuspensionRecord::Resumed {
@@ -943,7 +943,7 @@ mod erase {
     #[tokio::test]
     async fn while_suspended_a_call_naming_the_writer_epoch_is_suspended_and_an_erase_under_the_erase_authority_is_recorded() {
         use rtdb_store::directory::Db;
-        use rtdb_store::directory::registers::suspension::{ServingScope, WriterAdmission};
+        use rtdb_store::directory::registers::suspension::{ScopeRef, WriterAdmission};
         use rtdb_store::directory::registers::terminal::TerminalCut;
 
         let running = Running::start_with_options(
@@ -967,7 +967,7 @@ mod erase {
         let written = serving.database().lock().await.writes().transact(&request(1, vec![put("ints", &ids), erasable("ints")])).await.unwrap();
         let fence = written.basis.position();
         serving.database().lock().await.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
-            scope: ServingScope { db: Db(DATABASE), writer_epoch: 1 },
+            scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
             fence: Some(TerminalCut { position: fence, time_micros: None }),
             retired_through: 0,
         });
@@ -982,7 +982,7 @@ mod erase {
         let [_, reply] = response.as_slice() else { panic!("expected the schema and one Erase reply") };
         match proto::EraseReply::decode(reply.app_metadata.clone()).unwrap().outcome.unwrap() {
             erase_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Suspended(suspended)), .. }) => {
-                assert_eq!(suspended.scope.map(|scope| scope.writer_epoch), Some(1));
+                assert_eq!(suspended.scope.and_then(|scope| scope.r#ref).map(|reference| reference.writer_epoch), Some(1));
                 assert_eq!(suspended.fence_cut.map(|cut| cut.position), Some(fence));
             }
             other => panic!("an erase the suspended serving epoch sends is its output, and is refused: {other:?}"),

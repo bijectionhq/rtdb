@@ -1504,6 +1504,8 @@ rule CollectDropDeadline {
 rule NoCommitAfterASuspensionReceipt {
     -- A suspension is hard: from its receipt until the resume that clears it, nothing commits to the database under any writer epoch on any node, but an erase under the erase authority.
     -- A serving scope identifies a database, its writer epoch, its pool and its cell.
+    -- A scoped request names the database and writer epoch as a scope reference.
+    -- Receipts carry the pool and cell of their scope reference, and matching uses the database and epoch.
     -- The adapter authorizes the scope lookup as a database read and reads its epoch from the directory head object.
     -- A hot head stores the version that installed its writer and carries it unchanged across that writer's segment rolls.
     -- A parked head uses its directory version as its epoch.

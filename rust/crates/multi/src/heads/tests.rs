@@ -182,9 +182,9 @@ async fn serving_scope_reads_only_the_head_register_of_the_authorized_database()
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
 
     let scope = route.bind(reader(&["parked"]).await, None).serving_scope(id.clone()).await.unwrap();
-    assert_eq!(scope, proto::ServingScope {
-        database_id: id, writer_epoch: before.version.0, pool: "pool".into(), cell: "cell".into(),
-    });
+    assert_eq!(scope, proto::ServingScope::placed(
+        proto::ScopeRef { database_id: id, writer_epoch: before.version.0 }, "pool", "cell",
+    ));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
     let after = fixture.log.head(&address(db)).await.unwrap().unwrap();
     assert_eq!(after.version, before.version);
@@ -357,25 +357,22 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     let tip = WriterSeal { genesis: writer.segment().genesis, seal: None };
     let held: Arc<dyn LocalTips> = Arc::new(HeldTip(db, tip, hot.version.0));
     fixture.heads.attach(Arc::downgrade(&held));
-    let current = route.bind(Arc::clone(&principal), Some(before.writer_epoch)).heads(vec![query.clone()]).await.unwrap();
+    let current = route.bind(Arc::clone(&principal), Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(vec![query.clone()]).await.unwrap();
     assert!(matches!(current[0].head, Some(Kind::Awake(_))));
 
     let successor = fixture.log.seal(&database, rolled.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
     let new_scope = route.bind(Arc::clone(&principal), None).serving_scope(query.database_id.clone()).await.unwrap();
-    assert_eq!(new_scope.writer_epoch, successor.version.0);
-    assert!(new_scope.writer_epoch > before.writer_epoch);
-    let stale = route.bind(principal, Some(before.writer_epoch)).heads(vec![query]).await.unwrap();
-    assert_eq!(stale[0].head, Some(refused_scope(db, new_scope.writer_epoch)));
+    assert_eq!(new_scope.r#ref.as_ref().unwrap().writer_epoch, successor.version.0);
+    assert!(new_scope.r#ref.as_ref().unwrap().writer_epoch > before.r#ref.as_ref().unwrap().writer_epoch);
+    let stale = route.bind(principal, Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(vec![query]).await.unwrap();
+    assert_eq!(stale[0].head, Some(refused_scope(db, new_scope.r#ref.as_ref().unwrap().writer_epoch)));
 }
 
 fn refused_scope(db: Db, epoch: u64) -> Kind {
     refused(Reason::WriterEpochStale(proto::refusal::WriterEpochStale {
-        current_scope: Some(proto::ServingScope {
-            database_id: Bytes::copy_from_slice(db.0.as_bytes()),
-            writer_epoch: epoch,
-            pool: "pool".into(),
-            cell: "cell".into(),
-        }),
+        current_scope: Some(proto::ServingScope::placed(
+            proto::ScopeRef { database_id: Bytes::copy_from_slice(db.0.as_bytes()), writer_epoch: epoch }, "pool", "cell",
+        )),
     }))
 }
 

@@ -118,7 +118,7 @@ async fn a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it
     tokio::time::sleep(MEMBER_TTL + Q * 2).await;
 
     let successor = second.lifecycle().serving_scope(db).await.unwrap();
-    assert!(successor.writer_epoch > predecessor.writer_epoch);
+    assert!(successor.r#ref.writer_epoch > predecessor.r#ref.writer_epoch);
     let session = second.session(db).await.unwrap();
     let Head::Hot { writer, .. } = head(&second, db).await else { panic!("the failover sealed a Hot head") };
     assert_ne!(writer, killed, "the head names the second node");
@@ -155,8 +155,8 @@ async fn a_parked_database_wakes_on_another_node_with_every_write() {
     assert!(first.agent().held().is_empty(), "the parking node no longer writes it");
 
     let Verdict::Accept { scope } = second.wake(db).await.unwrap() else { panic!("expected a wake") };
-    assert_eq!(scope.database_id, db);
-    assert_eq!(scope.writer_epoch, second.head_version(db).await.unwrap().1.0);
+    assert_eq!(scope.r#ref.database_id, db);
+    assert_eq!(scope.r#ref.writer_epoch, second.head_version(db).await.unwrap().1.0);
     assert_eq!((scope.pool.as_str(), scope.cell.as_str()), (POOL, support::CELL));
     let session = second.session(db).await.unwrap();
     assert!(matches!(head(&second, db).await, Head::Hot { .. }));
@@ -809,7 +809,7 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
 
     let started = std::time::Instant::now();
     let mut phases = Vec::new();
-    assert!(matches!(first.handoff(db, &second).await.unwrap(), Verdict::Accept { scope } if scope.database_id == db && scope.writer_epoch == 3), "the successor seals at v=3");
+    assert!(matches!(first.handoff(db, &second).await.unwrap(), Verdict::Accept { scope } if scope.r#ref.database_id == db && scope.r#ref.writer_epoch == 3), "the successor seals at v=3");
     phases.push(("handoff", started.elapsed()));
     let fenced = g1.members.iter().filter(|member| cell.keepers().state(member.keeper, s1).is_some_and(|state| state.fenced)).count();
     assert!(fenced >= 2, "a quorum fenced S1 ({fenced} of 3)");

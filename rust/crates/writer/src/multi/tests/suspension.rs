@@ -1,5 +1,5 @@
 use rtdb_store::directory::Db;
-use rtdb_store::directory::registers::suspension::{ServingScope, WriterAdmission};
+use rtdb_store::directory::registers::suspension::{ScopeRef, WriterAdmission};
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_types::{GONE, SUSPENDED, WRITER_EPOCH_STALE};
 
@@ -15,7 +15,7 @@ async fn suspended_writer(cell: &Cell) -> (MultiDatabase, u64) {
     writer.writes().transact(&put(3, 3, "before")).await.unwrap();
     let fence = writer.head().cut().basis.position();
     writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
-        scope: ServingScope { db: Db(DATABASE), writer_epoch: 1 },
+        scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
         fence: Some(TerminalCut { position: fence, time_micros: None }),
         retired_through: 0,
     });
@@ -158,14 +158,14 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
     writer.seat_lifecycle().admit_writes(WriterAdmission::Serving { retired_through: 0 });
     let slipped = writer.writes().transact(&put(5, 5, "slipped through")).await.unwrap().basis.position();
     writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
-        scope: ServingScope { db: Db(DATABASE), writer_epoch: 1 }, fence: Some(TerminalCut { position: fence, time_micros: None }), retired_through: 0,
+        scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 }, fence: Some(TerminalCut { position: fence, time_micros: None }), retired_through: 0,
     });
     let Some(SegmentReading::NonErase { position, .. }) = writer.write_view().read_suspended(ReadTo::Head).await.unwrap() else {
         panic!("a put is not erasure")
     };
     assert_eq!(position, slipped);
     writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
-        scope: ServingScope { db: Db(DATABASE), writer_epoch: 1 }, fence: None, retired_through: 0,
+        scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 }, fence: None, retired_through: 0,
     });
     assert_eq!(writer.write_view().read_suspended(ReadTo::Head).await.unwrap(), None, "nothing is read while the suspension is decided");
     assert_eq!(writer.drop_limit().0, u64::MAX, "and nothing holds a drop");

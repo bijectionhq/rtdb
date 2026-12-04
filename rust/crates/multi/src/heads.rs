@@ -279,12 +279,9 @@ impl HeadsBackend for BoundHeads {
             Err(error) => return Err(refusal(&log_error(error))),
         };
         if matches!(head.value, Head::End { .. }) { return Err(gone(GoneCause::Unspecified)); }
-        Ok(proto::ServingScope {
-            database_id,
-            writer_epoch: epoch,
-            pool: pool.to_string(),
-            cell: self.heads.cell.to_string(),
-        })
+        Ok(proto::ServingScope::placed(
+            proto::ScopeRef { database_id, writer_epoch: epoch }, pool.as_str(), self.heads.cell.as_str(),
+        ))
     }
 }
 

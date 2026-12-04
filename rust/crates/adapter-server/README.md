@@ -20,6 +20,7 @@ Counters occupy a separate signed i64 column.
 | `heads` | none | 1 per batch of up to 1024 databases, waking none |
 | `create`, `drop`, `fork`, `restore`, `bind_source`, `unbind_source`, `suspend`, `resume` | none | 1 per lifecycle action |
 | `read_suspension` | none | 1 per scope, waking none |
+| `serving_scope` | none | 1 directory scope per database, waking none |
 
 Every request names its database by its 16-byte database id; the server never infers it from the connection's name or SNI.
 A request built for a database that reaches a name now bound to another is refused `Gone{REBOUND}`, rescoped to the database the name now names.
@@ -100,6 +101,11 @@ A create, fork or kept restore whose name another database holds or is moving re
 A create's `SourceSpec` is bound by the new database's writer before its name binds, so the create exists bound to its source or not at all.
 `drop` answers `Dropped` with its legal deadline `unreadable_by_micros`, which the database's first drop recorded: the keepers' witnessed time it was admitted plus the 30-day legal erasure bound, the same on every retry.
 `bind_source` binds the database's external source, at an explicit cursor or from upstream's start, replacing the one it runs, and `unbind_source` stops it; both run on the database's writer, waking it.
+
+`serving_scope` authorizes a database read and returns the scope in its directory head.
+A hot scope keeps its writer epoch across in-place segment rolls.
+Scoped lifecycle requests carry a `ScopeRef` containing the database id and writer epoch.
+Replies and receipts carry that reference with its pool and cell in `ServingScope`.
 
 `suspend` is hard: once its receipt is sent, nothing commits to the database until a `resume`, under any writer epoch on any node.
 It names a `ServingScope`, the database and the writer epoch a submit's binding and a handoff carry, which is the database's writer epoch or one it ran under before it parked; a later one refuses `Fenced`.

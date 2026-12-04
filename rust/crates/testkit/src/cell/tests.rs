@@ -1867,7 +1867,7 @@ async fn a_terminal_seal_of_an_awake_database_parks_it_and_checks_the_exact_head
 // Hard suspension
 
 mod suspension {
-    use rtdb_store::directory::registers::suspension::{ServingScope, SuspensionRecord, WriterAdmission};
+    use rtdb_store::directory::registers::suspension::{ScopeRef, SuspensionRecord, WriterAdmission};
 
     use super::*;
     use rtdb_cell::lifecycle::SUSPENSION_UNREAD;
@@ -1936,7 +1936,7 @@ mod suspension {
         let db = created(&x, "n").await;
         assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
         let epoch = x.lifecycle.version(db).expect("x writes it").0;
-        let (outcome, answer) = x.lifecycle.suspend("n", epoch, vec![9; 16]).await.expect("suspend");
+        let (outcome, answer) = x.lifecycle.suspend("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![9; 16]).await.expect("suspend");
         assert_eq!(outcome, Outcome::Done);
         Suspended { storage, registers, shared, x_log, x, y, db, epoch, answer: answer.expect("the suspend reached its register") }
     }
@@ -1945,7 +1945,7 @@ mod suspension {
     async fn a_suspend_parks_the_database_and_a_wake_on_another_node_installs_no_serving_writer() {
         let Suspended { storage, x, y, db, epoch, answer, .. } = suspended().await;
         let SuspensionAnswer::Suspended { suspension } = answer else { panic!("{answer:?}") };
-        assert_eq!(suspension.scope, ServingScope { db, writer_epoch: epoch });
+        assert_eq!(suspension.scope, ScopeRef { database_id: db, writer_epoch: epoch });
         assert!(matches!(head(&x.log, db).await.value, Head::Cold { .. }), "the suspension parked the database");
         assert!(x.lifecycle.writing().is_empty());
 
@@ -1959,12 +1959,12 @@ mod suspension {
     #[tokio::test]
     async fn a_retried_suspend_answers_the_same_receipt_and_any_other_is_refused() {
         let Suspended { x, db, epoch, answer, .. } = suspended().await;
-        let (_, again) = x.lifecycle.suspend("n", epoch, vec![9; 16]).await.expect("suspend again");
+        let (_, again) = x.lifecycle.suspend("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![9; 16]).await.expect("suspend again");
         assert_eq!(again, Some(answer.clone()), "a retry under the same key answers the same receipt");
         let SuspensionAnswer::Suspended { suspension } = answer else { panic!("Suspended") };
-        let (_, other) = x.lifecycle.suspend("n", epoch, vec![1; 16]).await.expect("suspend under another key");
+        let (_, other) = x.lifecycle.suspend("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![1; 16]).await.expect("suspend under another key");
         assert_eq!(other, Some(SuspensionAnswer::Refused {
-            refusal: SuspensionRefusal::Suspended { scope: ServingScope { db, writer_epoch: epoch }, fence: Some(suspension.fence) },
+            refusal: SuspensionRefusal::Suspended { scope: ScopeRef { database_id: db, writer_epoch: epoch }, fence: Some(suspension.fence) },
         }));
     }
 
@@ -1976,7 +1976,7 @@ mod suspension {
         let db = created(&x, "n").await;
         assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
         let epoch = x.lifecycle.version(db).expect("x writes it").0;
-        let (_, fenced) = x.lifecycle.suspend("n", epoch + 1, vec![9; 16]).await.expect("suspend");
+        let (_, fenced) = x.lifecycle.suspend("n", ScopeRef { database_id: db, writer_epoch: epoch + 1 }, vec![9; 16]).await.expect("suspend");
         assert_eq!(fenced, Some(SuspensionAnswer::Refused { refusal: SuspensionRefusal::Fenced { epoch: Some(epoch) } }));
         assert_eq!(registers.suspensions().suspension(x.lifecycle.cell(), db).await.unwrap(), None, "nothing was recorded");
         assert_eq!(x.lifecycle.writing(), vec![db], "nor parked");
@@ -1985,20 +1985,20 @@ mod suspension {
     #[tokio::test]
     async fn a_resume_admits_a_new_epoch_at_the_head_and_retires_the_old_one() {
         let Suspended { storage, x, db, epoch, .. } = suspended().await;
-        let (_, resumed) = x.lifecycle.resume("n", epoch, vec![8; 16]).await.expect("resume");
+        let (_, resumed) = x.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![8; 16]).await.expect("resume");
         let Some(SuspensionAnswer::Resumed { resume, successor_epoch }) = resumed.clone() else { panic!("{resumed:?}") };
         assert!(successor_epoch > epoch);
         assert_eq!(resume.resumed.position, resume.suspension.fence.position, "nothing moved the head while suspended");
         assert_eq!(x.lifecycle.version(db).map(|version| version.0), Some(successor_epoch), "the resume wakes the database under it");
         assert!(matches!(storage.admissions.lock().get(&db), Some(WriterAdmission::Serving { retired_through }) if *retired_through >= epoch));
 
-        let (_, again) = x.lifecycle.resume("n", epoch, vec![8; 16]).await.expect("resume again");
+        let (_, again) = x.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![8; 16]).await.expect("resume again");
         assert_eq!(again, resumed, "a retry under the same key answers the same receipt");
-        let (_, other) = x.lifecycle.resume("n", epoch, vec![7; 16]).await.expect("resume under another key");
+        let (_, other) = x.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![7; 16]).await.expect("resume under another key");
         assert_eq!(other, Some(SuspensionAnswer::Refused { refusal: SuspensionRefusal::Retired }));
-        let (_, old) = x.lifecycle.suspend("n", epoch, vec![6; 16]).await.expect("suspend the old epoch");
+        let (_, old) = x.lifecycle.suspend("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![6; 16]).await.expect("suspend the old epoch");
         assert_eq!(old, Some(SuspensionAnswer::Refused { refusal: SuspensionRefusal::Retired }), "the old epoch is gone");
-        let (_, next) = x.lifecycle.suspend("n", successor_epoch, vec![5; 16]).await.expect("suspend the new epoch");
+        let (_, next) = x.lifecycle.suspend("n", ScopeRef { database_id: db, writer_epoch: successor_epoch }, vec![5; 16]).await.expect("suspend the new epoch");
         assert!(matches!(next, Some(SuspensionAnswer::Suspended { .. })));
     }
 
@@ -2011,16 +2011,16 @@ mod suspension {
             assert_eq!(competing.wake(db, false).await.unwrap(), Outcome::Writing { db });
         }));
 
-        assert_eq!(x.lifecycle.resume("n", epoch, vec![8; 16]).await.unwrap(), (Outcome::Redirect { writer: key(2) }, None));
+        assert_eq!(x.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![8; 16]).await.unwrap(), (Outcome::Redirect { writer: key(2) }, None));
         let raced_epoch = y.lifecycle.version(db).unwrap().0;
         let SuspensionRecord::Resuming { retired_through, .. } = verified(&registers, &x, db).await else { panic!("resuming") };
         assert_eq!(retired_through, raced_epoch);
         for retry_epoch in [epoch, raced_epoch] {
-            let (_, answer) = y.lifecycle.suspend("n", retry_epoch, vec![9; 16]).await.unwrap();
+            let (_, answer) = y.lifecycle.suspend("n", ScopeRef { database_id: db, writer_epoch: retry_epoch }, vec![9; 16]).await.unwrap();
             assert_eq!(answer, Some(SuspensionAnswer::Refused { refusal: SuspensionRefusal::Retired }));
         }
 
-        let (_, answer) = y.lifecycle.resume("n", epoch, vec![8; 16]).await.unwrap();
+        let (_, answer) = y.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![8; 16]).await.unwrap();
         let Some(SuspensionAnswer::Resumed { successor_epoch, .. }) = answer else { panic!("{answer:?}") };
         assert!(successor_epoch > raced_epoch);
         assert_eq!(y.lifecycle.version(db).unwrap().0, successor_epoch);
@@ -2044,7 +2044,7 @@ mod suspension {
         let Suspended { x, db, epoch, .. } = suspended().await;
         assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
         forked(&x, "n", "s").await;
-        let (_, resumed) = x.lifecycle.resume("n", epoch, vec![8; 16]).await.expect("resume");
+        let (_, resumed) = x.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![8; 16]).await.expect("resume");
         let Some(SuspensionAnswer::Resumed { resume, .. }) = resumed else { panic!("{resumed:?}") };
         assert!(resume.resumed.position > resume.suspension.fence.position, "the head moved past the fence");
         assert!(resume.sealed.is_some(), "the resumed head carries its exact seal");
@@ -2089,7 +2089,7 @@ mod suspension {
         }
         let readings_before_resume = storage.suspended.readings.lock().get(&db).map_or(0, Vec::len);
         assert_eq!(readings_before_resume, 3, "one reading per segment end");
-        let (_, resumed) = x.lifecycle.resume("n", epoch, vec![8; 16]).await.expect("resume");
+        let (_, resumed) = x.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![8; 16]).await.expect("resume");
         assert!(matches!(resumed, Some(SuspensionAnswer::Resumed { .. })), "{resumed:?}");
         let readings = storage.suspended.readings.lock().get(&db).cloned().unwrap_or_default();
         assert!(readings[readings_before_resume..].iter().all(|reading| matches!(reading,
@@ -2111,7 +2111,7 @@ mod suspension {
         append_one(&x, db).await;
         let third = roll(&shared, &x, db, 3).await;
         assert_eq!(read_through(&storage, db), third);
-        let refused = x.lifecycle.resume("n", epoch, vec![8; 16]).await.unwrap_err();
+        let refused = x.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![8; 16]).await.unwrap_err();
         assert_eq!(refused.code, rtdb_writer::SUSPENSION_NON_ERASE_RECORD);
         assert_eq!(refused.context.get("position").and_then(|at| at.as_u64()), Some(planted));
         assert!(matches!(verified(&registers, &x, db).await, SuspensionRecord::Suspended { .. }), "the suspension stands");
@@ -2145,11 +2145,11 @@ mod suspension {
         storage.suspended.unavailable.store(true, Ordering::SeqCst);
         assert_eq!(x.lifecycle.park(db).await.unwrap_err().code, SUSPENSION_UNREAD, "a park that cannot read its tail does not happen");
         assert_eq!(x.lifecycle.writing(), vec![db], "its writer, and every record it holds, stay");
-        let refused = x.lifecycle.resume("n", epoch, vec![8; 16]).await.unwrap_err();
+        let refused = x.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![8; 16]).await.unwrap_err();
         assert_eq!((refused.code.as_str(), refused.category), (SUSPENSION_UNREAD, AnomalyCategory::Unavailable), "retryable");
 
         storage.suspended.unavailable.store(false, Ordering::SeqCst);
-        let (_, resumed) = x.lifecycle.resume("n", epoch, vec![8; 16]).await.expect("resume");
+        let (_, resumed) = x.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![8; 16]).await.expect("resume");
         let Some(SuspensionAnswer::Resumed { resume, .. }) = resumed else { panic!("{resumed:?}") };
         assert!(resume.resumed.position > resume.suspension.fence.position, "the head moved past the fence by the erasure appended");
     }
@@ -2175,7 +2175,7 @@ mod suspension {
             "the next writer read the parked segment from its start and recorded it");
         assert_eq!(read_through(&storage, db), through, "and released it to its covered drop");
 
-        let (_, resumed) = x.lifecycle.resume("n", epoch, vec![8; 16]).await.expect("resume");
+        let (_, resumed) = x.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![8; 16]).await.expect("resume");
         assert!(matches!(resumed, Some(SuspensionAnswer::Resumed { .. })), "{resumed:?}");
     }
 
@@ -2206,7 +2206,7 @@ mod suspension {
                 _ = restoring.hold_turn(db) => panic!("restore read the head before taking its turn"),
                 _ = std::future::ready(()) => {}
             }
-            let (_, answer) = y.lifecycle.suspend("n", epoch, vec![9; 16]).await.unwrap();
+            let (_, answer) = y.lifecycle.suspend("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![9; 16]).await.unwrap();
             assert!(matches!(answer, Some(SuspensionAnswer::Suspended { .. })));
         }));
         assert_eq!(x.lifecycle.restore("n", 1, None).await.unwrap_err().code, rtdb_types::SUSPENDED);

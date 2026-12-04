@@ -90,7 +90,9 @@ mod tests {
         async fn handle(&self, _peer: Certified, request: Request, mut stream: Box<dyn Transport>) {
             self.0.lock().push(request);
             let _ = write_frame(&mut stream, &Answer::Verdict(Verdict::Accept { scope: rtdb_cell::wire::ServingScope {
-                database_id: rtdb_store::directory::Db(uuid::Uuid::nil()), writer_epoch: 8,
+                r#ref: rtdb_store::directory::registers::suspension::ScopeRef {
+                    database_id: rtdb_store::directory::Db(uuid::Uuid::nil()), writer_epoch: 8,
+                },
                 pool: rtdb_store::directory::Pool::new("p"), cell: rtdb_store::directory::Cell::new("c"),
             } })).await;
         }

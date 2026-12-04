@@ -428,7 +428,7 @@ impl Agent {
         let db = Db(db_id.0);
         self.registers.quarantines().require_clear(self.cell.cell(), db).await?;
         if let Some(verdict) = self.held_verdict(db_id).await {
-            self.cell.registers().suspensions().admission(self.cell.cell(), db).await?.require_unsuspended()?;
+            self.cell.registers().suspensions().admission(self.cell.cell(), db).await?.require_unsuspended(&self.log.database(db.0).db)?;
             return verdict;
         }
         let admitted = match self.admit(Activation::Failover, db).await {

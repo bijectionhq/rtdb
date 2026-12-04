@@ -35,11 +35,15 @@ message Deployment {
   bytes database_id = 3;
   ServingScope scope = 4;
 }
-message ServingScope {
+message ScopeRef {
   bytes database_id = 1;
   uint64 writer_epoch = 2;
-  string pool = 3;
-  string cell = 4;
+}
+
+message ServingScope {
+  ScopeRef ref = 1;
+  string pool = 2;
+  string cell = 3;
 }
 message DeleteDeploymentRequest { string deployment = 1; }
 message ErasureProof {

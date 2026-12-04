@@ -1905,7 +1905,7 @@ impl HeadsBackend for ParkedHeads {
     }
 
     async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope> {
-        Ok(proto::ServingScope { database_id, writer_epoch: 1, pool: "p".into(), cell: "c".into() })
+        Ok(proto::ServingScope::placed(proto::ScopeRef { database_id, writer_epoch: 1 }, "p", "c"))
     }
 }
 
@@ -1919,9 +1919,9 @@ async fn a_serving_scope_exchange_names_its_own_database() {
     ).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let reply: proto::ServingScopeReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
-    assert_eq!(reply.outcome, Some(proto::serving_scope_reply::Outcome::Scope(proto::ServingScope {
-        database_id, writer_epoch: 1, pool: "p".into(), cell: "c".into(),
-    })));
+    assert_eq!(reply.outcome, Some(proto::serving_scope_reply::Outcome::Scope(proto::ServingScope::placed(
+        proto::ScopeRef { database_id, writer_epoch: 1 }, "p", "c",
+    ))));
     assert!(output.next().await.is_none());
 }
 

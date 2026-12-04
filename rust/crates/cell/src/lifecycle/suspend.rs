@@ -1,12 +1,14 @@
+use logkeeper_contract::Refusal;
+use rtdb_log::log_error;
 use rtdb_store::directory::{Db, Put, Tagged};
-use rtdb_store::directory::registers::suspension::{Resume, ResumeStep, ServingScope, SuspendStep, Suspension, SuspensionRecord};
+use rtdb_store::directory::registers::suspension::{Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord};
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::{self, Outcome, Place};
 use crate::wire::{SuspensionAnswer, SuspensionRefusal};
 
-use super::{CellLifecycle, ParkedAt};
+use super::{CellLifecycle, ParkedAt, checked};
 
 fn busy() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/suspension-busy", "Another suspend or resume of the database is deciding; retry")
@@ -36,12 +38,13 @@ impl CellLifecycle {
     /// A writer that committed between the epoch check and the park committed before the receipt, and below its fence.
     /// A head another node writes answers `Redirect`, as any act; the `Suspending` an earlier attempt left is carried on
     /// there by a retry under the same key.
-    pub async fn suspend(&self, name: &str, writer_epoch: u64, retry_key: Vec<u8>) -> Result<(Outcome, Option<SuspensionAnswer>)> {
+    pub async fn suspend(&self, name: &str, scope: ScopeRef, retry_key: Vec<u8>) -> Result<(Outcome, Option<SuspensionAnswer>)> {
         let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok((outcome, None)),
         };
-        let scope = ServingScope { db, writer_epoch };
+        if scope.database_id != db { return Ok((Outcome::Gone, None)); }
+        let writer_epoch = scope.writer_epoch;
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let current = self.registers.suspensions().suspension(&self.options.cell, db).await?;
@@ -53,21 +56,21 @@ impl CellLifecycle {
             SuspendStep::Carry => None,
             SuspendStep::Decide { retired_through } => Some(retired_through),
         };
-        let Some(head) = self.head(db).await? else { return Ok((Outcome::Gone, None)) };
-        let held = self.version(db).map(|version| version.0);
+        let log = self.db_log(db);
+        let (head, epoch) = match log.head_with_epoch().await {
+            Ok(head) => head,
+            Err(Refusal::NotFound) => return Ok((Outcome::Gone, None)),
+            Err(error) => return Err(log_error(error)),
+        };
+        checked(&log, &head.value)?;
         match decide::place(&head, self.options.me) {
             Place::Writer(writer) => return Ok((Outcome::Redirect { writer }, None)),
             Place::Ended { moved: Some(pool) } => return Ok((Outcome::Elsewhere { pool }, None)),
             Place::Ended { moved: None } => return Ok((Outcome::Gone, None)),
-            // The writer here runs under the epoch its seal installed; with none here, the head's version bounds it.
-            Place::Here if deciding.is_some() && held.is_some_and(|epoch| epoch != writer_epoch) => {
-                return refused(SuspensionRefusal::Fenced { epoch: held });
+            Place::Here if deciding.is_some() && writer_epoch != epoch => {
+                return refused(SuspensionRefusal::Fenced { epoch: Some(epoch) });
             }
-            Place::Here if deciding.is_some() && held.is_none() && writer_epoch > head.version.0 => {
-                return refused(SuspensionRefusal::Fenced { epoch: None });
-            }
-            // A parked database last ran under an epoch below the version its park sealed.
-            Place::Parked { version, .. } if deciding.is_some() && writer_epoch >= version.0 => {
+            Place::Parked { version, .. } if deciding.is_some() && writer_epoch > version.0 => {
                 return refused(SuspensionRefusal::Fenced { epoch: None });
             }
             Place::Here | Place::Parked { .. } => {}
@@ -107,12 +110,12 @@ impl CellLifecycle {
     /// found not to be erasure refuses [`rtdb_writer::SUSPENSION_NON_ERASE_RECORD`] with its position, and a tail the park
     /// could not read refuses the retryable [`super::SUSPENSION_UNREAD`]: either way the suspension stands. It then wakes
     /// the database here, and records `Resumed` with the epoch that wake installed.
-    pub async fn resume(&self, name: &str, writer_epoch: u64, retry_key: Vec<u8>) -> Result<(Outcome, Option<SuspensionAnswer>)> {
+    pub async fn resume(&self, name: &str, scope: ScopeRef, retry_key: Vec<u8>) -> Result<(Outcome, Option<SuspensionAnswer>)> {
         let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok((outcome, None)),
         };
-        let scope = ServingScope { db, writer_epoch };
+        if scope.database_id != db { return Ok((Outcome::Gone, None)); }
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let current = self.registers.suspensions().suspension(&self.options.cell, db).await?;
@@ -178,7 +181,7 @@ impl CellLifecycle {
     /// Refuses [`rtdb_types::SUSPENDED`] while `db` is suspended: an act that commits on a parked database without a
     /// writer, as a cold restore does.
     pub(super) async fn require_unsuspended(&self, db: Db) -> Result<()> {
-        self.admission(db).await?.require_unsuspended()
+        self.admission(db).await?.require_unsuspended(&self.db_log(db).db)
     }
 
     /// Parks `db` under the turn, waking it here first when it is parked: the head an exact seal fixes. Another node's

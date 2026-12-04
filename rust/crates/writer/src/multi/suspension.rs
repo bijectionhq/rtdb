@@ -32,9 +32,14 @@ impl MultiDatabase {
     pub(super) fn require_admitted(&self, erasure_only: bool) -> Result<()> {
         self.require_locally_clear()?;
         match self.seat_state.admission {
-            WriterAdmission::Suspended { .. } if !erasure_only => Err(suspended(&self.seat_state.admission)),
+            WriterAdmission::Suspended { .. } if !erasure_only => self.require_unsuspended(),
             WriterAdmission::Suspended { .. } | WriterAdmission::Serving { .. } => Ok(()),
         }
+    }
+
+    fn require_unsuspended(&self) -> Result<()> {
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        self.seat_state.admission.require_unsuspended(&seat.log.db)
     }
 
     /// Checks the scope at admission and again before delivery.
@@ -71,15 +76,6 @@ impl MultiDatabase {
             return Err(rtdb_log::no_writer());
         }
         self.authority().map(drop)
-    }
-}
-
-fn suspended(admission: &WriterAdmission) -> Anomaly {
-    match admission {
-        WriterAdmission::Suspended { scope, fence, .. } => {
-            Anomaly::suspended(*scope.db.0.as_bytes(), scope.writer_epoch, fence.map(|fence| (fence.position, fence.time_micros)))
-        }
-        WriterAdmission::Serving { .. } => Anomaly::fault("rtdb/suspension", "A serving writer is not suspended"),
     }
 }
 
@@ -217,7 +213,7 @@ impl WriteView<'_> {
         let admission = self.database.seat_state.admission;
         match admission {
             WriterAdmission::Serving { .. } => Ok(()),
-            WriterAdmission::Suspended { .. } if commits_beyond_erasure(record)? => Err(suspended(&admission)),
+            WriterAdmission::Suspended { .. } if commits_beyond_erasure(record)? => self.database.require_unsuspended(),
             WriterAdmission::Suspended { .. } => Ok(()),
         }
     }

@@ -185,7 +185,7 @@ async fn seal(registers: &Registers, cell: &Cell, log: &DatabaseLog, memo: &Term
             return Ok(answer);
         }
         log.check_head(&head.value).map_err(|_| rtdb_log::fence_refused())?;
-        registers.suspensions().admission(cell, Db(log.database())).await?.require_unsuspended()?;
+        registers.suspensions().admission(cell, Db(log.database())).await?.require_unsuspended(&log.db)?;
         let next = Next::End(terminal::decision(expected_end, memo.encode()));
         match log.heads.seal(&log.db, head.version, next).await {
             Ok(sealed) => {

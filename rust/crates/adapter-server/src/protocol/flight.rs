@@ -275,7 +275,7 @@ pub trait LifecycleBackend: Send + Sync + 'static {
     /// Park the database and record that it admits no commit until a resume, keyed by its serving scope.
     async fn suspend(&self, request: proto::SuspendRequest) -> Outcome<proto::SuspensionReceipt>;
     /// The scope's suspension as recorded, waking nothing: `Ok(None)` when nothing suspends it.
-    async fn read_suspension(&self, request: proto::ReadSuspensionRequest) -> Outcome<Option<proto::SuspensionReceipt>>;
+    async fn read_suspension(&self, request: proto::ReadSuspensionRequest) -> Outcome<SuspensionRead>;
     /// Clear the scope's suspension and admit a new writer epoch at the current head.
     async fn resume(&self, request: proto::ResumeRequest) -> Outcome<proto::ResumptionReceipt>;
 }
@@ -292,10 +292,16 @@ impl LifecycleBackend for Box<dyn LifecycleBackend> {
     async fn bind_source(&self, request: proto::BindSourceRequest) -> Outcome<proto::SourceBound> { (**self).bind_source(request).await }
     async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Outcome<proto::SourceUnbound> { (**self).unbind_source(request).await }
     async fn suspend(&self, request: proto::SuspendRequest) -> Outcome<proto::SuspensionReceipt> { (**self).suspend(request).await }
-    async fn read_suspension(&self, request: proto::ReadSuspensionRequest) -> Outcome<Option<proto::SuspensionReceipt>> {
+    async fn read_suspension(&self, request: proto::ReadSuspensionRequest) -> Outcome<SuspensionRead> {
         (**self).read_suspension(request).await
     }
     async fn resume(&self, request: proto::ResumeRequest) -> Outcome<proto::ResumptionReceipt> { (**self).resume(request).await }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SuspensionRead {
+    Running(proto::ServingScope),
+    Suspended(proto::SuspensionReceipt),
 }
 
 /// The batched head read, served with no database route: each database is authorized and answered on its own, and none
@@ -1102,11 +1108,14 @@ async fn lifecycle(
             validate::read_suspension(&request)?;
             let scope = request.scope.clone();
             let state = match backend.read_suspension(request).await {
-                Ok(Some(receipt)) => {
+                Ok(SuspensionRead::Suspended(receipt)) => {
                     validate::suspension_receipt(&receipt, scope.as_ref(), None)?;
                     State::Suspended(receipt)
                 }
-                Ok(None) => State::Running(scope.unwrap_or_default()),
+                Ok(SuspensionRead::Running(running)) => {
+                    validate::matching_scope(Some(&running), scope.as_ref())?;
+                    State::Running(running)
+                }
                 Err(reason) => State::Refusal(refusal(reason)),
             };
             encode_frame(proto::ReadSuspensionReply { state: Some(state) }, Rows::empty(), options)

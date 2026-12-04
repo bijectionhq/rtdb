@@ -24,9 +24,9 @@
 #   terminal-seal/<cell>/<db>       exact seal at the terminal cut       the cell's nodes (create-only)
 #   masking-mark/<domain>/<db>      acknowledged ledger positions       the domain's nodes (create-only or if-match)
 # An S3 ARN's `*` spans `/`, so `head/<pool>/*` matches the sharded `head/<pool>/<hh>/<db>` (r4 Q8).
-# Readers (r4 §5.2): nodes read every pool's `head/` (pool moves and forks read another pool's head; the cell is the
-# domain here), their own pool's `name/`, `member/`, `alias/`, `due/` and `domain/`, the cell's routes and keeper
-# hints; the control role reads every pool's `member/`, `alias/` and `domain/`. Workers read their pool's members
+# Readers (r4 §5.2): nodes read every pool's heads and names, plus the cell's named records, for authorized adapter lookups.
+# Nodes read their own pool's members, aliases, timers and domain, the cell's routes and keeper hints.
+# The control role reads every pool's members, aliases and domain. Workers read their pool's members
 # (job dispatch and the zone peer cache run over them). Ingress, the edge, reads routes and every pool's names and
 # members (`SNI → route → pool → rank(db, members)`) and writes nothing.
 #
@@ -81,9 +81,9 @@ locals {
   multi_register_grants = { for key, unit in local.multi_units : key => (
     unit.role == "node" ? {
       read = concat(
-        [for pool in local.multi_pools : "head/${pool}/"],
-        [for kind in ["name", "member", "alias", "due", "domain", "dropped"] : "${kind}/${unit.pool}/"],
-        [local.multi_route_prefix, local.multi_keeper_prefix],
+        flatten([for pool in local.multi_pools : ["head/${pool}/", "name/${pool}/"]]),
+        [for kind in ["member", "alias", "due", "domain", "dropped"] : "${kind}/${unit.pool}/"],
+        [local.multi_route_prefix, local.multi_keeper_prefix, local.multi_control_named_prefix],
         local.multi_node_cas_prefixes,
         local.multi_node_create_only_prefixes,
       )

@@ -14,7 +14,7 @@
         "a matching suspend retry reuses its suspended receipt": "if\\s+suspension\\.scope\\s+==\\s+scope\\s+\\&\\&\\s+suspension\\.retry_key\\s+==\\s+retry_key\\s+=>\\s+\\{[\\s\\S]*?SuspendStep::Answer\\(suspension\\.clone\\(\\)\\)",
         "a matching resume retry reuses its register decision": "if\\s+resume\\.suspension\\.scope\\s+==\\s+scope\\s+\\&\\&\\s+resume\\.retry_key\\s+==\\s+retry_key\\s+=>\\s+\\{\\s+ResumeStep::Install\\(resume\\.clone\\(\\)\\)\\s+\\}[\\s\\S]*?if\\s+resume\\.suspension\\.scope\\s+==\\s+scope\\s+\\&\\&\\s+resume\\.retry_key\\s+==\\s+retry_key\\s+=>\\s+\\{[\\s\\S]*?ResumeStep::Answer\\s+\\{\\s+resume:\\s+resume\\.clone\\(\\),\\s+successor_epoch:\\s+\\*successor_epoch\\s+\\}",
         "a non erasure keeps the earliest recorded position and freezes the verified head": "if\\s+position\\s+>\\s+suspension\\.fence\\.position\\s+=>[\\s\\S]*?verified_through:\\s+\\*verified_through,[\\s\\S]*?non_erase_at:\\s+Some\\(non_erase_at\\.map_or\\(position,\\s+\\|at\\|\\s+at\\.min\\(position\\)\\)\\),",
-        "the retired floor and exact epoch are checked before suspended admission": "if\\s+self\\.retired_through\\(\\)\\s*!=\\s*0\\s*&&\\s*writer_epoch\\s*<=\\s*self\\.retired_through\\(\\)\\s*\\{\\s*Anomaly::gone[\\s\\S]*?else\\s+if\\s+writer_epoch\\s*!=\\s*current_epoch\\s*\\|\\|\\s*current_epoch\\s*==\\s*0\\s*\\{\\s*Anomaly::new\\(AnomalyCategory::Conflict,\\s*WRITER_EPOCH_STALE[\\s\\S]*?else\\s*\\{\\s*return\\s+self\\.require_unsuspended\\(\\);"
+        "the retired floor and exact epoch are checked before suspended admission": "if\\s+self\\.retired_through\\(\\)\\s*!=\\s*0\\s*&&\\s*writer_epoch\\s*<=\\s*self\\.retired_through\\(\\)\\s*\\{\\s*Anomaly::gone[\\s\\S]*?else\\s+if\\s+writer_epoch\\s*!=\\s*current_epoch\\s*\\|\\|\\s*current_epoch\\s*==\\s*0\\s*\\{\\s*Anomaly::new\\(AnomalyCategory::Conflict,\\s*WRITER_EPOCH_STALE[\\s\\S]*?else\\s*\\{\\s*return\\s+self\\.require_unsuspended\\(db\\);"
       }
     },
     {
@@ -22,7 +22,7 @@
         "rust/crates/cell/src/lifecycle/wake.rs"
       ],
       "require": {
-        "wake reads admission after the head and before the seal": "pub\\(super\\)\\s+async\\s+fn\\s+wake_with_admission[\\s\\S]*?let\\s+Some\\(current\\)\\s+=\\s+self\\.head\\(db\\)\\.await\\?[\\s\\S]*?let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+require\\(admission\\)\\?;\\s+match\\s+self\\.seal_me\\(db,\\s+\\&current\\)\\.await\\?\\s+\\{\\s+Ok\\(sealed\\)\\s+=>\\s+return\\s+self\\.install\\(db,\\s+sealed,\\s+current\\.value,\\s+admission\\)\\.await,",
+        "wake reads admission after the head and before the seal": "pub\\(super\\)\\s+async\\s+fn\\s+wake_with_admission[\\s\\S]*?let\\s+Some\\(current\\)\\s+=\\s+self\\.head\\(db\\)\\.await\\?[\\s\\S]*?let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+require\\(admission,\\s*&self\\.db_log\\(db\\)\\.db\\)\\?;\\s+match\\s+self\\.seal_me\\(db,\\s+\\&current\\)\\.await\\?\\s+\\{\\s+Ok\\(sealed\\)\\s+=>\\s+return\\s+self\\.install\\(db,\\s+sealed,\\s+current\\.value,\\s+admission\\)\\.await,",
         "teardown passes the admission sampled after withdrawal": "let\\s+Some\\(withdrawn\\)\\s+=\\s+withdrawn\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+let\\s+\\(version,\\s+writer\\)\\s+=\\s+self\\.storage\\.reseal_writer\\(db,\\s+withdrawn,\\s+admission\\)\\.await\\?;",
         "both the writer tick and a won in place roll read the rolled segment": "let\\s+Some\\(writer\\)\\s+=\\s+self\\.writer\\(db\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+self\\.read_rolled_or_warn\\(db,\\s+\\&\\*writer\\)\\.await;[\\s\\S]*?Roll::InPlace\\(_\\)\\s+=>\\s+\\{\\s+self\\.read_rolled_or_warn\\(db,\\s+\\&\\*writer\\)\\.await;"
       }
@@ -32,7 +32,7 @@
         "rust/crates/cell/src/lifecycle/handoff.rs"
       ],
       "require": {
-        "handoff reads admission after the pinned head and before the seal": "let\\s+Some\\(current\\)\\s+=\\s+self\\.head\\(db\\)\\.await\\?[\\s\\S]*?let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+admission\\.require_unsuspended\\(\\)\\?;[\\s\\S]*?if\\s+!decide::handed_off\\(\\&current,\\s+handed,\\s+last_writer\\)[\\s\\S]*?match\\s+self\\.seal_me\\(db,\\s+\\&current\\)\\.await\\?\\s+\\{\\s+Ok\\(sealed\\)\\s+=>\\s+self\\.install\\(db,\\s+sealed,\\s+current\\.value,\\s+admission\\)\\.await,"
+        "handoff reads admission after the pinned head and before the seal": "let\\s+Some\\(current\\)\\s+=\\s+self\\.head\\(db\\)\\.await\\?[\\s\\S]*?let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+admission\\.require_unsuspended\\(&self\\.db_log\\(db\\)\\.db\\)\\?;[\\s\\S]*?if\\s+!decide::handed_off\\(\\&current,\\s+handed,\\s+last_writer\\)[\\s\\S]*?match\\s+self\\.seal_me\\(db,\\s+\\&current\\)\\.await\\?\\s+\\{\\s+Ok\\(sealed\\)\\s+=>\\s+self\\.install\\(db,\\s+sealed,\\s+current\\.value,\\s+admission\\)\\.await,"
       }
     },
     {
@@ -71,8 +71,8 @@
         "rust/crates/writer/src/multi/suspension.rs"
       ],
       "require": {
-        "suspended writers reject requests that do more than erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+!erasure_only\\s+=>\\s+Err\\(suspended\\(\\&self\\.seat_state\\.admission\\)\\),",
-        "the append backstop rejects records that commit more than an erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+commits_beyond_erasure\\(record\\)\\?\\s+=>\\s+Err\\(suspended\\(\\&admission\\)\\),",
+        "suspended writers reject requests that do more than erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+!erasure_only\\s+=>\\s+self\\.require_unsuspended\\(\\),",
+        "the append backstop rejects records that commit more than an erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+commits_beyond_erasure\\(record\\)\\?\\s+=>\\s+self\\.database\\.require_unsuspended\\(\\),",
         "a non erasure increments the incident metric and names its position": "Scan::Match\\(lsn\\) => \\{\\s*rtdb_maintenance::gc::writer_incidents::record_suspension_non_erase_record\\(\\);[\\s\\S]*?Anomaly::fault\\(SUSPENSION_NON_ERASE_RECORD,[\\s\\S]*?\\.with_context\\(\"position\",\\s+lsn\\.0\\.into\\(\\)\\)",
         "a decided suspension limits drop to the read head or the existing floor": "WriterAdmission::Suspended\\s+\\{\\s+fence:\\s+Some\\(_\\),\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+Lsn\\(self\\.seat_state\\.segments_read\\.max\\(self\\.state\\(\\)\\.log_floor\\.0\\.saturating_sub\\(1\\)\\)\\)\\s+\\}",
         "a writer extends the release cut without regression": "self\\.database\\.seat_state\\.segments_read\\s+=\\s+self\\.database\\.seat_state\\.segments_read\\.max\\(through\\);",
@@ -187,7 +187,7 @@
         "rust/crates/cell/src/lifecycle/terminal/order.rs"
       ],
       "require": {
-        "terminal order checks suspension after each candidate head and before its seal": "async\\s+fn\\s+seal\\([\\s\\S]*?let\\s+head\\s+=\\s+log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?registers\\.suspensions\\(\\)\\.admission\\(cell,\\s+Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(\\)\\?;[\\s\\S]*?log\\.heads\\.seal\\(\\&log\\.db,\\s+head\\.version,\\s+next\\)"
+        "terminal order checks suspension after each candidate head and before its seal": "async\\s+fn\\s+seal\\([\\s\\S]*?let\\s+head\\s+=\\s+log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?registers\\.suspensions\\(\\)\\.admission\\(cell,\\s+Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(&log\\.db\\)\\?;[\\s\\S]*?log\\.heads\\.seal\\(\\&log\\.db,\\s+head\\.version,\\s+next\\)"
       }
     },
     {
@@ -203,7 +203,7 @@
         "rust/crates/cell/src/lifecycle/terminal/order.rs"
       ],
       "require": {
-        "a terminal seal checks admission after rereading the head": "let\\s+head\\s*=\\s*log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*if\\s+let\\s+Some\\(answer\\)\\s*=\\s*terminal::replayed\\(memo,\\s*expected_end,\\s*&head\\.value\\)\\s*\\{\\s*return\\s+Ok\\(answer\\);\\s*\\}\\s*log\\.check_head\\(&head\\.value\\)\\.map_err\\(\\|_\\|\\s*rtdb_log::fence_refused\\(\\)\\)\\?;\\s*registers\\.suspensions\\(\\)\\.admission\\(cell,\\s*Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(\\)\\?;\\s*let\\s+next\\s*=\\s*Next::End\\(terminal::decision\\(expected_end,\\s*memo\\.encode\\(\\)\\)\\);\\s*match\\s+log\\.heads\\.seal\\(&log\\.db,\\s*head\\.version,\\s*next\\)\\.await"
+        "a terminal seal checks admission after rereading the head": "let\\s+head\\s*=\\s*log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*if\\s+let\\s+Some\\(answer\\)\\s*=\\s*terminal::replayed\\(memo,\\s*expected_end,\\s*&head\\.value\\)\\s*\\{\\s*return\\s+Ok\\(answer\\);\\s*\\}\\s*log\\.check_head\\(&head\\.value\\)\\.map_err\\(\\|_\\|\\s*rtdb_log::fence_refused\\(\\)\\)\\?;\\s*registers\\.suspensions\\(\\)\\.admission\\(cell,\\s*Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(&log\\.db\\)\\?;\\s*let\\s+next\\s*=\\s*Next::End\\(terminal::decision\\(expected_end,\\s*memo\\.encode\\(\\)\\)\\);\\s*match\\s+log\\.heads\\.seal\\(&log\\.db,\\s*head\\.version,\\s*next\\)\\.await"
       }
     }
   ]

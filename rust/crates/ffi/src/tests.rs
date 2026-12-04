@@ -322,19 +322,30 @@ impl Native {
 
 #[test]
 fn native_attach_returns_the_scope_of_the_open_database() {
-    let native = Native::open();
-    let mut scope = 0;
-    let mut error = 0;
-    ok(unsafe { rtdb_v1_database_serving_scope(native.database, &mut scope, &mut error) }, error);
+    let name = fresh_name();
+    let identity = Cell::get().take();
+    let arguments = serde_json::to_vec(&identity).unwrap();
+    let (mut database, mut scope, mut error) = (0, 0, 0);
+    ok(unsafe {
+        rtdb_v1_database_attach_scoped(arguments.as_ptr(), arguments.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024,
+            std::ptr::null(), 0, &mut database, &mut scope, &mut error)
+    }, error);
+    let native = Native { database, session: 0, retained: vec![scope], name, identity: Some(identity) };
     let mut view = RtdbSlice { data: std::ptr::null(), length: 0 };
     ok(unsafe { rtdb_v1_bytes(scope, &mut view, &mut error) }, error);
     let scope_json: serde_json::Value = serde_json::from_slice(unsafe { std::slice::from_raw_parts(view.data, view.length) }).unwrap();
-    let id = scope_json["database_id"].as_str().unwrap().replace('-', "");
+    let id = scope_json["ref"]["database_id"].as_str().unwrap().replace('-', "");
     assert_eq!(native.catalog(), id);
-    assert_eq!(scope_json["writer_epoch"].as_u64(), Some(2));
+    assert_eq!(scope_json["ref"]["writer_epoch"].as_u64(), Some(2));
     assert!(scope_json["pool"].as_str().is_some_and(|pool| !pool.is_empty()));
     assert!(scope_json["cell"].as_str().is_some_and(|cell| !cell.is_empty()));
-    ok(unsafe { rtdb_v1_release(scope, &mut error) }, error);
+    let mut from_handle = 0;
+    ok(unsafe { rtdb_v1_database_serving_scope(native.database, &mut from_handle, &mut error) }, error);
+    let mut handle_view = RtdbSlice { data: std::ptr::null(), length: 0 };
+    ok(unsafe { rtdb_v1_bytes(from_handle, &mut handle_view, &mut error) }, error);
+    let same_scope: serde_json::Value = serde_json::from_slice(unsafe { std::slice::from_raw_parts(handle_view.data, handle_view.length) }).unwrap();
+    assert_eq!(same_scope, scope_json);
+    ok(unsafe { rtdb_v1_release(from_handle, &mut error) }, error);
 }
 impl Drop for Native {
     fn drop(&mut self) {

@@ -23,7 +23,7 @@ package rtdb.adapter.v1;
 // grant and exactly one decimal x-rtdb-writer-epoch header. Read and Changes
 // require the read operation, and Submit requires the submit operation.
 // Every request, including a retry, must match the grant's pool, database id
-// and writer epoch. Other calls bound to a ServingScope carry the same header.
+// and writer epoch. Other calls bound to a ScopeRef carry the same header.
 // The named epoch must match the current writer epoch, including when a read
 // serves a retained cut, a range batch, a changes page or a head confirmation.
 // A retired epoch is refused Gone. Any other mismatch is refused WriterEpochStale.
@@ -1120,14 +1120,19 @@ message UnbindSourceReply {
   }
 }
 
+// The database and writer epoch named by a scoped request.
+message ScopeRef {
+  bytes database_id = 1;
+  uint64 writer_epoch = 2;
+}
+
 // The placement of one database as recorded in its directory head.
 // For an awake database the epoch identifies the current writer's installation and survives in-place segment rolls.
 // A parked database reports the epoch of its parked head.
 message ServingScope {
-  bytes database_id = 1;
-  uint64 writer_epoch = 2;
-  string pool = 3;
-  string cell = 4;
+  ScopeRef ref = 1;
+  string pool = 2;
+  string cell = 3;
 }
 
 // rtdb.adapter.v1.serving_scope is a unary exchange with no rows.
@@ -1157,10 +1162,10 @@ message ServingScopeReply {
 // retirement refusal (Gone on the wire), including after resume completes.
 // A suspend of a database already suspended under another retry key or scope
 // is refused Suspended.
-// The scope's epoch is the database's writer epoch, or an epoch it ran under
-// before it parked; a later one is refused Fenced.
+// The scope names the current writer epoch, the parked head's epoch, or an epoch the database ran under before it parked.
+// A newer epoch is refused Fenced.
 message SuspendRequest {
-  ServingScope scope = 1;
+  ScopeRef scope = 1;
   bytes retry_key = 2;
 }
 
@@ -1191,7 +1196,7 @@ message SuspendReply {
 // as asked, which nothing suspends. A scope a resume retired is refused
 // Gone.
 message ReadSuspensionRequest {
-  ServingScope scope = 1;
+  ScopeRef scope = 1;
 }
 
 message ReadSuspensionReply {
@@ -1211,7 +1216,7 @@ message ReadSuspensionReply {
 // Idempotent under the retry key: a retry answers the same receipt. A scope
 // with no suspension to resume is refused NoDecision.
 message ResumeRequest {
-  ServingScope scope = 1;
+  ScopeRef scope = 1;
   bytes retry_key = 2;
 }
 

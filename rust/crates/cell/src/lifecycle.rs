@@ -23,7 +23,7 @@ use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool, Put, Registers, Tagg
 use rtdb_store::directory::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::named::SurvivingCut;
 use rtdb_store::directory::registers::route::Tier;
-use rtdb_store::directory::registers::suspension::WriterAdmission;
+use rtdb_store::directory::registers::suspension::{ScopeRef, WriterAdmission};
 use logkeeper_contract::{CheckpointEvidence, Ending, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
 use rtdb_writer::{ReadTo, SegmentReading};
 use rtdb_log::WriterSeal;
@@ -178,8 +178,7 @@ impl CellLifecycle {
 
     pub fn scope_at(&self, db: Db, writer_epoch: u64) -> crate::wire::ServingScope {
         crate::wire::ServingScope {
-            database_id: db,
-            writer_epoch,
+            r#ref: ScopeRef { database_id: db, writer_epoch },
             pool: self.options.pool.clone(),
             cell: self.options.cell.clone(),
         }

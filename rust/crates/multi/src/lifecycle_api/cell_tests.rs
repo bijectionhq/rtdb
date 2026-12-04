@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 use bytes::Bytes;
-use rtdb_adapter_server::protocol::LifecycleBackend;
+use rtdb_adapter_server::protocol::{LifecycleBackend, SuspensionRead};
 use rtdb_adapter_server::protocol::proto::{self, Empty};
 use rtdb_adapter_server::protocol::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_types::source::CredentialRef;
@@ -129,9 +129,9 @@ fn create(name: &str, key: u8) -> proto::CreateRequest {
 }
 
 fn assert_scope(scope: &Option<proto::ServingScope>, db: Db, writer_epoch: u64) {
-    assert_eq!(scope.as_ref(), Some(&proto::ServingScope {
-        database_id: Bytes::copy_from_slice(db.0.as_bytes()), writer_epoch, pool: "p".into(), cell: "c".into(),
-    }));
+    assert_eq!(scope.as_ref(), Some(&proto::ServingScope::placed(
+        proto::ScopeRef { database_id: Bytes::copy_from_slice(db.0.as_bytes()), writer_epoch }, "p", "c",
+    )));
 }
 
 fn db_of(wire: &[u8]) -> Db { Db(uuid::Uuid::from_slice(wire).expect("16 bytes")) }
@@ -144,16 +144,20 @@ async fn a_suspend_retry_replays_while_suspended_and_is_gone_after_resume() {
     let created = backend.create(create("orders", 1)).await.unwrap();
     let db = db_of(&created.database_id);
     local.node.lifecycle.wake(db, false).await.unwrap();
-    let scope = Some(proto::ServingScope {
-        database_id: created.database_id,
-        writer_epoch: local.node.lifecycle.version(db).unwrap().0,
-        ..Default::default()
-    });
+    let epoch = local.node.lifecycle.version(db).unwrap().0;
+    let scope = Some(proto::ScopeRef { database_id: created.database_id, writer_epoch: epoch });
+    let read = proto::ReadSuspensionRequest { scope: scope.clone() };
+    let SuspensionRead::Running(running) = backend.read_suspension(read.clone()).await.unwrap() else { panic!("expected running") };
+    assert_scope(&Some(running), db, epoch);
     let suspend = proto::SuspendRequest { scope: scope.clone(), retry_key: retry_key(2) };
     let receipt = backend.suspend(suspend.clone()).await.unwrap();
+    assert_scope(&receipt.scope, db, epoch);
     assert_eq!(backend.suspend(suspend.clone()).await.unwrap(), receipt);
+    assert_eq!(backend.read_suspension(read.clone()).await.unwrap(), SuspensionRead::Suspended(receipt));
 
-    backend.resume(proto::ResumeRequest { scope, retry_key: retry_key(3) }).await.unwrap();
+    let resumed = backend.resume(proto::ResumeRequest { scope, retry_key: retry_key(3) }).await.unwrap();
+    assert_scope(&resumed.successor, db, head(&local.node.log, db).await.version.0);
+    assert!(matches!(backend.read_suspension(read).await, Err(Reason::Gone(_))));
     assert!(matches!(backend.suspend(suspend).await, Err(Reason::Gone(_))));
 }
 
@@ -1117,7 +1121,9 @@ async fn an_admin_create_then_delete_round_trips_the_deployment_under_its_reques
     let created = api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await;
     assert_eq!(created, Ok(Done::Created(proto::Created {
         database_id: Bytes::copy_from_slice(&LEDGER),
-        scope: Some(proto::ServingScope { database_id: Bytes::copy_from_slice(&LEDGER), writer_epoch: 1, pool: "p".into(), cell: "c".into() }),
+        scope: Some(proto::ServingScope::placed(
+            proto::ScopeRef { database_id: Bytes::copy_from_slice(&LEDGER), writer_epoch: 1 }, "p", "c",
+        )),
     })));
     assert_eq!(registers.names().name(&pool("p"), "ledger").await.unwrap().unwrap().value.serving(), Some(db));
     assert_eq!(registers.named_records().named(&Cell::new("c"), db).await.unwrap().unwrap().value.name, "ledger");

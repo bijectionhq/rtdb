@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use rtdb_store::directory::registers::suspension::{Resume, ServingScope as SuspensionScope, Suspension};
+use rtdb_store::directory::registers::suspension::{Resume, ScopeRef, Suspension};
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision};
 use rtdb_store::directory::{Cell, Db, Pool};
 use rtdb_store::directory::registers::{dropped::DropOrigin, named::SurvivingCut};
@@ -112,9 +112,9 @@ pub enum Act {
     /// `replay`, change nothing and answer the decision that stands ([`CellLifecycle::seal_terminal`]).
     SealTerminal { name: String, decision: TerminalDecision, replay: bool },
     /// Suspend the database under `writer_epoch` on its suspension register and park it ([`CellLifecycle::suspend`]).
-    Suspend { name: String, writer_epoch: u64, retry_key: Vec<u8> },
+    Suspend { name: String, scope: ScopeRef, retry_key: Vec<u8> },
     /// Clear the suspension of the database under `writer_epoch` and admit a new writer epoch ([`CellLifecycle::resume`]).
-    Resume { name: String, writer_epoch: u64, retry_key: Vec<u8> },
+    Resume { name: String, scope: ScopeRef, retry_key: Vec<u8> },
 }
 
 /// A suspend's or a resume's answer, as [`Acted::suspension`] carries it to the control process.
@@ -134,7 +134,7 @@ pub enum SuspensionAnswer {
 #[serde(tag = "refusal", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SuspensionRefusal {
     /// Another suspension stands, or is being decided while `fence` is absent.
-    Suspended { scope: SuspensionScope, fence: Option<TerminalCut> },
+    Suspended { scope: ScopeRef, fence: Option<TerminalCut> },
     /// The scope's epoch is not the database's writer epoch, nor one it ran under before it parked; `epoch` is the
     /// writer epoch this node holds, when it holds one.
     Fenced { epoch: Option<u64> },
@@ -202,8 +202,7 @@ pub enum Answered {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServingScope {
-    pub database_id: Db,
-    pub writer_epoch: u64,
+    pub r#ref: ScopeRef,
     pub pool: Pool,
     pub cell: Cell,
 }
@@ -259,7 +258,7 @@ pub struct Acted {
 
 impl Acted {
     pub fn require_scope(&self, db: Db) -> Result<&ServingScope> {
-        self.scope.as_ref().filter(|scope| scope.database_id == db)
+        self.scope.as_ref().filter(|scope| scope.r#ref.database_id == db)
             .ok_or_else(|| Anomaly::fault("rtdb.multi/serving-scope", format!("The lifecycle reply has no serving scope for {db}")))
     }
 }
@@ -379,12 +378,12 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             };
             Acted { terminal, sealed, ..plain(outcome) }
         }
-        Act::Suspend { name, writer_epoch, retry_key } => {
-            let (outcome, suspension) = lifecycle.suspend(&name, writer_epoch, retry_key).await?;
+        Act::Suspend { name, scope, retry_key } => {
+            let (outcome, suspension) = lifecycle.suspend(&name, scope, retry_key).await?;
             Acted { suspension, ..plain(outcome) }
         }
-        Act::Resume { name, writer_epoch, retry_key } => {
-            let (outcome, suspension) = lifecycle.resume(&name, writer_epoch, retry_key).await?;
+        Act::Resume { name, scope, retry_key } => {
+            let (outcome, suspension) = lifecycle.resume(&name, scope, retry_key).await?;
             Acted { suspension, ..plain(outcome) }
         }
     };
@@ -415,7 +414,7 @@ mod tests {
     fn a_suspended_answer_round_trips_with_its_receipt() {
         let answer = SuspensionAnswer::Suspended {
             suspension: Suspension {
-                scope: ServingScope { db: Db(uuid::Uuid::from_u128(1)), writer_epoch: 2 },
+                scope: ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch: 2 },
                 retry_key: vec![3; 16],
                 fence: TerminalCut { position: 0, time_micros: None },
                 frame_digest: None,
