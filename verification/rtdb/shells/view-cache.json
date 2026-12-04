@@ -68,6 +68,72 @@
       "forbid": {
         "a Flight query reopens the view inside the response stream": "(?s)let stream: Output<FlightData> = Box::pin\\(async_stream::try_stream! \\{(?:(?!\\n        \\}\\);).)*?\\b(?:open_first_batch|open_v1_query)\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/node/src/multi_serving.rs"
+      ],
+      "require": {
+        "the Multi driver provides its writer role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn writer\\(&self\\) -> Option<&dyn Writer> \\{ Some\\(self\\) \\}",
+        "the Multi driver provides its feed role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn feed\\(&self\\) -> Option<&dyn Feed> \\{ Some\\(self\\) \\}",
+        "the Multi driver provides its custody role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn custody\\(&self\\) -> Option<&dyn Custody> \\{ Some\\(self\\) \\}",
+        "the Multi driver provides its store role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn store\\(&self\\) -> Option<&dyn StoreSurface> \\{ Some\\(self\\) \\}",
+        "the Multi driver provides its workload role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn workload\\(&self\\) -> Option<&dyn Workload> \\{ Some\\(self\\) \\}",
+        "the Multi driver provides its lifecycle role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn lifecycle\\(&self\\) -> Option<&dyn Lifecycle> \\{ Some\\(self\\) \\}",
+        "the Multi query role takes the captured view path": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?async fn query\\(\\s*&self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken,\\s*\\) -> Result<QueryView> \\{\\s*self\\.open_query_view\\(source, track, now, cancellation\\)\\.await",
+        "the Multi query head role takes the admitted head path": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?async fn query_head\\(&self, at: At, now: Timestamp, cancellation: &CancellationToken\\) -> Result<QueryHead> \\{\\s*self\\.open_query_head\\(at, now, cancellation\\)\\.await",
+        "the Multi writer submits the request through the routed writer": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: Transact,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<Receipt> \\{\\s*self\\.transact_routed\\(request, None, cancellation\\)\\.await",
+        "the Multi writer looks up the receipt on its database": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &\\[u8\\], cancellation: &CancellationToken\\) -> Result<Receipt> \\{\\s*self\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.database\\.lock\\(\\)\\.await\\.tx_status\\(key\\)\\.await",
+        "the Multi workload watches the database applied head": "(?s)impl Workload for MultiServing \\{(?:(?!\\n\\}).)*?async fn watch_applied\\(&self\\) -> rtdb_db::AppliedWatch \\{\\s*self\\.database\\.lock\\(\\)\\.await\\.watch_applied\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/node/src/serving/default.rs"
+      ],
+      "require": {
+        "the native driver provides its writer role": "(?s)impl ServingDriver for DefaultServing \\{(?:(?!\\n\\}).)*?fn writer\\(&self\\) -> Option<&dyn Writer> \\{ Some\\(self\\) \\}",
+        "the native driver provides its feed role": "(?s)impl ServingDriver for DefaultServing \\{(?:(?!\\n\\}).)*?fn feed\\(&self\\) -> Option<&dyn Feed> \\{ Some\\(self\\) \\}",
+        "the native driver provides its custody role": "(?s)impl ServingDriver for DefaultServing \\{(?:(?!\\n\\}).)*?fn custody\\(&self\\) -> Option<&dyn Custody> \\{ Some\\(self\\) \\}",
+        "the native driver provides its store role": "(?s)impl ServingDriver for DefaultServing \\{(?:(?!\\n\\}).)*?fn store\\(&self\\) -> Option<&dyn StoreSurface> \\{ Some\\(self\\) \\}",
+        "the native writer refuses writes on read-only attachments": "(?s)impl Writer for DefaultServing \\{(?:(?!\\n\\}).)*?async fn transact\\(&self, mut request: Transact, cancellation: &CancellationToken\\) -> Result<Receipt> \\{\\s*if !self\\.writable \\{\\s*return Err\\(Anomaly::unsupported\\(\"rtdb/default-serving-read-only\","
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/node/src/serving.rs"
+      ],
+      "require": {
+        "custody role lookup refuses an absent custody catalog": "pub fn custody\\(driver: &dyn ServingDriver\\) -> Result<&dyn Custody> \\{\\s*driver\\.custody\\(\\)\\.ok_or_else\\(\\|\\| Anomaly::unsupported\\(\"rtdb/custody-release\",",
+        "the default protected delivery denies nonempty custody groups": "async fn check_custody_delivery\\(&self, groups: &BTreeSet<CustodyGroupId>, _cancellation: &CancellationToken\\) -> Result<\\(\\)> \\{\\s*if groups\\.is_empty\\(\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*Err\\(rtdb_types::Anomaly::unsupported\\(\"rtdb/row-custody\","
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/flight-sql/src/v1.rs"
+      ],
+      "require": {
+        "Flight role lookup refuses unsupported writer verbs": "pub\\(crate\\) fn writer[^\\n]*\\{\\s*driver\\.writer\\(\\)\\.ok_or_else\\(\\|\\| error::unsupported\\(verb\\)\\)",
+        "Flight sends unscoped writes through the writer role": "None => writer\\(driver, \"transact\"\\)\\?\\.transact\\(transaction, &call\\.cancellation\\)\\.await",
+        "Flight sends unscoped receipt queries through the writer role": "None => writer\\(driver, \"tx-status\"\\)\\?\\.tx_status\\(&request\\.key, &call\\.cancellation\\)\\.await",
+        "Flight denies workload root requests without a workload role": "pub\\(crate\\) fn workload_root[^\\n]*\\{\\s*driver\\.workload\\(\\)\\.ok_or_else\\(\\|\\| error::anomaly\\(rtdb_tx::transact::workload::denied\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/flight-sql/src/v1/store.rs"
+      ],
+      "require": {
+        "Flight refuses ordered store requests without the store role": "fn store_surface[^\\n]*\\{\\s*database\\.serving_driver\\(\\)\\.and_then\\(\\|driver\\| driver\\.store\\(\\)\\)\\.ok_or_else\\(\\|\\| error::unsupported\\(\"rtdb\\.store\\.v1\"\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/node/src/database.rs"
+      ],
+      "require": {
+        "adapter erase requires the lifecycle role before calling it": "pub async fn erase_rows[^\\n]*\\{\\s*let lifecycle = self\\.serving_driver\\(\\)\\.and_then\\(\\|driver\\| driver\\.lifecycle\\(\\)\\)\\s*\\.ok_or_else\\(\\|\\| Anomaly::unsupported\\(\"rtdb/erase\", [^\\n]*\\)\\)\\?;\\s*lifecycle\\.erase_rows\\(request, cancellation\\)\\.await"
+      }
     }
   ]
 }

@@ -59,26 +59,53 @@ def check_shell(root, manifest):
 
 
 class ShellTests(unittest.TestCase):
-    def test_read_admission_rejects_another_head_or_a_missing_erasure_gate(self):
-        law = "read admission selects the cut and checks erasure on the same head"
-        check = next(check for check in json.loads((RULES / "view-cache.json").read_text())["checks"]
+    def check_rejected_replacements(self, shell, law, original, replacements):
+        check = next(check for check in json.loads((RULES / f"{shell}.json").read_text())["checks"]
                      if law in check.get("require", {}))
-        relative = check["paths"][0]
+        relative, = check["paths"]
         source = (ROOT / relative).read_text()
-        gate = "cut::require_erasures_masked(head, selected, &source.reads).await?;"
-        self.assertEqual(source.count(gate), 1)
+        self.assertEqual(source.count(original), 1)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = root / relative
             driver.parent.mkdir(parents=True)
-            manifest = root / "view-cache.json"
+            manifest = root / f"{shell}.json"
             manifest.write_text(json.dumps({"checks": [{"paths": [relative], "require": {law: check["require"][law]}}]}))
             driver.write_text(source)
             self.assertEqual(check_shell(root, manifest), [])
-            for replacement in (gate.replace("(head,", "(other_head,"), ""):
+            for replacement in replacements:
                 with self.subTest(replacement=replacement):
-                    driver.write_text(source.replace(gate, replacement, 1))
-                    self.assertEqual(check_shell(root, manifest), [f"view-cache: missing {law} in {relative}"])
+                    driver.write_text(source.replace(original, replacement, 1))
+                    self.assertEqual(check_shell(root, manifest), [f"{shell}: missing {law} in {relative}"])
+
+    def test_read_admission_rejects_another_head_or_a_missing_erasure_gate(self):
+        gate = "cut::require_erasures_masked(head, selected, &source.reads).await?;"
+        self.check_rejected_replacements(
+            "view-cache", "read admission selects the cut and checks erasure on the same head",
+            gate, (gate.replace("(head,", "(other_head,"), ""),
+        )
+
+    def test_feed_rejects_a_page_from_another_head(self):
+        read = "                        let mut page = change_page(self.change_source(&head), &request).await?;"
+        self.check_rejected_replacements(
+            "change-feed", "the Multi feed reads and unmasks each page on its selected head",
+            read, (read.replace("&head", "&other_head"),),
+        )
+
+    def test_writable_attachment_cannot_omit_its_writer_role(self):
+        accessor = "fn writer(&self) -> Option<&dyn Writer> { Some(self) }"
+        self.check_rejected_replacements(
+            "view-cache", "the Multi driver provides its writer role",
+            accessor, (accessor.replace("Some(self)", "None"),),
+        )
+
+    def test_absent_protected_delivery_must_refuse(self):
+        refusal = ('Err(rtdb_types::Anomaly::unsupported("rtdb/row-custody", '
+                   '"The query route has no protected delivery authority"))')
+        self.check_rejected_replacements(
+            "view-cache", "the default protected delivery denies nonempty custody groups",
+            refusal, ("Ok(())",),
+        )
 
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:

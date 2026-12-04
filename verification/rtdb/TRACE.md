@@ -10,6 +10,7 @@
 | P5 `TypedRange` ordering | `types/src/id.rs` `EntityId::{handle_parts, handle_bytes}` and `TypedRange::{contains, between}` | `RTDB.Query.TypedRange` `handle_bytes_order`, `contains_iff_half_open`, `typed_endpoints_membership`, `between_refuses_mixed_endpoints` |
 | P6 adapter erase receipts | `db/src/multi/adapter_erase.rs` `erase_rows`, `never_committed`, `committed_since`, and `db/src/domain/erase_progress.rs` `record_attempt` | `RTDB.Erase.AdapterRetry` `at_most_one_erase_per_key`, `committed_without_receipt_expires`, `fresh_key_reissue_masks_its_subjects` |
 | P10 same-head read admission | `node/src/multi_serving.rs` `MultiServing::admit_read` | `shells/view-cache.json` `read admission selects the cut and checks erasure on the same head` |
+| P12 serving role dispatch | `node/src/{multi_serving.rs,serving.rs,serving/default.rs,database.rs}` and Flight's `v1` request paths | `shells/view-cache.json`, `shells/change-feed.json`, and the existing no-trim rule in `shells/default-writer.json` |
 
 P1's trigger uses `CustodyIndex::may_hold` for both an index listing the group and `Any`, with P2 covering index membership.
 Its witness uses explicit output listings, with `Any` left to the plan-position check as `DecideRevokedInput` specifies.
@@ -41,3 +42,6 @@ The correspondence to the storage and log ports is by source review.
 P10 binds the read cut, masking check, and custody scan to the same `head` parameter.
 It also requires the masking check to propagate failure before constructing `AdmittedRead`.
 The structural controls substitute another head and remove the check.
+
+P12 binds the role accessors, their refusal paths, and the head passed from the Multi and native feed implementations.
+The structural controls substitute another feed head, remove a writable attachment's writer role, and allow protected delivery without authority.

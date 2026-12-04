@@ -16,6 +16,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- P12 serving role shell bindings and mutation controls: run `python3 verification/rtdb/shell_gate.py --selftest && python3 verification/rtdb/shell_gate.py view-cache change-feed default-writer`.
 - P10 same-head read admission shell and its two structural controls: run `python3 verification/rtdb/shell_gate.py --selftest`.
 - `refactor(sql): literal admission owns the syntax walk`: run `cargo check --locked -p rtdb-sql --tests`, `cargo test --locked -p rtdb-sql --test temporal_casts`, `cargo test --locked -p rtdb-sql --test interval_constructors` and `cargo test --locked -p rtdb-sql --test grammar_rejections`; vocabulary lint only.
 - `refactor(sql): temporal settings own the table periods`: run `cargo check --locked -p rtdb-sql --tests`, `cargo test --locked -p rtdb-sql --test query_settings`, `cargo test --locked -p rtdb-sql --test periods` and `cargo test --locked -p rtdb-sql --test patch_endpoints`; vocabulary lint only.

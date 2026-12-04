@@ -18,6 +18,40 @@
         "the selected bounded head caps the range and supplies the read for the named tables": "(?s)async fn read\\b.*?let current = head\\.cut\\(\\);.*?upper\\.min\\(current\\.basis\\.position\\(\\)\\).*?let scanned = super::cut::Reads::Tables\\(tables\\.clone\\(\\)\\);.*?super::cut::read\\(head, current, &scanned\\)\\.await\\?",
         "the selected position window bounds both stored events and the files opened for them": "(?s)Some\\(position\\) if position <= window\\.after \\|\\| position > window\\.upper => return Ok\\(\\(\\)\\),.*?snapshot\\.trie_entries_covering\\(&table, Pos\\(window\\.after\\), Pos\\(window\\.upper\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/node/src/multi_serving.rs"
+      ],
+      "require": {
+        "the Multi feed reads and unmasks each page on its selected head": "(?s)impl Feed for MultiServing \\{(?:(?!\\n\\}).)*?let head = self\\.current_head\\(\\)\\.await\\?;\\s*let mut page = change_page\\(self\\.change_source\\(&head\\), &request\\)\\.await\\?;\\s*if let Some\\(scan\\) = CustodyScan::at\\(&head, self\\.tokens\\.custody_vault\\(\\)\\) \\{\\s*scan\\.open_changes\\(&mut page\\)\\.await\\?;",
+        "the Multi change source retains its head argument": "fn change_source[^\\n]*\\{\\s*crate::serving::ChangeSource \\{ head, storage: &self\\.storage,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/node/src/serving/default.rs"
+      ],
+      "require": {
+        "the native feed reads and opens each page on its selected view": "(?s)impl Feed for DefaultServing \\{(?:(?!\\n\\}).)*?let view = self\\.handle\\.view\\(At::Latest, cancellation\\)\\.await\\?;\\s*let head = view\\.head\\.cut\\(\\)\\.basis;\\s*let page = change_page\\(self\\.change_source\\(&view\\), &request\\)\\.await\\?;(?:(?!\\n\\}).)*?return self\\.open_change_page\\(&view, page\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/flight-sql/src/v1.rs"
+      ],
+      "require": {
+        "Flight refuses changes without the feed role": "pub\\(crate\\) fn feed[^\\n]*\\{\\s*driver\\.feed\\(\\)\\.ok_or_else\\(\\|\\| error::unsupported\\(\"changes\"\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/flight-sql/src/v1/changes.rs"
+      ],
+      "require": {
+        "Flight reads unscoped changes through its feed role": "let page = context\\.reading\\(super::feed\\(driver\\)\\?\\.changes\\(change, &call\\.cancellation\\)\\)\\.await\\.map_err\\(error::anomaly\\)\\?;",
+        "Flight watches and reads managed workload changes through its workload role": "(?s)let mut applied = match driver\\.workload\\(\\) \\{\\s*Some\\(workload\\) => Some\\(workload\\.watch_applied\\(\\)\\.await\\),\\s*None => None,\\s*\\};.*?super::workload_root\\(driver\\)\\?\\.changes_workload_root\\(change\\.clone\\(\\), cut\\.basis, &call\\.cancellation\\)"
+      }
     }
   ]
 }
