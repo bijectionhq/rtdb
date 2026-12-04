@@ -171,6 +171,10 @@ impl UnitKeyrings {
     /// records its pages' successors, and punctures the leaves its [`Puncture`] names, which it may only where its
     /// successors' scope covers every database that reads the object. A successor or puncture already recorded is
     /// kept, so a retried erase job writes nothing new.
+    ///
+    /// Each successor is recorded only on a leaf that still holds exactly the successors it was built over, besides
+    /// itself; otherwise nothing is written and the swap refuses [`Error::SuccessorMoved`], since the leaf its patch
+    /// was read from may no longer be the one its readers end at.
     pub async fn erase(&self, ring: KeyringId, edits: &[ObjectErasure]) -> Result<()> {
         if edits.is_empty() {
             return Ok(());
@@ -178,12 +182,18 @@ impl UnitKeyrings {
         if let Some(stray) = edits.iter().find(|edit| (edit.seal.lineage, edit.seal.keyring) != (ring.lineage, ring.keyring)) {
             return Err(Error::Task(format!("{} is not an object of keyring {}", stray.object, hex(&ring.keyring))));
         }
-        self.keyrings
+        let mut moved = None;
+        let updated = self.keyrings
             .update(home(ring.lineage), &keyring_name(ring.keyring), |keyring| {
                 for edit in edits {
                     let object = u32::from(edit.seal.object);
-                    for (page, successor) in &edit.successors {
-                        keyring.add_successor(Leaf { object, page: *page }, successor.clone())?;
+                    for PageSuccessor { page, successor, over } in &edit.successors {
+                        let leaf = Leaf { object, page: *page };
+                        if !keyring.successors(leaf).filter(|held| *held != successor).eq(over.iter()) {
+                            moved = Some((edit.object.clone(), *page));
+                            return Err(keyhome::Error::Conflict);
+                        }
+                        keyring.add_successor(leaf, successor.clone())?;
                     }
                     match &edit.puncture {
                         Puncture::Keep => {}
@@ -197,26 +207,46 @@ impl UnitKeyrings {
                 }
                 Ok(())
             })
-            .await
-            .map(drop)
-            .map_err(|error| Error::Task(format!("Keyring {} does not record an erasure: {error}", hex(&ring.keyring))))?;
+            .await;
+        match (updated, moved) {
+            (Err(keyhome::Error::Conflict), Some((object, page))) => return Err(Error::SuccessorMoved { key: object.to_string(), page }),
+            (Err(error), _) => return Err(Error::Task(format!("Keyring {} does not record an erasure: {error}", hex(&ring.keyring)))),
+            (Ok(_), _) => {}
+        }
         self.leases.lock().remove(&(ring.lineage, ring.keyring));
         Ok(())
     }
 
+    /// The keyring `seal` names, read as `read` says.
+    async fn keyring(&self, object: &ObjectKey, seal: UnitSeal, read: KeyringRead) -> Result<Arc<Keyring>> {
+        match read {
+            KeyringRead::Leased => Ok(self.lease(object, seal).await?.0),
+            KeyringRead::Fresh => Ok(Arc::new(self.fresh(object, seal).await?)),
+        }
+    }
+
+    /// The keyring `seal` names, read from the key home past every lease.
+    async fn fresh(&self, object: &ObjectKey, seal: UnitSeal) -> Result<Keyring> {
+        self.keyrings.read(home(seal.lineage), &keyring_name(seal.keyring)).await
+            .map_err(|error| key_error(object, error))?
+            .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })
+    }
+
     /// The successor a database reads in place of page `page` of the object `seal` names: the nearest of `lineage`'s
-    /// (the reading database, then its ancestors nearest first), through the leased keyring.
-    pub async fn successor(&self, object: &ObjectKey, seal: UnitSeal, page: u32, lineage: &[[u8; 16]]) -> Result<Option<Successor>> {
-        let (keyring, _) = self.lease(object, seal).await?;
+    /// (the reading database, then its ancestors nearest first).
+    pub async fn successor(
+        &self, object: &ObjectKey, seal: UnitSeal, page: u32, lineage: &[[u8; 16]], read: KeyringRead,
+    ) -> Result<Option<Successor>> {
+        let keyring = self.keyring(object, seal, read).await?;
         Ok(keyring.successor_for(Leaf { object: u32::from(seal.object), page }, lineage).cloned())
     }
 
     /// The successor a database reads in place of each of the `pages` pages of the object `seal` names that has one:
-    /// the one recorded for the nearest of `lineage`, through the leased keyring.
+    /// the one recorded for the nearest of `lineage`.
     pub async fn page_successors(
-        &self, object: &ObjectKey, seal: UnitSeal, pages: u32, lineage: &[[u8; 16]],
+        &self, object: &ObjectKey, seal: UnitSeal, pages: u32, lineage: &[[u8; 16]], read: KeyringRead,
     ) -> Result<std::collections::BTreeMap<u32, Successor>> {
-        let (keyring, _) = self.lease(object, seal).await?;
+        let keyring = self.keyring(object, seal, read).await?;
         Ok((0..pages.max(1)).filter_map(|page| {
             keyring.successor_for(Leaf { object: u32::from(seal.object), page }, lineage).map(|successor| (page, successor.clone()))
         }).collect())
@@ -225,9 +255,7 @@ impl UnitKeyrings {
     /// Every successor recorded on any of the `pages` pages of the object `seal` names, in any scope, read from the
     /// key home past every lease, as [`Self::fresh_successors`] reads one page's.
     pub async fn fresh_object_successors(&self, object: &ObjectKey, seal: UnitSeal, pages: u32) -> Result<Vec<(u32, Successor)>> {
-        let keyring = self.keyrings.read(home(seal.lineage), &keyring_name(seal.keyring)).await
-            .map_err(|error| key_error(object, error))?
-            .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })?;
+        let keyring = self.fresh(object, seal).await?;
         Ok((0..pages.max(1)).flat_map(|page| {
             keyring.successors(Leaf { object: u32::from(seal.object), page }).cloned().map(move |successor| (page, successor))
         }).collect())
@@ -236,9 +264,7 @@ impl UnitKeyrings {
     /// The pages of the `pages`-page object `seal` names that are punctured with no successor on the page itself to
     /// read in its place: rows no reader can reach again. Read from the key home past every lease.
     pub async fn lost_pages(&self, object: &ObjectKey, seal: UnitSeal, pages: u32) -> Result<BTreeSet<u32>> {
-        let keyring = self.keyrings.read(home(seal.lineage), &keyring_name(seal.keyring)).await
-            .map_err(|error| key_error(object, error))?
-            .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })?;
+        let keyring = self.fresh(object, seal).await?;
         let leaf = |page| Leaf { object: u32::from(seal.object), page };
         Ok((0..pages.max(1)).filter(|page| keyring.is_punctured(leaf(*page)) && keyring.successors(leaf(*page)).next().is_none()).collect())
     }
@@ -247,9 +273,7 @@ impl UnitKeyrings {
     /// every lease: what collection decides reachability from, since a lease up to [`L_KEY`] old can miss a successor
     /// recorded since and so a patch it names.
     pub async fn fresh_successors(&self, object: &ObjectKey, seal: UnitSeal, page: u32) -> Result<Vec<Successor>> {
-        let keyring = self.keyrings.read(home(seal.lineage), &keyring_name(seal.keyring)).await
-            .map_err(|error| key_error(object, error))?
-            .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })?;
+        let keyring = self.fresh(object, seal).await?;
         Ok(keyring.successors(Leaf { object: u32::from(seal.object), page }).cloned().collect())
     }
 
@@ -292,12 +316,31 @@ impl UnitKeyrings {
     }
 }
 
+/// The code of [`Error::SuccessorMoved`].
+pub const SUCCESSOR_MOVED: &str = "rtdb.storage/successor-moved";
+
+/// Whether a successor read is served from this node's lease of the keyring, at most [`L_KEY`] old, or read from the
+/// key home past it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyringRead {
+    Leased,
+    Fresh,
+}
+
+/// A successor an erase records on page `page`, built from that leaf while `over` were the successors it held.
+#[derive(Clone, Debug)]
+pub struct PageSuccessor {
+    pub page: u32,
+    pub successor: Successor,
+    pub over: BTreeSet<Successor>,
+}
+
 /// One object's part in an erase: the successors recorded on its pages, and which of its leaves are punctured.
 #[derive(Clone, Debug)]
 pub struct ObjectErasure {
     pub object: ObjectKey,
     pub seal: UnitSeal,
-    pub successors: Vec<(u32, Successor)>,
+    pub successors: Vec<PageSuccessor>,
     /// Other than [`Puncture::Keep`] only where every database that reads the object is in its successors' scope, or
     /// it reads the object no more.
     pub puncture: Puncture,
@@ -625,13 +668,13 @@ mod tests {
         publication.publish().await.unwrap();
         let (issuer, child, stranger) = ([1; 16], [2; 16], [3; 16]);
         let successor = Successor { patch: "data/test/patches/p".into(), page: 0, scope: issuer, segment: 1 };
-        let edit = ObjectErasure { object: object.clone(), seal, successors: vec![(0, successor.clone())], puncture: Puncture::Whole };
+        let edit = ObjectErasure { object: object.clone(), seal, successors: vec![built(0, &successor)], puncture: Puncture::Whole };
         keyrings.erase(publication.ring(), std::slice::from_ref(&edit)).await.unwrap();
         keyrings.erase(publication.ring(), &[edit]).await.unwrap();
 
-        assert_eq!(keyrings.successor(&object, seal, 0, &[child, issuer]).await.unwrap(), Some(successor),
+        assert_eq!(keyrings.successor(&object, seal, 0, &[child, issuer], KeyringRead::Leased).await.unwrap(), Some(successor),
             "a descendant follows its ancestor's successor");
-        assert_eq!(keyrings.successor(&object, seal, 0, &[stranger]).await.unwrap(), None, "a database outside the scope does not");
+        assert_eq!(keyrings.successor(&object, seal, 0, &[stranger], KeyringRead::Leased).await.unwrap(), None, "a database outside the scope does not");
         let (keyring, _) = keyrings.lease(&object, seal).await.unwrap();
         assert!(keyring.is_punctured(Leaf { object: 0, page: 0 }), "the old page no longer opens");
     }
@@ -647,15 +690,15 @@ mod tests {
         let nearer = Successor { patch: "data/test/patches/near".into(), page: 0, scope: issuer, segment: 1 };
         let farther = Successor { patch: "data/test/patches/far".into(), page: 0, scope: parent, segment: 1 };
         let edit = ObjectErasure {
-            object: object.clone(), seal, successors: vec![(3, nearer.clone()), (1, farther.clone())],
+            object: object.clone(), seal, successors: vec![built(3, &nearer), built(1, &farther)],
             puncture: Puncture::Pages([3].into()),
         };
         keyrings.erase(publication.ring(), &[edit]).await.unwrap();
 
-        assert_eq!(keyrings.page_successors(&object, seal, 5, &[child, issuer, parent]).await.unwrap(),
+        assert_eq!(keyrings.page_successors(&object, seal, 5, &[child, issuer, parent], KeyringRead::Leased).await.unwrap(),
             BTreeMap::from([(1, farther.clone()), (3, nearer.clone())]), "each page reads the successor on its own leaf");
-        assert_eq!(keyrings.page_successors(&object, seal, 3, &[issuer]).await.unwrap(), BTreeMap::new(), "a page past the object's is not read");
-        assert_eq!(keyrings.page_successors(&object, seal, 5, &[child]).await.unwrap(), BTreeMap::new(), "a scope outside the lineage is not read");
+        assert_eq!(keyrings.page_successors(&object, seal, 3, &[issuer], KeyringRead::Leased).await.unwrap(), BTreeMap::new(), "a page past the object's is not read");
+        assert_eq!(keyrings.page_successors(&object, seal, 5, &[child], KeyringRead::Leased).await.unwrap(), BTreeMap::new(), "a scope outside the lineage is not read");
         assert_eq!(keyrings.lost_pages(&object, seal, 5).await.unwrap(), BTreeSet::new(), "the punctured page has its successor");
         assert_eq!(keyrings.fresh_object_successors(&object, seal, 5).await.unwrap(), vec![(1, farther), (3, nearer)]);
         let (keyring, _) = keyrings.lease(&object, seal).await.unwrap();
@@ -673,15 +716,49 @@ mod tests {
         let (seal, _) = publication.assign(&object).await.unwrap();
         publication.publish().await.unwrap();
         let issuer = [9; 16];
-        assert_eq!(reader.successor(&object, seal, 0, &[issuer]).await.unwrap(), None, "the reader leases the keyring");
+        assert_eq!(reader.successor(&object, seal, 0, &[issuer], KeyringRead::Leased).await.unwrap(), None, "the reader leases the keyring");
 
         let successor = Successor { patch: "data/test/patches/q".into(), page: 0, scope: issuer, segment: 1 };
-        let edit = ObjectErasure { object: object.clone(), seal, successors: vec![(0, successor.clone())], puncture: Puncture::Keep };
+        let edit = ObjectErasure { object: object.clone(), seal, successors: vec![built(0, &successor)], puncture: Puncture::Keep };
         writer.erase(publication.ring(), &[edit]).await.unwrap();
 
-        assert_eq!(reader.successor(&object, seal, 0, &[issuer]).await.unwrap(), None, "the lease still serves its copy");
-        assert_eq!(reader.fresh_successors(&object, seal, 0).await.unwrap(), vec![successor],
+        assert_eq!(reader.successor(&object, seal, 0, &[issuer], KeyringRead::Leased).await.unwrap(), None, "the lease still serves its copy");
+        assert_eq!(reader.fresh_successors(&object, seal, 0).await.unwrap(), vec![successor.clone()],
             "a fresh read sees the successor the lease hides");
+        assert_eq!(reader.successor(&object, seal, 0, &[issuer], KeyringRead::Fresh).await.unwrap(), Some(successor),
+            "and so does a reader that reads past its lease");
+    }
+
+    /// `successor` on page `page`, built over a leaf that held no successor.
+    fn built(page: u32, successor: &Successor) -> PageSuccessor {
+        PageSuccessor { page, successor: successor.clone(), over: BTreeSet::new() }
+    }
+
+    #[tokio::test]
+    async fn an_erase_built_over_a_leaf_that_gained_a_successor_since_is_refused_and_writes_nothing() {
+        let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
+        let object = ObjectKey::new("~objects/e/0").unwrap();
+        let (seal, _) = publication.assign(&object).await.unwrap();
+        publication.publish().await.unwrap();
+        let (ancestor, descendant) = ([1; 16], [2; 16]);
+        let first = Successor { patch: "data/test/patches/ancestor".into(), page: 0, scope: ancestor, segment: 1 };
+        let raced = Successor { patch: "data/test/patches/descendant".into(), page: 0, scope: descendant, segment: 1 };
+        let ancestors = ObjectErasure { object: object.clone(), seal, successors: vec![built(2, &first)], puncture: Puncture::Pages([2].into()) };
+        let descendants = ObjectErasure { object: object.clone(), seal, successors: vec![built(2, &raced)], puncture: Puncture::Keep };
+        keyrings.erase(publication.ring(), &[ancestors.clone()]).await.unwrap();
+
+        assert!(matches!(keyrings.erase(publication.ring(), &[descendants]).await, Err(Error::SuccessorMoved { page: 2, .. })),
+            "the descendant's patch was read from the page the ancestor's successor now replaces");
+        assert_eq!(keyrings.fresh_successors(&object, seal, 2).await.unwrap(), vec![first.clone()], "the refused swap wrote nothing");
+        keyrings.erase(publication.ring(), &[ancestors]).await.unwrap();
+
+        let rebuilt = ObjectErasure {
+            object: object.clone(), seal, successors: vec![PageSuccessor { page: 2, successor: raced.clone(), over: BTreeSet::from([first.clone()]) }],
+            puncture: Puncture::Keep,
+        };
+        keyrings.erase(publication.ring(), &[rebuilt]).await.unwrap();
+        assert_eq!(keyrings.fresh_successors(&object, seal, 2).await.unwrap(), vec![first, raced], "one built over the leaf as it stands lands");
     }
 
     #[tokio::test]

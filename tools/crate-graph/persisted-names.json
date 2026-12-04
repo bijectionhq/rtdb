@@ -827,6 +827,7 @@
    "rtdb.storage/search-staging-unsupported",
    "rtdb.storage/stored-append-unsupported",
    "rtdb.storage/stored-replay-unsupported",
+   "rtdb.storage/successor-moved",
    "rtdb.storage/task",
    "rtdb.storage/unregistered-page-child",
    "rtdb.store/address-close-exclusions",

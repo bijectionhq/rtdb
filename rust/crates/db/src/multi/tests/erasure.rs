@@ -1105,13 +1105,14 @@ async fn a_patched_files_metadata_is_punctured_whole_and_its_data_only_where_the
 
 #[tokio::test]
 async fn only_the_issuers_scope_follows_the_successor() {
+    use rtdb_storage::sealing::keyrings::KeyringRead;
     let (cell, _writer, data) = one_row_of_many_erased().await;
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     let lineage = [*DATABASE.as_bytes()];
-    let followed = cell.keyrings.page_successors(&data.key, data.seal, data.pages, &lineage).await.unwrap();
+    let followed = cell.keyrings.page_successors(&data.key, data.seal, data.pages, &lineage, KeyringRead::Fresh).await.unwrap();
     assert!(!followed.is_empty(), "the issuer follows a successor of the file");
     assert!(followed.values().all(|successor| successor.scope == *DATABASE.as_bytes()));
-    assert!(cell.keyrings.page_successors(&data.key, data.seal, data.pages, &[[9; 16]]).await.unwrap().is_empty(),
+    assert!(cell.keyrings.page_successors(&data.key, data.seal, data.pages, &[[9; 16]], KeyringRead::Fresh).await.unwrap().is_empty(),
         "a database outside the scope reads the file itself");
 }
 
@@ -1958,7 +1959,7 @@ async fn an_erase_by_the_parent_of_a_capped_fork_keeps_the_parents_version_above
 
 #[tokio::test]
 async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issuer_replaced_still_opens() {
-    use rtdb_storage::sealing::keyrings::{ObjectErasure, Puncture, Successor};
+    use rtdb_storage::sealing::keyrings::{ObjectErasure, PageSuccessor, Puncture, Successor};
     let cell = Cell::new();
     cell.at(1_000);
     cell.create(DATABASE).await;
@@ -1980,7 +1981,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     // A successor of the issuer's erase on the metadata, scoped where no reader follows it, with nothing punctured.
     let patch = format!("data/test/patches/{}/{position:016x}-unread.meta", DATABASE.simple());
     let successor = Successor { patch, page: 0, scope: [9; 16], segment: 1 };
-    let edit = ObjectErasure { object: metadata.key.clone(), seal: metadata.seal, successors: vec![(0, successor)], puncture: Puncture::Keep };
+    let edit = ObjectErasure { object: metadata.key.clone(), seal: metadata.seal, successors: vec![PageSuccessor { page: 0, successor, over: BTreeSet::new() }], puncture: Puncture::Keep };
     cell.keyrings.erase(metadata.seal.ring(), &[edit]).await.unwrap();
     let audit = Collector::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(audit.replaced_objects, others, "{audit:?}");
@@ -2101,6 +2102,97 @@ async fn a_second_erase_reaching_a_page_an_earlier_erase_patched_patches_its_pat
     assert!(outcome.patched > 0, "{outcome:?}");
     assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 0);
+}
+
+/// A key-home bucket that holds the next update of one keyring until it is let go, so that another pass's swap lands
+/// between a pass's read of that keyring and its write.
+struct HoldingBucket {
+    inner: keyhome::MemoryKeyBucket,
+    hold: Arc<std::sync::Mutex<Option<String>>>,
+    held: Arc<tokio::sync::Notify>,
+    release: Arc<tokio::sync::Notify>,
+}
+
+impl keyhome::KeyBucket for HoldingBucket {
+    fn name(&self) -> &str { keyhome::KeyBucket::name(&self.inner) }
+
+    fn versioning(&self) -> futures::future::BoxFuture<'_, keyhome::Result<keyhome::Versioning>> { self.inner.versioning() }
+
+    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(bytes::Bytes, keyhome::Tag)>>> {
+        self.inner.get(path)
+    }
+
+    fn put<'a>(
+        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Option<keyhome::Precondition>,
+    ) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {
+        let holding = matches!(condition, Some(keyhome::Precondition::Matches(_))) && {
+            let mut hold = self.hold.lock().unwrap();
+            let due = hold.as_deref().is_some_and(|ring| path.contains(ring));
+            if due { hold.take(); }
+            due
+        };
+        Box::pin(async move {
+            if holding {
+                self.held.notify_one();
+                self.release.notified().await;
+            }
+            self.inner.put(path, bytes, condition).await
+        })
+    }
+
+    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> { self.inner.delete(path) }
+}
+
+#[tokio::test]
+async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_holding_neither_entity() {
+    let hold = Arc::new(std::sync::Mutex::new(None));
+    let (held, release) = (Arc::new(tokio::sync::Notify::new()), Arc::new(tokio::sync::Notify::new()));
+    let primary = Arc::new(HoldingBucket {
+        inner: keyhome::MemoryKeyBucket::new("primary"), hold: Arc::clone(&hold), held: Arc::clone(&held), release: Arc::clone(&release),
+    });
+    let home = keyhome::KeyHome::open("test", primary, Arc::new(keyhome::MemoryKeyBucket::new("secondary"))).await.unwrap();
+    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
+    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)))));
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "erased by the parent")).await.unwrap();
+    parent.transact(&put(2, 2, "erased by the child")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    let data = published_data(&parent).await.remove(0);
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    parent.transact(&erase(3, 1)).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    child.transact(&erase(4, 2)).await.unwrap();
+    child.retained_root(None).await.unwrap();
+
+    // The child's swap on the shared file's keyring is held after it read the leaf, while the parent's pass runs whole.
+    *hold.lock().unwrap() = Some(ring_name(&data));
+    let childs = Collector::over(&cell.storage);
+    let parents = async {
+        held.notified().await;
+        let ran = Collector::over(&cell.storage).run_erasures(DATABASE).await;
+        release.notify_one();
+        ran
+    };
+    let (childs, parents) = tokio::join!(childs.run_erasures(CHILD), parents);
+    parents.unwrap();
+    childs.unwrap();
+
+    let reader = cell.reader(CHILD).await;
+    let slug = reader.head().catalog.table_catalog().entry(&table()).unwrap().slug.clone();
+    let files = reader.head().catalog.clone().tries(&table()).await.unwrap().descriptors().to_vec();
+    for issuer in [DATABASE, CHILD] {
+        let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", issuer).await.unwrap()[0];
+        let (_, subjects) = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", issuer, position).await.unwrap();
+        for file in &files {
+            assert!(!Collector::over(&cell.storage).content_holds(&table(), &slug, file, &subjects).await.unwrap(),
+                "the child's view of {} holds no version {issuer}'s erase hides", file.trie_key());
+        }
+    }
 }
 
 #[tokio::test]

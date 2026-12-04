@@ -63,6 +63,15 @@ Where both patched the same page, `A`'s pass reaches `B`'s view of it, the patch
 The metadata batch page composes the same way, its successor chain following the reader's lineage.
 The pass therefore dedups by the leaf a view reads, not by the file's data key: one original page read under two overlays is two leaves.
 
+### Concurrent passes
+
+Erase jobs are not serialised: each issuer's runs from its own Erasure timer on whichever pool node ranks first for its due prefix, and a writer reruns its chain's jobs inline after a root that dropped sketches, so an ancestor's and a descendant's passes, or two of one issuer's, can reach one leaf at once.
+A patch is built from the leaf the reader's view ends at, so it is only right while that leaf has no successor the reader follows.
+The job therefore reads its views and the leaves' successors from the key home past every lease, refuses a leaf that already holds a successor scoped to the reader's lineage, and records each successor with the set of successors the leaf held when it was read.
+The keyring swap adds a successor only where the leaf still holds exactly that set besides the successor itself, and otherwise writes nothing to that keyring and refuses `rtdb.storage/successor-moved`.
+The pass then rebuilds the erase over the leaves as they stand, up to three times, and past that fails, so its timer fires again.
+A refused swap still names the pass's uploads, so collection takes the patches no successor names.
+
 ### Collection
 
 The original stays reachable for its unpatched pages: the catalog keeps naming it, and its punctured leaves open for no one in the subtree.

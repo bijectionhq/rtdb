@@ -232,7 +232,7 @@ rule CollectionPass {
     -- Before its first deletion, a pass records beside the record the seal of each object it retires, so a pass that failed between its deletions and its punctures has the next puncture them though they are gone.
     -- An object the database uploaded under a writer epoch that has ended goes once no current root of the lineage reaches it and no `Publish` beyond the database's newest root names it; one a root reaches loses its tag instead.
     -- An erase job's upload, a patch or a rebuilt metadata object, belongs to no writer epoch: it is tagged pending before it is written, and no pass deletes it while it is pending, whatever the issuer's writer epoch.
-    -- The job re-tags its uploads as named only once its keyring compare-and-swap has recorded the successors naming them, so no successor ever names an upload a pass has deleted.
+    -- The job re-tags its uploads as named only once its keyring compare-and-swaps have recorded the successors naming them, or been refused having recorded nothing, so no successor ever names an upload a pass has deleted.
     -- A named upload goes once no current root reaches it through a successor, and a pending one goes only with its issuer's disposal.
     -- A writer epoch has ended once its database is disposed or a later writer epoch has registered roots, which it does only after fencing the earlier one.
     -- A deregistered root is current no longer: a read still on it restarts on its database's newest root when a file it needs has gone, and a read that has delivered part of an answer fails.

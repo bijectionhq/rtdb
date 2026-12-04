@@ -98,6 +98,9 @@ pub enum Error {
     /// collection would delete as soon as it found it unreachable.
     #[error("object {key} is written only through a tagged sealing handle")]
     UntaggedUpload { key: String },
+    /// An erase's successor was built over a leaf whose successors changed before its keyring swap.
+    #[error("page {page} of {key} gained a successor since the erase that would replace it read it")]
+    SuccessorMoved { key: String, page: u32 },
     #[error("{upload}; multipart abort also failed: {abort}")]
     MultipartAbort { #[source] upload: Box<Error>, abort: Box<Error> },
 }
@@ -154,6 +157,7 @@ impl From<Error> for rtdb_types::Anomaly {
             Error::ForeignKeyring { key } => (Category::Fault, "rtdb/foreign-keyring", serde_json::json!({"key": key})),
             Error::UnsealedKeyFamily { key } => (Category::Fault, "rtdb/unsealed-key-family", serde_json::json!({"key": key})),
             Error::UntaggedUpload { key } => (Category::Fault, "rtdb/untagged-upload", serde_json::json!({"key": key})),
+            Error::SuccessorMoved { key, page } => (Category::Conflict, crate::sealing::keyrings::SUCCESSOR_MOVED, serde_json::json!({"key": key, "page": page})),
             Error::ErasedUnderView => (Category::Forbidden, "rtdb/erased-under-view", serde_json::json!({})),
             Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => (Category::Unavailable, "rtdb.storage/read-lease-expired", serde_json::json!({})),
             // The provider withdrew the serving view, as when a placement moves; the read is closed rather than late.
