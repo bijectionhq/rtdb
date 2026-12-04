@@ -1280,6 +1280,87 @@ async fn capped_fork_as(cell: &Cell, parent: &mut MultiDatabase, time: Timestamp
 }
 
 #[tokio::test]
+async fn a_never_written_fork_childs_compaction_publishes_and_runs_out() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    let worker = crate::domain::DomainJobs(&cell.storage);
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    parent.transact(&put(1, 1, "before the cut")).await.unwrap();
+    parent.flush().await.unwrap().expect("live rows are due");
+    let cut = parent.head().cut().system_time;
+    parent.transact(&put(2, 2, "after the cut")).await.unwrap();
+
+    let mut child = capped_fork(&cell, &mut parent, cut).await;
+    child.retained_root(None).await.unwrap();
+    let mut decisions = Vec::new();
+    for _ in 0..8 {
+        let requests = cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap();
+        if requests.is_empty() { break; }
+        for request in requests {
+            let Some(built) = worker.build(&request, &cancellation).await.unwrap() else { continue };
+            let JobKind::Compaction { table, output } = &request.job else { continue };
+            decisions.push((table.table.clone(), output.clone(), child.accept_job(&request, JobReply::Built(built)).await.unwrap()));
+        }
+    }
+    assert!(cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap().is_empty(),
+        "the child's compaction runs out: {decisions:?}");
+    assert!(decisions.iter().all(|(_, _, decision)| *decision == Some(rtdb_index::catalog::Decision::Applied)), "{decisions:?}");
+    assert!(!child.settle_fork_caps().await.unwrap(), "no file the cap names remains");
+    assert_eq!(visible_docs(&child).await, 1);
+}
+
+#[tokio::test]
+async fn a_fork_childs_cap_rewrite_of_an_inherited_file_is_offered_once_and_then_stops() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    let worker = crate::domain::DomainJobs(&cell.storage);
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    parent.transact(&put(1, 1, "before the cut")).await.unwrap();
+    parent.flush().await.unwrap().expect("live rows are due");
+    for _ in 0..8 {
+        parent.retained_root(None).await.unwrap();
+        let requests = cell.storage.compaction_requests(DATABASE, parent.job_root().unwrap()).await.unwrap();
+        if requests.is_empty() { break; }
+        for request in requests {
+            if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
+                parent.accept_job(&request, JobReply::Built(built)).await.unwrap();
+            }
+        }
+    }
+    let cut = parent.head().cut().system_time;
+    let mut elsewhere = put(2, 2, "after the cut, in another table");
+    let Op::Put { table: written, .. } = &mut elsewhere.ops[0] else { unreachable!() };
+    *written = TableRef::new("public", "other");
+    parent.transact(&elsewhere).await.unwrap();
+
+    let mut child = capped_fork(&cell, &mut parent, cut).await;
+    child.retained_root(None).await.unwrap();
+    let mut offered = Vec::new();
+    for _ in 0..8 {
+        child.retained_root(None).await.unwrap();
+        let requests = cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap();
+        if requests.is_empty() { break; }
+        for request in requests {
+            let JobKind::Compaction { table, output } = &request.job else { continue };
+            let Some(built) = worker.build(&request, &cancellation).await.unwrap() else { continue };
+            assert_eq!(child.accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+            offered.push((table.table.clone(), output.clone()));
+        }
+    }
+    assert!(cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap().is_empty(), "{offered:?}");
+    let tries: BTreeSet<_> = offered.iter().map(|(table, output)| (table, output.rsplit_once("-e").map_or(output.as_str(), |(trie, _)| trie))).collect();
+    assert_eq!(tries.len(), offered.len(), "no trie is rewritten twice: {offered:?}");
+    assert_eq!(offered.iter().filter(|(table, output)| table == "docs" && output.contains("-e")).count(), 1,
+        "the inherited level-1 file is cap-rewritten, once: {offered:?}");
+    assert!(!child.settle_fork_caps().await.unwrap());
+    assert_eq!(visible_docs(&child).await, 1);
+}
+
+#[tokio::test]
 async fn a_capped_fork_child_opens_capped_at_the_parents_last_position_at_or_before_the_cap() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

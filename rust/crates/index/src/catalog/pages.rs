@@ -852,9 +852,10 @@ impl BoundedCatalog {
             Ok(cat) => cat,
             Err(refusal) => return refusal.0,
         };
-        let decision = cat.decide(at, record);
+        let decision = cat.decide(at, self.database_id, record);
         if decision == Decision::Applied && publication.horizon.is_some() && let Some(name) = cat.life().filter(|(name, life)| {
-            covers_cut(life.admitted.0, life.removed.map(|removed| removed.0), publication.base.0) && !publication.inputs.contains(name)
+            covers_cut(life.admitted_in(self.database_id).0, life.removed.map(|removed| removed.0), publication.base.0)
+                && !publication.inputs.contains(name)
         }).map(|(name, _)| *name).min() {
             return Decision::HorizonInputMissing(name);
         }

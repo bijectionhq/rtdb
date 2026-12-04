@@ -8,7 +8,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use rtdb_format::{PublishRecord, db_log::Record, keys::published_object_key};
 use rtdb_fold::digest::{Digest, chain_link, chain_seed, stored_frame_digest};
 use rtdb_index::{
-    catalog::{BoundedCatalog, Decision, PageCache, pages::root_key, pressure::Limits},
+    catalog::{BoundedCatalog, CatalogEvent, Decision, PageCache, pages::root_key, pressure::Limits},
     FrozenLive,
     fold_meta::FoldMeta,
     head::HeadState,
@@ -605,6 +605,9 @@ impl MultiDatabase {
         if self.state().cut.is_some() {
             return Err(cut_in_progress());
         }
+        let event = CatalogEvent::Publish(record.clone());
+        let resident = self.state().transactions.head().make_event_resident(&event).await?;
+        self.committed.as_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
         let state = self.state();
         let at = Pos(state.coordinates.position(next(state.head)?)?);
         if record.publication().horizon.is_some_and(|horizon| horizon > state.compaction_horizon()) {
