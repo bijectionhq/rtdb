@@ -8,7 +8,7 @@ use std::{io::Write as _, sync::Arc};
 use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_types::object_keys::{PhysicalObjectName, published_object_key};
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_index::catalog::BoundedCatalog;
+use rtdb_index_pages::BoundedCatalog;
 use rtdb_store::ObjectKey;
 use rtdb_storage::ObjectStore;
 use rtdb_keys::UnitName;

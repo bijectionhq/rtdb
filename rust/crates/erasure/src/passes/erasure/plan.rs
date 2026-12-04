@@ -8,7 +8,8 @@ use rtdb_crypt::lineage::lineage;
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::published_object_key;
 use rtdb_index_inventory::CatalogTrie;
-use rtdb_index::{catalog::BoundedCatalog, footprint::ObjectReach, footprint::PageIndex, footprint::PageKind, footprint::Site, footprint::footprint};
+use rtdb_index_pages::BoundedCatalog;
+use rtdb_index::{footprint::ObjectReach, footprint::PageIndex, footprint::PageKind, footprint::Site, footprint::footprint};
 use rtdb_index_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};
 use rtdb_store::ObjectKey;
 use rtdb_storage::ObjectStore;
@@ -163,11 +164,11 @@ impl<'a> ErasePlan<'a> {
         for database in databases {
             let (root, through, born_of) = match newest_cold(self.storage.store().as_ref(), database).await? {
                 Some(ColdRoot::Root(root)) => (rtdb_types::kernel::ObjectRef {
-                    name: rtdb_index::catalog::root_name(rtdb_index::catalog::roots::database_id(database), root.root_publish.through),
+                    name: rtdb_index_pages::root_name(rtdb_index::catalog::roots::database_id(database), root.root_publish.through),
                     digest: root.root_publish.root,
                 }, root.root_publish.through.0, None),
                 Some(ColdRoot::Fork(fork)) => (rtdb_types::kernel::ObjectRef {
-                    name: rtdb_index::catalog::root_name(rtdb_index::catalog::roots::database_id(fork.parent), Pos(fork.at)),
+                    name: rtdb_index_pages::root_name(rtdb_index::catalog::roots::database_id(fork.parent), Pos(fork.at)),
                     digest: fork.root,
                 }, fork.at, Some(fork.parent)),
                 Some(ColdRoot::Empty { .. }) | None => continue,

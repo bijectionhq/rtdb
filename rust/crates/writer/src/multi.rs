@@ -487,7 +487,7 @@ impl MultiDatabase {
     }
 
     /// The earliest system time from which an old-cut read is readable: the head image's folded history floor,
-    /// [`rtdb_index::catalog::FoldImage::read_floor`], the same on the writer and on every follower that has applied
+    /// [`rtdb_index_pages::FoldImage::read_floor`], the same on the writer and on every follower that has applied
     /// as far.
     pub fn history_floor(&self) -> Timestamp { self.state().transactions.head().catalog.fold().read_floor() }
 

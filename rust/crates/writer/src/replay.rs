@@ -1,7 +1,8 @@
 use std::{collections::VecDeque, sync::Arc};
 
 use rtdb_format::db_log::{Record, StoreHoldChange};
-use rtdb_index::{catalog::BoundedCatalog, catalog::CatalogEvent, catalog::FoldImage, head::HeadState};
+use rtdb_index_pages::{BoundedCatalog, CatalogEvent, FoldImage};
+use rtdb_index::head::HeadState;
 use rtdb_index_store::{KeyRange, StoreView, closure_fence::ClosureMarkerReads, closure_fence::check_unapplied_closures, closure_fence::closure_marker_ranges, closure_fence::needs_closure_check};
 use rtdb_index_meta::store_rows::store_table;
 use rtdb_index_catalog::{Limits, UnpublishedBudget};
@@ -603,7 +604,7 @@ impl Committed {
                     .is_none_or(|meta| meta.sketches_dropped.is_some_and(|drop| drop.at >= at)))
             }
             _ => matches!(catalog.step(Pos(self.coordinates.position(lsn)?), event),
-                Err(rtdb_index::catalog::CatalogRefusal(rtdb_index_catalog::Decision::AlreadyApplied))),
+                Err(rtdb_index_pages::CatalogRefusal(rtdb_index_catalog::Decision::AlreadyApplied))),
         })
     }
 
@@ -618,7 +619,7 @@ impl Committed {
         }
         if let Record::RootPublish(root_publish) = &entry.record && self.transactions.head().catalog.adopts_sketches() {
             let head = self.transactions.head();
-            let root = ObjectRef { name: rtdb_index::catalog::root_name(head.catalog.database_id(), root_publish.through), digest: root_publish.root };
+            let root = ObjectRef { name: rtdb_index_pages::root_name(head.catalog.database_id(), root_publish.through), digest: root_publish.root };
             let adopted = head.with_adopted_sketches(root).await?;
             self.transactions.rebase(adopted)?;
         }
@@ -835,7 +836,7 @@ impl Committed {
                     let newest = RootPublished {
                         at: lsn,
                         root_publish: root_publish.clone(),
-                        root: ObjectRef { name: rtdb_index::catalog::root_name(image.database_id(), root_publish.through), digest: root_publish.root },
+                        root: ObjectRef { name: rtdb_index_pages::root_name(image.database_id(), root_publish.through), digest: root_publish.root },
                     };
                     // The head goes on from the published image, so the pages it names next follow the ones this root wrote,
                     // with the root's own publication folded into it.

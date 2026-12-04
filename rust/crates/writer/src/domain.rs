@@ -26,7 +26,7 @@ use crate::{MultiDatabase, MultiOptions};
 use rtdb_index::catalog::roots::FollowedSuccessors;
 use rtdb_crypt::lineage::{self, LossLinks};
 use rtdb_crypt::lineage_secrets::{self, KeyHomeLineageSecrets};
-use rtdb_index::catalog::Successors;
+use rtdb_index_pages::Successors;
 
 use rtdb_storage::custody_due;
 mod dispatch;

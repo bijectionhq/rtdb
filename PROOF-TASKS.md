@@ -658,3 +658,9 @@ No prover runs until the final pass: a written task names its checker command in
 - In `verification/run.py`, replace `rust/crates/index/src/trie_catalog.rs` with `rust/crates/index-inventory/src/trie_catalog.rs`.
 - In `verification/verus/replayed_reset/{proof.rs,area.json}` and `verification/verus/tiered_publication/{proof.rs,area.json}`, replace the prefix `rust/crates/index/src/` on the moved source paths with `rust/crates/index-inventory/src/`.
 - Remove the cross-crate path attributes in `index-inventory/src/lib.rs` and `trie_catalog.rs`, and restore `#[path = "../replayed_reset_epochs.rs"]` in `index-inventory/src/trie_catalog/naming.rs`.
+
+## Catalog publication decisions after the paged catalog split
+
+- status: open
+- Move `rust/crates/index/src/catalog/publish_step.rs` to `rust/crates/index-pages/src/publish_step.rs` and remove its path attribute in `rust/crates/index-pages/src/lib.rs`.
+- In `verification/verus/catalog_publish/{proof.rs,area.json}` and `verification/rtdb/link/{specs.json,areas/catalog_publish/controls.json}`, replace `rust/crates/index/src/catalog/publish_step.rs` with `rust/crates/index-pages/src/publish_step.rs`.

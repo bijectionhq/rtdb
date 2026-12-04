@@ -51,6 +51,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(storage): own outstanding custody destroy records` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-storage --lib custody_due and cargo check --locked -p rtdb-writer -p rtdb-erasure --tests.
 
 - `refactor(storage): own upload tag keys and records` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-storage --lib upload_tags and cargo check --locked -p rtdb-writer -p rtdb-erasure --tests.
+- `refactor(index-pages): the paged catalog reads sketches through a port` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-pages pages::tests && cargo test --locked -p rtdb-index head::tests && cargo check --locked -p rtdb-erasure -p rtdb-index-pages -p rtdb-maintenance -p rtdb-node -p rtdb-ordered-index -p rtdb-query -p rtdb-search -p rtdb-testkit -p rtdb-tx -p rtdb-writer --tests`.
 
 - `refactor(fold): own Store holds and retention decisions` (codex-writer-split): built: no. Run cargo check --locked -p rtdb-index -p rtdb-writer -p rtdb-node -p rtdb-flight-sql --tests and cargo test --locked -p rtdb-writer --lib tests::seated.
 - `refactor(cache): extract buffer pools and ciphertext read tiers` (codex-split-storage): built: no. Run `cargo test --locked -p rtdb-cache --test disk_cache`, `cargo test --locked -p rtdb-cache --test peer_cache`, and `cargo test --locked -p rtdb-cache --test read_tiers`.

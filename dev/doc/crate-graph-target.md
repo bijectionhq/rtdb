@@ -399,9 +399,12 @@ Artefact builders also use its passive file input adapters to open Arrow input, 
 `rtdb-index-inventory` owns the passive resident trie inventory, including recovery naming, search manifests and page overlays.
 The derived-file I/O adapter projects the borrowed inventory through the publication port.
 
+`rtdb-index-pages` owns the passive paged catalog, including the root image and publication steps.
+The composed head supplies the passive output-sketch reader, which uses the published trie descriptor and the catalog's transient read budget.
+
 ### Remaining fold composition
 
-`rtdb-index` owns the installed `HeadState`, the paged catalog, the captured `Snapshot` and the read that composes them.
+`rtdb-index` owns the installed `HeadState`, the captured `Snapshot` and the read that composes them.
 The catalogue and snapshot read boundaries share the storage and format edges that determine their depth.
 At the lane's depth-13 graph, extracting a paged catalog below `HeadState`, extracting the complete snapshot with its trie inventory, or putting the head and read entry points above the residual index each yields maximum depth 14 in `whatif.py`.
 The artefact builder and its snapshot source use that same read composition.

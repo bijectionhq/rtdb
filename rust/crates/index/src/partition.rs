@@ -6,7 +6,8 @@ use rtdb_types::object_keys::TrieKey;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, CatalogCheckpoint, LineageKeys, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
 
-use crate::{CatalogCut, Snapshot, catalog::BoundedCatalog, head::HeadState, snapshot::CatalogPublication};
+use crate::{CatalogCut, Snapshot, head::HeadState, snapshot::CatalogPublication};
+use rtdb_index_pages::BoundedCatalog;
 use rtdb_index_inventory::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_index_live::{FrozenLive, LiveIndex, ServingSearch, StagedWrite};
 use rtdb_index_meta::FoldMeta;
@@ -457,11 +458,11 @@ mod tests {
         assert!(state.read(state.snapshot()).is_err(), "a partition with no installed root has no floor to read under");
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let mut fold = crate::catalog::FoldImage::default();
+        let mut fold = rtdb_index_pages::FoldImage::default();
         fold.fold_publish(Timestamp(1_000), std::time::Duration::from_micros(500), None);
         let catalog = BoundedCatalog::empty(
             rtdb_types::kernel::DatabaseId([7; 32]), state.value().table_catalog().as_ref().clone(), &store,
-            rtdb_testkit::keys::lineage_keys().object_names().clone(), crate::catalog::pages::read::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
+            rtdb_testkit::keys::lineage_keys().object_names().clone(), rtdb_index_pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
         ).with_fold(fold);
         let meta = FoldMeta::new([7; 16])
             .advance(rtdb_index_meta::Cut { basis: rtdb_types::rtdb_v1::Basis::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();

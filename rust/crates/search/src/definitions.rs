@@ -143,7 +143,8 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use std::collections::BTreeMap;
 
-    use rtdb_index::{HeadState, PartitionState, TransactionBuffer, catalog::{BoundedCatalog, pages::read::PageCache}};
+    use rtdb_index::{HeadState, PartitionState, TransactionBuffer};
+    use rtdb_index_pages::{BoundedCatalog, PageCache};
     use rtdb_index_meta::{Cut, FoldMeta};
     use rtdb_index_mask::{LineageErasures, ErasedSubjects};
     use rtdb_testkit::memory_store::MemoryStore;

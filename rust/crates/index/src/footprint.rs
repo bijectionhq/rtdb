@@ -15,7 +15,7 @@ use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, P
 
 use rtdb_index_mask::ErasedSubjects;
 
-use crate::catalog::BoundedCatalog;
+use rtdb_index_pages::BoundedCatalog;
 
 /// The kinds of page a database's publications hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

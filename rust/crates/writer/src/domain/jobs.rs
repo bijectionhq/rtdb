@@ -14,7 +14,8 @@ use std::sync::{Arc, Mutex};
 
 use rtdb_format::PublishRecord;
 use rtdb_storage::layout::CURRENT_STORAGE_VERSION;
-use rtdb_index::{PartitionValue, catalog::{BoundedCatalog, root_name}, head::HeadState};
+use rtdb_index::{PartitionValue, head::HeadState};
+use rtdb_index_pages::{BoundedCatalog, root_name};
 use rtdb_index_live::LiveIndex;
 use rtdb_index_catalog::Decision;
 use rtdb_index_mask::LedgerMark;

@@ -2216,7 +2216,7 @@ async fn current_files(writer: &MultiDatabase) -> Vec<rtdb_store::ObjectKey> {
 }
 
 /// The files `catalog` names.
-async fn catalog_files(catalog: &rtdb_index::catalog::BoundedCatalog) -> Vec<rtdb_store::ObjectKey> {
+async fn catalog_files(catalog: &rtdb_index_pages::BoundedCatalog) -> Vec<rtdb_store::ObjectKey> {
     let mut files = Vec::new();
     let tables: Vec<_> = catalog.tables().cloned().collect();
     for table in tables {
@@ -2226,7 +2226,7 @@ async fn catalog_files(catalog: &rtdb_index::catalog::BoundedCatalog) -> Vec<rtd
 }
 
 /// The files `catalog` names for `table`.
-async fn table_files(catalog: &rtdb_index::catalog::BoundedCatalog, table: &TableRef) -> Vec<rtdb_store::ObjectKey> {
+async fn table_files(catalog: &rtdb_index_pages::BoundedCatalog, table: &TableRef) -> Vec<rtdb_store::ObjectKey> {
     let mut files = Vec::new();
     for descriptor in catalog.tries(table).await.unwrap().descriptors() {
         for name in descriptor.object_names() {
@@ -4051,13 +4051,13 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         rtdb_index::root_registry::register_roots(cell.store.as_ref(), db_id, epoch, vec![(root_publish.through.0, root_publish.root)], None, Vec::new())
             .await.unwrap();
         let root = rtdb_types::kernel::ObjectRef {
-            name: rtdb_index::catalog::root_name(rtdb_index::catalog::roots::database_id(db_id), rtdb_types::kernel::Pos(root_publish.through.0)),
+            name: rtdb_index_pages::root_name(rtdb_index::catalog::roots::database_id(db_id), rtdb_types::kernel::Pos(root_publish.through.0)),
             digest: root_publish.root,
         };
         let names = rtdb_types::ObjectNameKey::derive(&secret).unwrap();
-        tops.push(rtdb_index::catalog::pages::root_key(&root, &names).unwrap());
-        let pages: Vec<rtdb_store::ObjectKey> = rtdb_index::catalog::pages::read::reachable_pages(
-            root, &store, names, rtdb_index::catalog::pages::read::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
+        tops.push(rtdb_index_pages::root_key(&root, &names).unwrap());
+        let pages: Vec<rtdb_store::ObjectKey> = rtdb_index_pages::reachable_pages(
+            root, &store, names, rtdb_index_pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
         ).try_collect().await.unwrap();
         reached.extend(pages);
     }

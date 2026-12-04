@@ -25,7 +25,6 @@
 //! the page's plaintext.
 //! Every page a publish writes is sealed under that root's own publication keyring, so no page is ever re-sealed.
 
-use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet, HashSet}, sync::Arc};
 
 use bytes::Bytes;
@@ -255,6 +254,15 @@ pub struct BoundedCatalog {
     /// The column sketches of an erase-absorbing publication's outputs, read ahead of the synchronous step that folds
     /// it, as a table's leaves are; not part of the image.
     absorbed: Option<Arc<AbsorbedSketches>>,
+}
+
+/// Reads the stored output's column sketches using the catalog's transient read budget.
+#[async_trait::async_trait]
+pub trait OutputSketches: Send + Sync {
+    async fn read(
+        &self, store: &dyn ObjectStore, reads: &Arc<rtdb_types::MemoryBudget>,
+        slug: &rtdb_types::object_keys::TableSlug, descriptor: &publication::File,
+    ) -> Result<Option<BTreeMap<String, Vec<u8>>>>;
 }
 
 /// The union of the column sketches the sealed meta files of `outputs` carry.
@@ -527,10 +535,11 @@ impl BoundedCatalog {
         Ok(next)
     }
 
-    pub(crate) async fn step_loaded(
+    pub async fn step_loaded(
         &self,
         at: Pos,
         event: &CatalogEvent,
+        reader: &dyn OutputSketches,
     ) -> Result<std::result::Result<Self, CatalogRefusal>> {
         let table = match event {
             CatalogEvent::Publish(record) => match self.published_table(record) {
@@ -547,7 +556,7 @@ impl BoundedCatalog {
         match candidate.step(at, event) {
             Ok(next) => match event {
                 CatalogEvent::Publish(record) if record.publication().absorbs_erase.is_some() =>
-                    Ok(Ok(next.reading_absorbed_sketches(record, table).await?)),
+                    Ok(Ok(next.reading_absorbed_sketches(record, table, reader).await?)),
                 _ => Ok(Ok(next)),
             },
             Err(refusal) => Ok(Err(refusal)),
@@ -558,7 +567,7 @@ impl BoundedCatalog {
     /// from their sealed meta files, for [`BoundedCatalog::absorbed_sketches`]; otherwise this catalog unchanged.
     /// A meta file written without sketches adds none, so the table's estimate can only come out low.
     /// A publication the table already records is not read again, since its outputs may since have been collected.
-    pub async fn with_absorbed_sketches(&self, event: &CatalogEvent) -> Result<Self> {
+    pub async fn with_absorbed_sketches(&self, event: &CatalogEvent, reader: &dyn OutputSketches) -> Result<Self> {
         let CatalogEvent::Publish(record) = event else { return Ok(self.clone()); };
         if record.publication().absorbs_erase.is_none() || self.absorbed_sketches(record).is_some() { return Ok(self.clone()); }
         let Ok(table) = self.published_table(record) else { return Ok(self.clone()); };
@@ -566,29 +575,16 @@ impl BoundedCatalog {
             record.publication().outputs.iter().any(|output| body.cat.life_of(&output.name).is_some())
         });
         if recorded { return Ok(self.clone()); }
-        self.reading_absorbed_sketches(record, table).await
+        self.reading_absorbed_sketches(record, table, reader).await
     }
 
-    async fn reading_absorbed_sketches(&self, record: &PublishRecord, table: &TableRef) -> Result<Self> {
+    async fn reading_absorbed_sketches(&self, record: &PublishRecord, table: &TableRef, reader: &dyn OutputSketches) -> Result<Self> {
         let outputs: Vec<ObjectName> = record.publication().outputs.iter().map(|output| output.name).collect();
         let slug = &self.schema.entry(table)
             .ok_or_else(|| Anomaly::fault("rtdb.catalog/absorbed-sketches", "A published table has no registry entry"))?.slug;
         let mut sketches = BTreeMap::<String, Vec<u8>>::new();
         for descriptor in &record.wire().outputs {
-            let trie = rtdb_index_inventory::CatalogTrie::published(descriptor)?;
-            let key = trie.metadata_key(slug)?;
-            let length = trie.metadata_file_size
-                .ok_or_else(|| Anomaly::fault("rtdb.catalog/absorbed-sketches", "An erase-absorbing output records no meta file length"))?;
-            // Refuses as resource-exhausted, to be retried: skipping the read would fold a stats page the writer's differs from.
-            let funded = self.cache.reads.prepay(sketch_read_bound(length)?)?;
-            let bytes = match trie.metadata_object() {
-                Some(expected) => self.store.objects.read_object(&key, ObjectRead::Sealed(&expected)).await?,
-                None => self.store.objects.read_object(&key, ObjectRead::Whole).await?,
-            };
-            let _held = funded.reserve(bytes.len())?;
-            let opened = rtdb_format::metadata::MetadataFile::read_reserved(
-                std::io::Cursor::new(bytes), trie.run_index.as_ref().map(|index| (index, length)), &funded)?;
-            for (name, sketch) in opened.file.column_sketches()?.into_iter().flatten() {
+            for (name, sketch) in reader.read(self.store.objects.as_ref(), &self.cache.reads, slug, descriptor).await?.into_iter().flatten() {
                 let joined = match sketches.get(&name) {
                     Some(previous) => rtdb_types::catalog::combine_hll_registers(previous, &sketch)?,
                     None => sketch,
@@ -843,13 +839,6 @@ fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
     bincode::deserialize(bytes).map_err(|error| corrupt(error.to_string()))
 }
 
-/// What reading one output's meta file for its column sketches is funded with: the stored bytes, and the decoded
-/// statistics and directory, which `MetadataFile::read_reserved` bounds by a multiple of them.
-fn sketch_read_bound(length: u64) -> Result<usize> {
-    usize::try_from(length).ok().and_then(|length| length.checked_mul(8)).and_then(|bytes| bytes.checked_add(1 << 20))
-        .ok_or_else(|| Anomaly::incorrect("rtdb.catalog/absorbed-sketches", "An output's meta file exceeds addressable memory"))
-}
-
 fn sha256(bytes: &[u8]) -> Digest { Sha256::digest(bytes).into() }
 
 fn corrupt(message: impl std::fmt::Display) -> Anomaly {
@@ -935,7 +924,7 @@ mod tests {
         let (base, inputs, outputs, tail, witness, prune) = match at {
             4 => (0, vec![], vec![first, second], Some((0, 3)), None, None),
             5..=7 => (4, vec![first], vec![compacted], None, None, None),
-            8 => return crate::catalog::Taint::erased(Pos(at), rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]), 0)]).0.remove(0),
+            8 => return crate::Taint::erased(Pos(at), rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]), 0)]).0.remove(0),
             9 => (4, vec![second], vec![merged], None, None, None),
             10 => (5, vec![second, compacted], vec![merged], None, Some(7), None),
             11 | 17 => (5, vec![second, compacted], vec![merged], None, Some(8), None),
@@ -1010,7 +999,7 @@ mod tests {
         let catalog = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(0)))
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let erase = |at| {
-            crate::catalog::Taint::erased(at, rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]), 0)]).0.remove(0)
+            crate::Taint::erased(at, rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]), 0)]).0.remove(0)
         };
         let erased = catalog.step(Pos(5), &erase(Pos(5))).unwrap();
         let digest = erased.top_digest().unwrap();
@@ -1034,7 +1023,7 @@ mod tests {
         let cached = BoundedCatalog::install(root, &store, rtdb_testkit::keys::object_name_key(), cache).await.unwrap();
         assert_eq!(cached.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [false]);
 
-        let event = crate::catalog::Taint::erased(Pos(3), rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]), 0)]).0.remove(0);
+        let event = crate::Taint::erased(Pos(3), rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]), 0)]).0.remove(0);
         for before in [resident, cached] {
             let erased = before.step(Pos(3), &event).unwrap();
             assert_eq!(before.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [false]);
@@ -1206,6 +1195,17 @@ mod tests {
         }
     }
 
+    struct NeverReadsSketches;
+
+    #[async_trait::async_trait]
+    impl OutputSketches for NeverReadsSketches {
+        async fn read(
+            &self, _: &dyn ObjectStore, _: &Arc<MemoryBudget>, _: &rtdb_types::object_keys::TableSlug, _: &publication::File,
+        ) -> Result<Option<BTreeMap<String, Vec<u8>>>> {
+            panic!("removing a file cannot read output sketches")
+        }
+    }
+
     #[tokio::test]
     async fn removal_checks_cold_tables_and_preserves_every_lifetime_on_refusal() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -1234,14 +1234,14 @@ mod tests {
         let visible = output(200).name;
 
         let names = CatalogEvent::Removed(vec![retired, visible]);
-        let refused = installed.step_loaded(Pos(5), &names).await.unwrap().unwrap_err();
+        let refused = installed.step_loaded(Pos(5), &names, &NeverReadsSketches).await.unwrap().unwrap_err();
         assert_eq!(refused, CatalogRefusal(Decision::RemovedLive(visible)));
         assert_eq!(installed.top_digest().unwrap(), root.digest);
         let prior = installed.load_resident(&table()).await.unwrap().unwrap();
         assert!(prior.cat.life_of(&retired).is_some());
 
         let names = CatalogEvent::Removed(vec![retired]);
-        let removed = installed.step_loaded(Pos(5), &names).await.unwrap().unwrap();
+        let removed = installed.step_loaded(Pos(5), &names, &NeverReadsSketches).await.unwrap().unwrap();
         let current = removed.load_resident(&table()).await.unwrap().unwrap();
         assert!(current.cat.life_of(&retired).is_none());
         assert!(!removed.is_resident(&live_table));
@@ -1310,7 +1310,7 @@ mod tests {
         let mut catalog = catalog;
         for (at, group) in (from..).zip(groups) {
             meta = meta.advance(cut(at, 10 * at as i64)).unwrap().apply(FoldMetaEffect::RevokeCustodyGroup { group: *group }).unwrap();
-            let revoke = crate::catalog::Revocation::of(&meta, *group, Pos(at)).unwrap().expect("the fold records the revocation here");
+            let revoke = crate::Revocation::of(&meta, *group, Pos(at)).unwrap().expect("the fold records the revocation here");
             catalog = catalog.step(Pos(at), &revoke).unwrap();
         }
         catalog

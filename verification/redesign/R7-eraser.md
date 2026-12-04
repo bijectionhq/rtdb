@@ -25,7 +25,7 @@ That path classifies the sketch page by local readability.
 The Multi writer also checks inherited erase notices for affected sketches. [Ordered replication drop](https://github.com/bijectionhq/rtdb/commit/434ebb0cfeb745ac887b8df6460f1d224ae53ee9) · [Inherited sketch invalidation](https://github.com/bijectionhq/rtdb/commit/cad4ea321ebafc01b5c4b672052f8c8c27478a32)
 The landed Format checks cover the sketch-drop record and its complete table-list size bound.
 The native replication gate still needs the ordered append and the punctured-page restart. [Sketch-drop envelope](../rtdb/evidence/W2-sketch-drop-envelope-landed.md) · [Envelope size bound](../rtdb/evidence/W2-sketch-drop-bound-landed.md)
-Fresh row-count and planning guarantees still require the retained-row rebuild or an unavailable estimate. [Sketch page layout](../../rust/crates/index/src/catalog/pages.rs) · [Fresh metadata guarantee](../../dev/doc/rtdb-kernel-guarantees.adoc)
+Fresh row-count and planning guarantees still require the retained-row rebuild or an unavailable estimate. [Sketch page layout](../../rust/crates/index-pages/src/pages.rs) · [Fresh metadata guarantee](../../dev/doc/rtdb-kernel-guarantees.adoc)
 The retained search locator records the root's byte range and object length.
 Exact routes and term synopses stay in the sealed search unit. [Search locator](https://github.com/bijectionhq/rtdb/commit/84894759c1b747bdb864714012b4a2cb6c3fba1e)
 The retained run index records the point-prefix length.

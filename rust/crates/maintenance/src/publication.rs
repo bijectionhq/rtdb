@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_format::PublishRecord;
-use rtdb_index::catalog::BoundedCatalog;
+use rtdb_index_pages::BoundedCatalog;
 use rtdb_index_catalog::Decision;
 use rtdb_types::Result;
 

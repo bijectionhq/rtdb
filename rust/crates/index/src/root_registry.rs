@@ -3,7 +3,7 @@
 //! a disposed database's roots.
 
 use bytes::Bytes;
-use crate::catalog::root_name;
+use rtdb_index_pages::root_name;
 use rtdb_log::db_log::Epoch;
 use rtdb_storage::sealing::Register;
 use rtdb_storage::ObjectStore;

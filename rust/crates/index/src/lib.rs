@@ -16,7 +16,6 @@ mod snapshot;
 pub mod table_history;
 
 
-pub use catalog::BoundedCatalog;
 pub use head::HeadState;
 pub use live::TransactionBuffer;
 pub use partition::{PartitionState, PartitionValue, PreparedWrite, TrieCollection};

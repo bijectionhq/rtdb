@@ -5,10 +5,15 @@ use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, LineageKeys, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{DatabaseId, ObjectRef, Pos}, rtdb_v1::Basis};
 
 use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
-use crate::{Snapshot, catalog::BoundedCatalog, catalog::CatalogEvent, catalog::CatalogRefusal, catalog::pages::read::PageCache, catalog::TableTries};
+use crate::Snapshot;
+use rtdb_index_pages::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries};
 use rtdb_index_live::LiveIndex;
 use rtdb_index_catalog::TableCatalog;
 use rtdb_index_meta::{Cut, FoldMeta, FoldMetaLimits, RestoreRecord};
+
+mod sketches;
+
+use sketches::PublishedSketches;
 
 /// Everything a writer decides against at its head: the live index over the current catalog, the catalog itself and the
 /// bounded non-row metadata.
@@ -83,7 +88,7 @@ impl HeadState {
     }
 
     /// This head reading its files through `successors` for the reading database.
-    pub fn following(&self, successors: Arc<dyn crate::catalog::Successors>) -> Self {
+    pub fn following(&self, successors: Arc<dyn rtdb_index_pages::Successors>) -> Self {
         Self { catalog: Arc::new(self.catalog.with_successors(successors)), ..self.clone() }
     }
 
@@ -161,7 +166,7 @@ impl HeadState {
     /// [`HeadState::touched_tables`], and the column sketches of an erase-absorbing publication's outputs.
     pub async fn make_event_resident(&self, event: &CatalogEvent) -> Result<HeadState> {
         let resident = self.make_resident(&self.touched_tables(event)).await?;
-        let catalog = resident.catalog.with_absorbed_sketches(event).await?;
+        let catalog = resident.catalog.with_absorbed_sketches(event, &PublishedSketches).await?;
         Ok(Self { catalog: Arc::new(catalog), ..resident })
     }
 
@@ -200,7 +205,7 @@ impl HeadState {
 
     /// Applies an ordered catalog event with its authenticated leaves loaded on demand.
     pub async fn apply_catalog_event(&self, at: Pos, event: &CatalogEvent) -> Result<CatalogApplyOutcome> {
-        match self.with_staged_allocations()?.step_loaded(at, event).await? {
+        match self.with_staged_allocations()?.step_loaded(at, event, &PublishedSketches).await? {
             Ok(catalog) => self.with_catalog_event(catalog, event).map(CatalogApplyOutcome::Applied),
             Err(refusal) => Ok(CatalogApplyOutcome::Unchanged(refusal)),
         }
@@ -480,7 +485,7 @@ mod tests {
     struct Followed;
 
     #[async_trait::async_trait]
-    impl crate::catalog::Successors for Followed {
+    impl rtdb_index_pages::Successors for Followed {
         async fn follow(&self, file: &Arc<publication::File>) -> Result<Arc<publication::File>> {
             let mut followed = file.as_ref().clone();
             followed.metadata.as_mut().expect("a metadata object").name = followed.data.as_ref().and_then(|data| data.name.clone());
@@ -575,7 +580,7 @@ mod tests {
         let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
         let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_testkit::keys::lineage_keys()).unwrap();
         let flushed = head.step(Pos(4), &flush(docs(), 3, 10)).unwrap();
-        let (taints, _notice) = crate::catalog::Taint::erased(Pos(5), Timestamp(5), vec![(docs(), event(&docs(), 2).iid, 0)]);
+        let (taints, _notice) = rtdb_index_pages::Taint::erased(Pos(5), Timestamp(5), vec![(docs(), event(&docs(), 2).iid, 0)]);
         let erased = flushed.step(Pos(5), &taints[0]).unwrap();
         (flushed, erased)
     }

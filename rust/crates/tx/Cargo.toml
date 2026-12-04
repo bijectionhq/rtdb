@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+rtdb-index-pages.workspace = true
 rtdb-store.workspace = true
 rtdb-cache.workspace = true
 rtdb-index-live.workspace = true

@@ -178,7 +178,7 @@ impl BoundedCatalog {
         self.tables.get(table)?.scalars.retired
     }
 
-    pub(crate) fn retired_tables(&self) -> impl Iterator<Item = (&TableRef, Timestamp)> {
+    pub fn retired_tables(&self) -> impl Iterator<Item = (&TableRef, Timestamp)> {
         self.tables.0.iter().filter_map(|(table, slot)| Some((table, slot.scalars.retired?.as_of)))
     }
 

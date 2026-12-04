@@ -30,7 +30,7 @@ use std::{
 
 use bytes::Bytes;
 use futures::StreamExt;
-use rtdb_index::catalog::{BoundedCatalog, Successors, pages::read::reachable_pages};
+use rtdb_index_pages::{BoundedCatalog, Successors, reachable_pages};
 use rtdb_store::ObjectKey;
 use rtdb_storage::ObjectStore;
 use rtdb_store::Error as StorageError;
@@ -555,7 +555,7 @@ impl Reclamation<'_> {
             .flat_map(|(_, record)| record.retired.iter().map(String::as_str)).collect();
         let names = self.storage.object_names(db).await?;
         for (_, record) in records.iter().filter(|(_, record)| record.at != retirements::DISPOSED_AT) {
-            let top = rtdb_index::catalog::pages::root_key(&root_ref(db, record.at, record.root), &names)?;
+            let top = rtdb_index_pages::root_key(&root_ref(db, record.at, record.root), &names)?;
             if superseded.contains(top.as_str()) {
                 landed.insert((record.at, record.root));
             }
