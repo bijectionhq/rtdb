@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_db::{ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, MultiDatabase, Won};
+use rtdb_db::{ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, MultiDatabase, SourceFactories, Won};
 use rtdb_directory::{Db, MemberKey, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_directory::registers::ring_position;
 use rtdb_identity::{NodeIdentity, Standing};
@@ -149,6 +149,8 @@ pub struct Agent {
     dialer: Dialer,
     databases: Arc<dyn WriterDatabases>,
     jobs: Arc<JobDispatcher>,
+    /// The source kinds this node runs for the databases it writes.
+    sources: SourceFactories,
     node: Node,
     /// This node's own pool's head registers.
     log: Arc<dyn Log>,
@@ -176,6 +178,7 @@ pub struct AgentParts {
     pub registers: Registers,
     pub logs: Arc<dyn Logs>,
     pub databases: Arc<dyn WriterDatabases>,
+    pub sources: SourceFactories,
     pub node: Node,
     pub addr: String,
     pub standing: Receiver<Standing>,
@@ -184,7 +187,7 @@ pub struct AgentParts {
 
 impl Agent {
     pub fn new(parts: AgentParts) -> Result<Arc<Self>> {
-        let AgentParts { identity, registers, logs, databases, node, addr, standing, options } = parts;
+        let AgentParts { identity, registers, logs, databases, sources, node, addr, standing, options } = parts;
         let node_id = identity.node().to_string();
         let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
         let writer_key = WriterKey(identity.key().digest());
@@ -206,7 +209,7 @@ impl Agent {
         let dialer = Dialer::new(identity.clone(), TAKEOVER_WITHIN)?;
         let admission = Admission::new(options.admission);
         let agent = Arc::new_cyclic(|me| Self {
-            me: me.clone(), node_id, pool, member, registers, dialer, databases, jobs, node,
+            me: me.clone(), node_id, pool, member, registers, dialer, databases, jobs, sources, node,
             fresh: FreshProbes::new(Arc::clone(&log)), log, cell,
             writer_key, addr, options, standing, holdings: Default::default(), admission,
             draining: AtomicBool::new(false), cover_failures: AtomicU64::new(0), exit: CancellationToken::new(),
@@ -511,6 +514,7 @@ impl Agent {
         let placement = ApplicationPlacement { installation: db_id.0, directory_epoch: version.0, segment };
         self.node.attach_multi(catalog_name(db_id), Arc::clone(&serving), placement, permit).await?;
         self.run_jobs(db_id, &serving).await;
+        self.run_source(db_id, &serving).await;
         self.holdings.lock().insert(db_id, Tenancy {
             version: version.0, serving: Arc::clone(&serving), last_used: tokio::time::Instant::now(), in_use: 0,
         });
@@ -526,6 +530,14 @@ impl Agent {
     async fn run_jobs(&self, db_id: LineageDbId, serving: &MultiServing) {
         if let Err(error) = serving.run_jobs(Arc::clone(&self.jobs), self.options.job_every).await {
             tracing::warn!(%db_id, code = %error.code, "The job loop did not start; the database serves without compaction");
+        }
+    }
+
+    /// Starts the database's source ingest, if it runs a source. Like the job loop it is not on the open's path: a source
+    /// that does not start is logged and the database serves without ingesting it.
+    async fn run_source(&self, db_id: LineageDbId, serving: &MultiServing) {
+        if let Err(error) = serving.run_source(&self.sources).await {
+            tracing::warn!(%db_id, code = %error.code, "The source did not start; the database serves without ingesting it");
         }
     }
 

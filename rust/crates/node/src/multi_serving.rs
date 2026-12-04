@@ -4,11 +4,13 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_storage::cache::BufferPool;
-use rtdb_db::{JobDispatcher, MultiDatabase, Parked, ReclaimedKeys, Role, WritePipeline};
-use rtdb_index::{fold_meta::FoldMeta, head::{Cut, HeadState}};
+use rtdb_db::{
+    IngestPort, JobDispatcher, MultiDatabase, Parked, ReclaimedKeys, Role, SourceFactories, WritePipeline, unknown_source_kind,
+};
+use rtdb_index::{fold_meta::{FoldMeta, SourceBinding, SourceCursor}, head::{Cut, HeadState}};
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes};
 use rtdb_tx::transact::{
-    CustodyGroupId, CustodyWriterFence, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand, workload,
+    CustodyGroupId, CustodyWriterFence, Outcome, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand, workload,
 };
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
@@ -29,6 +31,7 @@ use crate::{Database, DatabaseCatalog};
 mod derived;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) mod cell;
+mod source_ingest;
 mod view_cache;
 mod work_gate;
 pub use work_gate::WriterWorkGate;
@@ -95,6 +98,7 @@ pub struct MultiServing {
     database: Arc<Mutex<MultiDatabase>>,
     writes: Arc<WritePipeline>,
     jobs: std::sync::Mutex<Option<CancellationToken>>,
+    source: std::sync::Mutex<Option<CancellationToken>>,
     database_id: [u8; 16],
     tokens: TokenAuthority,
     features: Vec<&'static str>,
@@ -426,6 +430,7 @@ impl MultiServing {
             storage: buffers,
             writes,
             jobs: Default::default(),
+            source: Default::default(),
             memory,
             placement_cpu: None,
             route: None,
@@ -678,6 +683,7 @@ impl MultiServing {
     }
 
     pub async fn shutdown_writer(&self) -> Result<()> {
+        self.stop_source();
         self.stop_jobs();
         self.writes.shutdown().await
     }
@@ -687,8 +693,9 @@ impl MultiServing {
         self.writes.scan_store_closure().await
     }
 
-    /// Parks the database between ordered writes, after stopping the job loop.
+    /// Parks the database between ordered writes, after stopping its source and its job loop.
     pub async fn park(&self) -> Result<Parked> {
+        self.stop_source();
         self.stop_jobs();
         self.writes.park().await
     }
@@ -706,6 +713,47 @@ impl MultiServing {
             previous.cancel();
         }
         Ok(())
+    }
+
+    /// Starts ingesting the database's running source, if it runs one, with its kind from `kinds`. A later call replaces
+    /// the running ingest. Refuses `rtdb/source-kind` when this node does not register the binding's kind.
+    pub async fn run_source(&self, kinds: &SourceFactories) -> Result<bool> {
+        if !self.is_writer().await {
+            return Err(no_writer());
+        }
+        let Some((binding, start)) = self.database.lock().await.source_start() else {
+            self.stop_source();
+            return Ok(false);
+        };
+        let factory = kinds.get(&binding.kind).cloned().ok_or_else(|| unknown_source_kind(&binding.kind))?;
+        let cancellation = CancellationToken::new();
+        let port = Arc::clone(&self.writes) as Arc<dyn IngestPort>;
+        tokio::spawn(source_ingest::run(
+            Uuid::from_bytes(self.database_id), factory, start.bound_at, Arc::clone(&self.database), port, cancellation.clone(),
+        ));
+        if let Some(previous) = self.source.lock().expect("source lock").replace(cancellation) {
+            previous.cancel();
+        }
+        Ok(true)
+    }
+
+    /// Binds the database's external source at `cursor`, or from upstream's start when `None`, and starts ingesting it.
+    /// The binding's settings are checked by its kind before anything is folded.
+    pub async fn bind_source(
+        &self, kinds: &SourceFactories, retry_key: Vec<u8>, binding: SourceBinding, cursor: Option<SourceCursor>,
+    ) -> Result<Receipt> {
+        kinds.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?.validate(&binding.settings)?;
+        let receipt = self.writes.bind_source(retry_key, binding, cursor).await?;
+        if receipt.outcome == Outcome::Then {
+            self.run_source(kinds).await?;
+        }
+        Ok(receipt)
+    }
+
+    fn stop_source(&self) {
+        if let Some(source) = self.source.lock().expect("source lock").take() {
+            source.cancel();
+        }
     }
 
     fn stop_jobs(&self) {

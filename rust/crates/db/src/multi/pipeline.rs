@@ -16,7 +16,7 @@ use rtdb_tx::transact::{
 use rtdb_index::{
     DerivedPublisher,
     catalog::{Decision as CatalogDecision, pressure::Admission},
-    fold_meta::{FoldMetaEffect, PinnedRoot},
+    fold_meta::{FoldMetaEffect, PinnedRoot, SourceBinding, SourceCursor},
     head::HeadState,
     store::{KeyRange, StoreWriterClaim},
 };
@@ -35,6 +35,7 @@ use crate::acknowledged::{self, Acknowledged};
 use rtdb_log::db_log::retained_charge;
 
 use super::flush::UploadedCut;
+use super::ingest::{IngestBatch, IngestPort, Ingested};
 use super::{
     Entry, LogAppend, LogBudget, WriterEpoch, MultiDatabase, Parked, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
     StoreVersionHoldRequest, DbLog, Uuid, Writer, missing_receipt, next, no_writer,
@@ -115,6 +116,13 @@ enum Command {
         reply: Reply<Receipt>,
     },
     TimedStore(Box<super::TimedStoreAppend>, Reply<super::TimedStoreReceipt>),
+    BindSource {
+        retry_key: Vec<u8>,
+        binding: Box<SourceBinding>,
+        cursor: Option<SourceCursor>,
+        reply: Reply<Receipt>,
+    },
+    Ingest(Box<IngestBatch>, Reply<Ingested>),
     PublishDerived(Box<Derived>, Reply<CatalogDecision>),
 }
 
@@ -242,6 +250,13 @@ impl WritePipeline {
     /// Orders a Kernel authorization and its timed Store effect between writes, admitted by signed time.
     pub async fn append_timed_store(&self, request: super::TimedStoreAppend) -> Result<super::TimedStoreReceipt> {
         self.request(|reply| Command::TimedStore(Box::new(request), reply)).await
+    }
+
+    /// Binds the database's external source between ordered writes.
+    pub async fn bind_source(
+        &self, retry_key: Vec<u8>, binding: SourceBinding, cursor: Option<SourceCursor>,
+    ) -> Result<Receipt> {
+        self.request(|reply| Command::BindSource { retry_key, binding: Box::new(binding), cursor, reply }).await
     }
 
     pub fn start(database: Arc<Mutex<MultiDatabase>>) -> Self {
@@ -372,6 +387,13 @@ impl WritePipeline {
         let (reply, result) = oneshot::channel();
         self.input.send(command(reply)).await.map_err(|_| pipeline_closed())?;
         result.await.map_err(|_| pipeline_closed())?
+    }
+}
+
+#[async_trait::async_trait]
+impl IngestPort for WritePipeline {
+    async fn ingest(&self, batch: IngestBatch) -> Result<Ingested> {
+        self.request(|reply| Command::Ingest(Box::new(batch), reply)).await
     }
 }
 
@@ -725,6 +747,16 @@ async fn run(
                 if appended && upload.is_none() {
                     upload = start_cut(&database, &append_settlement).await;
                 }
+            }
+            Command::BindSource { retry_key, binding, cursor, reply } => {
+                let result = Box::pin(async {
+                    database.lock().await.bind_source(&retry_key, *binding, cursor).await
+                }).await;
+                let _ = reply.send(result);
+            }
+            Command::Ingest(batch, reply) => {
+                let result = Box::pin(async { database.lock().await.ingest(*batch).await }).await;
+                let _ = reply.send(result);
             }
             Command::TimedStore(request, reply) => {
                 let result = Box::pin(async { database.lock().await.append_timed_store_serial(*request).await }).await;

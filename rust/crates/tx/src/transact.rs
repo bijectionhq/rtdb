@@ -5,7 +5,7 @@ pub use rtdb_index::fold_meta::{
     BranchTable, CountRange, CustodyGroupId, CustodyOccurrence, CustodyPayload, CustodyRelease, CustodyReservation,
     CustodyResponseAdmission, CustodyPlacementId, CustodyTarget, DerivedCustodyReservation, GroupedCount, HoldRequest,
     IndexDefinition, PlacedOccurrence, PublicationRow, ReservationRequest, Visibility, RankedIndexDeclaration,
-    RankedIndexDefinition, RankedIndexKind, ScopedHoldCommand,
+    RankedIndexDefinition, RankedIndexKind, ScopedHoldCommand, SourceBinding, SourceCursor,
 };
 pub use rtdb_index::store::{KeyRange, StoreBound, StoreWrite};
 use rtdb_index::store::{
@@ -57,6 +57,7 @@ mod store_clock;
 pub use store_clock::sample_store_clock;
 mod store_resolve;
 mod store_writer;
+mod source;
 pub mod system_tables;
 pub mod workload;
 use workload::Family as WorkloadFamily;
@@ -238,6 +239,7 @@ impl Transact {
         scope.or_else(|| self.is_response_release().then_some(CUSTODY_RELEASE_NAMESPACE))
             .or_else(|| self.contains_native_custody_transfer().then(native_checkpoint_namespace))
             .or_else(|| self.store_writer_change().map(|_| store_writer::receipt_namespace()))
+            .or_else(|| self.contains_source_command().then(source::receipt_namespace))
     }
 
     pub fn contains_native_custody_transfer(&self) -> bool {
@@ -468,10 +470,17 @@ pub enum Op {
     /// An `rtdb.adapter.v1` submission by the authenticated `principal`: the request's only operation, resolved by
     /// [`adapter_resolve::resolve_adapter`] against the prefetched view and never executed as an operation.
     Adapter { principal: [u8; 32], submit: crate::adapter::Submit },
+    /// The writer's binding of the database's external source ([`Transact::bind_source`]).
+    #[serde(deserialize_with = "reject_native_operation")]
+    BindSource { binding: SourceBinding, cursor: Option<SourceCursor> },
+    /// The cursor an ingested batch takes the source to, read under the binding made at `bound_at`
+    /// ([`Transact::source_ingest`]).
+    #[serde(deserialize_with = "reject_native_operation")]
+    AdvanceSource { bound_at: u64, end: SourceCursor },
 }
 
 fn reject_native_operation<'de, D: serde::Deserializer<'de>, T>(_: D) -> std::result::Result<T, D::Error> {
-    Err(serde::de::Error::custom("A native custody operation cannot be decoded from a request"))
+    Err(serde::de::Error::custom("A writer-only operation cannot be decoded from a request"))
 }
 
 /// A store append (`dev/doc/ordered-bytes-store.adoc`): its writes, with stamp

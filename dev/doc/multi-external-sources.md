@@ -17,7 +17,7 @@ This note fixes how a source runs as a Multi database's writer input.
 
 ### The cursor is fold state
 
-A new `FoldMetaEffect::SourceCursor(cursor)` records the upstream position a record has consumed through.
+`FoldMetaEffect::AdvanceSource { bound_at, end }` records the upstream position a record has consumed through.
 The cursor is typed per source:
 
 - CDC: one LSN, with `snapshot_completed` while the initial snapshot runs.
@@ -30,17 +30,21 @@ That puts the cursor in every checkpoint root, so a wake, a restore and a fork a
 
 ### The binding is fold state too
 
-`FoldMetaEffect::SourceBinding { owner, config, credential }` declares the source: `config` is the source's connection settings with no secret in it, and `owner` is the database id that declared it.
+`FoldMetaEffect::BindSource { binding, cursor }` declares the source and the cursor it starts from, `None` for upstream's start.
+The `SourceBinding` holds the source's `kind`, its connection `settings` with no secret in them, its `credential`, and its `owner`, the database id that declared it.
 A source runs only on the database whose id equals `owner`.
 `credential` is a reference to a credential wrapped in the key home under the database's lineage, as the S1 rule has every secret stored: the fold never holds the secret itself.
 Only the owner's writer, and the control process polling for it, dereference it; a fork child never does.
 
 The binding is declared through the lifecycle API at create, or by a later control record; it is refused on a database that already has a live binding.
+The fold stamps the binding with `bound_at`, the position of the record that bound it.
+Every batch names the `bound_at` it was read under, so a batch read before a rebind is refused with `rtdb/source-rebound` rather than ingested against the new cursor.
 
 ### One record carries rows and cursor
 
-An ingest batch becomes one record whose effects are the batch's `Put`/`Delete` effects followed by one `Meta(SourceCursor)`.
-So a record either lands with both its rows and its cursor, or with neither.
+An ingest batch becomes one transaction whose operations are the batch's `Put`s and `Delete`s followed by one `AdvanceSource`, so its record either lands with both its rows and its cursor, or with neither.
+Its receipt key is derived from `bound_at` and the batch's end, in a receipt namespace of the source's own.
+`BindSource` and `AdvanceSource` are writer-only operations: neither decodes from a client request, and a transaction carrying one carries nothing but its own operations, refused otherwise with `rtdb/source-command`.
 
 A redelivered batch can overlap the folded cursor, and after any crash one will.
 The writer trims it to the rows above the cursor, per partition for Kafka and by LSN for CDC, and advances the cursor to the batch's end.
@@ -50,8 +54,8 @@ Refusing an overlap would wedge ingest after every crash, so nothing is refused 
 ### Ingest runs inside the writer
 
 The writer owns one `SourceIngest` per bound database, and only while its `Role` is `Writer(epoch)`.
-`SourceIngest` is an Active Object: its `select` chooses between an upstream batch being ready, the writer's acknowledgement of the previous batch, and cancellation.
-It submits through the writer's own `TransactPipeline` as a distinct input kind, `Ingest { batch, cursor }`, beside client transactions.
+`SourceIngest` is an Active Object: its `select` chooses between its driver's run ending and cancellation, and a driver that fails is reopened from the fold's cursor after a backoff.
+The driver hands each batch to the writer's `WritePipeline` as its own command, `Ingest(batch)`, ordered beside client transactions.
 It is not a client and holds no session, so there is no second writer to fence.
 
 `SourceIngest` acknowledges upstream only up to a cursor whose record the keepers have acknowledged: Postgres `confirmed_flush_lsn`, or a Kafka offset commit.
@@ -62,10 +66,11 @@ Kafka uses manual partition assignment seeded from the cursor, never consumer-gr
 ### Objects and roles
 
 - `SourceCursor`, `SourceBinding`: passive values inside `FoldMeta`.
-- `IngestPort`: passive, on the writer: `submit(batch, cursor) -> Receipt` and `cursor() -> Option<SourceCursor>`.
-- `SourceIngest`: Active Object, one per bound database, owned by the writer and inside its region.
-- `ExternalSourceFactory`, `ExternalSource`, `ExternalSourceDriver`: move from `node/src/config.rs` down to the writer band (`rtdb-db` today), the sources' `run` takes an `IngestPort` instead of a `TermHandle`.
-  The source crates (`rtdb-pg-source`, the Kafka Connect crate) implement them as leaves, and the process crate plugs them in, as `dev/doc/crate-graph-target.md` draws (`source-kafka`, `source-postgres` → writer).
+- `IngestPort`: passive, implemented by the writer's `WritePipeline`: `ingest(batch) -> Ingested`, which answers with the cursor upstream may be acknowledged through.
+- `SourceIngest`: Active Object, one per bound database, started and stopped by the writer's serving with its job loop, and inside its region.
+- `SourceFactory` and `SourceDriver`, in the writer band (`rtdb-db` today), replace `node/src/config.rs`'s `ExternalSourceFactory`, `ExternalSource` and `ExternalSourceDriver`: a driver's `run` takes a `SourceStart` and an `IngestPort` instead of a `TermHandle`.
+  A factory validates a binding's settings before it is folded and opens a driver for a running binding, dereferencing its credential.
+  The source crates (`rtdb-pg-source`, the Kafka Connect crate) implement them as leaves, and the process crate plugs them in by kind, as `dev/doc/crate-graph-target.md` draws (`source-kafka`, `source-postgres` → writer).
 
 ## Lifecycle
 
@@ -92,6 +97,7 @@ Skipping the range would lose the rows in it that were never erased, so ingest f
   A key erase matches by keyed iid.
   A predicate erase matches by evaluating its predicate, with the predicate-erase lane's evaluator.
 - Above the highest recorded erase cursor, ingest is unfiltered.
+- A rebind at an explicit cursor below an erase's recorded cursor still replays through this filter: the explicit cursor sets where reading starts, never whether the filter applies.
 
 So a replay resurrects no erased row, and loses no row between erases that was never erased.
 
@@ -108,6 +114,10 @@ Upstream is acknowledged only below a keeper-acknowledged cursor, so upstream ne
 - `rtdb/source-behind-upstream`: upstream no longer retains from the folded cursor.
 - `rtdb/source-already-bound`: a binding declared on a database that already has a live one.
 - `rtdb/source-not-owner`: an ingest submitted on a database whose binding names another owner.
+- `rtdb/source-not-running`: a batch on a database that runs no source, because none is bound, the binding is another owner's, or a restore rewound it.
+- `rtdb/source-rebound`: a batch read under a binding that a later bind replaced.
+- `rtdb/source-command`: a source operation in a transaction that carries anything else, or one under a key that is not its own.
+- `rtdb/source-kind`: a binding whose kind the node registers no factory for.
 
 ## Tests the implementation carries
 
@@ -116,10 +126,13 @@ Upstream is acknowledged only below a keeper-acknowledged cursor, so upstream ne
 - Park mid-batch, then wake: every upstream event appears exactly once.
 - Failover with the old writer's `SourceIngest` still running: the old writer commits nothing and the successor resumes from the fold.
 - A fork child holds the parent's cursor and runs no source.
+- A batch read under a replaced binding is refused, and so is one on a database that runs no source.
+- The cursor survives a park, so the successor resumes where the writer stopped.
 - A restore below a released upstream position refuses `rtdb/source-behind-upstream`.
 - An erased ingested row stays erased after the writer moves and ingest resumes.
 - A replay below a key erase's cursor drops the erased row and keeps every other row in the range.
 - A replay below a predicate erase's cursor drops the rows the predicate matches and keeps every other row in the range.
+- A rebind at an explicit cursor below an erase's recorded cursor drops the erased rows all the same.
 - The binding in the fold holds a key-home reference and no secret, and a fork child's open never dereferences it.
 - The `source/<db>` poll reads only offsets or high-water marks.
 - A parked bound database wakes on its `source/<db>` timer and ingests what arrived while it was cold.

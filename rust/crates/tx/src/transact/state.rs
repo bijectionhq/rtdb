@@ -573,8 +573,21 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
             | FoldMetaEffect::RetainStoreHold { .. }
             | FoldMetaEffect::ReleaseStoreHold { .. } | FoldMetaEffect::ExpireStoreHolds { .. }
             | FoldMetaEffect::ForkMaterialized { .. } | FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. }
-            | FoldMetaEffect::Witnessed { .. } | FoldMetaEffect::BindSource { .. } | FoldMetaEffect::AdvanceSource { .. }
-                => return Err(invalid_record()),
+            | FoldMetaEffect::Witnessed { .. } => return Err(invalid_record()),
+            FoldMetaEffect::BindSource { .. } => {
+                if namespace != Some(super::source::receipt_namespace()) || receipt.outcome != Outcome::Then
+                    || workload.is_some()
+                {
+                    return Err(invalid_record());
+                }
+            }
+            FoldMetaEffect::AdvanceSource { bound_at, end } => {
+                if namespace != Some(super::source::receipt_namespace()) || receipt.outcome != Outcome::Then
+                    || workload.is_some() || receipt.key != super::source::ingest_key(*bound_at, end)
+                {
+                    return Err(invalid_record());
+                }
+            }
             FoldMetaEffect::ActivateCustodyOccurrence { occurrence, .. }
             | FoldMetaEffect::ActivateDerivedCustodyOccurrence { occurrence, .. } => {
                 if namespace.is_some() && !matches!(workload, Some(WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite))

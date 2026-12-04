@@ -1162,6 +1162,33 @@ rule ForkEdgeClosesFromTheManifest {
         CollectDatabase(parent)
 }
 
+rule IngestCommitsRowsAndCursorTogether {
+    -- A database's external source is folded with it: its binding, stamped with the position of the record that bound it, and the cursor it has consumed through.
+    -- The writer ingests a batch as one transaction of the rows the folded cursor admits and an `AdvanceSource` to the batch's end, so the rows and the cursor commit in one record or neither does.
+    -- A batch wholly below the cursor appends nothing; a batch read under a binding a later bind replaced is refused `rtdb/source-rebound`.
+    -- Upstream is acknowledged only through the cursor an appended record carries, and a successor seeks upstream from the cursor in the fold it opens, so no upstream row commits twice.
+    -- See: dev/doc/multi-external-sources.md, db/src/multi/ingest.rs
+    when: SourceBatchRead(database, batch)
+
+    requires: database.head is Hot
+              and SourceRunsOn(database)
+              and BatchReadUnderCurrentBinding(database, batch)
+
+    ensures:
+        AppendRowsAboveCursorWithAdvancedCursor(database, batch)
+}
+
+rule SourceRunsOnlyOnItsOwnersWriter {
+    -- The writer starts its source with its job loop and stops it before it parks or shuts down; a fork child inherits the parent's binding and cursor but not ownership, so it runs none, and a restore leaves the binding rewound until it is bound again.
+    -- See: node/src/multi_serving.rs (run_source), node/src/multi_serving/source_ingest.rs
+    when: WriterOpens(database)
+
+    requires: SourceRunsOn(database)
+
+    ensures:
+        StartSourceIngestFromFoldedCursor(database)
+}
+
 rule PoolMoveStaysInsideOneDomain {
     -- A pool is bound to one storage domain by the first of its nodes to start, in a create-only `domain/<pool>/domain` register, and a node serving another domain exits rather than join it.
     -- The control plane's pool move compares the two pools' bound domains before it acts, refusing `rtdb.multi/move-domain` when they differ and `rtdb.multi/pool-domain-unknown` while either is unbound.

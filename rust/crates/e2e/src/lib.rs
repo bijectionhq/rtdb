@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_db::{ByReachability, ColdImage, Collector, DomainOptions, DomainStorage, KeyHomeLineageSecrets, MultiDatabase};
+use rtdb_db::{ByReachability, ColdImage, Collector, DomainOptions, DomainStorage, KeyHomeLineageSecrets, MultiDatabase, SourceFactories};
 use rtdb_directory::{ConditionalStore, Db, DueKind, Expect, FileStore, Millis, Pool, Put, Registers};
 use rtdb_identity::{Certified, FakeAuthority, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, Subject, SystemClock};
 use rtdb_logkeeper::log::logkeeper::{Condition, KeeperPort, LogConfig, LogTier, MemoryKeepers, RegisterError, RegisterStore, Tag};
@@ -252,6 +252,7 @@ impl Cell {
             registers: self.registers.clone(),
             logs,
             databases: Arc::new(DomainDatabases { storage: storage.clone(), workers }),
+            sources: SourceFactories::new(),
             node: server.node().clone(),
             // No peer listener: a planned move's dial to this address fails, and the database fails over after `q`.
             addr: "127.0.0.1:9".into(),

@@ -46,7 +46,7 @@ pub use custody_placement::{
 };
 pub use custody_release::{CustodyCarrierAuthority, CustodyRelease, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
-pub use source::{CredentialRef, SourceBinding, SourceCursor, SourcePosition};
+pub use source::{CredentialRef, SourceBinding, SourceCursor, SourcePosition, rebound as source_rebound};
 pub use scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
 use scoped_hold::HeldScope;
 pub use crate::head::Cut;
@@ -380,7 +380,7 @@ pub enum FoldMetaEffect {
     /// Binds the database's external source, starting at `cursor`, or from upstream's start when `None`.
     BindSource { binding: SourceBinding, cursor: Option<SourceCursor> },
     /// An ingest record consumed upstream through `end`.
-    AdvanceSource { end: SourceCursor },
+    AdvanceSource { bound_at: u64, end: SourceCursor },
     /// An entry's header folded a keeper witness whose lower bound on now is `lo`; the pins it passes expire.
     Witnessed { lo: Timestamp },
 }
@@ -783,7 +783,7 @@ impl FoldMeta {
                 self.expire_pins();
             }
             FoldMetaEffect::BindSource { binding, cursor } => self.bind_source(binding, cursor)?,
-            FoldMetaEffect::AdvanceSource { end } => self.advance_source(end)?,
+            FoldMetaEffect::AdvanceSource { bound_at, end } => self.advance_source(bound_at, end)?,
         }
         Ok(())
     }

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_types::{Anomaly, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
 use super::FoldMeta;
@@ -83,6 +83,9 @@ pub struct SourceBinding {
     /// Set by a restore whose cap is below the root it restores: the fold's cursor is the root's, not the cap's, so
     /// ingest stays stopped until the source is bound again at an explicit cursor.
     pub rewound: bool,
+    /// The position of the record that bound it, set by the fold: a batch names the binding it was read under, so one
+    /// prepared before a rebind is refused rather than ingested against the new cursor.
+    pub bound_at: u64,
 }
 
 impl FoldMeta {
@@ -102,14 +105,15 @@ impl FoldMeta {
         if self.running_source().is_some() {
             return Err(Anomaly::incorrect("rtdb/source-already-bound", "The database already runs an external source"));
         }
-        self.source = Some(SourceBinding { rewound: false, ..binding });
+        self.source = Some(SourceBinding { rewound: false, bound_at: self.head.basis.position(), ..binding });
         self.source_cursor = cursor;
         Ok(())
     }
 
-    pub(super) fn advance_source(&mut self, end: SourceCursor) -> Result<()> {
-        if self.running_source().is_none() {
-            return Err(not_owner());
+    pub(super) fn advance_source(&mut self, bound_at: u64, end: SourceCursor) -> Result<()> {
+        let Some(binding) = self.running_source() else { return Err(not_owner()); };
+        if binding.bound_at != bound_at {
+            return Err(rebound());
         }
         self.source_cursor = Some(match &self.source_cursor {
             Some(cursor) => cursor.advanced_by(&end)?,
@@ -121,6 +125,11 @@ impl FoldMeta {
 
 fn cursor_kind() -> Anomaly {
     Anomaly::incorrect("rtdb/source-cursor-kind", "The source position is of a different kind from the database's cursor")
+}
+
+/// A batch read under a binding that a later bind replaced.
+pub fn rebound() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb/source-rebound", "The source was bound again after the batch was read")
 }
 
 fn not_owner() -> Anomaly {
@@ -138,7 +147,7 @@ mod tests {
 
     fn binding(owner: [u8; 16]) -> SourceBinding {
         SourceBinding { owner, kind: "xtdb.postgres.proto.PostgresSourceConfig".into(), settings: vec![1, 2],
-            credential: CredentialRef::new("lineage/07/source/1").unwrap(), rewound: false }
+            credential: CredentialRef::new("lineage/07/source/1").unwrap(), rewound: false, bound_at: 0 }
     }
 
     fn partitions(entries: &[(i32, i64)]) -> SourceCursor { SourceCursor::Partitions(entries.iter().copied().collect()) }
@@ -180,9 +189,20 @@ mod tests {
         let bound = meta().apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
         assert!(bound.running_source().is_some());
         assert_eq!(bound.apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None }).unwrap_err().code, "rtdb/source-already-bound");
-        let advanced = bound.apply(FoldMetaEffect::AdvanceSource { end: partitions(&[(0, 5)]) })?
-            .apply(FoldMetaEffect::AdvanceSource { end: partitions(&[(0, 2)]) })?;
+        let bound_at = bound.source_binding().unwrap().bound_at;
+        assert_eq!(bound_at, 1, "the fold stamps the binding with the record that bound it");
+        let advanced = bound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 5)]) })?
+            .apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 2)]) })?;
         assert_eq!(advanced.source_cursor(), Some(&partitions(&[(0, 5)])));
+        Ok(())
+    }
+
+    #[test]
+    fn a_batch_read_under_a_replaced_binding_is_refused() -> Result<()> {
+        let bound = meta().apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
+        let stale = bound.source_binding().unwrap().bound_at + 1;
+        assert_eq!(bound.apply(FoldMetaEffect::AdvanceSource { bound_at: stale, end: partitions(&[(0, 1)]) }).unwrap_err().code,
+            "rtdb/source-rebound");
         Ok(())
     }
 
@@ -190,7 +210,8 @@ mod tests {
     fn a_database_that_did_not_bind_the_source_runs_none_of_it() {
         let foreign = meta().apply(FoldMetaEffect::BindSource { binding: binding([9; 16]), cursor: None });
         assert_eq!(foreign.unwrap_err().code, "rtdb/source-not-owner");
-        assert_eq!(meta().apply(FoldMetaEffect::AdvanceSource { end: partitions(&[(0, 1)]) }).unwrap_err().code, "rtdb/source-not-owner");
+        assert_eq!(meta().apply(FoldMetaEffect::AdvanceSource { bound_at: 1, end: partitions(&[(0, 1)]) }).unwrap_err().code,
+            "rtdb/source-not-owner");
     }
 
     #[test]

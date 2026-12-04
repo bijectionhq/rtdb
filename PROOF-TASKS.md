@@ -57,6 +57,13 @@ No prover runs until the final pass: a written task names its checker command in
 ## P8 Later, when their source lands
 - status: todo (blocked on source)
 - Predicate erase with forks and ERASE-INFLIGHT (w5-perase): extend the ER-n laws in `verification/kernel/6-erasure.md`.
-- External sources exactly-once (SOURCES-v1): exactly-once ingest and no resurrection across crash, park, roll, failover, fork and restore.
+- External sources exactly-once (SOURCES-v1): now its own task, P9.
 - Per-page erase patch (`59a5cb1a52`, `7c53d66c1f`, wiring pending): reads unchanged at every cut; no erased value in data, stats, blooms or bounds.
 - Areas retired by the non-Multi deletion: delete or re-point every area mounting replication intake, the classic logs or native v1.
+
+## P9 External sources ingest exactly once
+- status: todo (slice 1 landed; the erase filter, the `source/<db>` poll and the re-pointed drivers are pending in the sources lane)
+- files: `rust/crates/index/src/fold_meta/source.rs` (`SourceCursor::admits`, `advanced_by`, `FoldMeta::bind_source`, `advance_source`), `rust/crates/tx/src/transact/source.rs` (`ingest_key`, `check_source_command`), the `AdvanceSource` and `BindSource` arms of `check_publication` in `rust/crates/tx/src/transact/state.rs`, `MultiDatabase::ingest` in `rust/crates/db/src/multi/ingest.rs`, and `rust/crates/node/src/multi_serving/source_ingest.rs`; later the erase ledger's recorded cursor and the replay filter.
+- obligation: for any upstream sequence and any interleaving of crash, park, roll, move, failover, fork and restore, every upstream row at or above a binding's start cursor commits at most once, and every row an upstream acknowledgement covered commits exactly once; a record commits a batch's rows and its `AdvanceSource` together or neither; the folded cursor never moves backwards except by a rebind; a batch read under a replaced binding commits nothing; only the binding's owner advances its cursor, so a fork child ingests nothing until bound; a restore stops ingest until a rebind; and a replay below any erase's recorded cursor, whether after a restore or a rebind at an explicit cursor, commits no row that erase matched and drops no row it did not.
+- maps-to: `dev/doc/multi-external-sources.md` "Exactly-once argument" and "Replay over an erase"; `allium/rtdb-multi.allium` `IngestCommitsRowsAndCursorTogether`, `SourceRunsOnlyOnItsOwnersWriter`
+- mutation-controls: `admits` with `>` in place of `>=`; `advanced_by` that takes `end` instead of the maximum; an ingest key without `bound_at`; `advance_source` without the `bound_at` check; acknowledging upstream before the append returns; a replay filter skipped when the rebind names an explicit cursor — each must fail.

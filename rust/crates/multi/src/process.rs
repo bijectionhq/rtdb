@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_columnar::MemoryBudget;
+use rtdb_db::SourceFactories;
 use rtdb_directory::Registers;
 use rtdb_identity::{NodeIdentity, Standing, admit_pool};
 use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle, config::{NodeConfiguration, PeerCacheSettings}};
@@ -60,6 +61,8 @@ pub struct NodeSettings {
     pub cache_dir: PathBuf,
     /// Whether this node's writers compact their own databases; off when the pool has workers.
     pub local_compaction: bool,
+    /// The source kinds the node's writers ingest from, by binding kind.
+    pub sources: SourceFactories,
     pub agent: AgentOptions,
 }
 
@@ -141,7 +144,8 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     }
     let agent = Agent::new(AgentParts {
         identity: settings.identity.clone(), registers: settings.registers.clone(),
-        logs: settings.logs, databases, node: server.node().clone(), addr, standing: settings.standing, options: agent_options,
+        logs: settings.logs, databases, sources: settings.sources, node: server.node().clone(), addr, standing: settings.standing,
+        options: agent_options,
     })?;
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }

@@ -23,6 +23,12 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     if let [Op::NativeDependentCustody(NativeDependentCustodyOrder::Dispose(disposition))] = request.ops.as_slice() {
         check_native_custody_fence(view, &disposition.fence)?;
     }
+    if request.contains_source_command() {
+        if authority.is_some() || workload.is_some() || funding.is_some() || timed_store.is_some() {
+            return Err(source::source_command_shape());
+        }
+        request.check_source_command()?;
+    }
     let appointment = funding.filter(|input| input.is_appointment());
     let funding = funding.filter(|input| !input.is_appointment());
     let funded_request = funding.is_some() || appointment.is_some();

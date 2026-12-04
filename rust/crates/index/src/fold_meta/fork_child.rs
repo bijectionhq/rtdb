@@ -164,15 +164,15 @@ mod tests {
     #[test]
     fn a_fork_child_holds_its_parents_source_cursor_and_runs_no_source() -> Result<()> {
         let binding = crate::fold_meta::SourceBinding { owner: PARENT, kind: "xtdb.kafka.proto.KafkaSourceConfig".into(), settings: Vec::new(),
-            credential: crate::fold_meta::CredentialRef::new("lineage/source/1")?, rewound: false };
+            credential: crate::fold_meta::CredentialRef::new("lineage/source/1")?, rewound: false, bound_at: 0 };
         let cursor = crate::fold_meta::SourceCursor::Partitions([(0, 7)].into_iter().collect());
-        let parent = parent()?.apply(FoldMetaEffect::BindSource { binding: binding.clone(), cursor: Some(cursor.clone()) })?;
+        let parent = parent()?.apply(FoldMetaEffect::BindSource { binding, cursor: Some(cursor.clone()) })?;
         assert!(parent.running_source().is_some());
         let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
         assert_eq!(child.source_cursor(), Some(&cursor));
-        assert_eq!(child.source_binding(), Some(&binding));
+        assert_eq!(child.source_binding(), parent.source_binding());
         assert!(child.running_source().is_none(), "the parent owns the binding");
-        assert_eq!(child.apply(FoldMetaEffect::AdvanceSource { end: cursor }).unwrap_err().code, "rtdb/source-not-owner");
+        assert_eq!(child.apply(FoldMetaEffect::AdvanceSource { bound_at: 0, end: cursor }).unwrap_err().code, "rtdb/source-not-owner");
         Ok(())
     }
 

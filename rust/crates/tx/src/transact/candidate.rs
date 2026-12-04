@@ -235,6 +235,14 @@ impl<'a> Candidate<'a> {
                 Op::Store(_) | Op::StoreAddressCloses { .. } | Op::StoreCloses { .. }
                 | Op::StoreReadmissionEpochs { .. } => return Err(store_append_shape()),
                 Op::Adapter { .. } => return Err(super::adapter_resolve::adapter_shape()),
+                Op::BindSource { binding, cursor } => {
+                    self.require_unrestricted()?;
+                    self.push_meta(FoldMetaEffect::BindSource { binding: binding.clone(), cursor: cursor.clone() })?;
+                }
+                Op::AdvanceSource { bound_at, end } => {
+                    self.require_unrestricted()?;
+                    self.push_meta(FoldMetaEffect::AdvanceSource { bound_at: *bound_at, end: end.clone() })?;
+                }
                 Op::NativeCustodyTransfer { custody, destination } => {
                     self.require_unrestricted()?;
                     self.push_meta(FoldMetaEffect::NativeCustodyTransfer { custody: custody.clone(), destination: *destination })?;

@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn a_restore_stops_the_source_until_it_is_bound_again() -> Result<()> {
         let binding = SourceBinding { owner: [1; 16], kind: "xtdb.postgres.proto.PostgresSourceConfig".into(), settings: Vec::new(),
-            credential: super::super::CredentialRef::new("lineage/source/1")?, rewound: false };
+            credential: super::super::CredentialRef::new("lineage/source/1")?, rewound: false, bound_at: 0 };
         let cursor = super::super::SourceCursor::Lsn { lsn: 40, snapshot_completed: true };
         let bound = at(9, 900).apply(super::super::FoldMetaEffect::BindSource { binding: binding.clone(), cursor: Some(cursor.clone()) })?;
         let restored = bound.restored(restore(300))?;

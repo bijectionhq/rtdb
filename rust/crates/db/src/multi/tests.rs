@@ -3766,6 +3766,7 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
 mod adapter;
 mod erasure;
 mod seated;
+mod source;
 
 /// `db_id`'s root objects, oldest first, with the published position and top digest each names.
 async fn root_objects(cell: &Cell, db_id: Uuid) -> Vec<(rtdb_store::ObjectKey, u64, [u8; 32])> {

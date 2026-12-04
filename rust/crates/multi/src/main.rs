@@ -13,6 +13,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use rtdb_db::SourceFactories;
 use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, SystemClock, Trust};
 use rtdb_logkeeper::LogId;
 use rtdb_logkeeper::log::LogLimits;
@@ -223,6 +224,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
         peer_cache: Some(SocketAddr::new(peer.ip(), peer_cache_port(arguments)?)),
         cache_dir: arguments.required("cache")?.into(),
         local_compaction: !arguments.present("no-local-compaction"),
+        sources: SourceFactories::new(),
         agent,
     }).await?;
     if let (Some(path), Some(registers)) = (ready, local_registers) {
