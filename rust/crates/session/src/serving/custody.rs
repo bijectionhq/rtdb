@@ -64,7 +64,7 @@ impl CustodyInventory<'_> {
         &self, basis: Basis, group: CustodyGroupId, commitment: [u8; 32], cancellation: &CancellationToken,
     ) -> Result<ConfirmedCustodyOccurrence<'_>> {
         let (original, occurrence) = self.head.meta.custody_read_occurrence(basis, group, commitment)?;
-        let written = crate::cut::exact(&self.head, self.storage, occurrence.written).await?;
+        let written = rtdb_cell::read_capture::exact(&self.head, self.storage, occurrence.written).await?;
         let receipt = self.custody.original_custody_receipt(&occurrence.receipt_key, occurrence.written, cancellation).await?;
         if receipt.key != occurrence.receipt_key || receipt.basis != written.basis
             || receipt.system_time != written.system_time || matches!(receipt.outcome, Outcome::Refused { .. })

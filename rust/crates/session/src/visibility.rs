@@ -55,7 +55,7 @@ impl ServingScope {
         let held = head.meta.retention().scoped_hold(id, self.receipt_namespace).ok_or_else(|| {
             Anomaly::new(AnomalyCategory::NotFound, "rtdb/scoped-hold", "The projected hold is unavailable")
         })?;
-        let at = cut::exact(head, storage, held.basis).await?;
+        let at = rtdb_cell::read_capture::exact(head, storage, held.basis).await?;
         let publication = scoped_hold_publication(head, storage, held, at, &self.labels).await?;
         head.meta.open_scoped_hold(id, self.receipt_namespace, now(), publication.as_ref()).cloned()
     }
@@ -75,7 +75,7 @@ impl ServingScope {
                 head.cut()
             }
             At::Exactly(projected) => source_cut(head, storage, memory, &self.labels, projected).await?,
-            At::AsOf(_) => cut::resolve(head, storage, source.at).await?,
+            At::AsOf(_) => rtdb_cell::read_capture::resolve(head, storage, source.at).await?,
         };
         let basis = projected(head, storage, memory, &self.labels, raw).await?;
         if let Some(id) = self.hold {

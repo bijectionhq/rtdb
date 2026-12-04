@@ -8,7 +8,7 @@ use rtdb_keys::storage::cache::BufferPool;
 use rtdb_query::{DatabaseSnapshot, QueryContext};
 use rtdb_types::{Instant, Result, TableRef, Timestamp, rtdb_v1::{Basis, Claim}};
 
-use crate::{CustodyContributors, CustodyScan, HeldQueryRead, ScopedLabels, cut};
+use crate::{CustodyContributors, CustodyScan, HeldQueryRead, ScopedLabels};
 
 /// The head a session capture reads against and the cut it selected there: each of its statements makes its own tables
 /// resident against the head.
@@ -41,7 +41,7 @@ impl HeldQueryRead for QueryHead {
     fn cut(&self) -> Cut { self.cut }
 
     async fn resident(&self, tables: &[TableRef]) -> Result<Read> {
-        cut::resident(&self.head, self.cut, tables).await
+        rtdb_cell::read_capture::resident(&self.head, self.cut, tables).await
     }
 }
 

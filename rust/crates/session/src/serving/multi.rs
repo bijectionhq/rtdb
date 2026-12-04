@@ -73,7 +73,7 @@ impl MultiFollower {
             cancellation.run_until_cancelled(async {
                 let at = self.confirmed(at).await?;
                 let head = self.follower_head().await?;
-                let selected = cut::resolve(&head, &self.serving.storage, at).await?;
+                let selected = rtdb_cell::read_capture::resolve(&head, &self.serving.storage, at).await?;
                 let page = crate::store_page(&head, &self.serving.storage, selected, &read).await?;
                 self.serving.handle.check_follower_store_basis(&self.owner, page.cut.basis, std::slice::from_ref(&read.range)).await?;
                 let delivery = FollowerStoreDelivery::new(page.cut.basis, &self.owner);
@@ -188,7 +188,7 @@ impl MultiFollower {
             return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
         }
         let head = self.follower_head().await?;
-        let selected = cut::resolve(&head, &self.serving.storage, at).await?;
+        let selected = rtdb_cell::read_capture::resolve(&head, &self.serving.storage, at).await?;
         Ok((head, selected))
     }
 
@@ -196,7 +196,7 @@ impl MultiFollower {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
                 let head = self.follower_head().await?;
-                cut::exact(&head, &self.serving.storage, basis).await.map(drop)
+                rtdb_cell::read_capture::exact(&head, &self.serving.storage, basis).await.map(drop)
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -427,7 +427,7 @@ impl MultiServing {
 
     /// The gates of an unscoped read, whichever path produced `head`.
     async fn admit_read(&self, head: &HeadState, source: &QuerySource) -> Result<AdmittedRead> {
-        let selected = cut::resolve(head, &self.storage, source.at).await?;
+        let selected = rtdb_cell::read_capture::resolve(head, &self.storage, source.at).await?;
         cut::require_erasures_masked(head, selected, &source.reads).await?;
         Ok(AdmittedRead { selected, custody_scan: CustodyScan::at(&head, self.tokens.custody_keys()) })
     }
@@ -759,7 +759,7 @@ impl Workload for MultiServing {
                     _ => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-ahead",
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
                 };
-                let selected = crate::cut::exact(&head, &self.storage, basis).await?;
+                let selected = rtdb_cell::read_capture::exact(&head, &self.storage, basis).await?;
                 let snapshot = cut::read(&head, selected, &source.reads).await?;
                 Ok(QueryView {
                     snapshot,
@@ -966,7 +966,7 @@ impl StoreSurface for MultiServing {
             cancellation.run_until_cancelled(async {
                 let head = self.head_for(at).await?;
                 require_unlabelled_store(&head.meta)?;
-                let selected = cut::resolve(&head, &self.storage, at).await?;
+                let selected = rtdb_cell::read_capture::resolve(&head, &self.storage, at).await?;
                 self.handle.require_store_basis_retained(selected.basis).await?;
                 crate::store_page(&head, &self.storage, selected, &read).await
             }).await.ok_or_else(interrupted)?
@@ -2209,7 +2209,7 @@ mod tests {
         let (_cell, _, writer, written, _) = erased_in_a_flushed_file().await;
         let head = writer.coalesced_head().await.unwrap();
         let reads = cut::Reads::Tables(vec![TableRef::new("public", "notes")]);
-        let below = cut::exact(&head, &writer.storage, written).await.unwrap();
+        let below = rtdb_cell::read_capture::exact(&head, &writer.storage, written).await.unwrap();
         cut::require_erasures_masked(&head, below, &reads).await.unwrap();
         let unread = head.with_lineage_erasures(rtdb_fold::erase_mask::LineageErasures::none());
         assert_eq!(cut::require_erasures_masked(&unread, below, &reads).await.unwrap_err().code, "rtdb/erasure-pending");
