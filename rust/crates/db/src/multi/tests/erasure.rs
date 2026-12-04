@@ -2391,6 +2391,68 @@ async fn a_pass_that_keeps_losing_its_swap_clear_of_the_margin_fails_without_an_
     assert_eq!(erasure_incidents::pass_contended(), before, "a starved pass clear of the margin waits for its timer's retry");
 }
 
+/// Counts the events logged on this thread under `metric`, so that a test sees only the incidents its own passes raise.
+struct MetricEvents {
+    metric: &'static str,
+    seen: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl tracing::Subscriber for MetricEvents {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool { true }
+
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id { tracing::span::Id::from_u64(1) }
+
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        struct Metric<'a>(&'a str, bool);
+        impl tracing::field::Visit for Metric<'_> {
+            fn record_str(&mut self, field: &tracing::field::Field, value: &str) { self.1 |= field.name() == "metric" && value == self.0; }
+
+            fn record_debug(&mut self, _: &tracing::field::Field, _: &dyn std::fmt::Debug) {}
+        }
+        let mut metric = Metric(self.metric, false);
+        event.record(&mut metric);
+        if metric.1 {
+            self.seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    fn enter(&self, _: &tracing::span::Id) {}
+
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+#[tokio::test]
+async fn a_pass_whose_audit_runs_out_of_budget_raises_an_incident_only_within_the_margin_of_the_deadline() {
+    use rtdb_maintenance::gc::erasure_incidents;
+    let cell = Cell::new();
+    let (writer, _) = erased_from_a_small_file(&cell).await;
+    let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let rtdb_index::fold_meta::EraseBy::Due(deadline) = writer.head().meta.erasure().erase_by(position) else {
+        panic!("the issuer records its erase's deadline")
+    };
+    let paging_from = deadline.0 - i64::try_from(crate::domain::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
+    let spent = cell.storage.clone().with_erase_audit_pages(0);
+    let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let _logged = tracing::subscriber::set_default(MetricEvents { metric: erasure_incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL, seen: Arc::clone(&seen) });
+    let raised = || seen.load(std::sync::atomic::Ordering::SeqCst);
+
+    cell.time_witnesses.sign(&[(paging_from - 2, paging_from - 1)]);
+    let unfinished = Collector::over(&spent).run_erasures(DATABASE).await.unwrap_err();
+    assert_eq!(unfinished.code, "rtdb.multi/erase-audit-unfinished", "{unfinished:?}");
+    assert_eq!(raised(), 0, "a busy pass clear of the margin waits for its timer's retry");
+
+    cell.time_witnesses.sign(&[(paging_from, paging_from + 1)]);
+    let before = erasure_incidents::pass_failed_near_deadline();
+    let unfinished = Collector::over(&spent).run_erasures(DATABASE).await.unwrap_err();
+    assert_eq!(unfinished.code, "rtdb.multi/erase-audit-unfinished", "the incident leaves the error as it was: {unfinished:?}");
+    assert_eq!(raised(), 1, "a busy pass within the margin pages once for the erase it owes");
+    assert!(erasure_incidents::pass_failed_near_deadline() > before, "and counts it");
+}
+
 #[tokio::test]
 async fn an_acknowledged_erase_hides_its_rows_at_a_cut_older_than_itself() {
     let cell = Cell::new();

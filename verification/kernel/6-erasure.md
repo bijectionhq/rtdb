@@ -183,7 +183,8 @@ Each incident is counted, logged once, and fails the pass with `rtdb.multi/erasu
 | `LostPage` | a reached data object has pages punctured with no successor, so it cannot be rewritten; the job refuses rather than puncture rows nobody erased | `rtdb_erasure_lost_page_total` |
 | `Unsealed` | the job or audit reaches an object stored unsealed, which no puncture can make unreadable; it refuses loudly rather than skip it | `rtdb_erasure_unsealed_total` |
 | `IssuerUnresolved` | a disposed issuer has no root while a fork child or open fork edge still reads its files | `rtdb_erasure_issuer_unresolved_total` |
-| `PassContended` | a pass exhausts its rebuilds on `successor-moved` within `DEADLINE_MARGIN` of `erase_by`; it fails with `successor-moved`, not the incident error | `rtdb_erasure_pass_contended_total` |
+| `PassContended` | a pass exhausts its rebuilds on `successor-moved` within `DEADLINE_MARGIN` of the `erase_by` of an erase it still owes; it fails with `successor-moved`, not the incident error | `rtdb_erasure_pass_contended_total` |
+| `PassFailedNearDeadline` | a pass fails with any other code but `rtdb.multi/erasure-incident` within `DEADLINE_MARGIN` of the `erase_by` of an erase it still owes, `Busy` included; it fails with that error unchanged (`Collector::run_erasures`) | `rtdb_erasure_pass_failed_near_deadline_total` |
 
 A landing no witness judged is counted as `rtdb_erasure_puncture_unjudged_total` without failing the pass.
 

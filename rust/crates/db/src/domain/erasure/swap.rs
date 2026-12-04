@@ -17,7 +17,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, Value, kernel::{Ke
 use uuid::Uuid;
 
 use super::{
-    EraseOutcome, ErasureIncident, data_object, follows, within_margin,
+    EraseOutcome, data_object, follows,
     audit::{ContentAudit, Read},
     patch::{FileView, Patcher, WrittenPatch},
     plan::{ErasePlan, Erased, Member, RootPages, in_subtree},
@@ -64,12 +64,6 @@ impl<'a> EraseSwap<'a> {
         Ok(loop {
             match self.erase(erased, family, writer_epoch, members, covered, erase_by, content).await {
                 Err(moved) if moved.code == SUCCESSOR_MOVED && rebuilds < MOVED_REBUILDS => rebuilds += 1,
-                Err(moved) if moved.code == SUCCESSOR_MOVED => {
-                    if within_margin(self.storage, erase_by).await {
-                        ErasureIncident::PassContended { issuer: erased.issuer, position: erased.position, erase_by, rebuilds }.raise();
-                    }
-                    return Err(moved);
-                }
                 done => break done?,
             }
         })
