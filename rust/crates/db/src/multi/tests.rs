@@ -1142,7 +1142,7 @@ async fn present_at(writer: &MultiDatabase, cut: rtdb_index::head::Cut, column: 
     use rtdb_query::{CountRange, ReadKey};
     let head = writer.head();
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec![column.into()], valid_at: None } };
-    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
     let reads = rtdb_query::prefetch(&head, &writer.buffers, &std::collections::BTreeSet::from([key.clone()]), cut, &mut admission)
         .await.unwrap();
     reads.count(&key).expect("the count was prefetched")
