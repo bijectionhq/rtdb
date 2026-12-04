@@ -23,7 +23,7 @@ use rtdb_directory::{Cell, Db, Millis, NodeId, Pool, Put, Registers, Tagged};
 use rtdb_directory::registers::due::{DueKind, DueMarker};
 use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_directory::registers::route::Tier;
-use logkeeper_contract::{Head, HeadVersion, KeyDigest, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
+use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
 use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -304,9 +304,49 @@ impl CellLifecycle {
         }.await;
         self.drop_writer(db).await;
         if let (Ok(parked), Some(segment)) = (&parked, &segment) {
+            if let Some(seal) = sealed_at_park(segment, &parked.value) {
+                self.keep_parked_seal(db, &seal).await?;
+            }
             self.drop_parked_segment(segment, parked).await?;
         }
         parked
+    }
+
+    /// Keeps `seal`, the writer's seal at the end a park recovered with the genesis of the segment the park is about to
+    /// drop, at `parked-seal/<cell>/<db>`. A failure is the park's, as a failed drop is: the head stays `Cold`, the
+    /// segment stays, and the next park or writer drops it.
+    async fn keep_parked_seal(&self, db: Db, seal: &rtdb_db::WriterSeal) -> Result<()> {
+        let sealed = seal.bytes().ok_or_else(|| Anomaly::fault("rtdb.multi/parked-seal", "A parked seal carries no seal"))?;
+        let kept = rtdb_directory::registers::parked_seal::ParkedSeal { sealed };
+        match self.registers.parked_seals().keep_parked_seal(&self.options.cell, db, &kept).await? {
+            Put::Applied(_) => Ok(()),
+            Put::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/parked-seal", format!("{db}'s parked seal moved; park again"))),
+        }
+    }
+
+    /// The exact seal of the batch holding `at` that `head`, parked or ended, still carries. Its committed checkpoint
+    /// certifies the chain at its `through`, and the writer's seal of the batch ending there is either the checkpoint's
+    /// own, with the genesis its parker kept or the keepers still hold, or, where the parked segment held no batch, the
+    /// one an earlier park kept for that same end and chain. `None` for an awake head, a checkpoint whose evidence is the
+    /// keepers' fence certificate, a cut that batch does not hold, or a segment whose genesis is gone with no seal kept.
+    pub(crate) async fn parked_seal_at(&self, db: Db, head: &Head, at: Lsn) -> Result<Option<rtdb_db::WriterSeal>> {
+        let Some(checkpoint) = head.checkpoint() else { return Ok(None) };
+        let CheckpointEvidence::Committed { genesis: header, batch_seal } = &checkpoint.evidence else { return Ok(None) };
+        if let Some(kept) = self.registers.parked_seals().parked_seal(&self.options.cell, db).await? {
+            let kept = rtdb_db::WriterSeal::decode(&kept.sealed)
+                .ok_or_else(|| Anomaly::fault("rtdb.multi/parked-seal", "A kept parked seal does not decode"))?;
+            if kept.seal.is_some_and(|seal| seal.holds(at) && seal.last == checkpoint.through && seal.chain == checkpoint.chain) {
+                return Ok(Some(kept));
+            }
+        }
+        if !batch_seal.holds(at) {
+            return Ok(None);
+        }
+        match self.db_log(db).reads.genesis(header.id(), &header.members).await {
+            Ok(segment) => Ok(Some(rtdb_db::WriterSeal { genesis: segment.genesis, seal: Some(*batch_seal) })),
+            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(None),
+            Err(refusal) => Err(log_error(refusal)),
+        }
     }
 
     /// The parker is the dropper of the segment a park leaves behind (IDEAL §0.1): once the `Cold` head is confirmed,
@@ -634,4 +674,17 @@ fn unknown(name: &str) -> Anomaly {
 fn name_taken(name: &str) -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", format!("{name} is bound to another database"))
         .with_context("name", name.to_string().into())
+}
+
+/// The writer's seal at the end its park of `segment` recovered, from the `Cold` head's committed checkpoint, with the
+/// segment's genesis, which the park then drops. `None` when the checkpoint's evidence is the keepers' fence
+/// certificate, or the segment held no batch, whose empty beacon holds no position: an earlier park's seal of the same
+/// end stays kept.
+fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<rtdb_db::WriterSeal> {
+    match &parked.checkpoint()?.evidence {
+        CheckpointEvidence::Committed { genesis, batch_seal } if genesis.id() == segment.id && batch_seal.previous_last < batch_seal.last => {
+            Some(rtdb_db::WriterSeal { genesis: segment.genesis.clone(), seal: Some(*batch_seal) })
+        }
+        CheckpointEvidence::Committed { .. } | CheckpointEvidence::Sealed { .. } => None,
+    }
 }

@@ -116,14 +116,20 @@ impl CellLifecycle {
         self.fork_as(parent, child, from, ChildWindow { asked: window, cap: tier.max_history_window() }, planned).await
     }
 
-    /// The exact seal of the batch holding `parent`'s cut at `position`, with its segment genesis, as the keepers hold it
-    /// (`DatabaseLog::seal_holding`): `None` at position zero, which no batch holds, or once that batch's segment was
-    /// dropped under a checkpoint above it.
+    /// The exact seal of the batch holding `parent`'s cut at `position`, with its segment genesis: as the keepers hold it
+    /// (`DatabaseLog::seal_holding`), or, for a parked parent whose segment is dropped, the seal its committed
+    /// checkpoint carries when that batch holds the cut ([`CellLifecycle::parked_seal_at`]). `None` at position zero,
+    /// which no batch holds, and at an older cut inside a dropped segment, which nothing anchors after the drop
+    /// (SEALREC-v1).
     pub async fn cut_seal(&self, parent: &str, position: u64) -> Result<Option<rtdb_db::WriterSeal>> {
         if position == 0 { return Ok(None); }
         let Ok((db, _)) = self.bound(parent).await? else { return Ok(None) };
-        let held = self.db_log(db).seal_holding(logkeeper_contract::Lsn(position)).await.map_err(rtdb_log::log_error)?;
-        Ok(held.map(|(genesis, seal)| rtdb_db::WriterSeal { genesis, seal: Some(seal) }))
+        let at = logkeeper_contract::Lsn(position);
+        if let Some((genesis, seal)) = self.db_log(db).seal_holding(at).await.map_err(rtdb_log::log_error)? {
+            return Ok(Some(rtdb_db::WriterSeal { genesis, seal: Some(seal) }));
+        }
+        let Some(head) = self.head(db).await? else { return Ok(None) };
+        self.parked_seal_at(db, &head.value, at).await
     }
 
     /// The system time of `parent`'s cut at `position`, which a fork there read: its last batch at or below `position`,

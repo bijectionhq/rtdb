@@ -1,4 +1,4 @@
-use logkeeper_contract::{CheckpointEvidence, Head, SegmentRef};
+use logkeeper_contract::Lsn;
 use rtdb_db::{TerminalMode, TerminalReply, WriterSeal};
 use rtdb_directory::Db;
 use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalRefusal};
@@ -35,13 +35,10 @@ impl CellLifecycle {
             return Ok((Outcome::Done, Some(self.answer(name, reply).await)));
         }
         let Some(mut current) = self.head(db).await? else { return Ok((Outcome::Gone, None)) };
-        let mut parked_seal = None;
         if matches!(decide::place(&current, self.options.me), Place::Here) {
             if !self.held.lock().contains_key(&db) { self.wake(db, false).await?; }
-            let segment = self.db_log(db).head().await.ok().and_then(|read| decide::parked_segment(&read.value, self.options.me));
             self.park(db).await?;
             let Some(parked) = self.head(db).await? else { return Ok((Outcome::Gone, None)) };
-            parked_seal = segment.and_then(|segment| sealed_at_park(&segment, &parked.value));
             current = parked;
         }
         match decide::place(&current, self.options.me) {
@@ -62,6 +59,7 @@ impl CellLifecycle {
                 }
             }
         }
+        let parked_seal = self.parked_seal_at(db, &current.value, Lsn(decision.expected.position)).await?;
         let reply = rtdb_db::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), decision, TerminalMode::Order,
             parked_seal.as_ref()).await?;
         Ok((Outcome::Done, Some(self.answer(name, reply).await)))
@@ -107,14 +105,3 @@ impl CellLifecycle {
     }
 }
 
-/// The writer's seal at the end its park of `segment` recovered, from the `Cold` head's committed checkpoint, with the
-/// segment's genesis: the exact seal of a parked head's cut, which the keepers no longer hold once the park drops the
-/// segment.
-fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<WriterSeal> {
-    match &parked.checkpoint()?.evidence {
-        CheckpointEvidence::Committed { genesis, batch_seal } if genesis.id() == segment.id => {
-            Some(WriterSeal { genesis: segment.genesis.clone(), seal: Some(*batch_seal) })
-        }
-        CheckpointEvidence::Committed { .. } | CheckpointEvidence::Sealed { .. } => None,
-    }
-}

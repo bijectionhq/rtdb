@@ -11,6 +11,7 @@
 //! | `named/<cell>/<db>` | [`NamedRecord`](named::NamedRecord): the name a database was born under, and its declared-loss successor | the control plane | create-only, then CAS |
 //! | `retry/<cell>/<hh>/<principal>/<key>` | [`RetryRecord`](retry::RetryRecord): one lifecycle request under its retry key | the control plane | create-only, then one CAS; delete on expiry unless kept |
 //! | `due/<cell>/retry/<hh>/<at>/<principal>.<key>` | [`RetryTimer`](retry::RetryTimer): a retry record's expiry | the control plane | create only, before the record; delete once done |
+//! | `parked-seal/<cell>/<db>` | [`ParkedSeal`](parked_seal::ParkedSeal): the exact seal at the newest parked end, with its genesis | the node that parks it | CAS, before it drops the segment |
 //!
 //! Layout as SPEC revision 4 (`docs/endgame/SPEC-r4-authority.md` in Logkeeper) §5.1. The pool leads every pool-written
 //! prefix so IAM confines a pool's nodes to `name/<pool>/`, `member/<pool>/` and `due/<pool>/` (§5.2).
@@ -41,6 +42,7 @@ pub mod due;
 pub mod retry;
 pub mod terminal;
 pub mod dropped;
+pub mod parked_seal;
 
 /// The format every record this module writes carries (L8).
 pub const FORMAT: u32 = 1;
@@ -172,6 +174,10 @@ impl Registers {
 
     pub fn drops(&self) -> dropped::DropRegisters<'_> {
         dropped::DropRegisters { store: self.store.as_ref() }
+    }
+
+    pub fn parked_seals(&self) -> parked_seal::ParkedSealRegisters<'_> {
+        parked_seal::ParkedSealRegisters { store: self.store.as_ref() }
     }
 }
 

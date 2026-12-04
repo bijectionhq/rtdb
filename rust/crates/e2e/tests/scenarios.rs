@@ -1828,3 +1828,105 @@ async fn every_segment_key_wraps_a_data_key_of_its_own() {
     }
     node.kill().await;
 }
+
+/// `sealed`, an act's exact seal: decoded, verified under the genesis it inlines alone, and of the batch holding `at`.
+fn exact_seal(sealed: Option<Vec<u8>>, at: u64) -> logkeeper_contract::BatchSeal {
+    let sealed = rtdb_db::WriterSeal::decode(&sealed.expect("an exact seal")).expect("the seal and its genesis decode");
+    let seal = sealed.seal.expect("a writer seal");
+    assert!(seal.verifies_batch(&sealed.genesis.header()), "it verifies under the genesis it inlines, with nothing else");
+    assert!(seal.span_valid(sealed.genesis.base) && seal.holds(Lsn(at)), "it is the seal of the batch holding the cut");
+    seal
+}
+
+async fn seal_terminal(node: &Node, name: &str, successor: Db, expected: rtdb_directory::registers::terminal::TerminalCut) -> rtdb_cell::wire::Acted {
+    let decision = rtdb_directory::registers::terminal::TerminalDecision { successor, expected, capture_digest: [5; 32] };
+    wire::run(node.lifecycle(), Act::SealTerminal { name: name.into(), decision, replay: false }).await.unwrap()
+}
+
+async fn fork_at(node: &Node, parent: &str, child: &str, position: u64) -> rtdb_cell::wire::Acted {
+    let fork = Act::Fork { parent: parent.into(), child: child.into(), as_of_micros: None, window_secs: None, at_position: Some(position), db: None };
+    wire::run(node.lifecycle(), fork).await.unwrap()
+}
+
+// A fork's exact seal (SEALREC-v1).
+// Setup: one cell, one node.
+// Actions and assertions:
+// 1. Create P and write twice; fork it, awake, at the first write's position.
+// 2. The fork's act carries the keepers' seal of the batch holding that position, which verifies with its genesis alone.
+// Must NOT happen: no seal, or the seal of a later batch.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact_seal_of_that_batch() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = node.create("parent").await.unwrap();
+    let (first, _) = node.put_recorded(parent, &[(1, "one"), (2, "two")]).await.unwrap();
+    node.put(parent, &[(3, "three")]).await.unwrap();
+    let acted = fork_at(&node, "parent", "child", first).await;
+    assert!(matches!(acted.outcome.outcome().unwrap(), Outcome::Created { .. }));
+    exact_seal(acted.sealed, first);
+    node.kill().await;
+}
+
+// A terminal seal's exact seal (SEALREC-v1), parked and awake.
+// Setup: one cell, one node.
+// Actions and assertions:
+// 1. Create P, write, park it at T; fork S at T; seal P terminally at T: the answer carries the writer's seal at T
+//    from the parked checkpoint, with the genesis the park kept, though the park dropped the segment.
+// 2. Create Q, write, and ask to seal it, awake, at a cut it is not at: the request parks it and answers its head H; fork
+//    R at H; seal Q at H: the answer carries the exact seal of the batch ending at H.
+// Must NOT happen: a sealed decision without a seal, or one that needs the dropped segment to verify.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at_its_final_cut() {
+    use rtdb_cell::wire::TerminalAnswer;
+    use rtdb_directory::registers::terminal::TerminalCut;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parked = node.create("parked").await.unwrap();
+    node.put(parked, &[(1, "kept")]).await.unwrap();
+    node.park(parked).await.unwrap();
+    let Register::Cold { through, .. } = head(&node, parked).await else { panic!("parked") };
+    let at = TerminalCut { position: through.0, time_micros: node.lifecycle().cut_time("parked", through.0).await.unwrap() };
+    let successor = match fork_at(&node, "parked", "successor", at.position).await.outcome.outcome().unwrap() {
+        Outcome::Created { db } => db,
+        other => panic!("the fork answered {other:?}"),
+    };
+    let sealed = seal_terminal(&node, "parked", successor, at).await;
+    assert!(matches!(sealed.terminal, Some(TerminalAnswer::Sealed(_))), "{:?}", sealed.terminal);
+    assert_eq!(exact_seal(sealed.sealed, at.position).last, through, "the batch ending at the parked end");
+
+    let awake = node.create("awake").await.unwrap();
+    node.put(awake, &[(1, "written")]).await.unwrap();
+    let stranger = Db(uuid::Uuid::new_v4());
+    let moved = seal_terminal(&node, "awake", stranger, TerminalCut { position: 0, time_micros: None }).await;
+    let Some(TerminalAnswer::HeadMoved { position, time_micros }) = moved.terminal else { panic!("{:?}", moved.terminal) };
+    assert!(moved.sealed.is_none(), "nothing was decided, so nothing is sealed");
+    let successor = match fork_at(&node, "awake", "awakesuccessor", position).await.outcome.outcome().unwrap() {
+        Outcome::Created { db } => db,
+        other => panic!("the fork answered {other:?}"),
+    };
+    let sealed = seal_terminal(&node, "awake", successor, TerminalCut { position, time_micros }).await;
+    assert!(matches!(sealed.terminal, Some(TerminalAnswer::Sealed(_))), "{:?}", sealed.terminal);
+    assert_eq!(exact_seal(sealed.sealed, position).last.0, position, "the batch ending at the head the request parked");
+    node.kill().await;
+}
+
+// No anchor at an old cut after a drop (SEALREC-v1).
+// Setup: one cell, one node.
+// Actions and assertions:
+// 1. Create P, write at p, write again, and park it: the park drops the segment holding p.
+// 2. A fork of P at p carries no seal: no keeper holds that batch, and the parked checkpoint's seal is of a later one.
+// Must NOT happen: a seal of another batch offered for p.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fork_at_an_old_cut_inside_a_dropped_segment_carries_no_seal() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = node.create("parent").await.unwrap();
+    let (old, _) = node.put_recorded(parent, &[(1, "old")]).await.unwrap();
+    node.put(parent, &[(2, "later")]).await.unwrap();
+    node.park(parent).await.unwrap();
+    let acted = fork_at(&node, "parent", "child", old).await;
+    assert!(matches!(acted.outcome.outcome().unwrap(), Outcome::Created { .. }));
+    assert_eq!(acted.sealed, None);
+    node.kill().await;
+}

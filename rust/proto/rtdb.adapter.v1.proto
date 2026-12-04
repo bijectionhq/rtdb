@@ -923,10 +923,14 @@ message Forked {
   // The parent's cut the child forked at.
   Cut at = 2;
   // The exact seal of the parent's batch that holds at, taken before the
-  // first answer and kept in the retry record, so every replay answers it.
-  // Absent only where no keeper held that batch when the fork was decided:
-  // the cut precedes the parent's first batch, or its segment was dropped
-  // under a checkpoint above it.
+  // first answer and kept in the retry record, so every replay answers it:
+  // from the keepers, or, for a parked parent whose segment is dropped, the
+  // writer's seal in its committed checkpoint when that batch holds at.
+  // Absent only at position zero, at a cut inside an older batch of a
+  // dropped segment, or where the parked checkpoint's evidence is the
+  // keepers' fence certificate. Per SEALREC-v1 nothing anchors such a cut
+  // after the drop, and a custody consumer must refuse to anchor on a reply
+  // without a seal.
   SealEvidence sealed = 3;
 }
 
@@ -1021,11 +1025,13 @@ message TerminalSealed {
   bytes capture_digest = 4;
   // The exact seal of the batch that ends at final, taken as the decision is
   // made and kept beside the terminal register, so every answer to the
-  // decision, REPLAY_ONLY after a drop included, carries the same one.
-  // Absent only where no writer seal of that batch could be had when the
-  // decision was made: final precedes the database's first batch, or the
-  // database was parked earlier and its segment dropped, which leaves only
-  // the keepers' fence certificate in the parked head's basis.
+  // decision, REPLAY_ONLY after a drop included, carries the same one. A
+  // database is parked before the decision, and its committed checkpoint
+  // carries the writer's seal at final, with the genesis its parker kept, so
+  // the seal outlives the dropped segment. Absent only where final precedes
+  // the database's first batch, or the parked checkpoint's evidence is the
+  // keepers' fence certificate; a custody consumer must refuse to anchor on
+  // a reply without a seal.
   SealEvidence sealed = 5;
 }
 

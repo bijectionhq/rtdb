@@ -47,7 +47,8 @@ Seal receipts follow SEALREC-v1:
 - A write that may need one ends its own batch: an erase and a submit asking for EXACT each commit alone, and are sealed before any later write.
 - Neither answers `SealUnavailable` fresh; a resend whose first attempt stopped before keeping its seal takes it then, and is refused only once its batch's segment was dropped.
 - A read or a change page asking EXACT is refused `SealUnavailable`, naming the cut, only at a cut in a dropped segment, and an exact seal never falls back to weaker evidence.
-- A `seal_terminal` or fork reply omits its seal only where no keeper or writer held the cut's batch when it was decided: the cut precedes the first batch, or its segment was dropped before.
+- A parked database's committed checkpoint carries the writer's seal at its end, with the genesis its parker kept, so a `seal_terminal`, and a fork at that end, carry an exact seal after the segment is dropped.
+- A fork reply omits its seal only at position zero, at a cut inside an older batch of a dropped segment, or where the parked checkpoint is the keepers' fence certificate; a `seal_terminal` only in the last two of those cases at its final cut; a custody consumer refuses to anchor on a reply without one.
 - No seal holds a segment: segments drop on their own schedule.
 - The keepers' fence certificate in a genesis predecessor shows only "committed at or before its end": RTDB never sends it as seal evidence, and a custody receipt must refuse it.
 `heads` serves no database route: it answers each named database from its head register, authorized as a read of it, and never wakes one.
