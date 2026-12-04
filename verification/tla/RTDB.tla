@@ -52,9 +52,13 @@ WriterStep(action) ==
         THEN publication.position ELSE publishedCut
     /\ UNCHANGED <<publication, erasure>>
 
-PreparePublication == \E output \in Compacting!Outputs:
-    Compacting!Allocate(output) \/ Compacting!PutData(output) \/ Compacting!PutMetadata(output)
-    \/ Compacting!Submit(output) \/ Compacting!Discard(output)
+PreparePublication ==
+    \E output \in Compacting!Outputs:
+        \/ (\E masked \in BOOLEAN: Compacting!Allocate(output, masked))
+        \/ Compacting!PutData(output)
+        \/ Compacting!PutMetadata(output)
+        \/ Compacting!Submit(output)
+        \/ Compacting!Discard(output)
 
 AppendPublication ==
     /\ CompactionEnabled /\ LogHead + 1 = PublicationPosition
@@ -166,6 +170,7 @@ CompactionSafety ==
     /\ Compacting!HeldInputReadable
     /\ Compacting!NoPendingGrant
     /\ Compacting!ErasureFresh
+    /\ Compacting!EraseMaskBeforeWrite
     /\ Compacting!ExactCoverage
     /\ compaction.pending # Compacting!Idle =>
         publication.position = PublicationPosition /\ compaction.pending = publication.output
