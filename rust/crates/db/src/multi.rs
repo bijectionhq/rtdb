@@ -206,7 +206,8 @@ pub const DEFAULT_ERASE_AUDIT_PAGES: usize = 16_384;
 
 pub struct MultiOptions {
     pub database: Uuid,
-    /// The bound on this node's clock error, which widens the Store ordering clock's samples. No safety judgement reads it.
+    /// The bound on this node's clock error, an ordering hint for the Store ordering clock and nothing else.
+    /// Visibility, expiry, deletion and admission take keeper-witnessed time (`Log::witness`), never this bound.
     pub drift_micros: i64,
     /// The bounds of this database's writer memory (bounded-writer-cutover §1).
     pub limits: Limits,

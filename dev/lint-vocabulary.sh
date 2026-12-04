@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fails if a word IDEAL §12 renamed appears in rust/, dev/doc/, allium/ or aws/.
+# Fails if a word IDEAL §12 renamed appears in rust/, dev/doc/, allium/ or aws/, or if `drift_micros` is read outside the Store ordering clock.
 # Logkeeper's and Bijection's own names (`journal_contract`, `journal_history`, Logkeeper's `JournalId`, the store's
 # `place_journal_at` and `owned.journal`, the `signed-journal-v2` capability) and third-party text are not ours to rename.
 set -uo pipefail
@@ -52,5 +52,32 @@ check inc 'inc|Inc' '' --glob '*.rs' --glob '*.md' --glob '*.adoc' --glob '*.all
 check head_lin '[A-Za-z0-9_]*head_lin[A-Za-z0-9_]*|HeadLin' '' \
   --glob '!rust/crates/fold/src/kafka.rs' --glob '!rust/crates/kafka/src/barrier.rs' --glob '!dev/doc/control-plane-cutover.md'
 check stamp 'StampSource|ChallengeStamps|StampedInterval|StampDecisionClock|KeeperStamps|NoStamps|FixedStamps|VirtualStamps|with_stamps|STAMP_DRIFT_MICROS' ''
+
+# `drift_micros` is an ordering hint for the Store ordering clock: visibility, expiry, deletion and admission take
+# keeper-witnessed time (`Log::witness`). Comments, field declarations and initialisers from a literal or constant
+# pass; any other line naming it must be one of the reads below, so a new read anywhere fails.
+drift_reads=(
+  'rust/crates/db/src/domain.rs:drift_micros: self.options.drift_micros,'
+  'rust/crates/db/src/multi.rs:if options.drift_micros < 0 {'
+  'rust/crates/db/src/multi/pipeline.rs:let skew = self.options.drift_micros;'
+  # The DST fixture's virtual witness source, built only under the `dst` feature.
+  'rust/crates/flight-sql/src/dst.rs:lower: Timestamp(now.saturating_sub(self.drift_micros)),'
+  'rust/crates/flight-sql/src/dst.rs:upper: Timestamp(now.saturating_add(self.drift_micros)),'
+)
+drift_raw=$(rg --no-heading --line-number -w --glob '*.rs' "${excluded[@]}" -e drift_micros rust)
+status=$?
+if ((status > 1)); then
+  echo "lint-vocabulary: rg failed with status $status for 'drift_micros'" >&2
+  exit 2
+fi
+drift_hits=$(printf '%s' "$drift_raw" \
+  | sed -E 's/^([^:]+):[0-9]+:[[:space:]]*/\1:/' \
+  | rg -v -e '^[^:]+:///?' -e '^[^:]+:(pub )?drift_micros: [A-Za-z0-9_]+,$' \
+  | grep -vxF -f <(printf '%s\n' "${drift_reads[@]}"))
+if [[ -n $drift_hits ]]; then
+  echo "drift_micros read outside the Store ordering clock and its options plumbing:"
+  echo "$drift_hits"
+  failed=1
+fi
 
 exit $failed

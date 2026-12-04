@@ -47,6 +47,8 @@ pub use rtdb_crypt::StorageDomain as DomainId;
 /// What every residence of the domain shares. Each field is the deployment's choice, so none defaults.
 #[derive(Clone)]
 pub struct DomainOptions {
+    /// Each database's `MultiOptions::drift_micros`: an ordering hint for the Store ordering clock only.
+    /// Visibility, expiry, deletion and admission take keeper-witnessed time (`Log::witness`), never this bound.
     pub drift_micros: i64,
     pub limits: rtdb_index::catalog::pressure::Limits,
     pub fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,

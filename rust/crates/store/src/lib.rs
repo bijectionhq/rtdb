@@ -1,13 +1,11 @@
-//! Immutable database objects, writer garbage collection and generation erasure.
+//! Immutable database objects and writer garbage collection.
 
-mod erasure;
 mod gc;
 mod keys;
 mod objects;
 mod replica_binding;
 mod token_keys;
 
-pub use erasure::{ErasurePlan, KeyTableReference, Retirement, VerifiedKeyTableBytes};
 pub use gc::{GcPlan, Reachability};
 pub use keys::DatabaseKeys;
 pub use objects::{PreparedObject, ReservedFile, WriterObjects, read_file, read_file_bounded, read_observed_file, read_versioned_file};
