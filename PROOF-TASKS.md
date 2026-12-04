@@ -166,7 +166,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: `join` of two exclusions as their union; `join` of a list and an exclusion keeping a listed group excluded; `with` that leaves the group excluded; `filtered` that also narrows a listed index — each must fail.
 
 ## P18 The adapter retry's log scan is the writer's
-- status: claimed: codex-rtdb 2026-12-04T13:56:55+01:00
+- status: written 525324e5f2
 - files: `rust/crates/db/src/multi/adapter_erase.rs` (`erase_rows` is a free function over an `AdapterErase` holding the writer and its `EraseSite`; `never_committed`), `rust/crates/db/src/multi/erase_port.rs` (`MultiDatabase::committed_since` and `ATTEMPT_SCAN_RECORDS`, moved from `adapter_erase.rs` unchanged); `verification/rtdb/TRACE.md` P6 row.
 - obligation: the P6 trace still holds over the split: a retry erases only where `committed_since` answers `Some(false)` for the attempt it recorded, and that scan reads the same log, coordinates and floor as before.
 - maps-to: `RTDB.Erase.AdapterRetry` `at_most_one_erase_per_key`, `committed_without_receipt_expires`
