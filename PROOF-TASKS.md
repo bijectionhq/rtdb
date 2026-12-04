@@ -27,7 +27,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: accept an equal segment at another version; accept a roll to another database; accept a roll to an earlier version.
 
 ## P4 OwedDestroysOutliveNoLineage and destroy ordering
-- status: claimed: codex-rtdb 2026-12-04T15:43:31+01:00
+- status: todo (routing proof 6bf85b46d0; older receipt retries open)
 - question: Can a retry acknowledge an older committed revocation before its own destroy is durable?
   A revocation A can commit while the due store rejects the record for A and the key home is unavailable, so its serial reply fails.
   A later revocation B can commit and owe B successfully once the due store recovers, while the key-home outage still prevents the all-groups retry in `rust/crates/db/src/multi/reclaim.rs:75–84` from recording A.
