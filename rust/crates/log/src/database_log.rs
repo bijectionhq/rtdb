@@ -2,9 +2,10 @@
 
 use std::sync::Arc;
 
+use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, Checkpoint, Clock, DbRef, Digest32, EndCause, Head, Heads, IdentityVerifier, Lsn, Maintenance, ReadResult, Reads,
-    Refusal, Scope, SegmentGenesis, SegmentRef, Versioned, fork_chain,
+    BatchSeal, Checkpoint, Clock, DbRef, Digest32, EndCause, Head, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, ReadResult, Reads,
+    Refusal, RootBasis, Scope, SegmentGenesis, SegmentRef, Versioned, WriteResult, fork_chain,
 };
 use uuid::Uuid;
 
@@ -107,6 +108,13 @@ impl DatabaseLog {
     /// A linearizable read of the head register: `NotFound` if it was never created.
     pub async fn head(&self) -> ReadResult<Versioned<Head>> {
         self.reads.head(&self.db).await?.ok_or(Refusal::NotFound)
+    }
+
+    /// Creates a fork child or declared-loss successor as Cold at its parent checkpoint's cap.
+    pub async fn adopt_fork(&self, root: Bytes, basis: RootBasis) -> WriteResult<Versioned<Head>> {
+        let RootBasis::Fork { parent, cap } = &basis else { return Err(Refusal::InvalidBasis.into()) };
+        let (through, chain, last_masking) = fork_child(parent, *cap);
+        self.heads.adopt(&self.db, root, through, chain, basis, last_masking, HeadVersion(0)).await
     }
 
     /// The writer's seal of the batch holding `at`, with its segment's genesis, as the keepers stored it with the batch

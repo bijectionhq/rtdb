@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(log): adopt fork heads through the database log` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-writer --lib multi::tests::seated; cargo test --locked -p rtdb-cell --lib lifecycle.
+
 - `refactor(directory): own the durable obligation port` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-cell --lib due; cargo test --locked -p rtdb-writer --lib reclaim; cargo test --locked -p rtdb-node --lib multi_serving; cargo check --locked -p rtdb-host --features hosted.
 - `refactor(index-reader): prefetch reads through a captured head port` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-reader read_set::tests && cargo test --locked -p rtdb-index catalog::roots::tests && cargo check --locked -p rtdb-erasure -p rtdb-index -p rtdb-maintenance -p rtdb-node -p rtdb-ordered-index -p rtdb-query -p rtdb-search -p rtdb-testkit -p rtdb-tx -p rtdb-vector -p rtdb-writer --tests`.
 

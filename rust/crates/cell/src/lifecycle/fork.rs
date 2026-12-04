@@ -86,7 +86,7 @@ impl CellLifecycle {
     /// Fork steps 5 and 6: the child's `Cold{ForkRoot}` head, adopted on the point's `RootBasis::Fork`, its name, and
     /// the adopt's head re-check.
     async fn settle_child(&self, child: &str, db: Db, point: ForkPoint) -> Result<()> {
-        let created = match rtdb_writer::adopt_child(&self.db_log(db), point.fork_root, point.basis).await {
+        let created = match self.db_log(db).adopt_fork(point.fork_root, point.basis).await {
             Ok(created) => created,
             // The create-only adopt may have landed with its answer lost: the head it left, if any, is this one's.
             Err(error @ WriteError::Unknown(_)) => {

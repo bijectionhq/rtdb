@@ -12,7 +12,7 @@ pub use multi::{
     AppliedWatch, FORMAT_GATE_CLOSED, FormatGate, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, EraseSite, MultiDatabase, MultiOptions, Parked, PlannedPublisher, ReclaimedKeys, Role, WritePipeline,
 };
 pub use multi::{PREDICATE_READ_BYTES, page_cache};
-pub use multi::fork::{FORK_UNCHECKPOINTED, ForkOrigin, ForkFrom, ForkHistory, ForkPoint, Forks, RestorableRange, adopt_child};
+pub use multi::fork::{FORK_UNCHECKPOINTED, ForkOrigin, ForkFrom, ForkHistory, ForkPoint, Forks, RestorableRange};
 pub use multi::seat::{SeatLifecycle, SeatStatus};
 pub use multi::suspension::{ReadTo, SUSPENSION_NON_ERASE_RECORD, SegmentReading, UnreadSegment};
 pub use multi::{ColdParked, Roll};

@@ -664,7 +664,7 @@ impl CellLifecycle {
                 let child = self.db_log(successor);
                 match point.basis {
                     RootBasis::Empty => child.heads.create(&child.db, point.fork_root).await.map(drop).map_err(write_error)?,
-                    basis => rtdb_writer::adopt_child(&child, point.fork_root, basis).await.map(drop).map_err(write_error)?,
+                    basis => child.adopt_fork(point.fork_root, basis).await.map(drop).map_err(write_error)?,
                 }
             }
             Some(Versioned { value: Head::Cold { .. }, .. }) => {}

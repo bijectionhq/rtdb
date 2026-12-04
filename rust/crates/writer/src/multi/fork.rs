@@ -13,12 +13,10 @@
 
 use std::time::Duration;
 
-use bytes::Bytes;
 use rtdb_format::db_log::Record;
 use rtdb_index_meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_lineage::{Digest, LineageDbId};
-use logkeeper_contract::{Checkpoint, Head, HeadVersion, Refusal, RootBasis, Versioned, WriteResult, root_digest};
-use rtdb_log::{DatabaseLog, fork_child};
+use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::RootPublish};
 use uuid::Uuid;
 
@@ -43,7 +41,7 @@ impl ForkOrigin {
     /// (IDEAL §7 step 3). `window` is the child's from its first cut, which its creator resolved from the parent's
     /// [`ForkPoint::window`] and the child's tier; refuses `rtdb.multi/history-window` for a zero window or one past
     /// [`rtdb_index_meta::MAX_HISTORY_WINDOW`].
-    /// Its creator writes it as the child's root object with [`rtdb_index::placed_roots::put_birth_root`] before [`adopt_child`]
+    /// Its creator writes it as the child's root object with [`rtdb_index::placed_roots::put_birth_root`] before [`rtdb_log::DatabaseLog::adopt_fork`]
     /// creates the head.
     pub fn cold(&self, window: Duration) -> Result<ColdImage> {
         let cut = self.point.cap.map_or(ForkCut::Head, ForkCut::AsOf);
@@ -55,15 +53,6 @@ impl ForkOrigin {
         let point = &self.point;
         ColdImage::of(&ColdRoot::Fork(ForkRoot { parent, at: point.at, root: point.root, cut, depth: point.depth, window }), self.basis())
     }
-}
-
-/// Creates `child`'s head, `Cold` with root bytes `root` on `basis`, a fork's ([`ForkOrigin::basis`]) or a declared-loss
-/// successor's: at the cap, on the chain `fork_chain` seeds there, at version one, since the child is a new database id.
-/// `child` is the child's log, as its creator opened it.
-pub async fn adopt_child(child: &DatabaseLog, root: Bytes, basis: RootBasis) -> WriteResult<Versioned<Head>> {
-    let RootBasis::Fork { parent, cap } = &basis else { return Err(Refusal::InvalidBasis.into()) };
-    let (through, chain, last_masking) = fork_child(parent, *cap);
-    child.heads.adopt(&child.db, root, through, chain, basis.clone(), last_masking, HeadVersion(0)).await
 }
 
 pub struct Forks<'a> {
@@ -298,7 +287,7 @@ impl Forks<'_> {
     /// naming the root, and only then is the root read (IDEAL §7): a parked database's root reaches every cut at or
     /// below its head, so nothing is flushed.
     /// Its creator writes the result as the child's root object with [`rtdb_index::placed_roots::put_birth_root`] before
-    /// [`adopt_child`] creates the child's head.
+    /// [`rtdb_log::DatabaseLog::adopt_fork`] creates the child's head.
     /// `window` is the child's from its first cut, refused as [`ForkOrigin::cold`] refuses it before the edge opens.
     pub async fn fork_cold(&mut self, child: Uuid, from: ForkFrom, window: Duration) -> Result<(ColdImage, RootBasis)> {
         let window = rtdb_index::placed_roots::birth_window(window)?;

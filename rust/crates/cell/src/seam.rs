@@ -71,7 +71,7 @@ pub struct Owed {
 pub struct ForkPoint {
     /// The child's head root: `ForkRoot{parent, at, root, cut, depth, window}`, encoded by storage.
     pub fork_root: Bytes,
-    /// What the child's head is adopted on (`rtdb_writer::adopt_child`): `RootBasis::Fork { parent, cap }`, where `parent`
+    /// What the child's head is adopted on (`rtdb_log::DatabaseLog::adopt_fork`): `RootBasis::Fork { parent, cap }`, where `parent`
     /// is the checkpoint of the parent root object the child inherits and `cap` its `through` (IDEAL §0.2).
     pub basis: RootBasis,
 }
