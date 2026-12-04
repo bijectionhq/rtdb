@@ -1,7 +1,6 @@
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{sync::Arc, time::Duration};
+
+use tokio::time::Instant;
 
 use crate::{Error, LeaseCutoff, Result};
 
@@ -42,7 +41,7 @@ impl ReadLease {
     /// Converts both cutoffs to a local wakeup for work holding plaintext.
     pub fn local_cutoff(&self) -> Result<Instant> {
         self.check()?;
-        let sampled = Instant::now();
+        let sampled = tokio::time::Instant::now();
         sampled.checked_add(self.remaining()).ok_or_else(|| Error::Closed("The read lease cutoff is unrepresentable".into()))
     }
 
@@ -50,7 +49,7 @@ impl ReadLease {
         let clocked = self.clocked.as_ref().map_or(Duration::MAX, |cutoff| {
             Duration::from_micros(u64::try_from(cutoff.deadline.saturating_sub((cutoff.clock)())).unwrap_or_default())
         });
-        self.provider.map_or(clocked, |deadline| clocked.min(deadline.saturating_duration_since(Instant::now())))
+        self.provider.map_or(clocked, |deadline| clocked.min(deadline.saturating_duration_since(tokio::time::Instant::now())))
     }
 
     /// The earlier of two leases; a query over several databases holds every one of them.
@@ -87,7 +86,7 @@ impl ReadLease {
         if !self.clocked.as_ref().is_none_or(|cutoff| lease_admits((cutoff.clock)(), cutoff.deadline)) {
             return Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked });
         }
-        if !self.provider.is_none_or(|deadline| Instant::now() < deadline) {
+        if !self.provider.is_none_or(|deadline| tokio::time::Instant::now() < deadline) {
             return Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider });
         }
         Ok(())
@@ -141,17 +140,26 @@ mod tests {
     fn clocked_and_provider_cutoffs_both_survive_nested_admission() {
         let now = Arc::new(AtomicI64::new(8_000_000_000));
         let clocked = lease(8_000_000_010, &now);
-        let provider = Arc::new(ReadLease::until(Instant::now() + Duration::from_secs(60)));
+        let provider = Arc::new(ReadLease::until(tokio::time::Instant::now() + Duration::from_secs(60)));
         let combined = provider.earlier(clocked.clone());
         assert!(combined.provider_cutoff().is_some());
         assert!(combined.remaining() <= Duration::from_micros(10));
         now.store(8_000_000_011, Ordering::SeqCst);
         assert!(matches!(combined.check(), Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked })));
         now.store(8_000_000_000, Ordering::SeqCst);
-        let expired_provider = Arc::new(ReadLease::until(Instant::now()));
+        let expired_provider = Arc::new(ReadLease::until(tokio::time::Instant::now()));
         let combined = clocked.earlier(expired_provider);
         assert!(combined.remaining().is_zero());
         assert!(matches!(combined.check(), Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider })), "an expired provider lease raises the typed expiry");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_provider_lease_expires_on_the_runtime_clock() {
+        let lease = ReadLease::until(tokio::time::Instant::now() + Duration::from_secs(5));
+        assert!(lease.check().is_ok());
+        assert_eq!(lease.remaining(), Duration::from_secs(5));
+        tokio::time::advance(Duration::from_secs(5)).await;
+        assert!(matches!(lease.check(), Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider })));
     }
 
     #[test]

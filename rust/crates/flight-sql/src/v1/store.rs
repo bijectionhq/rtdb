@@ -993,7 +993,7 @@ impl Service {
             if !cutoff.is_live() {
                 return Err(error::not_found("rtdb/cursor-expired", "The exact Store watch has no current retention receipt"));
             }
-            deadline.min(tokio::time::Instant::from_std(cutoff.instant()))
+            deadline.min(cutoff.instant())
         } else {
             deadline
         };

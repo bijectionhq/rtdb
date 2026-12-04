@@ -152,7 +152,7 @@ impl AdapterRoute for HeldRead {
         let owner = self.0.lock().unwrap().take().unwrap();
         let held = Arc::new(HeldView::new(owner, Vec::new()));
         let lease = Arc::new(ReadLease::until(
-            std::time::Instant::now() + std::time::Duration::from_secs(30),
+            tokio::time::Instant::now() + std::time::Duration::from_secs(30),
         ));
         let delivery = PlaintextView::new(rtdb_columnar::MemoryBudget::new(1 << 20));
         delivery

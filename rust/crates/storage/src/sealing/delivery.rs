@@ -8,13 +8,13 @@ use std::{
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_types::authority_trace::CertifiedRead;
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, time::Instant};
 
 use super::{ObjectCipher, UnitOperation};
 use crate::{Error, HeldView, IoRegion, ObjectKey, ReadLease, Result};
@@ -50,7 +50,7 @@ impl DeliveryDeadline {
     }
 
     pub fn answer_window() -> Self {
-        let now = Instant::now();
+        let now = tokio::time::Instant::now();
         Self::sampled(now, SystemTime::now(), now + GRANT_WINDOW)
     }
 
@@ -62,7 +62,7 @@ impl DeliveryDeadline {
         self.instant >= other.instant && self.wall >= other.wall
     }
 
-    pub fn is_live(self) -> bool { Instant::now() < self.instant && SystemTime::now() < self.wall }
+    pub fn is_live(self) -> bool { tokio::time::Instant::now() < self.instant && SystemTime::now() < self.wall }
 
     pub fn instant(self) -> Instant { self.instant }
 
@@ -71,7 +71,7 @@ impl DeliveryDeadline {
     }
 
     pub fn from_wire_nanos(until: u64) -> Option<Self> {
-        let now = Instant::now();
+        let now = tokio::time::Instant::now();
         let wall = UNIX_EPOCH.checked_add(Duration::from_nanos(until))?;
         let remaining = wall.duration_since(SystemTime::now()).ok()?.min(GRANT_WINDOW);
         if remaining.is_zero() { return None; }
@@ -81,7 +81,7 @@ impl DeliveryDeadline {
     pub async fn writing<T>(self, work: impl Future<Output = io::Result<T>>) -> io::Result<T> {
         if !self.is_live() { return Err(handoff_expired()); }
         let handoff = Handoff { deadline: self, lease: None };
-        let result = tokio::time::timeout_at(self.instant.into(), ANSWER_HANDOFF.scope(handoff, work))
+        let result = tokio::time::timeout_at(self.instant, ANSWER_HANDOFF.scope(handoff, work))
             .await.map_err(|_| handoff_expired())??;
         if !self.is_live() { return Err(handoff_expired()); }
         Ok(result)
@@ -406,7 +406,7 @@ impl PlaintextView {
         let mut deadline = None;
         let mut custody = Vec::new();
         for unit in units {
-            let now = Instant::now();
+            let now = tokio::time::Instant::now();
             let wall = SystemTime::now();
             let mut cutoff = now + GRANT_WINDOW;
             let read_lease = unit.read_lease.lock().clone();
@@ -431,7 +431,7 @@ impl PlaintextView {
                         read_lease,
                         unit.cipher.operate(&unit.name, UnitOperation::Grant),
                     );
-                    let checked = tokio::time::timeout_at(cutoff.into(), check)
+                    let checked = tokio::time::timeout_at(cutoff, check)
                         .await
                         .map_err(|_| expired())??;
                     let (until, held) = checked.granted()?;
@@ -453,7 +453,7 @@ impl PlaintextView {
         };
         for check in checks {
             if !check.cutoff.is_live() { return Err(expired()); }
-            tokio::time::timeout_at(check.cutoff.instant.into(), check.owner.require_current())
+            tokio::time::timeout_at(check.cutoff.instant, check.owner.require_current())
                 .await.map_err(|_| expired())??;
             deadline = Some(deadline.map_or(check.cutoff, |prior| prior.earlier(check.cutoff)));
         }
@@ -570,7 +570,7 @@ impl PlaintextDelivery {
     }
 
     fn limit(&mut self, lease: Arc<ReadLease>) {
-        let sampled = Instant::now();
+        let sampled = tokio::time::Instant::now();
         let wall = SystemTime::now();
         let cutoff = sampled.checked_add(lease.remaining()).unwrap_or(sampled);
         let cutoff = DeliveryDeadline::sampled(sampled, wall, cutoff);
@@ -600,7 +600,7 @@ impl PlaintextDelivery {
         let Some(deadline) = self.deadline else { return work.await; };
         let handoff = Handoff { deadline, lease: self.lease.clone() };
         let mut work = std::pin::pin!(work);
-        let result = tokio::time::timeout_at(deadline.instant.into(), ANSWER_HANDOFF.scope(handoff, poll_fn(|cx| {
+        let result = tokio::time::timeout_at(deadline.instant, ANSWER_HANDOFF.scope(handoff, poll_fn(|cx| {
             if let Err(error) = self.check() { return Poll::Ready(Err(error)); }
             work.as_mut().poll(cx)
         }))).await.map_err(|_| expired())??;
@@ -683,6 +683,16 @@ mod tests {
         async fn operate(&self, _: &ObjectKey, _: UnitOperation) -> Result<UnitOutput> {
             Ok(UnitOutput::Granted)
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_window_closes_on_the_runtime_clock() {
+        let window = DeliveryDeadline::answer_window();
+        tokio::time::advance(GRANT_WINDOW - Duration::from_millis(1)).await;
+        assert!(window.is_live());
+        tokio::time::advance(Duration::from_millis(1)).await;
+        assert!(!window.is_live(), "the wall half cannot keep a window open past its runtime half");
+        assert!(window.writing(async { Ok(()) }).await.is_err());
     }
 
     #[tokio::test]

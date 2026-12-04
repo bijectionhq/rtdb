@@ -9,6 +9,7 @@ use rtdb_storage::{cache::{BufferPool, CatalogAdmission}, sealing::{PlaintextDel
 use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, Result, TableRef, TransactionKey, Value};
 #[cfg(test)]
 use rtdb_types::Timestamp;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -136,7 +137,7 @@ pub struct CatalogSnapshot {
     pub(crate) fragment_origin: Option<crate::FragmentOrigin>,
     read_lease: Option<Arc<rtdb_storage::ReadLease>>,
     read_view: Arc<tokio::sync::OnceCell<Arc<rtdb_storage::HeldView>>>,
-    delivery_owner: Option<(Arc<dyn Send + Sync>, std::time::Instant)>,
+    delivery_owner: Option<(Arc<dyn Send + Sync>, Instant)>,
     statement_residency: Option<Arc<dyn StatementResidency>>,
 }
 
@@ -615,7 +616,7 @@ impl QueryContext {
         Ok(Arc::new(Self { catalog, memory, current_time: current_time.into(), timezone: timezone.into(), options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, accelerators: Arc::from(Vec::new()), query_cpu: None, plaintext: None, delivery_guard: None, spatial_refinement: false, shared_plans: None, label_filter: None, cell_opener: None }))
     }
 
-    pub fn with_delivery_owner(mut self: Arc<Self>, owner: Arc<dyn Send + Sync>, deadline: std::time::Instant) -> Arc<Self> {
+    pub fn with_delivery_owner(mut self: Arc<Self>, owner: Arc<dyn Send + Sync>, deadline: Instant) -> Arc<Self> {
         let catalog = &mut Arc::make_mut(&mut self).catalog;
         catalog.delivery_owner = Some((owner, deadline));
         catalog.read_view = Arc::default();
@@ -753,7 +754,7 @@ impl QueryContext {
             let work = self.owner_cancellation.run_until_cancelled(self.cancellation.run_until_cancelled(work));
             let answer = if let Some(lease) = lease {
                 let deadline = lease.local_cutoff()?;
-                tokio::time::timeout_at(deadline.into(), work).await.map_err(|_| Anomaly::from(lease.check().err()
+                tokio::time::timeout_at(deadline, work).await.map_err(|_| Anomaly::from(lease.check().err()
                     .unwrap_or(rtdb_storage::Error::ReadLeaseExpired { cutoff: rtdb_storage::LeaseCutoff::Clocked })))?
             } else {
                 work.await
@@ -843,11 +844,11 @@ impl QueryContext {
     }
 
     /// An idle transport must release buffered results and their ordered catalog hold by this cutoff.
-    pub fn retention_deadline(&self) -> Option<std::time::Instant> {
+    pub fn retention_deadline(&self) -> Option<Instant> {
         self.catalog.read_lease().and_then(|lease| lease.provider_cutoff())
     }
 
-    pub async fn retain_wire_scope(&self, until: std::time::Instant) -> Result<()> {
+    pub async fn retain_wire_scope(&self, until: Instant) -> Result<()> {
         if self.catalog.read_lease().is_some_and(|lease| {
             lease.local_cutoff().map_or(true, |cutoff| cutoff < until)
         }) {
@@ -1414,7 +1415,7 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
     let catalog_permit = Arc::new(());
     let read_permit = Arc::new(());
     let delivery_owner = Arc::new(());
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
     let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), live, rtdb_types::LineageKeys::for_tests())
         .with_catalog_read(Arc::clone(&catalog_permit) as Arc<dyn std::any::Any + Send + Sync>)
         .with_read_custody(Arc::clone(&read_permit) as Arc<dyn std::any::Any + Send + Sync>, deadline);

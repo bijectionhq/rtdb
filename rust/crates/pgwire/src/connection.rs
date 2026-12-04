@@ -69,11 +69,11 @@ impl ConnectionDriver {
                 _ = self.cancellation.cancelled() => break Ok(()),
                 _ = async {
                     match expire {
-                        Some(deadline) => tokio::time::sleep_until(deadline.into()).await,
+                        Some(deadline) => tokio::time::sleep_until(deadline).await,
                         None => std::future::pending::<()>().await,
                     }
                 } => {
-                    protocol.expire_portals(std::time::Instant::now());
+                    protocol.expire_portals(tokio::time::Instant::now());
                     continue;
                 },
                 _ = self.draining.cancelled(), if !protocol.extended() => break Ok(()),

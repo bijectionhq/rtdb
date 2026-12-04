@@ -247,12 +247,12 @@ impl Snapshot {
         self
     }
     /// Retains an in-memory serving selection through evaluation and delivery.
-    pub fn with_read_custody(mut self, permit: Arc<dyn std::any::Any + Send + Sync>, deadline: std::time::Instant) -> Self {
+    pub fn with_read_custody(mut self, permit: Arc<dyn std::any::Any + Send + Sync>, deadline: tokio::time::Instant) -> Self {
         self.holds.custody = Some((CatalogRead { permit }, deadline));
         self
     }
 
-    pub fn read_custody_deadline(&self) -> Option<std::time::Instant> {
+    pub fn read_custody_deadline(&self) -> Option<tokio::time::Instant> {
         self.holds.custody.as_ref().map(|(_, deadline)| *deadline)
     }
 

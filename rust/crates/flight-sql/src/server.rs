@@ -320,7 +320,7 @@ impl<W> FlightEgressIo<W> {
 
     fn check(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
         if let Some(cutoff) = self.egress.cutoff(cx)? {
-            let cutoff = cutoff.instant().into();
+            let cutoff = cutoff.instant();
             let timer = self.timer.get_or_insert_with(|| Box::pin(tokio::time::sleep_until(cutoff)));
             if timer.deadline() != cutoff { timer.as_mut().reset(cutoff); }
             if timer.as_mut().poll(cx).is_ready() { return Err(expired()); }

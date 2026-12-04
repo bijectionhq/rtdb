@@ -156,7 +156,7 @@ impl Service {
                 None => context,
             };
             context
-                .retain_wire_scope(deadline.into_std())
+                .retain_wire_scope(deadline)
                 .await
                 .map_err(error::anomaly)?;
             self.check_attachment(call, &database)?;

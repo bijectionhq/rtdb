@@ -171,8 +171,8 @@ def main(argv=None, loaded=None):
             for key, (k, _) in sorted(found.items()):
                 if key[0] != 'pacing': out.write('\t'.join(key) + f'\t{k}\n')
         with open(pacing_allow, 'w') as out:
-            out.write('# Runtime-clock (tokio::time::Instant::now) reads in kernel crates, each pacing work; dev/doc/clock-audit.md\n'
-                      '# says what each paces. check<TAB>file<TAB>kind<TAB>count; counts only fall. Regenerate with purity.py --write.\n')
+            out.write('# Runtime-clock (tokio::time::Instant::now) reads in kernel crates, each pacing work or cutting a lease short;\n'
+                      '# dev/doc/clock-audit.md says which. check<TAB>file<TAB>kind<TAB>count; counts only fall. Regenerate with purity.py --write.\n')
             for key, (k, _) in sorted(found.items()):
                 if key[0] == 'pacing': out.write('\t'.join(key) + f'\t{k}\n')
         print(f"purity: allowlisted {t['purity']} effects, {t['clock']} clock reads and {t['pacing']} runtime-clock reads"); return 0
@@ -183,7 +183,7 @@ def main(argv=None, loaded=None):
     if not over: return 0
     for (check, f, kind), k, lines in over:
         what = (f'{kind} effect in a pure crate' if check == 'purity'
-                else "read of the runtime clock in a kernel crate; pacing only, recorded in dev/doc/clock-audit.md" if check == 'pacing'
+                else "read of the runtime clock in a kernel crate; pacing or a lease only, recorded in dev/doc/clock-audit.md" if check == 'pacing'
                 else "read of the node's clock in a kernel crate; use witnessed time")
         print(f'purity: {f}: {k - allowed.get((check, f, kind), 0)} new {what} (lines {", ".join(map(str, lines))})')
     return 1

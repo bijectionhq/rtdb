@@ -4347,7 +4347,7 @@ impl NativeSession {
         let now = clock.monotonic_micros();
         let deadline = now.saturating_add(i64::try_from(OWNED_READ_LIFETIME.as_micros()).unwrap_or(i64::MAX));
         let lease_remaining = lease.as_ref().map(|lease| lease.local_cutoff().map_or(0, |cutoff| {
-            i64::try_from(cutoff.saturating_duration_since(std::time::Instant::now()).as_micros()).unwrap_or(i64::MAX)
+            i64::try_from(cutoff.saturating_duration_since(tokio::time::Instant::now()).as_micros()).unwrap_or(i64::MAX)
         }));
         let witness_scope = attached_scope.filter(|_| applied_scope.is_none() && lease_remaining.is_none_or(|remaining| remaining > 0));
         let lease_deadline = lease_remaining.map_or(deadline, |remaining| now.saturating_add(remaining).min(deadline));

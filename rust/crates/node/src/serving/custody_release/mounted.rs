@@ -634,7 +634,7 @@ impl<'mount> MountedResponseRelease<'mount> {
         let first = admission.registrations.first().copied().ok_or_else(release_unavailable)?;
         let deadline = self.response_deadline(first)?;
         let release = self.release();
-        tokio::time::timeout_at(deadline.instant().into(), self.while_mounted(async {
+        tokio::time::timeout_at(deadline.instant(), self.while_mounted(async {
             let (head, writer) = release.current_with_writer(first.authority).await?;
             let mut groups = BTreeSet::new();
             let mut pending = Vec::new();
@@ -677,7 +677,7 @@ impl<'mount> MountedResponseRelease<'mount> {
             .ok_or_else(release_unavailable)?;
         let deadline = self.response_deadline(first)?;
         tokio::time::timeout_at(
-            deadline.instant().into(),
+            deadline.instant(),
             self.while_mounted(self.check_response_writer(first, contributors, admission)),
         )
         .await
@@ -700,7 +700,7 @@ impl<'mount> MountedResponseRelease<'mount> {
             .ok_or_else(release_unavailable)?;
         let deadline = self.response_deadline(first)?;
         let receipt = tokio::time::timeout_at(
-            deadline.instant().into(),
+            deadline.instant(),
             self.while_mounted(async {
                 let writer = self
                     .check_response_writer(first, contributors, &admission)

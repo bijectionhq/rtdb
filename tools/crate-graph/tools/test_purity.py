@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory(prefix='purity-fixture-') as d:
         'purity: rust/crates/types/src/lib.rs: 1 new clock effect in a pure crate (lines 2)',
         'purity: rust/crates/types/src/lib.rs: 1 new runtime effect in a pure crate (lines 2)',
         "purity: rust/crates/storage/src/lib.rs: 1 new read of the node's clock in a kernel crate; use witnessed time (lines 1)",
-        'purity: rust/crates/log/src/lib.rs: 1 new read of the runtime clock in a kernel crate; pacing only, recorded in dev/doc/clock-audit.md (lines 1)',
+        'purity: rust/crates/log/src/lib.rs: 1 new read of the runtime clock in a kernel crate; pacing or a lease only, recorded in dev/doc/clock-audit.md (lines 1)',
     ])
     checks = [('production effects in pure crates and clock reads in kernel crates fail', rc == 1 and lines == want, out)]
     run('--write')

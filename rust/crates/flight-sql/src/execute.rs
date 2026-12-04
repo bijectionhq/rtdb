@@ -250,7 +250,7 @@ impl Service {
                     if prepared.is_dml() { return Err(invalid_ticket()); }
                     let params = run.params.as_ref()
                         .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, self.memory())?, self.memory())).transpose()?;
-                    let deadline = context.retention_deadline().map(tokio::time::Instant::from);
+                    let deadline = context.retention_deadline();
                     within(deadline, Box::pin(open_query(&prepared, context, params.as_deref(), self.memory()))).await?
                 } else {
                     clock_cursor(context)?
@@ -259,7 +259,7 @@ impl Service {
             _ => return Err(invalid_ticket()),
         };
         let context = Arc::clone(cursor.context());
-        let deadline = context.retention_deadline().map(tokio::time::Instant::from);
+        let deadline = context.retention_deadline();
         Ok(Some((cursor, Redemption { _connection: connection, _cancel: cancel, context, deadline })))
     }
 

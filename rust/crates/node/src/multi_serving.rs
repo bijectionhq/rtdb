@@ -850,7 +850,7 @@ impl ServingDriver for MultiServing {
         cancellation.run_until_cancelled(async {
             let work = self.work_gate.as_ref().map(|gate| gate.enter()).transpose()?;
             let writer = self.writer_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
-            let started = std::time::Instant::now();
+            let started = Instant::now();
             if !groups.is_empty() {
                 let head = self.current_head().await?;
                 crate::serving::custody::check_delivery(&head.meta, &self.tokens.custody_vault(), groups).await?;
@@ -1022,7 +1022,7 @@ impl Adapter for MultiServing {
         use rtdb_storage::{HeldView, IoRegion, ReadLease, sealing::{PLAINTEXT_DELIVERY_WINDOW, PlaintextView}};
 
         self.serve(async {
-            let deadline = std::time::Instant::now() + PLAINTEXT_DELIVERY_WINDOW;
+            let deadline = Instant::now() + PLAINTEXT_DELIVERY_WINDOW;
             let lease = Arc::new(ReadLease::until(deadline));
             let view = PlaintextView::new(Arc::clone(&self.memory));
             let rows = cancellation.run_until_cancelled(view.reading(async {
@@ -1875,7 +1875,7 @@ mod tests {
         let original = context(original, None);
         let unloaded = cut::read(&scope.head, scope.cut, &Reads::Tables(Vec::new())).await.unwrap();
         let retained = context(unloaded, Some(cut::HeadResidency::new(scope, "xtdb")));
-        retained.retain_wire_scope((Instant::now() + Duration::from_secs(2)).into_std()).await.unwrap();
+        retained.retain_wire_scope(Instant::now() + Duration::from_secs(2)).await.unwrap();
         for (sql, expected) in [
             ("SELECT title FROM notes WHERE _id = 1", vec![Value::Utf8("one".into())]),
             ("SELECT title FROM notes WHERE _id = 3", vec![]),

@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, sync::{Arc, Weak}, time::{Duration, Instant, SystemTime}};
+use std::{collections::BTreeSet, sync::{Arc, Weak}, time::{Duration, SystemTime}};
 
 use rtdb_crypt::store_watch_drain::Proof as WatchDrainProof;
 use rtdb_format::db_log::{OrderedStoreHold, OrderedStoreWatchTurn, Record, StoreHoldChange, StoreWatchReceiver};
@@ -445,7 +445,7 @@ impl MultiDatabase {
                 let upper = self.keeper_time().await?.upper.0;
                 // Time spent admitting and materializing the reply consumes this allowance. The local samples only
                 // carry it to the transport: the keepers' `upper` decided it.
-                let instant = Instant::now();
+                let instant = tokio::time::Instant::now();
                 let wall = SystemTime::now();
                 let expires_at = Timestamp(hold.expires_at_micros);
                 let remaining = u64::try_from(expires_at.0.saturating_sub(upper)).map_err(|_| watch_gap())?;

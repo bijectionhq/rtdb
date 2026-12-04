@@ -1103,12 +1103,12 @@ mod tests {
 
     #[tokio::test]
     async fn routed_streaming_deadline_is_capped_before_loading_encrypted_batches() {
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
         use rtdb_storage::{HeldView, ReadLease, sealing::PlaintextView};
 
         let plaintext = PlaintextView::new(MemoryBudget::new(1 << 20));
         let long = plaintext.grant().await.unwrap().holding(HeldView::recovery(Arc::new(())),
-            Some(Arc::new(ReadLease::until(Instant::now() + Duration::from_secs(60)))));
+            Some(Arc::new(ReadLease::until(tokio::time::Instant::now() + Duration::from_secs(60)))));
         let long = long.transport_deadline().unwrap();
         let selected = routed_answer_deadline(Some(long), true).unwrap();
         assert!(long.covers(selected));
@@ -1116,7 +1116,7 @@ mod tests {
         assert!(DeliveryDeadline::answer_window().covers(selected));
 
         let short = plaintext.grant().await.unwrap().holding(HeldView::recovery(Arc::new(())),
-            Some(Arc::new(ReadLease::until(Instant::now() + Duration::from_secs(5)))));
+            Some(Arc::new(ReadLease::until(tokio::time::Instant::now() + Duration::from_secs(5)))));
         let short = short.transport_deadline().unwrap();
         let selected = routed_answer_deadline(Some(short), true).unwrap();
         assert!(short.covers(selected) && selected.covers(short));

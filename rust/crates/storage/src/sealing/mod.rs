@@ -44,7 +44,7 @@ pub trait ObjectCipher: Send + Sync {
     ) -> crate::Result<UnitOutput>;
 
     /// An enclosing provider lease can shorten a unit delivery grant.
-    fn delivery_deadline(&self) -> Option<std::time::Instant> { None }
+    fn delivery_deadline(&self) -> Option<tokio::time::Instant> { None }
 
     async fn withdraw(&self, _name: &ObjectKey) -> crate::Result<()> {
         Err(Error::Closed(
@@ -153,7 +153,7 @@ pub enum UnitOutput {
     Matches(bool),
     Header(FramedObject),
     Granted,
-    HeldGrant { until: Option<std::time::Instant>, custody: Arc<dyn Send + Sync> },
+    HeldGrant { until: Option<tokio::time::Instant>, custody: Arc<dyn Send + Sync> },
 }
 
 impl UnitOutput {
@@ -171,7 +171,7 @@ impl UnitOutput {
         }
     }
 
-    fn granted(self) -> crate::Result<(Option<std::time::Instant>, Option<Arc<dyn Send + Sync>>)> {
+    fn granted(self) -> crate::Result<(Option<tokio::time::Instant>, Option<Arc<dyn Send + Sync>>)> {
         match self {
             Self::Granted => Ok((None, None)),
             Self::HeldGrant { until, custody } => Ok((until, Some(custody))),
@@ -568,7 +568,7 @@ impl ObjectStore for EncryptingStore {
     async fn catalog_delivery_lease(&self) -> Result<Option<Arc<crate::ReadLease>>> {
         if self.local_erasure_custody.is_some() {
             return Ok(Some(Arc::new(crate::ReadLease::until(
-                std::time::Instant::now() + PLAINTEXT_DELIVERY_WINDOW,
+                tokio::time::Instant::now() + PLAINTEXT_DELIVERY_WINDOW,
             ))));
         }
         Ok(None)

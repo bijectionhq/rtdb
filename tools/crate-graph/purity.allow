@@ -1,15 +1,13 @@
 # Effects in pure crates and node-clock reads in kernel crates that predate purity.py --check.
 # check<TAB>file<TAB>kind<TAB>count; counts only fall. Regenerate with purity.py --write.
-clock	rust/crates/db/src/multi/store_hold.rs	clock	2
+clock	rust/crates/db/src/multi/store_hold.rs	clock	1
 clock	rust/crates/directory/src/lib.rs	clock	1
 clock	rust/crates/replication/src/appender.rs	clock	1
 clock	rust/crates/replication/src/driver/apply.rs	clock	1
 clock	rust/crates/storage/src/cache.rs	clock	2
 clock	rust/crates/storage/src/disk_cache/ranges.rs	clock	3
 clock	rust/crates/storage/src/publication_batch/segments.rs	clock	4
-clock	rust/crates/storage/src/read_lease.rs	clock	3
-clock	rust/crates/storage/src/sealing/delivery.rs	clock	10
-clock	rust/crates/storage/src/sealing/mod.rs	clock	1
+clock	rust/crates/storage/src/sealing/delivery.rs	clock	5
 purity	rust/crates/columnar/src/arrow_flow.rs	clock	1
 purity	rust/crates/columnar/src/arrow_flow.rs	env	1
 purity	rust/crates/compat/src/date_platform.rs	env	2
@@ -29,8 +27,7 @@ purity	rust/crates/query/src/analysis.rs	clock	2
 purity	rust/crates/query/src/column_table.rs	runtime	3
 purity	rust/crates/query/src/columnar.rs	clock	1
 purity	rust/crates/query/src/columnar.rs	runtime	4
-purity	rust/crates/query/src/context.rs	clock	1
-purity	rust/crates/query/src/context.rs	runtime	3
+purity	rust/crates/query/src/context.rs	runtime	5
 purity	rust/crates/query/src/cursor.rs	clock	2
 purity	rust/crates/query/src/cursor.rs	runtime	1
 purity	rust/crates/query/src/fragment.rs	runtime	1

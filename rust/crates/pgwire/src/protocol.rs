@@ -179,7 +179,7 @@ struct Portal {
 }
 
 impl Portal {
-    fn retention_deadline(&self) -> Option<std::time::Instant> {
+    fn retention_deadline(&self) -> Option<tokio::time::Instant> {
         match &self.state {
             PortalState::Query(query) => query.cursor.context().retention_deadline(),
             PortalState::DeferredQuery | PortalState::Ready => None,
@@ -244,10 +244,10 @@ impl ProtocolSession {
             reported_await_token: 0, reported_settings, statements: BTreeMap::new(), portals: BTreeMap::new(), retired: BTreeMap::new(), copy: CopyMode::Idle, replay_permit: None, environment_cache: None }
     }
     pub fn extended(&self) -> bool { self.extended }
-    pub fn portal_deadline(&self) -> Option<std::time::Instant> {
+    pub fn portal_deadline(&self) -> Option<tokio::time::Instant> {
         self.portals.values().filter_map(Portal::retention_deadline).min()
     }
-    pub fn expire_portals(&mut self, now: std::time::Instant) {
+    pub fn expire_portals(&mut self, now: tokio::time::Instant) {
         self.portals.retain(|_, portal| portal.retention_deadline().is_none_or(|deadline| deadline > now));
     }
     pub fn close(&mut self) { self.copy = CopyMode::Idle; self.portals.clear(); self.retired.clear(); self.statements.clear(); self.environment_cache = None; self.session.state_mut().close(); }
