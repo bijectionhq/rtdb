@@ -60,6 +60,7 @@ fn seeded_checkpoint_envelopes() {
             fold: std::array::from_fn(|_| random(&mut state) as u8),
             t_through: rtdb_types::Timestamp(random(&mut state) as i64),
             reader_lease_floor: rtdb_types::Timestamp::MIN,
+            writer_history_floor: 0,
         });
         let removed = Record::Removed { names: inputs };
         for record in [publish, root_publish, removed] {

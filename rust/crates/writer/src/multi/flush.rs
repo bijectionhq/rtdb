@@ -108,11 +108,11 @@ impl FlushCut {
     /// `RootPublish` at once.
     pub(crate) async fn root_publish(
         &self, catalog: &BoundedCatalog, since: &BoundedCatalog, through: Pos, t_through: Timestamp, chain: Digest,
-        reader_lease_floor: Timestamp, publication: &Publication,
+        reader_lease_floor: Timestamp, writer_history_floor: u64, publication: &Publication,
     ) -> Result<(RootPublish, BoundedCatalog)> {
         let (root, image) = write_root(catalog, since, through, &publication.store).await?;
         publication.keys.publish().await?;
-        let root_publish = RootPublish { through, root: root.digest, codec: CATALOG_CODEC, chain, fold: image.fold_digest()?, t_through, reader_lease_floor };
+        let root_publish = RootPublish { through, root: root.digest, codec: CATALOG_CODEC, chain, fold: image.fold_digest()?, t_through, reader_lease_floor, writer_history_floor };
         Ok((root_publish, image))
     }
 }
@@ -496,7 +496,9 @@ impl FlushWriter<'_> {
         }
         let t_through = meta.head().system_time;
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&meta);
-        let catalog = head.catalog.with_fold_meta(meta.as_ref())?;
+        let writer_history_floor = self.database.flush_read().writer_history_floor(&meta, through, reader_lease_floor).await?;
+        let meta = meta.compact_writer_history(writer_history_floor)?;
+        let catalog = head.catalog.with_fold_meta(&meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
             None => Arc::clone(&rtdb_fold::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog),
@@ -504,7 +506,7 @@ impl FlushWriter<'_> {
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let chain = self.database.flush_read().chain_at(through).await?;
         let publication = self.database.flush_read().publications().publication();
-        let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, t_through, chain, reader_lease_floor, &publication).await?;
+        let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, t_through, chain, reader_lease_floor, writer_history_floor, &publication).await?;
         let retires = self.database.flush_read().record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         self.database.flush_read().put_root_object(writer_epoch, root_publish.clone(), meta.lineage().fork_depth()).await?;
@@ -701,8 +703,10 @@ impl FlushWriter<'_> {
         if !head.live().last_writes().is_empty() || !head.live().batch_times().is_empty() {
             return Err(Anomaly::fault("rtdb/root-covers-unflushed", "A parked root would cover rows that no file it names holds"));
         }
-        let meta = Arc::clone(&head.meta);
-        let catalog = head.catalog.with_fold_meta(meta.as_ref())?;
+        let reader_lease_floor = self.database.flush_read().reader_lease_floor(&head.meta);
+        let writer_history_floor = self.database.flush_read().writer_history_floor(&head.meta, through, reader_lease_floor).await?;
+        let meta = head.meta.compact_writer_history(writer_history_floor)?;
+        let catalog = head.catalog.with_fold_meta(&meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
             None => Arc::clone(&rtdb_fold::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog),
@@ -710,7 +714,7 @@ impl FlushWriter<'_> {
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let publication = self.database.flush_read().publications_under(writer_epoch).publication();
         let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, meta.head().system_time, chain,
-            self.database.flush_read().reader_lease_floor(&meta), &publication).await?;
+            reader_lease_floor, writer_history_floor, &publication).await?;
         self.database.flush_read().record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         Ok(RootRef { root_publish, through: end, last_masking, depth: meta.lineage().fork_depth() })
@@ -748,6 +752,22 @@ impl FlushRead<'_> {
         let mut history = head.catalog.fold().clone();
         history.fold_publish(meta.head().system_time, meta.retention().readable_window(), head.meta.oldest_pin());
         self.database.reader_leases.horizon(history.read_floor())
+    }
+
+    async fn writer_history_floor(&self, meta: &FoldMeta, through: Pos, reader_lease_floor: Timestamp) -> Result<u64> {
+        if meta.store().writers().is_empty() || reader_lease_floor == Timestamp::MIN {
+            return Ok(0);
+        }
+        let store = self.database.store.as_ref();
+        let db = self.database.options.database;
+        let head = self.database.state().transactions.head();
+        let lease = rtdb_fold::persisted::batch_written_at(head, &self.database.buffers, reader_lease_floor).await?;
+        let pins = meta.retention().fork_pins().map(|(_, pin)| pin.at).min();
+        let edges = rtdb_keys::storage::crypt::lineage::lineage(store, db).await?;
+        let edge_pin = edges.edges.values().flat_map(|edge| edge.pinned().map(|(at, _)| *at)).min();
+        let oldest_root = rtdb_fold::placed_roots::oldest_root_position(store, db).await?;
+        Ok([oldest_root, pins, edge_pin, meta.retention().oldest_scoped_hold_basis(), Some(lease), Some(through.0)]
+            .into_iter().flatten().min().unwrap_or(0))
     }
 
     /// The root a writer plans jobs at: its newest published one.

@@ -319,7 +319,6 @@ pub struct FoldMetaLimits {
     pub custody_placements: usize,
     pub custody_releases_per_group: usize,
     pub scoped_holds: usize,
-    pub store_writer_transitions: usize,
     pub fork_pins: usize,
     pub pins: usize,
 }
@@ -328,7 +327,7 @@ impl Default for FoldMetaLimits {
     fn default() -> Self {
         Self {
             tables: 16_384, definitions_per_table: 256, custody_groups: 512, custody_placements: 65_536,
-            custody_releases_per_group: 4096, scoped_holds: 256, store_writer_transitions: 1024,
+            custody_releases_per_group: 4096, scoped_holds: 256,
             fork_pins: 1024, pins: 64,
         }
     }
@@ -659,6 +658,12 @@ impl FoldMeta {
     }
 
     /// Raises the format floor to `version`; a floor never falls, so a lower `version` leaves it where it is.
+    pub fn compact_writer_history(&self, oldest: u64) -> Result<Self> {
+        let mut next = self.clone();
+        next.store.writers.compact_before(oldest)?;
+        Ok(next)
+    }
+
     pub fn raise_format_floor(&self, version: u32) -> Self {
         let mut next = self.clone();
         next.format_floor.raise(version);
@@ -756,7 +761,6 @@ impl FoldMeta {
             ("custody-placements", self.custody.used_placements.len() > limits.custody_placements),
             ("custody-releases", self.custody.groups.values().any(|group| group.releases.len() > limits.custody_releases_per_group)),
             ("scoped-holds", self.retention.scoped.len() > limits.scoped_holds),
-            ("store-writer-transitions", self.store.writers.len() > limits.store_writer_transitions),
             ("fork-pins", self.retention.fork_pins.len() > limits.fork_pins),
             ("pins", self.retention.pins.len() > limits.pins),
         ];

@@ -43,7 +43,7 @@ use uuid::Uuid;
 /// continued from the root it inherits; format 7 a fork root naming the parent root and position its log continued
 /// after, which its `RootBasis::Fork` now names alone. Format 8 had only shared fork roots, and format 9 omitted the
 /// selection from filtered fork roots.
-const FORMAT: u8 = 10;
+const FORMAT: u8 = 11;
 
 /// The format of a root object: the root bytes and the basis beside them ([`RootObject`]).
 const OBJECT_FORMAT: u8 = 1;
@@ -566,6 +566,20 @@ pub async fn newest_checkpoint(store: &dyn ObjectStore, db: Uuid) -> Result<Opti
     Ok(objects.into_iter().find_map(|(_, image)| image.basis.checkpoint().cloned()))
 }
 
+pub async fn oldest_root_position(store: &dyn ObjectStore, db: Uuid) -> Result<Option<u64>> {
+    let Some(oldest) = store.list_page(&roots_prefix_key(db)?, None, 1).await?.pop() else { return Ok(None) };
+    let bytes = match store.read_object(&oldest.key, ObjectRead::Fresh).await {
+        Ok(bytes) => bytes,
+        Err(rtdb_types::store::Error::MissingObject(_)) => return Ok(Some(0)),
+        Err(error) => return Err(error.into()),
+    };
+    Ok(Some(match RootObject::decode(&bytes)?.image()?.decode()? {
+        ColdRoot::Root(root) => root.root_publish.through.0,
+        ColdRoot::Fork(fork) => fork.at,
+        ColdRoot::Empty { .. } => 0,
+    }))
+}
+
 /// Every root object of `db`, oldest first, with its basis.
 pub async fn root_images(store: &dyn ObjectStore, db: Uuid) -> Result<Vec<(ObjectKey, ColdImage)>> {
     let mut keys: Vec<ObjectKey> = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?.into_iter()
@@ -751,6 +765,7 @@ mod tests {
             through: Pos(through), root: [3; 32], codec: 1, chain: [4; 32], fold: [5; 32],
             t_through: Timestamp(17),
             reader_lease_floor: rtdb_types::Timestamp::MIN,
+            writer_history_floor: 0,
         }
     }
 
@@ -778,7 +793,7 @@ mod tests {
 
     #[test]
     fn earlier_cold_root_formats_are_refused() {
-        for format in [8, 9] {
+        for format in [8, 9, 10] {
             assert_eq!(ColdRoot::decode(&[format, FORK]).unwrap_err().code, "rtdb/root-format");
         }
     }

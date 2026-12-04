@@ -277,6 +277,7 @@ pub struct RootPublish {
     pub fold: Digest,
     pub t_through: Time,
     pub reader_lease_floor: Time,
+    pub writer_history_floor: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

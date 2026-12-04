@@ -137,6 +137,7 @@ fn install_sum(through: u64, tail: u64) -> u64 {
         fold: [23; 32],
         t_through: Timestamp(through as i64),
         reader_lease_floor: rtdb_types::Timestamp::MIN,
+        writer_history_floor: 0,
     };
     let mut cursor = folded.cursor().clone();
     let mut suffix = Vec::new();

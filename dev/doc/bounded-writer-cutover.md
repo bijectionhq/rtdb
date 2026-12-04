@@ -593,6 +593,7 @@ The register of formats:
 | 122 | Birth registers use format 3 with immutable feed keys. Logkeeper format 16 binds the key in every head, segment genesis and checkpoint header. Ordered pool feed state uses format 2, and the adapter accepts range cursors. Readers refuse older birth, genesis and feed encodings. |
 | 123 | Name and route registers use format 2 under versioned, SHA-256-sharded keys. Membership snapshots have conditional version reads. Readers refuse old route and name envelopes. |
 | 124 | Lineage manifests use format 3, with child membership in individually keyed, append-only index entries and disposal markers. Format 2 manifests with embedded children are refused. |
+| 125 | Checkpoint publications bind the Store writer-history cutoff. Cold roots use format 11 and fold metadata carries a digest of retired writer fences. Older publications and cold roots are refused. |
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 3) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

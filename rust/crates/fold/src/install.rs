@@ -537,6 +537,7 @@ mod tests {
             fold: [3; 32],
             t_through: rtdb_types::Timestamp(1),
             reader_lease_floor: rtdb_types::Timestamp::MIN,
+            writer_history_floor: 0,
         };
         let second = framed(2, folded.cursor(), Entry::RootPublish(root_publication));
         let (after_publish, _) = step(folded, &second).ok().unwrap();

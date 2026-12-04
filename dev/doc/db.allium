@@ -2618,6 +2618,10 @@ value RootPublish {
     through: trie_cat/Position
     root: Bytes                      -- the top page's digest
     reader_lease_floor: Timestamp
+    -- The lowest position still covered by a retained root or hold.
+    -- The fold retains the fence in force at that position, later transitions and the current fence.
+    -- Earlier transitions are folded in order into a digest in the root metadata.
+    writer_history_floor: Integer
     codec: Integer
     chain: Bytes                     -- the log chain digest at the head the cut was taken from
     fold: Bytes                      -- σ_cat: the top-page digest bound with the intake watermarks, the history floor and the armed keys

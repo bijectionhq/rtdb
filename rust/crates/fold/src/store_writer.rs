@@ -1,5 +1,6 @@
 use rtdb_types::{Anomaly, AnomalyCategory, Result, store::writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff}};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::writer_fence;
 
@@ -26,18 +27,36 @@ fn stale_writer() -> Anomaly {
 
 /// The Store writer transitions folded in position order.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(transparent)]
 pub struct WriterHistory {
     writer_fences: imbl::OrdMap<u64, StoreWriterState>,
+    retired_digest: [u8; 32],
+    retired_claims: bool,
 }
 
 impl WriterHistory {
-    pub fn len(&self) -> usize { self.writer_fences.len() }
-
     pub fn is_empty(&self) -> bool { self.writer_fences.is_empty() }
 
     pub fn has_writer_generations(&self) -> bool {
-        self.writer_fences.values().any(|state| state.claim.is_some())
+        self.retired_claims || self.writer_fences.values().any(|state| state.claim.is_some())
+    }
+
+    pub(crate) fn compact_before(&mut self, oldest: u64) -> Result<()> {
+        // A retained cut can fall between transitions. Keep the fence in force at that cut.
+        let Some((&anchor, _)) = self.writer_fences.range(..=oldest).next_back() else { return Ok(()) };
+        while let Some((&position, &state)) = self.writer_fences.iter().next() {
+            if position >= anchor { break; }
+            let mut record = Vec::new();
+            ciborium::into_writer(&(position, state), &mut record)
+                .map_err(|error| Anomaly::fault("rtdb.catalog/fold-meta", error.to_string()))?;
+            let mut digest = Sha256::new();
+            digest.update(b"rtdb/store-writer-history/v1");
+            digest.update(self.retired_digest);
+            digest.update(record);
+            self.retired_digest = digest.finalize().into();
+            self.retired_claims |= state.claim.is_some();
+            self.writer_fences.remove(&position);
+        }
+        Ok(())
     }
 
     pub fn require_store_writer(&self, head_database_id: [u8; 16], writer: Option<([u8; 16], StoreWriterFence, u64, [u8; 16])>) -> Result<()> {
@@ -187,21 +206,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn writer_history_preserves_the_fold_wire_map() {
+    fn writer_history_compaction_keeps_the_floor_fence_and_commits_the_retired_prefix() {
         let own = [1; 16];
-        let handoff = StoreWriterHandoff { operation: [2; 16], predecessor: None, successor: Some([3; 16]) };
         let mut history = WriterHistory::default();
-        history.apply_writer_handoff(own, 7, own, handoff).unwrap();
-        history.apply_writer_claim(own, 8, own, StoreWriterFence { epoch: 1, writer: handoff.successor }, [4; 16]).unwrap();
+        for epoch in 1..=1_030 {
+            let at = 2 * epoch;
+            history.apply_writer_fence(own, at, own, StoreWriterFence { epoch, writer: None }).unwrap();
+            history.apply_writer_claim(own, at + 1, own, StoreWriterFence { epoch, writer: Some([2; 16]) }, [3; 16]).unwrap();
+        }
+        let oldest = 2_055;
+        let floor_claim = history.writer_claim_at(oldest);
+        let current = history.writer_claim_at(2_061);
+        let mut staged = history.clone();
+        staged.compact_before(1_000).unwrap();
+        staged.compact_before(oldest).unwrap();
+        history.compact_before(oldest).unwrap();
 
-        let mut wrapped = Vec::new();
-        ciborium::into_writer(&history, &mut wrapped).unwrap();
-        let mut original = Vec::new();
-        ciborium::into_writer(&history.writer_fences, &mut original).unwrap();
+        assert_eq!(history.writer_claim_at(oldest), floor_claim);
+        assert_eq!(history.writer_claim_at(2_061), current);
+        assert_eq!(history.writer_fences.len(), 7);
+        assert_eq!(history.retired_digest, staged.retired_digest);
+        assert_ne!(history.retired_digest, [0; 32]);
+        assert!(history.has_writer_generations());
 
-        assert_eq!(wrapped, original);
-        let decoded: WriterHistory = ciborium::from_reader(original.as_slice()).unwrap();
-        assert_eq!(decoded.writer_claim_at(7), None);
-        assert_eq!(decoded.writer_claim_at(8), history.writer_claim_at(8));
+        let mut encoded = Vec::new();
+        ciborium::into_writer(&history, &mut encoded).unwrap();
+        let decoded: WriterHistory = ciborium::from_reader(encoded.as_slice()).unwrap();
+        assert_eq!(decoded.retired_digest, history.retired_digest);
+        assert_eq!(decoded.writer_claim_at(oldest), floor_claim);
+    }
+
+    #[test]
+    fn a_writer_history_encoded_as_a_bare_map_is_refused() {
+        let mut history = WriterHistory::default();
+        history.apply_writer_fence([1; 16], 1, [1; 16], StoreWriterFence { epoch: 1, writer: None }).unwrap();
+        let mut old = Vec::new();
+        ciborium::into_writer(&history.writer_fences, &mut old).unwrap();
+        assert!(ciborium::from_reader::<WriterHistory, _>(old.as_slice()).is_err());
     }
 }

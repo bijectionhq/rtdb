@@ -257,6 +257,7 @@ mod tests {
             through: rtdb_types::kernel::Pos(1), root: [1; 32], codec: 0, chain: [2; 32], fold: [3; 32],
             t_through: rtdb_types::Timestamp(4),
             reader_lease_floor: rtdb_types::Timestamp::MIN,
+            writer_history_floor: 0,
         })
     }
 }

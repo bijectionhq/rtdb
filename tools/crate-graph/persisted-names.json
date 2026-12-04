@@ -1,5 +1,5 @@
 {
- "format_version": 124,
+ "format_version": 125,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -2822,6 +2822,7 @@
    "xtdb.log.proto.CheckpointPublish.root=2",
    "xtdb.log.proto.CheckpointPublish.t_through=7",
    "xtdb.log.proto.CheckpointPublish.through=1",
+   "xtdb.log.proto.CheckpointPublish.writer_history_floor=9",
    "xtdb.log.proto.DroppedSketches.oid=1",
    "xtdb.log.proto.DroppedSketches.through_micros=2",
    "xtdb.log.proto.ExternalIntakeBatch.ordered_time=2",

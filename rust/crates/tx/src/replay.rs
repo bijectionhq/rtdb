@@ -810,8 +810,12 @@ impl Committed {
                             ((**root).clone(), meta.retention().readable_window())
                         }
                         (Some(_), _) => return Err(invalid("The re-published root is not the applied catalog")),
-                        (None, Some(cut)) => (self.transactions.head().catalog.with_fold_meta(cut.meta.as_ref())?, cut.meta.retention().readable_window()),
-                        (None, None) => (self.transactions.head().image()?, self.transactions.head().meta.retention().readable_window()),
+                        (None, cut) => {
+                            let head = self.transactions.head();
+                            let meta = cut.as_ref().map_or(head.meta.as_ref(), |cut| cut.meta.as_ref())
+                                .compact_writer_history(root_publish.writer_history_floor)?;
+                            (head.catalog.with_fold_meta(&meta)?, meta.retention().readable_window())
+                        }
                     };
                     // An image naming a sketch page the root does not name as it does has no digest, and differs.
                     if image.top_digest().ok() != Some(root_publish.root) || image.fold_digest().ok() != Some(root_publish.fold) {
@@ -819,7 +823,8 @@ impl Committed {
                     }
                     if let Some((_, newest)) = self.root_publishes.as_ref().filter(|_| republished)
                         && (newest.root_publish.t_through != root_publish.t_through
-                            || newest.root_publish.reader_lease_floor != root_publish.reader_lease_floor)
+                            || newest.root_publish.reader_lease_floor != root_publish.reader_lease_floor
+                            || newest.root_publish.writer_history_floor != root_publish.writer_history_floor)
                     {
                         return Err(invalid("The re-publication changes its root’s system time or reader lease floor"));
                     }
@@ -847,7 +852,8 @@ impl Committed {
                     if root_publish.reader_lease_floor > catalog.fold().read_floor() {
                         return Err(invalid("The published reader lease floor exceeds the history floor"));
                     }
-                    self.transactions.rebase(HeadState { catalog: Arc::new(catalog), ..head })?;
+                    let meta = Arc::new(head.meta.compact_writer_history(root_publish.writer_history_floor)?);
+                    self.transactions.rebase(HeadState { catalog: Arc::new(catalog), meta, ..head })?;
                     self.root_catalog = Some(image);
                     self.root_publishes = Some(match self.root_publishes.take() {
                         Some((_, current)) => (Some(current), newest),

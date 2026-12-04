@@ -102,6 +102,10 @@ impl FoldMeta {
 }
 
 impl Retention {
+    pub fn oldest_scoped_hold_basis(&self) -> Option<u64> {
+        self.scoped.values().map(|held| held.hold.basis.position()).min()
+    }
+
     pub fn scoped_hold(&self, id: [u8; 16], owner: [u8; 32]) -> Option<&ScopedHold> {
         self.scoped.get(&(owner, id)).map(|held| &held.hold)
     }

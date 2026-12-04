@@ -308,6 +308,7 @@ impl TryFrom<RootPublish> for proto::CheckpointPublish {
             fold: Some(root_publish.fold.to_vec()),
             t_through: Some(root_publish.t_through.0),
             reader_lease_floor: Some(root_publish.reader_lease_floor.0),
+            writer_history_floor: Some(root_publish.writer_history_floor),
         })
     }
 }
@@ -323,14 +324,20 @@ impl TryFrom<proto::CheckpointPublish> for RootPublish {
                 .try_into()
                 .map_err(|_| super::invalid("Checkpoint publication has an invalid digest"))
         };
+        let through = wire.through.ok_or_else(missing)?;
+        let writer_history_floor = wire.writer_history_floor.ok_or_else(missing)?;
+        if writer_history_floor > through {
+            return Err(super::invalid("Checkpoint writer history floor exceeds its covered position"));
+        }
         Ok(Self {
-            through: Pos(wire.through.ok_or_else(missing)?),
+            through: Pos(through),
             root: digest(wire.root)?,
             codec: wire.codec.ok_or_else(missing)?,
             chain: digest(wire.chain)?,
             fold: digest(wire.fold)?,
             t_through: rtdb_types::Timestamp(wire.t_through.ok_or_else(missing)?),
             reader_lease_floor: rtdb_types::Timestamp(wire.reader_lease_floor.ok_or_else(missing)?),
+            writer_history_floor,
         })
     }
 }
@@ -503,6 +510,7 @@ mod tests {
             fold: [5; DIGEST_LENGTH],
             t_through: rtdb_types::Timestamp(-3),
             reader_lease_floor: rtdb_types::Timestamp::MIN,
+            writer_history_floor: 0,
         };
         let wire = proto::CheckpointPublish::try_from(root_publish.clone()).unwrap();
         let decoded = proto::CheckpointPublish::decode(wire.encode_to_vec().as_slice()).unwrap();
@@ -543,6 +551,10 @@ mod tests {
             })
             .is_err()
         );
+        let before_writer_history = proto::CheckpointPublish { writer_history_floor: None, ..wire.clone() };
+        assert!(RootPublish::try_from(before_writer_history).is_err());
+        let past_through = proto::CheckpointPublish { writer_history_floor: Some(1), ..wire.clone() };
+        assert!(RootPublish::try_from(past_through).is_err());
         let format_114 = proto::CheckpointPublish { reader_lease_floor: None, ..wire.clone() };
         assert!(RootPublish::try_from(proto::CheckpointPublish::decode(format_114.encode_to_vec().as_slice()).unwrap()).is_err());
         assert!(

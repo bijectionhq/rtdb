@@ -268,3 +268,10 @@ The cutover requires old rows to be rewritten with the new key and envelope befo
 Each child's birth is immutable and is recorded before the parent's `lineage/<db>/children/<child>` entry is published.
 Disposal appends a marker so an old birth retry cannot put a disposed child back in the live view.
 A point lookup reads the one child's entry, and provider enumeration uses pages under one database's prefix.
+
+
+## Store writer fences
+
+Each root publication records the Store writer-history cutoff from the database's oldest retained root, fork pins and reader holds.
+The fold hashes the retired prefix in position order, retaining the fence in force at the cutoff and all later transitions.
+Recovery uses the cutoff in the publication to reproduce the same metadata and digest.

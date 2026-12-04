@@ -174,6 +174,7 @@ fn root_publish() -> kernel::RootPublish {
         fold: [4; 32],
         t_through: Timestamp(-5),
         reader_lease_floor: rtdb_types::Timestamp::MIN,
+        writer_history_floor: 0,
     }
 }
 

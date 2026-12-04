@@ -45,7 +45,7 @@
         "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
-        "the root publication records the aggregate and compaction rechecks the local horizon": "(?s)let reader_lease_floor = self\\.database\\.flush_read\\(\\)\\.reader_lease_floor\\(&meta\\);.*?\\.root_publish\\([^\\n]*reader_lease_floor, &publication\\).*?horizon > self\\.database\\.flush_read\\(\\)\\.compaction_horizon\\(\\)"
+        "the root publication records the aggregate and compaction rechecks the local horizon": "(?s)let reader_lease_floor = self\\.database\\.flush_read\\(\\)\\.reader_lease_floor\\(&meta\\);.*?\\.root_publish\\([^\\n]*reader_lease_floor, writer_history_floor, &publication\\).*?horizon > self\\.database\\.flush_read\\(\\)\\.compaction_horizon\\(\\)"
       }
     },
     {

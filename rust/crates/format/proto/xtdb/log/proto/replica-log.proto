@@ -113,6 +113,7 @@ message CheckpointPublish {
     bytes fold = 6;
     sfixed64 t_through = 7;
     sfixed64 reader_lease_floor = 8;
+    uint64 writer_history_floor = 9;
 }
 
 message SequencedKernelRecord {
