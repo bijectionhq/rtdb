@@ -769,7 +769,16 @@ impl DomainStorage {
         let mut collected = self.settle_records(&mut family, db_id).await?;
         collected.deleted += self.collect_orphans(&mut family, db_id).await?;
         if collected.pending > 0 {
-            return Ok((collected, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
+            // The disposal record waits on the objects a live database still reaches, condemned ones among them.
+            let kept: Vec<ObjectKey> = retirements::pending(store, db_id).await?.into_iter()
+                .filter(|(_, record)| record.at == retirements::DISPOSED_AT)
+                .map(|(_, record)| record.retired()).collect::<Result<Vec<_>>>()?.into_iter().flatten().collect();
+            let (condemned, incidents) = self.condemned_kept(&mut family, db_id, kept).await?;
+            if !incidents.is_empty() {
+                return Err(super::ErasureIncident::failure(&incidents));
+            }
+            let until = condemned.map_or_else(|| self.next_disposal_pass(), |condemned| condemned.min(self.next_disposal_pass()));
+            return Ok((collected, DisposalProgress::Remaining { until }));
         }
         if let Some(until) = self.disposal_pending(db_id).await? {
             return Ok((collected, DisposalProgress::Remaining { until }));
@@ -880,24 +889,12 @@ impl DomainStorage {
         }
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&listed).await?.into_iter().collect();
         let (mut deleted, mut kept) = (Vec::new(), ledger_kept);
-        let (mut condemned, mut incidents) = (None::<Timestamp>, Vec::new());
-        let now = (self.options.clock)();
+        let mut reached = Vec::new();
         for key in listed {
             family.refresh(db_id).await?;
             if family.reaches(&key, None).await? {
                 kept = true;
-                if seals.contains_key(&key)
-                    && let Some(erase_by) = super::erasure::condemned_until(store, &self.units, self.domain.as_str(), &key).await?
-                {
-                    if now > erase_by
-                        && let Some(reader) = family.live_reader(&key).await?
-                    {
-                        let incident = super::ErasureIncident::ReachedPastDeadline { object: key.clone(), erase_by, reader };
-                        incident.raise();
-                        incidents.push(incident);
-                    }
-                    condemned = Some(condemned.map_or(erase_by, |until| until.min(erase_by)));
-                }
+                reached.push(key);
                 continue;
             }
             if !super::disposed(store, db_id).await? {
@@ -909,7 +906,34 @@ impl DomainStorage {
         let count = deleted.len();
         self.puncture_retired(db_id, &deleted, BTreeSet::new()).await?;
         let gone = !kept && registry(db_id).read(store).await?.bytes.is_none();
+        let (condemned, incidents) = self.condemned_kept(family, db_id, reached).await?;
         Ok(Swept { deleted: count, gone, condemned, incidents })
+    }
+
+    /// Of `keys`, which the disposed `db_id` keeps for the live databases that reach them, the earliest `erase_by` of an
+    /// erase that condemned one, and a raised [`super::ErasureIncident::ReachedPastDeadline`] for each a live database
+    /// still reaches past it.
+    async fn condemned_kept(&self, family: &mut Family<'_>, db_id: Uuid, keys: Vec<ObjectKey>)
+        -> Result<(Option<Timestamp>, Vec<super::ErasureIncident>)>
+    {
+        let store = self.store.as_ref();
+        let (mut condemned, mut incidents) = (None::<Timestamp>, Vec::new());
+        let now = (self.options.clock)();
+        for key in keys {
+            if self.seal_of(&key).await?.is_none() { continue; }
+            family.refresh(db_id).await?;
+            if !family.reaches(&key, None).await? { continue; }
+            let Some(erase_by) = super::erasure::condemned_until(store, &self.units, self.domain.as_str(), &key).await? else { continue };
+            if now > erase_by
+                && let Some(reader) = family.live_reader(&key).await?
+            {
+                let incident = super::ErasureIncident::ReachedPastDeadline { object: key.clone(), erase_by, reader };
+                incident.raise();
+                incidents.push(incident);
+            }
+            condemned = Some(condemned.map_or(erase_by, |until| until.min(erase_by)));
+        }
+        Ok((condemned, incidents))
     }
 
     /// Removes the swept `db_id` from its lineage: its manifest and its birth record once it has no fork child, and its
