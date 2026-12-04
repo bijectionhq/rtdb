@@ -294,7 +294,7 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   After the park seals the log, the same replay state applies the final suffix through the exact cut before the installer asks activation to assign the destination.
   The gateway logs log replay charges for the staged prefix and final suffix.
   A replacement wake logs replay charges for the cut it opens.
-  The destination worker then takes the writer lease from the shared log.
+  The destination worker then seals the head as writer on the shared log.
   The controller sends the same `park_regional` order to the original cell to reconcile its slot.
 - `replace_regional_wake` runs at the replacement cell and compares the `previous` and `next` wake orders against the exact parked cut.
   Replacement changes the selected wake and preserves the certified cut.
@@ -651,7 +651,7 @@ A certified archive derives the same base from the first retained checkpoint cov
 **Native SQL reads.**
 An eligible writer publishes a compact authenticated catalog, a sealed pack of primary runs, and a separate writer recovery object.
 The manifest binds all three to the retained checkpoint and key generation.
-A cold writer can acquire and confirm its normal writer lease using the catalog and an eligible retained suffix.
+A cold writer can seal and confirm its head as writer using the catalog and an eligible retained suffix.
 The eligible suffix carries ordinary clear writes within established main-branch tables and control records that preserve the selected table catalog and key generation.
 Pgwire uses the primary run index to choose data ranges and merges the resulting rows with the applied suffix.
 An ordinary hosted SQL read captures the verified acknowledged head and evaluates SQL at the later of the sampled receiver clock and the cut's system time.
@@ -681,8 +681,8 @@ Conditional puts and version guards load their dependencies for both possible ou
 Visibility rules, global constraints, timed writes, and other operations that require additional state use full recovery.
 The writer rechecks its epoch, generation, checkpoint, and logical cut after the reads, then publishes the effects and receipt only after the normal ordered append is acknowledged.
 An operation needing the full transaction fold captures the exact checkpoint, generation, writer epoch and acknowledged cut.
-The write pipeline runs page reads and replay outside the database lock and continues to admit lease ticks while ordered work waits in its bounded queue.
-Each hosted holding runs at most one maintenance operation at a time, independently of the placement agent’s lease ticks.
+The write pipeline runs page reads and replay outside the database lock and continues to admit writer ticks while ordered work waits in its bounded queue.
+Each hosted holding runs at most one maintenance operation at a time, independently of the placement agent’s writer ticks.
 Replay authenticates the complete writer pack and referenced run pack, restores the row images, and applies the retained suffix through the captured cut.
 Backup, restore, and retirement follow the manifest's object closure, with one writer pack identity covering its entire tree.
 Before installing the fold, the writer confirms its current epoch and head and applies each renewal acknowledged during the rebuild, with its original retained byte charge.
@@ -1316,7 +1316,7 @@ The commissioned authority must also verify successor coverage and retain its de
 **Occupied owned writer handoff.**
 `rtdb-multi move-owned-holding --directory DIR --request FILE --cell-secret FILE` moves one observed placement between exact commissioned writer members.
 The request binds the operation, original writer observation, and target.
-The source's shutdown turn drains its pipeline and commits one signed holding release that closes its writer lease and retains the exact move.
+The source's shutdown turn drains its pipeline and commits one signed holding release that fences its segment and retains the exact move.
 The source closes its application database before releasing the directory assignment.
 The exact target reopens the signed application stream and acquires its next writer epoch.
 It authenticates the retained release record under the signed application cut, then confirms the cut while it still holds the exact new placement.
@@ -1454,7 +1454,7 @@ Disposal requires the original activation binding without recovery custody.
 The activation authority durably closes serving grants and rejects recovery of the fenced installation.
 The directory retains the recorded writer until it closes its I/O region and parks.
 The reaper seals the application log at its authenticated retirement cut.
-It verifies that writer leases and dependent holds have drained, then retains the exact terminal and key generation in activation control.
+It verifies that writers and dependent holds have drained, then retains the exact terminal and key generation in activation control.
 It checks the original vault's generation custody and clears both serving object prefixes before withdrawing any keys.
 Hosted S3 disposal requires enabled versioning and confirmed absence of object versions, delete markers and multipart uploads.
 After confirming emptiness, it withdraws the provisioned keys and reads back the key tombstones and application stream deletion before persisting the directory receipt.

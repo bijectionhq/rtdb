@@ -158,7 +158,7 @@ The additional stage fields are:
 |`retention` |`protected_until_unix_seconds` at least the rollback deadline; `logs_and_object_versions_protected: true`.
 |`shadow` |`semantic_agreement`, `history_checked`, `read_only_credentials`, `publishers_disabled`, `matched_durable_basis`, all `true`.
 |`pause_and_drain` |`ingress_paused`, `upstream_paused`, `ambiguous_outcomes_reconciled`, `outstanding_blocks_confirmed`, all `true`; nonnegative finite `elapsed_seconds` within pause budget.
-|`fence_jvm` |`fenced_publishers` (all publisher IDs), `publication_denied: true`, nonempty `writer_lease_id`.
+|`fence_jvm` |`fenced_publishers` (all publisher IDs), `publication_denied: true`, nonempty `writer_fence_id`.
 |`handoff` |`partitions` exactly equal to the plan's final handoff Boundaries.
 |`restore_rust` |`partitions` exactly equal to the plan's final handoff Boundaries.
 |`canary` |`semantic_agreement`, `history_checked`, `second_node_read`, `read_back_committed`, all `true`; `origin` (`client` or `external`); `acknowledged_partitions` (complete Boundary array); `acknowledged_transaction` exactly `{database, partition, tx_id, system_time_micros}` with nonnegative tx ID; conditional `external_progress` below.

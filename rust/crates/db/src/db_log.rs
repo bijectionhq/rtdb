@@ -602,7 +602,7 @@ pub(crate) const CELL_LIMITS_UNSET: &str = "rtdb/cell-limits-unset";
 
 pub(crate) fn cell_limits_unset() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, CELL_LIMITS_UNSET,
-        "The log names no cell limits (record cap, quota, writer silence and log); funded writes, timed Store appends and key rotations wait for them")
+        "The log names no cell limits (record cap, quota, writer silence and log); funded writes and timed Store appends wait for them")
 }
 
 pub(crate) fn log_regressed(detail: impl std::fmt::Display) -> Anomaly {

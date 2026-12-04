@@ -172,8 +172,8 @@ pub fn select_next_writer(waiters: &[WaiterEntry]) -> Option<WaiterEntry> {
     Some(best)
 }
 
-/// Durable grant lease-loss transfer: a held grant never lapses on turnover.
-/// On writer lease loss, the durable grant transfers with its recorded
+/// Durable grant transfer on a writer handover: a held grant never lapses on turnover.
+/// When a writer is fenced, the durable grant transfers with its recorded
 /// progress, original work age, reopened cut, and unioned footprint to the
 /// replacement attempt for the same work key while advancing `writer_attempt`
 /// so delayed proposals from the prior attempt are fenced.

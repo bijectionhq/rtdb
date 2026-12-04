@@ -173,7 +173,7 @@ def assess(plan, root):
     for stage in ("fence_jvm", "fence_rust"):
         if stage in receipts:
             value = receipts[stage]
-            if set(value.get("fenced_publishers", [])) != set(publishers) or value.get("publication_denied") is not True or not value.get("writer_lease_id"):
+            if set(value.get("fenced_publishers", [])) != set(publishers) or value.get("publication_denied") is not True or not value.get("writer_fence_id"):
                 missing.append(stage + ": complete publication fence and lease")
     for stage in ("handoff", "restore_rust"):
         if stage in receipts and not same_boundaries(boundaries(receipts[stage].get("partitions")), expected):

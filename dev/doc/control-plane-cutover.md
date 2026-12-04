@@ -14,7 +14,7 @@ The following mechanisms are deleted outright, and nothing keeps them alive for 
 
 - the lease;
 - directory records: `DeploymentRecord`, `MemberRecord` and its lease, `WriterAssignment` and `WriterHandoffPin`;
-- the activation authority and shards, and `HOSTED_WRITER_LEASE`;
+- the activation authority and shards, and the hosted writer's term constant;
 - the root-stream binder;
 - the control RPC (`ControlKey`) and the cell secret (`CellSecret`, route MACs);
 - the gateway roster, the reaper, the controller and the receiver-clock lease;

@@ -138,7 +138,7 @@ def manifest(directory, fixture_sha256, prefix, checkpoint, origin):
             "storage_version": 6, "storage_epoch": 0, "partitions": 1, "external_source_token": None,
             "checkpoint": copy.deepcopy(checkpoint), "origin": origin, "files": files, "log_heads": heads,
             "last_replica_record": replica_boundary(Path(directory) / "log/REPLICA_LOG", heads["replica"]),
-            "writer_lease": {"owner": "recovery_process_owner", "previous_writer": "joined", "concurrent_writers": False}}
+            "writer_fence": {"owner": "recovery_process_owner", "previous_writer": "joined", "concurrent_writers": False}}
 
 
 def observation_key(value):

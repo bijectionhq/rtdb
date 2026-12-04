@@ -74,6 +74,8 @@ check residence '[A-Za-z0-9_]*residences?[A-Za-z0-9_]*' '' -i
 # `TagWriter::Tenure` -> `TagWriter::Epoch`, `KeyFamily::TenureTag` -> `KeyFamily::UploadTag`, kernel `TenureKind` ->
 # `AuthorityKind`.
 check tenure '[A-Za-z0-9_]*tenure[A-Za-z0-9_]*' '' -i
+# The writer lease is gone: a writer holds its seat by its own seal of the head, and loses it to a fence.
+check 'writer lease' 'writer[ _-]leases?|lease[ _-]ticks?' '' -i
 check shred '[A-Za-z0-9_]*shred[A-Za-z0-9_]*' '' -i
 check stamp 'StampSource|ChallengeStamps|StampedInterval|StampDecisionClock|KeeperStamps|NoStamps|FixedStamps|VirtualStamps|with_stamps|STAMP_DRIFT_MICROS' ''
 

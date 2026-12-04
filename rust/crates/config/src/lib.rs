@@ -118,7 +118,7 @@ fn qualify_inputs(
             "Approve a write-pause budget, recovery-time target, retained log range and protected object versions.",
             "Qualify shadow reads with read-only credentials at matching valid time, system time and durable basis.",
             "Pause ingress and upstream intake, drain accepted work, reconcile ambiguous outcomes, and confirm finalized blocks.",
-            "Fence every JVM publisher and upstream acknowledgement owner; retain the operator-owned writer lease.",
+            "Fence every JVM publisher and upstream acknowledgement owner; retain the operator-owned writer fence.",
             "Capture and verify finalized block, source/replica positions, durable transaction, term/sequence, storage version/epoch and external token for every partition.",
             "Recover Rust through that manifest, verify restore, canary read-back from a second node, restart and historical reads.",
             "Rehearse JVM recovery through acknowledged Rust writes and partially uploaded compaction output before production writes.",

@@ -199,7 +199,7 @@ Re-estimate at the read-only milestone if format compatibility needs custom Arro
    Stop or fence every JVM publisher, including maintenance workers and upstream CDC acknowledgements.
    Reread the final log heads and capture each partition's finalized block, source and replica positions, durable transaction, term/sequence, storage version and epoch, and external token.
    Verify a restore from the protected files plus retained tail.
-   Keep the manifest with the restore artifacts and record which operator or control plane owns the writer lease.
+   Keep the manifest with the restore artifacts and record which operator or control plane owns the writer fence.
    A mismatch between a manifest position and the recovered position keeps ingress paused.
    Grant Rust the writer credentials after manifest verification and confirmation that prior writers have lost publication access.
 4. **Transfer ownership.** Have Rust recover through the manifest and assert exact agreement.

@@ -165,7 +165,7 @@ The link:input-contracts.adoc#_cutover_plan[version 1 cutover contract] defines 
 The plan must declare `evidence_scope: isolated_preproduction_rehearsal`.
 It opens no node, uses no credentials, pauses no producer, changes no publication authority and grants no production authorization.
 The operator or control plane supplies the observations and their evidence artifacts.
-Artifact integrity cannot prove that a credential or writer lease was revoked; the report keeps that authority boundary explicit.
+Artifact integrity cannot prove that a credential or writer fence was revoked; the report keeps that authority boundary explicit.
 
 The validator requires independently pinned deployed JVM, native server, fallback JVM and migrator artifacts, a compatible configuration report, and every attached database partition.
 Partition boundaries retain storage version/epoch, finalized block, distinct source and replica positions, transaction/system time, term, optional term sequence and opaque external-token digest.

@@ -448,7 +448,7 @@ impl MultiServing {
         self
     }
 
-    /// The writer's log-confirmed head; without a writer lease, this database's head replayed to the log.
+    /// The writer's log-confirmed head; without a writer, this database's head replayed to the log.
     async fn current_head(&self) -> Result<HeadState> {
         match self.confirmed_head().await {
             Err(error) if error.is(AnomalyKind::NoWriter) => {
@@ -591,7 +591,7 @@ impl MultiServing {
         }).await
     }
 
-    /// Applies the authorized request only under this node's active writer lease.
+    /// Applies the authorized request only while this node is the database's writer.
     /// Peer ingress calls this entry point and cannot submit a second forwarding attempt.
     pub async fn transact_local(
         &self, mut request: Transact, scope: Option<ServingScope>,

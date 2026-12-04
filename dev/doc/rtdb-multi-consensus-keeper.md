@@ -638,7 +638,7 @@ The object release command reads that name from the signed installation proof.
 
 `rtdb multi-backup export` captures a settled cut from a stopped, initialized development deployment, using its log and object store to verify the current checkpoint dependencies.
 An immutable export takes the existing local log lock and replays a quorum-confirmed head directly from the application stream using reader credentials.
-Legacy exports and destination installation acquire the writer lease.
+Legacy exports and destination installation seal the head as writer.
 For an ordinary cut, the archive carries the complete checkpoint, retained receipt index, and verified checkpoint files under the source key generation.
 Its authenticated header binds the source database id, basis, system time, and log position.
 The archive contains a wrapped data key. The source generation key remains in its vault.

@@ -255,7 +255,7 @@ The pending partition fence applies to Store pages, Watch, ChangedKeys, and nati
 Delivery checks the requested ranges against the current ordered fence, including any authenticated follower suffix beyond the locally applied cut.
 Exact closure controls remain readable for recovery.
 The primary records each route for the private Multi scanner.
-The writer visits at most one route after each lease tick, rotating past routes that lack evidence or have exhausted their ordered inventory.
+The writer visits at most one route after each writer tick, rotating past routes that lack evidence or have exhausted their ordered inventory.
 Log acknowledgement publishes certified marker tombstones and the exact inventory cursor together.
 Retained marker bytes remain subject to the pending fence.
 Both writer capabilities are withheld pending protected derivative generations, verified readiness, and fixed-deadline key retirement.

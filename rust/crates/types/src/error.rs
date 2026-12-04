@@ -143,7 +143,7 @@ pub enum AnomalyKind {
     BasisAhead,
     /// A read asked for a basis this database never had, or one from another database id.
     UnknownBasis,
-    /// This node holds no writer lease for the database, so a write must go to the node that does.
+    /// This node is not the database's writer, so a write must go to the node that does.
     NoWriter,
     /// A read's lease or plaintext delivery grant expired before its answer was delivered.
     ReadExpired,
