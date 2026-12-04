@@ -24,7 +24,7 @@ bytes = { workspace = true, optional = true }
 rtdb-logkeeper = { path = "../logkeeper", features = ["dst"], optional = true }
 rtdb-types = { path = "../types", default-features = false }
 serde_json = { workspace = true, optional = true }
-signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "06678a901957e2f762e3f56547fe21ac05350863", features = ["stream"], optional = true }
+signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "f598fd5b7f7c0a12616c63607ac6f2fcc3716624", features = ["stream"], optional = true }
 tokio.workspace = true
 
 [dev-dependencies]
