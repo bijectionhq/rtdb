@@ -346,7 +346,7 @@ impl Service {
         Ok(database)
     }
 
-    async fn wire_attachment(
+    pub(super) async fn wire_attachment(
         &self,
         call: &Call,
         access: DatabaseAccess,

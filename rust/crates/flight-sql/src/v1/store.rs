@@ -32,8 +32,8 @@ use rtdb_types::{Timestamp, rtdb_v1::{At, Basis}};
 use tonic::Status;
 
 use crate::v1::MAX_WAIT;
+use rtdb_store_api::action::{ADDRESS_CLOSE_CAPABILITY, FACT_CLOSE_CAPABILITY};
 use rtdb_native_api::error;
-#[cfg(feature = "multi")]
 use rtdb_store_api::{StoreAction, StoreAppendInput, append_reply, database_id, ranges, reads_within, v1 as proto, within};
 use crate::service::{Call, Service};
 
