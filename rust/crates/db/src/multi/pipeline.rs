@@ -442,7 +442,6 @@ pub(super) struct Append {
 }
 
 pub(super) struct Authority {
-    store: Arc<dyn rtdb_storage::ObjectStore>,
     db_log: DbLog,
     pub(super) writer_epoch: WriterEpoch,
     next: Lsn,
@@ -479,8 +478,6 @@ impl Authority {
                     "The append group must follow the acknowledged prefix under the active writer epoch",
                 )));
             }
-            super::replay_protection::record(self.store.as_ref(), &write.entry.record)
-                .await.map_err(AttemptError::Local)?;
             let record = self
                 .db_log
                 .encode(write.at, &mut write.entry, write.settled.as_deref())
@@ -1613,7 +1610,6 @@ impl MultiDatabase {
         }
         let writer = self.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
-            store: self.store.clone(),
             db_log: self.db_log.clone(),
             writer_epoch,
             next: next(writer.acknowledged)?,

@@ -36,7 +36,7 @@ SCENARIOS = {
                      'rtdb-db::multi::parent_roots', 'rtdb-db::multi::fork', 'rtdb-db::multi::restore',
                      'rtdb-db::multi::backup', 'rtdb-db::multi::store_floor', 'rtdb-db::multi::store_hold',
                      'rtdb-db::multi::format_gate', 'rtdb-db::multi::funded', 'rtdb-db::multi::obligations',
-                     'rtdb-db::multi::obligation_sink', 'rtdb-db::multi::replay_protection', 'rtdb-db::multi::adapter_submit'],
+                     'rtdb-db::multi::obligation_sink', 'rtdb-db::multi::adapter_submit'],
         'w-erasure': ['rtdb-db::domain::erasure', 'rtdb-db::domain::erase_ledger', 'rtdb-db::domain::collection',
                       'rtdb-db::multi::adapter_erase', 'rtdb-db::multi::reclaim'],
         'w-cell': ['rtdb-db::multi::due'],

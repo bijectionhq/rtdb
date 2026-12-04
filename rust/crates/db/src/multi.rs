@@ -58,7 +58,6 @@ mod log_cell;
 pub use log_cell::LogCell;
 pub mod due;
 mod pipeline;
-mod replay_protection;
 mod store_floor;
 pub(crate) mod store_hold;
 mod timed_store;
@@ -1141,7 +1140,6 @@ impl MultiDatabase {
 
     async fn replay(&mut self, end: Option<Lsn>) -> Result<()> {
         Box::pin(async move {
-        let protected = self.store.protects_replay();
         if let Some(regressed) = &self.regressed {
             return Err(regressed.clone());
         }
@@ -1174,10 +1172,6 @@ impl MultiDatabase {
         self.writer = writer;
         let replayed = match result {
             Ok(replayed) => replayed,
-            Err(ReplayError::Failed { error, .. }) if protected => {
-                self.withdraw_writer();
-                return Err(error);
-            }
             Err(error) => return Err(self.keep_replayed(error)),
         };
         self.install_committed(replayed);

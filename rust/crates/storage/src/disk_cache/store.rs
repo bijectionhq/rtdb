@@ -91,11 +91,6 @@ impl ObjectStore for CachedStore {
         self.remote.open_reclamation_ledger(database, cipher)
     }
 
-    fn protects_replay(&self) -> bool { self.remote.protects_replay() }
-
-    async fn protect_replay_object(&self, key: &ObjectKey) -> Result<()> {
-        self.remote.protect_replay_object(key).await
-    }
     fn s3_publication_address(&self, key: &ObjectKey) -> Option<(rtdb_types::S3ObjectNamespace, String)> {
         self.remote.s3_publication_address(key)
     }

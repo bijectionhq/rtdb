@@ -149,7 +149,7 @@ A caller that needs a capability takes it as a parameter, so a backend without i
 
 ### `storage::ObjectStore` (83 methods) becomes five primitives
 
-The trait mixes bytes with policy: publication addresses, catalog admission and leases, search staging, erasure custody, the reclamation ledger, replay protection and memory reservation.
+The trait mixes bytes with policy: publication addresses, catalog admission and leases, search staging, erasure custody, the reclamation ledger and memory reservation.
 The target is `get(key, range)`, `put(key, bytes, Precondition)`, `delete(key, Precondition)`, `list(prefix, after)` and `head(key)`, with `Precondition = Absent | Version(v) | Any`.
 Reservation is a `BufferPool` wrapper around `get`, sealing is a `keys` wrapper around `put` and `get`, and the policy methods move to fold, erasure, search and the catalog that ask them.
 The S3, GCS, Azure and filesystem leaves implement only the five primitives, which is what keeps them leaves.
