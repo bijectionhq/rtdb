@@ -156,7 +156,7 @@ pub(crate) enum Seating {
     Unseated,
     Seated(WriterSeat),
     /// An adapter handoff fenced this database's segment and withdrew its writer. The head still names the segment
-    /// until a successor's claim seals over it; only [`MultiDatabase::open_writer`] here leaves this state.
+    /// until a successor's seal lands over it; only [`MultiDatabase::open_writer`] here leaves this state.
     HandedOff,
 }
 

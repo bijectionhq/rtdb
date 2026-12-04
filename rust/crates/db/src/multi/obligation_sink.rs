@@ -1,4 +1,4 @@
-//! The control plane's port for the durable due items that activate a parked database when an obligation falls due.
+//! The control plane's port for the durable due items that wake a parked database when an obligation falls due.
 
 use futures::future::BoxFuture;
 use rtdb_types::Result;

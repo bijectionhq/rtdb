@@ -18,12 +18,12 @@ pub struct AdapterWriter {
 }
 
 /// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
-/// claim needs.
+/// seal needs.
 ///
-/// The claim is the cell lifecycle's planned move on the successor node: its seal of the head register at `version`
+/// The seal is the cell lifecycle's planned move on the successor node: its seal of the head register at `version`
 /// to `Hot{successor}`, which installs head version `version + 1` as the successor's epoch, then
 /// `MultiDatabase::open_writer` on the `Won` that seal returns. A seal expecting any other version fails, so no other
-/// claim lands between this handoff and that one.
+/// seal lands between this handoff and that one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdapterHandoff {
     pub epoch: u64,
@@ -93,7 +93,7 @@ impl MultiDatabase {
 
     /// Hands the writer epoch off from `from_epoch`, or the current epoch when none is named: flushes and publishes
     /// the head, fences this writer's own segment as [`MultiDatabase::fence_for_move`] does, then withdraws this
-    /// database's writer so no submission bound to the departing epoch applies here again. The successor claims its
+    /// database's writer so no submission bound to the departing epoch applies here again. The successor seals its
     /// epoch through the cell lifecycle, as [`AdapterHandoff`] describes; the fence lets its seal land at once rather
     /// than after the keepers find this writer silent. The database is then [`MultiDatabase::handed_off`].
     pub async fn adapter_handoff(&mut self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {

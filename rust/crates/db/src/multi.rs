@@ -296,8 +296,8 @@ pub enum Role {
     Writer(Epoch),
 }
 
-/// The Writer epoch this database appends under: the epoch the control plane claimed before handing over the log.
-/// The keepers fence it; nothing here can extend or renew it.
+/// The Writer epoch this database appends under: the epoch its own seal of the head installed.
+/// The keepers fence it; nothing here can renew it.
 #[derive(Clone, Copy)]
 struct WriterEpoch {
     epoch: Epoch,
@@ -1069,7 +1069,7 @@ impl MultiDatabase {
         Ok(receipt)
     }
 
-    /// Settles what the writer left pending and withdraws it. The control plane releases the writer epoch afterwards; this
+    /// Settles what the writer left pending and withdraws it. The control plane ends the writer epoch afterwards; this
     /// database appends nothing more under it.
     pub async fn shutdown_writer(&mut self) -> Result<()> {
         let result = async {

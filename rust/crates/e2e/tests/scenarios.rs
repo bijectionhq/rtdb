@@ -79,7 +79,7 @@ async fn a_created_database_reads_back_its_acknowledged_write_on_a_fresh_session
 // Setup: one cell, nodes A and B.
 // Actions and assertions:
 // 1. A creates D (v=1, `Cold { basis: Empty }`), writes (1,"acknowledged"): `Hot { segment: S1, writer: A }`, v=2.
-// 2. Kill A. While A's member record is live, `B.activate(D)` is not `Accept` and the head is unchanged (v=2).
+// 2. Kill A. While A's member record is live, `B.wake(D)` is not `Accept` and the head is unchanged (v=2).
 // 3. After MEMBER_TTL + 2q, a session on B fails D over: B fences S1 with a quorum certificate whose E is S1's end,
 //    starts S2 and CASes `Hot { segment: S2, writer: B }` at v=3. S2's genesis predecessor is a `Checkpoint` with
 //    `evidence = Sealed { fence_certificate }` and `through == E(S1)`.
@@ -98,7 +98,7 @@ async fn a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it
 
     first.kill().await;
     assert!(
-        !matches!(second.activate(db).await.unwrap(), Verdict::Accept { .. }),
+        !matches!(second.wake(db).await.unwrap(), Verdict::Accept { .. }),
         "while the writer's member record is live, the other node does not take the database",
     );
     tokio::time::sleep(MEMBER_TTL + Q * 2).await;
@@ -547,7 +547,7 @@ async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "moved"), (2, "after the move")]));
 
     assert!(
-        matches!(first.activate(db).await.unwrap(), Verdict::Gone { rescope: Some(pool) } if pool == OTHER_POOL),
+        matches!(first.wake(db).await.unwrap(), Verdict::Gone { rescope: Some(pool) } if pool == OTHER_POOL),
         "the old pool no longer serves it",
     );
     second.lifecycle().adopt_moved("orders", &first.pool(), db).await.unwrap();
@@ -563,11 +563,11 @@ async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_
 // 1. A creates D (v=1), writes (1,"handed off"): `Hot { S1, writer: A }`, v=2.
 // 2. Hand D from A to B. Fence first: A's S1 is fenced by a quorum (E = S1's end) before anything else changes, and A
 //    acknowledges no write after the fence.
-// 3. B claims at version + 1: `Hot { segment: S2, writer: B }` at v=3, S2's genesis predecessor a `Checkpoint` at
+// 3. B seals at version + 1: `Hot { segment: S2, writer: B }` at v=3, S2's genesis predecessor a `Checkpoint` at
 //    E(S1) (`Sealed { fence_certificate }`), `keys/e2e/seg/<S2>` written before the v=3 CAS.
 // 4. A redirects: a session or write sent to A for D is redirected to B (not served, not refused as unavailable).
 // 5. B reads `{1:"handed off"}`; a write through the redirected client lands on B.
-// Must NOT happen: two `Hot` writers acknowledging writes at once; B's claim at any version but 3; A writing after
+// Must NOT happen: two `Hot` writers acknowledging writes at once; B's seal at any version but 3; A writing after
 //    the fence; a member-record timeout being needed (no MEMBER_TTL wait).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_version_while_the_old_node_redirects() {
@@ -580,7 +580,7 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
     assert_eq!((writer, version), (first.writer_key(), HeadVersion(2)));
 
     let started = std::time::Instant::now();
-    assert!(matches!(first.handoff(db, &second).await.unwrap(), Verdict::Accept { epoch: 3 }), "the successor claims at v=3");
+    assert!(matches!(first.handoff(db, &second).await.unwrap(), Verdict::Accept { epoch: 3 }), "the successor seals at v=3");
     let fenced = g1.members.iter().filter(|member| cell.keepers().state(member.keeper, s1).is_some_and(|state| state.fenced)).count();
     assert!(fenced >= 2, "a quorum fenced S1 ({fenced} of 3)");
 
@@ -591,7 +591,7 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
     assert!(fence.replies.len() >= 2, "S2's predecessor carries S1's fence certificate");
     assert!(matches!(cell.segment_key(POOL, s2).await.unwrap(), SegmentKey::Present(_)), "S2's K_S exists");
 
-    let redirected = first.activate(db).await.unwrap();
+    let redirected = first.wake(db).await.unwrap();
     assert!(
         matches!(&redirected, Verdict::Redirect { to: Some(node) } if node.node == second.identity().node().to_string()),
         "the old writer redirects to the new one: {redirected:?}",
@@ -1131,7 +1131,7 @@ async fn fresh_reads_never_go_backwards_across_a_failover() {
 // Setup: one cell, one node.
 // Actions and assertions:
 // 1. Create P, write (1,"inherited"), fork child C at P's head, write (2,"parent only") to P.
-// 2. Drop P: its head is `End`, a second drop answers `Gone`, an activation of P answers `Gone` with no rescope, and
+// 2. Drop P: its head is `End`, a second drop answers `Gone`, a wake of P answers `Gone` with no rescope, and
 //    P's segment's K_S is retired.
 // 3. One Dispose pass: P's root registry and the uploads C does not read are gone, and the pass does not settle, since
 //    C still reaches the pages it inherited. C reads (1,"inherited"), then wakes and writes (3,"child").
@@ -1154,7 +1154,7 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
     assert_eq!(node.lifecycle().drop_name("parent").await.unwrap(), Outcome::Done);
     assert!(matches!(node.head_version(parent).await.unwrap().0, Head::End { successor: None, lost: false, .. }));
     assert_eq!(node.lifecycle().drop_name("parent").await.unwrap(), Outcome::Gone, "the dropped name binds nothing");
-    assert_eq!(node.activate(parent).await.unwrap(), Verdict::Gone { rescope: None }, "a read of the ended database is refused");
+    assert_eq!(node.wake(parent).await.unwrap(), Verdict::Gone { rescope: None }, "a read of the ended database is refused");
     assert!(retired(&cell, segment).await, "the parent's K_S is retired");
     let dropped = uploads(&cell).await;
 

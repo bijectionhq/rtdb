@@ -1,5 +1,5 @@
 //! The timed work a database owes while it may be parked, which RTDB cannot schedule for itself: the control plane arms
-//! a durable due item for each obligation before it releases the writer epoch, and each due item runs the work on the
+//! a durable due item for each obligation before it ends the writer epoch, and each due item runs the work on the
 //! database's pool nodes without waking it.
 
 use rtdb_types::{Result, Timestamp};

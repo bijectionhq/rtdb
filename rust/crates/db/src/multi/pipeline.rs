@@ -361,7 +361,7 @@ impl WritePipeline {
         self.database.lock().await.check_local_store_basis(basis, ranges, turn).await
     }
 
-    /// Settles and withdraws the writer between append groups; the caller then releases the writer epoch.
+    /// Settles and withdraws the writer between append groups; the caller then ends the writer epoch.
     pub async fn shutdown(&self) -> Result<()> {
         let (reply, result) = oneshot::channel();
         self.control.send(Control::Shutdown { reply }).await.map_err(|_| pipeline_closed())?;

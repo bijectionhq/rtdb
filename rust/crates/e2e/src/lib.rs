@@ -54,7 +54,7 @@ use tokio_util::sync::CancellationToken;
 //   encryption bound), Logkeeper's `LogConfig` fields.
 // - Segment drop: `Node::drop_segment(segment, coverage)`, the §0 drop under a covering checkpoint.
 // - Pools: `Cell::start_node_in(pool)`, `Node::move_to(db, name, to)`, `Node::handoff(db, to)`; a redirect is what
-//   `Node::activate` answers on the old node.
+//   `Node::wake` answers on the old node.
 // - Identity: `Cell::certificate(pool, key)` issues a node certificate for another pool over a given key, and
 //   `Cell::raw_keeper(certified)` sends keeper requests as that certificate's {cell, pool, key}.
 // - Admission: `NodeOptions::admission` sets the budgets and paces; `Agent::admission().observed()` is the probe.
@@ -715,20 +715,20 @@ impl Node {
         }
     }
 
-    /// What a session for `db` is told when it reaches this node: the relay's activation, which wakes a parked
+    /// What a session for `db` is told when it reaches this node: the relay's wake verdict, which wakes a parked
     /// database, fails over one whose writer is silent, and otherwise redirects.
-    pub async fn activate(&self, db: Db) -> Result<Verdict> { self.agent.activate_verdict(LineageDbId(db.0)).await }
+    pub async fn wake(&self, db: Db) -> Result<Verdict> { self.agent.activate_verdict(LineageDbId(db.0)).await }
 
-    /// Activates `db` here and opens a pgwire session on it, as a splice through ingress would.
+    /// Wakes `db` here and opens a pgwire session on it, as a splice through ingress would.
     pub async fn session(&self, db: Db) -> Result<Session> {
-        match self.activate(db).await? {
+        match self.wake(db).await? {
             Verdict::Accept { .. } => {}
             other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-accepted", format!("{other:?}"))),
         }
         Session::connect(self.pgwire, &catalog_name(LineageDbId(db.0))).await
     }
 
-    /// Puts `rows` into `docs` as one transaction through `rtdb.v1.Transact`'s serving call, once `db` is activated
+    /// Puts `rows` into `docs` as one transaction through `rtdb.v1.Transact`'s serving call, once `db` is awake
     /// here. Returns once the write is acknowledged.
     pub async fn put(&self, db: Db, rows: &[(i64, &str)]) -> Result<()> {
         self.put_keyed(db, rows, uuid::Uuid::new_v4().into_bytes()).await
@@ -752,7 +752,7 @@ impl Node {
     }
 
     async fn transact(&self, db: Db, op: Op, key: [u8; 16]) -> Result<Receipt> {
-        match self.activate(db).await? {
+        match self.wake(db).await? {
             Verdict::Accept { .. } => {}
             other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-accepted", format!("{other:?}"))),
         }
