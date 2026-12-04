@@ -39,8 +39,6 @@ pub use multi_serving::{FollowerStoreDelivery, MultiFollower, MultiFollowerProgr
 pub use node::{DurableRange, FundedMutationClock, MAX_DURABLE_RANGE_BYTES, MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES};
 pub use node::{SearchFileFormat, default_artefact_kinds};
 pub use node::{PlacedOpenPermit, REOPEN_WAIT, Reopen};
-#[cfg(feature = "search")]
-pub use rtdb_search::nearest;
 pub use node::{REPLICA_BEHIND, NativeSession, Node, NodeDriver, NodeServices};
 
 mod statement;
