@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_storage::ObjectStore;
 use rtdb_types::OverloadCause;
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -164,23 +164,6 @@ pub struct Load {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Lineage(pub Uuid);
 
-/// The most fork steps [`family_of`] follows, as storage bounds a fork chain.
-const MAX_FORK_DEPTH: usize = 8;
-
-/// The fork family of the database `db`: the founder its `family/<db>` birth records lead to, the record naming
-/// itself, as storage's `lineage_of` resolves it. `None` for a database with no birth record or a chain storage cannot
-/// read now.
-pub async fn family_of(store: &dyn ObjectStore, db: Uuid) -> Option<Lineage> {
-    let mut at = db;
-    for _ in 0..=MAX_FORK_DEPTH {
-        let key = ObjectKey::new(format!("family/{}", at.simple())).ok()?;
-        let parent = Uuid::from_slice(&store.get_fresh(&key).await.ok()?).ok()?;
-        if parent == at { return Some(Lineage(at)); }
-        at = parent;
-    }
-    None
-}
-
 /// A token bucket: `rate` a second, at most one second's worth held.
 #[derive(Debug)]
 struct Bucket {
@@ -253,12 +236,14 @@ impl Admission {
         }
     }
 
-    /// The fork family `db` paces as ([`family_of`]), cached once its founder is found: forks of one family share one
-    /// unwrap pace, as they share one lineage key. A database whose family is unresolved paces as its own; its open
-    /// still resolves the lineage and refuses there if it must.
+    /// The fork family `db` paces as, the founder storage's [`rtdb_db::lineage_of`] resolves from its birth records,
+    /// cached once found: forks of one family share one unwrap pace, as they share one lineage key. A database whose
+    /// family is unresolved now (no birth record, or a chain storage cannot read) paces as its own; its open still
+    /// resolves the lineage and refuses there if it must.
     pub async fn family(&self, store: &dyn ObjectStore, db: Uuid) -> Lineage {
         if let Some(family) = self.families.lock().get(&db) { return *family; }
-        let Some(family) = family_of(store, db).await else { return Lineage(db) };
+        let Ok(founder) = rtdb_db::lineage_of(store, db).await else { return Lineage(db) };
+        let family = Lineage(founder);
         let mut families = self.families.lock();
         if families.len() >= MAX_FAMILIES { families.clear(); }
         families.insert(db, family);
@@ -433,7 +418,7 @@ mod tests {
         let store = rtdb_storage::MemoryStore::default();
         let (founder, child, grandchild, stranger) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3), Uuid::from_u128(4));
         for (db, parent) in [(founder, founder), (child, founder), (grandchild, child), (stranger, stranger)] {
-            store.put(&ObjectKey::new(format!("family/{}", db.simple())).unwrap(), Bytes::copy_from_slice(parent.as_bytes())).await.unwrap();
+            store.put(&rtdb_storage::ObjectKey::new(format!("family/{}", db.simple())).unwrap(), Bytes::copy_from_slice(parent.as_bytes())).await.unwrap();
         }
         let admission = Admission::new(AdmissionOptions { kms_unwraps_per_second: 1.0, ..AdmissionOptions::default() });
         assert_eq!(admission.family(&store, grandchild).await, Lineage(founder));
