@@ -608,6 +608,37 @@ class ShellTests(unittest.TestCase):
             ("let source = source;",),
         )
 
+    def test_multi_recovery_rejects_a_substituted_catalog_or_fold_digest(self):
+        shell = "multi-replay"
+        top = "head.catalog.top_digest().map_err(|error| refused(&error))? != root_publish.root"
+        fold = "head.catalog.fold_digest().map_err(|error| refused(&error))? != root_publish.fold"
+        for comparison in (top, fold):
+            self.check_rejected_replacements(
+                shell, "open checks the published catalog and fold digests after installation",
+                comparison, ("false",),
+            )
+
+    def test_multi_replay_resume_checks_digest_epoch_and_payload(self):
+        shell = "multi-replay"
+        law = "overlap identity matches the recorded digest or the same epoch and decoded record"
+        for comparison in ("<[u8; 32]>::from(Sha256::digest(bytes)) == tail",
+                           "entry.epoch == self.epoch",
+                           "self.records.last() == Some(&entry.record)"):
+            self.check_rejected_replacements(shell, law, comparison, ("true",))
+
+    def test_multi_writer_requires_won_authority_and_a_settled_cut(self):
+        shell = "multi-replay"
+        observed = "segment == won.segment().id && head.version == won.version"
+        self.check_rejected_replacements(
+            shell, "a writer observes its exact won head before opening", observed,
+            ("segment == won.segment().id", "head.version == won.version"),
+        )
+        settled = "writer.acknowledged == state.head && writer.pipeline.in_flight() == 0\n            && state.transactions.recover_pending().is_none()"
+        self.check_rejected_replacements(
+            shell, "a root cut waits for the acknowledged fold with no queued or timed work", settled,
+            ("writer.acknowledged == state.head", "writer.pipeline.in_flight() == 0"),
+        )
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

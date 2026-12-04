@@ -14,7 +14,7 @@
   },
   {
     "name": "admit_a_displaced_term",
-    "file": "verification/verus/replica_admission/laws.rs",
+    "file": "verification/verus/replica_admission/kernel_laws.rs",
     "find": "arriving < highest",
     "replace": "arriving > highest",
     "theorem": "link_fences_superseded"

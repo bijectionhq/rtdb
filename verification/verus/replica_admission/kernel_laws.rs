@@ -30,4 +30,35 @@ pub fn readback_confirms_only_the_assigned_barrier(
     assert(covered is Some ==> append_at > 0 && append_at == read_at && exact_frame);
 }
 
+pub open spec fn fences_superseded(highest: int, arriving: int) -> bool {
+    arriving < highest
+}
+
+pub fn a_superseded_record_is_fenced(adopted: i64, arriving: i64, sequence: i64)
+    requires adopted > 0, fences_superseded(adopted as int, arriving as int),
+{
+    let mut fence = initial_fence();
+    let claimed = fence.admit(TermRecord::Claim { term: Term(adopted) });
+    assert(claimed matches Ok(info) && info.verdict is Apply);
+    let stale = fence.admit(TermRecord::Sequenced {
+        term: Term(arriving), sequence: TermSequence(sequence),
+    });
+    assert(stale matches Ok(info) && info.verdict is Fenced);
+    assert(fence.observed_highest() == adopted);
+    assert(fence.observed_position() == TermPosition::Expecting(TermSequence(1)));
+}
+
+pub fn a_gap_voids_a_claimed_term(epoch: i64, sequence: i64)
+    requires epoch > 0, sequence > 1,
+{
+    let mut fence = initial_fence();
+    let claimed = fence.admit(TermRecord::Claim { term: Term(epoch) });
+    assert(claimed matches Ok(info) && info.verdict is Apply);
+    let gap = fence.admit(TermRecord::Sequenced {
+        term: Term(epoch), sequence: TermSequence(sequence),
+    });
+    assert(gap matches Ok(info) && info.verdict is Voided);
+    assert(fence.observed_position() is Voided);
+}
+
 }

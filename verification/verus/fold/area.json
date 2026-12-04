@@ -1,0 +1,395 @@
+{
+  "summary": "Shared fold ordering and admission helpers, and the Multi journal replay cut, contiguity and trim rules.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::ack::may_acknowledge": "rust/crates/fold/src/ack.rs",
+    "proof::admission_bounds::published_in_evidence": "rust/crates/fold/src/admission_bounds.rs",
+    "proof::admission_bounds::fold_matches": "rust/crates/fold/src/admission_bounds.rs",
+    "proof::admission_bounds::suffix_verdict": "rust/crates/fold/src/admission_bounds.rs",
+    "proof::cover::first_suffix_position": "rust/crates/fold/src/cover.rs",
+    "proof::cursor_decision::classify": "rust/crates/fold/src/cursor_decision.rs",
+    "proof::cursor_decision::classify_claim": "rust/crates/fold/src/cursor_decision.rs",
+    "proof::intake::advances_coordinate": "rust/crates/fold/src/intake.rs",
+    "proof::intake::next_ordinal": "rust/crates/fold/src/intake.rs",
+    "proof::journal_checkpoint::admitted_step_is_one_successor": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
+    "proof::journal_pages::resumed_page_uses_only_the_captured_prefix": "verification/verus/fold/journal_pages.rs",
+    "proof::journal_pages::trim_through_the_anchor_preserves_the_applied_cut": "verification/verus/fold/journal_pages.rs",
+    "proof::laws::acknowledged_head_cannot_prove_regression": "verification/verus/fold/laws.rs",
+    "proof::laws::admit_requires_fold": "verification/verus/fold/laws.rs",
+    "proof::laws::readiness_has_no_grant": "verification/verus/fold/laws.rs",
+    "proof::laws::sealed_but_unapplied_is_never_writable": "verification/verus/fold/laws.rs",
+    "proof::laws::unapplied_record_cannot_be_acknowledged": "verification/verus/fold/laws.rs",
+    "proof::projections::claim_code_commutes": "verification/verus/fold/projections.rs",
+    "proof::projections::decision_code_commutes": "verification/verus/fold/projections.rs",
+    "proof::projections::readiness_code_commutes": "verification/verus/fold/projections.rs",
+    "proof::ready::readiness": "rust/crates/fold/src/ready.rs",
+    "proof::replay_order::admits_entry": "rust/crates/log/src/db_log/replay_order.rs",
+    "proof::replay_order::admits_page_position": "rust/crates/log/src/db_log/replay_order.rs",
+    "proof::replay_order::after_page": "rust/crates/log/src/db_log/replay_order.rs",
+    "proof::replay_order::after_trim": "rust/crates/log/src/db_log/replay_order.rs",
+    "proof::replay_order::following": "rust/crates/log/src/db_log/replay_order.rs",
+    "proof::select::eligible_position": "rust/crates/fold/src/select.rs"
+  },
+  "controls": {
+    "skip_fold_check": {
+      "defect": "The first differing digest byte is treated as a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/admission_bounds.rs",
+          "find": "                assert(root_published@ != decoded@);\n            }\n            return false;",
+          "replace": "                assert(root_published@ != decoded@);\n            }\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/admission_bounds.rs",
+          "function": "fold_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "claim_opens_from_stale_tip": {
+      "defect": "A Kafka claim based on a superseded tip can open a term.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "find": "        Decision::Apply => ClaimDecision::Inert,",
+          "replace": "        Decision::Apply => ClaimDecision::Eligible,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "function": "classify_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writable_below_sealed": {
+      "defect": "A writer reports writable below the cut named by its own seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/ready.rs",
+          "find": "matches!(sealed_mine, Some(sealed) if sealed == cut)",
+          "replace": "matches!(sealed_mine, Some(sealed) if cut <= sealed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/ready.rs",
+          "function": "readiness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "regressed_on_acknowledged_view": {
+      "defect": "A head without linearizable evidence can trigger regression.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/ready.rs",
+          "find": "if linearizable && head < cut {\n        return Readiness::Regressed;",
+          "replace": "if head < cut {\n        return Readiness::Regressed;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/ready.rs",
+          "function": "readiness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ack_before_apply": {
+      "defect": "A durable matching record can be acknowledged before it is applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/ack.rs",
+          "find": "    at > 0 && at <= durable_through && at <= applied_through && readback_matches",
+          "replace": "    at > 0 && at <= durable_through && readback_matches"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/ack.rs",
+          "function": "may_acknowledge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_unchecked_overlap": {
+      "defect": "A rewritten retained position is accepted as a duplicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "find": "Some(false) => Decision::Regressed,",
+          "replace": "Some(false) => Decision::Skip,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_gap": {
+      "defect": "A gap ahead of the installed cut is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "find": "return Decision::Gap;",
+          "replace": "return Decision::Skip;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_predecessor": {
+      "defect": "An immediate successor bypasses its predecessor and replay bookmark.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "find": "\n    if extends_tip {",
+          "replace": "\n    if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "suffix_off_by_one": {
+      "defect": "The replay interval starts at the covered position again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/admission_bounds.rs",
+          "find": "            } else if first == through + 1 && last == target {",
+          "replace": "            } else if first == through && last == target {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/admission_bounds.rs",
+          "function": "suffix_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stale_source_resolves_again": {
+      "defect": "A duplicate source coordinate is accepted for a second logical application.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/intake.rs",
+          "find": "    next_ordinal: u64,\n) -> bool {\n    previous_time < next_time || (previous_time == next_time && previous_ordinal < next_ordinal)\n}",
+          "replace": "    next_ordinal: u64,\n) -> bool {\n    previous_time < next_time || (previous_time == next_time && previous_ordinal <= next_ordinal)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/intake.rs",
+          "function": "advances_coordinate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bases_cover_below_floor": {
+      "defect": "An announcement whose suffix has already been trimmed is eligible.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/select.rs",
+          "find": "floor > 0 && floor - 1 <= through && through < at && at <= head",
+          "replace": "floor > 0 && through < at && at <= head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/select.rs",
+          "function": "eligible_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_checkpoint_skip_a_record": {
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "find": "    position == next && current_epoch <= entry_epoch\n",
+          "replace": "    position >= next && current_epoch <= entry_epoch\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "function": "admits_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_checkpoint_replay_a_stale_epoch": {
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "find": "    position == next && current_epoch <= entry_epoch\n",
+          "replace": "    position == next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "function": "admits_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_accept_a_skipped_position": {
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "find": "    floor > 0 && floor <= position && position <= page_head && position <= target && position == expected\n",
+          "replace": "    floor > 0 && floor <= position && position <= page_head && position <= target && position >= expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "function": "admits_page_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_accept_a_position_above_the_page_head": {
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "find": "    floor > 0 && floor <= position && position <= page_head && position <= target && position == expected\n",
+          "replace": "    floor > 0 && floor <= position && position <= target && position == expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "function": "admits_page_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_accept_a_position_beyond_the_captured_cut": {
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "find": "    floor > 0 && floor <= position && position <= page_head && position <= target && position == expected\n",
+          "replace": "    floor > 0 && floor <= position && position <= page_head && position == expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "function": "admits_page_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_verify_a_trimmed_anchor": {
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "find": "    floor > 0 && floor <= position && position <= page_head && position <= target && position == expected\n",
+          "replace": "    floor > 0 && position <= page_head && position <= target && position == expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "function": "admits_page_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_publish_an_incomplete_prefix": {
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "find": "    if applied == target {\n",
+          "replace": "    if applied <= target {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_keep_the_prefix_for_a_foreign_anchor": {
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "find": "    if verify == Some(requested_from) && requested_from <= target && following(requested_from) == Some(floor) {\n",
+          "replace": "    if verify.is_some() && requested_from <= target && following(requested_from) == Some(floor) {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "function": "after_trim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_restart_past_the_captured_cut": {
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "find": "    } else if requested_from < floor && floor <= target {\n",
+          "replace": "    } else if requested_from < floor {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "function": "after_trim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_retry_a_stalled_page": {
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "find": "if from > requested_from",
+          "replace": "if from >= requested_from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/log/src/db_log/replay_order.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

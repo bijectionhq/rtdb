@@ -27,27 +27,12 @@
       "supported_codec": "RTDB.Recovery.Image.supported"
     }
   },
-  "certified_checkpoint": {
-    "rust/crates/format/src/publication_identity.rs": {
-      "same_publication_digest": "RTDB.Recovery.Image.sameRoot"
-    }
-  },
   "replica_admission": {
     "rust/crates/fold/src/kafka.rs": {
       "confirm_barrier": "RTDB.Read.Fresh.confirmBarrier"
     },
-    "verification/verus/replica_admission/laws.rs": {
+    "verification/verus/replica_admission/kernel_laws.rs": {
       "fences_superseded": "RTDB.Log.Kafka.staleTerm"
-    }
-  },
-  "maintenance_class": {
-    "verification/verus/maintenance_class/laws.rs": {
-      "remaining_checkpoint_records": "RTDB.Recovery.Image.remainingCheckpointRecords"
-    }
-  },
-  "readback_identity": {
-    "verification/verus/readback_identity/projection.rs": {
-      "matching_sequence": "RTDB.Read.Readback.sequenceMatches"
     }
   },
   "framing_decoders": {

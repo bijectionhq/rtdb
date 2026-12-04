@@ -26,6 +26,7 @@
 | Held access path correspondence | `node/src/node/owned_paths.rs` `OwnedPathReader` covered, lifetime, and historical ordered range reads and release checks | `system_time` correspondence mount and `shells/held-paths.json` |
 | P23 ordered-index chain, structural replay, and erasure gate | `ordered-index/src/pack.rs` `PackSpan::decode`, `chain`, `PackPages::read`, `ordered-index/src/maintenance.rs` frontier, tail, replay and publication, and `ordered-index/src/tree.rs` `decode_opened_page` | `RTDB.Repr.OrderedPack` and `shells/ordered-packs.json` |
 | P24 in-writer roll | `log/src/{seat_writer,db_log}.rs`, `db/src/multi/{seat,fork,fresh,park,adapter_submit}.rs`, and the Logkeeper revision pinned by `rust/Cargo.lock` | `RTDB.Writer.SeatRoll`, `shells/seat-roll.json`, and `dependencies/logkeeper-seat-roll.json` |
+| P25 replay, recovered writer admission and receipt identity after classic removal | `db/src/{head,replay}.rs`, `db/src/multi/{seat,flush,pipeline}.rs`, `index/src/catalog/pages/{root,read}.rs`, and `log/src/db_log/replay_order.rs` | `RTDB.Recovery.MultiBindings`, `shells/multi-replay.json`, and the restored `fold` area |
 
 P1's trigger uses `CustodyIndex::may_hold`, with P2 covering membership for the original listed and `Any` indexes.
 P16 extends the witness binding so an output must exclude the group through a listing or a plan-backed exclusion.
@@ -169,3 +170,9 @@ The P4 receipt-routing checks bind both request branches, every batch ingress an
 The serial gate selects every revoked group named by the request that the committed head records as owned by this database.
 This selection also applies to a stored receipt for an older revocation.
 A failure to owe any selected destroy prevents the response, independently of the attempt to execute it.
+
+P25 restores `fold`, `reclaim_kernel` and `replica_admission` with surviving mounts.
+The retained Kafka fence and barrier tests stay on Kafka's kernel, while Multi writer authority is checked against the exact won Logkeeper head and its recovered prefix.
+The classic prepared-and-announced recorder and replica sequence read-back have no current matching record types.
+The replacement Multi proof checks the selected root's authenticated page and fold digests, the replay overlap position and digest or decoded epoch and record, application before receipt, and settlement before a root cut.
+The classic three separate areas and their Lean links are retired.

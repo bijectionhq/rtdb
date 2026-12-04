@@ -1,0 +1,639 @@
+{
+  "summary": "Reclamation admission, fencing, reachability, S3 version identity, retirement decisions, and footprint ordering.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--triggers-mode",
+    "silent",
+    "--no-external-by-default",
+    "--verify-module",
+    "production",
+    "--verify-module",
+    "laws",
+    "--verify-module",
+    "provider_version",
+    "--verify-module",
+    "provider_laws",
+    "--verify-module",
+    "reset_retirement",
+    "--verify-module",
+    "reset_retirement_laws",
+    "--verify-module",
+    "trie_retirement_intent",
+    "--verify-module",
+    "trie_retirement_intent_laws",
+    "--verify-module",
+    "footprint_grant",
+    "--verify-module",
+    "footprint_grant_laws"
+  ],
+  "required_functions": {
+    "proof::production::grantable": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::installed": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::may_install": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::interval_live": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::uncovered_beside": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::admit": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::classify_fault": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::clip_first": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::feed_hold_due": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::below_history_floor": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::source_trim_bound": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::recovery_suffix": "rust/crates/reclaim/src/decision.rs",
+    "proof::laws::reachable_names_cannot_be_granted": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::uninstalled_epoch_cannot_admit": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::epoch_cannot_regress": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::retirement_cut_is_excluded": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::uncovered_frontier_partitions_the_range": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::admission_protects_both_proposals": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::missing_covered_name_is_fault": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::clip_excludes_all_older_cuts": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::a_feed_hold_expires_at_its_deadline": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::a_cap_below_the_floor_refuses_at_the_floor_cut": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::the_first_source_coordinate_has_no_prior_trim": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::source_trim_keeps_the_first_required_coordinate": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::the_last_replica_position_has_no_suffix_anchor": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::provider_version::valid_object_version": "rust/crates/storage/src/remote_version_step.rs",
+    "proof::provider_laws::an_empty_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
+    "proof::provider_laws::a_null_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
+    "proof::provider_laws::other_nonempty_versions_are_accepted": "verification/verus/reclaim_kernel/provider_laws.rs",
+    "proof::reset_retirement::reset_allows_retirement": "rust/crates/format/src/reset_retirement_step.rs",
+    "proof::reset_retirement_laws::a_checkpoint_from_the_pre_reset_epoch_cannot_authorize_release": "verification/verus/reclaim_kernel/reset_retirement_laws.rs",
+    "proof::reset_retirement_laws::a_block_before_the_planned_reset_cannot_authorize_release": "verification/verus/reclaim_kernel/reset_retirement_laws.rs",
+    "proof::reset_retirement_laws::a_retained_name_cannot_be_released": "verification/verus/reclaim_kernel/reset_retirement_laws.rs",
+    "proof::reset_retirement_laws::a_covering_adoption_authorizes_a_withdrawn_name": "verification/verus/reclaim_kernel/reset_retirement_laws.rs",
+    "proof::trie_retirement_intent::receipt_follows_selection": "rust/crates/format/src/trie_retirement_step.rs",
+    "proof::trie_retirement_intent_laws::a_later_receipt_from_another_journal_refuses": "verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs",
+    "proof::trie_retirement_intent_laws::an_equal_or_older_receipt_refuses": "verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs",
+    "proof::trie_retirement_intent_laws::a_later_receipt_in_this_journal_confirms": "verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs",
+    "proof::footprint_grant::debit_occ_conflict": "rust/crates/tx/src/resolver/footprint_grant.rs",
+    "proof::footprint_grant::needs_durable_grant": "rust/crates/tx/src/resolver/footprint_grant.rs",
+    "proof::footprint_grant::writer_may_apply": "rust/crates/tx/src/resolver/footprint_grant.rs",
+    "proof::footprint_grant::select_older_waiter": "rust/crates/tx/src/resolver/footprint_grant.rs",
+    "proof::footprint_grant::select_next_writer": "rust/crates/tx/src/resolver/footprint_grant.rs",
+    "proof::footprint_grant::transfer_on_lease_loss": "rust/crates/tx/src/resolver/footprint_grant.rs",
+    "proof::footprint_grant::admit_grant_proposal": "rust/crates/tx/src/resolver/footprint_grant.rs",
+    "proof::footprint_grant::union_footprint_len": "rust/crates/tx/src/resolver/footprint_grant.rs",
+    "proof::footprint_grant_laws::durable_grant_survives_lease_loss_with_progress": "verification/verus/reclaim_kernel/footprint_grant_laws.rs",
+    "proof::footprint_grant_laws::strict_age_rotation_bounds_older_waiters": "verification/verus/reclaim_kernel/footprint_grant_laws.rs",
+    "proof::footprint_grant_laws::all_writers_fenced_flight_and_sql": "verification/verus/reclaim_kernel/footprint_grant_laws.rs",
+    "proof::footprint_grant_laws::durable_work_keyed_debit_monotonic": "verification/verus/reclaim_kernel/footprint_grant_laws.rs",
+    "proof::footprint_grant_laws::footprint_union_strict_expansion_bounded": "verification/verus/reclaim_kernel/footprint_grant_laws.rs"
+  },
+  "controls": {
+    "grant_skips_reach": {
+      "defect": "A live name is admitted to collection.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "    born && !reachable && !closed",
+          "replace": "    born && !closed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "grantable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_epoch_fence": {
+      "defect": "The installed epoch no longer fences grants and durable admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "        Some(epoch) => epoch == requested,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "installed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_stale": {
+      "defect": "A cut below the unacknowledged range can admit without an exact root.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "    (published <= cut || published_exact)\n        && match pending {\n            Some(first) => first <= cut || pending_exact,\n            None => true,\n        }",
+          "replace": "    published <= cut || published_exact"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "inclusive_retirement": {
+      "defect": "The retirement cut is counted inside the lifetime.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "            Some(end) => first < end,\n            None => true,\n        }",
+          "replace": "            Some(end) => first <= end,\n            None => true,\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "interval_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "revisit_covered_endpoint": {
+      "defect": "The remaining reachability interval visits its covered endpoint again.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "        Some(covered_last + 1)",
+          "replace": "        Some(covered_last)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "uncovered_beside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "revisit_covered_endpoint_and_contract": {
+      "defect": "The remaining reachability interval visits its covered endpoint again and the contract permits it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "        Some(covered_last + 1)",
+          "replace": "        Some(covered_last)"
+        },
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "if covered_last < last { Some((covered_last + 1) as u128) } else { None }",
+          "replace": "if covered_last < last { Some(covered_last) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "uncovered_frontier_partitions_the_range",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "s3_allow_empty": {
+      "defect": "An empty provider header is counted as evidence of an immutable version.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage/src/remote_version_step.rs",
+          "find": "    !version.is_empty() && !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')",
+          "replace": "    !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage/src/remote_version_step.rs",
+          "function": "valid_object_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "s3_allow_empty_and_contract": {
+      "defect": "An empty provider header is counted as evidence of an immutable version.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage/src/remote_version_step.rs",
+          "find": "    !version.is_empty() && !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')",
+          "replace": "    !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')"
+        },
+        {
+          "file": "rust/crates/storage/src/remote_version_step.rs",
+          "find": "    ensures accepted <==> version@.len() > 0\n        && !(version@.len() == 4 && version@[0] == 110 && version@[1] == 117 && version@[2] == 108 && version@[3] == 108),",
+          "replace": "    ensures accepted <==> !(version@.len() == 4 && version@[0] == 110 && version@[1] == 117 && version@[2] == 108 && version@[3] == 108),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/provider_laws.rs",
+          "function": "an_empty_version_refuses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "s3_allow_null": {
+      "defect": "A replaceable null version is counted as evidence of an immutable version.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage/src/remote_version_step.rs",
+          "find": "    !version.is_empty() && !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')",
+          "replace": "    !version.is_empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage/src/remote_version_step.rs",
+          "function": "valid_object_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "s3_allow_null_and_contract": {
+      "defect": "A replaceable null version is counted as evidence of an immutable version.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage/src/remote_version_step.rs",
+          "find": "    !version.is_empty() && !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')",
+          "replace": "    !version.is_empty()"
+        },
+        {
+          "file": "rust/crates/storage/src/remote_version_step.rs",
+          "find": "    ensures accepted <==> version@.len() > 0\n        && !(version@.len() == 4 && version@[0] == 110 && version@[1] == 117 && version@[2] == 108 && version@[3] == 108),",
+          "replace": "    ensures accepted <==> version@.len() > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/provider_laws.rs",
+          "function": "a_null_version_refuses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "feed_hold_expires_strictly": {
+      "defect": "At equal applied history time, the feed hold is still live.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "fn feed_hold_due(deadline: i64, history_time: i64) -> bool {\n    deadline <= history_time",
+          "replace": "fn feed_hold_due(deadline: i64, history_time: i64) -> bool {\n    deadline < history_time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "feed_hold_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "floor_ignores_cap": {
+      "defect": "A system-time cap below a table floor is still admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "    cut < floor\n        || match cap {\n            Some(time) => time < floor_time,\n            None => false,\n        }",
+          "replace": "    cut < floor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "below_history_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "source_trim_includes_genesis": {
+      "defect": "The first reachable source coordinate can be trimmed.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "        Some(0) => None,",
+          "replace": "        Some(0) => Some(resolved),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "source_trim_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_suffix_missing": {
+      "defect": "A checkpoint with no replay suffix anchor qualifies as a recovery root.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "        Some(first) => through < first && first - through == 1,\n        None => false,\n    }\n}",
+          "replace": "        Some(first) => through < first && first - through == 1,\n        None => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "recovery_suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reset_retirement_use_pre_reset_checkpoint": {
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained\n}",
+          "replace": "adopted_block >= required_block && !still_retained\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "function": "reset_allows_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reset_retirement_use_pre_reset_checkpoint_with_weakened_contract": {
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained\n}",
+          "replace": "adopted_block >= required_block && !still_retained\n}"
+        },
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained),",
+          "replace": "adopted_block >= required_block && !still_retained),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/reset_retirement_laws.rs",
+          "function": "a_checkpoint_from_the_pre_reset_epoch_cannot_authorize_release",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reset_retirement_use_earlier_block": {
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained\n}",
+          "replace": "adopted_epoch >= required_epoch && !still_retained\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "function": "reset_allows_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reset_retirement_use_earlier_block_with_weakened_contract": {
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained\n}",
+          "replace": "adopted_epoch >= required_epoch && !still_retained\n}"
+        },
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained),",
+          "replace": "adopted_epoch >= required_epoch && !still_retained),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/reset_retirement_laws.rs",
+          "function": "a_block_before_the_planned_reset_cannot_authorize_release",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reset_retirement_release_retained_name": {
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained\n}",
+          "replace": "adopted_block >= required_block && adopted_epoch >= required_epoch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "function": "reset_allows_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reset_retirement_release_retained_name_with_weakened_contract": {
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained\n}",
+          "replace": "adopted_block >= required_block && adopted_epoch >= required_epoch\n}"
+        },
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained),",
+          "replace": "adopted_block >= required_block && adopted_epoch >= required_epoch),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/reset_retirement_laws.rs",
+          "function": "a_retained_name_cannot_be_released",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "trie_retirement_intent_ignore_journal": {
+      "defect": "A later receipt may come from a different replica journal.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_retirement_step.rs",
+          "find": "    selected_epoch == installed_epoch && selected < installed\n}",
+          "replace": "    selected < installed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie_retirement_step.rs",
+          "function": "receipt_follows_selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trie_retirement_intent_ignore_journal_and_contract": {
+      "defect": "The function and contract change together. A later receipt may come from a different replica journal.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_retirement_step.rs",
+          "find": "    selected_epoch == installed_epoch && selected < installed\n}",
+          "replace": "    selected < installed\n}"
+        },
+        {
+          "file": "rust/crates/format/src/trie_retirement_step.rs",
+          "find": "out <==> selected_epoch == installed_epoch && selected < installed",
+          "replace": "out <==> selected < installed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs",
+          "function": "a_later_receipt_from_another_journal_refuses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "trie_retirement_intent_allow_equal": {
+      "defect": "The selection position is mistaken for its later installed removal.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_retirement_step.rs",
+          "find": "    selected_epoch == installed_epoch && selected < installed\n}",
+          "replace": "    selected_epoch == installed_epoch && selected <= installed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie_retirement_step.rs",
+          "function": "receipt_follows_selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trie_retirement_intent_allow_equal_and_contract": {
+      "defect": "The function and contract change together. The selection position is mistaken for its later installed removal.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_retirement_step.rs",
+          "find": "    selected_epoch == installed_epoch && selected < installed\n}",
+          "replace": "    selected_epoch == installed_epoch && selected <= installed\n}"
+        },
+        {
+          "file": "rust/crates/format/src/trie_retirement_step.rs",
+          "find": "out <==> selected_epoch == installed_epoch && selected < installed",
+          "replace": "out <==> selected_epoch == installed_epoch && selected <= installed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs",
+          "function": "an_equal_or_older_receipt_refuses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "footprint_grant_order_lapsing_grant": {
+      "defect": "Lease loss lapses the grant (sets active = false) instead of transferring it with progress to the replacement attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/resolver/footprint_grant.rs",
+          "find": "        active: true,\n    })",
+          "replace": "        active: false,\n    })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/resolver/footprint_grant.rs",
+          "function": "transfer_on_lease_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "footprint_grant_order_non_age_rotation": {
+      "defect": "Waiter selection picks arrival order instead of strict work-key age.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/resolver/footprint_grant.rs",
+          "find": "    if first.work_age < second.work_age\n        || (first.work_age == second.work_age && first.work_key_id <= second.work_key_id)",
+          "replace": "    let _ = second;\n    if true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/resolver/footprint_grant.rs",
+          "function": "select_older_waiter",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/resolver/footprint_grant.rs",
+          "function": "select_older_waiter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "footprint_grant_order_unfenced_sql_writer": {
+      "defect": "Allow SQL writers whose commit label dominates the held grant to bypass an overlapping active durable footprint grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/resolver/footprint_grant.rs",
+          "find": "        WriterKind::Sql => {\n            !overlapping || !writer_dominates_grant || !grant_active || matches_active_writer\n        }",
+          "replace": "        WriterKind::Sql => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/resolver/footprint_grant.rs",
+          "function": "writer_may_apply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "footprint_grant_order_holds_non_dominating_writer": {
+      "defect": "Hold a writer whose commit label does not dominate the held grant, creating a high-to-low interference channel forbidden by round-4 T3.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/resolver/footprint_grant.rs",
+          "find": "        WriterKind::Flight => {\n            !overlapping || !writer_dominates_grant || !grant_active || matches_active_writer\n        }",
+          "replace": "        WriterKind::Flight => {\n            let _ = writer_dominates_grant;\n            !overlapping || !grant_active || matches_active_writer\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/resolver/footprint_grant.rs",
+          "function": "writer_may_apply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "footprint_grant_order_debit_refills_on_conflict": {
+      "defect": "Refill credits on definite OCC conflict instead of sticky saturating decrement.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/resolver/footprint_grant.rs",
+          "find": "    if remaining == 0 {\n        0\n    } else {\n        remaining - 1\n    }",
+          "replace": "    let _ = remaining;\n    3"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/resolver/footprint_grant.rs",
+          "function": "debit_occ_conflict",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/resolver/footprint_grant.rs",
+          "function": "debit_occ_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "footprint_grant_order_grant_expansion_discards_old_footprint": {
+      "defect": "Replace footprint length with newly observed count instead of taking the durable union.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/resolver/footprint_grant.rs",
+          "find": "    Some(held_len + added_new)",
+          "replace": "    Some(added_new)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/resolver/footprint_grant.rs",
+          "function": "union_footprint_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
