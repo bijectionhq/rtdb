@@ -9,10 +9,6 @@ const TWO: WriterKey = WriterKey([2; 32]);
 
 fn record(bytes: &'static [u8]) -> Vec<Record> { vec![Record::plain(Bytes::from_static(bytes))] }
 
-fn chain_of(segment: &SegmentRef, records: &[Record]) -> Digest32 {
-    records.iter().fold(chain_base(segment.id), |chain, record| chain_step(&chain, record))
-}
-
 fn cold(through: u64, chain: Digest32) -> Next {
     reroot(through, chain, Vec::new())
 }
@@ -56,10 +52,9 @@ async fn flushed(log: &MemoryLog, roots: &Roots, db: DbId, records: Vec<Record>,
     -> (MemoryLogHandle, SegmentRef, HeadVersion, Checkpoint)
 {
     let (handle, segment, version) = awake_db(log, ONE, db).await;
-    let end = handle.append(&segment, Lsn(1), records.clone()).await.unwrap().end;
-    let chain = chain_of(&segment, &records);
-    let checkpoint = handle.checkpoint(&segment, end, root_digest(root), Lsn(0)).unwrap();
-    roots.put(db, root, end, chain, RootBasis::Checkpoint(Box::new(checkpoint.clone())));
+    let appended = handle.append(&segment, Lsn(1), records).await.unwrap();
+    let checkpoint = handle.checkpoint(&segment, appended.end, root_digest(root), Lsn(0)).unwrap();
+    roots.put(db, root, appended.end, appended.chain, RootBasis::Checkpoint(Box::new(checkpoint.clone())));
     (handle, segment, version, checkpoint)
 }
 
@@ -185,10 +180,17 @@ async fn a_segment_drops_only_under_a_checkpoint_through_its_end_and_its_key_goe
 async fn a_park_names_exactly_the_recovered_end_and_its_basis_is_the_fences_checkpoint() {
     let log = MemoryLog::default();
     let (writer, segment, version) = awake(&log, ONE).await;
-    writer.append(&segment, Lsn(1), record(b"a")).await.unwrap();
-    log.accept_on_minority(segment.id, Record::masking(Bytes::from_static(b"b")));
-    let chain = chain_of(&segment, &[record(b"a")[0].clone(), Record::masking(Bytes::from_static(b"b"))]);
-    assert_eq!(writer.seal(db(), version, cold(1, chain)).await, Err(LogError::TailBeyondRoot { end: Lsn(2) }));
+    let appended = writer.append(&segment, Lsn(1), record(b"a")).await.unwrap();
+    let minority = Record::masking(Bytes::from_static(b"b"));
+    log.accept_on_minority(segment.id, minority.clone());
+    assert_eq!(
+        writer.seal(db(), version, cold(1, appended.chain)).await,
+        Err(LogError::TailBeyondRoot { end: Lsn(2) }),
+    );
+    let recovered = writer.read(&segment, Lsn(2), 1).await.unwrap();
+    assert_eq!(recovered.records, vec![(Lsn(2), minority)]);
+    assert_eq!((recovered.committed, recovered.sealed), (Lsn(2), true));
+    let chain = recovered.chain;
     let parked = writer.seal(db(), version, cold(2, chain)).await.unwrap();
     let Head::Cold { through, basis: RootBasis::Checkpoint(checkpoint), last_masking, .. } = &parked.head else {
         panic!("a park from Hot is backed by the fence's checkpoint: {:?}", parked.head)
