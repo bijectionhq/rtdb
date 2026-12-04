@@ -133,7 +133,8 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
 
 #[tokio::test]
 async fn a_revocation_rewrites_alone_only_the_files_that_may_hold_its_group() {
-    use rtdb_fold::meta::{Cut, FoldMeta, FoldMetaEffect};
+    use rtdb_types::applied_cut::Cut;
+    use rtdb_fold::meta::{FoldMeta, FoldMetaEffect};
     use rtdb_types::rtdb_v1::Basis;
     let group = [5; 16];
     let unprotected = publication::File {
@@ -193,7 +194,8 @@ async fn job_edges_refuse_conflicting_digests_for_one_object() {
 /// A child forked at the parent's position `at` of a root whose head is at system time 200, capped at the parent's
 /// cut at position 1, system time 100.
 fn capped_fold(at: u64) -> rtdb_fold::meta::FoldMeta {
-    use rtdb_fold::meta::{Cut, FoldMeta, FoldMetaLimits};
+    use rtdb_types::applied_cut::Cut;
+    use rtdb_fold::meta::{FoldMeta, FoldMetaLimits};
     use rtdb_types::{Timestamp, kernel::{Cut as KernelCut, ForkEdge}, rtdb_v1::Basis};
     const PARENT: [u8; 16] = [3; 16];
     let parent = FoldMeta::new(PARENT).advance(Cut { basis: Basis::new(PARENT, at), system_time: Timestamp(200) }).unwrap();

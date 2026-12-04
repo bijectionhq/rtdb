@@ -4,7 +4,8 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold::HeadState;
 use rtdb_format::data::StoredEvent;
-use rtdb_fold::meta::{Cut, FoldMeta, store_rows::StoreReads};
+use rtdb_types::applied_cut::Cut;
+use rtdb_fold::meta::{FoldMeta, store_rows::StoreReads};
 use rtdb_fold::store::{
     KeyRange, StoreChangedKeys, StoreChanges, StorePage, StoreRead, StoreView,
     closure_fence::{ClosureMarkerReads, closure_marker_ranges, needs_closure_check},

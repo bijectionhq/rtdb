@@ -6,7 +6,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold::head::HeadState;
 use rtdb_fold::meta::{store_rows::StoreReads, store_rows::store_key};
 use rtdb_fold::store::watch::StoreWatchIndex;
-use rtdb_fold::meta::Cut;
+use rtdb_types::applied_cut::Cut;
 use rtdb_format::protected_row::written_basis;
 use rtdb_fold::persisted::ReadKey;
 use rtdb_keys::storage::cache::BufferPool;

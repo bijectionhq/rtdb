@@ -61,7 +61,7 @@ pub use source::{
 pub use scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
 use scoped_hold::HeldScope;
 pub use store_fence::StoreFence;
-use crate::meta::Cut;
+use rtdb_types::applied_cut::Cut;
 use crate::store_writer::WriterHistory;
 use rtdb_types::store::writer::{StoreWriterFence, StoreWriterHandoff};
 

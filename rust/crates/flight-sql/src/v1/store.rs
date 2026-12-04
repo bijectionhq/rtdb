@@ -743,7 +743,7 @@ impl Service {
 #[cfg(test)]
 mod read_batch_tests {
     use super::*;
-    use rtdb_fold::meta::Cut;
+    use rtdb_types::applied_cut::Cut;
     use tonic::Code;
 
     const DATABASE_ID: [u8; 16] = [7; 16];

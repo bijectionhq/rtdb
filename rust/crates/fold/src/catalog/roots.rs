@@ -6,7 +6,8 @@ use rtdb_format::db_log::Record;
 use crate::pages::{BoundedCatalog, CatalogEvent, root_name};
 use crate::head::HeadState;
 use crate::live::LiveIndex;
-use crate::meta::{FoldMeta, Cut};
+use rtdb_types::applied_cut::Cut;
+use crate::meta::{FoldMeta};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use rtdb_types::{
@@ -287,7 +288,8 @@ pub async fn write_root(
 mod tests {
     use rtdb_store::ObjectStore as _;
     use crate::pages::PageCache;
-    use crate::meta::{BranchTable, CustodyGroupAt, FoldMetaEffect, FoldMetaLimits, Cut};
+    use rtdb_types::applied_cut::Cut;
+    use crate::meta::{BranchTable, CustodyGroupAt, FoldMetaEffect, FoldMetaLimits};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_types::{MemoryBudget, TableRef, Timestamp, rtdb_v1::Basis};
 

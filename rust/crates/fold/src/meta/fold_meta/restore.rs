@@ -234,7 +234,7 @@ impl Lineage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::meta::Cut;
+    use rtdb_types::applied_cut::Cut;
     use rtdb_types::rtdb_v1::Basis;
 
     fn at(position: u64, time: i64) -> FoldMeta {

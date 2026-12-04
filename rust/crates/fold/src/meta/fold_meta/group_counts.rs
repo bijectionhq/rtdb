@@ -153,7 +153,7 @@ mod tests {
 
     use super::*;
     use crate::meta::fold_meta::{FoldMeta, FoldMetaEffect, GroupedCount};
-    use crate::meta::Cut;
+    use rtdb_types::applied_cut::Cut;
 
     const DATABASE_ID: [u8; 16] = [3; 16];
 

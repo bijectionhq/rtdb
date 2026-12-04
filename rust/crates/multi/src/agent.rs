@@ -1033,7 +1033,7 @@ async fn write_fork_birth(
     let cold = match &selection {
         None => origin.cold(window)?,
         Some(selection) => {
-            let cut = rtdb_fold::meta::Cut {
+            let cut = rtdb_types::applied_cut::Cut {
                 basis: rtdb_types::rtdb_v1::Basis::new(*parent.0.as_bytes(), selection.position),
                 system_time: Timestamp(selection.time_micros),
             };

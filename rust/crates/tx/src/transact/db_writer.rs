@@ -13,7 +13,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 pub(crate) use rtdb_fold::meta::{FoldMeta, FoldMetaEffect};
 use rtdb_fold::meta::{CountRange, CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, IndexDefinition, group_counts_table};
 pub use rtdb_fold::head::HeadState;
-pub(crate) use rtdb_fold::meta::Cut;
+pub(crate) use rtdb_types::applied_cut::Cut;
 use rtdb_fold::live::TransactionBuffer;
 use rtdb_fold::live::StagedWrite;
 use rtdb_fold::table_catalog::TableCatalog;

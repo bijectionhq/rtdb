@@ -950,13 +950,13 @@ async fn materialize(cell: &Cell, db_id: Uuid, writer: &mut MultiDatabase, key: 
 
 /// A database with one flushed row at `c`, the time this returns, and a second row after it.
 /// It also returns the undone write's cut.
-async fn written_past(cell: &Cell) -> (MultiDatabase, Timestamp, rtdb_fold::meta::Cut) {
+async fn written_past(cell: &Cell) -> (MultiDatabase, Timestamp, rtdb_types::applied_cut::Cut) {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.writes().transact(&put(1, 1, "before the restore point")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let c = writer.head().cut().system_time;
     let undone = writer.writes().transact(&put(2, 2, "undone")).await.unwrap();
-    (writer, c, rtdb_fold::meta::Cut { basis: undone.basis, system_time: undone.system_time })
+    (writer, c, rtdb_types::applied_cut::Cut { basis: undone.basis, system_time: undone.system_time })
 }
 
 #[tokio::test]
@@ -3047,7 +3047,7 @@ async fn a_disposal_deferred_on_an_owed_destroy_completes_once_the_destroy_is_di
 }
 
 /// `DATABASE` with one row rooted at the root its declared-loss successor `CHILD` is born on, and `DATABASE`'s writer.
-async fn a_lost_database_and_its_successor() -> (Cell, MultiDatabase, rtdb_fold::meta::Cut) {
+async fn a_lost_database_and_its_successor() -> (Cell, MultiDatabase, rtdb_types::applied_cut::Cut) {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut lost = cell.writer(DATABASE, 1).await;

@@ -13,7 +13,8 @@ use rtdb_fold::meta::erase_inflight::InflightBasis;
 #[cfg(test)]
 use rtdb_fold::meta::erase_inflight::ERASED_SINCE_BASIS;
 use rtdb_fold::head::HeadState;
-use rtdb_fold::meta::{FoldMeta, SourceBinding, SourceCursor, Cut};
+use rtdb_types::applied_cut::Cut;
+use rtdb_fold::meta::{FoldMeta, SourceBinding, SourceCursor};
 use rtdb_fold::store::{KeyRange, StorePage, StoreRead, sizes::StorageSizes};
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_tx::transact::{CustodyWriterFence, Outcome, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand, workload};
@@ -1107,7 +1108,7 @@ impl TimedStore for MultiServing {
 
 #[async_trait]
 impl AdapterLifecycle for MultiServing {
-    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_fold::meta::Cut> {
+    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_types::applied_cut::Cut> {
         self.serve(async { self.database.lock().await.forks().hold_feed(&name, after, until).await }).await
     }
 

@@ -2,7 +2,8 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use crate::table_catalog::{Admission, Limits, UnpublishedBudget};
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use crate::meta::{Cut, Visibility};
+use rtdb_types::applied_cut::Cut;
+use crate::meta::{Visibility};
 use crate::snapshot::ReadBasis;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, MemoryBudget, Result, rtdb_v1::{Basis, LabelScope}};

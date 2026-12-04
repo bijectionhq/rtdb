@@ -33,7 +33,7 @@ macro_rules! writer_case_helpers {
         }
 
         /// How many `docs` rows `writer`'s head reads as of `cut`.
-        pub(super) async fn visible_docs_at(writer: &MultiDatabase, cut: rtdb_fold::meta::Cut) -> u64 {
+        pub(super) async fn visible_docs_at(writer: &MultiDatabase, cut: rtdb_types::applied_cut::Cut) -> u64 {
             present_at(writer, cut, "text").await
         }
 
@@ -43,7 +43,7 @@ macro_rules! writer_case_helpers {
         }
 
         /// How many `docs` rows `writer`'s head reads as of `cut` with `column` present.
-        pub(super) async fn present_at(writer: &MultiDatabase, cut: rtdb_fold::meta::Cut, column: &str) -> u64 {
+        pub(super) async fn present_at(writer: &MultiDatabase, cut: rtdb_types::applied_cut::Cut, column: &str) -> u64 {
             use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
             use rtdb_fold::persisted::{CountRange, ReadKey};
             let head = writer.head();

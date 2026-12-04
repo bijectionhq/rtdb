@@ -15,7 +15,8 @@ use std::time::Duration;
 use std::sync::Arc;
 
 use rtdb_format::db_log::Record;
-use rtdb_fold::meta::{Cut, FoldMetaEffect, PinnedRoot};
+use rtdb_types::applied_cut::Cut;
+use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_fold::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
 use rtdb_types::lineage::{Digest, ForkFilter, LineageDbId};
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};

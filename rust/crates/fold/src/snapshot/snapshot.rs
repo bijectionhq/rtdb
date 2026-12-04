@@ -248,7 +248,7 @@ impl Snapshot {
     /// refuses `rtdb/history-window`.
     pub fn with_system_time_cap(mut self, cap: Option<Timestamp>) -> Result<Self> {
         if let Some(cap) = cap && cap < self.visible.read_floor {
-            return Err(crate::meta::history_window(self.visible.read_floor));
+            return Err(rtdb_types::applied_cut::history_window(self.visible.read_floor));
         }
         if cap.is_some_and(|cap| self.visible.basis.is_none_or(|basis| cap > basis.system_time)) {
             return Err(Anomaly::incorrect("rtdb.index/future-read-basis", "Query basis exceeds the captured partition head"));

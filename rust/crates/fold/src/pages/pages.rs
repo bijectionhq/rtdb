@@ -1334,7 +1334,7 @@ mod tests {
     /// them all at position 1.
     fn revoking(catalog: BoundedCatalog, groups: &[CustodyGroup], from: u64) -> BoundedCatalog {
         use crate::meta::FoldMetaEffect;
-        let cut = |position, time| crate::meta::Cut { basis: rtdb_types::rtdb_v1::Basis::new([1; 16], position), system_time: rtdb_types::Timestamp(time) };
+        let cut = |position, time| rtdb_types::applied_cut::Cut { basis: rtdb_types::rtdb_v1::Basis::new([1; 16], position), system_time: rtdb_types::Timestamp(time) };
         let mut meta = FoldMeta::new([1; 16]).advance(cut(1, 10)).unwrap();
         for group in groups { meta = meta.apply(FoldMetaEffect::CreateCustodyGroup { group: *group }).unwrap(); }
         let mut catalog = catalog;

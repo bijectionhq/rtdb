@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{MemoryBudget, MemoryReservation, estimate_read_value_bytes, read_value};
 use rtdb_fold::HeadState;
-use rtdb_fold::meta::Cut;
+use rtdb_types::applied_cut::Cut;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_observe::CatalogRows;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};

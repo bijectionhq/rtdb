@@ -28,7 +28,8 @@ async fn fork_byte_rows(database: &MultiDatabase) -> Vec<(Vec<u8>, Vec<u8>)> {
 
 #[tokio::test]
 async fn a_filtered_fork_keeps_its_cut_rows_through_parent_collection_and_child_wake() {
-    use rtdb_fold::meta::{Cut, DEFAULT_HISTORY_WINDOW};
+    use rtdb_types::applied_cut::Cut;
+    use rtdb_fold::meta::{DEFAULT_HISTORY_WINDOW};
     use rtdb_fold::persisted::history::ForkFrom;
     use rtdb_fold::placed_roots::{ColdRoot, put_birth_root};
     use rtdb_types::lineage::ForkFilter;

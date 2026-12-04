@@ -2,7 +2,7 @@ use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::{head::HeadState, read::Read};
-use rtdb_fold::meta::Cut;
+use rtdb_types::applied_cut::Cut;
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, TableRef, rtdb_v1::{At, Basis}};

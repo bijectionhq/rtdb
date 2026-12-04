@@ -9,7 +9,8 @@ use crate::snapshot::Snapshot;
 use crate::pages::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries};
 use crate::live::LiveIndex;
 use crate::table_catalog::TableCatalog;
-use crate::meta::{Cut, FoldMeta, FoldMetaLimits, RestoreRecord};
+use rtdb_types::applied_cut::Cut;
+use crate::meta::{FoldMeta, FoldMetaLimits, RestoreRecord};
 
 mod sketches;
 

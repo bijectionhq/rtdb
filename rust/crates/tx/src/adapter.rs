@@ -29,7 +29,7 @@ pub use frame::SubmitFrame;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdapterHandoff {
     pub epoch: u64,
-    pub cut: rtdb_fold::meta::Cut,
+    pub cut: rtdb_types::applied_cut::Cut,
     /// The head register's version this writer's seat stands at: the version the successor's seal expects.
     pub version: u64,
     /// The departing writer's key, the `writer` of the `Hot` head the successor's seal replaces.

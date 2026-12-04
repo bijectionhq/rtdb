@@ -2,7 +2,7 @@ use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
 use rtdb_fold::read::Read;
-use rtdb_fold::meta::Cut;
+use rtdb_types::applied_cut::Cut;
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 
 use crate::SessionCapture;

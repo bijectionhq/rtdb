@@ -201,7 +201,7 @@ mod tests {
 
     use super::*;
     use crate::meta::fold_meta::FoldMetaEffect;
-    use crate::meta::Cut;
+    use rtdb_types::applied_cut::Cut;
     use rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN;
     use crate::table_catalog::TableCatalog;
 

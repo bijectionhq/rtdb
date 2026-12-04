@@ -241,7 +241,7 @@ mod tests {
 
     use super::*;
     use crate::meta::fold_meta::FoldMetaEffect;
-    use crate::meta::Cut;
+    use rtdb_types::applied_cut::Cut;
     use rtdb_types::{Iid, TableRef};
 
     const ID: [u8; 16] = [7; 16];
