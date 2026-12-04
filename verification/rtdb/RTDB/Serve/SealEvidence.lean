@@ -248,6 +248,43 @@ theorem a_second_issuer_reads_back_the_first_kept_seal (first competing : Eviden
 theorem loss_of_the_batch_does_not_change_a_kept_reply (kept : Evidence) (fromLog : Option Evidence) :
     (some kept).or fromLog = some kept := rfl
 
+def keptExact (verifiedUnderGenesis : Evidence → Prop) (cut : Nat) (kept : Option Evidence) : Prop :=
+  ∃ seal, kept = some seal ∧ custodyAdmitted verifiedUnderGenesis cut (some seal)
+
+inductive TerminalRecovery where
+  | deciding
+  | sealed
+  deriving DecidableEq
+
+open Classical in
+noncomputable def recoverTerminal (verifiedUnderGenesis : Evidence → Prop) (cut : Nat)
+    (replayedEnd : Option Nat) (kept : Option Evidence) : TerminalRecovery :=
+  if replayedEnd = some cut ∧ keptExact verifiedUnderGenesis cut kept then .sealed else .deciding
+
+theorem terminal_recovery_seals_only_with_exact_kept_evidence
+    (verifiedUnderGenesis : Evidence → Prop) (cut : Nat) (replayedEnd : Option Nat)
+    (kept : Option Evidence) :
+    recoverTerminal verifiedUnderGenesis cut replayedEnd kept = .sealed ↔
+      replayedEnd = some cut ∧ keptExact verifiedUnderGenesis cut kept := by
+  classical
+  by_cases ready : replayedEnd = some cut ∧ keptExact verifiedUnderGenesis cut kept
+  · simp [recoverTerminal, ready]
+  · simp [recoverTerminal, ready]
+
+theorem terminal_recovery_without_a_kept_seal_stays_deciding
+    (verifiedUnderGenesis : Evidence → Prop) (cut : Nat) :
+    recoverTerminal verifiedUnderGenesis cut (some cut) none = .deciding := by
+  classical
+  simp [recoverTerminal, keptExact]
+
+theorem terminal_recovery_with_a_bad_signature_stays_deciding
+    (verifiedUnderGenesis : Evidence → Prop) (seal : Evidence) (cut : Nat)
+    (bad : ¬ verifiedUnderGenesis seal) :
+    recoverTerminal verifiedUnderGenesis cut (some cut) (some seal) = .deciding := by
+  classical
+  have unfit := a_custody_seal_with_a_bad_signature_is_refused verifiedUnderGenesis seal cut bad
+  simp [recoverTerminal, keptExact, unfit]
+
 def hourMicros : Nat := 3600000000
 
 theorem sweeping_a_complete_hour_only_removes_expired_receipts (hour stamp expiresBefore : Nat)

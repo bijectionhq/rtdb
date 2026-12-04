@@ -480,6 +480,23 @@ class ShellTests(unittest.TestCase):
             ("if !seal.holds(Lsn(at)) {", guard.replace("!verified.holds(Lsn(at))", "false")),
         )
 
+    def test_terminal_recovery_checks_exact_kept_evidence(self):
+        guard = "if !keep_seal(registers, cell, log, &other, parked).await? {"
+        checks = (
+            ("terminal recovery keeps exact evidence before settling another decision", guard,
+             guard.replace("!keep_seal(registers, cell, log, &other, parked).await?", "false")),
+            ("the kept seal is verified and covers the terminal decision's cut",
+             " && seal.verifies_batch(&writer.genesis.header())", ""),
+            ("terminal recovery uses a competing seal only after checking the stored winner",
+             "Put::Conflict => Ok(terminals.terminal_seal(cell, db).await?.is_some_and(kept_exact)),",
+             "Put::Conflict => Ok(true),"),
+            ("the terminal lifecycle looks up evidence at the observed head's cut",
+             "self.parked_seal_at(db, &current.value, current.value.recorded()).await?",
+             "self.parked_seal_at(db, &current.value, Lsn(decision.expected.position)).await?"),
+        )
+        for law, original, replacement in checks:
+            self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
+
     def test_receipt_seals_keep_the_first_reply_and_sweep_only_closed_hours(self):
         kept = ("if let Some(bytes) = receipt_seals::seal(store, domain, database, receipt.system_time, key).await? {\n"
                 "            return kept(bytes).map(Some);\n        }")

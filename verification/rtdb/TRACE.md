@@ -45,7 +45,8 @@
 | P27 origin-scoped debt and resumed deregistration | `erasure/src/passes/collection.rs` `discharge_before_disposal`, `refuse_while_owed`, `release_lost`, and `finish_disposal` | `RTDB.Erase.LostRoots` uses the nonfinal rule from `RTDB.Erase.CustodyDestroy`, and `shells/lost-roots.json` binds the marked retry |
 | P29 roll linkage and exact or covering evidence | `adapter/src/{seal_evidence,validate,flight}.rs` | `RTDB.Serve.SealEvidence` and `shells/seal-evidence.json` |
 | P29 signed path and equivocation | `adapter/src/seal_evidence.rs` `BatchEnd::reaches` and `VerifiedSeal::equivocates_with`, `multi/src/heads.rs` `keeper_seals`, and the pinned Logkeeper `BatchSeal` contract | `RTDB.Serve.SealEvidence` path extension and equivocation laws and `shells/seal-evidence.json` |
-| P29 kept seals and full-hour expiry | `db/src/multi/{adapter_submit,adapter_erase}.rs`, `db/src/domain/{receipt_seals,erase_progress,collection}.rs`, `cell/src/lifecycle.rs`, and `adapter/src/flight.rs` | `RTDB.Serve.SealEvidence` kept-reply and expiry laws and `shells/seal-evidence.json` |
+| P29 kept seals and full-hour expiry | `db/src/multi/adapter_submit.rs`, `db/src/domain/receipt_seals.rs`, `erasure/src/passes/{adapter_erase,erase_progress,collection}.rs`, `cell/src/lifecycle.rs`, and `adapter/src/flight.rs` | `RTDB.Serve.SealEvidence` kept-reply and expiry laws and `shells/seal-evidence.json` |
+| P29 competing terminal recovery | `db/src/terminal.rs` `settle_other` and `keep_seal`, `cell/src/lifecycle/terminal.rs`, `directory/src/registers/terminal.rs` | `RTDB.Serve.SealEvidence` recovery laws and `shells/seal-evidence.json` |
 | P30 recorded drop deadline and disposal judgement, including an unreadable register | `cell/src/{lifecycle/drop,lifecycle/create,timers}.rs`, `directory/src/registers/dropped.rs`, `multi/src/{lifecycle_api,agent}.rs`, and `db/src/domain/{collector,erasure}.rs` | `RTDB.Serve.DropDeadline` and `shells/drop-deadline.json` |
 | P31 funded clocks, exact range progression, and placed session claims | `tx/src/{system_time,decision_clock,transact/decide,transact/funding,transact/funding/appointment}.rs`, `node/src/sql_write.rs`, `query/src/{owned_range,owned_range_order}.rs`, and `temporal/src/event_step.rs` | `system_time`, `temporal_admission`, `shells/funded-clock-range.json`, and the placed-writer replay mutation |
 | P32 durable retirement ordering and finished disposal | `db/src/domain{.rs,/collector.rs,/collection.rs,/erasure/plan.rs}` and `cell/src/{lifecycle/create,decide}.rs` | `RTDB.Erase.DisposalTombstone` and `shells/disposal-tombstone.json` |
@@ -241,7 +242,9 @@ The final retirement waits for the lost database's current roots and protects ob
 The origin filter for owed custody destroys and resumption after a marker-before-deregistration failure remain open.
 
 P29 binds reply admission to the requested seal kind and the exact or covering cut, and a roll to the predecessor's verified final seal or empty genesis.
-The signed predecessor link and the consistency of reseal paths remain open.
+The signed path checks the predecessor end and chain, and reseals preserve their signed span.
+A competing terminal order settles an ended decision only with a kept seal whose batch holds that decision's cut and verifies under its genesis.
+The original request's ordered retry still ignores an unavailable seal.
 
 P22 binds the fork witness to both lineage manifests and the exact coordinates written before the birth root.
 The parked path checks the recorded time, including absence, and the successor before ordering the terminal decision.
