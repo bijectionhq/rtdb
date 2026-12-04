@@ -20,7 +20,7 @@ use rtdb_format::page_layout::{ObjectForm, PageLayout};
 use rtdb_types::kernel::{KeyringId, LineageId, UnitSeal};
 
 use super::{
-    keyrings::{PublicationKeys, UnitKeyrings},
+    keyrings::{ObjectErasure, PublicationKeys, UnitKeyrings},
     plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache},
     unit::{self, FIXED_BYTES, UnitHeader},
 };
@@ -169,6 +169,26 @@ impl UnitStore {
     /// group's key calls this before it reports done.
     pub fn forget_custody(&self, origin: [u8; 16], group: [u8; 16]) {
         if let Some(cache) = &self.plaintext { cache.evict_custody(origin, group); }
+    }
+
+    /// Punctures every page of `object` in the keyring `seal` names, and drops this node's plaintext of it before
+    /// returning; every other node stops serving it once its lease of the keyring ends.
+    pub async fn puncture_object(&self, object: &ObjectKey, seal: UnitSeal) -> Result<()> {
+        let punctured = self.keys.puncture_object(object, seal).await;
+        self.forget_objects([object]);
+        punctured
+    }
+
+    /// Applies `edits` to the keyring `ring` names, as [`UnitKeyrings::erase`] does, and drops this node's plaintext of
+    /// every object they name before returning.
+    pub async fn erase(&self, ring: KeyringId, edits: &[ObjectErasure]) -> Result<()> {
+        let erased = self.keys.erase(ring, edits).await;
+        self.forget_objects(edits.iter().map(|edit| &edit.object));
+        erased
+    }
+
+    fn forget_objects<'a>(&self, objects: impl IntoIterator<Item = &'a ObjectKey>) {
+        if let Some(cache) = &self.plaintext { cache.evict_objects(objects); }
     }
 
     /// `key`'s plaintext from the cache, while the lease of the keyring that opened it runs.
@@ -604,10 +624,17 @@ mod tests {
         (raw.clone(), UnitStore::new(raw, keys), clock)
     }
 
-    /// Punctures every page of `unit`'s object in the keyring that sealed it.
+    /// Punctures every page of `unit`'s object in the keyring that sealed it, from this node.
     async fn puncture(store: &UnitStore, raw: &MemoryStore, unit: &ObjectKey) {
         let seal = UnitHeader::parse(unit, &raw.get(unit).await.unwrap()).unwrap().seal;
-        store.keys().puncture_object(unit, seal).await.unwrap();
+        store.puncture_object(unit, seal).await.unwrap();
+    }
+
+    /// Punctures every page of `unit`'s object from another node, whose keyrings share this one's key home and clock.
+    async fn puncture_elsewhere(store: &UnitStore, raw: &MemoryStore, unit: &ObjectKey, clock: &Arc<ManualClock>) {
+        let seal = UnitHeader::parse(unit, &raw.get(unit).await.unwrap()).unwrap().seal;
+        let elsewhere = UnitKeyrings::with_clock(Arc::clone(store.keys().lineages()), clock.clone());
+        elsewhere.puncture_object(unit, seal).await.unwrap();
     }
 
     #[tokio::test]
@@ -771,7 +798,8 @@ mod tests {
         let unit = ObjectKey::new("~objects/b/0").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&unit, ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
 
-        puncture(&store, &raw, &unit).await;
+        assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable");
+        puncture_elsewhere(&store, &raw, &unit, &clock).await;
         assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable", "a leased keyring serves until its lease ends");
         clock.advance(keyhome::L_KEY);
         let erased = store.get(&unit).await.unwrap_err();
@@ -835,10 +863,39 @@ mod tests {
         store.untagged_publication(LINEAGE).put_unit(&unit, ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
         assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable");
 
-        puncture(&store, &raw, &unit).await;
+        puncture_elsewhere(&store, &raw, &unit, &clock).await;
+        assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable", "another node's puncture reaches the cache with the lease");
         clock.advance(keyhome::L_KEY);
         for _ in 0..2 {
             assert_eq!(rtdb_types::Anomaly::from(store.get(&unit).await.unwrap_err()).code, "rtdb/unit-unreadable");
         }
+    }
+
+    #[tokio::test]
+    async fn a_buffer_pool_over_sealed_units_serves_nothing_of_a_punctured_object_past_the_lease() {
+        let (raw, store, clock) = cached_store().await;
+        let unit = ObjectKey::new("~objects/e/0").unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&unit, ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
+        let pool = crate::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20);
+        assert_eq!(pool.get(&unit).await.unwrap().as_slice(), b"forgettable");
+        assert!(!pool.holds(&unit) && pool.admit(1).is_none(), "the pool keeps neither the bytes nor a decoded view");
+
+        puncture_elsewhere(&store, &raw, &unit, &clock).await;
+        clock.advance(keyhome::L_KEY);
+        let refused = pool.get(&unit).await.err().unwrap();
+        assert_eq!(rtdb_types::Anomaly::from(refused).code, "rtdb/unit-unreadable");
+    }
+
+    #[tokio::test]
+    async fn a_puncture_stops_the_node_that_ran_it_serving_the_object_at_once() {
+        let (raw, store, _clock) = cached_store().await;
+        let unit = ObjectKey::new("~objects/f/0").unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&unit, ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
+        let pool = crate::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20);
+        assert_eq!(pool.get(&unit).await.unwrap().as_slice(), b"forgettable");
+
+        puncture(&store, &raw, &unit).await;
+        assert_eq!(rtdb_types::Anomaly::from(store.get(&unit).await.unwrap_err()).code, "rtdb/unit-unreadable");
+        assert_eq!(rtdb_types::Anomaly::from(pool.get(&unit).await.err().unwrap()).code, "rtdb/unit-unreadable");
     }
 }

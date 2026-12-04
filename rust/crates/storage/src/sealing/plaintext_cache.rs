@@ -294,6 +294,16 @@ impl PlaintextCache {
         self.evict(|tag| tag.custody == Some(CustodyTag { origin, group }));
     }
 
+    /// Drops every entry of `keys`, resident or spilled, before returning; an open already under way keeps nothing.
+    pub(super) fn evict_objects<'a>(&self, keys: impl IntoIterator<Item = &'a ObjectKey>) {
+        let mut state = self.state.lock();
+        state.revocation = Arc::new(());
+        for key in keys {
+            if let Some(entry) = state.entries.remove(key) { state.resident -= entry.plaintext.len(); }
+            Self::unspill(&mut state, key);
+        }
+    }
+
     /// The bytes the resident entries hold, all of them charged to the memory budget.
     pub fn resident_bytes(&self) -> usize { self.state.lock().resident }
 

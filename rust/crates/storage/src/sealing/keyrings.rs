@@ -153,10 +153,13 @@ impl UnitKeyrings {
         }
     }
 
-    /// Punctures every page of the object `seal` names in its keyring, so that no node opens it once its lease ends.
+    /// Punctures every page of the object `seal` names in its keyring: this node stops opening it at once, and every
+    /// other node once its lease ends.
     pub async fn puncture_object(&self, object: &ObjectKey, seal: UnitSeal) -> Result<()> {
         self.keyrings.update(home(seal.lineage), &keyring_name(seal.keyring), |keyring| keyring.puncture_object(u32::from(seal.object)))
-            .await.map(drop).map_err(|error| key_error(object, error))
+            .await.map_err(|error| key_error(object, error))?;
+        self.leases.lock().remove(&(seal.lineage, seal.keyring));
+        Ok(())
     }
 
     /// Applies `edits`, every one of them to an object of `ring`, in one compare-and-swap of that keyring: each

@@ -611,6 +611,8 @@ contract HostedMulti {
         -- Each entry is tagged with its custody group's origin and group where it holds a custody cell.
         -- An entry expires when the lease of the keyring that opened it ends, and is renewed only by leasing that keyring again, so it never outlives the key lease.
         -- A keyring retired elsewhere stops being served within the key lease; the node that destroys a custody key drops its entries before the destroy reports done.
+        -- A puncture is served nowhere past the key lease, and not at all on the node that ran it, which drops its lease of the keyring and its entries of each punctured object before the puncture reports done.
+        -- The buffer pool above a sealed store keeps neither a unit's bytes nor a view decoded from them, so no copy above this cache outlives its lease.
         -- The read-time erase mask applies above the cache, which keeps bytes and never query answers.
         -- Its memory is charged to the node's memory budget and locked against paging; a node that cannot lock it runs no plaintext cache unless its configuration declares its swap encrypted.
         -- Enabling it turns off core dumps for the process.

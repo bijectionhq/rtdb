@@ -980,7 +980,7 @@ impl DomainStorage {
             }
         }
         for (ring, edits) in edits {
-            self.units.keys().erase(ring, &edits).await?;
+            self.units.erase(ring, &edits).await?;
         }
         uploads.name_all().await?;
         let now = (self.options.clock)();
