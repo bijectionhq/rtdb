@@ -24,7 +24,7 @@ MAP = {
     'rtdb-temporal': ('base', 1, 'bitemporal history resolution'),
     'rtdb-lineage': ('base', 1, 'database id, root digests, name rule'),
     'rtdb-identity': ('base', 1, 'node certificates; the log authenticates with them, so they sit above log'),
-    'rtdb-java-date': ('base', 1, 'legacy Java date formatting'),
+    'rtdb-compat': ('base', 1, 'Java and Clojure compatibility: legacy dates, text and zones'),
     'rtdb-tls': ('base', 1, 'key stores'),
     'rtdb-metrics': ('base', 2, 'metrics and logging'),
     'rtdb-logkeeper': ('log', 0, 'adapter over Logkeeper: head register, segments, seal'),

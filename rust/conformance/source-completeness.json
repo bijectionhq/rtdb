@@ -10,7 +10,7 @@
       "implementation_paths": [
         "rust/crates/types/src/lib.rs",
         "rust/crates/types/src/java_date.rs",
-        "rust/crates/java-date/src/date_display.rs",
+        "rust/crates/compat/src/date_display.rs",
         "rust/crates/expr/src/transit_object/legacy_date_text.rs",
         "rust/crates/expr/src/transit_object/path/windows.rs",
         "rust/crates/columnar/src/lib.rs",
@@ -25,7 +25,7 @@
       "evidence": {
         "rust/crates/types/src/lib.rs": "e786b72c4ffb2e7e7d8a91f6a024cd613fb9c1e0c1d925b3c9eb974dd57350cb",
         "rust/crates/types/src/java_date.rs": "c6b0cc86c23aff3e50d3da7c23115e7c21bfca8d217648603ba7299e2c9e04db",
-        "rust/crates/java-date/src/date_display.rs": "b11a866a76e90f736e15779f86404058cd8c407edd4420472e6eda8ce4c5c261",
+        "rust/crates/compat/src/date_display.rs": "b11a866a76e90f736e15779f86404058cd8c407edd4420472e6eda8ce4c5c261",
         "rust/crates/expr/src/transit_object/legacy_date_text.rs": "2f21a9efaf35d4cfcec5499dc23c016327315b08acdf572fdf3e9d8548f359f9",
         "rust/crates/expr/src/transit_object/path/windows.rs": "1699b519af29c8d8477097b0ea2f6d51dd205709e5e076453e104d006428a70e",
         "rust/crates/columnar/src/lib.rs": "f53ade92875c960ec7c0a11d96f5d5eee33e050bdf83598d3043264d6cd37f34",

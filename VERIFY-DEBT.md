@@ -15,6 +15,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `66a664fca3` seal_terminal proto: no serving side yet; TERM-v1 adds the service and its tests.
 - `test(e2e): a disposed D′'s tombstones hold no name or label` (phase3): run `RUST_MIN_STACK=16777216 cargo test --locked -p rtdb-e2e --test scenarios after_search_a_fork`; the decode expects D′'s root cut to be `ForkCut::DeclaredLoss { lost: parent }`.
+- `refactor: the Java compatibility crate is rtdb-compat` (cgmove): not built; run `cargo check --locked -p rtdb-compat -p rtdb-expr -p rtdb-kafka -p rtdb-server --tests` and `cargo test --locked -p rtdb-compat`.
 
 ## Regressions
 

@@ -1,6 +1,6 @@
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
-use rtdb_java_date::{DateClock, DateDisplay, DateEnvironment, DatePattern};
+use rtdb_compat::{DateClock, DateDisplay, DateEnvironment, DatePattern};
 use rtdb_types::{Anomaly, MemoryBudget, Result};
 
 use crate::admission::Admission;

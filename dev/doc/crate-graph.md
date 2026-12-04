@@ -533,7 +533,7 @@ After a move, `stalerefs.py --write-moves` re-records the list only if no refere
 
 ### 9.4 Purity and the node's clock
 
-`purity.py` flags effects in the crates §13 wants pure: `types`, `text`, `affinity`, `temporal`, `lineage`, `java-date`, `columnar`, `format`, `trie`, `fold`, `plan`, `expr`, `sql`, `xtql`, `query`, `search`, `vector` and `spatial`.
+`purity.py` flags effects in the crates §13 wants pure: `types`, `text`, `affinity`, `temporal`, `lineage`, `compat`, `columnar`, `format`, `trie`, `fold`, `plan`, `expr`, `sql`, `xtql`, `query`, `search`, `vector` and `spatial`.
 An effect is the async runtime, the file system, the network, a clock, a sleep, a spawned thread, the environment, a subprocess or ambient randomness.
 Separately, across the kernel crates the pure list does not already cover (`logkeeper`, `directory`, `storage`, `store`, `crypt`, `index`, `maintenance`, `tx`, `replication`, `db`, `reclaim` and `multi`), it flags each read of the node's clock (`SystemTime::now`, `Instant::now`, `Utc::now`), because deadlines and holds take witnessed time and `drift_micros` is an ordering hint only.
 Test code and the `dst` and `testing` features are skipped.

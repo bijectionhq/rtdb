@@ -4935,6 +4935,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-compat"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rtdb-types",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
 name = "rtdb-config"
 version = "0.1.0"
 dependencies = [
@@ -5142,8 +5152,8 @@ dependencies = [
  "regex",
  "regex-syntax",
  "rtdb-columnar",
+ "rtdb-compat",
  "rtdb-format",
- "rtdb-java-date",
  "rtdb-plan",
  "rtdb-text",
  "rtdb-types",
@@ -5392,16 +5402,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-java-date"
-version = "0.1.0"
-dependencies = [
- "libc",
- "rtdb-types",
- "sha2 0.10.9",
- "tempfile",
-]
-
-[[package]]
 name = "rtdb-kafka"
 version = "0.1.0"
 dependencies = [
@@ -5432,12 +5432,12 @@ dependencies = [
  "regex",
  "reqwest 0.13.4",
  "rtdb-columnar",
+ "rtdb-compat",
  "rtdb-crypt",
  "rtdb-expr",
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
- "rtdb-java-date",
  "rtdb-replication",
  "rtdb-storage",
  "rtdb-tls",
@@ -5914,6 +5914,7 @@ dependencies = [
  "rtdb-auth",
  "rtdb-azure",
  "rtdb-columnar",
+ "rtdb-compat",
  "rtdb-crypt",
  "rtdb-db",
  "rtdb-expr",
@@ -5921,7 +5922,6 @@ dependencies = [
  "rtdb-format",
  "rtdb-identity",
  "rtdb-index",
- "rtdb-java-date",
  "rtdb-kafka",
  "rtdb-maintenance",
  "rtdb-metrics",

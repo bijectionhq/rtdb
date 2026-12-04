@@ -13,7 +13,7 @@ pub(crate) mod render;
 /// Never fails: the `Result` is kept for the evaluator's callers.
 pub(crate) fn case_language() -> Result<rtdb_types::CaseLanguage> {
     static LANGUAGE: std::sync::OnceLock<rtdb_types::CaseLanguage> = std::sync::OnceLock::new();
-    Ok(*LANGUAGE.get_or_init(|| language_or_root(rtdb_java_date::process_language())))
+    Ok(*LANGUAGE.get_or_init(|| language_or_root(rtdb_compat::process_language())))
 }
 
 /// A host locale the JVM cannot read leaves `Locale.getDefault()` at the root locale rather than refusing to start.
