@@ -9,11 +9,9 @@ use std::{
 use arrow_buffer::Buffer;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{data::EventBatch, ipc::PageDecoder};
-use rtdb_index::Snapshot;
+use rtdb_index::{Snapshot, input::read_page};
 use rtdb_query::DatabaseSnapshot;
-use rtdb_maintenance::{CycleWorker, input::read_page};
-use rtdb_index::artefact::SnapshotSource;
-use rtdb_storage::{HeldView, IoRegion, ObjectKey, ObjectStore, ReadReservation, cache::BufferPool};
+use rtdb_storage::{ObjectKey, ObjectStore, ReadReservation, cache::BufferPool};
 use rtdb_types::{kernel::Pos, Anomaly, AnomalyCategory, EventHeader, Iid, PhysicalObjectVersion, Result, TableRef, Timestamp, WorldShadow};
 use rtdb_types::AnomalyKind;
 use tokio_util::sync::CancellationToken;
@@ -29,8 +27,6 @@ pub(crate) struct OrderedIndexMaintenance {
     database: String,
     storage: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
-    clock: Arc<dyn crate::Clock>,
-    snapshots: Arc<dyn SnapshotSource>,
 }
 
 impl OrderedIndexMaintenance {
@@ -38,26 +34,28 @@ impl OrderedIndexMaintenance {
         database: String,
         storage: Arc<BufferPool>,
         memory: Arc<MemoryBudget>,
-        clock: Arc<dyn crate::Clock>,
-        snapshots: Arc<dyn SnapshotSource>,
     ) -> Self {
         Self {
             database,
             storage,
             memory,
-            clock,
-            snapshots,
         }
     }
 
     /// Refreshes every index in force in `read`, a read of `snapshot` through the read law.
-    async fn refresh(&self, snapshot: &Snapshot, read: &DatabaseSnapshot, cancellation: &CancellationToken) -> Result<()> {
+    pub(crate) async fn refresh(
+        &self,
+        snapshot: &Snapshot,
+        read: &DatabaseSnapshot,
+        current_time: impl FnOnce() -> Timestamp,
+        cancellation: &CancellationToken,
+    ) -> Result<()> {
         if cancellation.is_cancelled() {
             return Err(cancelled());
         }
         let now = snapshot
             .tx_basis()
-            .map_or_else(|| self.clock.now(), |basis| basis.system_time);
+            .map_or_else(current_time, |basis| basis.system_time);
         let definitions = definitions(
             &self.database,
             read,
@@ -165,17 +163,6 @@ impl OrderedIndexMaintenance {
         let checkpoint =
             checkpoint::publish(&tree, through, expected, roots.archived, cancellation).await?;
         checkpoint.collect(&tree, cancellation).await
-    }
-}
-
-#[async_trait::async_trait]
-impl CycleWorker for OrderedIndexMaintenance {
-    async fn collect(&self, cancellation: &CancellationToken) -> Result<()> {
-        let partition = self.snapshots.snapshot();
-        let snapshot = partition.snapshot();
-        let read = DatabaseSnapshot::new(vec![partition.read(snapshot.clone())?], Arc::clone(&self.storage));
-        let view = HeldView::catalog(self.storage.object_store().as_ref(), partition, snapshot.catalog_cut()).await?;
-        IoRegion::reading(view, self.refresh(&snapshot, &read, cancellation)).await
     }
 }
 

@@ -9,7 +9,8 @@ use rtdb_index::{DerivedPublisher, PartitionState, catalog::{BoundedCatalog, Dec
 use rtdb_maintenance::{ArtefactDriver, ArtefactHandle, CatalogSource, CollectionObserver, CompactionDriver, CompactionExecutor, CompactionHandle, CompactionJob, CompactionPublisher, CycleDriver, CycleHandle, CycleWorker, SegmentCompactor};
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactKind, SnapshotSource};
 use rtdb_replication::{PartitionLogs, ProgressMonitor, ReplicationDriver, ReplicationHandle, Role, TermHandle};
-use rtdb_storage::{IoRegion, ObjectStore, cache::{BufferPool, CacheBudget}};
+use rtdb_query::DatabaseSnapshot;
+use rtdb_storage::{HeldView, IoRegion, ObjectStore, cache::{BufferPool, CacheBudget}};
 use rtdb_tx::{ResolveContext, TransactionAuthorization};
 use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, ReplicaPosition, Result, SourcePosition, Term, TransactionKey};
 use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard, Semaphore, mpsc, watch};
@@ -706,9 +707,12 @@ impl DatabaseFactory {
             let source = if self.options.replication.enabled && self.options.replication.may_lead && !read_only {
                 match &configuration.external_source { Some(source) => Some(self.external_factory(source)?.open(source, &name, Arc::clone(&io)).await?), None => None }
             } else { None };
-            let ordered_worker = (!read_only && !sealed_local_erasure && self.options.replication.enabled && self.options.replication.may_lead).then(|| Arc::new(OrderedIndexMaintenance::new(
-                name.clone(), Arc::clone(&storage), Arc::clone(&self.memory), Arc::clone(&self.clock), Arc::clone(&snapshots),
-            )));
+            let ordered_worker = (!read_only && !sealed_local_erasure && self.options.replication.enabled && self.options.replication.may_lead).then(|| Arc::new(OrderedIndexCycleWorker {
+                index: OrderedIndexMaintenance::new(name.clone(), Arc::clone(&storage), Arc::clone(&self.memory)),
+                storage: Arc::clone(&storage),
+                clock: Arc::clone(&self.clock),
+                snapshots: Arc::clone(&snapshots),
+            }));
             let ordered_cycle = ordered_worker.as_ref().map(|_| watch::channel(None).0);
             let mut maintenance_options = self.options.clone();
             if sealed_local_erasure { maintenance_options.automatic_gc = false; }
@@ -891,13 +895,31 @@ impl TermRegion {
     }
 }
 
+struct OrderedIndexCycleWorker {
+    index: OrderedIndexMaintenance,
+    storage: Arc<BufferPool>,
+    clock: Arc<dyn Clock>,
+    snapshots: Arc<dyn SnapshotSource>,
+}
+
+#[async_trait]
+impl CycleWorker for OrderedIndexCycleWorker {
+    async fn collect(&self, cancellation: &CancellationToken) -> Result<()> {
+        let partition = self.snapshots.snapshot();
+        let snapshot = partition.snapshot();
+        let read = DatabaseSnapshot::new(vec![partition.read(snapshot.clone())?], Arc::clone(&self.storage));
+        let view = HeldView::catalog(self.storage.object_store().as_ref(), partition, snapshot.catalog_cut()).await?;
+        IoRegion::reading(view, self.index.refresh(&snapshot, &read, || self.clock.now(), cancellation)).await
+    }
+}
+
 struct MaintenanceSupervisor {
     replication: ReplicationHandle,
     compaction: Option<CompactionHandle>,
     artefacts: Vec<ArtefactHandle>,
     options: NodeOptions,
     source: Option<Box<dyn ExternalSource>>,
-    ordered_worker: Option<Arc<OrderedIndexMaintenance>>,
+    ordered_worker: Option<Arc<OrderedIndexCycleWorker>>,
     ordered_cycle: Option<OrderedIndexCycle>,
 }
 

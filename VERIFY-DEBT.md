@@ -21,6 +21,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(node): inject ordered-index cycle inputs`: run `cargo check --locked -p rtdb-node --tests` and `cargo test --locked -p rtdb-node --test native ordered_index`.
 - `e2e: Logkeeper 4251b865 paths (contract root, proto, client, testkit)`: run `cargo check --locked -p rtdb-e2e --tests`, `cargo test --locked -p rtdb-e2e --test scenarios`; not compiled.
 - P17 exclusion-aware custody indexing, summary round-trip, and mutation controls: run `cd verification/rtdb && lake build RTDB.Repr.Catalog.CustodyIndex`.
 - P16 custody exclusions, carried revocation, and mutation controls: run `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py catalog_publish`.
