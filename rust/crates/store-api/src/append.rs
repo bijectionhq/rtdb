@@ -9,7 +9,7 @@ use rtdb_tx::transact::{
 use rtdb_types::{Timestamp, rtdb_v1::Basis};
 use tonic::Status;
 
-use crate::{v1 as proto, validate::{ranges, reads_within, within}, writer::{fence, ordered_claim}};
+use crate::{v1 as proto, validate::{database_id, ranges, reads_within, within}, writer::{fence, ordered_claim}};
 
 // Verus mounts this executable predicate by path.
 #[path = "../../flight-sql/src/v1/store/append_decode.rs"]
