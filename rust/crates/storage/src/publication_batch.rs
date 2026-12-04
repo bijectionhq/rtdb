@@ -30,6 +30,7 @@ pub struct LocalPublicationBatch<'a> {
     scratch: PathBuf,
     pending: Option<Vec<StagedObject>>,
     segment_bytes: Vec<(ObjectKey, Bytes)>,
+    segmented: bool,
     #[cfg(target_vendor = "apple")]
     preceding: Option<apple::InstalledPhase>,
     _admission: crate::io_region::IoAdmission,
@@ -73,7 +74,7 @@ impl Directory {
 }
 
 impl<'a> LocalPublicationBatch<'a> {
-    pub(crate) async fn open(store: &'a LocalStore) -> Result<Option<Self>> {
+    pub(crate) async fn open(store: &'a LocalStore, segmented: bool) -> Result<Option<Self>> {
         let Some(capacity) = staging_capacity() else { return Ok(None); };
         let admission = store.io_region().admit()?;
         let path = store.root().to_path_buf();
@@ -84,7 +85,7 @@ impl<'a> LocalPublicationBatch<'a> {
             Ok((Arc::new(root), scratch))
         }).await?;
         Ok(Some(Self {
-            store, root, scratch, capacity, pending: Some(Vec::new()), segment_bytes: Vec::new(), _admission: admission,
+            store, root, scratch, capacity, pending: Some(Vec::new()), segment_bytes: Vec::new(), segmented, _admission: admission,
             #[cfg(target_vendor = "apple")]
             preceding: None,
         }))
@@ -98,7 +99,7 @@ impl<'a> LocalPublicationBatch<'a> {
 
     /// Stages a complete byte object under an immutable checkpoint dependency key.
     pub async fn stage_bytes(&mut self, key: ObjectKey, bytes: Bytes) -> Result<()> {
-        if self.uses_segments() {
+        if self.segmented {
             return self.stage_segment_bytes([(key, bytes)]);
         }
         let mut object = self.new_staged_file(key).await?;
@@ -107,12 +108,10 @@ impl<'a> LocalPublicationBatch<'a> {
         Ok(())
     }
 
-    pub fn uses_segments(&self) -> bool { self.store.checkpoint_segments() }
-
-    /// Retains completed segment members and their backing allocations through publication.
+    /// Stages segment members and retains their backing allocations through publication.
     pub fn stage_segment_bytes(&mut self, objects: impl IntoIterator<Item = (ObjectKey, Bytes)>) -> Result<()> {
         self.pending_files()?;
-        if !self.uses_segments() { return Err(Error::Task("Checkpoint batch has no segment writer".into())); }
+        if !self.segmented { return Err(Error::Task("Checkpoint batch has no segment writer".into())); }
         let objects: Vec<_> = objects.into_iter().collect();
         if let Some((key, _)) = objects.iter().find(|(key, _)| crate::local_catalog::terminal_name(key.as_str())) {
             return Err(Error::InvalidKey(key.to_string()));
@@ -260,9 +259,9 @@ impl<'a> LocalPublicationBatch<'a> {
 
     /// Installs the staged names while preparing the next phase's private bytes.
     /// The next phase must complete the preceding namespace barrier before it installs names.
-    /// A store that publishes segments keeps the phase staged, to publish with the next.
+    /// A segment batch keeps the phase staged for publication with the next.
     pub async fn finish_phase<T>(&mut self, prepare: impl Future<Output = T>) -> Result<T> {
-        if self.store.checkpoint_segments() {
+        if self.segmented {
             self.pending_files()?;
             return Ok(prepare.await);
         }
@@ -298,7 +297,7 @@ impl<'a> LocalPublicationBatch<'a> {
         let pending = self.pending.take().expect("checked that the batch is open");
         let root = Arc::clone(&self.root);
         let policy = self.store.apple_sync();
-        if self.store.checkpoint_segments() {
+        if self.segmented {
             let store_segments = Arc::clone(self.store.segments());
             let bytes = std::mem::take(&mut self.segment_bytes);
             #[cfg(feature = "checkpoint-bench")]

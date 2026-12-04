@@ -287,7 +287,6 @@ pub struct NativeResources {
     local_log_clock: Arc<TransactionClock>,
     local_log_uses_clock_for_non_transactions: bool,
     apple_sync: AppleSync,
-    checkpoint_segments: bool,
     single_log: bool,
     serving_authorities: NativeServingAuthorities,
 }
@@ -297,16 +296,13 @@ impl Default for NativeResources {
         Self { maximum_log_message_bytes: 64 * 1024 * 1024, log_queue_capacity: 64, read_only_log: ReadOnlyLocalLogOptions::default(),
             log_factories: BTreeMap::new(), storage_factories: BTreeMap::new(), disk_cache: None, classic_vault: None, key_service: None, lineage_secrets: None, native_checkpoint_keys: None, local_checkpoint_vault: None, kafka_checkpoint_vault: None, io: IoRegion::new(),
             memory_transaction_clock: None, local_log_clock: Arc::new(|| Ok(crate::Clock::now(&crate::SystemClock))), local_log_uses_clock_for_non_transactions: false,
-            apple_sync: AppleSync::Full, checkpoint_segments: false, single_log: false,
+            apple_sync: AppleSync::Full, single_log: false,
             serving_authorities: BTreeMap::new() }
     }
 }
 
 impl NativeResources {
     pub fn with_apple_sync(mut self, apple_sync: AppleSync) -> Self { self.apple_sync = apple_sync; self }
-    /// Publishes Classic Local checkpoints as segment files.
-    pub fn with_checkpoint_segments(mut self, enabled: bool) -> Self { self.checkpoint_segments = enabled; self }
-    pub fn uses_checkpoint_segments(&self) -> bool { self.checkpoint_segments }
 
     /// Opens local history initialized with one durable replica log and volatile intake.
     pub fn with_single_log(mut self) -> Self {
@@ -549,8 +545,7 @@ impl ResourceFactory for NativeResources {
                 None | Some(database_config::Storage::InMemoryStorage(_)) => Arc::new(MemoryStore::default()),
                 Some(database_config::Storage::LocalStorage(storage)) => {
                     let payload = PathBuf::from(storage.path.as_deref().ok_or_else(|| invalid("Local storage has no path"))?);
-                    let store = LocalStore::open_in(payload.join(root.as_str()), Arc::clone(&io))?.with_apple_sync(self.apple_sync)
-                        .with_checkpoint_segments(self.checkpoint_segments);
+                    let store = LocalStore::open_in(payload.join(root.as_str()), Arc::clone(&io))?.with_apple_sync(self.apple_sync);
                     let kafka_erasure_epoch = if let (Some(_), Some(log)) = (kafka_erasure_vault, kafka) {
                         Some(kafka_log_epoch(log)?)
                     } else { None };

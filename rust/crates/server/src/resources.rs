@@ -25,7 +25,6 @@ pub fn open_backend_resources_with_keys(
 ) -> Result<(NativeResources, ExternalSources, Vec<rtdb_metrics::MetricRegistration>)> {
     let mut resources = NativeResources::default()
         .with_apple_sync(config.apple_sync)
-        .with_checkpoint_segments(config.checkpoint_segments)
         .with_local_log_clock(Arc::new(rtdb_node::SystemClock), config.local_log_uses_clock);
     let classic_vault = config.key_vaults.classic.as_deref()
         .map(|path| rtdb_storage::sealing::ClassicKeyVault::open(path).map(|vault| vault.with_apple_sync(config.apple_sync)))

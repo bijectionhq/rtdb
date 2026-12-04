@@ -142,8 +142,6 @@ pub struct NodeConfiguration {
     pub generate_series_end_exclusive: bool,
     pub object_sort: rtdb_types::ObjectSort,
     pub apple_sync: rtdb_storage::AppleSync,
-    /// Whether Classic Local publishes each checkpoint as segment files.
-    pub checkpoint_segments: bool,
     #[cfg(feature = "multi")]
     pub domain_storage: Option<DomainStorageSettings>,
 }
@@ -234,7 +232,6 @@ impl NodeConfiguration {
         #[cfg(feature = "multi")]
         let domain_storage = fields.take_nullable("domainStorage").map(DomainStorageSettings::decode).transpose()?;
         let apple_sync = apple_sync(environment)?;
-        let checkpoint_segments = checkpoint_segments(environment)?;
         let configuration = if ingest {
             let fixed_databases = match fields.take("databases") {
                 Some(value) => YamlFields::new(value, "databases")?.into_entries().into_iter().map(|(name, value)| Ok((name, decode_database_value(value)?))).collect::<Result<_>>()?,
@@ -249,7 +246,7 @@ impl NodeConfiguration {
                 adapter_handoff: None,
                 health, remotes, primary, fixed_databases: Some(fixed_databases), memory_cache, disk_cache, peer_cache,
                 default_timezone: None, host_timezone, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
-                tracing: tracing(None)?, modules: Vec::new(), read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync, checkpoint_segments,
+                tracing: tracing(None)?, modules: Vec::new(), read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync,
                 #[cfg(feature = "multi")]
                 domain_storage }
         } else {
@@ -283,7 +280,7 @@ impl NodeConfiguration {
                 adapter_lifecycle: None,
                 #[cfg(feature = "multi")]
                 adapter_handoff: None,
-                health, remotes, primary, fixed_databases: None, memory_cache, disk_cache, peer_cache, default_timezone, host_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync, checkpoint_segments,
+                health, remotes, primary, fixed_databases: None, memory_cache, disk_cache, peer_cache, default_timezone, host_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync,
                 #[cfg(feature = "multi")]
                 domain_storage }
         };
@@ -312,19 +309,6 @@ pub const APPLE_SYNC_SETTING: &str = "RTDB_APPLE_SYNC";
 pub fn apple_sync(environment: &impl Fn(&str) -> Option<String>) -> Result<rtdb_storage::AppleSync> {
     rtdb_storage::AppleSync::from_setting(environment(APPLE_SYNC_SETTING).as_deref())
         .map_err(|error| error.with_context("setting", APPLE_SYNC_SETTING.into()))
-}
-
-pub const CHECKPOINT_SEGMENTS_SETTING: &str = "RTDB_CHECKPOINT_SEGMENTS";
-
-/// Validates `RTDB_CHECKPOINT_SEGMENTS` from the startup environment; it is off unless set to `true`.
-/// - Errors: a value other than blank, `true` or `false`.
-pub fn checkpoint_segments(environment: &impl Fn(&str) -> Option<String>) -> Result<bool> {
-    match environment(CHECKPOINT_SEGMENTS_SETTING).as_deref().map(str::trim) {
-        None | Some("") | Some("false") => Ok(false),
-        Some("true") => Ok(true),
-        Some(other) => Err(rtdb_types::Anomaly::incorrect("rtdb.server/checkpoint-segments",
-            format!("{CHECKPOINT_SEGMENTS_SETTING} must be true or false, not {other}"))),
-    }
 }
 
 /// Installs the process-wide settings the libraries read no environment for: the `XTDB_VERSION` and `GIT_SHA` version

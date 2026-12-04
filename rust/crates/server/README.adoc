@@ -104,28 +104,10 @@ Multi application logs build automatic checkpoints off the commit path and store
 Token keys and checkpoint generations live in the `domainStorage` key service: a node with a `domainStorage` section opens its `BucketKeyService` at startup, and `RTDB_V1_CHECKPOINT_KEY_VAULT` refuses without one.
 Without `domainStorage`, only an in-memory database issues tokens, under a volatile key service.
 `RTDB_APPLE_SYNC` selects the durable-write policy on Apple platforms for every `rtdb` and `rtdb-multi` command: absent, empty or `full` keeps `F_FULLFSYNC`, `fsync` selects plain `fsync`, and any other value fails startup.
-`RTDB_CHECKPOINT_SEGMENTS=true` makes a Classic Local node publish each checkpoint as segment files under `~segments`, one holding its L0 tries and one holding its per-table blocks and block file, instead of a file per object; absent, empty or `false` keeps a file per object, and any other value fails startup.
-A node reads members of existing segments whatever the setting.
-With segments enabled, a Classic Local writer can prepare L0 statistics and Arrow pages from applied rows while the block fills.
-Preparation is bounded by the node memory budget, and the writer builds any remaining pages at the cut.
-With paired local logs and segmented local storage, the writer can seal an applied block for checkpoint publication and continue writing into the next block.
-The writer can pause at a memory or log capacity limit while the sealed checkpoint is still pending.
+Classic Local publishes catalog roots at flush cuts and recovers from the newest published root and its retained replica log tail.
 Paired local logs hold exclusive writer locks and keep the claimed term through idle periods.
-In a `checkpoint-bench` build, `RTDB_BENCH_IPC_CACHE=false` disables background IPC encoding while retaining preparation of page statistics and table sketches.
-In the same build, `RTDB_BENCH_SEGMENT_WRITEV=false` selects streaming writes for memory-backed checkpoint segments.
-`RTDB_BENCH_SEGMENT_PUBLISHERS` sets the number of concurrent segment publications per process in a `checkpoint-bench` build.
-An absent value or `0` leaves publication admission unrestricted.
-An invalid value fails the segment publication.
-`RTDB_CHECKPOINT_STORAGE` reports the permit wait as `publication_queue_ns`, and checkpoint timing through the durable append includes that wait.
-`RTDB_BENCH_L0_POOL_SIZE` enables reusable workers for deferred segment staging on Apple full-sync storage when set to an integer from 1 to 8.
-The value caps concurrent table groups per local block store, and an absent or invalid value uses a fresh set of scoped threads at each cut.
-The benchmark build reports per-block IPC hits and worker timings for deferred segment production, along with segment sync and replica append timings.
 The `database-execution` allocator metric reports reservations charged to each database's execution scope under the shared node ceiling.
 After preparing replay for a database, the benchmark build logs that scope's reserved bytes and the node's execution total.
-Segment publication reports packing, existing-member checks, directory setup, namespace installation, index installation, ordering barriers, and final sync separately.
-Publication start and lock acquisition use a process-wide monotonic clock so overlapping publication work across databases can be measured.
-It also reports catalog assembly, staging, table encoding, and SHA-256 wall times, with thread CPU time for the synchronous work on Linux and macOS.
-The combined table encoding and hashing measurement covers the same two intervals.
 The build and append traces share the upload timer's origin for producer dispatch, root lookup, publication admission, the end of publication, and the handoffs into and out of the durable append.
 Primary worker timings distinguish page-directory capture from metadata assembly and encoding, with the same two clocks.
 They also report table sketches and Arrow writer setup and finish.

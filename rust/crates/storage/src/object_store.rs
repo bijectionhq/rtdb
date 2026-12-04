@@ -971,7 +971,6 @@ pub struct LocalStore {
     catalog: Option<Arc<crate::local_catalog::LocalCatalogLedger>>,
     mapped: Arc<parking_lot::Mutex<MappedObjects>>,
     segments: Arc<crate::segments::Segments>,
-    checkpoint_segments: bool,
     apple_sync: AppleSync,
 }
 
@@ -1171,7 +1170,14 @@ impl LocalStore {
     /// Admits scratch writes for a local checkpoint until the batch finishes or is dropped.
     /// Returns no batch when the platform or descriptor limit precludes staging.
     pub async fn begin_checkpoint_publication(&self) -> Result<Option<crate::LocalPublicationBatch<'_>>> {
-        crate::LocalPublicationBatch::open(self).await
+        crate::LocalPublicationBatch::open(self, false).await
+    }
+
+    /// Admits a batch whose staged objects are published together as segment files.
+    /// With `checkpoint-bench`, `RTDB_BENCH_SEGMENT_WRITEV=false` selects streaming writes for buffered members.
+    /// `RTDB_BENCH_SEGMENT_PUBLISHERS` limits concurrent segment publications per process in that build.
+    pub async fn begin_segment_publication(&self) -> Result<Option<crate::LocalPublicationBatch<'_>>> {
+        crate::LocalPublicationBatch::open(self, true).await
     }
 
     /// Reads a published local checkpoint under the caller's current recovery view.
@@ -1199,7 +1205,7 @@ impl LocalStore {
         let root = fs::canonicalize(root).map_err(|err| Error::io(root, err))?;
         let mapped = root_mappings(&root);
         let segments = crate::segments::root_segments(&root);
-        Ok(Self { root: Arc::new(root), io, catalog: None, mapped, segments, checkpoint_segments: false, apple_sync: AppleSync::Full })
+        Ok(Self { root: Arc::new(root), io, catalog: None, mapped, segments, apple_sync: AppleSync::Full })
     }
     /// Selects the Apple platform sync policy for this store's durable file and directory flushes.
     pub fn with_apple_sync(mut self, apple_sync: AppleSync) -> Self {
@@ -1211,13 +1217,6 @@ impl LocalStore {
     }
     /// The durability policy used for local filesystem syncs on Apple platforms.
     pub fn apple_sync(&self) -> AppleSync { self.apple_sync }
-    /// Publishes each checkpoint group as segment files rather than as a file per object.
-    /// A store reads members of existing segments either way.
-    pub fn with_checkpoint_segments(mut self, enabled: bool) -> Self {
-        self.checkpoint_segments = enabled;
-        self
-    }
-    pub fn checkpoint_segments(&self) -> bool { self.checkpoint_segments }
     pub(crate) fn segments(&self) -> &Arc<crate::segments::Segments> { &self.segments }
     /// Joins the retirement and erasure ledger on a shared local filesystem.
     pub fn with_catalog_ledger(mut self, replica_epoch: rtdb_types::StorageEpoch) -> Self {

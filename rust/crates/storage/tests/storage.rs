@@ -603,7 +603,7 @@ fn segment_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 async fn publish_segment_checkpoint(store: &LocalStore, fresh: bool, l0: &[(&ObjectKey, &'static [u8])], tables: &[(&ObjectKey, &'static [u8])], root: (&ObjectKey, &'static [u8]))
     -> Result<(), Error> {
-    let mut batch = store.begin_checkpoint_publication().await?.unwrap();
+    let mut batch = store.begin_segment_publication().await?.unwrap();
     for (key, bytes) in l0 { batch.stage_bytes((*key).clone(), Bytes::from_static(bytes)).await?; }
     batch.finish_phase(std::future::ready(())).await?;
     for (key, bytes) in tables { batch.stage_bytes((*key).clone(), Bytes::from_static(bytes)).await?; }
@@ -619,7 +619,7 @@ async fn publish_segment_checkpoint(store: &LocalStore, fresh: bool, l0: &[(&Obj
 #[tokio::test]
 async fn local_checkpoint_segments_publish_a_block_as_two_segments_and_accept_exact_retries() {
     let location = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(location.path()).unwrap().with_checkpoint_segments(true);
+    let store = LocalStore::open(location.path()).unwrap();
     let data = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
     let meta = ObjectKey::new("tables/public$test/meta/l00-rc-b00.arrow").unwrap();
     let table = ObjectKey::new("tables/public$test/blocks/b00.binpb").unwrap();
@@ -650,7 +650,7 @@ async fn local_checkpoint_segments_publish_a_block_as_two_segments_and_accept_ex
 #[tokio::test]
 async fn local_checkpoint_segments_publish_nothing_from_a_conflicting_group() {
     let location = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(location.path()).unwrap().with_checkpoint_segments(true);
+    let store = LocalStore::open(location.path()).unwrap();
     let data = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
     let table = ObjectKey::new("tables/public$test/blocks/b00.binpb").unwrap();
     let root = ObjectKey::new("blocks/b00.binpb").unwrap();
@@ -668,16 +668,16 @@ async fn local_checkpoint_segments_publish_nothing_from_a_conflicting_group() {
 #[tokio::test]
 async fn checkpoint_segment_byte_members_stage_without_object_files() {
     let location = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(location.path()).unwrap().with_checkpoint_segments(true);
+    let store = LocalStore::open(location.path()).unwrap();
     let key = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
-    let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
+    let mut batch = store.begin_segment_publication().await.unwrap().unwrap();
     batch.stage_bytes(key.clone(), Bytes::from_static(b"arrow")).await.unwrap();
     assert_eq!(std::fs::read_dir(location.path().join(".tmp")).unwrap().count(), 0);
     assert!(matches!(store.get(&key).await, Err(Error::MissingObject(_))));
     batch.finish().await.unwrap();
     assert_eq!(store.get(&key).await.unwrap().as_ref(), b"arrow");
 
-    let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
+    let mut batch = store.begin_segment_publication().await.unwrap().unwrap();
     batch.stage_bytes(key.clone(), Bytes::from_static(b"different")).await.unwrap();
     assert!(matches!(batch.finish().await, Err(Error::ConflictingObject(_))));
     assert_eq!(store.get(&key).await.unwrap().as_ref(), b"arrow");
@@ -690,13 +690,15 @@ async fn checkpoint_segment_accepts_file_and_buffer_members_together() {
     use std::io::Write;
 
     let location = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(location.path()).unwrap().with_checkpoint_segments(true);
+    let store = LocalStore::open(location.path()).unwrap();
     let data = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
     let meta = ObjectKey::new("tables/public$test/meta/l00-rc-b00.arrow").unwrap();
-    let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
+    let mut batch = store.begin_segment_publication().await.unwrap().unwrap();
     let staged = batch.prepare_file(data.clone()).await.unwrap();
     staged.file().try_clone().unwrap().write_all(b"data").unwrap();
     staged.stage();
+    batch.finish_phase(std::future::ready(())).await.unwrap();
+    assert!(matches!(store.get(&data).await, Err(Error::MissingObject(_))));
     batch.stage_segment_bytes([(meta.clone(), Bytes::from_static(b"metadata"))]).unwrap();
     batch.finish().await.unwrap();
     assert_eq!(segment_files(location.path()).len(), 1);
