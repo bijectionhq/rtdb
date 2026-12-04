@@ -2,6 +2,8 @@
 # docs/endgame/SPEC-r4-authority.md §5.1, §5.2): the only mutable state that decides anything, replacing the DynamoDB
 # P4 table and the reconciler. Keys and writers:
 #   head/<pool>/<hh>/<db>           Hot | Cold | End and writer epoch  that pool's nodes; create-only or if-match
+#   headfeed/<pool>/<hh>/<seq>     evidence of a head transition      that pool's nodes; create-only, then delete
+#   headfeed-state/<pool>/<hh>     tail and unfinished head CAS       that pool's nodes; create-only or if-match
 #   name/<pool>/<name>              Bound | Dropped | Moved             that pool's nodes; create-only or if-match
 #   member/<pool>/<ring>/<node>     self-written hints (T9: inert)      that pool's nodes and workers; create or if-match
 #   alias/<pool>/{writer,node}/<id> a node's pointer to its member key  that pool's nodes; create or if-match
@@ -64,7 +66,7 @@ locals {
   multi_registers_arn  = one(aws_s3_bucket.multi_registers[*].arn)
   multi_route_prefix   = local.multi_services ? "route/${local.multi_config.cell}/" : null
   multi_keeper_prefix  = local.multi_services ? "hint/${local.multi_config.cell}/" : null
-  multi_pool_registers = ["head", "name", "member", "alias", "due", "domain", "dropped"]
+  multi_pool_registers = ["head", "name", "member", "alias", "due", "domain", "dropped", "headfeed", "headfeed-state"]
 
   multi_node_cas_prefixes = local.multi_services ? [
     "parked-seal/${local.multi_config.cell}/",
@@ -82,14 +84,14 @@ locals {
     unit.role == "node" ? {
       read = concat(
         flatten([for pool in local.multi_pools : ["head/${pool}/", "name/${pool}/"]]),
-        [for kind in ["member", "alias", "due", "domain", "dropped"] : "${kind}/${unit.pool}/"],
+        [for kind in ["member", "alias", "due", "domain", "dropped", "headfeed", "headfeed-state"] : "${kind}/${unit.pool}/"],
         [local.multi_route_prefix, local.multi_keeper_prefix, local.multi_control_named_prefix],
         local.multi_node_cas_prefixes,
         local.multi_node_create_only_prefixes,
       )
       create = concat([for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"], local.multi_node_cas_prefixes, local.multi_node_create_only_prefixes)
-      swap   = concat([for kind in ["head", "name", "member", "alias"] : "${kind}/${unit.pool}/"], local.multi_node_cas_prefixes)
-      delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/", "dropped/${unit.pool}/"]
+      swap   = concat([for kind in ["head", "name", "member", "alias", "headfeed-state"] : "${kind}/${unit.pool}/"], local.multi_node_cas_prefixes)
+      delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/", "dropped/${unit.pool}/", "headfeed/${unit.pool}/"]
       } : unit.role == "worker" ? {
       read   = ["member/${unit.pool}/"]
       create = ["member/${unit.pool}/"]
@@ -170,11 +172,19 @@ resource "aws_s3_bucket_policy" "multi_registers" {
       # Both keys absent: a blind overwrite. Every authority register, alias, domain binding and timer write is a
       # create or a compare-and-set (r4 Q18). Member and keeper hints are left to IAM and the code: they are inert (T9).
       {
+        Sid       = "DenyHeadFeedReplacement"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:PutObject"
+        Resource  = ["${local.multi_registers_arn}/headfeed/*"]
+        Condition = { Null = { "s3:if-match" = "false" } }
+      },
+      {
         Sid       = "DenyUnconditionalWrites"
         Effect    = "Deny"
         Principal = "*"
         Action    = "s3:PutObject"
-        Resource  = [for kind in ["head", "name", "alias", "route", "due", "named", "retry", "domain", "dropped", "parked-seal", "quarantine", "suspension", "terminal", "terminal-seal", "masking-mark"] : "${local.multi_registers_arn}/${kind}/*"]
+        Resource  = [for kind in ["head", "headfeed", "headfeed-state", "name", "alias", "route", "due", "named", "retry", "domain", "dropped", "parked-seal", "quarantine", "suspension", "terminal", "terminal-seal", "masking-mark"] : "${local.multi_registers_arn}/${kind}/*"]
         Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
       },
     ]

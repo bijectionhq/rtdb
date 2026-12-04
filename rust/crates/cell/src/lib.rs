@@ -86,6 +86,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 pub trait Logs: Send + Sync {
     fn of(&self, pool: &Pool) -> Result<PoolLog>;
 
+    fn pool_head_feed(&self, _pool: &Pool) -> Option<Arc<rtdb_log::head_feed::HeadFeed>> { None }
+
     /// The root cache shared with the opened databases that read this log's forks.
     fn parent_roots(&self) -> Option<Arc<ParentRoots>> {
         None
@@ -223,9 +225,10 @@ impl LogkeeperLogs {
             }
             Err(_) => ParentRoots::cached(),
         });
+        let heads = Arc::new(HeadRegisters(store));
         let tier = LogTier::new(
             port,
-            Arc::new(HeadRegisters(Arc::clone(&store))),
+            heads.clone(),
             members,
             cell.clone(),
             limits.quiet_ms,
@@ -235,6 +238,7 @@ impl LogkeeperLogs {
             Arc::clone(&parent_roots) as Arc<dyn RootFetch>,
         )
         .map_err(tier_error)?
+        .with_head_feed(Arc::new(rtdb_log::head_feed::HeadFeed::new(heads)))
         .with_cut_codec(rtdb_log::scoped_head::CutCodec {
             frame: rtdb_tx::log_entry::frame_evidence,
             root_time: head_evidence::cold_root_time,
@@ -269,6 +273,10 @@ impl Logs for LogkeeperLogs {
         let pool = pool_id(pool)?;
         let log = self.tier.log(&pool).map_err(tier_error)?;
         Ok(PoolLog::new(log, Arc::clone(&self.verifier), Some(self.limits), Scope { cell: self.cell_id.clone(), pool }).with_scoped_heads(self.tier.scoped_heads()))
+    }
+
+    fn pool_head_feed(&self, pool: &Pool) -> Option<Arc<rtdb_log::head_feed::HeadFeed>> {
+        (pool.as_str() == self.own.as_str()).then(|| self.tier.head_feed()).flatten()
     }
 
     fn parent_roots(&self) -> Option<Arc<ParentRoots>> {
@@ -341,5 +349,11 @@ impl RegisterStore for HeadRegisters {
                 Put::Conflict => Err(RegisterError::Lost),
             }
         })
+    }
+}
+
+impl rtdb_log::head_feed::FeedRegisters for HeadRegisters {
+    fn delete<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
+        Box::pin(async move { self.0.delete(key).await.map_err(register_error) })
     }
 }

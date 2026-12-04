@@ -179,6 +179,13 @@ impl LogTier {
         self
     }
 
+    pub fn with_head_feed(mut self, feed: Arc<crate::head_feed::HeadFeed>) -> Self {
+        Arc::get_mut(&mut self.registers).expect("the tier has not opened a log").feed = Some(feed);
+        self
+    }
+
+    pub fn head_feed(&self) -> Option<Arc<crate::head_feed::HeadFeed>> { self.registers.feed.clone() }
+
     pub fn scoped_heads(&self) -> Arc<ScopedHeadRegisters> { Arc::clone(&self.registers) }
 
     /// This process's client on `pool`'s heads and segments: the same client for the process's life. A client opened

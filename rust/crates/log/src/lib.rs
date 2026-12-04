@@ -9,6 +9,7 @@ pub mod db_log;
 pub mod limits;
 pub mod refusal;
 pub mod scoped_head;
+pub mod head_feed;
 pub mod seat_writer;
 pub mod signed_time;
 pub mod terminal;

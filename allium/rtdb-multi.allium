@@ -1152,6 +1152,11 @@ rule DisposeNativeApplication {
 -- A renewed certificate is installed into that same transport, and calls in flight finish on their connections.
 -- Each pool has one log handle for the life of the process, since Logkeeper holds a writer's state on its handle.
 -- See: cell/src/lib.rs (LogkeeperLogs, HeadRegisters, HintRegisters), log/src/keeper/tier.rs (keeper_discovery, keeper_directory, LogTier::refresh_keepers)
+-- A public head transition records a shard intent before its authority CAS.
+-- The intent names the condition and proposed head, and another writer or a watcher can finish it.
+-- Only a winning public CAS creates the next numbered entry on the database's head hash shard, with no gaps.
+-- A pending restore remains private until its exposure CAS.
+-- Each shard retains its last 8,192 entries and retires cursors below their exclusive floor.
 -- A pool watch lists bound names in the serving pool, admits each name for read, and reads their heads in a batch.
 -- Each database's watch cursor is the writer's last processed batch seal, qualified by its segment.
 -- The watch reports consecutive committed batches above each cursor from retained segments or the archive of covered segments.

@@ -140,6 +140,11 @@ A declared loss whose fence still reaches a quorum is refused `NotLost` and writ
 A pool move's `adopt` passes the old `End`'s version as `after`, so the successor's head versions continue the old pool's; every compare-and-set raises a head's version by exactly one.
 `Log::feed` reads a change feed back through the segment chain and answers `Feed::History { floor }` below it.
 
+Every public head transition is also published to the pool's head-change feed under the head register's hash shard.
+A recoverable shard intent precedes the authority CAS.
+A successful CAS gets the next create-only entry, and any caller that finds an unfinished intent can finish it.
+The oldest entries are deleted as the shard grows beyond 8,192 transitions.
+
 The node wires it in `cell::LogkeeperLogs`:
 - the keepers segments go on are chosen from the hints keepers publish under `hint/<cell>/` in the node's `--registers` store, of which the node re-reads only the leaves of its own hash points in each of its `--zones` every ten seconds (Logkeeper SCALE-v1.1 S6, S8), skipping draining keepers, and the mTLS transport reaches each at the address its hint names, with the node certificate;
 - fence certificates verify under `transport::CaIdentityVerifier` over the `--trust` anchors, the cell CA that issues the keepers' certificates with the keeper role, so no key is configured per keeper;

@@ -5,9 +5,11 @@ use bytes::Bytes;
 use logkeeper::{Condition, Log, RegisterError, RegisterStore, Tag, head_key};
 use logkeeper_contract::{BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadVersion, Lsn, ReadResult, Refusal, SegmentId, SegmentRef, Versioned};
 
-const TAG: &[u8] = b"rtdb/head-scope/v3\0";
+use crate::head_feed::HeadFeed;
 
-const RESTORE_TAG: &[u8] = b"rtdb/head-restore/v1\0";
+const TAG: &[u8] = b"rtdb/head-scope/v4\0";
+
+const RESTORE_TAG: &[u8] = b"rtdb/head-restore/v2\0";
 
 #[derive(Clone)]
 struct RestoreTurn {
@@ -40,7 +42,7 @@ struct PendingRestore<'a> {
 
 impl<'a> PendingRestore<'a> {
     fn decode(bytes: &'a [u8]) -> Option<Self> {
-        let bytes = bytes.strip_prefix(RESTORE_TAG)?;
+        let (_, bytes) = bytes.strip_prefix(RESTORE_TAG)?.split_first_chunk::<16>()?;
         let (retry, bytes) = bytes.split_first_chunk::<32>()?;
         let (epoch, bytes) = bytes.split_first_chunk::<8>()?;
         let (length, bytes) = bytes.split_first_chunk::<4>()?;
@@ -50,8 +52,9 @@ impl<'a> PendingRestore<'a> {
 
     fn encode(&self) -> Result<Bytes, RegisterError> {
         let length = u32::try_from(self.base.len()).map_err(|_| malformed())?;
-        let mut bytes = Vec::with_capacity(RESTORE_TAG.len() + 44 + self.base.len() + self.working.len());
+        let mut bytes = Vec::with_capacity(RESTORE_TAG.len() + 60 + self.base.len() + self.working.len());
         bytes.extend_from_slice(RESTORE_TAG);
+        bytes.extend_from_slice(uuid::Uuid::new_v4().as_bytes());
         bytes.extend_from_slice(&self.retry);
         bytes.extend_from_slice(&self.predecessor_epoch.to_be_bytes());
         bytes.extend_from_slice(&length.to_be_bytes());
@@ -67,7 +70,7 @@ impl<'a> PendingRestore<'a> {
     }
 }
 
-fn read_error(error: RegisterError) -> Refusal {
+pub(crate) fn read_error(error: RegisterError) -> Refusal {
     match error {
         RegisterError::Busy | RegisterError::Lost => Refusal::Busy,
         _ => Refusal::Unreachable,
@@ -115,16 +118,26 @@ pub struct CutCodec {
 pub struct ScopedHeadRegisters {
     store: Arc<dyn RegisterStore>,
     source: OnceLock<(Weak<Log>, CutCodec)>,
+    pub(crate) feed: Option<Arc<HeadFeed>>,
 }
 
 impl ScopedHeadRegisters {
-    pub fn new(store: Arc<dyn RegisterStore>) -> Self { Self { store, source: OnceLock::new() } }
+    pub fn new(store: Arc<dyn RegisterStore>) -> Self { Self { store, source: OnceLock::new(), feed: None } }
 
     pub fn bind_log(&self, log: &Arc<Log>, codec: CutCodec) {
         let _ = self.source.set((Arc::downgrade(log), codec));
     }
 
-    pub(crate) fn for_pool(&self) -> Self { Self::new(Arc::clone(&self.store)) }
+    pub(crate) fn for_pool(&self) -> Self {
+        Self { feed: self.feed.clone(), ..Self::new(Arc::clone(&self.store)) }
+    }
+
+    async fn write_head(&self, db: &DbRef, key: &str, bytes: Bytes, condition: Condition, publish: bool) -> Result<Tag, RegisterError> {
+        match &self.feed {
+            Some(feed) => feed.put(&db.pool, key, bytes, condition, publish).await,
+            None => self.store.put(key, bytes, condition).await,
+        }
+    }
 
     pub async fn read(&self, db: &DbRef) -> ReadResult<HeadObservation> {
         let key = head_key(db);
@@ -167,7 +180,8 @@ impl ScopedHeadRegisters {
             && pending.retry == retry && pending.base == pending.working
         {
             pending.base(db).ok_or(Refusal::Corrupted)?;
-            self.store.put(&key, Bytes::copy_from_slice(pending.base), Condition::Matches(tag)).await.map_err(read_error)?;
+            let (_, epoch, cut, raw) = decode(pending.base).ok_or(Refusal::Corrupted)?;
+            self.write_head(db, &key, encode(epoch, cut, raw), Condition::Matches(tag), false).await.map_err(read_error)?;
         }
         Ok(())
     }
@@ -182,7 +196,7 @@ impl ScopedHeadRegisters {
         }
         let pending = PendingRestore::decode(&bytes).ok_or(Refusal::Corrupted)?;
         let base = pending.base(db).ok_or(Refusal::Corrupted)?;
-        let (working, epoch, cut, _) = decode(pending.working).ok_or(Refusal::Corrupted)?;
+        let (working, epoch, cut, raw) = decode(pending.working).ok_or(Refusal::Corrupted)?;
         if pending.retry != retry || working.db != *db || working.version != expected
             || working.version <= base.version || !matches!(working.head, Head::Cold { .. })
         {
@@ -191,7 +205,7 @@ impl ScopedHeadRegisters {
         if base.version.0.checked_add(1) != Some(epoch) || cut != evidence {
             return Err(Refusal::Corrupted);
         }
-        self.store.put(&key, Bytes::copy_from_slice(pending.working), Condition::Matches(tag)).await.map_err(read_error)?;
+        self.write_head(db, &key, encode(epoch, cut, raw), Condition::Matches(tag), true).await.map_err(read_error)?;
         Ok(())
     }
 }
@@ -211,8 +225,9 @@ fn take_option<T, const N: usize>(bytes: &mut &[u8], parse: impl FnOnce([u8; N])
 }
 
 /// The Logkeeper head, writer installation epoch and cut evidence share a conditional put.
-fn decode(bytes: &[u8]) -> Option<(HeadRecord, u64, RecordedCut, &[u8])> {
-    let (encoded_epoch, mut record) = bytes.strip_prefix(TAG)?.split_first_chunk::<8>()?;
+pub(crate) fn decode(bytes: &[u8]) -> Option<(HeadRecord, u64, RecordedCut, &[u8])> {
+    let (_, bytes) = bytes.strip_prefix(TAG)?.split_first_chunk::<16>()?;
+    let (encoded_epoch, mut record) = bytes.split_first_chunk::<8>()?;
     let epoch = u64::from_be_bytes(*encoded_epoch);
     let time_micros = take_option(&mut record, i64::from_be_bytes)?;
     let frame_digest = take_option(&mut record, |field: [u8; 32]| field)?;
@@ -243,6 +258,13 @@ pub fn decode_head_record(bytes: &[u8]) -> Option<HeadRecord> {
     decode(bytes).map(|(record, _, _, _)| record)
 }
 
+pub(crate) fn record_for_feed(bytes: &[u8]) -> Option<HeadRecord> {
+    match PendingRestore::decode(bytes) {
+        Some(pending) => decode_head_record(pending.working),
+        None => decode_head_record(bytes),
+    }
+}
+
 fn put_option(out: &mut Vec<u8>, present: bool) {
     out.push(u8::from(present));
 }
@@ -250,6 +272,7 @@ fn put_option(out: &mut Vec<u8>, present: bool) {
 fn encode(epoch: u64, cut: RecordedCut, record: &[u8]) -> Bytes {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(TAG);
+    bytes.extend_from_slice(uuid::Uuid::new_v4().as_bytes());
     bytes.extend_from_slice(&epoch.to_be_bytes());
     put_option(&mut bytes, cut.time_micros.is_some());
     if let Some(time) = cut.time_micros { bytes.extend_from_slice(&time.to_be_bytes()); }
@@ -380,7 +403,7 @@ impl RegisterStore for ScopedHeadRegisters {
                     let epoch = base.version.0.checked_add(1).ok_or_else(malformed)?;
                     let working = encode(epoch, cut, &bytes);
                     let staged = PendingRestore { working: &working, ..pending }.encode()?;
-                    return self.store.put(key, staged, condition).await;
+                    return self.write_head(&next.db, key, staged, condition, false).await;
                 }
                 let current = &before.as_ref().ok_or_else(malformed)?.0;
                 let working = encode(next.version.0, cut, &bytes);
@@ -391,7 +414,7 @@ impl RegisterStore for ScopedHeadRegisters {
                 };
                 if let Some(base) = base {
                     let staged = PendingRestore { retry: turn.retry, predecessor_epoch: turn.predecessor_epoch, base, working: &working }.encode()?;
-                    return self.store.put(key, staged, condition).await;
+                    return self.write_head(&next.db, key, staged, condition, false).await;
                 }
             }
             let epoch = match (roll, before.as_ref(), &next.head) {
@@ -400,7 +423,7 @@ impl RegisterStore for ScopedHeadRegisters {
                 (Some(_), _, _) => return Err(RegisterError::Lost),
                 (None, _, _) => next.version.0,
             };
-            self.store.put(key, encode(epoch, cut, &bytes), condition).await
+            self.write_head(&next.db, key, encode(epoch, cut, &bytes), condition, true).await
         })
     }
 }
@@ -410,6 +433,20 @@ mod tests {
     use super::*;
     use logkeeper::MemoryRegisters;
     use logkeeper_contract::{CellId, DbId, EMPTY_CHAIN, PoolId, RootBasis};
+
+    #[test]
+    fn a_head_without_the_unique_write_tag_is_refused() {
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let record = HeadRecord {
+            db, version: HeadVersion(1), nonce: 0,
+            head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
+        };
+        let current = encode(1, RecordedCut::default(), &record.bytes());
+        let mut before_feed = b"rtdb/head-scope/v3\0".to_vec();
+        before_feed.extend_from_slice(&current[TAG.len() + 16..]);
+        assert_eq!(decode_head_record(&before_feed), None);
+        assert_eq!(decode_head_record(&current), Some(record));
+    }
 
     #[test]
     fn a_head_with_a_scope_but_without_the_recorded_cut_format_is_refused() {
