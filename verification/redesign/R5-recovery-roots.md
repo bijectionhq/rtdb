@@ -170,7 +170,7 @@ TLC checks 420 states and rejects publication before synchronization, a foreign 
 The model takes the exact-cut check and independent durable archive content as inputs.
 Hosted recovery can select an independently verified replay capture of the exact parked checkpoint.
 The directory publishes the capture and the recovery digest for its archive custody together, and each startup retains the selected capture before verifying that digest.
-[Verus](../verus/serving_replay_handoff/proof.rs) checks the production selection guard against a live holder, a changed checkpoint, a competing selection, and a replacement at the same block.
+[Verus](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/verification/verus/serving_replay_handoff/proof.rs) checks the production selection guard against a live holder, a changed checkpoint, a competing selection, and a replacement at the same block.
 The capture format preserves the existing encrypted replay closure, including the original ordered inputs by logical name.
 A new capture can authenticate the exact members of a pre-framing serving pack and write the same logical contents in the current framed format.
 The copy checks publication identity and envelope size before funding the complete framed inventory.
@@ -195,7 +195,7 @@ A parked installation can advance its serving archive after restore and preserve
 The old repair capture becomes eligible for retirement after selection advances and its admitted readers drain.
 [ArchiveEnvelopeReads](../tla/ArchiveEnvelopeReads.tla) checks that older archive envelopes can supply the same logical objects under a whole-object reservation and a current cache namespace.
 Accepted framed members support authenticated range observations independently of the disk cache fill plan.
-The [checkpoint-metadata Verus proofs](../verus/checkpoint_metadata/laws.rs) check the pack and journal bounds and exclude new admissions of the old metadata.
+The [checkpoint-metadata Verus proofs](https://github.com/bijectionhq/rtdb/blob/b1ee6c84d4cebbfdd417f00811b231011647da92/verification/verus/checkpoint_metadata/laws.rs) check the pack and journal bounds and exclude new admissions of the old metadata.
 The local replay pack configuration checks that new readers can open after erasure and rejects weakened guards for original readers, raw copies, descendants, the journal and restore. [Local replay pack configuration](../tla/RTDBReclaim-local-pack.cfg)
 The reopen witness first drains an admitted read, then opens the replacement after erasure. [Local replay pack checks](../rtdb/evidence/W3-local-pack-scopes-landed.md)
 Hosted versioned and unversioned storage still require provider-specific retirement authority for mixed packs.
@@ -340,7 +340,7 @@ This also works while a replacement is visible at the original pack path.
 Pack collection keeps mixed L0 packs, spill packs, unversioned packs and packs with only legacy path releases.
 The model assumes immutable version identities, monotone checkpoint publication and authoritative provider inventory.
 It abstracts the index decoder, directory transactions and snapshot execution.
-[Bounded pack model](../tla/HostedPackRetirement.tla) · [Retention arithmetic proof](../verus/checkpoint_metadata/proof.rs)
+[Bounded pack model](../tla/HostedPackRetirement.tla) · [Retention arithmetic proof](https://github.com/bijectionhq/rtdb/blob/b1ee6c84d4cebbfdd417f00811b231011647da92/verification/verus/checkpoint_metadata/proof.rs)
 
 Live provider qualification still needs rolling deployment evidence and the exact provider's listing, deletion and credential behavior.
 The hosted reaper role needs transactional puts confined to the cell's `~reference-revision/` rows in `deployment-names` and a deployment-table condition check for whole-residence disposal.
@@ -360,7 +360,7 @@ A fresh same-key observation of the tombstone and a verified never-versioned pol
 The marker prevents a delayed create-if-absent request from reviving the retired key even after the lineage reopens.
 Only whole-residence disposal can remove the tombstone, after publishing the residence's terminal fence and settling its outstanding uploads.
 The key vault already uses this type of conditional withdrawal with post-operation observations.
-[AWS conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html) · [Key vault implementation](../../rust/crates/multi/src/keys/s3.rs)
+[AWS conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html) · [Key vault implementation](https://github.com/bijectionhq/rtdb/blob/b1ee6c84d4cebbfdd417f00811b231011647da92/rust/crates/multi/src/keys/s3.rs)
 
 Provider status must be enforced for the lifetime of the residence.
 A versioning change between the preflight read and the conditional write could retain the original payload beneath the tombstone even if a later verification refuses settlement.
@@ -539,12 +539,12 @@ If the provider reports a missing or replaced publication after terminal authori
 Each installed writer grant has its own serving prefix, separate from checkpoint archives and from Directory-managed L0 collection.
 [RTDBServingPrefixRetirement](../multi/tla/RTDBServingPrefixRetirement.tla) checks that retirement removes the prefix only after the fence, the trim to an independent checkpoint, the absence of retained records from the grant, and the drain of its writes, and that it never reaches the successor's prefix.
 Each guard has a mutation that TLC rejects; the pending-preparation guard is implied by the retained-record guard in the model and is checked by Verus instead.
-[Verus](../verus/serving_prefix_retirement/proof.rs) checks the production guards for supersession, the scoped write horizon and the combined evidence.
+[Verus](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/verification/verus/serving_prefix_retirement/proof.rs) checks the production guards for supersession, the scoped write horizon and the combined evidence.
 
 ### Cell transfer attempts
 
 [RTDBCellTransferAttempts](../multi/tla/RTDBCellTransferAttempts.tla) checks that a transfer that meets conflicting immutable bytes moves to a fresh generation only after closing and draining its attempt, that only the selected prepared attempt and its receipt can be routed, and that disposal never reaches a selected generation.
-[Verus](../verus/cell_transfer_attempt/proof.rs) checks the production guards for closing, selection, activation and disposal.
+[Verus](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/verification/verus/cell_transfer_attempt/proof.rs) checks the production guards for closing, selection, activation and disposal.
 
 ## Open questions
 

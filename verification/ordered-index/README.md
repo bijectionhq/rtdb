@@ -21,7 +21,7 @@ An accepted model run establishes its invariants within the configured bounds.
 
 ### Runtime-installed format bindings
 
-The runtime attachment owns the profile and passes it to the exact snapshot store. [Serving attachment](../../rust/crates/multi/src/journal/hosted/storage.rs) · [Exact snapshot](../../rust/crates/multi/src/journal/hosted/storage/snapshot.rs)
+The runtime attachment owns the profile and passes it to the exact snapshot store. [Serving attachment](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/src/journal/hosted/storage.rs) · [Exact snapshot](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/src/journal/hosted/storage/snapshot.rs)
 Definition addressing binds that profile to a separate layout identity at the same definition generation. [Definition](../../rust/crates/ordered-index/src/lib.rs)
 Checkpoint admission and publication own the selected manifest's format, checksum, frontier, source count, and revision root. [Checkpoint](../../rust/crates/ordered-index/src/checkpoint.rs)
 Tree page opening owns the bounded fetch, digest, reachable page formats, and validation of each opened page against its reference. [Tree](../../rust/crates/ordered-index/src/tree.rs)

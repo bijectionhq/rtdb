@@ -1,6 +1,6 @@
 # RTDB multi in Bijection
 
-> Superseded by the control-plane cutover (`dev/doc/control-plane-cutover.md`) and Logkeeper `docs/endgame/SPEC-r4-authority.md` (SPEC revision 4): the directory records, directory CAS claims, leases and per-deployment activation described here are deleted. The head register `head/<pool>/<db>` names the writer, location is `route/<cell>/<name>` plus `rank`, and names live in the pool's `name/<pool>/<name>` registers (SPEC r4 §3 and §5.1). Kept as the record of the Bijection mapping.
+> Superseded by the control-plane cutover (`dev/doc/control-plane-cutover.md`) and Logkeeper [authority specification](https://github.com/bijectionhq/logkeeper/blob/1b70ea771670b4d2bbfd5f5058e2e665fe4edf01/docs/endgame/SPEC-r4-authority.md) (SPEC revision 4): the directory records, directory CAS claims, leases and per-deployment activation described here are deleted. The head register `head/<pool>/<db>` names the writer, location is `route/<cell>/<name>` plus `rank`, and names live in the pool's `name/<pool>/<name>` registers (SPEC r4 §3 and §5.1). Kept as the record of the Bijection mapping.
 
 How the endgame in [`allium/rtdb-multi.allium`](../../allium/rtdb-multi.allium) fits Bijection's hosting infrastructure, and what it lets Bijection retire.
 The staging of RTDB itself is [`rtdb-multi-plan.md`](rtdb-multi-plan.md); this page is the Bijection side of the same route.
@@ -92,7 +92,7 @@ Recovery drops the tip only when those still capable of supplying a timely origi
 The successor stays closed while the outcome is unknown.
 Recovery of a retained guarded tip records its commit on the predecessor quorum before copying the tip to a new ensemble.
 An interrupted copy can therefore recover the predecessor's selected outcome while the directory still names that predecessor.
-On 2026-11-23 Verus 0.2026.11.20.9da409b checked 12 items in the [guarded-tail recovery area](../../verification/verus/guarded_tail_recovery/area.json), and all 16 mutations failed at their declared laws.
+On 2026-11-23 Verus 0.2026.11.20.9da409b checked 12 items in the [guarded-tail recovery area](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/verification/verus/guarded_tail_recovery/area.json), and all 16 mutations failed at their declared laws.
 The checked Rust functions classify sealed and exact probe evidence, count each log slot once, decide the tail, and check the predecessor commit target and threshold.
 Source inspection traced log identity and digest binding and the await of predecessor recovery before either destination copy path.
 Durable log acknowledgments, authenticated log identity, exact digest equality, single-writer epoch ownership, and valid log clock bounds remain premises.
@@ -105,7 +105,7 @@ The audit also reports its process's rounded clock immediately after establishin
 The audit time includes probe latency and requires bounded clock uncertainty when compared with the writer's sample.
 
 **Proof checked on 2026-11-23.**
-Verus 0.2026.11.20.9da409b checked 11 items in the [original sync audit area](../../verification/verus/original_sync_audit/area.json) over the shipped Logkeeper decisions.
+Verus 0.2026.11.20.9da409b checked 11 items in the [original sync audit area](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/verification/verus/original_sync_audit/area.json) over the shipped Logkeeper decisions.
 The bound proof covers arbitrary observations for a valid recorded roster and quorum, including duplicate log replies and ties between different logs.
 The lookup proofs check exact reply coordinates, original sample admission, and selection of the carried digest for a resealed entry.
 All 17 controls failed at their expected laws, covering foreign and duplicate votes, equal and late cutoffs, a later sample from the same log, a weaker quorum, omitted ordering, copy and nonpositive votes, mismatched reply and lookup coordinates, lost carried digest, and missing server sample.
@@ -124,7 +124,7 @@ Use `rtdb-multi observe-writer` and `rtdb-multi move-observed-writer` when an op
 
 #### Log provenance evidence
 
-On 2026-11-23, TLC 2026.11.19.180144 (`bc1b506`) exhausted 19,954 distinct states of [`LogProvenance`](../../verification/tla/LogProvenance.tla) for one log stream, two retained entries, three writer epochs and two sample values.
+On 2026-11-23, TLC 2026.11.19.180144 (`bc1b506`) exhausted 19,954 distinct states of [`LogProvenance`](https://github.com/bijectionhq/rtdb/commit/448ca0d61b4f8f0f737d92e6e016d07a299fd645#diff-1bb14af68d53932db084027342bb3a11e8dfa5c7737a54361eafa17ba6a757a7) for one log stream, two retained entries, three writer epochs and two sample values.
 It checked five safety laws covering original-only sync observation, refusal to replace a local original at the same LSN and entry epoch, preservation through compaction, restoration on replay, and exact reports of local provenance and samples.
 Nine mutations failed their named laws.
 They bypassed overwrite protection, dropped provenance or the sample during compaction or replay, sampled a copy locally, imported its remote sample, resampled a replayed original, or reported a copy as original.

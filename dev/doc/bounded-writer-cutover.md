@@ -2,8 +2,8 @@
 
 Status: adopted by the owner on 2026-12-03 as a hard cutover.
 There is no backward compatibility: no production data exists, so on-disk formats, log records and public Rust APIs change freely.
-Governing design: Logkeeper `endgame-ideal/IDEAL.md` draft 4 §3–§5 (fold, read law, storage) and `docs/endgame/SPEC-r4-authority.md` (SPEC revision 4) §6 (GC by reachability) and §8.2 (what survives from revision 3), for steps W3-1 to W3-10.
-This contract was first written against revision 3 `SPEC.md` §6 and `docs/endgame/3-storage-engine.md` §2.2–2.10, which revision 4 supersedes; revision 4 keeps the fold, the read law and storage unchanged except where it names a change.
+Governing design: Logkeeper `endgame-ideal/IDEAL.md` draft 4 §3–§5 (fold, read law, storage) and [authority specification](https://github.com/bijectionhq/logkeeper/blob/1b70ea771670b4d2bbfd5f5058e2e665fe4edf01/docs/endgame/SPEC-r4-authority.md) (SPEC revision 4) §6 (GC by reachability) and §8.2 (what survives from revision 3), for steps W3-1 to W3-10.
+This contract was first written against revision 3 `SPEC.md` §6 and [storage engine design](https://github.com/bijectionhq/logkeeper/blob/1b70ea771670b4d2bbfd5f5058e2e665fe4edf01/docs/endgame/3-storage-engine.md) §2.2–2.10, which revision 4 supersedes; revision 4 keeps the fold, the read law and storage unchanged except where it names a change.
 This file is the contract every implementing lane writes against.
 Where it names a signature, implement that signature; where it names a deletion, delete.
 Compilation and tests run once, at the end of the cutover; until then, write code that is meant to compile against this contract and say in the commit body what you could not check.

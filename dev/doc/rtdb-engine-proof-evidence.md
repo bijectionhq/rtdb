@@ -74,7 +74,7 @@ The model runner rejects a closed run end and a read that drops the slice origin
 At baseline `5eba8e9ea`, a failing quantized reservation returned `rtdb/allocation-overflow` with child usage `18446744073709551615` and parent usage `0` on a 64-bit build.
 The regression uses accounting limits and reservation handles, with no allocation proportional to the requested size.
 The Lean model compares counters after a reservation call settles and assumes the rounded grant uses a positive quantum.
-The runner rejects omitting rollback and admitting a charge without the parent limit. [Memory-admission theorems](../../verification/lean/MemoryAdmission.lean) · [Native regression](../../rust/crates/types/tests/quantized_budget.rs)
+The runner rejects omitting rollback and admitting a charge without the parent limit. [Memory-admission theorems](../../verification/lean/MemoryAdmission.lean) · [Native regression](https://github.com/bijectionhq/rtdb/blob/4d8dee550d00afb12ac007f9b199717c412a6c5b/rust/crates/types/tests/quantized_budget.rs)
 
 The left join proof takes total predicates that read only the specified input side and return SQL `TRUE`, `FALSE` or unknown.
 It compares ordered lists of row occurrences, preserving multiplicity and null extension. [Outer join theorems](../../verification/lean/OuterJoin.lean) · [Optimizer regression](../../rust/crates/query/src/optimize.rs)
@@ -98,22 +98,22 @@ The runner rejects selecting occupied slugs, dropping recorded entries, and redu
 
 The Logkeeper theorems assume that seal replies represent recorded promises for the same log identities in a fixed ensemble and that later promise events replay with `max`.
 The rank theorem assumes a same-epoch seal reply covers the commit slot and proves a rank bound, leaving payload identity and completeness as separate obligations.
-The runner rejects writer admission without checking the promise and selecting the smaller reply rank. [Promise theorems](../../verification/multi/lean/ReplicaPromise.lean) · [Winner theorems](../../verification/multi/lean/RecoveryWinner.lean) · [Rust harnesses](../../rust/crates/logkeeper/tests/proofs.rs)
+The runner rejects writer admission without checking the promise and selecting the smaller reply rank. [Promise theorems](../../verification/multi/lean/ReplicaPromise.lean) · [Winner theorems](../../verification/multi/lean/RecoveryWinner.lean) · [Rust harnesses](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/logkeeper/tests/proofs.rs)
 
 The audit model assumes the same initialization digest, deterministic link function, and ordered retained records across online pages and the offline log.
 It treats unavailable replies as absent and counts one outcome per responding replica.
 It checks insufficient agreeing coverage separately from digest disagreement.
-The runner rejects resetting the chain at every page and accepting a matching digest without a quorum. [Audit theorems](../../verification/multi/lean/RetainedAudit.lean) · [Native audit tests](../../rust/crates/logkeeper/tests/contract.rs)
+The runner rejects resetting the chain at every page and accepting a matching digest without a quorum. [Audit theorems](../../verification/multi/lean/RetainedAudit.lean) · [Native audit tests](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/logkeeper/tests/contract.rs)
 
 The retirement model projects the promised epoch and terminal bit, with distinct addressed replicas and a per-replica settlement outcome.
 It assumes the compacted snapshot covers the preceding events and is followed by the original ordered suffix.
-The runner rejects dropping the marker during compaction and declaring completion after any one replica reports settlement. [Retirement theorems](../../verification/multi/lean/TerminalLog.lean) · [Native segment tests](../../rust/crates/logkeeper/tests/segments.rs) · [Native retry test](../../rust/crates/logkeeper/tests/faults.rs)
+The runner rejects dropping the marker during compaction and declaring completion after any one replica reports settlement. [Retirement theorems](https://github.com/bijectionhq/rtdb/commit/1bed572636cbea3fc1e1896a48ad5fa632fa2f72#diff-8bf627e37d9a10e6919472c58e14c7fa4826f5e36a2737f0e284de2c0f3ce636) · [Native segment tests](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/logkeeper/tests/segments.rs) · [Native retry test](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/logkeeper/tests/faults.rs)
 
 The worker-loss fixture keeps MinIO, the in-memory directory, local key files, the gateway, and three fsync-enabled log replicas available.
 Replacement compute nodes get fresh cache directories.
 With a configured 1.5-second lease, the first integrated Multi run based on `e06764b1f` measured 1.58, 1.59, and 1.47 seconds from initiating worker loss to verifying the first recovered query results.
 The run after prepared replay landed at `773adfde9` measured 1.65, 1.73, and 1.56 seconds in the same fixture.
-These are local observations with a small checkpoint and suffix. [S3 fixture](../../rust/crates/multi/tests/s3.rs) · [Cell configuration](../../rust/crates/multi/tests/common/mod.rs)
+These are local observations with a small checkpoint and suffix. [S3 fixture](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/tests/s3.rs) · [Cell configuration](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/tests/common/mod.rs)
 
 The classic fixture keeps one Kafka broker and MinIO available, uses one partition in each precreated topic, and leaves the topic data and S3 checkpoint in place.
 It verifies that all three RTDB processes exited after `SIGKILL` before starting a replacement with a fresh cache path.
@@ -506,7 +506,7 @@ Its counterexample shows that equal epoch labels alone permit distinct records w
 
 The log model derives that premise over arbitrary traces from an empty log.
 It assumes a slot is originated at most once for its complete identity, copies preserve the record, and discarding replica coverage leaves the mathematical history of originations available to the proof.
-The comparison assumes both run indexes describe their retained entries. [Retained-log proof](../../verification/multi/lean/RetainedLog.lean)
+The comparison assumes both run indexes describe their retained entries. [Retained-log proof](https://github.com/bijectionhq/rtdb/commit/ecc0578f3ab055f84f02d896f0d7bed7b9b869ad#diff-1fb780302af1c0abb8b3a365277524452cf0065d4efacc1963cf24e774363b2c)
 
 Run the abstract multi lane with Lean 4.36.0 and TLC 1.7.4 from the repository root.
 It checks the ledger's catalog coverage, compiles the Lean source, and reruns all 14 bounded configurations, including the expected violations and reachability trace.
@@ -590,7 +590,7 @@ It acknowledges an update and a delete above the checkpoint, loses a log and the
 The new writer sees the full bitemporal history and ordered tail, then accepts a new write after losing a second original log.
 TLC checks that a checkpoint and the selected ensemble still cover every acknowledged slot through interrupted publication, trim, and replacement.
 Allowing replacement before the entire sealed suffix is copied, or trimming before checkpoint publication, breaks that invariant.
-The model abstracts each durable ensemble to a contiguous prefix and uses the existing quorum and checkpoint recovery premises. [TLA+ model](../../verification/multi/tla/RTDBLogReplacement.tla) · [Cell tests](../../rust/crates/multi/tests/cell.rs)
+The model abstracts each durable ensemble to a contiguous prefix and uses the existing quorum and checkpoint recovery premises. [TLA+ model](https://github.com/bijectionhq/rtdb/commit/cf6d040b3e8f9fb7d55048b9539ceb1eca6fd6fd#diff-1f4905a4d0e8a3ef6bef2b911273d86c9c16fb305aca5e4d7a52089196b2612f) · [Cell tests](https://github.com/bijectionhq/rtdb/blob/57fd618d5fd5eda05fe37364dcf54883e28348e3/rust/crates/multi/tests/cell.rs)
 
 ### Provider-backed interruption tests
 
@@ -600,7 +600,7 @@ The restore test loses the fence reply, removes the serving objects, then interr
 A later restore recovers the original checkpoint and bitemporal tail.
 The deletion fixture puts an object into the fenced prefix after the first empty observation and verifies that the key survives until a new observation sequence succeeds.
 The tests exercise real S3 object requests with local directory and logkeeper processes.
-They supply a fixture task identity for hosted storage ownership and exercise the deletion interval with controlled timestamps. [Move and restore tests](../../rust/crates/multi/tests/cell.rs) · [Deletion tests](../../rust/crates/multi/tests/s3.rs) · [Deletion model](../../verification/multi/tla/RTDBDeletion.tla)
+They supply a fixture task identity for hosted storage ownership and exercise the deletion interval with controlled timestamps. [Move and restore tests](https://github.com/bijectionhq/rtdb/blob/57fd618d5fd5eda05fe37364dcf54883e28348e3/rust/crates/multi/tests/cell.rs) · [Deletion tests](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/tests/s3.rs) · [Deletion model](../../verification/multi/tla/RTDBDeletion.tla)
 
 ### Batched catalog reader admissions
 
@@ -618,4 +618,4 @@ Requests for the same name share an ordered queue.
 The native test pauses a real storage admission after its directory CAS and verifies that a different deployment on the same node opens, writes, and reads while the first stays paused.
 TLC checks progress for the second deployment even if the first remains blocked, and prohibits publication after the catalog owner observes shutdown.
 Serial preparation and unfenced late publication produce counterexamples.
-The progress argument assumes a free preparation slot, successful backing services for the independent deployment, and fair execution. [TLA+ model](../../verification/multi/tla/RTDBPlacedOpen.tla) · [Native regression](../../rust/crates/multi/tests/cell.rs)
+The progress argument assumes a free preparation slot, successful backing services for the independent deployment, and fair execution. [TLA+ model](../../verification/multi/tla/RTDBPlacedOpen.tla) · [Native regression](https://github.com/bijectionhq/rtdb/blob/57fd618d5fd5eda05fe37364dcf54883e28348e3/rust/crates/multi/tests/cell.rs)

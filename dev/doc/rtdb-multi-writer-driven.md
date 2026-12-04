@@ -117,7 +117,7 @@ The separate custodian identity is deleted.
 **Signed history.** `rtdb-logkeeper::history` provides `LogTrustAnchor`, `LogId`, `AuthenticatedCut`, `HistoryInclusion`, `HistoryArchive` and `VerifiedLeaf`. Every `verify` takes the anchor. RTDB never sees keys, ensembles or signatures.
 `AuthenticatedCut::verified_genesis_digest` verifies the cut against that anchor and returns the first genesis digest.
 The hosted Flight adapter contract uses this 32-byte digest as the cut database id.
-A stream keeps its original genesis through keeper repair and writer turnover. [Signed cut accessor](../../rust/crates/logkeeper/src/history.rs)
+A stream keeps its original genesis through keeper repair and writer turnover. [Signed cut accessor](https://github.com/bijectionhq/rtdb/blob/6d79df6c432278347f527ede36cdc5b80bb05295/rust/crates/logkeeper/src/history.rs)
 
 **One log, one engine.** The hosted cell (`rtdb-multi`) stops hosting the default engine over its own log providers. It hosts the same `MultiDatabase`/`MultiServing` engine as server Multi:
 - Each tenant deployment is one stream on the cell's keepers.

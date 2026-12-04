@@ -42,7 +42,7 @@ The installed successor admits copied reservation identities only within that au
 It orders the inherited slot's fence before fresh receiver admission under the successor namespace.
 The installed same-history path remains unexecuted.
 
-Current source paths are [Multi intake](../../rust/crates/multi/src/logs.rs), [node submit and await](../../rust/crates/node/src/node.rs), [session basis](../../rust/crates/node/src/session.rs), and [installed progress](../../rust/crates/replication/src/driver.rs).
+The source for this design includes [Multi intake](https://github.com/bijectionhq/rtdb/blob/81585e97231ab4974b27d7a151fa4dc6a24ef4f2/rust/crates/multi/src/logs.rs), [node submit and await](../../rust/crates/node/src/node.rs), [session basis](../../rust/crates/node/src/session.rs), and [installed progress](../../rust/crates/replication/src/driver.rs).
 
 ## Placement and freshness
 
@@ -114,7 +114,7 @@ Repeat with a stale route, a failed trim authorization and an explicit older bas
 
 See [the fixed-ensemble recovery evidence](../../dev/doc/rtdb-recovery-properties.md).
 
-Current paths are [lease renewal](../../rust/crates/multi/src/lease.rs), [read fence](../../rust/crates/multi/src/agent.rs), [logkeeper client](../../rust/crates/logkeeper/src/client/mod.rs), and [journal state](../../rust/crates/logkeeper/src/server/state.rs).
+The source for this design includes [lease renewal](https://github.com/bijectionhq/rtdb/blob/81585e97231ab4974b27d7a151fa4dc6a24ef4f2/rust/crates/multi/src/lease.rs), [read fence](../../rust/crates/multi/src/agent.rs), [logkeeper client](https://github.com/bijectionhq/rtdb/blob/81585e97231ab4974b27d7a151fa4dc6a24ef4f2/rust/crates/logkeeper/src/client/mod.rs), and [journal state](https://github.com/bijectionhq/rtdb/blob/81585e97231ab4974b27d7a151fa4dc6a24ef4f2/rust/crates/logkeeper/src/server/state.rs).
 
 ## Recovery roots and upstream acknowledgement
 

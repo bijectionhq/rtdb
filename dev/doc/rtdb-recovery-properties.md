@@ -23,12 +23,12 @@ A three-member ensemble requires a quorum of two.
 Durable Logkeeper replies assume successful log sync, and quorum votes must come from distinct, correctly bound logs admitted to the ensemble.
 A process restarted with its old log and an empty process listening on the old address are separate model transitions.
 In multi mode, the durable log contains resolved transactions on Logkeepers and the writer's intake is in memory.
-Kafka inputs alone cannot reconstruct that log. [Log wiring](../../rust/crates/multi/src/logs.rs#L83-L119) · [Quorum and address resolution](../../rust/crates/multi/src/deployment.rs#L192-L217) · [Process startup](../../rust/crates/multi/src/process.rs#L151-L159)
+Kafka inputs alone cannot reconstruct that log. [Log wiring](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/multi/src/logs.rs#L83-L119) · [Quorum and address resolution](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/multi/src/deployment.rs#L192-L217) · [Process startup](../../rust/crates/multi/src/process.rs#L151-L159)
 
 Model the `COMMIT ASYNC` receipt, durable quorum commit, and synchronous success observed by a client as distinct events.
 An async receipt can precede durable commit and its pending write may disappear with the writer.
 A quorum-committed command whose reply was lost must survive, even though the client can be uncertain of its outcome.
-An unacknowledged, uncommitted write may be kept or discarded by recovery under the protocol rules. [Commit modes](../../rust/crates/node/src/session.rs#L420-L450) · [Quorum receipts](../../rust/crates/logkeeper/src/client/writer.rs#L299-L339) · [Multi Allium spec](../../allium/rtdb-multi.allium)
+An unacknowledged, uncommitted write may be kept or discarded by recovery under the protocol rules. [Commit modes](../../rust/crates/node/src/session.rs#L420-L450) · [Quorum receipts](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/logkeeper/src/client/writer.rs#L299-L339) · [Multi Allium spec](../../allium/rtdb-multi.allium)
 
 ## Safety properties
 
@@ -79,7 +79,7 @@ The suffix excludes `c` and ends at `b`.
 Use the initial empty state when no checkpoint has been published.
 Fixed logical records are enough for the first model.
 Later extensions can model bitemporal history and authorized erasure, fork lineage, and reclamation of objects shared by multiple deployments.
-Relevant implementation paths include [writer recovery](../../rust/crates/logkeeper/src/client/writer.rs#L105-L226), [recovery decisions](../../rust/crates/logkeeper/src/client/recovery.rs#L24-L68), [activation and trimming](../../rust/crates/multi/src/agent.rs#L240-L333), [checkpoint publication](../../rust/crates/multi/src/agent.rs#L575-L608), [snapshot opening](../../rust/crates/multi/src/agent.rs#L544-L563), and [gateway retry](../../rust/crates/multi/src/session.rs#L311-L345).
+Relevant implementation paths include [writer recovery](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/logkeeper/src/client/writer.rs#L105-L226), [recovery decisions](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/logkeeper/src/client/recovery.rs#L24-L68), [activation and trimming](../../rust/crates/multi/src/agent.rs#L240-L333), [checkpoint publication](../../rust/crates/multi/src/agent.rs#L575-L608), [snapshot opening](../../rust/crates/multi/src/agent.rs#L544-L563), and [gateway retry](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/multi/src/session.rs#L311-L345).
 
 ### Failure cases that should be reachable
 
@@ -105,7 +105,7 @@ Treat recovery time as a separate staging measurement.
 Time the first correct read at a defined basis, the first successful synchronous write, and the return to warm latency under a concurrent workload.
 Record the costs of lease expiry, placement and queueing, log reopen, checkpoint request count, replay bytes, and hot-cache refill.
 Use remote S3 and a production-like directory with a client ledger of acknowledged operations independent of the failed workers.
-The existing local benchmark verifies one killed writer with surviving nodes and batches of reconnecting clients. [Load harness](../../rust/crates/multi/tests/load.rs#L141-L225) · [Reported results](rtdb-multi-plan.md#L530-L560)
+The existing local benchmark verifies one killed writer with surviving nodes and batches of reconnecting clients. [Load harness](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/multi/tests/load.rs#L141-L225) · [Reported results](rtdb-multi-plan.md#L530-L560)
 
 ## Verification plan
 
@@ -135,7 +135,7 @@ The existing local benchmark verifies one killed writer with surviving nodes and
 
 Keep the first model faithful to the implementation where the Allium target runs ahead of it.
 The Allium `RecoverTail` rule calls for verifying a checkpoint-anchored hash chain, while the Rust winner is selected by synced epoch and last LSN and replica digest comparison is a separate audit over a common retained interval.
-The first model should expose the actual assumptions of that selection and leave a checkpoint-anchored digest as a possible extension. [Allium target](../../allium/rtdb-multi.allium#L1014-L1040) · [Rust selection](../../rust/crates/logkeeper/src/client/writer.rs#L197-L220) · [Retained audit](../../rust/crates/multi/src/admin.rs#L726-L735)
+The first model should expose the actual assumptions of that selection and leave a checkpoint-anchored digest as a possible extension. [Allium target](../../allium/rtdb-multi.allium#L1014-L1040) · [Rust selection](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/logkeeper/src/client/writer.rs#L197-L220) · [Retained audit](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/multi/src/admin.rs#L726-L735)
 
 Turbopuffer is a reference for treating cache warmth separately from durability and minimizing the work on a cold read.
 For RTDB, keep Logkeeper quorum commits and use those ideas to guide bounded warming and cold-read measurements. [turbopuffer architecture](https://turbopuffer.com/docs/architecture) · [Warm cache](https://turbopuffer.com/docs/warm-cache)
@@ -229,7 +229,7 @@ The current process opens and locks the log before claiming membership.
 The client associates the endpoint with the durable log ID and verifies each new session before sending commands.
 The log checks the target identity on bound commands before acting.
 Activation identifies a set of logs and its quorum size, allowing different routes to the same membership.
-Recovery, ordinary appends, serving checks, replica repair and retention use that same connection boundary. [Connection](../../rust/crates/logkeeper/src/client/connection.rs) · [Ensemble](../../rust/crates/logkeeper/src/client/ensemble.rs)
+Recovery, ordinary appends, serving checks, replica repair and retention use that same connection boundary. [Connection](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/logkeeper/src/client/connection.rs) · [Ensemble](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/logkeeper/src/client/ensemble.rs)
 
 ### Log identity and retirement
 

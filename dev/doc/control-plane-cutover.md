@@ -1,7 +1,7 @@
 # Control-plane cutover
 
 This note records the hard cutover of RTDB's control plane to the endgame design.
-The governing design is Logkeeper `docs/endgame/SPEC-r4-authority.md` (SPEC revision 4) and `endgame-ideal/IDEAL.md` draft 4, and the interface is Logkeeper `docs/endgame/CONTRACT.md` revision 7.
+The governing design is Logkeeper [authority specification](https://github.com/bijectionhq/logkeeper/blob/1b70ea771670b4d2bbfd5f5058e2e665fe4edf01/docs/endgame/SPEC-r4-authority.md) (SPEC revision 4) and `endgame-ideal/IDEAL.md` draft 4, and the interface is Logkeeper [contract](https://github.com/bijectionhq/logkeeper/blob/0fa48e380e547b7df146ec6d90ad719480e34a79/docs/endgame/CONTRACT.md) revision 7.
 The cutover first landed against `SPEC.md` revision 3 and `CONTRACT.md` revision 2, which revision 4 supersedes: the sections up to "Erasure deadlines of parked databases" record that work as history, and the "Draft 4" sections record the move to revision 4.
 Nothing here was built or tested. Verification runs at the end, after the storage cutover (rtdb-3c) lands.
 
