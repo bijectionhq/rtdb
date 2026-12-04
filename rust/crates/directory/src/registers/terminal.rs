@@ -13,9 +13,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Db, Registers, Tagged, cas, component, read};
+use super::{Db, Tagged, cas, component, read};
 use crate::Cell;
-use crate::store::{Put, Tag};
+use crate::store::{ConditionalStore, Put, Tag};
 use rtdb_types::Result;
 
 /// A position of the database's history and the time RTDB recorded there.
@@ -67,8 +67,8 @@ pub enum Begin {
 }
 
 /// The drop of a terminally sealed database, as its register records it, which a disposal of a sealed database requires
-/// besides its head. Only a read or a write of the register gives one ([`Registers::terminal_dropped`],
-/// [`Registers::drop_terminal`]).
+/// besides its head. Only a read or a write of the register gives one ([`TerminalRegisters::terminal_dropped`],
+/// [`TerminalRegisters::drop_terminal`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerminalDropped {
     decision: TerminalDecision,
@@ -128,7 +128,11 @@ impl TerminalRecord {
     }
 }
 
-impl Registers {
+pub struct TerminalRegisters<'a> {
+    pub(super) store: &'a dyn ConditionalStore,
+}
+
+impl TerminalRegisters<'_> {
     pub fn terminal_key(cell: &Cell, db: Db) -> Result<String> {
         component("cell", cell.as_str())?;
         Ok(format!("terminal/{cell}/{db}"))
@@ -136,7 +140,7 @@ impl Registers {
 
     /// `db`'s terminal register, as the control plane last wrote it.
     pub async fn terminal(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<TerminalRecord>>> {
-        read(self.store.as_ref(), &Self::terminal_key(cell, db)?).await
+        read(self.store, &Self::terminal_key(cell, db)?).await
     }
 
     /// The drop `db`'s terminal register records, read now; `None` unless it records one.
@@ -160,7 +164,7 @@ impl Registers {
 
     /// The control plane's CAS on `terminal/<cell>/<db>` (absent `observed`: create-only).
     pub async fn put_terminal(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &TerminalRecord) -> Result<Put> {
-        cas(self.store.as_ref(), &Self::terminal_key(cell, db)?, observed, record).await
+        cas(self.store, &Self::terminal_key(cell, db)?, observed, record).await
     }
 }
 

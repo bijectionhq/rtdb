@@ -53,7 +53,7 @@ impl LogEnded {
         if !decided {
             return Self::checked(db, EndWitness::Drop(head));
         }
-        let dropped = registers.terminal_dropped(cell, Db(db)).await?.ok_or_else(|| not_ended(db))?;
+        let dropped = registers.terminals().terminal_dropped(cell, Db(db)).await?.ok_or_else(|| not_ended(db))?;
         Self::checked(db, EndWitness::Terminal { head, dropped: &dropped })
     }
 
@@ -127,9 +127,9 @@ mod tests {
         let db = Uuid::from_u128(1);
         let head = decided_head();
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code, NOT_ENDED, "no register");
-        registers.put_terminal(&cell, Db(db), None, &TerminalRecord::Sealed(decision())).await.unwrap();
+        registers.terminals().put_terminal(&cell, Db(db), None, &TerminalRecord::Sealed(decision())).await.unwrap();
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code, NOT_ENDED, "sealed, never dropped");
-        let dropped = registers.drop_terminal(&cell, Db(db)).await.unwrap().expect("a sealed decision drops");
+        let dropped = registers.terminals().drop_terminal(&cell, Db(db)).await.unwrap().expect("a sealed decision drops");
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap().end(), Lsn(3));
         assert_eq!(LogEnded::checked(db, EndWitness::Terminal { head: &head, dropped: &dropped }).unwrap().end(), Lsn(3));
         let other = end(terminal(TerminalMemo { successor: Uuid::from_u128(10), capture_digest: [7; 32] }.encode().bytes().clone()));

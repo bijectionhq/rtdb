@@ -546,6 +546,10 @@ impl Registers {
 
     pub fn store(&self) -> &Arc<dyn ConditionalStore> { &self.store }
 
+    pub fn terminals(&self) -> terminal::TerminalRegisters<'_> {
+        terminal::TerminalRegisters { store: self.store.as_ref() }
+    }
+
     // route/<cell>/<name>
 
     pub fn route_key(cell: &Cell, name: &str) -> Result<String> {

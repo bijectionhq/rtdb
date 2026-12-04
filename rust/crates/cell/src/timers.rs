@@ -434,7 +434,7 @@ impl Runner {
     async fn backstop_disposal(&self, db: Db, head: Option<&Head>) -> Result<()> {
         let Some(Head::End { cause: EndCause::Terminal { memo, .. }, .. }) = head else { return Ok(()) };
         // A terminal seal's decision is disposed of only after its drop: until its register reads `Dropped`, no marker.
-        if !memo.is_empty() && self.registers.terminal_dropped(&self.cell(), db).await?.is_none() { return Ok(()); }
+        if !memo.is_empty() && self.registers.terminals().terminal_dropped(&self.cell(), db).await?.is_none() { return Ok(()); }
         match self.requests.disposed(db).await {
             Ok(true) => Ok(()),
             Ok(false) => self.registers.arm(&disposal_marker(&self.pool, db), self.me.node.as_str()).await,

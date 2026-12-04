@@ -1864,7 +1864,7 @@ async fn a_terminal_seals_database_is_disposed_only_after_its_drop() {
     registers.clear(&early).await.expect("clear");
 
     assert_eq!(x.lifecycle.drop_name("n").await.expect("drop"), Outcome::Done);
-    assert!(registers.terminal_dropped(&Cell::new("c"), db).await.expect("register").is_some(), "the drop moved the register");
+    assert!(registers.terminals().terminal_dropped(&Cell::new("c"), db).await.expect("register").is_some(), "the drop moved the register");
     fire_disposals(&registers, &runner, &p, db).await;
     assert_eq!(*storage.disposed.lock(), vec![db], "disposed after its drop");
 }

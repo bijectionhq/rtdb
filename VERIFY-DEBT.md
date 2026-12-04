@@ -217,6 +217,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(index): SketchImages owns the sketch page lifecycle` (codex-bcat): built: no. Run `cargo check --locked -p rtdb-index --tests`, `cargo test --locked -p rtdb-index sketch_page`, `cargo test --locked -p rtdb-index a_change_of_statistics_alone_renames_the_stats_page_and_keeps_the_schema_page` and `cargo test --locked -p rtdb-index a_clear_of_the_sketches_brings_a_replica_that_cannot_read_them_back_to_its_writers_image`.
 - `refactor(index): TopTables owns top-page table entries` (codex-bcat): built: no. Run `cargo check --locked -p rtdb-index --tests`, `cargo test --locked -p rtdb-index a_tables_custody_index_joins_its_live_files_and_survives_install`, `cargo test --locked -p rtdb-index catalog_delta_life_edges` and `cargo test --locked -p rtdb-index removal_checks_cold_tables_and_preserves_every_lifetime_on_refusal`.
 - `refactor(directory): separate shared register I/O from the register holder` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory --tests` and `cargo test --locked -p rtdb-directory --lib registers::`.
+- `refactor(directory): split out terminal registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-cell -p rtdb-db --tests`, `cargo test --locked -p rtdb-directory --lib registers::terminal` and `cargo test --locked -p rtdb-db --lib a_terminally_sealed_database_is_disposed`.
 
 ## Regressions
 

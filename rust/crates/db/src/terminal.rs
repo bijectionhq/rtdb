@@ -53,7 +53,7 @@ pub async fn seal_terminal(registers: &Registers, cell: &Cell, log: &DatabaseLog
     -> Result<TerminalReply>
 {
     let db = Db(log.database());
-    let current = registers.terminal(cell, db).await?;
+    let current = registers.terminals().terminal(cell, db).await?;
     if mode == TerminalMode::ReplayOnly {
         return Ok(match current.as_ref().and_then(|record| record.value.replay()) {
             Some(stands) if *stands == decision => TerminalReply::Sealed(*stands),
@@ -68,7 +68,7 @@ pub async fn seal_terminal(registers: &Registers, cell: &Cell, log: &DatabaseLog
         Begin::Resume => current.ok_or_else(busy)?,
         Begin::Decide => {
             let record = TerminalRecord::Deciding(decision);
-            match registers.put_terminal(cell, db, current.as_ref().map(|current| &current.tag), &record).await? {
+            match registers.terminals().put_terminal(cell, db, current.as_ref().map(|current| &current.tag), &record).await? {
                 Put::Applied(tag) => Tagged { value: record, tag },
                 Put::Conflict => return Err(busy()),
             }
@@ -107,7 +107,7 @@ async fn refuse(registers: &Registers, cell: &Cell, db: Db, deciding: &Tagged<Te
 
 async fn settle(registers: &Registers, cell: &Cell, db: Db, observed: &Tagged<TerminalRecord>, next: Option<TerminalRecord>) -> Result<()> {
     let next = next.ok_or_else(|| Anomaly::fault("rtdb/terminal-register", "A terminal register settles only a decision being decided"))?;
-    match registers.put_terminal(cell, db, Some(&observed.tag), &next).await? {
+    match registers.terminals().put_terminal(cell, db, Some(&observed.tag), &next).await? {
         Put::Applied(_) => Ok(()),
         // A retry of the same decision settled it first; the next request reads what it wrote.
         Put::Conflict => Ok(()),
@@ -202,7 +202,7 @@ mod tests {
         let x = parked().await;
         let sealed = decision(2, 0);
         assert_eq!(x.ask(sealed, TerminalMode::Order).await, TerminalReply::Sealed(sealed));
-        x.registers.drop_terminal(&x.cell, Db(x.log.database())).await.unwrap().expect("a sealed decision drops");
+        x.registers.terminals().drop_terminal(&x.cell, Db(x.log.database())).await.unwrap().expect("a sealed decision drops");
         assert_eq!(x.ask(sealed, TerminalMode::ReplayOnly).await, TerminalReply::Sealed(sealed));
         let head = x.log.head().await.unwrap();
         assert!(crate::LogEnded::read(&x.registers, &x.cell, x.log.database(), &head.value).await.is_ok(),
