@@ -496,9 +496,6 @@ pub trait Log: Send + Sync {
     /// The identity stored in the opened native replica log, if it has a lineage header.
     fn log_lineage(&self) -> Option<uuid::Uuid> { None }
     fn shared(&self) -> Option<&dyn SharedLog> { None }
-    fn needs_published_recovery_checkpoint(&self) -> bool { false }
-    /// This replica log confers offload access only through a delivered payload permit.
-    fn requires_replica_payload_permit(&self) -> bool { false }
     /// Publishes a detached body under the replica path's custody.
     async fn publish_replica_payload(
         &self, store: &dyn crate::ObjectStore, key: &crate::ObjectKey, body: Bytes,
@@ -510,8 +507,6 @@ pub trait Log: Send + Sync {
     async fn confirms_recovery_checkpoint(&self, _block: i64, _through: LogOffset, _root: [u8; 32]) -> Result<bool> {
         Ok(false)
     }
-    /// This replica log requires accepted uploads to bind the exact catalog bytes.
-    fn requires_checkpoint_digest(&self) -> bool { false }
     /// The writable local log holds its exclusive file lock for the lifetime of its writer.
     fn has_exclusive_file_writer(&self) -> bool { false }
     /// The reopened log retains its synced prefix, and reads expose only that durable history.

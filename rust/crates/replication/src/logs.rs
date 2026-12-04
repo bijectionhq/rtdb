@@ -651,10 +651,6 @@ impl PartitionLogs {
             Some(observed.unwrap_or_else(|| fingerprint(bytes)))
         } else { None };
         let oversized = matches!(&envelope.message, ReplicaBody::OversizedMessage(_));
-        if oversized && self.replica.requires_replica_payload_permit() && record.replica_objects.is_none() {
-            return Err(Anomaly::fault("rtdb.replication/oversized-delivery",
-                "The hosted replica returned a pointer without its payload permit"));
-        }
         let oversized_delivery = oversized.then_some(record);
         Ok(DecodedReplica::Known(ReplicaRecord { metadata, envelope: Arc::new(envelope), reservation, fingerprint, link, oversized_delivery }))
     }
