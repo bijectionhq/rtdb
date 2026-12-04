@@ -512,7 +512,7 @@ impl Expr {
 
     pub fn validate_columns(&self, columns: &BTreeSet<ColumnId>) -> Result<()> {
         crate::validate_equality_expression(self)?;
-        for missing in self.referenced_columns().difference(columns) {
+        if let Some(missing) = self.referenced_columns().difference(columns).next() {
             return Err(Anomaly::fault("rtdb.plan/unbound-column", format!("Column {} is outside the input schema", missing.0)));
         }
         let mut failure = None;

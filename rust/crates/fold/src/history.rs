@@ -133,7 +133,7 @@ pub enum Stepped {
 pub enum StepError<M: Machine> {
     Gap { cut: u64, at: u64 },
     Regressed,
-    Retry { state: Folded<M>, cause: M::Retry },
+    Retry { state: Box<Folded<M>>, cause: M::Retry },
     Invalid(M::Invalid),
 }
 
@@ -167,7 +167,7 @@ pub fn step<M: Machine>(
 
     let prepared = match state.machine.prepare(batch) {
         Ok(prepared) => prepared,
-        Err(cause) => return Err(StepError::Retry { state, cause }),
+        Err(cause) => return Err(StepError::Retry { state: Box::new(state), cause }),
     };
     state.machine = state
         .machine

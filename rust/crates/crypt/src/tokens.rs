@@ -523,7 +523,7 @@ impl TokenAuthority {
             (1, generation) => Some(generation),
             _ => return Err(invalid()),
         };
-        let contributors = bytes.chunks_exact(48).map(|entry| {
+        let contributors = bytes.as_chunks::<48>().0.iter().map(|entry| {
             (entry[..16].try_into().expect("group width"), entry[16..].try_into().expect("occurrence width"))
         }).collect::<Vec<([u8; 16], [u8; 32])>>();
         if contributors.windows(2).any(|pair| pair[0] >= pair[1])

@@ -296,7 +296,7 @@ impl<M: Machine> KafkaFold<M> {
             }
             Err(StepError::Retry { state, cause }) => Err(KafkaStepError::Retry {
                 state: Self {
-                    history: state,
+                    history: *state,
                     ..self
                 },
                 cause,

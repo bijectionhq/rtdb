@@ -4,10 +4,10 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const HEADER: &'static [u8; 6] = b"RTDBE\x01";
+pub const HEADER: &[u8; 6] = b"RTDBE\x01";
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const SERVICE_HEADER: &'static [u8; 6] = b"RTDBE\x02";
+pub const SERVICE_HEADER: &[u8; 6] = b"RTDBE\x02";
 
 #[cfg(verus_keep_ghost)]
 verus! {
