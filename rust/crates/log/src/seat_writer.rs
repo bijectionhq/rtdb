@@ -178,12 +178,18 @@ impl SeatWriter {
     /// itself, since a batch any member answered `Fenced` is refused `Fenced`.
     /// A fence can still land between that check and this roll, and then both seals CAS the head from the same version
     /// over the same fence certificate of `from`. A roll that loses (`HeadMoved`) is never tried again: it marks the
-    /// segment fenced, and the writer tears down.
+    /// segment fenced, and the writer tears down. A `Fenced` or `Unknown` answer to a call that drained after the check
+    /// refuses the roll `Fenced`, with the capability kept, before anything is sent.
     pub async fn roll(&self, from: SegmentId, checkpoint: Option<Checkpoint>) -> WriteResult<Lsn> {
         let mut held = self.held.write().await;
         let stand = self.stand();
         if stand.segment.id != from {
             return Ok(stand.rolled_end(from));
+        }
+        // Every call on `from` has drained under this lock, so a `Fenced` or `Unknown` answer that came back after the
+        // caller's `unfenced` check is seen here, and refuses the roll in place.
+        if stand.fence_seen.load(Ordering::Acquire) {
+            return Err(WriteError::Definite(Refusal::Fenced));
         }
         let writer = held.take().ok_or(WriteError::Definite(Refusal::Fenced))?;
         match writer.reseal(checkpoint).await {
@@ -464,5 +470,22 @@ mod tests {
         assert_ne!(segment, old.id, "the fencer's head stands");
         assert_eq!(genesis.predecessor_end(), after_check, "the fencer's fence recovered every append, so none is lost");
         assert_eq!(Reads::query(&log, &old).await.unwrap().commit, after_check, "and none was sent again");
+    }
+
+    #[tokio::test]
+    async fn a_fence_answered_after_the_check_refuses_the_roll_in_place_and_keeps_the_capability() {
+        let (_world, log, writer) = hot_writer().await;
+        let writer = SeatWriter::new(writer, Vec::new());
+        let old = writer.segment();
+        assert!(writer.unfenced(&log).await, "the check passes");
+        Maintenance::fence(&log, &old).await.expect("a fence after the check");
+        assert_eq!(writer.append(old.genesis.base, record()).await.map(|appended| appended.end), Err(WriteError::Definite(Refusal::Fenced)),
+            "a call drained after the check is answered `Fenced`");
+
+        assert_eq!(writer.roll(old.id, None).await, Err(WriteError::Definite(Refusal::Fenced)), "no roll in place");
+        assert_eq!(writer.stand().segment.id, old.id);
+        assert!(writer.holds().await, "the capability stays for the teardown to withdraw");
+        let Some(Head::Hot { segment, .. }) = Reads::head(&log, old.db()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
+        assert_eq!(segment, old.id, "the head is unchanged");
     }
 }

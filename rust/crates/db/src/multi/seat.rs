@@ -388,8 +388,9 @@ impl MultiDatabase {
         match seat.writer.roll(from, checkpoint).await {
             Ok(end) => Ok(Roll::InPlace(end)),
             Err(_) if !seat.writer.holds().await => Ok(Roll::Lost),
-            // A fencer's seal won the head: final, the writer tears down rather than roll against the new head.
-            Err(WriteError::Definite(Refusal::HeadMoved { .. })) => Ok(Roll::Fenced),
+            // A fencer's seal won the head, or a call drained after the check was answered `Fenced` or `Unknown`: final,
+            // the writer tears down rather than roll in place.
+            Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Fenced)) => Ok(Roll::Fenced),
             Err(error) => Err(write_anomaly(error)),
         }
     }
