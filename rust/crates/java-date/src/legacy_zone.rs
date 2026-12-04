@@ -1,6 +1,6 @@
 use std::fmt;
 use rtdb_base::{Anomaly, Result};
-use crate::{CivilDate, FixedOffset, LegacyRecurring, LegacyRules, LegacyTransition, ZoneId, legacy_rules};
+use crate::{CivilDate, FixedOffset, LegacyRecurring, LegacyRules, LegacyTransition, ZoneId, zone::legacy_rules};
 
 #[derive(Clone,Copy,Debug)]
 enum Kind {

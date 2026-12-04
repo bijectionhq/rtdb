@@ -12,6 +12,7 @@ legacy-date = ["dep:libc"]
 
 [dependencies]
 arrow-buffer = { workspace = true, optional = true }
+bigdecimal.workspace = true
 libc = { version = "0.2", optional = true }
 rtdb-base.workspace = true
 serde.workspace = true

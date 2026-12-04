@@ -5616,6 +5616,7 @@ name = "rtdb-java-date"
 version = "0.1.0"
 dependencies = [
  "arrow-buffer",
+ "bigdecimal",
  "libc",
  "num-bigint",
  "num-rational",
