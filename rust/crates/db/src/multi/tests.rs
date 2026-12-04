@@ -2490,9 +2490,9 @@ async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_low
         writer.transact(&ttl(key, u64::from(key) * 1_000_000)).await.unwrap();
         publish_root(&mut writer, key + 10).await;
     }
-    let refused = writer.transact(&ttl(3, 3_000_000)).await.unwrap();
-    let rtdb_tx::transact::Outcome::Refused { error } = &refused.outcome else { panic!("{refused:?}") };
-    assert_eq!(error.code, "rtdb/definition-history-full", "under the default window no definition is below the floor");
+    let error = writer.transact(&ttl(3, 3_000_000)).await.unwrap_err();
+    assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"),
+        "under the default window no definition is below the floor");
     let wide = writer.history_floor();
 
     writer.set_history_window(Duration::from_micros(1)).await.unwrap();
@@ -3054,9 +3054,9 @@ async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_wh
     let evicting = writer.transact(&ttl(key + 1, 6_000_000)).await.unwrap();
     assert!(matches!(evicting.outcome, rtdb_tx::transact::Outcome::Then), "{evicting:?}");
     cell.at(1_000_000_000_000);
-    let refused = writer.transact(&ttl(key + 2, 7_000_000)).await.unwrap();
-    let rtdb_tx::transact::Outcome::Refused { error } = &refused.outcome else { panic!("{refused:?}") };
-    assert_eq!(error.code, "rtdb/definition-history-full", "no clock moves the floor: only published roots do");
+    let error = writer.transact(&ttl(key + 2, 7_000_000)).await.unwrap_err();
+    assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"),
+        "no clock moves the floor: only published roots do");
     assert_eq!(writer.history_floor(), floor);
 }
 
