@@ -529,6 +529,12 @@ impl PreparedRegion {
     }
 }
 
+struct PreparedPath<'a> {
+    relation: &'a OwnedRelation,
+    path: &'a OwnedRelation,
+    region: &'a PreparedRegion,
+}
+
 pub async fn read_prepared(
     context: Arc<QueryContext>,
     owner: &str,
@@ -538,20 +544,23 @@ pub async fn read_prepared(
     request: Request<'_>,
     projection: Projection<'_>,
 ) -> Result<Page> {
-    read_page(context, owner, relation, path, region, request, projection, None).await
+    let prepared = PreparedPath { relation, path, region };
+    read_page(context, owner, prepared, request, projection, None).await
 }
 
 pub async fn read_probe(
     context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, path: &OwnedRelation,
     region: &PreparedRegion, request: Request<'_>, columns: &[&str], probe: crate::Probe<'_>,
 ) -> Result<Page> {
-    read_page(context, owner, relation, path, region, request, Projection::SelectedDocuments(columns), Some(probe)).await
+    let prepared = PreparedPath { relation, path, region };
+    read_page(context, owner, prepared, request, Projection::SelectedDocuments(columns), Some(probe)).await
 }
 
 async fn read_page(
-    context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, path: &OwnedRelation,
-    region: &PreparedRegion, request: Request<'_>, projection: Projection<'_>, probe: Option<crate::Probe<'_>>,
+    context: Arc<QueryContext>, owner: &str, prepared: PreparedPath<'_>, request: Request<'_>,
+    projection: Projection<'_>, probe: Option<crate::Probe<'_>>,
 ) -> Result<Page> {
+    let PreparedPath { relation, path, region } = prepared;
     let result = read_page_capturing(
         Arc::clone(&context), owner, relation, path, region, &request, projection, probe, true, &mut None,
     ).await;

@@ -45,6 +45,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(spatial): group the prepared path for spatial pages` (codex-params): built: no. Run `cargo check --locked -p rtdb-spatial --tests` and `cargo test --locked -p rtdb-spatial --lib tests::spatial_`. The placed node’s held spatial integration cases are currently ignored.
 - `refactor(vector): group the declared native vector path` (codex-params): built: no. Run `cargo check --locked -p rtdb-vector -p rtdb-search --tests` and `cargo test --locked -p rtdb-vector --lib shortlist::tests`. The direct Flight integration case `native_ivf_proves_the_generation_and_ranks_the_resolved_filtered_overlay` is currently ignored.
 - `refactor(search): group the live search match query` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-search --lib runtime::live_coverage_tests`, `cargo test --locked -p rtdb-search --lib accelerate`.
 - `refactor(search): use the build source for required search files` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-search --lib runtime::tests::query_built_files_coalesce_and_keep_residency_through_eviction`.
