@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use rtdb_node::{Database, serving::ServingDriver};
+use rtdb_node::Database;
+use rtdb_session::serving::ServingDriver;
 use rtdb_session::ServingScope;
 use rtdb_session::auth::DatabaseAccess;
 use rtdb_tx::transact::{Outcome, Transact};
@@ -151,7 +152,7 @@ impl Service {
         handle: &[u8],
     ) -> Result<rtdb_fold::meta::ScopedHold, Status> {
         let id = handle.try_into().map_err(|_| hold_unavailable())?;
-        let head = rtdb_node::serving::custody(driver)
+        let head = rtdb_session::serving::custody(driver)
             .map_err(error::anomaly)?
             .current_custody(&call.cancellation)
             .await

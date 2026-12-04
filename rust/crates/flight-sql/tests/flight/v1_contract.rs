@@ -386,7 +386,7 @@ async fn forwarded_handshake_and_tx_status_report_detached_placements_unavailabl
 #[tokio::test]
 async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_catalog() {
     use rtdb_flight_sql::{ExactReplicaAttachment, ExactReplicaResolver};
-    use rtdb_node::serving::ServingDriver;
+    use rtdb_session::serving::ServingDriver;
 
     let installation = uuid::Uuid::new_v4();
     let instance = uuid::Uuid::new_v4();
@@ -579,7 +579,8 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     use rtdb_keys::storage::crypt::KeyService;
     use rtdb_testkit::local_key_service::LocalKeyService;
     use rtdb_flight_sql::{ExactReplicaAttachment, ExactReplicaResolver};
-    use rtdb_node::{MultiServing, serving::ServingDriver};
+    use rtdb_node::MultiServing;
+    use rtdb_session::serving::ServingDriver;
     use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
     let installation = uuid::Uuid::new_v4();
@@ -610,7 +611,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     }
 
     #[async_trait]
-    impl rtdb_node::serving::ServingDriver for FencedExactDriver {
+    impl rtdb_session::serving::ServingDriver for FencedExactDriver {
         fn database_id(&self) -> [u8; 16] { self.inner.database_id() }
         fn token_authority(&self) -> Option<rtdb_keys::storage::crypt::tokens::TokenAuthority> { Some(self.tokens.clone()) }
         fn features(&self) -> &[&str] { self.inner.features() }

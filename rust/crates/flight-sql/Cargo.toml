@@ -28,6 +28,7 @@ rtdb-expr.workspace = true
 rtdb-sql.workspace = true
 rtdb-log = { workspace = true, optional = true }
 rtdb-node.workspace = true
+rtdb-writer.workspace = true
 rtdb-keys.workspace = true
 rtdb-tx.workspace = true
 arrow-array.workspace = true

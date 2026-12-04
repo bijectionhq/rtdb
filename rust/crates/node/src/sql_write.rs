@@ -19,7 +19,7 @@ use rtdb_session::{FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, QueryC
 use crate::{Database, PlacedQueryCapture};
 use rtdb_session::cut::{QuerySource, Reads};
 
-use crate::serving::ServingDriver;
+use rtdb_session::serving::ServingDriver;
 
 pub struct PlacedWrite {
     attachment: Weak<Database>,

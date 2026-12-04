@@ -25,7 +25,7 @@ use prost::Message;
 use rtdb_index::store::{KeyRange, MAX_PAGE_ENTRIES, Projection, StorePage, StoreRead, ValueFilter, closure_fence::needs_closure_check};
 use rtdb_index::store::StoreChanges;
 use rtdb_session::StoreWatch;
-use rtdb_node::serving::StoreSurface;
+use rtdb_session::serving::StoreSurface;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::auth::StoreScope;
 use rtdb_metrics::dst_trace;
@@ -64,7 +64,7 @@ struct StoreBatch {
     pages: Vec<StorePage>,
     #[cfg(feature = "multi")]
     delivery: Option<rtdb_session::FollowerStoreDelivery>,
-    hold: Option<rtdb_node::serving::StoreReadTurn>,
+    hold: Option<rtdb_writer::StoreReadTurn>,
 }
 
 /// Retain the selected cut until the action response is handed to Flight.
@@ -74,7 +74,7 @@ pub(crate) struct StoreReplyGuard {
     ranges: Vec<KeyRange>,
     #[cfg(feature = "multi")]
     pub(crate) delivery: Option<rtdb_session::FollowerStoreDelivery>,
-    pub(crate) hold: Option<rtdb_node::serving::StoreReadTurn>,
+    pub(crate) hold: Option<rtdb_writer::StoreReadTurn>,
 }
 
 struct RetainedStoreReply {
@@ -97,7 +97,7 @@ struct StoreRanges<'a> {
     retained_basis: Option<Basis>,
     #[cfg(feature = "multi")]
     delivery: std::sync::Mutex<Option<rtdb_session::FollowerStoreDelivery>>,
-    hold: std::sync::Mutex<Option<rtdb_node::serving::StoreReadTurn>>,
+    hold: std::sync::Mutex<Option<rtdb_writer::StoreReadTurn>>,
 }
 
 struct RankObservation {
@@ -263,7 +263,7 @@ impl Service {
         &self, surface: &dyn StoreSurface,
         reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send), at: At, database_id: [u8; 16], now: Timestamp,
         cancellation: &tokio_util::sync::CancellationToken,
-        retained: Option<rtdb_node::serving::StoreReadTurn>,
+        retained: Option<rtdb_writer::StoreReadTurn>,
     ) -> Result<StoreBatch, Status> {
         let expected_pages = reads.len();
         #[cfg(feature = "multi")]
@@ -336,7 +336,7 @@ impl Service {
     async fn check_local_store_reply(
         &self, surface: &dyn StoreSurface, basis: Basis, ranges: &[KeyRange],
         cancellation: &tokio_util::sync::CancellationToken,
-        turn: Option<&rtdb_node::serving::StoreReadTurn>,
+        turn: Option<&rtdb_writer::StoreReadTurn>,
     ) -> Result<(), Status> {
         #[cfg(feature = "multi")]
         if self.follower().is_some() {
@@ -424,7 +424,7 @@ impl Service {
     async fn enter_retained_snapshot(
         &self, call: &Call, surface: &dyn StoreSurface,
         database_id: [u8; 16], at: At, retention_window: bool, key: proto::HeldVersionKey,
-    ) -> Result<(rtdb_node::serving::StoreReadTurn, proto::HeldVersionKey), Status> {
+    ) -> Result<(rtdb_writer::StoreReadTurn, proto::HeldVersionKey), Status> {
         if self.follower_only() || self.follower().is_some() || call.session.fresh_replica {
             return Err(error::unsupported("An exact retained Store snapshot requires its writer"));
         }
@@ -512,7 +512,7 @@ impl Service {
     async fn store_change_turn(
         &self, call: &Call, surface: &dyn StoreSurface, basis: Basis,
         #[cfg(feature = "multi")] retention: Option<proto::HeldVersionKey>,
-    ) -> Result<(Option<rtdb_node::serving::StoreReadTurn>, Option<proto::HeldVersionKey>), Status> {
+    ) -> Result<(Option<rtdb_writer::StoreReadTurn>, Option<proto::HeldVersionKey>), Status> {
         #[cfg(feature = "multi")]
         if let Some(retention) = retention {
             if self.follower_only() || call.session.fresh_replica {

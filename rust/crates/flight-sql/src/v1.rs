@@ -12,7 +12,7 @@ use std::{sync::Arc, time::Duration};
 use arrow_flight::{self as flight, FlightData};
 use bytes::Bytes;
 use prost::Message;
-use rtdb_node::serving::ServingDriver;
+use rtdb_session::serving::ServingDriver;
 use rtdb_session::{ROW_VISIBILITY, RowVisibility, ServingScope, TransactionWriter, Workload};
 use rtdb_session::{Feed, Writer};
 use rtdb_node::Database;

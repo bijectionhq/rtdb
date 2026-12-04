@@ -11,7 +11,8 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_cell::{LocalAttachment, PlacementToken};
 
-use crate::{NodeOptions, serving::ServingDriver};
+use crate::NodeOptions;
+use rtdb_session::serving::ServingDriver;
 use rtdb_session::auth::Clock;
 
 /// Cell routing coordinates. The directory epoch identifies the placement

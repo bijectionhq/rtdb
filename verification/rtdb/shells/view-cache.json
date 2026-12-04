@@ -105,7 +105,7 @@
     },
     {
       "paths": [
-        "rust/crates/node/src/serving.rs"
+        "rust/crates/session/src/serving.rs"
       ],
       "require": {
         "custody role lookup refuses an absent custody catalog": "pub fn custody\\(driver: &dyn ServingDriver\\) -> Result<&dyn Custody> \\{\\s*driver\\.custody\\(\\)\\.ok_or_else\\(\\|\\| Anomaly::unsupported\\(\"rtdb/custody-release\",",

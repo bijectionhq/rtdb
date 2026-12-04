@@ -9,7 +9,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 use std::collections::BTreeSet;
 use tokio_util::sync::CancellationToken;
 
-use super::{Custody, ServingDriver};
+use rtdb_session::serving::{Custody, ServingDriver};
 use rtdb_session::auth::Clock;
 
 mod derivative_retirement;

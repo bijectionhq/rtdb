@@ -107,7 +107,7 @@ impl Service {
         let reader = reader_identity(database_id, account);
         principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_hold_attachment(call, &database)?;
-        let lifecycle = driver.lifecycle().ok_or_else(|| error::anomaly(rtdb_node::serving::version_hold_unsupported()))?;
+        let lifecycle = driver.lifecycle().ok_or_else(|| error::anomaly(rtdb_session::serving::version_hold_unsupported()))?;
         let reply = lifecycle.store_version_hold(reader, operation, &call.cancellation).await.map_err(error::anomaly)?;
         principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_hold_attachment(call, &database)?;

@@ -43,6 +43,7 @@ rtdb-plan.workspace = true
 rtdb-query.workspace = true
 rtdb-tx.workspace = true
 rtdb-types.workspace = true
+rtdb-writer.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true

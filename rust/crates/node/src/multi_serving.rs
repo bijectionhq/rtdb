@@ -24,10 +24,8 @@ use tokio::{sync::Mutex, time::Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::serving::{
-    AttachmentHealth, Custody, Health, Lifecycle, ServingDriver, TimedStore, StoreReadTurn, StoreSurface,
-    TimedStoreAppend, TimedStoreReceipt,
-};
+use rtdb_session::serving::{AttachmentHealth, Custody, Health, Lifecycle, ServingDriver, StoreSurface, TimedStore};
+use rtdb_writer::{StoreReadTurn, TimedStoreAppend, TimedStoreReceipt};
 use rtdb_session::{Adapter, AdapterLifecycle, CustodyScan, FollowerStoreDelivery, MultiFollowerProgress, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_plain_follower, require_unlabelled_store};
 
 use crate::{Database, DatabaseCatalog};

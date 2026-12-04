@@ -90,7 +90,7 @@ impl Service {
         let driver = database.serving_driver();
         call.session.caller.principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_purge_attachment(call, &database)?;
-        let lifecycle = driver.lifecycle().ok_or_else(|| error::purge_floor(rtdb_node::serving::purge_floor_unsupported()))?;
+        let lifecycle = driver.lifecycle().ok_or_else(|| error::purge_floor(rtdb_session::serving::purge_floor_unsupported()))?;
         lifecycle.publish_store_purge_floor(since, keep_from, retention_micros, reads, writer, call.request_reservation(), &call.cancellation)
             .await.map_err(error::purge_floor)?;
         self.check_purge_attachment(call, &database)?;

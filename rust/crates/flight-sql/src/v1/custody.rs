@@ -11,7 +11,8 @@ use rtdb_fold::meta::{
     CustodyCarrierAuthority, CustodyReleasePhase, CustodyReleaseRegistration,
     CustodyResponseAdmission, CustodyResponsePart,
 };
-use rtdb_node::{Database, serving::ConfirmedCustodyOccurrence, serving::custody_release::{
+use rtdb_session::serving::ConfirmedCustodyOccurrence;
+use rtdb_node::{Database, serving::custody_release::{
         ClosureSurvivorAttestation, CustodyProviderInstallation,
         CustodyProviderMount, CustodyResponseOwner, DerivativeEnrollmentSeal, EpochRetirementFrame, FactRetirementFrame,
         MountedEpochRetirement, MountedFactRetirement, OriginalReceipt, PredecessorEnrollmentSeal, RetiredEpochSource, RetiredFactCloseRequest,

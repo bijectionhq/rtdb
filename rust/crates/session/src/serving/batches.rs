@@ -8,9 +8,9 @@ use rtdb_types::{EntityId, MemoryBudget, TableRef, Timestamp, Value, kernel::Pos
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::ObjectStore as _;
     use super::*;
-    use rtdb_session::{ChangeSource, change_page, read_applied_batches};
+    use crate::{ChangeSource, change_page, read_applied_batches};
+    use rtdb_store::ObjectStore as _;
 
     /// A head at position 9 whose `docs` table has two flushed files, of the rows batches 1 and 2 wrote and of those
     /// batches 5 and 6 wrote, each flush published at the two positions after it, with the later file's data object deleted from the store both share.
@@ -66,8 +66,8 @@ mod tests {
 
     /// A change page over a table no batch wrote, from the cap of a restore of the docs head back to batch 2 by the
     /// record at 10, which the head has folded, through `until`.
-    async fn page_from_the_cap(until: u64) -> rtdb_session::ChangePage {
-        use rtdb_session::{ChangeImages, ChangeOrder, Changes};
+    async fn page_from_the_cap(until: u64) -> crate::ChangePage {
+        use crate::{ChangeImages, ChangeOrder, Changes};
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
         let meta = head.meta.restored(restore).unwrap().advance(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) }).unwrap();
@@ -95,9 +95,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_scoped_change_page_from_the_cap_with_the_record_past_the_head_advances_to_the_cap_with_the_marker() {
-        use rtdb_session::ServingScope;
+        use crate::ServingScope;
         use rtdb_fold::persisted::projected;
-        use rtdb_session::{ChangeImages, ChangeOrder, Changes};
+        use crate::{ChangeImages, ChangeOrder, Changes};
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
         let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
@@ -136,7 +136,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_store_feeds_report_a_restore_to_a_cursor_at_its_cap_and_stop_a_page_from_below_at_the_cap() {
-        use rtdb_session::{changed_store_keys, store_touches};
+        use crate::{changed_store_keys, store_touches};
         use rtdb_index::store::StoreChanges;
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };

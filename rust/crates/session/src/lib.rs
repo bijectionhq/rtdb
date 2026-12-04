@@ -1,6 +1,7 @@
 //! SQL session state and the ports that open a node’s reads and writes.
 
 pub mod cut;
+pub mod serving;
 
 mod ranked_ivf;
 pub use ranked_ivf::RankedIvf;

@@ -7,7 +7,7 @@ use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{Outcome, Receipt};
 use rtdb_fold::meta::{CustodyGroupId, CustodyOccurrence};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, rtdb_v1::Basis};
-use rtdb_session::point_histories;
+use crate::point_histories;
 use tokio_util::sync::CancellationToken;
 
 use super::Custody;
@@ -63,7 +63,7 @@ impl CustodyInventory<'_> {
         &self, basis: Basis, group: CustodyGroupId, commitment: [u8; 32], cancellation: &CancellationToken,
     ) -> Result<ConfirmedCustodyOccurrence<'_>> {
         let (original, occurrence) = self.head.meta.custody_read_occurrence(basis, group, commitment)?;
-        let written = rtdb_session::cut::exact(&self.head, self.storage, occurrence.written).await?;
+        let written = crate::cut::exact(&self.head, self.storage, occurrence.written).await?;
         let receipt = self.custody.original_custody_receipt(&occurrence.receipt_key, occurrence.written, cancellation).await?;
         if receipt.key != occurrence.receipt_key || receipt.basis != written.basis
             || receipt.system_time != written.system_time || matches!(receipt.outcome, Outcome::Refused { .. })
