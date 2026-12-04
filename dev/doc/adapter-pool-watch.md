@@ -50,6 +50,18 @@ An empty page can advance source positions when it crosses filtered entries. Rec
 The request, reply and seal encodings are defined in [the adapter protobuf](../../rust/proto/rtdb.adapter.v1.proto).
 
 
+## Signed batch history
+
+`rtdb.adapter.v1.seals_after` takes a database ID, a signed batch seal with inline genesis, and an upper cut for the same database.
+The exchange accepts a database read or a feed grant covering that database's birth key.
+It reads evidence packs and keeper seals without opening the database.
+Each entry is a signed batch with inline genesis.
+The first entry links to the supplied seal and each subsequent entry extends the chain.
+The last batch can hold the requested cut in its span.
+When a page carries a continuation, send it as the next anchor with the original upper cut.
+If the anchor precedes the retained archive floor, the server returns `CutRetired` with that floor.
+A gap or a conflicting chain cannot establish continuity.
+
 ## Per-database subscriptions
 
 On the same pool HTTP/2 connection, use `rtdb.adapter.v1.subscribe` with the database id and exclusive starting cut.

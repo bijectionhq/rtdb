@@ -1232,6 +1232,10 @@ rule DisposeNativeApplication {
 -- A root's prior activation version is refused after the node observes the rotation.
 -- The watch verifies inline head evidence and writer seals, checks continuity against supplied database cursors, and delivers one entry per changed database.
 -- The source vector records exclusive head-range and keeper-interval positions, and each head range exposes its observed tail.
+-- An authorized database reader or a client with a feed grant for its birth key can request signed batches above a retained seal up to a database cut.
+-- The read links retained evidence packs and held batches without waking the database.
+-- A full page echoes its last batch seal as the exclusive continuation if the requested cut is still ahead.
+-- An anchor below the archive floor is retired.
 -- The head range retains its last 8,192 entries. A gap in any source produces CursorExpired for the page.
 -- Idle databases require no register, directory-name or keeper-segment reads during a pass.
 -- See: multi/src/heads/pool_watch.rs and dev/doc/adapter-pool-watch.md.

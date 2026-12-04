@@ -587,6 +587,15 @@ pub(super) fn pool_feed_scope(pool: &str, intervals: &[proto::FeedKeyInterval]) 
         "invalid adapter pool feed intervals")
 }
 
+pub(super) fn seals_after(request: &proto::SealsAfterRequest) -> Result<(), Status> {
+    database(&request.database_id)?;
+    let through = request.through.as_ref().ok_or_else(|| Status::invalid_argument("missing seal history cut"))?;
+    require(through.database_id == request.database_id, "seal history cut names another database")?;
+    let after = request.after.as_ref().ok_or_else(|| Status::invalid_argument("missing seal history anchor"))?;
+    require(!after.genesis.is_empty() && after.segment_id.len() == 16 && after.seal.len() == logkeeper_contract::BATCH_SEAL_BYTES,
+        "seal history requires a batch seal with inline genesis")
+}
+
 pub(super) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status> {
     pool_feed_scope(&request.pool, &request.intervals)?;
     if let Some(position) = &request.position {

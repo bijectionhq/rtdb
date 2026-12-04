@@ -214,6 +214,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
             domain, settings.identity.scope().cell.as_str(), pool.as_str(),
         ).await?;
         settings.heads.attach_pool_watch(pool.clone(), settings.runtime_clock, due_keys);
+        settings.heads.attach_seal_history(storage.buffers().object_store().clone(), storage.domain_name().into());
         Ok::<_, Anomaly>(rtdb_cell::databases::writer_databases(
             storage, &settings.identity, &settings.registers, &pool,
             timer_sink as Arc<dyn rtdb_store::directory::obligations::ObligationSink>, settings.logs.parent_roots(), own_log, Arc::clone(&membership),

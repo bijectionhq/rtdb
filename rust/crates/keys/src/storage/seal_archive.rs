@@ -137,9 +137,9 @@ impl<'a> Archive<'a> {
             let Some((_, seals)) = self.page(range, &key, after + 1, max - result.len(), false).await? else { break; };
             for seal in seals {
                 let batch = seal.seal.as_ref().ok_or_else(seal_pack::malformed)?;
-                if batch.last.0 > through { return Ok(result); }
                 after = batch.last.0;
                 result.push(seal);
+                if after >= through { return Ok(result); }
             }
         }
         Ok(result)

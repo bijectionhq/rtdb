@@ -1936,6 +1936,10 @@ struct ParkedHeads;
 
 #[async_trait::async_trait]
 impl HeadsBackend for ParkedHeads {
+    async fn seals_after(&self, _: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> {
+        Ok(proto::SealsAfterPage::default())
+    }
+
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> {
         Ok(proto::PoolWatchPosition { pool: request.pool, intervals: request.intervals, ..Default::default() })
     }
@@ -1952,6 +1956,27 @@ impl HeadsBackend for ParkedHeads {
         assert_eq!(request.pool, "p");
         Ok(proto::PoolWatchPage { position: request.position, changes: Vec::new(), pool_lifecycle: Vec::new() })
     }
+}
+
+#[tokio::test]
+async fn seals_after_uses_the_directory_exchange_and_requires_the_same_database() {
+    let database_id = head_query(1).database_id;
+    let request = proto::SealsAfterRequest {
+        database_id: database_id.clone(),
+        after: Some(proto::SealEvidence {
+            segment_id: Bytes::from_static(&[0; 16]), genesis: Bytes::from_static(b"genesis"),
+            seal: Bytes::from_static(&[0; logkeeper_contract::BATCH_SEAL_BYTES]), kind: 0,
+        }),
+        through: Some(proto::Cut { database_id, position: 5, time_micros: None }),
+    };
+    let command = schema("rtdb.adapter.v1.seals_after");
+    let mut output = heads_exchange(ParkedHeads, command, stream::iter([frame(request.clone(), Rows::empty())])).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::SealsAfterReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.outcome, Some(proto::seals_after_reply::Outcome::Page(proto::SealsAfterPage::default())));
+    assert!(output.next().await.is_none());
+    let other = proto::SealsAfterRequest { database_id: head_query(2).database_id, ..request };
+    assert!(validate::seals_after(&other).is_err());
 }
 
 #[tokio::test]
@@ -2136,6 +2161,10 @@ struct TestSubscription;
 
 #[async_trait::async_trait]
 impl HeadsBackend for TestSubscription {
+    async fn seals_after(&self, _: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> {
+        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
+    }
+
     async fn feed_position(&self, _: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> {
         Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
     }

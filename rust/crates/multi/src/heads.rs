@@ -19,6 +19,7 @@ use rtdb_types::{Anomaly, Result};
 use crate::lifecycle_api::{gone_for, refusal};
 
 mod pool_watch;
+mod seal_history;
 mod grant_roots;
 
 /// How many databases of one read are answered at once.
@@ -36,11 +37,12 @@ pub struct NodeHeads {
     logs: Arc<dyn Logs>,
     cell: Cell,
     pool_watch: OnceLock<pool_watch::PoolWatch>,
+    seal_history: OnceLock<rtdb_cell::seal_history::SealHistory>,
 }
 
 impl NodeHeads {
     pub fn new(registers: Registers, logs: Arc<dyn Logs>, cell: Cell) -> Arc<Self> {
-        Arc::new(Self { registers, logs, cell, pool_watch: OnceLock::new() })
+        Arc::new(Self { registers, logs, cell, pool_watch: OnceLock::new(), seal_history: OnceLock::new() })
     }
 
     async fn answer(&self, principal: &Principal, queries: Vec<proto::HeadQuery>, writer_epoch: Option<u64>) -> Vec<proto::HeadEvidence> {
@@ -162,6 +164,10 @@ struct BoundHeads {
 impl HeadsBackend for BoundHeads {
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Reply<Vec<proto::HeadEvidence>> {
         Ok(self.heads.answer(&self.principal, queries, self.writer_epoch).await)
+    }
+
+    async fn seals_after(&self, request: proto::SealsAfterRequest) -> Reply<proto::SealsAfterPage> {
+        self.seal_history(request).await
     }
 
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Reply<proto::PoolWatchPosition> {

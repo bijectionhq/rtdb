@@ -767,6 +767,28 @@ message HeadsReply {
   }
 }
 
+// rtdb.adapter.v1.seals_after. Unary, with no rows.
+message SealsAfterRequest {
+  bytes database_id = 1;
+  // A signed batch end with inline genesis. The next batch must link to it.
+  SealEvidence after = 2;
+  Cut through = 3;
+}
+
+message SealsAfterPage {
+  // Writer-signed batches in chain order with inline genesis.
+  repeated SealEvidence entries = 1;
+  // Echo as after with the same through cut. Absent once a batch holds through.
+  SealEvidence continuation = 2;
+}
+
+message SealsAfterReply {
+  oneof outcome {
+    SealsAfterPage page = 1;
+    Refusal refusal = 2;
+  }
+}
+
 // rtdb.adapter.v1.feed_position. Unary, with no rows. Served by a node of pool.
 message FeedPositionRequest {
   string pool = 1;
