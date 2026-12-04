@@ -1,9 +1,7 @@
 mod accelerate;
-#[doc(hidden)]
-pub mod rank_cutoff;
 mod ranking;
 #[doc(hidden)]
-pub use ranking::{QueryRanking, QueryWinners, RankOutcome, RankSource, RankWork, VerifiedRankRow, run_rank_partition};
+pub use ranking::VerifiedRankRow;
 mod aggregate;
 mod context;
 mod read_capture;

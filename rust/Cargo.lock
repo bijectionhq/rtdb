@@ -6225,7 +6225,6 @@ dependencies = [
  "bytes",
  "chrono",
  "ctr",
- "event-listener",
  "futures",
  "parking_lot",
  "ring",
@@ -6275,12 +6274,17 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "async-trait",
+ "event-listener",
+ "futures",
+ "parking_lot",
  "rtdb-columnar",
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-storage",
  "rtdb-text",
  "rtdb-types",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

@@ -51,7 +51,6 @@ arrow-select.workspace = true
 arrow-ipc.workspace = true
 chrono.workspace = true
 async-trait.workspace = true
-event-listener = "5.4"
 futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true

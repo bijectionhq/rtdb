@@ -1,3 +1,4 @@
 = rtdb-query-accelerate
 
 Candidate IID selections and passive search and ordered scan ports.
+The ranked scan monitor tracks outstanding search bounds and retains the verified prefix for its caller.

@@ -109,7 +109,7 @@ impl ScanAccelerator for SearchAccelerator {
         }
     }
 
-    async fn rank_source<'a>(&'a self, request: ScanRequest<'a>) -> Result<Option<Box<dyn rtdb_query::RankSource + 'a>>> {
+    async fn rank_source<'a>(&'a self, request: ScanRequest<'a>) -> Result<Option<Box<dyn rtdb_query_accelerate::RankSource<rtdb_query::VerifiedRankRow> + 'a>>> {
         let Some(top) = request.scan.top_k.as_ref() else { return Ok(None); };
         let Some(column) = request.scan.columns.iter().find(|field| field.id == top.column).map(|field| field.name.as_str()) else { return Ok(None); };
         let Some((matched_column, matching, definition)) = self.match_definition(&request).await? else { return Ok(None); };
@@ -123,7 +123,7 @@ impl ScanAccelerator for SearchAccelerator {
         };
         let result = tree::PartitionRankSource::open(self, request, query, Narrowing::default()).await;
         match result {
-            Ok(source) => Ok(source.map(|source| source as Box<dyn rtdb_query::RankSource + 'a>)),
+            Ok(source) => Ok(source.map(|source| source as Box<dyn rtdb_query_accelerate::RankSource<rtdb_query::VerifiedRankRow> + 'a>)),
             Err(error) if optional_build_refused(&error) => Ok(None),
             Err(error) => Err(error),
         }
@@ -742,13 +742,13 @@ impl SearchAccelerator {
         if limit == 0 { return Ok(Some(BTreeSet::new())); }
         if !options.estimate_first && !options.baseline {
             let (ranked, io) = crate::file::observe_tree_io(Box::pin(async {
-                let ranking = rtdb_query::QueryRanking::new(std::num::NonZeroUsize::new(limit).expect("nonempty prefix"), 1, request.memory)?;
+                let ranking = rtdb_query_accelerate::QueryRanking::new(std::num::NonZeroUsize::new(limit).expect("nonempty prefix"), 1, request.memory)?;
                 let query = tree::RankedQuery {
                     definition: definition.clone(), column, column_id: top_k.column, matching: matching.clone(),
                     scorer: Arc::clone(&scoring), ascending_id: top_k.ascending_id, limit,
                 };
                 let source = Box::pin(tree::PartitionRankSource::open(self, *request, query, options));
-                let Some(source) = rtdb_query::run_rank_partition(&ranking, 0, source, request.cancellation).await?
+                let Some(source) = rtdb_query_accelerate::run_rank_partition(&ranking, 0, source, request.cancellation).await?
                     else { return Ok(None); };
                 let tried_ranking = work.tried_ranking;
                 let filter_scope = work.filter_scope;

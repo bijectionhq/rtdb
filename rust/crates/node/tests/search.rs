@@ -881,7 +881,7 @@ impl rtdb_query::ScanAccelerator for FrontierProbe {
         self.search.candidate_iids(request).await
     }
 
-    async fn rank_source<'a>(&'a self, request: rtdb_query::ScanRequest<'a>) -> Result<Option<Box<dyn rtdb_query::RankSource + 'a>>> {
+    async fn rank_source<'a>(&'a self, request: rtdb_query::ScanRequest<'a>) -> Result<Option<Box<dyn rtdb_query_accelerate::RankSource<rtdb_query::VerifiedRankRow> + 'a>>> {
         let source = self.search.rank_source(request).await?;
         if source.is_some() { self.opened.fetch_add(1, Ordering::Relaxed); }
         Ok(source)

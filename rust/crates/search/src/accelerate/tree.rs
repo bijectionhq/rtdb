@@ -5,7 +5,8 @@ use rtdb_types::AnomalyKind;
 use rtdb_format::{log::proto::{SearchRun, TermDirectoryRoot}, term_directory};
 use rtdb_plan::ColumnId;
 use rtdb_index_io::ObjectPageStore;
-use rtdb_query::{RankOutcome, RankSource, RankWork};
+use rtdb_query::VerifiedRankRow;
+use rtdb_query_accelerate::{RankOutcome, RankSource, RankWork};
 use rtdb_text::{RankScorer, Scorer};
 
 use super::*;
@@ -366,7 +367,7 @@ impl<'a> PartitionRankSource<'a> {
         }
     }
 
-    async fn verify(&mut self, nominations: Vec<Nomination>) -> Result<Option<RankOutcome>> {
+    async fn verify(&mut self, nominations: Vec<Nomination>) -> Result<Option<RankOutcome<VerifiedRankRow>>> {
         let iids: BTreeSet<_> = nominations.iter().map(|nomination| nomination.iid).filter(|iid| !self.checked.contains(iid)).collect();
         if iids.is_empty() { return Ok(Some(RankOutcome::default())); }
         self.work.verification_rounds += 1;
@@ -406,7 +407,7 @@ impl<'a> PartitionRankSource<'a> {
 }
 
 #[async_trait]
-impl RankSource for PartitionRankSource<'_> {
+impl RankSource<VerifiedRankRow> for PartitionRankSource<'_> {
     fn seed(&mut self) -> Result<Vec<RankWork>> {
         let mut seed = Vec::new();
         if let Some(points) = self.points {
@@ -437,7 +438,7 @@ impl RankSource for PartitionRankSource<'_> {
         Ok(seed)
     }
 
-    async fn execute(&mut self, work: RankWork) -> Result<Option<RankOutcome>> {
+    async fn execute(&mut self, work: RankWork) -> Result<Option<RankOutcome<VerifiedRankRow>>> {
         let mut more = Vec::new();
         let request = &self.request;
         let definition = &self.definition;

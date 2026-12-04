@@ -277,7 +277,7 @@ pub trait ScanAccelerator: Send + Sync {
 
     async fn candidate_iids(&self, request: &ScanRequest<'_>) -> Result<Option<BTreeSet<Iid>>>;
     /// Supplies exact ranking work for a point scan at the given cut.
-    async fn rank_source<'a>(&'a self, _request: ScanRequest<'a>) -> Result<Option<Box<dyn crate::RankSource + 'a>>> { Ok(None) }
+    async fn rank_source<'a>(&'a self, _request: ScanRequest<'a>) -> Result<Option<Box<dyn rtdb_query_accelerate::RankSource<crate::VerifiedRankRow> + 'a>>> { Ok(None) }
 
     /// Resolves complete, pinned histories for an explicit set of entities.
     async fn point_rows(&self, _request: &ScanRequest<'_>, _iids: &BTreeSet<Iid>) -> Result<Option<Vec<ResolvedSearchRow>>> { Ok(None) }
