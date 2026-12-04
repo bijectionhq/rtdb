@@ -98,9 +98,6 @@ pub enum PrefixTrimResult {
     ConfirmHead { observed_end: i64 },
 }
 
-mod replica_objects;
-pub use replica_objects::{ReplicaObjectCustody, ReplicaObjectScope, ReplicaPayload, ReplicaPayloadBroker, ReplicaPayloadReference};
-
 #[derive(Clone)]
 pub struct LocalLogAttachment {
     value: Arc<dyn std::any::Any + Send + Sync>,
@@ -132,7 +129,6 @@ impl Eq for LocalLogAttachment {}
 pub struct LogRecord {
     pub metadata: LogMetadata,
     pub payload: Bytes,
-    pub replica_objects: Option<ReplicaObjectCustody>,
     pub local_attachment: Option<LocalLogAttachment>,
     /// The committed provider frame's timed authority, separate from the payload's claim.
     pub timed_original: Option<rtdb_types::TimedLogCutoff>,
@@ -183,7 +179,7 @@ const LOG_RECORD_OVERHEAD_BYTES: usize = 256;
 
 impl LogRecord {
     pub fn new(metadata: LogMetadata, payload: Bytes) -> Self {
-        Self { metadata, payload, replica_objects: None, local_attachment: None, timed_original: None }
+        Self { metadata, payload, local_attachment: None, timed_original: None }
     }
 
     /// Keeps the caller's pre-read charge alive for every clone of the payload.
@@ -198,7 +194,6 @@ impl LogRecord {
         Self {
             metadata: self.metadata,
             payload: Bytes::from_owner(Retained { bytes: self.payload, _reservation: reservation }),
-            replica_objects: self.replica_objects,
             local_attachment: self.local_attachment,
             timed_original: self.timed_original,
         }
@@ -496,17 +491,6 @@ pub trait Log: Send + Sync {
     /// The identity stored in the opened native replica log, if it has a lineage header.
     fn log_lineage(&self) -> Option<uuid::Uuid> { None }
     fn shared(&self) -> Option<&dyn SharedLog> { None }
-    /// Publishes a detached body under the replica path's custody.
-    async fn publish_replica_payload(
-        &self, store: &dyn crate::ObjectStore, key: &crate::ObjectKey, body: Bytes,
-    ) -> Result<Option<rtdb_types::PhysicalObjectVersion>> {
-        store.put(key, body).await?;
-        Ok(None)
-    }
-    /// A hosted owner attests its exact selected recovery root before a source may confirm it.
-    async fn confirms_recovery_checkpoint(&self, _block: i64, _through: LogOffset, _root: [u8; 32]) -> Result<bool> {
-        Ok(false)
-    }
     /// The writable local log holds its exclusive file lock for the lifetime of its writer.
     fn has_exclusive_file_writer(&self) -> bool { false }
     /// The reopened log retains its synced prefix, and reads expose only that durable history.

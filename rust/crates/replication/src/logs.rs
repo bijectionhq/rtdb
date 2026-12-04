@@ -523,14 +523,12 @@ impl PartitionLogs {
                 let payload_id = uuid::Uuid::new_v4().to_string();
                 let encoded = payload.into_bytes();
                 let body = replica_body_bytes(&encoded, header.is_some())?;
-                let mut proxy = ReplicaEnvelope::offloaded_body(term, sequence, self.storage_version, self.storage_epoch, payload_id, body);
+                let proxy = ReplicaEnvelope::offloaded_body(term, sequence, self.storage_version, self.storage_epoch, payload_id, body);
                 let payload = encoded.slice_ref(body);
                 let key = proxy.oversized_payload(self.storage_version, self.storage_epoch)?
                     .ok_or_else(|| Anomaly::fault("rtdb.replication/offload", "An offloaded body names no payload"))?;
                 let key = ObjectKey::new(key)?;
-                if let Some(version) = self.replica.publish_replica_payload(self.store.as_ref(), &key, payload).await? {
-                    proxy.bind_offload_publication(version)?;
-                }
+                self.store.put(&key, payload).await?;
                 let mut payload = self.encode_replica(proxy.term, proxy.term_sequence, &proxy.message, header, memory)?;
                 self.append_replica_buffer(&mut payload, now, maintenance, header.is_some()).await?
             }
@@ -661,9 +659,6 @@ impl PartitionLogs {
 
     pub(crate) async fn resolve_oversized_for_readback(&self, mut record: ReplicaRecord, expected: Option<ReplicaFingerprint>) -> Result<ReplicaRecord> {
         let decode = OversizedDecode::Retained(expected);
-        if record.oversized_delivery.as_ref().is_some_and(|delivery| delivery.replica_objects.is_some()) {
-            return self.resolve_oversized_fresh_with(record, decode).await;
-        }
         let Some(key) = record.envelope.oversized_payload(self.storage_version, self.storage_epoch)? else { return Ok(record); };
         let delivery = record.take_oversized_delivery()?;
         let key = ObjectKey::new(key)?;
@@ -683,14 +678,6 @@ impl PartitionLogs {
         let Some(key) = record.envelope.oversized_payload(self.storage_version, self.storage_epoch)? else { return Ok(record); };
         let delivery = record.take_oversized_delivery()?;
         let key = ObjectKey::new(key)?;
-        if let Some(custody) = &delivery.replica_objects {
-            if !custody.matches(delivery.metadata.offset, &key) {
-                return Err(Anomaly::fault("rtdb.replication/oversized-delivery",
-                    "The replica payload permit does not match this delivery"));
-            }
-            let payload = custody.redeem(self.store.as_ref(), &self.memory).await?;
-            return self.decode_oversized(record, payload, decode);
-        }
         IoRegion::retaining(Arc::new(delivery), async {
             let store = &self.store;
             let length = usize::try_from(store.head_fresh(&key).await?.size).map_err(|_| size_overflow())?;

@@ -252,8 +252,9 @@ Into the log band (`rtdb-log`), after the policy has left:
 - `storage::log::{local, log_file, memory, read_only, intake, guarded_sample}` and the log traits → `rtdb-log::{local, memory, read_only, intake}`
 
 Out of `storage::log` before that move:
-- `replica_objects` (`ReplicaPayload`, `ReplicaPayloadBroker`, `ReplicaObjectCustody`, `ReplicaObjectScope`, `ReplicaPayloadReference`) and `Log::publish_replica_payload` → the writer (`rtdb-replication`), which encodes replica records and writes their payload objects
-- `confirms_recovery_checkpoint` and `establish_source_checkpoint` → the writer
+- `Log::publish_replica_payload` → the writer (`rtdb-replication`), which encodes replica records and writes their payload objects (landed: the writer puts the payload object itself)
+- `replica_objects` (`ReplicaPayload`, `ReplicaPayloadBroker`, `ReplicaObjectCustody`, `ReplicaObjectScope`, `ReplicaPayloadReference`), `LogRecord::replica_objects`, `ObjectStore::read_replica_payload` and `Log::confirms_recovery_checkpoint` were dead once the classic hosted runtime went, and are deleted rather than moved (landed)
+- `establish_source_checkpoint` stays on the log: it moves the volatile intake's own reported position, and the writer only names the checkpoint it selected; it leaves with the intake in slice 8
 - `CheckpointKeyRetirement` and `log::local::erasure` → the erasure band (`rtdb-reclaim`), behind a port the writer holds
 - the local and read-only logs' sealing under `ClassicKeyVault` → a keys wrapper that seals a record before append and opens it after read, so the log stores the bytes it is given
 - the `format::envelope` reads (`SealHeader`, `Barrier`, the replica frames) → the writer's record codec, as `rtdb-log` already frames record bytes the writer encodes

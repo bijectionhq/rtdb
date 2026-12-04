@@ -385,11 +385,6 @@ pub trait ObjectStore: Send + Sync {
     fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { None }
     fn local_erasure_custody(&self) -> Option<&Arc<crate::sealing::LocalErasureCustody>> { None }
     async fn require_erasure_catalog(&self, _cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<()> { Ok(()) }
-    /// Resolves the single payload named by an authenticated replica delivery.
-    async fn read_replica_payload(&self, _custody: &crate::log::ReplicaObjectCustody,
-        _memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<crate::log::ReplicaPayload> {
-        Err(Error::Task("The store has no installed replica payload broker".into()))
-    }
     /// Published checkpoint files survive a process restart on the same storage.
     fn syncs_checkpoints(&self) -> bool { false }
     fn index_page_lifecycle(&self) -> Option<&dyn IndexPageLifecycle> { None }
