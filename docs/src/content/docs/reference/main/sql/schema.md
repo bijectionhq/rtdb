@@ -24,3 +24,18 @@ e.g.:
 ```sql
 CREATE TABLE users (_id, name, email);
 ```
+
+## CREATE VECTOR INDEX
+
+A vector index lets a nearest-neighbour query opted in with `APPROXIMATE_NEAREST` read an approximate route over one vector column.
+
+```sql
+CREATE VECTOR INDEX [IF NOT EXISTS] <index name> ON <table name> (<column name>)
+  WITH (dimensions = <n>, method = 'ivf', recall = <target>);
+
+DROP VECTOR INDEX <index name>;
+```
+
+* `dimensions` is positive, `method` is `'ivf'`, and `recall` is in `(0, 1]`.
+* `xt.vector_indexes` lists each index: its table, column, dimensions, method and recall.
+* On an RTDB Multi deployment, a vector index cannot be partitioned: `PARTITION BY (<columns>)` fails with `rtdb.multi/vector-partition`.

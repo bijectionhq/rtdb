@@ -14,6 +14,7 @@ use super::{BranchTable, CountRange, CustodyGroupId, GroupedCount, RankedIndexKi
 pub fn ordered_indexes() -> TableRef { TableRef::new("xt", "ordered_indexes") }
 pub fn ranked_indexes() -> TableRef { TableRef::new("xt", "ranked_indexes") }
 pub fn search_indexes() -> TableRef { TableRef::new("xt", "search_indexes") }
+pub fn vector_indexes() -> TableRef { TableRef::new("xt", "vector_indexes") }
 pub fn count_constraints() -> TableRef { TableRef::new("xt", "count_constraints") }
 pub fn custody_groups() -> TableRef { TableRef::new("xt", "custody_groups") }
 pub fn custody_placements() -> TableRef { TableRef::new("xt", "custody_placements") }
@@ -89,6 +90,17 @@ fn declare_catalogs(buffer: &mut TransactionBuffer) -> Result<()> {
     ranked.insert("artefacts_ready".into(), boolean.clone());
     ranked.insert("approximate".into(), boolean);
     declare(buffer, ranked_indexes(), ranked)?;
+    declare(buffer, vector_indexes(), StructFields::from([
+        ("_id".into(), text()),
+        ("schema_name".into(), text()),
+        ("table_name".into(), text()),
+        ("column_name".into(), text()),
+        ("partition_columns".into(), LogicalType::list(text())),
+        ("dimensions".into(), LogicalType::Scalar(ScalarType::I64)),
+        ("method".into(), text()),
+        ("recall".into(), LogicalType::Scalar(ScalarType::F64)),
+        ("version".into(), LogicalType::Scalar(ScalarType::I64)),
+    ]))?;
     declare(buffer, count_constraints(), StructFields::from([
         ("_id".into(), text()),
         ("schema_name".into(), text()),
@@ -154,6 +166,7 @@ fn write_definition(
                 row.insert("method".into(), Value::Utf8("ivf".into()));
                 row.insert("dimensions".into(), Value::I64(i64::from(*dimensions)));
                 row.insert("recall".into(), Value::F64(f64::from_bits(*recall_bits)));
+                buffer.put(vector_indexes(), vector_row(table, name, &ranked.columns, *dimensions, *recall_bits, declaration.position), Interval::ALL)?;
                 "vector"
             }
         };
@@ -167,8 +180,10 @@ fn write_definition(
     for (name, declaration) in &previous.ranked_indexes {
         if definition.ranked_indexes.contains_key(name) { continue; }
         remove(buffer, ranked_indexes(), name.clone())?;
-        if matches!(declaration.definition.kind, RankedIndexKind::Search { .. }) {
-            remove(buffer, search_indexes(), name.clone())?;
+        match declaration.definition.kind {
+            RankedIndexKind::Search { .. } => remove(buffer, search_indexes(), name.clone())?,
+            RankedIndexKind::Ivf { .. } => remove(buffer, vector_indexes(), name.clone())?,
+            RankedIndexKind::Spatial { .. } => {}
         }
     }
 
@@ -186,6 +201,21 @@ fn write_definition(
         }
     }
     Ok(())
+}
+
+/// A vector index's row as the SQL catalog shows it; a writer's vector index has no partition columns.
+fn vector_row(table: &TableRef, name: &str, columns: &[String], dimensions: u32, recall_bits: u64, position: u64) -> StructFields<Value> {
+    StructFields::from([
+        ("_id".into(), Value::Utf8(name.into())),
+        ("schema_name".into(), Value::Utf8(table.schema.clone())),
+        ("table_name".into(), Value::Utf8(table.table.clone())),
+        ("column_name".into(), Value::Utf8(columns.first().cloned().unwrap_or_default())),
+        ("partition_columns".into(), Value::list(Vec::new())),
+        ("dimensions".into(), Value::I64(i64::from(dimensions))),
+        ("method".into(), Value::Utf8("ivf".into())),
+        ("recall".into(), Value::F64(f64::from_bits(recall_bits))),
+        ("version".into(), Value::I64(i64::try_from(position).unwrap_or(i64::MAX))),
+    ])
 }
 
 fn constraint_id(table: &TableRef, name: &str) -> String {
