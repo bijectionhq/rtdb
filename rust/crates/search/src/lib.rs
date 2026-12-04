@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 //! Bitemporal full-text search: search files over a trie or a partition group, and the plumbing that builds and reads them.
 //! Behavioural spec: dev/doc/fts.allium; plan: dev/doc/fts-implementation.adoc.
 
