@@ -1,3 +1,4 @@
+use rtdb_session::{Leased, Lookup, Registry, lease_duration};
 use std::{pin::Pin, sync::Arc};
 use arrow_flight::{self as flight, flight_service_server::FlightService, sql::{Any, Command, ProstMessageExt, TicketStatementQuery}};
 use bytes::Bytes;
@@ -13,7 +14,7 @@ use uuid::Uuid;
 use rtdb_storage::sealing::{DeliveryDeadline, PlaintextDelivery};
 use rtdb_flight_wire::error::{arrow, cancelled, status, unsupported};
 use rtdb_flight_wire as wire;
-use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Credentials}, lease::{Leased, Lookup, Registry}, server::{Binding, ServerStatus}, state::{ConnectionResource, Prepared, PreparedScope, Session, SessionPlacement, StoreReadLease, Transaction}};
+use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Credentials}, server::{Binding, ServerStatus}, state::{ConnectionResource, Prepared, PreparedScope, Session, SessionPlacement, StoreReadLease, Transaction}};
 use rtdb_store_api::{STORE_RELEASE_HEADER, StoreRelease};
 
 pub(crate) mod store_drain;
@@ -316,6 +317,7 @@ impl rtdb_flight_wire::ExchangeCall<rtdb_node::Database, rtdb_auth::Principal> f
 impl Service {
     pub fn new(node: Node, auth: Arc<Authenticator>, config: FlightConfig, clock: Arc<dyn Clock>, cancellation: CancellationToken, status: watch::Sender<ServerStatus>, binding: Binding) -> rtdb_types::Result<Self> {
         let memory = Arc::clone(node.memory());
+        let clock: Arc<dyn Fn() -> rtdb_types::Timestamp + Send + Sync> = Arc::new(move || clock.now());
         let exact_reads = Registry::new(clock.clone(), memory.clone());
         Ok(Self(Arc::new(Inner { sessions: Registry::new(clock.clone(), memory.clone()), transactions: Registry::new(clock.clone(), memory.clone()), prepared: Registry::new(clock, memory), exact_read_slots: Arc::new(Semaphore::new(64)), exact_reads, v1: Default::default(), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(config.maximum_concurrent_calls)), node, config, binding, cancellation, status })))
     }
@@ -471,7 +473,7 @@ impl Service {
             let session = match found {
                 Lookup::Found(session) => session,
                 Lookup::Expired(after) => {
-                    let message = format!("session expired after {} idle", crate::lease::duration(after));
+                    let message = format!("session expired after {} idle", lease_duration(after));
                     return Err(session_error(bearer.is_some(), message));
                 }
                 Lookup::Unknown => return Err(session_error(bearer.is_some(), "unknown session")),
@@ -732,7 +734,7 @@ impl Service {
         match transaction { Some(handle) => Ok(Arc::clone(&self.transaction(call, handle)?.connection)), None => self.connection(call, &call.database).await }
     }
 }
-pub(crate) fn found<V>(value: Lookup<V>, what: &str) -> Result<Arc<V>, Status> { match value { Lookup::Found(value) => Ok(value), Lookup::Expired(after) => Err(Status::not_found(format!("{what} expired after {} idle", crate::lease::duration(after)))), Lookup::Unknown => Err(Status::not_found(format!("unknown {what}"))) } }
+pub(crate) fn found<V>(value: Lookup<V>, what: &str) -> Result<Arc<V>, Status> { match value { Lookup::Found(value) => Ok(value), Lookup::Expired(after) => Err(Status::not_found(format!("{what} expired after {} idle", lease_duration(after)))), Lookup::Unknown => Err(Status::not_found(format!("unknown {what}"))) } }
 fn session_error(bearer: bool, message: impl Into<String>) -> Status { if bearer { Status::unauthenticated(message) } else { Status::not_found(message) } }
 pub(crate) fn command(bytes: &[u8]) -> Result<Command, Status> { Command::try_from(Any::decode(bytes).map_err(arrow)?).map_err(arrow) }
 pub(crate) fn result_stream<T: Send + 'static>(call: Call, values: Vec<Result<T, Status>>) -> Result<Response<Output<T>>, Status> {

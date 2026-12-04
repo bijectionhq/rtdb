@@ -4,7 +4,6 @@ mod config;
 mod execute;
 mod actions;
 mod upload;
-mod lease;
 mod metadata;
 mod protocol;
 mod server;

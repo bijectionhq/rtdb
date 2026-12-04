@@ -1,3 +1,4 @@
+use rtdb_session::{Leased, Lookup};
 use std::{collections::BTreeMap, sync::Arc};
 use arrow_flight::{Action, Result as ActionResult, sql::{Any, ActionBeginTransactionRequest, ActionBeginTransactionResult, ActionClosePreparedStatementRequest, ActionCreatePreparedStatementRequest, ActionEndTransactionRequest, EndTransaction, ProstMessageExt}};
 use arrow_schema::{DataType, Field, Schema};
@@ -8,7 +9,7 @@ use tonic::{Response, Status};
 use uuid::Uuid;
 use rtdb_flight_wire::error::{arrow, cancelled, invalid, status, unsupported};
 use rtdb_flight_wire as wire;
-use crate::{lease::{Leased, Lookup}, protocol, service::{CLOSE_SESSION, Call, Output, Service, found, action_result_stream}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}, ticket};
+use crate::{protocol, service::{CLOSE_SESSION, Call, Output, Service, found, action_result_stream}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}, ticket};
 
 impl Service {
     pub async fn action(&self, call: Call, action: Action) -> Result<Response<Output<ActionResult>>, Status> {

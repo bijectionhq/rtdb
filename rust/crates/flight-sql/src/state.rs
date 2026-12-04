@@ -9,7 +9,7 @@ use tonic::Status;
 use uuid::Uuid;
 use rtdb_flight_wire::BoundParameters;
 use rtdb_flight_wire::error::status;
-use crate::lease::Leased;
+use rtdb_session::Leased;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Owner { Anonymous, Authenticated(Uuid) }

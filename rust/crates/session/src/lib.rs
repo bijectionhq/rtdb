@@ -70,3 +70,6 @@ pub struct AutonomousTxOptions {
 
 mod state;
 pub use state::{IDEMPOTENCY_KEY_PARAMETER, PLACED_TOKEN_PREFIX, QueryBasis, Session, SessionCapture, SessionParametersHandle, SessionService, TransactionWrite, is_placed_token, snapshot_unretained};
+
+mod lease;
+pub use lease::{Leased, Lookup, Registry, lease_duration};

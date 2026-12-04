@@ -1,9 +1,8 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_node::Clock;
 use rtdb_types::{Anomaly, Result, Timestamp};
 
-pub(crate) trait Leased: Send + Sync {
+pub trait Leased: Send + Sync {
     fn close(&self);
     fn hard_deadline(&self) -> Option<tokio::time::Instant> { None }
     fn retain_close_on_expiry(&self) -> bool { false }
@@ -15,16 +14,16 @@ enum Entry<V> {
     Live(Live<V>),
     Expired { at: Timestamp, after: Duration, close: Option<PendingClose<V>>, _reservation: Arc<MemoryReservation> },
 }
-pub(crate) enum Lookup<V> { Found(Arc<V>), Expired(Duration), Unknown }
+pub enum Lookup<V> { Found(Arc<V>), Expired(Duration), Unknown }
 /// Leased handles by key; `live` counts the live entries, kept with every transition so the status count is not a scan.
-pub(crate) struct Registry<K, V> { entries: Mutex<BTreeMap<K, Entry<V>>>, live: std::sync::atomic::AtomicUsize, clock: Arc<dyn Clock>, memory: Arc<MemoryBudget> }
+pub struct Registry<K, V> { entries: Mutex<BTreeMap<K, Entry<V>>>, live: std::sync::atomic::AtomicUsize, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, memory: Arc<MemoryBudget> }
 impl<K: Ord + Clone, V: Leased> Registry<K, V> {
-    pub fn new(clock: Arc<dyn Clock>, memory: Arc<MemoryBudget>) -> Self { Self { entries: Mutex::new(BTreeMap::new()), live: Default::default(), clock, memory } }
+    pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, memory: Arc<MemoryBudget>) -> Self { Self { entries: Mutex::new(BTreeMap::new()), live: Default::default(), clock, memory } }
     pub fn insert(&self, key: K, value: Arc<V>, idle: Duration, first: Duration, acquired: bool, key_bytes: usize) -> Result<()> {
         let reservation = self.memory.reserve(key_bytes.checked_add(256).ok_or_else(|| Anomaly::incorrect("rtdb.flight-sql/lease-size", "Lease identity exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded))?)?;
         let mut entries = self.entries.lock().expect("lease lock");
         if entries.contains_key(&key) { return Err(Anomaly::fault("rtdb.flight-sql/duplicate-handle", "Generated Flight handle already exists")); }
-        entries.insert(key, Entry::Live(Live { value, since: self.clock.now(), limit: first, idle, users: usize::from(acquired), _reservation: reservation }));
+        entries.insert(key, Entry::Live(Live { value, since: (self.clock)(), limit: first, idle, users: usize::from(acquired), _reservation: reservation }));
         self.live.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         Ok(())
     }
@@ -38,7 +37,7 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
         self.lookup_at(key, true, true)
     }
     fn lookup_at(&self, key: &K, acquire: bool, close: bool) -> Lookup<V> {
-        let now = self.clock.now();
+        let now = (self.clock)();
         let mut entries = self.entries.lock().expect("lease lock");
         let Some(entry) = entries.get_mut(key) else { return Lookup::Unknown; };
         self.expire(entry, now);
@@ -50,13 +49,13 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
     }
     pub fn release(&self, key: &K) {
         if let Some(Entry::Live(live)) = self.entries.lock().expect("lease lock").get_mut(key) {
-            assert!(live.users != 0); live.users -= 1; live.since = self.clock.now();
+            assert!(live.users != 0); live.users -= 1; live.since = (self.clock)();
         }
     }
     pub fn take(&self, key: &K) -> Lookup<V> {
         let mut entries = self.entries.lock().expect("lease lock");
         let Some(entry) = entries.get_mut(key) else { return Lookup::Unknown; };
-        self.expire(entry, self.clock.now());
+        self.expire(entry, (self.clock)());
         match entry {
             Entry::Expired { after, .. } => Lookup::Expired(*after),
             Entry::Live(_) => {
@@ -72,14 +71,14 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
         let Some(entry) = entries.get_mut(key) else { return; };
         let Entry::Live(live) = entry else { return; };
         if live.value.retain_close_on_expiry() {
-            *entry = expired(live, self.clock.now());
+            *entry = expired(live, (self.clock)());
         } else if let Some(Entry::Live(live)) = entries.remove(key) {
             live.value.close();
         }
         self.live.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
     }
     pub fn sweep(&self) {
-        let now = self.clock.now();
+        let now = (self.clock)();
         self.entries.lock().expect("lease lock").retain(|_, entry| {
             self.expire(entry, now);
             match entry {
@@ -141,7 +140,7 @@ fn expired<V: Leased>(live: &Live<V>, now: Timestamp) -> Entry<V> {
     Entry::Expired { at: now, after: live.limit, close, _reservation: Arc::clone(&live._reservation) }
 }
 
-pub(crate) fn duration(value: Duration) -> String {
+pub fn lease_duration(value: Duration) -> String {
     let seconds = value.as_secs(); let hours = seconds / 3600; let minutes = seconds % 3600 / 60; let seconds = seconds % 60;
     let mut output = "PT".to_owned();
     if hours != 0 { output.push_str(&format!("{hours}H")); }
@@ -159,7 +158,12 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
     struct TestClock(AtomicI64);
-    impl Clock for TestClock { fn now(&self) -> Timestamp { Timestamp(self.0.load(Ordering::Relaxed)) } }
+    impl TestClock {
+        fn source(self: &Arc<Self>) -> Arc<dyn Fn() -> Timestamp + Send + Sync> {
+            let clock = self.clone();
+            Arc::new(move || Timestamp(clock.0.load(Ordering::Relaxed)))
+        }
+    }
     struct Resource(AtomicUsize);
     impl Leased for Resource { fn close(&self) { self.0.fetch_add(1, Ordering::Relaxed); } }
     #[test]
@@ -169,7 +173,7 @@ mod tests {
             fn close(&self) { self.0.close(); }
             fn hard_deadline(&self) -> Option<tokio::time::Instant> { Some(self.1) }
         }
-        let registry = Registry::new(Arc::new(TestClock(AtomicI64::new(0))), MemoryBudget::new(4096));
+        let registry = Registry::new(Arc::new(TestClock(AtomicI64::new(0))).source(), MemoryBudget::new(4096));
         let resource = Arc::new(Expired(Resource(AtomicUsize::new(0)), tokio::time::Instant::now()));
         registry.insert(1, resource.clone(), Duration::from_secs(30), Duration::from_secs(1), true, 8).unwrap();
         assert!(matches!(registry.lookup(&1, false), Lookup::Expired(_)));
@@ -180,7 +184,7 @@ mod tests {
     #[test]
     fn acquired_session_survives_idle_deadline_and_release_restarts_first_limit() {
         let clock = Arc::new(TestClock(AtomicI64::new(0))); let memory = MemoryBudget::new(4096);
-        let registry = Registry::new(clock.clone(), memory.clone()); let resource = Arc::new(Resource(AtomicUsize::new(0)));
+        let registry = Registry::new(clock.source(), memory.clone()); let resource = Arc::new(Resource(AtomicUsize::new(0)));
         registry.insert(1, resource.clone(), Duration::from_secs(30), Duration::from_secs(1), true, 8).unwrap();
         clock.0.store(5_000_000, Ordering::Relaxed); registry.sweep(); assert_eq!(resource.0.load(Ordering::Relaxed), 0);
         registry.release(&1); clock.0.store(6_000_000, Ordering::Relaxed);
@@ -198,7 +202,7 @@ mod tests {
         }
         for retire in [false, true] {
             let clock = Arc::new(TestClock(AtomicI64::new(0)));
-            let registry = Registry::new(clock.clone(), MemoryBudget::new(4096));
+            let registry = Registry::new(clock.source(), MemoryBudget::new(4096));
             let original = Arc::new(StoreSession { closed: AtomicBool::new(false), pending: AtomicBool::new(true) });
             let idle = Duration::from_secs(1);
             registry.insert(1, original.clone(), idle, idle, retire, 8).unwrap();
@@ -224,7 +228,7 @@ mod tests {
 
     #[test]
     fn presenting_session_switches_to_idle_limit_and_nested_calls_each_release_once() {
-        let clock = Arc::new(TestClock(AtomicI64::new(0))); let registry = Registry::new(clock.clone(), MemoryBudget::new(4096));
+        let clock = Arc::new(TestClock(AtomicI64::new(0))); let registry = Registry::new(clock.source(), MemoryBudget::new(4096));
         registry.insert(1, Arc::new(Resource(AtomicUsize::new(0))), Duration::from_secs(30), Duration::from_secs(1), false, 8).unwrap();
         clock.0.store(999_999, Ordering::Relaxed); assert!(matches!(registry.lookup(&1, true), Lookup::Found(_)));
         assert!(matches!(registry.lookup(&1, true), Lookup::Found(_))); registry.release(&1);
@@ -233,7 +237,7 @@ mod tests {
     }
     #[test]
     fn ended_handle_transfers_close_to_claimant_and_does_not_keep_tombstone() {
-        let clock = Arc::new(TestClock(AtomicI64::new(0))); let memory = MemoryBudget::new(4096); let registry = Registry::new(clock, memory.clone());
+        let clock = Arc::new(TestClock(AtomicI64::new(0))); let memory = MemoryBudget::new(4096); let registry = Registry::new(clock.source(), memory.clone());
         let resource = Arc::new(Resource(AtomicUsize::new(0))); registry.insert(1, resource.clone(), Duration::from_secs(1), Duration::from_secs(1), false, 8).unwrap();
         let Lookup::Found(claimed) = registry.take(&1) else { panic!("live resource"); };
         assert_eq!(resource.0.load(Ordering::Relaxed), 0); assert_eq!(memory.used_bytes(), 0); claimed.close(); assert!(matches!(registry.take(&1), Lookup::Unknown));
@@ -241,6 +245,6 @@ mod tests {
     }
     #[test]
     fn idle_duration_uses_java_iso_format() {
-        assert_eq!(duration(Duration::from_secs(1800)), "PT30M"); assert_eq!(duration(Duration::from_millis(1250)), "PT1.25S"); assert_eq!(duration(Duration::from_secs(3661)), "PT1H1M1S");
+        assert_eq!(lease_duration(Duration::from_secs(1800)), "PT30M"); assert_eq!(lease_duration(Duration::from_millis(1250)), "PT1.25S"); assert_eq!(lease_duration(Duration::from_secs(3661)), "PT1H1M1S");
     }
 }

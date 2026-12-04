@@ -329,6 +329,7 @@ Artefact builders also use its passive file input adapters to open Arrow input, 
 ### Wave 4 · session extraction
 
 `rtdb-session` owns the passive SQL session and its per-command settings, submission permits and commit results.
+The session crate owns the passive registry that holds leased sessions, connections and handles and takes its time source from its caller.
 The session reads its clock, captures its basis and submits through `SessionService`.
 The node supplies typed query captures and open transactions through the passive `SessionCapture` and `TransactionWrite` ports.
 

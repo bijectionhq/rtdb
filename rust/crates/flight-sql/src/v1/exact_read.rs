@@ -11,10 +11,8 @@ use tonic::Status;
 use uuid::Uuid;
 
 use super::{error, proto};
-use crate::{
-    lease::{Leased, Lookup},
-    service::{Call, Service},
-};
+use rtdb_session::{Leased, Lookup};
+use crate::service::{Call, Service};
 
 pub(super) const FEATURE: &str = "query.exact-scope";
 pub(crate) const OPEN: &str = "rtdb.v1.OpenExactRead";

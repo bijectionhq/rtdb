@@ -6542,6 +6542,7 @@ dependencies = [
  "rtdb-types",
  "serde",
  "serde_json",
+ "tokio",
  "tokio-util",
 ]
 
