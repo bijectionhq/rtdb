@@ -44,13 +44,11 @@ Into keys (`rtdb-crypt`):
 - `store::keys` (`DatabaseKeys`) → `crypt::database_keys`
 - `store::token_keys` (`StoredTokenKeys`) and its helper `read_versioned_bytes` → `crypt::token_keys`
 - `storage::sealing::{cipher, unit, unit_store, keyrings, publication, plaintext_cache, delivery, object}` and `EncryptingStore` → `crypt::sealing`
-- `storage::sealing::classic::{ClassicKeyVault, ClassicObjectKeys, KafkaFrameKeys}` → `crypt::sealing::classic`
 - `format::page_layout` (`PageLayout`, `Chunk`, `ChunkOf`, `ObjectForm`, `FIXED_PAGE_BYTES`) → `crypt::page_layout`; its error code `rtdb.format/page-layout` is a persisted name and keeps its spelling
 - `format::envelope::seal_header` → `crypt::seal_header`
 - `storage::object_store::StoredUnit` and `format::publication::sealed_under` → `crypt::sealing::unit_store`, as `put_unit`'s result
 
 Into erasure (`rtdb-reclaim`):
-- `storage::sealing::classic::{local_erasure, kafka_retirement, kafka_references}` (`LocalErasureCustody`, `LocalErasureEnrollment`, `KafkaPrefixRetirement`) → `reclaim::classic`
 - the leaves' use of `reclaim::{Settled, deletion::GrantedDeletion}` → `reclaim::deletion`, over `delete(key, Precondition::Version(v))`
 
 Into the process band:
@@ -100,13 +98,13 @@ Slices 1 to 3 are equivalence moves; slice 4 onwards follows the five-primitive 
    Deferred (2026-12-04): `ObjectStore` still takes `ObjectForm` and exposes unit operations, and storage still depends on format.
    After slice 2, making either storage or format depend on crypt closes a production crate cycle.
    The five-primitive store cut and the separation of sealing from the remaining format-specific calls are still required.
-   Before the module moves, cut the four places the rest of `storage` names it:
+   Before the module moves, cut the remaining references from `storage`.
    - `IoRegion::inherit_reading` stops wrapping `PlaintextView::inherit`, and the call sites compose the two;
    - `open_reclamation_ledger` and its `Cipher` parameter leave the `ObjectStore` trait with fix 3;
-   - the local and read-only logs stop naming `ClassicKeyVault`, because they take sealed bytes (fix 12, slice 7);
    - `CachedStore` and `RemoteStore` drop `get_expecting_sealed`, whose callers already go through `UnitStore`.
 4. Dropped (2026-12-04): placed databases use lineage custody and Logkeeper after the classic runtime deletion in `51d06f2e54` and `aaa96b6b2f`.
-   The classic Local enrollment and Kafka prefix retirement helpers serve the retained standalone log code and its tests.
+   The classic enrollment and retirement implementations have been removed.
+   The `ObjectStore` signature still names `LocalErasureCustody`.
 5. Landed (2026-12-04): `storage::layout` owns the bucket layout, and local catalog and batch callers supply the terminal-name check.
    The process already constructs provider options directly.
    Classic config deletion left the provider protobuf conversions with test-only callers, so the conversions are retired.

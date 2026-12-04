@@ -61,7 +61,7 @@ check incarnation '[A-Za-z0-9_]*incarnation[A-Za-z0-9_]*' '' -i
 check inc 'inc|Inc' '' --glob '*.rs' --glob '*.md' --glob '*.adoc' --glob '*.allium' \
   --glob '!rust/crates/expr/**' --glob '!rust/crates/xtql/**'
 check head_lin '[A-Za-z0-9_]*head_lin[A-Za-z0-9_]*|HeadLin' '' \
-  --glob '!rust/crates/fold/src/kafka.rs' --glob '!rust/crates/kafka/src/barrier.rs' --glob '!dev/doc/control-plane-cutover.md'
+  --glob '!rust/crates/fold/src/kafka.rs' --glob '!dev/doc/control-plane-cutover.md'
 check q_W 'q_W|qW|q_w' '' --glob '!dev/doc/control-plane-cutover.md'
 # residence -> writer (IDEAL §12). The writer meaning: `rtdb_multi::residence` -> `rtdb_multi::databases`,
 # `Residences` -> `WriterDatabases`, `residence(db)`/`scratch(db)` -> `writer_database(db)`/`reader_database(db)`,

@@ -68,9 +68,6 @@ Status:
 | `storage/src/disk_cache/ranges.rs:306` | `Instant::now` | metrics | Provider read queue trace. | kept |
 | `storage/src/disk_cache/ranges.rs:316` | `SystemTime::now` | metrics | Same trace's end stamp. | kept |
 | `storage/src/disk_cache/ranges.rs:323` | `Instant::now` | metrics | Fetch timing. | kept |
-| `storage/src/log/mod.rs:650` | `tokio::time::Instant::now` | pacing | How long `await_tip` waits. | runtime clock |
-| `storage/src/log/read_only.rs:412` | `tokio::time::Instant::now` | pacing | How long a read-only tail polls. | runtime clock |
-| `storage/src/log/read_only.rs:420` | `tokio::time::Instant::now` | pacing | Same deadline. | runtime clock |
 | `storage/src/object_store.rs:1053` | `Instant::now` | pacing | At most one sweep of the mapped objects a second. | runtime clock |
 | `storage/src/publication_batch/segments.rs:23` | `Instant::now` | metrics | `checkpoint-bench` admission wait. | kept |
 | `storage/src/publication_batch/segments.rs:101` | `Instant::now` | metrics | `checkpoint-bench` origin. | kept |
@@ -88,7 +85,6 @@ Status:
 | `storage/src/sealing/delivery.rs:410` | `SystemTime::now` | lease | Its wall half. | kept |
 | `storage/src/sealing/delivery.rs:573` | `Instant::now` | lease | Limits a release permit to its read lease. | runtime clock |
 | `storage/src/sealing/delivery.rs:574` | `SystemTime::now` | lease | Its wall half. | kept |
-| `storage/src/sealing/mod.rs:571` | `Instant::now` | lease | The local erasure custody's `PLAINTEXT_DELIVERY_WINDOW` lease. | runtime clock |
 | `tx/src/transact/store_clock.rs:46` | `Instant::now` | pacing | How long the ordering turn waits before reporting a clock that has not caught up. | runtime clock |
 
 No read decides an expiry, a deadline, a pin or hold lifetime, or a condemned-past-deadline judgement.

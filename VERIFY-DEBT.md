@@ -43,6 +43,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `dev(storage): remove retired classic log and sealing references` (codex-classic-dead): built: no. Cargo check and test filters: none (documentation and static rules only).
 - `tidy(storage): remove the unmounted guarded append sample` (codex-classic-dead): built: no. Cargo check and test filters: none (unmounted source).
 - `tidy(db): remove the unused ordinal flush path` (codex-classic-dead): built: no. Run `cargo check --locked -p rtdb-db --tests` and `cargo test --locked -p rtdb-db --lib flush_cut::tests`.
 - `refactor(resolve): give transaction reads their own passive part` (codex-opentx): built: no. Run `cargo check --locked -p rtdb-resolve --tests`, `cargo test --locked -p rtdb-resolve --test resolution staged_txs_read_your_writes_across_a_batch_and_each_argument_row` and `cargo test --locked -p rtdb-resolve --test returning ignore_returning_keys_3668_mutates_and_reads_the_same_transaction`.

@@ -10,10 +10,7 @@ pacing	rust/crates/log/src/signed_time.rs	runtime-clock	1
 pacing	rust/crates/multi/src/agent.rs	runtime-clock	4
 pacing	rust/crates/multi/src/agent/admission.rs	runtime-clock	4
 pacing	rust/crates/multi/src/agent/watch.rs	runtime-clock	4
-pacing	rust/crates/storage/src/log/mod.rs	runtime-clock	1
-pacing	rust/crates/storage/src/log/read_only.rs	runtime-clock	2
 pacing	rust/crates/storage/src/object_store.rs	runtime-clock	1
 pacing	rust/crates/storage/src/read_lease.rs	runtime-clock	3
 pacing	rust/crates/storage/src/sealing/delivery.rs	runtime-clock	5
-pacing	rust/crates/storage/src/sealing/mod.rs	runtime-clock	1
 pacing	rust/crates/tx/src/transact/store_clock.rs	runtime-clock	1
