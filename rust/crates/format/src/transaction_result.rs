@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
+use rtdb_types::transaction_api::submission::allocation_overflow;
 use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, TransactionKey, TxId};
 
 #[derive(Clone, Debug)]
@@ -84,8 +85,6 @@ pub fn anomaly_bytes(error: &Anomaly) -> Result<usize> {
     }
     error.context.iter().try_fold(error.code.capacity().checked_add(error.message.as_ref().map_or(0, String::capacity)).and_then(|bytes| bytes.checked_add(256)).ok_or_else(allocation_overflow)?, |bytes, (key, value)| bytes.checked_add(key.capacity()).and_then(|bytes| bytes.checked_add(256)).and_then(|bytes| bytes.checked_add(json(value).ok()?)).ok_or_else(allocation_overflow))
 }
-
-pub fn allocation_overflow() -> Anomaly { Anomaly::incorrect("rtdb.tx/allocation-overflow", "Transaction allocation exceeds address space").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
 
 
 #[cfg(test)]

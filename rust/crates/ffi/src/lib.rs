@@ -492,7 +492,7 @@ unsafe fn change_write_settings(
         let system_time = system_time.map(ReadTime::into_owned);
         let metadata = if metadata.is_null() && metadata_length == 0 { None } else {
             let (value, _decoded) = rtdb_pg_codec::decode_transit_msgpack(bytes(metadata, metadata_length)?, session.region.memory())?.into_parts();
-            Some(rtdb_tx::UserMetadata::new(value, session.region.memory())?)
+            Some(rtdb_types::transaction_api::submission::UserMetadata::new(value, session.region.memory())?)
         };
         let session_handle = Arc::clone(&session);
         session.region.run(move || async move {

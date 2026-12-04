@@ -7,7 +7,8 @@ use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_resolve::{ResolveContext, SqlResolve, prepare_submission};
 use rtdb_types::transaction_api::TransactionAuthorization;
-use rtdb_tx::{source::SourceTransaction, SqlArguments, SubmitOptions, TxOp, TxResolver};
+use rtdb_tx::{source::SourceTransaction, SqlArguments, TxOp, TxResolver};
+use rtdb_types::transaction_api::submission::SubmitOptions;
 use rtdb_types::{Result, SourcePosition, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 

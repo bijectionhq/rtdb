@@ -6,7 +6,7 @@ use rtdb_expr::{EvalContext, EvaluationScope, Parameters, evaluate_async};
 use rtdb_plan::{Binder, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, DiscardTarget, Expr, Identifier, Schema, TransactionOptions};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_query_functions::parameters::BoundParameters;
-use rtdb_tx::UserMetadata;
+use rtdb_types::transaction_api::submission::UserMetadata;
 use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, Result, ScalarType, TimeUnit, Timestamp, Value};
 use rtdb_types::{TableRef, copy_format::{CopyFormat, CopyOutFormat}};
 use tokio_util::sync::CancellationToken;

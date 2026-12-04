@@ -785,7 +785,7 @@ mod tests {
 
         let memory = MemoryBudget::new(1 << 24);
         let context = grant_test_context(&memory);
-        let options = rtdb_tx::SubmitOptions::default();
+        let options = rtdb_types::transaction_api::submission::SubmitOptions::default();
         let base = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
         let prior = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let key = TransactionKey { tx_id: TxId(2), system_time: Timestamp(20) };
@@ -834,7 +834,7 @@ mod tests {
 
         let table = ss8_footprint_grants_table();
         let base = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
-        let options = rtdb_tx::SubmitOptions::default();
+        let options = rtdb_types::transaction_api::submission::SubmitOptions::default();
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let mut waiter = DurableGrantRow {
             work_key: "waiter".into(), work_age: 2, writer_attempt: 1, reopened_cut: key.tx_id.0, progress_step: 0,

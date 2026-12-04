@@ -2,7 +2,7 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
-use rtdb_tx::{BOUNDED_RETRY_METADATA_KEY, SubmitOptions};
+use rtdb_types::transaction_api::submission::{BOUNDED_RETRY_METADATA_KEY, SubmitOptions};
 use rtdb_format::transaction_result::{RetainedAnomaly, TransactionResult};
 use rtdb_tx::transact::{Guard, Op, Outcome, Receipt, Transact, Window};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TransactionKey, TxId, Value, rtdb_v1::Claim};

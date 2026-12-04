@@ -2777,7 +2777,8 @@ mod argument_tests {
     use std::sync::Arc;
     use rtdb_columnar::{MemoryBudget, OwnedBatch};
     use rtdb_pg_codec::Format;
-    use rtdb_tx::{source::SourceTransaction, SqlArguments, SubmitOptions, TxOp};
+    use rtdb_tx::{source::SourceTransaction, SqlArguments, TxOp};
+    use rtdb_types::transaction_api::submission::SubmitOptions;
     use rtdb_types::PgType;
 
     #[test]

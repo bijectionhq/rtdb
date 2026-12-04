@@ -1,4 +1,5 @@
 pub mod request;
+pub mod submission;
 
 use crate::{Anomaly, AnomalyCategory, Timestamp, rtdb_v1::Basis};
 

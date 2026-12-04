@@ -112,7 +112,7 @@ mod expression_effects;
 pub use expression_effects::{install_expression_effects, install_host_expression_environment};
 
 use rtdb_types::Instant;
-use rtdb_tx::UserMetadata;
+use rtdb_types::transaction_api::submission::UserMetadata;
 use rtdb_format::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_types::{Timestamp, TxId};
 

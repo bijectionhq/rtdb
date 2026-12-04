@@ -13,6 +13,7 @@ use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_resolve::{ResolveContext, SqlResolve, installed_receipt_time, prepare_submission};
 use rtdb_tx::*;
+use rtdb_types::transaction_api::submission::{BOUNDED_RETRY_METADATA_KEY, SubmitOptions, UserMetadata};
 use rtdb_testkit::replica::{ReplayedTransaction, decode_replica};
 use rtdb_tx::source::{SourceGuard, SourceTransaction};
 use rtdb_tx::resolved_tx::ResolvedTx;
@@ -1018,7 +1019,7 @@ async fn redacted_receipts_refuse_matching_and_different_bodies_without_effects(
         let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone())))?;
         let metadata = if bounded {
             StructFields::from([(
-                rtdb_tx::BOUNDED_RETRY_METADATA_KEY.into(),
+                rtdb_types::transaction_api::submission::BOUNDED_RETRY_METADATA_KEY.into(),
                 Value::Struct(StructFields::from([
                     (
                         "nonce".into(),

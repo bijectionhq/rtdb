@@ -20,7 +20,7 @@ use super::{Cell, Declaration, IndexDefinition, Op, RankedIndexDefinition, Ranke
 pub fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef, BTreeSet<Iid>>> {
     let mut unnamed = BTreeMap::new();
     for (table, write) in staged.tables() {
-        if crate::source::is_reserved_write_schema(&table.schema) && !is_index_catalog(table) { continue; }
+        if rtdb_types::transaction_api::submission::is_reserved_write_schema(&table.schema) && !is_index_catalog(table) { continue; }
         let events = table_events(write)?;
         let named = put_ids(&events)?;
         let iids: BTreeSet<Iid> = events.iter()
@@ -45,7 +45,7 @@ pub fn session_ops(
         let named = put_ids(&events)?;
         let id_of = |iid: &Iid| named.get(iid).or_else(|| ids.get(table).and_then(|ids| ids.get(iid))).cloned()
             .ok_or_else(|| Anomaly::fault("rtdb.multi/session-identity", format!("A write to {table} names an entity by its iid alone")));
-        if crate::source::is_reserved_write_schema(&table.schema) {
+        if rtdb_types::transaction_api::submission::is_reserved_write_schema(&table.schema) {
             for event in &events {
                 ops.push(match &event.operation {
                     StoredOperation::Delete if is_index_catalog(table) => {

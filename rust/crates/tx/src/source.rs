@@ -1,3 +1,4 @@
+use rtdb_types::transaction_api::submission::is_reserved_write_schema;
 use rtdb_types::transit_value::AnomalyTransitContext;
 use rtdb_types::StructFields;
 use std::{borrow::Cow, collections::BTreeMap};
@@ -13,9 +14,11 @@ use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, envelope::{Sou
 use rtdb_types::{Anomaly, EntityId, Iid, LogicalType, OrderedSet, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, Value};
 use rtdb_format::{PlacedAttempt, PlacedAttemptSeed};
 
-use crate::{ArrowDocumentWrite, ArrowDocuments, Documents, EntityIds, SqlArguments, SubmitOptions, TxOp, UserMetadata};
+use crate::{ArrowDocumentWrite, ArrowDocuments, Documents, EntityIds, SqlArguments, TxOp};
+use rtdb_types::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_format::transaction_result::RetainedBytes;
-use crate::bounded_retry::{BOUNDED_RETRY_METADATA_KEY, BoundedRetry};
+use crate::bounded_retry::BoundedRetry;
+use rtdb_types::transaction_api::submission::BOUNDED_RETRY_METADATA_KEY;
 use crate::replay_submission::ReplaySubmission;
 use crate::values::{DecodedDocumentLayout, contains_fixed_size_list};
 use crate::values::arguments::{canonical_float_field, compatible_float_cell, float_field};
@@ -1998,9 +2001,6 @@ fn time_fields(body: &mut StructFields<Value>, from: Option<Timestamp>, to: Opti
     body.insert("_valid_from".into(), time(from)); body.insert("_valid_to".into(), time(to));
 }
 pub fn table_name(table: &TableRef) -> String { format!("{}/{}", table.schema, table.table) }
-pub fn is_reserved_write_schema(schema: &str) -> bool {
-    matches!(schema, "xt" | "information_schema" | "pg_catalog") || TableRef::retired_owned_schema(schema)
-}
 fn check_writable_table(operation: &Operation) -> Result<()> {
     let table = match operation {
         Operation::Public(TxOp::InsertDocs { table, .. } | TxOp::PutDocs { table, .. } | TxOp::PutArrowDocs { table, .. } | TxOp::WriteArrowDocs { table, .. } | TxOp::PatchDocs { table, .. } | TxOp::DeleteDocs { table, .. } | TxOp::EraseDocs { table, .. }) => table,

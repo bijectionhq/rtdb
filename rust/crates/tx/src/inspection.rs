@@ -149,7 +149,8 @@ fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.tx/inspection-allocation",
 mod tests {
     use super::*;
     use rtdb_format::envelope::{SourceBody, SourceMessage};
-    use crate::{Documents, SubmitOptions, TxOp, source::SourceTransaction};
+    use crate::{Documents, TxOp, source::SourceTransaction};
+    use rtdb_types::transaction_api::submission::SubmitOptions;
 
     #[test]
     fn log_tables_test_tx_ops_decoded_retains_custom_union_tags_and_omits_null_struct_fields() {

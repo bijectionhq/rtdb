@@ -14,7 +14,8 @@ use rtdb_types::StructFields;
 use rtdb_sql::{PrepareOptions, PreparedDml, StaticMutation, StaticMutationKind, StaticSubmission};
 
 use crate::ScheduledOperation;
-use rtdb_tx::{ArrowDocumentWrite, ArrowDocuments, Documents, SqlArguments, SubmitOptions, TxOp};
+use rtdb_tx::{ArrowDocumentWrite, ArrowDocuments, Documents, SqlArguments, TxOp};
+use rtdb_types::transaction_api::submission::SubmitOptions;
 use rtdb_tx::source::{DocumentCell, Operation, SourceTransaction, owned_projected_documents};
 use rtdb_tx::values::{BoundArgumentRow, canonical_argument_column, plain_scalar_field};
 use rtdb_tx::values::arguments::{canonical_float_field, compatible_float_cell};

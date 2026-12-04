@@ -3,7 +3,7 @@ use rtdb_columnar::OwnedBatch;
 use rtdb_format::data::StoredEvent;
 use rtdb_types::{Anomaly, Result, TableIids, TableRef, Timestamp, TransactionKey, Value};
 
-use crate::UserMetadata;
+use rtdb_types::transaction_api::submission::UserMetadata;
 
 pub struct WriterPublication<'a> {
     pub clock: &'a (dyn Fn() -> Timestamp + Send + Sync),

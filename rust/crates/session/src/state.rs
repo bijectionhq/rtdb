@@ -8,7 +8,8 @@ use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_plan::AccessMode;
 use rtdb_types::Instant;
 use rtdb_resolve::ScheduledWrite;
-use rtdb_tx::{SubmitOptions, TxOp, UserMetadata};
+use rtdb_tx::TxOp;
+use rtdb_types::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_format::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxBasis, TxId, Value};
 use crate::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReplaySubmissionPermit, TransactionSettings, TransactionStatus};
@@ -877,15 +878,15 @@ fn idempotency_key(metadata: &Value) -> Option<&str> {
 /// The legacy SQL parameter for keying each transaction by its position within a command.
 pub const IDEMPOTENCY_KEY_PARAMETER: &str = "rtdb_idempotency_key";
 
-fn with_idempotency_key(metadata: Option<rtdb_tx::UserMetadata>, key: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_tx::UserMetadata> {
+fn with_idempotency_key(metadata: Option<rtdb_types::transaction_api::submission::UserMetadata>, key: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_types::transaction_api::submission::UserMetadata> {
     let mut fields = match metadata.as_ref().map(|metadata| metadata.value()) {
         Some(value) if idempotency_key(value).is_some()
-            || matches!(value, Value::Struct(fields) if fields.contains_key(rtdb_tx::BOUNDED_RETRY_METADATA_KEY)) => return Ok(metadata.expect("present")),
+            || matches!(value, Value::Struct(fields) if fields.contains_key(rtdb_types::transaction_api::submission::BOUNDED_RETRY_METADATA_KEY)) => return Ok(metadata.expect("present")),
         Some(Value::Struct(fields)) => fields.clone(),
         _ => rtdb_types::StructFields::new(),
     };
     fields.insert("idempotency_key".into(), Value::Utf8(key.to_owned()));
-    rtdb_tx::UserMetadata::new(Value::Struct(fields), memory)
+    rtdb_types::transaction_api::submission::UserMetadata::new(Value::Struct(fields), memory)
 }
 
 pub fn snapshot_unretained() -> Anomaly {

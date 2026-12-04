@@ -1,0 +1,64 @@
+use std::sync::Arc;
+
+use crate::{Anomaly, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp, Value};
+
+pub const BOUNDED_RETRY_METADATA_KEY: &str = "rtdb_retry_v1";
+
+pub fn is_reserved_write_schema(schema: &str) -> bool {
+    matches!(schema, "xt" | "information_schema" | "pg_catalog") || TableRef::retired_owned_schema(schema)
+}
+
+pub enum MetadataErasureUnit {
+    Table { table: TableRef, id: EntityId },
+}
+
+impl MetadataErasureUnit {
+    fn parse(value: &Value) -> Result<Option<Self>> {
+        let Value::Struct(metadata) = value else { return Ok(None); };
+        let Some(target) = metadata.get("rtdb_erasure_unit_v1") else { return Ok(None); };
+        let invalid = || Anomaly::incorrect("rtdb.tx/metadata-erasure-unit",
+            "Metadata erasure requires one table and an exact entity ID");
+        let Value::Struct(fields) = target else { return Err(invalid()); };
+        if fields.len() != 2 { return Err(invalid()); }
+        let id = fields.get("id").ok_or_else(invalid)?;
+        let target = fields.get("table");
+        let id = id.entity_id()?;
+        let unit = match target {
+            Some(Value::Utf8(table)) => {
+                let table = TableRef::parse(table)?;
+                if is_reserved_write_schema(&table.schema) { return Err(invalid()); }
+                Self::Table { table, id }
+            }
+            _ => return Err(invalid()),
+        };
+        Ok(Some(unit))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct UserMetadata { value: Arc<Value>, _reservation: Arc<MemoryReservation> }
+impl UserMetadata {
+    pub fn new(mut value: Value, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        if !matches!(value, Value::Struct(_)) { return Err(Anomaly::incorrect("xtdb/invalid-user-metadata", "Transaction metadata must be a document")); }
+        value.admit_object_dates()?;
+        MetadataErasureUnit::parse(&value)?;
+        let reservation = memory.reserve(value.retained_bytes()?.checked_add(128).ok_or_else(allocation_overflow)?)?;
+        Ok(Self { value: Arc::new(value), _reservation: reservation })
+    }
+    pub fn value(&self) -> &Value { &self.value }
+
+    pub fn erasure_unit(&self) -> Result<Option<MetadataErasureUnit>> { MetadataErasureUnit::parse(self.value()) }
+}
+
+#[derive(Clone, Debug)]
+pub struct SubmitOptions {
+    pub default_tz: String,
+    pub system_time: Option<Timestamp>,
+    pub user: Option<String>,
+    pub user_metadata: Option<UserMetadata>,
+}
+impl Default for SubmitOptions {
+    fn default() -> Self { Self { default_tz: "UTC".into(), system_time: None, user: None, user_metadata: None } }
+}
+
+pub fn allocation_overflow() -> Anomaly { Anomaly::incorrect("rtdb.tx/allocation-overflow", "Transaction allocation exceeds address space").with_kind(AnomalyKind::ProgramLimitExceeded) }

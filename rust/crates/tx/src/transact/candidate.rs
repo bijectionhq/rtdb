@@ -696,7 +696,7 @@ fn effective_valid(valid: Option<ValidTime>, time: Timestamp) -> Result<Interval
 }
 
 fn validate_table(table: &TableRef) -> Result<()> {
-    if crate::source::is_reserved_write_schema(&table.schema) {
+    if rtdb_types::transaction_api::submission::is_reserved_write_schema(&table.schema) {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb/system-table", "System tables cannot be written by Transact"));
     }
     if table.schema.is_empty() || table.table.is_empty() {

@@ -14,7 +14,8 @@ use rtdb_sql::PreparedDml;
 use crate::{ScheduledOperation, ScheduledWrite};
 use rtdb_tx::source::Operation;
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
-use rtdb_tx::{SubmitOptions, TxOp, transact::{Op, session_ops, unnamed_entities}};
+use rtdb_tx::{TxOp, transact::{Op, session_ops, unnamed_entities}};
+use rtdb_types::transaction_api::submission::SubmitOptions;
 
 /// A session transaction's operations resolved, in order, against one read of a database its writer then decides.
 /// Each operation reads the read with the writes of the operations before it, as [`Self::read`] does.

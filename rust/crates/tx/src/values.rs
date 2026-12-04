@@ -5,7 +5,10 @@ use std::{borrow::Cow, ops::Deref, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, ArrowPrimitiveType, ListArray, PrimitiveArray, RecordBatch, StructArray, cast::AsArray, types::{Int8Type, Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type}};
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
-use rtdb_format::transaction_result::{RetainedBytes, allocation_overflow as overflow};
+use rtdb_format::transaction_result::RetainedBytes;
+#[cfg(test)]
+use rtdb_types::transaction_api::submission::SubmitOptions;
+use rtdb_types::transaction_api::submission::allocation_overflow as overflow;
 use rtdb_columnar::{ArrowCell, ColumnReader, MemoryBudget, MemoryReservation, OwnedBatch, from_field};
 use rtdb_types::{Anomaly, EntityId, ListKind, LogicalType, Result, TableRef, Timestamp, TxId, Value};
 
@@ -1031,51 +1034,6 @@ impl EntityIds {
     pub fn ids(&self) -> &[EntityId] { &self.ids }
 }
 
-pub enum MetadataErasureUnit {
-    Table { table: TableRef, id: EntityId },
-
-}
-
-
-
-impl MetadataErasureUnit {
-    fn parse(value: &Value) -> Result<Option<Self>> {
-        let Value::Struct(metadata) = value else { return Ok(None); };
-        let Some(target) = metadata.get("rtdb_erasure_unit_v1") else { return Ok(None); };
-        let invalid = || Anomaly::incorrect("rtdb.tx/metadata-erasure-unit",
-            "Metadata erasure requires one table and an exact entity ID");
-        let Value::Struct(fields) = target else { return Err(invalid()); };
-        if fields.len() != 2 { return Err(invalid()); }
-        let id = fields.get("id").ok_or_else(invalid)?;
-        let target = fields.get("table");
-        let id = id.entity_id()?;
-        let unit = match target {
-            Some(Value::Utf8(table)) => {
-                let table = TableRef::parse(table)?;
-                if crate::source::is_reserved_write_schema(&table.schema) { return Err(invalid()); }
-                Self::Table { table, id }
-            }
-            _ => return Err(invalid()),
-        };
-        Ok(Some(unit))
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct UserMetadata { value: Arc<Value>, _reservation: Arc<MemoryReservation> }
-impl UserMetadata {
-    pub fn new(mut value: Value, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if !matches!(value, Value::Struct(_)) { return Err(Anomaly::incorrect("xtdb/invalid-user-metadata", "Transaction metadata must be a document")); }
-        value.admit_object_dates()?;
-        MetadataErasureUnit::parse(&value)?;
-        let reservation = memory.reserve(value.retained_bytes()?.checked_add(128).ok_or_else(overflow)?)?;
-        Ok(Self { value: Arc::new(value), _reservation: reservation })
-    }
-    pub fn value(&self) -> &Value { &self.value }
-
-    pub fn erasure_unit(&self) -> Result<Option<MetadataErasureUnit>> { MetadataErasureUnit::parse(self.value()) }
-}
-
 #[derive(Clone, Debug)]
 enum ArgumentChunk {
     Rows { rows: Vec<Vec<Value>>, _reservation: Arc<MemoryReservation> },
@@ -1495,18 +1453,6 @@ impl TxOp {
             | Self::FootprintGrant(_) | Self::CheckDurableRange { .. })
     }
 }
-
-#[derive(Clone, Debug)]
-pub struct SubmitOptions {
-    pub default_tz: String,
-    pub system_time: Option<Timestamp>,
-    pub user: Option<String>,
-    pub user_metadata: Option<UserMetadata>,
-}
-impl Default for SubmitOptions {
-    fn default() -> Self { Self { default_tz: "UTC".into(), system_time: None, user: None, user_metadata: None } }
-}
-
 
 #[cfg(test)]
 mod tests {

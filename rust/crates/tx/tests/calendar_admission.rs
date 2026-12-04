@@ -1,5 +1,6 @@
 use rtdb_columnar::MemoryBudget;
-use rtdb_tx::{Documents, SqlArguments, UserMetadata};
+use rtdb_tx::{Documents, SqlArguments};
+use rtdb_types::transaction_api::submission::UserMetadata;
 use rtdb_types::{AnomalyCategory, StructFields, Value};
 use rtdb_types::{CivilDate, DateUnit};
 

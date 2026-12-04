@@ -1392,7 +1392,7 @@ async fn concurrent_transactions_with_one_idempotency_key_commit_once_and_both_r
     let node = &placed.node;
     let metadata = || {
         let mut options = AutonomousTxOptions::default();
-        options.user_metadata = Some(rtdb_tx::UserMetadata::new(Value::Struct(StructFields::from([("idempotency_key".into(), Value::Utf8("charge-7".into()))])), node.memory()).unwrap());
+        options.user_metadata = Some(rtdb_types::transaction_api::submission::UserMetadata::new(Value::Struct(StructFields::from([("idempotency_key".into(), Value::Utf8("charge-7".into()))])), node.memory()).unwrap());
         options
     };
     let mut first = node.session("xtdb", Arc::new(Authority)).unwrap();

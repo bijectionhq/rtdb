@@ -5,11 +5,13 @@ use sha2::{Digest, Sha256};
 
 use rtdb_format::PlacedAttempt;
 use rtdb_tx::{
-    OrderedClockEvidence, RECEIPT_WINDOW_MICROS, UserMetadata,
+    OrderedClockEvidence,
+    RECEIPT_WINDOW_MICROS,
     bounded_retry::bounded_receipts_table,
     idempotency_window::advance_retry_clock,
     replay_submission::{ReplaySubmission, duplicate_replay, replay_table},
 };
+use rtdb_types::transaction_api::submission::UserMetadata;
 use rtdb_format::transaction_result::TransactionResult;
 
 use super::{TransactionReads, TransactionWrites, interval, overflow, receipt_bucket, receipt_id, receipts_table, time_value};
@@ -350,7 +352,7 @@ impl TransactionReceipts<'_, '_> {
             |metadata| metadata.value().logical_type().maybe(),
         );
         if let Some(metadata) = metadata {
-            use rtdb_tx::values::MetadataErasureUnit;
+            use rtdb_types::transaction_api::submission::MetadataErasureUnit;
 
             let unit = metadata.erasure_unit()?;
             let linked = match &unit {
