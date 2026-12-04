@@ -68,12 +68,16 @@ A database with no recoverable birth root can still end without a successor and 
 The release gate must show that all three successor paths use the exact surviving cut and verify the lost database's `End` before service.
 It must also recover a committed loss after a lost seal reply while preserving the successor named by that `End`.
 Logkeeper's own fault campaign exercises the two never-flushed birth forms without a named RTDB successor. link:https://github.com/bijectionhq/logkeeper/blob/f598fd5b7f7c0a12616c63607ac6f2fcc3716624/docs/endgame/MEASUREMENTS.md[Keeper-only loss controls]
+The RTDB adapter's durable-keeper test verifies an empty birth at position zero, the exact root, a named successor and refusal of insufficient loss evidence.
+The fork-birth path and successor service still need joined coverage. link:../../verification/rtdb/evidence/EG-W2-2-unflushed-loss.md[Empty birth terminal control]
 In default mode the evidence is a verified checkpoint or backup.
 When the default replica log starts from a retained suffix, recovery takes the preceding cursor and exact first retained offset from the same provider observation.
 A trimmed replay checks its first publication against that offset, including a local file whose record offsets are spaced by byte length. link:../../verification/rtdb/evidence/W2-retained-replay-and-conformance-landed.md[Retained replay tests]
 The selected root must cover the retained log's predecessor before recovery opens its catalog image.
 A root through position one with a retained predecessor at position two refuses `rtdb/log-regressed`. link:https://github.com/bijectionhq/rtdb/commit/bf1254122f72d466f7f0bfb9e514280403e2ea3a[Retained floor guard]
 A persisted local retained base lets the writer and read-only reader reopen surviving frames at their original offsets and positions. link:../../verification/rtdb/evidence/W2-local-retained-base-landed.md[Local retained-base reopen tests]
+The Classic Local restart fixture selects the newest of two published roots, reads its recovered rows through the resident read path and checks the applied suffix through Classic SQL.
+The combined recovery case needs a Classic SQL session to read both sets of rows after that restart. link:https://github.com/bijectionhq/rtdb/commit/99212ce17b651da9bb4ad0e2945f0bb39055db58[Latest root and replay fixture]
 The declaration names `s`, outcomes above it are unknown, and affected read and await tokens refuse with `rtdb/history-truncated`.
 
 G14.2 Writer replacement::

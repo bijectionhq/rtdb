@@ -212,6 +212,8 @@ The ordinary-page control needs an applied head beyond the requested end to dist
 The cursor controls need distinct outcomes for a position past the head and a position below the retained floor. [Restore append](../rust/crates/db/src/multi/restore.rs) · [Resume check](../rust/crates/index/src/fold_meta/restore.rs) · [Native projection](../rust/crates/node/src/serving/batches.rs) · [Adapter Changes](../rust/crates/node/src/serving/adapter_changes.rs)
 Bijection TK6-2 keeps the RTDB database identity, advances the Bijection installation incarnation on a fresh restore marker and fences dispatch until the sent inventory is reconciled.
 Bijection's composition law binds that fence to rebuilding the change feed at the restore cap.
+Bijection's pinned restore checks keep the original cursor when the acknowledgement is at a later position.
+They require rebuilding a partially delivered group at the cap and refuse a marker the consumer has already reached. [Pinned restore controls](https://github.com/bijectionhq/bijection/commit/7b439cf539ae49a0c3ff8a3f0633003617b4a529)
 The joint gate still needs the production Flight exchange and the client rebuild when the requested projection selects no rows. [Bijection restore decision](https://github.com/bijectionhq/bijection/blob/ba52ab120ef38c7d9cef003910b1ede5db60411a/verification/kernel/DECISIONS.md) · [Bijection feed composition](https://github.com/bijectionhq/bijection/blob/a9565884f85f6eb00361d1f3a02db7e452375a80/verification/lean/Bijection/Laws/Lifecycle/Command.lean)
 A parked restore candidate folds `Restored` into a replacement root at the next position and installs it by a Cold-head compare-and-swap.
 It hashes the folded restore locally and has no keeper record at that position.
