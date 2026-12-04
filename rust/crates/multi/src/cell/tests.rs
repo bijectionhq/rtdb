@@ -197,6 +197,10 @@ impl Writer for FakeWriter {
 
     fn park_cold(&self) -> Fut<'_, Vec<Owed>> {
         Box::pin(async move {
+            // Logkeeper refuses the park's appends `Expired` once the segment is `D_SEG` old.
+            if self.log.needs_reseal(self.segment.id) {
+                return Err(super::lifecycle::log_error(LogError::Expired));
+            }
             let end = self.fenced().await?;
             *self.end.lock() = end;
             Ok(self.owed.lock().clone())
@@ -1918,6 +1922,28 @@ async fn a_writer_whose_segment_reaches_d_seg_rolls_onto_a_fresh_segment() {
     let record = || vec![Record::plain(Bytes::from_static(b"r"))];
     assert_eq!(x.log.append(&new, new.genesis.base, record()).await.map(|appended| appended.end), Ok(new.genesis.base), "x keeps serving");
     assert!(!x.lifecycle.reseal(db).await.expect("once"), "the fresh segment is young");
+}
+
+/// The writer tick rolls a segment up to a tick after it is `D_SEG` old: a park in that window rolls first and parks from
+/// the fresh segment.
+#[tokio::test]
+async fn a_park_of_a_segment_past_d_seg_rolls_first_and_parks() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    shared.set_time(0);
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    let before = head(&x.log, db).await;
+
+    shared.set_time(i64::try_from(rtdb_logkeeper::log::D_SEG.as_micros()).unwrap());
+    assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done);
+    let parked = head(&x.log, db).await;
+    assert!(matches!(parked.head, Head::Cold { .. }), "{parked:?}");
+    assert_eq!(parked.version, HeadVersion(before.version.0 + 2), "a roll, then the park");
+    assert!(x.lifecycle.writing().is_empty());
 }
 
 /// IDEAL §0.1's drop rule, on the segment a roll leaves behind: it is dropped only under a checkpoint whose `through`

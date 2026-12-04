@@ -133,6 +133,9 @@ impl CellLifecycle {
         order.into_iter().map(|(db, _)| db).collect()
     }
 
+    /// `db`'s turn on this node: no seal, park, reseal or wake of `db` here runs until the guard drops.
+    pub(crate) async fn hold_turn(&self, db: Db) -> tokio::sync::OwnedMutexGuard<()> { self.turn(db).lock_owned().await }
+
     fn turn(&self, db: Db) -> Arc<tokio::sync::Mutex<()>> {
         let mut turns = self.turns.lock();
         turns.retain(|_, turn| Arc::strong_count(turn) > 1);
@@ -406,6 +409,10 @@ impl CellLifecycle {
     pub async fn reseal(&self, db: Db) -> Result<bool> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
+        self.reseal_locked(db).await
+    }
+
+    async fn reseal_locked(&self, db: Db) -> Result<bool> {
         let Some(writer) = self.writer(db) else { return Ok(false) };
         if !writer.needs_reseal() { return Ok(false); }
         // Storage withdrew this writer on its own (an adapter handoff) and its segment is fenced: resealing would take
@@ -433,6 +440,9 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         if !self.held.lock().contains_key(&db) { return Ok(Outcome::Done); }
+        // Logkeeper refuses a segment's appends once it is `D_SEG` old, before the writer tick rolls it: the park's
+        // flush and root would be refused `Expired`, so roll first.
+        self.reseal_locked(db).await?;
         match self.park_locked(db).await {
             Ok(_) => {}
             // The segment is fenced with a timed write that has no terminal record: only a writer can append it, so

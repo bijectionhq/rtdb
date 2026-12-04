@@ -3530,6 +3530,7 @@ rule WriterOpensOnWonHead {
 
 rule ParkSealsColdRoot {
     -- Park stops admission, flushes, fences the writer's own segment and recovers its end E and the log's chain digest there from the fence certificate.
+    -- A writer whose segment is due to roll (`Log::needs_reseal`) rolls before it parks, since the log refuses the appends of a segment `D_SEG` old, and parks from the fresh segment; the flush a writer runs at once after it opens above a rolled segment takes the same turn on the node, so it never runs inside a park.
     -- Before it seals, it drops every rolled segment, cutting a root at its head first where no checkpoint covers them, and refuses `rtdb/park-tail-retained` while one stays, as a drop the log answers `Needed` leaves it: the Cold head names no segment, so no later writer could reach one to drop it.
     -- The segment the Hot head named is dropped by the parker once the Cold seal is confirmed; one a crash left undropped is found by the next writer from its genesis's Sealed checkpoint, joins its tail, and drops at its next covered drop or park, or is dropped by a cold restore before it re-roots.
     -- If no record followed the root the writer opened from, it orders a witness beacon before cutting a new root, leaving the old root and the data cut intact.

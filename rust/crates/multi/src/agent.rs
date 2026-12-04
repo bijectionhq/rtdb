@@ -424,9 +424,12 @@ impl Agent {
     /// covers it yet, and drops it, so an idle awake database keeps no rolled segment's `K_S` until its next write or
     /// its park. The writer is installed and serving by then: a failure is logged and counted, never withdraws it, and
     /// leaves the drop to the next flush, park or roll.
-    async fn cover_rolled(&self, db: Db) {
-        let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
-        let Some(serving) = serving else { return };
+    async fn cover_rolled(&self, db: Db, serving: Arc<MultiServing>) {
+        // Under the turn, so a park never fences the segment under this flush; a writer parked or resealed meanwhile
+        // is no longer the one this open installed, and its successor covers on its own.
+        let _turn = self.cell.hold_turn(db).await;
+        let current = self.holdings.lock().get(&LineageDbId(db.0)).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving));
+        if !current { return }
         let flushed = Box::pin(async { serving.database().lock().await.flush().await }).await;
         if let Err(error) = flushed {
             self.cover_failures.fetch_add(1, Ordering::Relaxed);
@@ -522,7 +525,8 @@ impl Agent {
             version: version.0, serving: Arc::clone(&serving), last_used: Instant::now(), in_use: 0,
         });
         if rolled && let Some(agent) = self.me.upgrade() {
-            tokio::spawn(async move { agent.cover_rolled(db).await });
+            let serving = Arc::clone(&serving);
+            tokio::spawn(async move { agent.cover_rolled(db, serving).await });
         }
         Ok(Arc::new(NodeWriter { agent: self.me.clone(), db_id, serving, parked: Mutex::new(None) }))
     }
