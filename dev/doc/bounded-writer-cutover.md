@@ -168,7 +168,7 @@ Each map has a typed budget (G20) and refuses `Busy` when full; anything that gr
 | `rtdb$batches` | order-preserving encoding of `pos` | `{pos, t, labels}` per batch, written by the flush from the tail | `BranchIndex.times` |
 | `rtdb$receipts` | `hash(namespace ‖ key)` | `StoredReceipt` | `TransactState.receipts` |
 
-`time_map::lookup(pos)` (`rust/crates/temporal/src/time_map.rs`) answers from `LiveIndex::batch_times` above `flushed`, otherwise by a predecessor point read in `rtdb$batches`.
+`time_map::lookup(pos)` (`rust/crates/fold/src/temporal/time_map.rs`) answers from `LiveIndex::batch_times` above `flushed`, otherwise by a predecessor point read in `rtdb$batches`.
 Receipt redaction on ERASE is an ordinary update of `rtdb$receipts`.
 
 ### 2.7 Transactions (`rust/crates/tx`)

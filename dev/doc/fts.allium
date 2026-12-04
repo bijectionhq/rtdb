@@ -99,7 +99,7 @@ value SearchDoc {
     doc_id: Integer
     iid: Bytes
     member: Integer
-    -- Where one of the run's versions is visible, as rtdb_temporal::visibility resolves the file's events of the entity with no bounds.
+    -- Where one of the run's versions is visible, as rtdb_fold::temporal::visibility resolves the file's events of the entity with no bounds.
     rectangles: List<Rectangle>
 }
 

@@ -43,7 +43,7 @@ use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 #[cfg(test)]
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::cache::{BufferPool, CacheLease};
-use rtdb_temporal::{HistoryResolver, ResolvedRow};
+use rtdb_fold::temporal::{HistoryResolver, ResolvedRow};
 use rtdb_query_scan::{PageTest, gather, gather_with_funded_columns, history_column, resolved_match_column, resolved_text, may_satisfy_not_null, page_temporal, summarize_headers};
 use rtdb_trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO,
@@ -1324,7 +1324,7 @@ impl ScanVerifier<'_> {
 
 #[async_trait]
 impl crate::CandidateVerifier for ScanVerifier<'_> {
-    fn temporal_basis(&self, exclusive_cap: Timestamp) -> Result<Option<rtdb_temporal::basis::Basis>> {
+    fn temporal_basis(&self, exclusive_cap: Timestamp) -> Result<Option<rtdb_fold::temporal::basis::Basis>> {
         self.execution.context.catalog.read_admission(&self.scan.table.name.database)?
             .map(|read| read.for_window(exclusive_cap)).transpose()
     }
@@ -2383,7 +2383,7 @@ impl PartitionScan {
                 resolver.resolve_fragments(&header, emit)?;
                 if covers_history(head.header, self.read.bounds)
                     && admitted.is_none_or(|basis| basis.admit(head.header.system_from, head.header.op == EventOp::Erase, false)
-                        == rtdb_temporal::basis::Admission::Apply)
+                        == rtdb_fold::temporal::basis::Admission::Apply)
                 {
                     next = skip_entity(next, &mut heads, &active, head.header.iid, range_upper)?;
                 }

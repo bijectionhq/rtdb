@@ -68,6 +68,6 @@ fn an_applied_placement_writes_the_marker_an_empty_predecessor_reads() {
     let Effect::Put { table, cells, .. } = placement_marker() else { panic!("expected a marker put") };
     assert_eq!(table, receipts_table());
     let ReadKey::Receipt { namespace, key } = placement_marker_key() else { panic!("expected a receipt key") };
-    assert_eq!(cells.get(rtdb_temporal::time_map::RECEIPT_KEY), Some(&Value::Binary(key)));
-    assert_eq!(cells.get(rtdb_temporal::time_map::RECEIPT_NAMESPACE), Some(&Value::FixedSizeBinary(namespace.unwrap().to_vec())));
+    assert_eq!(cells.get(rtdb_fold::temporal::time_map::RECEIPT_KEY), Some(&Value::Binary(key)));
+    assert_eq!(cells.get(rtdb_fold::temporal::time_map::RECEIPT_NAMESPACE), Some(&Value::FixedSizeBinary(namespace.unwrap().to_vec())));
 }

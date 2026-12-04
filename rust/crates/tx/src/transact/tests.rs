@@ -1,4 +1,4 @@
-use rtdb_temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
+use rtdb_fold::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
 
 use super::db_writer::{ReceiptRow, Version, visible};
 use super::*;

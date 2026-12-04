@@ -10,7 +10,7 @@ use rtdb_index_meta::Cut;
 use rtdb_format::protected_row::written_basis;
 use rtdb_index_reader::ReadKey;
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_temporal::time_map;
+use rtdb_fold::temporal::time_map;
 use rtdb_types::{EntityId, Iid, MemoryBudget, Result, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
 use tokio_util::sync::CancellationToken;
 

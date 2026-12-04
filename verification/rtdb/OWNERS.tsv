@@ -61,6 +61,8 @@ rust/crates/filesystem-observer/**	r-w2-replication
 rust/crates/flight-sql/**	eg-multi-serve
 rust/crates/flight-sql/src/dst.rs	eg-w2-sim
 rust/crates/flight-sql/src/v1/store/**	r-w9-retire-docs
+rust/crates/fold/src/temporal/**	r-w4-temporal
+rust/crates/temporal/src/**	r-w4-temporal
 rust/crates/fold/**	r-w2-fold
 rust/crates/format/**	r-w2-replication
 rust/crates/format/src/cow_tree.rs	r-w3-storage
@@ -186,7 +188,6 @@ rust/crates/store-fs/**	r-w3-storage
 rust/crates/store/src/directory/**	r-w9-retire-docs
 rust/crates/store/src/erasure.rs	r-w7-erase
 rust/crates/store/**	r-w3-storage
-rust/crates/temporal/**	r-w4-temporal
 rust/crates/text/**	r-w4-query
 rust/crates/tls/**	r-w2-replication
 rust/crates/trie/**	r-w5-compaction

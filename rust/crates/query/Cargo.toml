@@ -30,7 +30,6 @@ async-lock = "3.5"
 async-stream.workspace = true
 rtdb-types.workspace = true
 rtdb-columnar.workspace = true
-rtdb-temporal.workspace = true
 rtdb-trie.workspace = true
 rtdb-format.workspace = true
 rtdb-keys.workspace = true

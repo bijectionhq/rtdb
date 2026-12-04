@@ -7,7 +7,7 @@ use rtdb_format::data::PutText;
 use rtdb_index_live::IndexBatch;
 use rtdb_plan::Field;
 use rtdb_query_columnar::{Column, ColumnBatch, StoredVector, gather_cells, times};
-use rtdb_temporal::ResolvedRow;
+use rtdb_fold::temporal::ResolvedRow;
 use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, Anomaly, EventPosition, LogicalType, RANGE_EVENT_POSITION_COLUMN, Result, Timestamp};
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {

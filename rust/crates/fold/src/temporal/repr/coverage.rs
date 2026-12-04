@@ -7,7 +7,7 @@ use rtdb_types::{
 
 use super::steps::{join_connected, separated};
 
-use crate::{CalculatorState, basis::Basis, ceiling_size};
+use crate::temporal::{CalculatorState, basis::Basis, ceiling_size};
 
 /// At a fixed system-time cut, each eligible overwrite hides its entire valid-time interval.
 pub(crate) struct Coverage {

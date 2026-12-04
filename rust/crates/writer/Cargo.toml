@@ -31,7 +31,6 @@ rtdb-fold = { path = "../fold" }
 rtdb-identity.workspace = true
 rtdb-format.workspace = true
 rtdb-index.workspace = true
-rtdb-temporal.workspace = true
 rtdb-tx.workspace = true
 rtdb-trie.workspace = true
 rtdb-types.workspace = true

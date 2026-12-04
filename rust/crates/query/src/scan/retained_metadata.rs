@@ -7,7 +7,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation, estimate_read_cell_bytes, r
 use rtdb_index_snapshot::Snapshot;
 use rtdb_index_live::IndexBatch;
 use rtdb_plan::{Catalog, ColumnId, Expr, Field, QualifiedTable, Scan, TemporalFilter};
-use rtdb_temporal::ResolvedRow;
+use rtdb_fold::temporal::ResolvedRow;
 use rtdb_types::{EntityId, Iid, LogicalType, Result, TableRef, TimeUnit, Value};
 
 use rtdb_query_columnar::{Column, FundedArrowCell, SelectedColumn, stable_encoded_result_layout, stable_read_layout};

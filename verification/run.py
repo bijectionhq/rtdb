@@ -1202,7 +1202,7 @@ def replay_rust_trace(args):
         "CARGO_INCREMENTAL": "0",
     }
     log = run_case(
-        ["cargo", "test", "--locked", "-p", "rtdb-temporal", "--test", "visibility",
+        ["cargo", "test", "--locked", "-p", "rtdb-fold", "--test", "visibility",
          "the_production_resolver_agrees_with_the_reference_trace", "--", "--exact"],
         ROOT / "rust", args.evidence, "rust-generated-trace", env,
     )

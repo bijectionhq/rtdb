@@ -4,7 +4,7 @@ use rtdb_types::{Anomaly, EventHeader, EventOp, Iid, Interval, Result, TemporalB
 
 use super::steps::retain_uncovered;
 
-use crate::{CalculatorState, basis::Basis, validate_basis_cap};
+use crate::temporal::{CalculatorState, basis::Basis, validate_basis_cap};
 
 /// A resolver for a single valid and system chronon that retains only the nearest valid-time breakpoints.
 pub struct PointCell {

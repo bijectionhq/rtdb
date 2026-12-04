@@ -2210,7 +2210,7 @@ mod tests {
     fn compaction_heap_keeps_put_after_same_transaction_erase() {
         use rtdb_index::{PartitionState, StoredOperation};
         use rtdb_index_live::TransactionBuffer;
-        use rtdb_temporal::HistoryResolver;
+        use rtdb_fold::temporal::HistoryResolver;
         use rtdb_types::{EntityId, TemporalBounds, TransactionKey, TxId, Value};
 
         let table = TableRef::new("public", "docs");

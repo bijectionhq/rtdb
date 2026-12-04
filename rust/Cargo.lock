@@ -5093,6 +5093,7 @@ dependencies = [
  "regex",
  "rtdb-columnar",
  "rtdb-expr",
+ "rtdb-fold",
  "rtdb-format",
  "rtdb-index-reader",
  "rtdb-keys",
@@ -5104,7 +5105,6 @@ dependencies = [
  "rtdb-session",
  "rtdb-sql",
  "rtdb-store",
- "rtdb-temporal",
  "rtdb-testkit",
  "rtdb-tx",
  "rtdb-types",
@@ -5596,7 +5596,6 @@ dependencies = [
  "rtdb-keys",
  "rtdb-log",
  "rtdb-store",
- "rtdb-temporal",
  "rtdb-testkit",
  "rtdb-trie",
  "rtdb-types",
@@ -5752,7 +5751,6 @@ dependencies = [
  "rtdb-metrics",
  "rtdb-query-scan",
  "rtdb-store",
- "rtdb-temporal",
  "rtdb-types",
  "tokio-util",
  "tracing",
@@ -5984,7 +5982,6 @@ dependencies = [
  "rtdb-metrics",
  "rtdb-store",
  "rtdb-store-fs",
- "rtdb-temporal",
  "rtdb-testkit",
  "rtdb-trie",
  "rtdb-types",
@@ -6186,7 +6183,6 @@ dependencies = [
  "rtdb-query",
  "rtdb-query-scan",
  "rtdb-store",
- "rtdb-temporal",
  "rtdb-testkit",
  "rtdb-types",
  "serde_json",
@@ -6351,7 +6347,6 @@ dependencies = [
  "rtdb-session",
  "rtdb-sql",
  "rtdb-store",
- "rtdb-temporal",
  "rtdb-testkit",
  "rtdb-text",
  "rtdb-trie",
@@ -6453,6 +6448,7 @@ dependencies = [
  "futures",
  "parking_lot",
  "rtdb-columnar",
+ "rtdb-fold",
  "rtdb-format",
  "rtdb-index-inventory",
  "rtdb-index-live",
@@ -6460,7 +6456,6 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query-columnar",
- "rtdb-temporal",
  "rtdb-testkit",
  "rtdb-text",
  "rtdb-trie",
@@ -6629,7 +6624,6 @@ dependencies = [
  "rtdb-sql",
  "rtdb-store",
  "rtdb-store-fs",
- "rtdb-temporal",
  "rtdb-testkit",
  "rtdb-text",
  "rtdb-types",
@@ -6681,7 +6675,6 @@ dependencies = [
  "rtdb-sql",
  "rtdb-store",
  "rtdb-testkit",
- "rtdb-temporal",
  "rtdb-tx",
  "rtdb-types",
  "rtdb-xtql",
@@ -6839,15 +6832,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-temporal"
-version = "0.1.0"
-dependencies = [
- "rtdb-types",
- "serde",
- "sha2 0.10.9",
-]
-
-[[package]]
 name = "rtdb-testkit"
 version = "0.1.0"
 dependencies = [
@@ -6955,7 +6939,6 @@ dependencies = [
  "rtdb-log",
  "rtdb-plan",
  "rtdb-store",
- "rtdb-temporal",
  "rtdb-testkit",
  "rtdb-trie",
  "rtdb-types",
@@ -7114,7 +7097,6 @@ dependencies = [
  "rtdb-metrics",
  "rtdb-search",
  "rtdb-store",
- "rtdb-temporal",
  "rtdb-testkit",
  "rtdb-trie",
  "rtdb-tx",

@@ -20,7 +20,6 @@ rtdb-index-meta.workspace = true
 rtdb-index-snapshot.workspace = true
 rtdb-keys.workspace = true
 rtdb-store.workspace = true
-rtdb-temporal.workspace = true
 rtdb-types.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true

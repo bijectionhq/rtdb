@@ -39,7 +39,7 @@ impl HeadState {
     pub fn empty(
         database_id: DatabaseId, meta: FoldMeta, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, config: TrieConfig, lineage_keys: LineageKeys,
     ) -> Self {
-        let registry = TableCatalog::default().with_entries_for([rtdb_temporal::time_map::batches_table()])
+        let registry = TableCatalog::default().with_entries_for([rtdb_fold::temporal::time_map::batches_table()])
             .expect("the batch-time table is a supported name");
         let catalog = BoundedCatalog::empty(database_id, registry, store.clone(), lineage_keys.object_names().clone(), cache);
         let snapshot = Snapshot::new(Arc::default(), Arc::clone(catalog.table_catalog()), Arc::new(LiveIndex::new(None, config)), lineage_keys);

@@ -62,3 +62,5 @@ pub trait TableOids {
     fn oid(&self, table: &rtdb_types::TableRef) -> Option<u32>;
     fn table_of(&self, oid: u32) -> Option<&rtdb_types::TableRef>;
 }
+
+pub mod temporal;

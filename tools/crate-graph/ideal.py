@@ -20,7 +20,6 @@ MAP = {
     'rtdb-types': ('base', 0, 'foundation identities, errors, time, values and allocation budgets'),
     'rtdb-text': ('base', 0, 'tokenizer shared by search index and residual check'),
     'rtdb-columnar': ('base', 1, 'Arrow columns, memory budget'),
-    'rtdb-temporal': ('base', 1, 'bitemporal history resolution'),
     'rtdb-identity': ('base', 1, 'node certificates; the log authenticates with them, so they sit above log'),
     'rtdb-java-date': ('base', 0, 'Java and Clojure compatibility: legacy date formatting, text and collections'),
     'rtdb-tls': ('base', 1, 'key stores'),

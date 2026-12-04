@@ -1,4 +1,4 @@
-use rtdb_temporal::{HistoryResolver, Rectangle, ResolvedImage, resolve_ordered, visibility};
+use rtdb_fold::temporal::{HistoryResolver, Rectangle, ResolvedImage, resolve_ordered, visibility};
 use rtdb_types::{EventHeader, EventOp, Iid, Interval, MemoryBudget, TemporalBounds, Timestamp};
 use std::sync::Arc;
 
@@ -42,7 +42,7 @@ fn the_production_resolver_agrees_with_the_reference_trace() {
 }
 
 fn replay_kernel_fixture(input: &str) {
-    use rtdb_temporal::{basis::Basis, repr::PointCell};
+    use rtdb_fold::temporal::{basis::Basis, repr::PointCell};
     use std::{cmp::Reverse, collections::BTreeSet, ops::ControlFlow};
 
     let number = |value: &str| value.parse::<i64>().unwrap();
@@ -201,7 +201,7 @@ fn replay_kernel_fixture(input: &str) {
 
 #[test]
 fn exact_point_cell_masks_erasure_between_cut_and_admission_head() {
-    use rtdb_temporal::{basis::Basis, repr::PointCell};
+    use rtdb_fold::temporal::{basis::Basis, repr::PointCell};
     use std::ops::ControlFlow;
 
     let bounds = TemporalBounds {
@@ -243,7 +243,7 @@ fn exact_point_cell_masks_erasure_between_cut_and_admission_head() {
 
 #[test]
 fn recency_at_cut_keeps_history_visible_to_a_read_with_a_later_clock() {
-    use rtdb_temporal::{
+    use rtdb_fold::temporal::{
         Resolver,
         basis::{Basis, Selector, query_clock, window},
         resolve_ordered_at_basis,
@@ -291,7 +291,7 @@ fn recency_at_cut_keeps_history_visible_to_a_read_with_a_later_clock() {
 
 #[test]
 fn an_erase_of_a_later_iid_masks_that_iid_and_keeps_the_others() {
-    use rtdb_temporal::{basis::Basis, resolve_ordered_at_basis};
+    use rtdb_fold::temporal::{basis::Basis, resolve_ordered_at_basis};
 
     let memory = MemoryBudget::new(1 << 20);
     let bounds = TemporalBounds {
@@ -528,7 +528,7 @@ fn rectangles_never_overlap_within_an_entity() {
 
 #[test]
 fn a_new_admission_masks_the_prior_value_of_a_later_erase() {
-    use rtdb_temporal::basis::Basis;
+    use rtdb_fold::temporal::basis::Basis;
 
     let cut = Timestamp(20);
     let bounds = TemporalBounds {
@@ -554,7 +554,7 @@ fn a_new_admission_masks_the_prior_value_of_a_later_erase() {
 
 #[test]
 fn temporal_basis_rejects_repeated_same_time_ordinals() {
-    use rtdb_temporal::basis::Basis;
+    use rtdb_fold::temporal::basis::Basis;
 
     let cut = Timestamp(20);
     let bounds = TemporalBounds {

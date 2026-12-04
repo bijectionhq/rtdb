@@ -23,8 +23,8 @@ use rtdb_index_store::StoreView;
 use rtdb_index_store::{sizes::SIZE_COLUMNS, sizes::SizeBalance, sizes::SizeBucket, sizes::store_sizes_table};
 use rtdb_index_reader::{ReadKey, ReadSet};
 use rtdb_index_reader::CountRange as CountKey;
-use rtdb_temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
-pub use rtdb_temporal::time_map::receipts_table;
+use rtdb_fold::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
+use rtdb_fold::temporal::time_map::receipts_table;
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Iid, LineageKeys, Interval, MemoryBudget, Result, StructFields, TableRef, Timestamp,
     TransactionKey, TxId, Value,

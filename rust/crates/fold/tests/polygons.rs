@@ -1,6 +1,6 @@
 use std::{cell::Cell, sync::Arc};
 
-use rtdb_temporal::{AdmittedPolygonCalculator, Ceiling, HistoryResolver, Polygon, PolygonCalculator, ResolvedRow};
+use rtdb_fold::temporal::{AdmittedPolygonCalculator, Ceiling, HistoryResolver, Polygon, PolygonCalculator, ResolvedRow};
 use rtdb_types::{Anomaly, EventHeader, EventOp, Iid, Interval, MemoryBudget, TemporalBounds, Timestamp};
 
 fn times(values: &[i64]) -> Vec<Timestamp> { values.iter().copied().map(Timestamp).collect() }

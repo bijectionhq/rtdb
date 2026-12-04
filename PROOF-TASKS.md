@@ -712,10 +712,10 @@ No prover runs until the final pass: a written task names its checker command in
 ## Rebind the custody and envelope primitives under storage
 
 - status: todo
-- Move `rust/crates/crypt/src/aad.rs` and `rust/crates/crypt/src/key_state.rs` into `rust/crates/storage/src/crypt/` with their harness bindings.
-- In `verification/verus/envelope/proof.rs` and `verification/verus/envelope/area.json`, replace `rust/crates/crypt/src/aad.rs` with `rust/crates/storage/src/crypt/aad.rs`.
-- In `verification/verus/key_state/proof.rs` and `verification/verus/key_state/area.json`, replace `rust/crates/crypt/src/key_state.rs` with `rust/crates/storage/src/crypt/key_state.rs`.
-- Remove the explicit path attributes in `rust/crates/storage/src/crypt/mod.rs` when the mounted files move.
+- Move `rust/crates/crypt/src/aad.rs` and `rust/crates/crypt/src/key_state.rs` into `rust/crates/keys/src/storage/crypt/` with their harness bindings.
+- In `verification/verus/envelope/proof.rs` and `verification/verus/envelope/area.json`, replace `rust/crates/crypt/src/aad.rs` with `rust/crates/keys/src/storage/crypt/aad.rs`.
+- In `verification/verus/key_state/proof.rs` and `verification/verus/key_state/area.json`, replace `rust/crates/crypt/src/key_state.rs` with `rust/crates/keys/src/storage/crypt/key_state.rs`.
+- Remove the explicit path attributes in `rust/crates/keys/src/storage/crypt/mod.rs` when the mounted files move.
 
 ## Rebind the provider version step to keys
 
@@ -730,3 +730,10 @@ No prover runs until the final pass: a written task names its checker command in
 - Move `rust/crates/auth/src/store_scope/prefix.rs` into `rust/crates/session/src/auth/store_scope/prefix.rs` alongside its bindings.
 - In `verification/verus/store_append_application/proof.rs` and `verification/verus/store_append_application/area.json`, replace `rust/crates/auth/src/store_scope/prefix.rs` with `rust/crates/session/src/auth/store_scope/prefix.rs`.
 - Remove the explicit path attribute in `rust/crates/session/src/auth/store_scope.rs` and delete the empty worktree directory exclusion.
+
+## Rebind the temporal proof sources under fold
+
+- status: todo
+- Move `basis_step.rs`, `ceiling_step.rs`, `event_step.rs`, `order_step.rs` and `repr/steps.rs` from `rust/crates/temporal/src/` to `rust/crates/fold/src/temporal/` as their bindings move.
+- In `verification/verus/temporal/proof.rs`, `verification/verus/temporal/area.json`, `verification/verus/temporal_admission/proof.rs` and `verification/verus/temporal_admission/area.json`, replace `rust/crates/temporal/src/` with `rust/crates/fold/src/temporal/` in references to those files.
+- Remove the explicit path attributes in the temporal modules and the empty temporal workspace exclusion after the rebind.

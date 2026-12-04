@@ -102,7 +102,7 @@ impl<'a> ScanRequest<'a> {
 #[async_trait]
 pub trait CandidateVerifier: Send + Sync {
     #[doc(hidden)]
-    fn temporal_basis(&self, _exclusive_cap: rtdb_types::Timestamp) -> Result<Option<rtdb_temporal::basis::Basis>> {
+    fn temporal_basis(&self, _exclusive_cap: rtdb_types::Timestamp) -> Result<Option<rtdb_fold::temporal::basis::Basis>> {
         Ok(None)
     }
 
@@ -156,7 +156,7 @@ pub fn resolve_located_point<W: Copy>(history: BTreeMap<Iid, Vec<LocatedHistoryE
 }
 
 fn resolve_located_point_in<W: Copy>(mut history: BTreeMap<Iid, Vec<LocatedHistoryEvent<W>>>, bounds: TemporalBounds,
-    clamp_valid_time: bool, basis: Option<rtdb_temporal::basis::Basis>) -> Result<Option<Vec<(ResolvedSearchRow, Option<W>)>>> {
+    clamp_valid_time: bool, basis: Option<rtdb_fold::temporal::basis::Basis>) -> Result<Option<Vec<(ResolvedSearchRow, Option<W>)>>> {
     let Some(mut resolver) = crate::scan::basis::point_resolver(bounds, clamp_valid_time, basis)? else { return Ok(None); };
     let mut visible = Vec::new();
     for events in history.values_mut() {

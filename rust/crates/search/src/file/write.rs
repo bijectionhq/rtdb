@@ -8,7 +8,7 @@ use arrow_array::{
     builder::{BinaryBuilder, FixedSizeBinaryBuilder, StringBuilder},
 };
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_temporal::HistoryResolver;
+use rtdb_fold::temporal::HistoryResolver;
 use rtdb_text::stored_length;
 use rtdb_types::{Anomaly, EntityId, EventHeader, EventPosition, Iid, Interval, Result, TemporalBounds};
 

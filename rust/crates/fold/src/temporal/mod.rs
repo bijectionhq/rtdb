@@ -7,9 +7,13 @@ use basis::{Admission, Basis};
 use repr::Coverage;
 
 pub mod basis;
+#[path = "../../../temporal/src/basis_step.rs"]
 mod basis_step;
+#[path = "../../../temporal/src/ceiling_step.rs"]
 mod ceiling_step;
+#[path = "../../../temporal/src/event_step.rs"]
 mod event_step;
+#[path = "../../../temporal/src/order_step.rs"]
 mod order_step;
 pub mod repr;
 pub mod time_map;

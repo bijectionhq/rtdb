@@ -1,6 +1,6 @@
 use crate::{ObservationReceipt, Outcome};
 use rtdb_format::envelope::ReplicaEnvelope;
-use rtdb_temporal::{Polygon, Resolver};
+use rtdb_fold::temporal::{Polygon, Resolver};
 use rtdb_types::{EventHeader, EventOp, Iid, Interval, MemoryBudget, TemporalBounds, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
