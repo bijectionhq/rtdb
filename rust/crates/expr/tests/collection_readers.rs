@@ -43,6 +43,7 @@ fn hot_expression_prepared_literals_reuse_packed_buffers_across_rows() {
 
 #[tokio::test]
 async fn hot_expression_cosine_borrows_plain_columns_and_parameters() {
+    rtdb_session::install_expression_effects();
     use arrow_array::RecordBatch;
     use rtdb_columnar::{ArrowCell, copy_array, to_field};
     use rtdb_types::{Anomaly, Result};
@@ -209,6 +210,7 @@ fn struct_identity_cast_and_patch_keep_nested_lists_unread() {
 
 #[tokio::test(start_paused = true)]
 async fn list_nth_repeats_suspension_after_comparison_without_memoizing_cells() {
+    rtdb_session::install_expression_effects();
     let list = Expr::List(vec![sleep(5),literal(Value::I64(1))]);
     let other = Expr::List(vec![literal(Value::Null),literal(Value::I64(2))]);
     let expression = call("nullif",vec![list,other]);
@@ -219,6 +221,7 @@ async fn list_nth_repeats_suspension_after_comparison_without_memoizing_cells() 
 
 #[tokio::test(start_paused = true)]
 async fn struct_scalar_cells_are_eager_and_not_reevaluated_after_comparison() {
+    rtdb_session::install_expression_effects();
     let record = Expr::Struct(vec![("sleep".into(),sleep(5)),("value".into(),literal(Value::I64(1)))]);
     let other = Expr::Struct(vec![("sleep".into(),literal(Value::Null)),("value".into(),literal(Value::I64(2)))]);
     let expression = call("nullif",vec![record,other]);
@@ -229,6 +232,7 @@ async fn struct_scalar_cells_are_eager_and_not_reevaluated_after_comparison() {
 
 #[tokio::test(start_paused = true)]
 async fn async_size_and_unselected_cells_never_start_sleep() {
+    rtdb_session::install_expression_effects();
     let list = Expr::List(vec![sleep(i64::MAX),literal(Value::I64(4))]);
     let start = tokio::time::Instant::now();
     assert_eq!(evaluate_async(&call("cardinality",vec![list.clone()]),&Schema::default(),&[],&EvalContext::default()).await.unwrap(),Value::I32(2));
@@ -238,6 +242,7 @@ async fn async_size_and_unselected_cells_never_start_sleep() {
 
 #[tokio::test(start_paused = true)]
 async fn cancelled_selected_list_cell_releases_the_invocation_scope() {
+    rtdb_session::install_expression_effects();
     let memory = MemoryBudget::new(1 << 20);
     {
         let scope = EvaluationScope::new(&memory).unwrap();

@@ -61,6 +61,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-session.workspace = true
 rtdb-testkit.workspace = true
 bytes.workspace = true
 

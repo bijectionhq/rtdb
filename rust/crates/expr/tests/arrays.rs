@@ -91,6 +91,7 @@ fn array_dispatch_preserves_the_pinned_signed_integer_and_list_matrix() {
 
 #[tokio::test(start_paused = true)]
 async fn trimmed_sleep_is_unstarted_and_selected_sleep_cancellation_releases_memory() {
+    rtdb_session::install_expression_effects();
     let start = tokio::time::Instant::now();
     assert_eq!(evaluate_async(&trim(Expr::List(vec![count(7), sleep(i64::MAX)]), 1), &Schema::default(), &[], &EvalContext::default()).await.unwrap(), V::list(vec![V::I64(7)]));
     assert_eq!(tokio::time::Instant::now(), start);

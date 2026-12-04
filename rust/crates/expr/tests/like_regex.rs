@@ -54,6 +54,7 @@ fn like_compiles_selected_pattern_before_input_payload() {
 
 #[tokio::test(start_paused = true)]
 async fn compiled_pattern_is_owned_by_the_cancelled_input_continuation() {
+    rtdb_session::install_expression_effects();
     let memory = MemoryBudget::new(128 << 20);
     {
         let scope = EvaluationScope::new(&memory).unwrap();

@@ -401,6 +401,7 @@ async fn composite_hashes_follow_equality_pair_order_in_both_input_schemas() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn cancelling_a_suspended_build_key_releases_the_input_and_spool() {
+    rtdb_session::install_expression_effects();
     let left = numbers(0, "l", &[1]); let right = numbers(1, "r", &[]);
     let sleep = Expr::Call { name: "sleep".into(), args: vec![Expr::Literal(Value::Duration { value: 60_000, unit: TimeUnit::Millisecond })], return_type: LogicalType::Null };
     let key = Expr::Call { name: "format".into(), args: vec![Expr::Literal(Value::Utf8("%s%s".into())), sleep, left.schema().fields()[0].expression()], return_type: LogicalType::Scalar(ScalarType::Utf8) };

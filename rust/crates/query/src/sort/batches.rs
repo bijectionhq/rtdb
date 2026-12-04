@@ -181,7 +181,7 @@ impl BatchSort {
                     )?;
                 }
             }
-            tokio::task::consume_budget().await;
+            rtdb_expr::consume_budget().await;
         }
         drop(input);
         if let Some(page_rows) = &mut self.semantic_page_rows {
@@ -227,7 +227,7 @@ impl BatchSort {
                     }
                     merged.push(file)?;
                 }
-                tokio::task::yield_now().await;
+                rtdb_expr::yield_now().await;
             }
             runs = merged;
         }
@@ -246,7 +246,7 @@ impl BatchSort {
         let mut writer = plan.execution.context.spill.create()?;
         while let Some(batch) = run.next(plan, projection, plan.execution.context.options.batch_rows)? {
             write_batch(&mut writer, batch, plan)?;
-            tokio::task::consume_budget().await;
+            rtdb_expr::consume_budget().await;
         }
         writer.finish()
     }
@@ -351,7 +351,7 @@ impl BatchSort {
             }
             remaining -= batch.len as u64;
             write_batch(&mut writer, batch, plan)?;
-            tokio::task::consume_budget().await;
+            rtdb_expr::consume_budget().await;
         }
         writer.finish()
     }

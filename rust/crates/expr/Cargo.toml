@@ -30,10 +30,9 @@ fancy-regex.workspace = true
 regex-syntax.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
-tokio.workspace = true
-rand_core = { version = "0.6.4", features = ["getrandom"] }
 
 [dev-dependencies]
+rtdb-session.workspace = true
 futures.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 

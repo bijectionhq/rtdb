@@ -32,6 +32,7 @@ fn simple(operand: Expr,branches: Vec<(Expr,Expr)>,otherwise: Expr) -> Expr { Ex
 
 #[tokio::test(start_paused = true)]
 async fn simple_case_binds_a_null_operand_once_before_skipping_candidate_controls() {
+    rtdb_session::install_expression_effects();
     let condition = branch(Expr::binary(B::Eq,divide(),int(0)),int(1),int(2));
     let expr = simple(sleep(),vec![(condition,divide()),(divide(),int(2))],int(7));
     let start = tokio::time::Instant::now();
@@ -44,6 +45,7 @@ async fn simple_case_binds_a_null_operand_once_before_skipping_candidate_control
 
 #[tokio::test(start_paused = true)]
 async fn simple_case_reuses_one_nonnull_operand_across_candidates() {
+    rtdb_session::install_expression_effects();
     let operand = Expr::Coalesce(vec![call("nullif",vec![sleep(),null()]),int(7)]);
     let expr = simple(operand,vec![(int(1),divide()),(int(7),int(9)),(divide(),int(10))],int(0));
     let start = tokio::time::Instant::now();
@@ -74,6 +76,7 @@ fn simple_case_operand_binding_removes_only_its_literal_temporal_coercion() {
 
 #[tokio::test(start_paused = true)]
 async fn cancelled_simple_case_operand_releases_the_caller_scope() {
+    rtdb_session::install_expression_effects();
     let memory = MemoryBudget::new(8 << 20);
     {
         let scope = EvaluationScope::new(&memory).unwrap();

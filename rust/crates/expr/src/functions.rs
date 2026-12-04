@@ -398,7 +398,7 @@ pub(crate) async fn call_resolved_async(function: ResolvedFunction<'_>, args: &[
             let mut remaining = crate::volatile::sleep_millis(&args[0])?;
             while remaining != 0 {
                 let millis = remaining.min(86_400_000);
-                tokio::time::sleep(std::time::Duration::from_millis(millis)).await;
+                crate::volatile::sleep(std::time::Duration::from_millis(millis)).await?;
                 remaining -= millis;
             }
             Ok(Value::Null)

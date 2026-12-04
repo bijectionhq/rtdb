@@ -61,7 +61,7 @@ pub(crate) async fn open_columns(execution: &Execution, expression: Expr) -> Res
         let lease = Arc::get_mut(&mut inventory).expect("column table owns its page inventory");
         lease.grow_to(lease.bytes().checked_add(256).ok_or_else(size_error)?)?;
         pages.push(batch);
-        tokio::task::yield_now().await;
+        rtdb_expr::yield_now().await;
     }
     drop(input);
     context.check_cancelled()?;
@@ -73,7 +73,7 @@ pub(crate) async fn open_columns(execution: &Execution, expression: Expr) -> Res
         let (column, charge) = if let Some(output) = assemble_flat_pages(&pages, rows, context).await? {
             output
         } else if let Some(output) = retain_list_spans(&pages, &context.memory, || async {
-            tokio::task::yield_now().await;
+            rtdb_expr::yield_now().await;
             context.check_cancelled()
         }).await? {
             output
@@ -112,7 +112,7 @@ async fn assemble_flat_pages(
     let mut payload = 0usize;
     for (index, page) in pages.iter().enumerate() {
         if index % 1024 == 0 {
-            tokio::task::yield_now().await;
+            rtdb_expr::yield_now().await;
             context.check_cancelled()?;
         }
         let [Column::Arrow { array, field: other, logical: other_type }] = page.columns.as_slice() else { return Ok(None); };
@@ -200,7 +200,7 @@ async fn build_spans<B: ArrayBuilder>(
             start += count;
             remaining -= count;
             if remaining == 0 {
-                tokio::task::yield_now().await;
+                rtdb_expr::yield_now().await;
                 context.check_cancelled()?;
                 remaining = 1024;
             }

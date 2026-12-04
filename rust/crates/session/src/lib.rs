@@ -1,5 +1,8 @@
 //! SQL session state and the ports that open a node’s reads and writes.
 
+mod expression_effects;
+pub use expression_effects::install_expression_effects;
+
 use rtdb_java_date::Instant;
 use rtdb_tx::{SubmittedTx, TransactionResult, UserMetadata};
 use rtdb_types::{Timestamp, TxId};

@@ -91,6 +91,7 @@ fn floating_round_skips_scale_payload_but_keeps_scale_type_selection() {
 
 #[tokio::test(start_paused = true)]
 async fn scalar_null_selection_discards_sleep_and_macro_bindings_preserve_it() {
+    rtdb_session::install_expression_effects();
     let start = tokio::time::Instant::now();
     for expr in [
         Expr::binary(B::Add,divide(),sleep()),cast(sleep(),S::I64),Expr::unary(U::Negate,sleep()),Expr::unary(U::Not,sleep()),
@@ -114,6 +115,7 @@ fn logarithm_consumes_x_before_base_after_argument_selection() {
 
 #[tokio::test(start_paused = true)]
 async fn cancelled_required_scalar_binding_releases_its_scope() {
+    rtdb_session::install_expression_effects();
     let memory = MemoryBudget::new(8 << 20);
     {
         let scope = EvaluationScope::new(&memory).unwrap();

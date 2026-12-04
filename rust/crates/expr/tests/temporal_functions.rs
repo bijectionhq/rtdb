@@ -128,6 +128,7 @@ fn range_bins_keep_weighted_intersections_lazy_size_and_signed_reader_size() {
 
 #[tokio::test]
 async fn range_bin_table_views_reserve_one_generated_cell_and_materialization_is_cancelable() {
+    rtdb_session::install_expression_effects();
     let memory = MemoryBudget::new(1 << 30);
     {
         let scope = EvaluationScope::new(&memory).unwrap();let context = EvalContext { allocation: Some(&scope),..Default::default() };
@@ -189,6 +190,7 @@ fn direct_temporal_calls_validate_fields_and_map_delegated_checked_overflow() {
 
 #[tokio::test(start_paused = true)]
 async fn temporal_strict_calls_discard_inline_null_payloads_but_force_control_and_boxing() {
+    rtdb_session::install_expression_effects();
     let divide = Expr::binary(rtdb_plan::BinaryOp::Divide,lit(V::I64(1)),lit(V::I64(0)));
     let source = Expr::Cast { expr: Box::new(divide.clone()),target: rtdb_plan::CastTarget::fixed(L::Scalar(S::Timestamp { unit: U::Microsecond,timezone: None })) };
     for arguments in [vec![source.clone(),lit(V::Null)],vec![lit(V::Null),source.clone()]] {

@@ -13,6 +13,7 @@ fn sleep() -> Expr {
 
 #[tokio::test]
 async fn equality_keeps_scalar_composite_and_literal_coercion_results_on_both_entry_points() {
+    rtdb_session::install_expression_effects();
     for (left, right, expected) in [
         (V::I32(7), V::I64(7), V::Bool(true)),
         (V::I64(7), V::I64(8), V::Bool(false)),
@@ -30,6 +31,7 @@ async fn equality_keeps_scalar_composite_and_literal_coercion_results_on_both_en
 
 #[tokio::test]
 async fn equality_discards_pending_payloads_on_null_but_demands_selected_controls_and_union_boxes() {
+    rtdb_session::install_expression_effects();
     for expression in [eq(divide(), value(V::Null)), eq(value(V::Null), divide())] {
         assert_eq!(evaluate(&expression, &Schema::default(), &[], &EvalContext::default()).unwrap(), V::Null);
         assert_eq!(evaluate_async(&expression, &Schema::default(), &[], &EvalContext::default()).await.unwrap(), V::Null);
@@ -45,6 +47,7 @@ async fn equality_discards_pending_payloads_on_null_but_demands_selected_control
 
 #[tokio::test(start_paused = true)]
 async fn equality_effect_demand_follows_the_selected_continuation() {
+    rtdb_session::install_expression_effects();
     let start = tokio::time::Instant::now();
     let expression = eq(sleep(), value(V::Null));
     assert_eq!(evaluate_async(&expression, &Schema::default(), &[], &EvalContext::default()).await.unwrap(), V::Null);

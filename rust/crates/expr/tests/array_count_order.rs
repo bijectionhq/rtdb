@@ -65,6 +65,7 @@ fn nth_and_nullable_count_sources_choose_their_leg_before_input_size() {
 
 #[tokio::test(start_paused = true)]
 async fn null_count_payloads_are_discarded_but_polymorphic_case_boxing_runs_effects() {
+    rtdb_session::install_expression_effects();
     let start = tokio::time::Instant::now();
     assert_eq!(evaluate_async(&trim(oversized(),sleep(i64::MAX)),&Schema::default(),&[],&EvalContext::default()).await.unwrap(),V::Null);
     assert_eq!(tokio::time::Instant::now(),start);
@@ -79,6 +80,7 @@ async fn null_count_payloads_are_discarded_but_polymorphic_case_boxing_runs_effe
 
 #[tokio::test(start_paused = true)]
 async fn cancellation_releases_prepared_count_payloads_and_allocation_failure_is_bounded() {
+    rtdb_session::install_expression_effects();
     let memory = MemoryBudget::new(8 << 20);
     {
         let scope = EvaluationScope::new(&memory).unwrap();

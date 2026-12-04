@@ -395,6 +395,7 @@ async fn nullable_struct_projection_admits_validity_and_keeps_child_payload() {
 
 #[tokio::test]
 async fn cancellation_in_a_later_column_releases_the_unpublished_page() {
+    rtdb_session::install_expression_effects();
     let execution = execution();
     let sleep = Expr::Call { name: "sleep".into(),args: vec![Expr::Literal(Value::Duration { value: 1000, unit: rtdb_types::TimeUnit::Millisecond })],return_type: LogicalType::Null };
     let baseline = execution.context.memory.used_bytes();

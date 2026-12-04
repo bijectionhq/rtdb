@@ -39,6 +39,7 @@ fn mod_null_selection_discards_both_pending_payload_orders() {
 
 #[tokio::test(start_paused = true)]
 async fn ignored_catalogue_payloads_still_run_effects_required_by_polymorphic_boxing() {
+    rtdb_session::install_expression_effects();
     let start = tokio::time::Instant::now();
     let expression = call("col_description",vec![sleep(-1),literal(1)]);
     assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&EvalContext::default()).await.unwrap(),Value::Null);

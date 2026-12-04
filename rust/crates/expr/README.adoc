@@ -66,14 +66,17 @@ Strict `===` preserves temporal categories, zone labels, interval units and nume
 Month-day interval ordering uses the reference helper's wrapping nanosecond total, ignores negative month components, and rejects positive month components.
 `tests/temporal_comparison.rs` records these boundaries and literal-only date/time comparison casts; all observations remain unexecuted.
 Qualified intervals, remaining cast options, and the complete scalar function catalog remain outstanding.
-RANDOM returns a fresh double in `[0,1)` for each reached call, using the operating system random source.
+RANDOM returns a fresh double in `[0,1)` for each reached call using the installed expression effects provider.
+The session provider draws from the operating system random source.
 Its stream is not seeded or byte-matched to Java's shared `Math.random` generator.
 SLEEP accepts a duration and returns NULL after the wait.
 The pinned `expression.clj/sleep` computes milliseconds as `duration * (units-per-second / 1000)` under unchecked primitive arithmetic.
 This literal formula makes second-unit inputs zero, multiplies microseconds by 1000 and nanoseconds by 1,000,000, and rejects a negative result after wrapping multiplication.
 It is retained as a reference behavior requiring runtime differential confirmation, rather than treated as a conventional duration conversion.
 
-`evaluate_async` and `scalar_call_async` borrow the caller's future and require a Tokio time driver only when a nonzero SLEEP is reached.
+`evaluate_async` and `scalar_call_async` borrow the caller's future and request a timer from the installed expression effects provider only when a nonzero SLEEP is reached.
+The session provider uses a Tokio time driver.
+Callers running the evaluator without a provider receive `rtdb.expr/no-runtime` when they reach RANDOM or a nonzero asynchronous SLEEP.
 Their timers and intermediate values have no spawned task and are dropped with the evaluation future.
 The caller supplies cancellation and retains `EvaluationScope` until its output has another charged owner.
 Expressions without SLEEP use the synchronous evaluator and allocation path.

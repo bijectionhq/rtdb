@@ -22,6 +22,7 @@ fn unregistered_call_null_specializations_keep_control_selection_and_discard_pay
 
 #[tokio::test(start_paused = true)]
 async fn unregistered_null_call_discards_sleep_payloads() {
+    rtdb_session::install_expression_effects();
     let sleep = call("sleep",vec![Expr::Literal(V::Duration { value: 5,unit: TimeUnit::Millisecond })]);
     let start = tokio::time::Instant::now();
     assert_eq!(evaluate_async(&call("list?",vec![sleep]),&Schema::default(),&[],&EvalContext::default()).await.unwrap(),V::Null);

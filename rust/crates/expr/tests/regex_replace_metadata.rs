@@ -85,6 +85,7 @@ fn one_invocation_owns_pattern_charges_across_independent_row_scopes() {
 
 #[tokio::test(start_paused = true)]
 async fn cancelled_replacement_source_drops_row_work_and_invocation_charges() {
+    rtdb_session::install_expression_effects();
     let memory = MemoryBudget::new(128 << 20);
     {
         let scope = EvaluationScope::new(&memory).unwrap();

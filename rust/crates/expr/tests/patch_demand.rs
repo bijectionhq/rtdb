@@ -19,6 +19,7 @@ async fn run(expr: &Expr) -> Result<V> {
 
 #[tokio::test(start_paused = true)]
 async fn patch_null_left_payload_is_discarded_but_struct_controls_remain_eager() {
+    rtdb_session::install_expression_effects();
     let start = tokio::time::Instant::now();
     assert_eq!(run(&field(call("_patch",vec![sleep(),record("v",int(7))]),"v")).await.unwrap(),V::I64(7));
     assert_eq!(run(&Expr::unary(U::IsNull,call("_patch",vec![sleep(),record("v",int(7))]))).await.unwrap(),V::Bool(false));
@@ -33,6 +34,7 @@ async fn patch_null_left_payload_is_discarded_but_struct_controls_remain_eager()
 
 #[tokio::test]
 async fn patch_preserves_struct_construction_and_lazy_nested_field_readers() {
+    rtdb_session::install_expression_effects();
     let expression = field(call("_patch",vec![record("v",divide()),record("v",int(7))]),"v");
     assert_eq!(run(&expression).await.unwrap_err().code,"xtdb.expression/division-by-zero");
     let left = Expr::Struct(vec![("v".into(),int(7)),("unused".into(),Expr::List(vec![divide()]))]);

@@ -20,6 +20,7 @@ async fn run(expr: &Expr) -> Result<V> {
 
 #[tokio::test(start_paused = true)]
 async fn between_binds_nonnull_and_null_subjects_once_before_bound_control() {
+    rtdb_session::install_expression_effects();
     for symmetric in [false,true] {
         let start = tokio::time::Instant::now();
         assert_eq!(run(&Expr::between(delayed(7),int(1),int(9),symmetric)).await.unwrap(),V::Bool(true));
@@ -32,6 +33,7 @@ async fn between_binds_nonnull_and_null_subjects_once_before_bound_control() {
 
 #[tokio::test(start_paused = true)]
 async fn symmetric_between_repeats_reached_bounds_without_rebinding_subject() {
+    rtdb_session::install_expression_effects();
     let start = tokio::time::Instant::now();
     assert_eq!(run(&Expr::between(delayed(7),delayed(10),int(5),true)).await.unwrap(),V::Bool(true));
     assert_eq!(tokio::time::Instant::now()-start,Duration::from_millis(15));
@@ -43,6 +45,7 @@ async fn symmetric_between_repeats_reached_bounds_without_rebinding_subject() {
 
 #[tokio::test(start_paused = true)]
 async fn null_inspection_preserves_eager_subject_and_nullable_bound_controls() {
+    rtdb_session::install_expression_effects();
     let start = tokio::time::Instant::now();
     let expr = Expr::unary(U::IsNull,Expr::between(delayed(7),divide(),int(9),false));
     assert_eq!(run(&expr).await.unwrap(),V::Bool(false));
@@ -55,6 +58,7 @@ async fn null_inspection_preserves_eager_subject_and_nullable_bound_controls() {
 
 #[tokio::test]
 async fn ordered_admission_runs_before_a_parent_discards_the_comparison() {
+    rtdb_session::install_expression_effects();
     let left = Expr::Literal(V::IntervalYearMonth(1));
     let right = Expr::Literal(V::IntervalMonthDayNano { months: 0,days: 1,nanoseconds: 0 });
     for expr in [Expr::between(Expr::Coalesce(vec![left.clone()]),right.clone(),right.clone(),false),Expr::binary(B::Lt,left,right)] {
@@ -66,6 +70,7 @@ async fn ordered_admission_runs_before_a_parent_discards_the_comparison() {
 
 #[tokio::test]
 async fn complex_subject_binding_removes_subject_literal_temporal_coercion_only() {
+    rtdb_session::install_expression_effects();
     let text = Expr::Literal(V::Utf8("1970-01-01".into()));
     let day = Expr::Literal(V::DateDay(0));
     assert_eq!(run(&Expr::between(text.clone(),day.clone(),day.clone(),false)).await.unwrap(),V::Bool(true));

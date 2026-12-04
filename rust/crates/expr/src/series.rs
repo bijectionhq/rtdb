@@ -132,7 +132,7 @@ impl GeneratedSeries {
         let mut out = Vec::new();
         while let Some(value) = series.next(context)? {
             push(&mut out,value,context)?;
-            if out.len() % 1024 == 0 { tokio::task::yield_now().await; }
+            if out.len() % 1024 == 0 { crate::yield_now().await; }
         }
         Ok(Value::list(out))
     }

@@ -12,6 +12,7 @@ fn sleep(millis: i64) -> Expr { call("sleep", vec![Expr::Literal(Value::Duration
 
 #[test]
 fn expression_random_has_no_arguments_and_returns_values_in_the_reference_range() {
+    rtdb_session::install_expression_effects();
     let expression = call("random", vec![]);
     assert_eq!(expression.data_type(), LogicalType::Scalar(ScalarType::F64));
     assert!(expression.is_volatile());
@@ -25,6 +26,7 @@ fn expression_random_has_no_arguments_and_returns_values_in_the_reference_range(
 
 #[tokio::test(start_paused = true)]
 async fn sleep_waits_on_the_callers_timer_and_preserves_null_result() {
+    rtdb_session::install_expression_effects();
     let start = tokio::time::Instant::now();
     assert_eq!(evaluate_async(&sleep(125), &Schema::default(), &[], &EvalContext::default()).await.unwrap(), Value::Null);
     assert_eq!(tokio::time::Instant::now() - start, Duration::from_millis(125));
@@ -34,6 +36,7 @@ async fn sleep_waits_on_the_callers_timer_and_preserves_null_result() {
 
 #[tokio::test(start_paused = true)]
 async fn suspended_evaluator_keeps_case_coalesce_and_boolean_short_circuiting() {
+    rtdb_session::install_expression_effects();
     let failure = sleep(-1);
     let cases = [
         (Expr::binary(BinaryOp::And, Expr::Literal(Value::Bool(false)), failure.clone()), Value::Bool(false)),
@@ -51,6 +54,7 @@ async fn suspended_evaluator_keeps_case_coalesce_and_boolean_short_circuiting() 
 
 #[tokio::test(start_paused = true)]
 async fn dropping_sleep_releases_its_owned_future_and_allocation_scope() {
+    rtdb_session::install_expression_effects();
     let memory = MemoryBudget::new(1 << 20);
     {
         let scope = EvaluationScope::new(&memory).unwrap();
@@ -64,6 +68,7 @@ async fn dropping_sleep_releases_its_owned_future_and_allocation_scope() {
 
 #[tokio::test]
 async fn ordinary_async_evaluation_uses_the_same_allocation_scope_as_sync_evaluation() {
+    rtdb_session::install_expression_effects();
     let expression = Expr::List(vec![Expr::Literal(Value::Utf8("kept".into()))]);
     let memory = MemoryBudget::new(1 << 20);
     let charged;

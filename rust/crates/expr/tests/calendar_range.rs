@@ -49,6 +49,7 @@ fn wide_calendar_intermediates_reach_enclosing_operations_before_output_narrowin
 
 #[tokio::test(start_paused = true)]
 async fn suspended_evaluation_retains_wide_calendar_intermediates_until_the_outer_result() {
+    rtdb_session::install_expression_effects();
     let date = CivilDate::MAX;
     let sleep = Expr::Call { name: "sleep".into(), args: vec![Expr::Literal(V::Duration { value: 1,unit: U::Millisecond })], return_type: LogicalType::Null };
     let expression = text(Expr::Coalesce(vec![sleep,Expr::Literal(V::calendar_date(date,DateUnit::Day))]));

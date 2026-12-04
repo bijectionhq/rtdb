@@ -77,7 +77,7 @@ struct RetainedBatchState { input: BoxBatchCursor, _reservation: Arc<MemoryReser
 #[async_trait::async_trait]
 impl BatchCursor for RetainedBatchState {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        tokio::task::consume_budget().await;
+        rtdb_expr::consume_budget().await;
         self.input.next_batch().await
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
@@ -4921,7 +4921,7 @@ impl BatchProject {
 #[async_trait::async_trait]
 impl BatchCursor for BatchProject {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        tokio::task::consume_budget().await;
+        rtdb_expr::consume_budget().await;
         let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { return Ok(None) };
         batch.project(&self.positions, &self.memory).map(Some)
     }
@@ -4986,7 +4986,7 @@ async fn read_clock(expressions: &Arc<[rtdb_plan::Expr]>, execution: &crate::con
 #[async_trait::async_trait]
 impl BatchCursor for BatchExpressions {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        tokio::task::consume_budget().await;
+        rtdb_expr::consume_budget().await;
         let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { return Ok(None) };
         self.execution.context.check_cancelled()?;
         let mut validated = self.validate_input;
