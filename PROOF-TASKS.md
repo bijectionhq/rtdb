@@ -736,7 +736,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Rebind the Store scope prefix under session
 
-- status: written
+- status: written 2bec8e12c0
 - claimed: codex-rtdb 2026-12-04T20:14:17+0100
 - proof: The unchanged scope prefix helper and its active Store admission controls follow session.
 - Move `rust/crates/auth/src/store_scope/prefix.rs` into `rust/crates/session/src/auth/store_scope/prefix.rs` alongside its bindings.
