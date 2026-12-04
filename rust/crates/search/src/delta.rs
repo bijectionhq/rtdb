@@ -6,8 +6,9 @@ use arrow_ipc::reader::{FileDecoder, read_footer_length};
 use arrow_ipc::writer::FileWriter;
 use arrow_schema::{ArrowError, DataType, Field, Schema};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_fold::search::PreparedSearchDelta;
 use rtdb_format::data::PutText;
-use rtdb_index_live::{PreparedSearchDelta, StagedWrite};
+use rtdb_index_live::StagedWrite;
 use rtdb_types::{Anomaly, Result, TableRef};
 use tokio_util::sync::CancellationToken;
 
@@ -78,7 +79,7 @@ fn encode_batch(batch: &RecordBatch, limit: usize) -> Result<Vec<u8>> {
 }
 
 pub(crate) fn prepare(definitions: &[SearchDefinition], write: &StagedWrite, memory: &Arc<MemoryBudget>,
-    cancellation: &CancellationToken) -> Result<Option<PreparedSearchDelta>> {
+    cancellation: &CancellationToken) -> Result<Option<PreparedSearchDelta<OwnedBatch>>> {
     let columns: BTreeSet<_> = definitions.iter().filter(|definition| LogicalIndex::supports(definition))
         .filter(|definition| write.tables().get(&definition.table).is_some_and(|write| write.row_count() > 0))
         .flat_map(|definition| definition.columns.iter().map(|column| (&definition.table, column, definition.analyzer))).collect();

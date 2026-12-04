@@ -45,6 +45,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `docs(writer): record database ownership after the split` (codex-writer-split): built: no. Static module inventory, crate-graph whatif and usage, vocabulary gate and thin shells only. No Cargo run for documentation.
 - `refactor(store): the store fold owns change pagination` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-flight-sql --test flight store_changed_keys_resumes_within_one_commit_and_covers_the_quiet_tail` and `cargo check --locked -p rtdb-index-store -p rtdb-node --tests`.
+- `refactor(fold): share the live search contract` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-search --lib delta && cargo check --locked -p rtdb-index-live -p rtdb-index -p rtdb-maintenance -p rtdb-node --tests`.
 
 - `refactor(fold): keep Store holds in their existing owner` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-writer --lib store_hold; cargo test --locked -p rtdb-index-store --lib.
 

@@ -11,7 +11,8 @@ use arrow_schema::{DataType, Field};
 use async_lock::OnceCell;
 use event_listener::Event;
 use parking_lot::Mutex;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_fold::search::{PreparedSearchDelta, SearchDelta, ServingSearch};
 use rtdb_format::data::{PutText, PutTextColumn};
 use rtdb_index_snapshot::Snapshot;
 use rtdb_query::DatabaseSnapshot;
@@ -777,31 +778,31 @@ impl SearchRuntime {
     }
 
     pub(crate) fn prepare_serving_search(&self, snapshot: &Snapshot, definitions: &[SearchDefinition],
-        cancellation: &CancellationToken) -> Result<rtdb_index_live::ServingSearch> {
-        Ok(rtdb_index_live::ServingSearch::new(ServingPostings::prepare(snapshot, definitions, &self.serving_admission, cancellation)?))
+        cancellation: &CancellationToken) -> Result<ServingSearch> {
+        Ok(ServingSearch::new(ServingPostings::prepare(snapshot, definitions, &self.serving_admission, cancellation)?))
     }
 
     pub(crate) fn prepare_delta(&self, definitions: &[SearchDefinition], write: &rtdb_index_live::StagedWrite,
-        cancellation: &CancellationToken) -> Result<Option<rtdb_index_live::PreparedSearchDelta>> {
+        cancellation: &CancellationToken) -> Result<Option<PreparedSearchDelta<OwnedBatch>>> {
         crate::delta::prepare(definitions, write, &self.serving_admission, cancellation)
     }
 
-    pub(crate) fn install_delta(&self, snapshot: &Snapshot, write: &rtdb_index_live::StagedWrite, delta: Option<rtdb_index_live::SearchDelta>,
-        cancellation: &CancellationToken) -> Result<rtdb_index_live::ServingSearch> {
-        let Some(delta) = delta else { return Ok(rtdb_index_live::ServingSearch::new(ServingPostings::preserve(snapshot))); };
+    pub(crate) fn install_delta(&self, snapshot: &Snapshot, write: &rtdb_index_live::StagedWrite, delta: Option<SearchDelta<OwnedBatch>>,
+        cancellation: &CancellationToken) -> Result<ServingSearch> {
+        let Some(delta) = delta else { return Ok(ServingSearch::new(ServingPostings::preserve(snapshot))); };
         let delta = match delta {
-            rtdb_index_live::SearchDelta::Prepared(delta) => crate::delta::Delta::new(delta.batch, write),
-            rtdb_index_live::SearchDelta::Replayed(encoded) => crate::delta::Delta::read(encoded, write, &self.serving_admission),
+            SearchDelta::Prepared(delta) => crate::delta::Delta::new(delta.batch, write),
+            SearchDelta::Replayed(encoded) => crate::delta::Delta::read(encoded, write, &self.serving_admission),
         };
         let result = delta.and_then(|delta| {
             let columns = delta.columns().cloned().collect();
             ServingPostings::extend(snapshot, columns, Some((&delta, write)), &self.serving_admission, cancellation)
         });
         match result {
-            Ok(index) => Ok(rtdb_index_live::ServingSearch::new(index)),
+            Ok(index) => Ok(ServingSearch::new(index)),
             Err(_) if !cancellation.is_cancelled() => {
                 self.record_serving_gap();
-                Ok(rtdb_index_live::ServingSearch::new(ServingPostings::preserve(snapshot)))
+                Ok(ServingSearch::new(ServingPostings::preserve(snapshot)))
             }
             Err(error) => Err(error),
         }

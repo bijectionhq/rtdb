@@ -5,6 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_fold::search::{PreparedSearchDelta, SearchDelta, ServingSearch};
 use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::ArrowFile, log::proto::ArtefactRecord};
 use rtdb_types::object_keys::{ArtefactId, ArtefactOwner};
 use rtdb_index::{PartitionValue, read::Read};
@@ -99,7 +100,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
     fn logs_search_deltas(&self) -> bool { self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION }
 
     async fn prepare_search_delta(&self, read: Read, write: Arc<rtdb_index_live::StagedWrite>,
-        cancellation: &CancellationToken) -> Result<Option<rtdb_index_live::PreparedSearchDelta>> {
+        cancellation: &CancellationToken) -> Result<Option<PreparedSearchDelta<OwnedBatch>>> {
         if write.tables().values().all(|table| table.row_count() == 0) { return Ok(None); }
         let result = async {
             let database = DatabaseSnapshot::from_read(read, Arc::clone(&self.storage), rtdb_index_reader::open_source);
@@ -116,11 +117,11 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
     }
 
     async fn install_search_delta(&self, read: Read, write: &rtdb_index_live::StagedWrite,
-        delta: Option<rtdb_index_live::SearchDelta>, cancellation: &CancellationToken) -> Result<Option<rtdb_index_live::ServingSearch>> {
+        delta: Option<SearchDelta<OwnedBatch>>, cancellation: &CancellationToken) -> Result<Option<ServingSearch>> {
         if !self.logs_search_deltas() { return self.prepare_serving_search(read, cancellation).await; }
         let reservation = match &delta {
-            Some(rtdb_index_live::SearchDelta::Prepared(delta)) => self.memory.reserve(delta.encoded.len()).ok(),
-            Some(rtdb_index_live::SearchDelta::Replayed(bytes)) if bytes.len() <= crate::delta::MAX_BYTES => self.memory.reserve(bytes.len()).ok(),
+            Some(SearchDelta::Prepared(delta)) => self.memory.reserve(delta.encoded.len()).ok(),
+            Some(SearchDelta::Replayed(bytes)) if bytes.len() <= crate::delta::MAX_BYTES => self.memory.reserve(bytes.len()).ok(),
             _ => None,
         };
         let delta = delta.filter(|_| reservation.is_some());
@@ -138,7 +139,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
     }
 
     async fn prepare_serving_search(&self, read: Read, cancellation: &CancellationToken)
-        -> Result<Option<rtdb_index_live::ServingSearch>> {
+        -> Result<Option<ServingSearch>> {
         let result = async {
             let now = (self.clock)();
             let database = DatabaseSnapshot::from_read(read.clone(), Arc::clone(&self.storage), rtdb_index_reader::open_source);

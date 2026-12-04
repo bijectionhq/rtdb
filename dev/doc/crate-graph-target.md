@@ -403,7 +403,8 @@ Builders submit derived publications through the passive port in `rtdb-index-art
 
 `rtdb-index-artefact` owns the passive artefact definitions, jobs, input descriptions and staged-file measurements.
 The build contract takes those values when it prepares an artefact against a captured catalog.
-The composed partition supplies its read and database types through the artefact view port.
+The composed partition supplies its read, database and staged write types through the artefact view port.
+`rtdb-fold` defines the serving-search value and deltas shared by the live index and builders.
 
 `rtdb-index-meta` owns the passive applied cut and the fold-metadata product with its lineage, custody, retention, erasure, definitions, source and Store sub-folds.
 The in-flight erasure check compares the passive captured erase basis with the current masks and folded erase history.

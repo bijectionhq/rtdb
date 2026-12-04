@@ -14,6 +14,7 @@ use rtdb_index_inventory::{TrieCatalog, TrieState};
 impl ArtefactView for PartitionValue {
     type Read = crate::read::Read;
     type Database = ArtefactDatabase;
+    type Write = rtdb_index_live::StagedWrite;
 }
 
 impl SnapshotSource<PartitionValue> for PartitionState {
