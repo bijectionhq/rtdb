@@ -306,7 +306,7 @@ rule RetireRootObject {
     -- Root objects are ranked by the roots the registry records as published: a root registered before its `RootPublish` is marked pending until a later registration.
     -- Below the oldest root the registry records, a root object counts as published once its upload tag is gone, which happens only once its root has landed; a tagged one is never retired here, nor chosen as the floor's root, and leaves through its tag.
     -- A hold or pin that expires or is released changes the floor only at the next root.
-    -- The floor is the newest published root's read floor, lowered to its oldest scoped hold, Store hold and pin, as its compaction horizon is.
+    -- The floor is the newest published root's read floor, lowered to its published reader lease floor and to its oldest live scoped hold and pin.
     -- A root object stays while it is the newest published root's or the one before it, because a writer cuts two roots per epoch trim and a failover opens from the newest.
     -- A root object above the newest published root stays, since its `RootPublish` may yet land; its writer epoch's tag removes one whose `RootPublish` never will.
     -- It stays while a registered or pinned root, a fork edge's root or a fork child's birth `ForkRoot` names it.
@@ -431,7 +431,7 @@ deferred kept_root_object
     -- See: fold/src/placed_roots.rs (retired)
 
 deferred restore_floor
-    -- A database's read floor at its newest published root, lowered to the oldest scoped hold, Store hold and pin that root's fold metadata carries.
+    -- A database's read floor at its newest published root, lowered to the published reader lease floor and the oldest live scoped hold and pin that root's fold metadata carries.
     -- See: erasure/src/passes/collection/root_objects.rs
 
 deferred disposed

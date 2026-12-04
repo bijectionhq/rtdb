@@ -57,7 +57,8 @@ impl StoreRetention<'_> {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
                 "The purge basis precedes the effective Store floor"));
         }
-        let clock = StorePurgeClock { census_micros: retention_micros, lower_bound_micros: self.database.keeper_time().await?.lower.0 };
+        let time = self.database.keeper_time().await?;
+        let clock = StorePurgeClock { census_micros: retention_micros, lower_bound_micros: time.lower.0 };
         if !clock.covers_census() {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.store/purge-clock",
                 "The writer's lower clock bound has not certified the retention census"));
@@ -71,8 +72,8 @@ impl StoreRetention<'_> {
             return Err(prefix_unsettled("The writer epoch, log head, or retention floor changed during purge admission"));
         }
         self.require_store_writer_prefix(writer_epoch, head).await?;
-        self.database.store_reads.check_floor(keep_from)?;
-        self.database.state().store_holds().check_floor(keep_from, clock.lower_bound_micros)?;
+        self.database.reader_leases.observe(time);
+        self.database.reader_leases.check_floor(keep_from)?;
         self.check_pinned_store_floor(keep_from).await?;
         // The log compares the next slot and writer fence when the caller appends.
         Ok(Some((writer_epoch, clock)))

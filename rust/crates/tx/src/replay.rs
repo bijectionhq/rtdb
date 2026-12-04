@@ -2,7 +2,7 @@
 
 use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 
-use rtdb_format::db_log::{Record, StoreHoldChange};
+use rtdb_format::db_log::Record;
 use rtdb_fold::pages::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold::head::HeadState;
 use rtdb_types::store::read::KeyRange;
@@ -21,7 +21,6 @@ use rtdb_log::db_log::{Entry, Retained};
 use crate::log_entry::{AppliedLogHead, RecordLog};
 use crate::store_delivery::store_delivery_expired;
 use rtdb_log::db_log::{DbLog, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
-use rtdb_fold::store::holds::StoreHolds;
 
 /// Maps log positions to application positions, which are equal: a fork child's log starts a fresh chain at the cap
 /// its basis names, the `through` of the parent root it inherits (IDEAL §0.2), so its own records follow that root.
@@ -133,43 +132,11 @@ impl PendingCut {
 
 impl Committed {
     /// Folds a Store hold change into the head's fold metadata, where a root carries it.
-    fn fold_store_hold(&mut self, change: StoreHoldChange, lower_bound_micros: i64) -> Result<()> {
-        if self.transactions.recover_pending().is_some()
-            || self.transactions.pending_erasure().is_some()
-        {
-            return Err(invalid("A Store hold requires a settled writer and clock"));
-        }
-        let head = self.transactions.head();
-        let hold = match change {
-            StoreHoldChange::Retain(hold) | StoreHoldChange::Release(hold)
-                | StoreHoldChange::DrainedWatch { turn: hold, .. } => hold,
-        };
-        if hold.basis.database_id() != head.cut().basis.database_id() {
-            return Err(invalid("A Store hold belongs to another database id"));
-        }
-        if matches!(change, StoreHoldChange::Retain(_)) {
-            if head.meta.custody().has_groups() || head.meta.definitions().has_visibility_history() {
-                return Err(invalid("The ordered-bytes store serves only an unlabelled database"));
-            }
-            if hold.basis.position() < self.store_purge_floor.max(head.meta.store().history_floor()) {
-                return Err(store_delivery_expired());
-            }
-        }
-        let floor = head.catalog.fold().read_floor();
-        let effect = self.store_holds().effect(change, lower_bound_micros, floor)?;
-        self.transactions.fold_control(effect)?;
-        Ok(())
-    }
-
-    pub fn store_holds(&self) -> StoreHolds<'_> { StoreHolds::of(&self.transactions.head().meta) }
-
-    /// The compaction horizon: the history floor, lowered to the floor any folded scoped or Store hold was decided
-    /// under. It reads the fold metadata and image alone, which a root carries, so every database opened from a root
-    /// computes the value its writer planned under. It never falls: the floor only rises, a new hold records a floor no
-    /// lower than the current one, and a released hold only raises the minimum.
+    /// The replayable upper bound for a publication's horizon.
+    /// The serving writer also checks the leases in its epoch before appending.
     pub fn compaction_horizon(&self) -> Timestamp {
         let head = self.transactions.head();
-        [Some(head.catalog.fold().read_floor()), head.meta.retention().oldest_scoped_hold_floor(), head.meta.store().oldest_hold_floor(), head.meta.oldest_pin()]
+        [Some(head.catalog.fold().read_floor()), head.meta.retention().oldest_scoped_hold_floor(), head.meta.oldest_pin()]
             .into_iter().flatten().min().unwrap_or(Timestamp::MIN)
     }
 
@@ -841,9 +808,10 @@ impl Committed {
                         return Err(invalid("The publication names a catalog root other than the applied one"));
                     }
                     if let Some((_, newest)) = self.root_publishes.as_ref().filter(|_| republished)
-                        && newest.root_publish.t_through != root_publish.t_through
+                        && (newest.root_publish.t_through != root_publish.t_through
+                            || newest.root_publish.reader_lease_floor != root_publish.reader_lease_floor)
                     {
-                        return Err(invalid("The re-publication names its root at another system time"));
+                        return Err(invalid("The re-publication changes its root’s system time or reader lease floor"));
                     }
                     if !self.transactions.head().live().tables_through(rtdb_types::TxId(i64::try_from(root_publish.through.0)
                         .map_err(|_| invalid("A published position exceeds the transaction id range"))?)).is_empty()
@@ -865,6 +833,9 @@ impl Committed {
                     let head = self.transactions.head().clone();
                     let floor = FoldImage { readable_from: head.catalog.fold().readable_from, ..image.fold().clone() };
                     let catalog = image.with_fold(floor).with_published(root_publish.t_through, window, head.meta.oldest_pin());
+                    if root_publish.reader_lease_floor > catalog.fold().read_floor() {
+                        return Err(invalid("The published reader lease floor exceeds the history floor"));
+                    }
                     self.transactions.rebase(HeadState { catalog: Arc::new(catalog), ..head })?;
                     self.root_catalog = Some(image);
                     self.root_publishes = Some(match self.root_publishes.take() {
@@ -889,22 +860,10 @@ impl Committed {
                     return Err(invalid("The store purge floor must advance at a settled writer cut"));
                 }
                 meta.check_store_purge_basis(*since, *keep_from)?;
-                let lower = match &entry.record {
-                    Record::StorePurgeReclaim { clock, .. } => clock.lower_bound_micros,
-                    _ => i64::MIN,
-                };
-                self.store_holds().check_floor(*keep_from, lower)?;
-                self.transactions.fold_control(FoldMetaEffect::ExpireStoreHolds { lower })?;
                 if reclaim {
                     self.transactions.reclaim_store_history(*keep_from)?;
                 }
                 self.store_purge_floor = self.store_purge_floor.max(*keep_from);
-            }
-            Record::StoreHold { change, lower_bound_micros } => {
-                // The root's fold metadata already holds the holds admitted at or before it.
-                if !self.rooted(lsn)? {
-                    self.fold_store_hold(*change, *lower_bound_micros)?;
-                }
             }
             Record::EraseRecorded { at } => {
                 let pending = self.transactions.pending_erasure()

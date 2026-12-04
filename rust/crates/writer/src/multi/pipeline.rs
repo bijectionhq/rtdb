@@ -1,6 +1,6 @@
 use rtdb_types::transaction_api::{PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_types::transaction_api::workload::{Authority as WorkloadAuthority, Family as WorkloadFamily, denied as workload_denied};
-use rtdb_types::store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
+use rtdb_types::store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, StoreWatchReceiver};
 use rtdb_log::no_writer;
 use std::{
     collections::{BTreeSet, VecDeque},
@@ -14,7 +14,7 @@ use rtdb_log::DbLogError;
 use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_log::db_log::Epoch;
 use rtdb_keys::storage::crypt::tokens::{TokenAuthority, VerifiedClaims};
-use rtdb_format::{PublishRecord, db_log::{Record, StoreWatchReceiver}};
+use rtdb_format::{PublishRecord, db_log::Record};
 use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Erasure, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact,
     Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, prepare_custody, read_until, workload,
@@ -50,7 +50,7 @@ use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart};
 use super::{
     Entry, LogAppend, LogBudget, WriterEpoch, MultiDatabase, Parked, Role, StoreReadTurn,
     DbLog, Uuid, Writer, missing_receipt, next,
-    store_hold::{StoreReadPoint, StoreWatchDrain},
+    store_hold::StoreReadPoint,
     envelope, erasure_pending, obligation_sink, terminal_outcome,
 };
 
@@ -111,14 +111,7 @@ enum Command {
         reader: [u8; 32],
         hold: StoreVersionHoldKey,
         receiver: StoreWatchReceiver,
-        id: [u8; 16],
-        drain: StoreWatchDrain,
         reply: Reply<StoreReadTurn>,
-    },
-    FinishStoreWatch {
-        key: StoreVersionHoldKey,
-        reader: [u8; 32],
-        receiver: StoreWatchReceiver,
     },
     Flush(Reply<Option<LogPosition>>),
     Park(Reply<Parked>),
@@ -200,7 +193,9 @@ pub struct WritePipeline {
 impl WritePipeline {
     /// The root this writer's jobs are planned at (`MultiDatabase::job_root`).
     pub async fn job_root(&self) -> Option<rtdb_maintenance::jobs::JobRoot> {
-        self.database.lock().await.flush_read().job_root()
+        let database = self.database.lock().await;
+        database.observe_reader_leases().await;
+        database.flush_read().job_root()
     }
 
     pub async fn store_version_hold(
@@ -225,18 +220,7 @@ impl WritePipeline {
     async fn enter_held_store_turn(
         &self, point: StoreReadPoint, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: StoreWatchReceiver,
     ) -> Result<StoreReadTurn> {
-        let id = *Uuid::new_v4().as_bytes();
-        let key = StoreVersionHoldKey { basis: hold.basis, id };
-        let input = self.input.clone();
-        let runtime = tokio::runtime::Handle::current();
-        let drain = StoreWatchDrain::new(move || {
-            runtime.spawn(async move {
-                let _ = input.send(Command::FinishStoreWatch { key, reader, receiver }).await;
-            });
-        });
-        // The queue owns the drain before attempting the append. A lost
-        // append acknowledgement or a cancelled caller cannot lose it.
-        self.request(|reply| Command::EnterHeldStoreRead { point, reader, hold, receiver, id, drain, reply }).await
+        self.request(|reply| Command::EnterHeldStoreRead { point, reader, hold, receiver, reply }).await
     }
 
     /// Keeps an admitted publication in the writer's queue after the caller drops its reply.
@@ -564,13 +548,11 @@ impl Authority {
         let append = if writes.iter().any(|write| matches!(write.entry.record, Record::Tx { .. })) {
             LogAppend::Transaction
         } else {
-            use rtdb_format::db_log::StoreHoldChange;
             match &writes[0].entry.record {
                 Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::FlushCut { .. }
                 | Record::SketchesDropped { .. } => LogAppend::Flush,
                 Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. } | Record::ForkReleased { .. } | Record::HistoryPinReleased { .. }
                 | Record::EraseRecorded { .. }
-                | Record::StoreHold { change: StoreHoldChange::Release(_) | StoreHoldChange::DrainedWatch { .. }, .. }
                     => LogAppend::Settlement,
                 _ => LogAppend::Control,
             }
@@ -788,22 +770,11 @@ async fn run(
                 let result = Box::pin(async { database.lock().await.store_retention().store_version_hold(reader, request).await }).await;
                 let _ = reply.send(result);
             }
-            Command::EnterHeldStoreRead { point, reader, hold, receiver, id, drain, reply } => {
+            Command::EnterHeldStoreRead { point, reader, hold, receiver, reply } => {
                 let result = Box::pin(async {
-                    database.lock().await.store_retention().enter_held_store_turn(point, reader, hold, id, receiver).await
-                }).await.map(|mut turn| {
-                    turn.settle_watch_on_drop(drain);
-                    turn
-                });
-                let _ = reply.send(result);
-            }
-            Command::FinishStoreWatch { key, reader, receiver } => {
-                let result = Box::pin(async {
-                    database.lock().await.store_retention().finish_held_store_watch(key, reader, receiver).await
+                    database.lock().await.store_retention().enter_held_store_turn(point, reader, hold, receiver).await
                 }).await;
-                if let Err(error) = result {
-                    tracing::warn!(code = %error.code, "An ordered Store read turn still needs settlement");
-                }
+                let _ = reply.send(result);
             }
             Command::Flush(reply) => {
                 let result = Box::pin(async { database.lock().await.flush_writer().flush().await }).await;

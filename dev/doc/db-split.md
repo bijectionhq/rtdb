@@ -25,7 +25,7 @@ The writer dissolution used existing crates throughout.
 | 3 · keys | Root registry, disposal tombstones and retained lineage pins | `rtdb-keys::storage` |
 | 4 · fold | `domain/erase_ledger.rs` cached erase and revocation reads, masking leases and record I/O | `rtdb-index-ledger::erase_ledger` |
 | 4 · fold | `domain/erase_predicate.rs`, erase ledger mark and source-read contracts | `rtdb-index-mask::erase_predicate` and `rtdb-index-mask` |
-| 4 · fold | `multi/store_hold.rs` held basis checks, quota, retention effects and Store hold values | `rtdb-index-store::holds` |
+| 5 · writer | Store lease admission, expiry and recovery grace | `rtdb-writer::multi::store_hold` |
 | 4 · fold | Restorable range and fork cap, and read mirrors of verified heads | `rtdb-fold::persisted::history` and `rtdb-fold::exact_mirror` |
 | 5 · transaction policy | `log_entry.rs` typed codec, masking and suspension classification, committed record application, and Store delivery read checks | `rtdb-tx::{log_entry,replay,store_delivery}` |
 | 6 · erasure | Concrete collection and erasure passes, adapter erasure, differential cases, and collection after a fork edge closes | `rtdb-erasure`, especially `passes::{collection,collector,adapter_erase,erase_progress,erasure}` |
@@ -71,8 +71,9 @@ A Monitor Object exposes progress that another task can wait for and read again.
 | `multi/restore.rs` | Passive retained cut selection, restore append, and private successor publication. |
 | `multi/seat.rs` | Passive seat installation against the won head, epoch roll and withdrawal. |
 | `multi/store_floor.rs` | Passive ordered Store floor advance and reclamation. |
-| `multi/store_hold.rs` | Passive ordered Store hold modifications and timed read turns. In-flight read completion is a monitor. |
-| `multi/store_hold/admission.rs` | Passive admission law for a Store hold at the ordered cut. |
+| `multi/store_hold.rs` | Passive Store lease admission and timed read turns. |
+| `multi/store_hold/leases.rs` | Passive registry of Store receipt and turn leases for one writer epoch. |
+| `multi/store_hold/admission.rs` | Passive admission law for a leased Store read at the writer cut. |
 | `multi/suspension.rs` | Passive writer fence, scope admission, and interpretation of the log's verified read range. |
 | `multi/timed_store.rs` | Passive timed Store admission, append, commitment and receipt. |
 | `replay.rs` | Passive scheduling and installation of an applied prefix, foreground versus replay I/O selection, and withdrawal after regression. |

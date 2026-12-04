@@ -32,7 +32,7 @@
 -- Each Store writer claim uses its applied position as its generation and checkpoints the opaque claim identity with the placement fence.
 -- A Multi byte-store floor preflight checks the settled writer prefix and requires the plan's basis to name a readable transaction cut in that database id.
 -- Each opaque guard range must be unchanged after that cut, including when a key written in the range is now absent.
--- An advancing candidate is refused while a Store read in flight, a Store hold or a history pin can retain affected history.
+-- An advancing candidate is refused while a Store reader lease, lease recovery grace, or a history pin can retain affected history.
 -- A Multi writer orders an advancing store floor in the next log slot of the checked prefix under its current writer fence.
 -- Replay advances the floor monotonically within the retained database id.
 -- A reclaim authorization withdraws older cuts from new reads, watches, append guards and forks at that slot.
@@ -2486,7 +2486,7 @@ value Bytes {
 }
 
 value FoldMeta {
-    -- The frozen cut's fold metadata: the head cut, fork lineage with its caps and restores, the Store history floor, last reading, writer fences and holds, table definitions, custody, scoped holds, history pins and fork pins, the history window, erase deadlines, the source binding and cursor, and the format floor.
+    -- The frozen cut's fold metadata: the head cut, fork lineage with its caps and restores, the Store history floor, last reading, writer fences, table definitions, custody, scoped holds, history pins and fork pins, the history window, erase deadlines, the source binding and cursor, and the format floor.
     -- Every field is bounded by configuration or by a fold limit, never by the number of rows, keys or groups a database holds, so a database opens with fold metadata of the same size however much data it has.
     -- CBOR-encoded with one encoding per value: an absent or empty field, and a format floor of 0, are omitted.
     -- Its name-bearing part, the table definitions, the pin names and the names of restores' kept forks, is stored in the root's schema page (CatalogRoot).
@@ -2601,17 +2601,20 @@ value RootPublish {
     -- A replica that opens from a root folds that root's own publication as it opens, and a fork child starts from its parent's floor at the pinned root, with that root's publication folded.
     -- The floor is a function of `RootPublish`, `HistoryWindow` and pin records alone, never of a clock or a replica's retained log, so the writer, every follower and every root agree on it.
     -- It is held in one place, the image, and an old-cut read's gate, definition eviction and compaction's drop test all read it.
-    -- The compaction horizon is the floor lowered to the floor recorded with each folded scoped hold and each folded Store hold, the floor when that hold was decided or applied, and to the oldest pin still holding.
-    -- Both kinds of hold are folded into the fold metadata, which every root carries, so a database opened from a root computes the horizon its writer had; a Store hold record at or below the root's `through` is not folded again.
-    -- A fork child starts with neither kind of hold.
-    -- A held basis was readable when its hold was taken, so its system time is at or above that recorded floor.
-    -- The horizon never falls: the floor only rises, a new hold records a floor no lower than the current one, and a released or expired hold only raises the minimum.
+    -- The compaction horizon is the minimum of the history floor, the folded scoped hold floors, the oldest holding pin, the live Store lease floors, and the recovered reader lease floor during writer grace.
+    -- A Store lease takes the history floor at admission, and a held read or watch copies its receipt's floor and deadline.
+    -- The writer retires reader leases when the keeper lower bound reaches their deadlines or their release completes.
+    -- When publishing a root, the writer records the minimum of the resulting history floor, the live Store lease floors, and the recovered reader lease floor during grace.
+    -- A fork child starts with an empty reader lease registry.
     -- Fork edges are not counted: a child reads the files its pinned or registered root names, which collection keeps, and a parent's compaction writes new files.
-    -- The writer plans each compaction job under its current horizon, the job's `Publish` records it, and the writer and replay refuse a `Publish` whose horizon is above their own.
+    -- Each compaction job records the writer's planning horizon in its `Publish`, and the writer checks that horizon against current leases before append.
+    -- Replay checks the publication against the history floor, scoped holds and pins of its applied prefix.
     -- A new data root's `through` is its pending cut's tip, the position before its `FlushCut`, a catalog-only root's the position of the record before its RootPublish, and a re-publication keeps the original's; replay refuses any other, and any root that covers a live row.
-    -- A re-publication names the newest root's `through` and digest together, and its `t_through` too; an equal image published at a later `through` is a new root.
+    -- A re-publication preserves the newest root's `through`, digest, `t_through` and reader lease floor.
+    -- An equal image published at a later `through` is a new root.
     through: trie_cat/Position
     root: Bytes                      -- the top page's digest
+    reader_lease_floor: Timestamp
     codec: Integer
     chain: Bytes                     -- the log chain digest at the head the cut was taken from
     fold: Bytes                      -- σ_cat: the top-page digest bound with the intake watermarks, the history floor and the armed keys

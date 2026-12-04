@@ -22,40 +22,6 @@ pub struct Pin {
     pub until: Option<i64>,
 }
 
-/// A private byte retention promise in one Store database id. The reader
-/// is an opaque identity and the deadline is exclusive in UTC microseconds.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct OrderedStoreHold {
-    pub basis: Basis,
-    pub id: [u8; 16],
-    pub reader: [u8; 32],
-    pub expires_at_micros: i64,
-    /// Keep the exact ordered change suffix as well as snapshot bytes.
-    pub change_history: bool,
-    /// The original receipt and receiver of an admitted reply. Its deadline
-    /// ends new output. The ordered turn retains bytes until it drains.
-    pub watch_turn: Option<OrderedStoreWatchTurn>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct OrderedStoreWatchTurn {
-    pub receipt: [u8; 16],
-    pub receiver: StoreWatchReceiver,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct StoreWatchReceiver {
-    pub session: [u8; 16],
-    pub drain_key: [u8; 32],
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum StoreHoldChange {
-    Retain(OrderedStoreHold),
-    Release(OrderedStoreHold),
-    DrainedWatch { turn: OrderedStoreHold, signature: [u8; 64] },
-}
-
 /// The requested retention census and the ordered writer's lower time bound.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StorePurgeClock {
@@ -114,10 +80,6 @@ pub enum Record {
         since: Basis,
         keep_from: u64,
         clock: StorePurgeClock,
-    },
-    StoreHold {
-        change: StoreHoldChange,
-        lower_bound_micros: i64,
     },
     /// A sharing fork: the database id `child` starts from this database id's catalog root published at `at`, whose top
     /// page digest is `root`.

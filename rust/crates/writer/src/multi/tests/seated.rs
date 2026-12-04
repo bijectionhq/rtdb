@@ -1488,13 +1488,11 @@ async fn a_segment_below_the_newest_root_that_no_writer_dropped_stays_in_the_tai
     assert_eq!(handle.reads.read(&s1, Lsn(1), 1).await, Err(Refusal::Punctured));
 }
 
-/// A Store version hold rides in the fold metadata a root carries, so it keeps no covered segment: the segment drops
-/// at a roll's flush, and the hold still reads its version from the root.
 #[tokio::test]
-async fn a_live_store_version_hold_lets_a_covered_segment_drop_and_reads_its_version_from_the_root() {
+async fn a_store_version_can_be_leased_again_after_a_covered_segment_drops() {
     use crate::multi::store_hold::StoreReadPoint;
     use rtdb_types::store::hold::{StoreVersionHoldReply, StoreVersionHoldRequest};
-    use rtdb_format::db_log::StoreWatchReceiver;
+    use rtdb_types::store::hold::StoreWatchReceiver;
     let cell = Cell::new();
     let log = Mem::new();
     log.set_time(1_000_000);
@@ -1512,18 +1510,22 @@ async fn a_live_store_version_hold_lets_a_covered_segment_drop_and_reads_its_ver
     assert!(!log.holds_key(s1.id), "the live hold kept no covered segment");
 
     let receiver = StoreWatchReceiver { session: [3; 16], drain_key: [4; 32] };
+    let refused = second.store_retention().store_version_hold([7; 32], StoreVersionHoldRequest::Reopen(hold.key)).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb.store/hold-unavailable");
+    let reply = second.store_retention().store_version_hold([7; 32], StoreVersionHoldRequest::Retain {
+        basis: held, expires_at: hold.expires_at, change_history: false,
+    }).await.unwrap();
+    let StoreVersionHoldReply::Held(renewed) = reply else { panic!("expected a replacement lease") };
     let turn = second.store_retention().enter_held_store_turn(StoreReadPoint::Read(At::Exactly(held)), [7; 32],
-        hold.key, [5; 16], receiver).await.unwrap();
+        renewed.key, receiver).await.unwrap();
     assert_eq!(turn.basis(), held, "the hold reads its version from the root");
 }
 
-/// A Store watch reads its changes from the roots and the fold, so it keeps no segment: below a rolled segment that
-/// dropped, across a park and a wake, its held watch turn still opens at its basis.
 #[tokio::test]
-async fn a_held_watch_opens_below_a_dropped_segment_across_a_park_and_a_wake() {
+async fn a_watch_can_take_a_replacement_lease_below_dropped_segments_after_park_and_wake() {
     use crate::multi::store_hold::StoreReadPoint;
     use rtdb_types::store::hold::{StoreVersionHoldReply, StoreVersionHoldRequest};
-    use rtdb_format::db_log::StoreWatchReceiver;
+    use rtdb_types::store::hold::StoreWatchReceiver;
     let cell = Cell::new();
     let log = Mem::new();
     log.set_time(1_000_000);
@@ -1548,7 +1550,11 @@ async fn a_held_watch_opens_below_a_dropped_segment_across_a_park_and_a_wake() {
     woken.flush_writer().flush().await.unwrap();
     assert!(!log.holds_key(s2.id), "the parked segment drops too");
     let receiver = StoreWatchReceiver { session: [3; 16], drain_key: [4; 32] };
-    let turn = woken.store_retention().enter_held_store_turn(StoreReadPoint::Watch(watched), [7; 32], hold.key, [5; 16], receiver).await;
+    let reply = woken.store_retention().store_version_hold([7; 32], StoreVersionHoldRequest::Retain {
+        basis: watched, expires_at: hold.expires_at, change_history: true,
+    }).await.unwrap();
+    let StoreVersionHoldReply::Held(renewed) = reply else { panic!("expected a replacement lease") };
+    let turn = woken.store_retention().enter_held_store_turn(StoreReadPoint::Watch(watched), [7; 32], renewed.key, receiver).await;
     assert_eq!(turn.ok().map(|turn| turn.basis()), Some(watched), "the watch opens at its basis below every dropped segment");
 }
 

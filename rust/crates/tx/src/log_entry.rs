@@ -119,7 +119,7 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
         // Sketches feed planning's estimates, never a row a cut reads.
         Record::SketchesDropped { .. } => false,
-        Record::Pin(_) | Record::Unpin { .. } | Record::StoreHold { .. } => false,
+        Record::Pin(_) | Record::Unpin { .. } => false,
         Record::Fork { .. } | Record::ForkReleased { .. } | Record::Forked { .. } | Record::ForkMaterialized { .. } => false,
         Record::HistoryPin { .. } | Record::HistoryPinReleased { .. } => false,
         // A restore hides every version above its time from the cuts it reaches back over.
@@ -151,8 +151,6 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
         FoldMetaEffect::CreateCustodyGroup { .. } | FoldMetaEffect::ReserveCustodyPlacement { .. }
         | FoldMetaEffect::ActivateCustodyOccurrence { .. } | FoldMetaEffect::ActivateDerivedCustodyOccurrence { .. }
         | FoldMetaEffect::ScopedHold { .. } => false,
-        FoldMetaEffect::RetainStoreHold { .. } | FoldMetaEffect::ReleaseStoreHold { .. }
-        | FoldMetaEffect::ExpireStoreHolds { .. } => false,
         FoldMetaEffect::StoreWriterFence { .. } | FoldMetaEffect::StoreWriterHandoff { .. }
         | FoldMetaEffect::ClaimStoreWriter { .. } => false,
         FoldMetaEffect::ForkPinned { .. } | FoldMetaEffect::ForkReleased { .. } | FoldMetaEffect::ForkMaterialized { .. } => false,
@@ -171,7 +169,7 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
         Record::HistoryWindow { .. } | Record::Restored { .. } => true,
         Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::Pin(_) | Record::Unpin { .. }
         | Record::Settle { .. } | Record::Refuse { .. } | Record::Commissioned | Record::StorePurgeFloor { .. }
-        | Record::StorePurgeReclaim { .. } | Record::StoreHold { .. } | Record::Fork { .. } | Record::ForkReleased { .. }
+        | Record::StorePurgeReclaim { .. } | Record::Fork { .. } | Record::ForkReleased { .. }
         | Record::Forked { .. } | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
         | Record::FormatFloor { .. } | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::FlushCut { .. }
         | Record::Beacon | Record::SketchesDropped { .. } => false,
@@ -208,8 +206,7 @@ mod tests {
         assert!(effect_masks(&Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] })));
         assert!(!effect_masks(&Effect::Delete { table, id, valid: Interval::ALL }));
         assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })));
-        for change in [FoldMetaEffect::SetHistoryWindow { micros: 5 }, FoldMetaEffect::ReclaimStoreHistory { keep_from: 5 },
-            FoldMetaEffect::ExpireStoreHolds { lower: 5 }]
+        for change in [FoldMetaEffect::SetHistoryWindow { micros: 5 }, FoldMetaEffect::ReclaimStoreHistory { keep_from: 5 }]
         {
             assert!(!effect_masks(&Effect::Meta(change.clone())), "{change:?}");
         }
@@ -259,6 +256,7 @@ mod tests {
         Record::RootPublish(rtdb_types::kernel::RootPublish {
             through: rtdb_types::kernel::Pos(1), root: [1; 32], codec: 0, chain: [2; 32], fold: [3; 32],
             t_through: rtdb_types::Timestamp(4),
+            reader_lease_floor: rtdb_types::Timestamp::MIN,
         })
     }
 }

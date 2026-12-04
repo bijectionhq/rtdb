@@ -31,11 +31,29 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/store_holds.rs"
+        "rust/crates/writer/src/multi/store_hold/leases.rs"
       ],
       "require": {
-        "store hold expiry keeps an undrained watch or a hold before its deadline": "self\\.hold\\.watch_turn\\.is_some\\(\\)\\s+\\|\\|\\s+lower\\s+<\\s+self\\.hold\\.expires_at_micros",
-        "store hold expiry removes the expired set": "let\\s+expired:\\s+Vec<_>\\s+=\\s+self\\.holds\\.iter\\(\\)\\s+\\.filter_map\\(\\|\\(id,\\s+held\\)\\|\\s+\\(!held\\.retains\\(lower\\)\\)\\.then_some\\(\\*id\\)\\)\\s+\\.collect\\(\\);\\s+for\\s+id\\s+in\\s+expired\\s+\\{\\s+self\\.holds\\.remove\\(\\&id\\);\\s+\\}"
+        "both receipt and turn leases expire at the keeper lower bound": "while let Some\\(&\\(expires, id\\)\\) = state\\.by_expiry\\.first\\(\\) \\{\\s*if expires > time\\.lower \\{ break; \\}\\s*state\\.remove\\(id\\);",
+        "expiry removes every retention index": "self\\.leases\\.remove\\(&id\\)[^\\n]*\\n\\s*self\\.by_expiry\\.remove\\([^\\n]*\\n\\s*self\\.by_floor\\.remove\\([^\\n]*\\n\\s*self\\.by_position\\.remove\\(",
+        "takeover grace lasts a full lease term after its witnessed upper bound": "grace\\.until\\.get_or_insert_with\\(\\|\\| Timestamp\\(time\\.upper\\.0\\.saturating_add\\(MAX_LEASE_MICROS\\)\\)\\);\\s*if time\\.lower >= until \\{ state\\.grace = None; \\}",
+        "the horizon uses the minimum of the live lease floors, grace and history": "state\\.by_floor\\.first\\(\\)\\.map_or\\(history, \\|&\\(floor, _\\)\\| floor\\);\\s*state\\.grace\\.as_ref\\(\\)\\.map_or\\(live\\.min\\(history\\), \\|grace\\| grace\\.floor\\.min\\(live\\)\\.min\\(history\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/flush.rs"
+      ],
+      "require": {
+        "the root publication records the aggregate and compaction rechecks the local horizon": "(?s)let reader_lease_floor = self\\.database\\.flush_read\\(\\)\\.reader_lease_floor\\(&meta\\);.*?\\.root_publish\\([^\\n]*reader_lease_floor, &publication\\).*?horizon > self\\.database\\.flush_read\\(\\)\\.compaction_horizon\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/store_floor.rs"
+      ],
+      "require": {
+        "the writer reaps leases and blocks an advancing purge before append": "self\\.database\\.reader_leases\\.observe\\(time\\);\\s*self\\.database\\.reader_leases\\.check_floor\\(keep_from\\)\\?;"
       }
     },
     {

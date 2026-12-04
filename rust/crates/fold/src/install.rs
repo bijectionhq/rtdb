@@ -536,6 +536,7 @@ mod tests {
             chain: base.chain,
             fold: [3; 32],
             t_through: rtdb_types::Timestamp(1),
+            reader_lease_floor: rtdb_types::Timestamp::MIN,
         };
         let second = framed(2, folded.cursor(), Entry::RootPublish(root_publication));
         let (after_publish, _) = step(folded, &second).ok().unwrap();

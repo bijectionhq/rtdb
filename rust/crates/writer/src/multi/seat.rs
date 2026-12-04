@@ -9,7 +9,7 @@ use logkeeper_contract::{
 };
 use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anomaly, SeatWriter, db_log::Epoch};
 use rtdb_keys::storage::ObjectStore;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::Pos};
 use uuid::Uuid;
 
 use super::{MultiDatabase, WriterEpoch};
@@ -240,6 +240,12 @@ impl SeatLifecycle<'_> {
         }
         if matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_)) {
             rtdb_fold::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;
+        }
+        if !unwritten || matches!(cold, ColdRoot::Root(_)) {
+            let floor = self.database.state().newest_root()
+                .map_or(Timestamp::MIN, |root| root.root_publish.reader_lease_floor);
+            self.database.reader_leases.recover(floor);
+            self.database.observe_reader_leases().await;
         }
         let first = match cold {
             ColdRoot::Fork(fork) if unwritten => Some(rtdb_format::db_log::Record::Forked {

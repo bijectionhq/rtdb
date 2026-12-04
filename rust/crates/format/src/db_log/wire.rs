@@ -10,7 +10,7 @@ use crate::log::proto;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41")]
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41")]
     kind: Option<Kind>,
 }
 
@@ -32,8 +32,6 @@ enum Kind {
     StorePurgeFloor(StorePurgeFloor),
     #[prost(message, tag = "16")]
     StorePurgeReclaim(StorePurgeReclaim),
-    #[prost(message, tag = "17")]
-    StoreHold(StoreHold),
     #[prost(message, tag = "21")]
     Publish(proto::Publication),
     #[prost(message, tag = "22")]
@@ -306,58 +304,6 @@ struct StorePurgeReclaim {
 }
 
 #[derive(Message)]
-struct StoreHold {
-    #[prost(sint64, optional, tag = "1")]
-    lower_bound_micros: Option<i64>,
-    #[prost(oneof = "HoldChange", tags = "2, 3, 4")]
-    change: Option<HoldChange>,
-}
-
-#[derive(Oneof)]
-enum HoldChange {
-    #[prost(message, tag = "2")]
-    Retain(OrderedStoreHold),
-    #[prost(message, tag = "3")]
-    Release(OrderedStoreHold),
-    #[prost(message, tag = "4")]
-    DrainedWatch(DrainedWatchTurn),
-}
-
-#[derive(Message)]
-struct DrainedWatchTurn {
-    #[prost(message, optional, tag = "1")]
-    turn: Option<OrderedStoreHold>,
-    #[prost(bytes, tag = "2")]
-    signature: Vec<u8>,
-}
-
-#[derive(Message)]
-struct OrderedStoreHold {
-    #[prost(bytes, tag = "1")]
-    basis: Vec<u8>,
-    #[prost(bytes, tag = "2")]
-    id: Vec<u8>,
-    #[prost(bytes, tag = "3")]
-    reader: Vec<u8>,
-    #[prost(sint64, optional, tag = "4")]
-    expires_at_micros: Option<i64>,
-    #[prost(bool, optional, tag = "5")]
-    change_history: Option<bool>,
-    #[prost(message, optional, tag = "6")]
-    watch_turn: Option<OrderedStoreWatchTurn>,
-}
-
-#[derive(Message)]
-struct OrderedStoreWatchTurn {
-    #[prost(bytes, tag = "1")]
-    receipt: Vec<u8>,
-    #[prost(bytes, tag = "2")]
-    receiver: Vec<u8>,
-    #[prost(bytes, tag = "3")]
-    drain_key: Vec<u8>,
-}
-
-#[derive(Message)]
 struct TimedDecision {
     #[prost(uint64, tag = "1")]
     tx_lsn: u64,
@@ -421,16 +367,6 @@ impl TryFrom<&super::Record> for Record {
             Punctured { issuer, erase } => Kind::Punctured(self::Punctured { issuer: issuer.as_bytes().to_vec(), erase: *erase }),
             SketchesDropped { tables } => Kind::SketchesDropped(self::SketchesDropped {
                 tables: tables.iter().map(|table| self::DroppedSketches { oid: table.oid, through: table.through }).collect(),
-            }),
-            StoreHold { change, lower_bound_micros } => Kind::StoreHold(self::StoreHold {
-                lower_bound_micros: Some(*lower_bound_micros),
-                change: Some(match change {
-                    super::StoreHoldChange::Retain(hold) => HoldChange::Retain(hold.into()),
-                    super::StoreHoldChange::Release(hold) => HoldChange::Release(hold.into()),
-                    super::StoreHoldChange::DrainedWatch { turn, signature } => HoldChange::DrainedWatch(DrainedWatchTurn {
-                        turn: Some(turn.into()), signature: signature.to_vec(),
-                    }),
-                }),
             }),
         };
         Ok(Self { kind: Some(kind) })
@@ -535,53 +471,8 @@ impl TryFrom<Record> for super::Record {
                         tables: dropped.tables.into_iter().map(|table| rtdb_types::catalog::DroppedSketches { oid: table.oid, through: table.through }).collect(),
                     }
                 }
-                Kind::StoreHold(hold) => Self::StoreHold {
-                    lower_bound_micros: hold.lower_bound_micros.ok_or_else(|| invalid("A Store hold records its lower clock bound"))?,
-                    change: match hold.change.ok_or_else(|| invalid("A Store hold records its ordered change"))? {
-                        HoldChange::Retain(hold) => super::StoreHoldChange::Retain(hold.try_into()?),
-                        HoldChange::Release(hold) => super::StoreHoldChange::Release(hold.try_into()?),
-                        HoldChange::DrainedWatch(drained) => super::StoreHoldChange::DrainedWatch {
-                            turn: drained.turn.ok_or_else(|| invalid("Store watch drain names its original turn"))?.try_into()?,
-                            signature: drained.signature.try_into().map_err(|_| invalid("A Store watch drain signature has 64 bytes"))?,
-                        },
-                    },
-                },
             },
         )
-    }
-}
-
-impl From<&super::OrderedStoreHold> for OrderedStoreHold {
-    fn from(hold: &super::OrderedStoreHold) -> Self {
-        Self { basis: hold.basis.to_bytes().to_vec(), id: hold.id.to_vec(), reader: hold.reader.to_vec(),
-            expires_at_micros: Some(hold.expires_at_micros), change_history: Some(hold.change_history),
-            watch_turn: hold.watch_turn.map(|turn| OrderedStoreWatchTurn {
-                receipt: turn.receipt.to_vec(), receiver: turn.receiver.session.to_vec(),
-                drain_key: turn.receiver.drain_key.to_vec(),
-            }) }
-    }
-}
-
-impl TryFrom<OrderedStoreHold> for super::OrderedStoreHold {
-    type Error = Anomaly;
-
-    fn try_from(hold: OrderedStoreHold) -> Result<Self> {
-        Ok(Self {
-            basis: Basis::from_bytes(&hold.basis).map_err(|_| invalid("A Store hold names its exact basis"))?,
-            id: hold.id.try_into().map_err(|_| invalid("A Store hold ID has 16 bytes"))?,
-            reader: hold.reader.try_into().map_err(|_| invalid("A Store hold reader has 32 bytes"))?,
-            expires_at_micros: hold.expires_at_micros.ok_or_else(|| invalid("A Store hold has an absolute deadline"))?,
-            change_history: hold.change_history.ok_or_else(|| invalid("A Store hold names its retention coverage"))?,
-            watch_turn: hold.watch_turn.map(|turn| -> Result<super::OrderedStoreWatchTurn> {
-                Ok(super::OrderedStoreWatchTurn {
-                    receipt: turn.receipt.try_into().map_err(|_| invalid("A Store watch receipt ID has 16 bytes"))?,
-                    receiver: super::StoreWatchReceiver {
-                        session: turn.receiver.try_into().map_err(|_| invalid("A Store watch receiver has 16 bytes"))?,
-                        drain_key: turn.drain_key.try_into().map_err(|_| invalid("A Store watch drain key has 32 bytes"))?,
-                    },
-                })
-            }).transpose()?,
-        })
     }
 }
 

@@ -108,11 +108,11 @@ impl FlushCut {
     /// `RootPublish` at once.
     pub(crate) async fn root_publish(
         &self, catalog: &BoundedCatalog, since: &BoundedCatalog, through: Pos, t_through: Timestamp, chain: Digest,
-        publication: &Publication,
+        reader_lease_floor: Timestamp, publication: &Publication,
     ) -> Result<(RootPublish, BoundedCatalog)> {
         let (root, image) = write_root(catalog, since, through, &publication.store).await?;
         publication.keys.publish().await?;
-        let root_publish = RootPublish { through, root: root.digest, codec: CATALOG_CODEC, chain, fold: image.fold_digest()?, t_through };
+        let root_publish = RootPublish { through, root: root.digest, codec: CATALOG_CODEC, chain, fold: image.fold_digest()?, t_through, reader_lease_floor };
         Ok((root_publish, image))
     }
 }
@@ -475,6 +475,7 @@ impl FlushWriter<'_> {
 
     /// Writes and publishes the root once, unless an erase entry overtook it, in which case nothing is appended.
     async fn publish_root_once(&mut self, writer_epoch: WriterEpoch, cut: &RootCut) -> Result<Option<Lsn>> {
+        self.database.observe_reader_leases().await;
         let state = self.database.state();
         let (through, meta) = match cut {
             RootCut::Flush { through, meta } => (*through, Arc::clone(meta)),
@@ -494,6 +495,7 @@ impl FlushWriter<'_> {
             return Err(Anomaly::fault("rtdb/root-covers-unflushed", "A root would cover rows that no file it names holds"));
         }
         let t_through = meta.head().system_time;
+        let reader_lease_floor = self.database.flush_read().reader_lease_floor(&meta);
         let catalog = head.catalog.with_fold_meta(meta.as_ref())?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
@@ -502,7 +504,7 @@ impl FlushWriter<'_> {
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let chain = self.database.flush_read().chain_at(through).await?;
         let publication = self.database.flush_read().publications().publication();
-        let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, t_through, chain, &publication).await?;
+        let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, t_through, chain, reader_lease_floor, &publication).await?;
         let retires = self.database.flush_read().record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         self.database.flush_read().put_root_object(writer_epoch, root_publish.clone(), meta.lineage().fork_depth()).await?;
@@ -554,12 +556,13 @@ impl FlushWriter<'_> {
         if self.database.state().cut.is_some() {
             return Err(cut_in_progress());
         }
+        self.database.observe_reader_leases().await;
         let event = CatalogEvent::Publish(record.clone());
         let resident = self.database.state().transactions.head().make_event_resident(&event).await?;
         self.database.committed.as_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
         let state = self.database.state();
         let at = Pos(state.coordinates.position(next(state.head)?)?);
-        if record.publication().horizon.is_some_and(|horizon| horizon > state.compaction_horizon()) {
+        if record.publication().horizon.is_some_and(|horizon| horizon > self.database.flush_read().compaction_horizon()) {
             return Err(Anomaly::incorrect("rtdb/horizon-above-holds",
                 "The publication drops versions a hold or the history floor still keeps"));
         }
@@ -687,6 +690,7 @@ impl FlushWriter<'_> {
     pub(super) async fn cut_root(
         &mut self, writer_epoch: WriterEpoch, end: Lsn, chain: rtdb_fold::digest::Digest, last_masking: Lsn,
     ) -> Result<RootRef> {
+        self.database.observe_reader_leases().await;
         // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head
         // cannot encode itself. Nothing replays to this root and compares: a reader opens from it.
         let cleared = self.database.state().transactions.head().without_pending_sketches();
@@ -705,7 +709,8 @@ impl FlushWriter<'_> {
         };
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let publication = self.database.flush_read().publications_under(writer_epoch).publication();
-        let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, meta.head().system_time, chain, &publication).await?;
+        let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, meta.head().system_time, chain,
+            self.database.flush_read().reader_lease_floor(&meta), &publication).await?;
         self.database.flush_read().record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         Ok(RootRef { root_publish, through: end, last_masking, depth: meta.lineage().fork_depth() })
@@ -734,13 +739,24 @@ impl FlushRead<'_> {
         }
     }
 
+    pub(super) fn compaction_horizon(&self) -> Timestamp {
+        self.database.reader_leases.horizon(self.database.state().compaction_horizon())
+    }
+
+    fn reader_lease_floor(&self, meta: &FoldMeta) -> Timestamp {
+        let head = self.database.state().transactions.head();
+        let mut history = head.catalog.fold().clone();
+        history.fold_publish(meta.head().system_time, meta.retention().readable_window(), head.meta.oldest_pin());
+        self.database.reader_leases.horizon(history.read_floor())
+    }
+
     /// The root a writer plans jobs at: its newest published one.
     pub fn job_root(&self) -> Option<JobRoot> {
         let writer_epoch = self.database.seat_state.epoch?;
         self.database.state().newest_root()
             .map(|root| JobRoot {
                 through: root.root_publish.through.0, digest: root.root_publish.root,
-                horizon: self.database.state().compaction_horizon(), epoch: writer_epoch.epoch.0,
+                horizon: self.compaction_horizon(), epoch: writer_epoch.epoch.0,
             })
     }
 

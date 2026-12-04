@@ -1,8 +1,8 @@
 //! Retiring superseded root objects, `db/<db>/roots/<through>`, one database at a time, as part of its collection pass.
 //!
-//! - The floor it retires below is the database's read floor, lowered by its live pins, scoped holds and Store holds.
-//!   Each is judged against a keeper witness the collector fetched itself ([`rtdb_fold::meta::FoldMeta::live_pins`],
-//!   `live_scoped_hold_floor`, `live_hold_floor`), so nothing need be written to let an idle or parked database's expired
+//! - The floor it retires below is the database's read floor, lowered by its live pins, scoped holds and the published reader lease floor.
+//!   Pins and scoped holds are judged against a keeper witness the collector fetched itself ([`rtdb_fold::meta::FoldMeta::live_pins`],
+//!   `live_scoped_hold_floor`), so nothing need be written to let an idle or parked database's expired
 //!   pin or hold go; with no witness, only the folded one judges a pin, and every folded hold counts.
 //! - A root object is retired by [`placed_roots::retired`]: never the newest published root's nor the one before it, never
 //!   one above the newest published, never one a registered, pinned or fork-edge root names, never one a fork child's
@@ -42,7 +42,7 @@ pub(crate) async fn retire_root_objects(
     let floor = [
         Some(unpinned_floor(catalog.fold().read_floor(), newest.root_publish.t_through, meta.as_ref())),
         meta.as_ref().and_then(|meta| meta.retention().live_scoped_hold_floor(witnessed)),
-        meta.as_ref().and_then(|meta| meta.store().live_hold_floor(witnessed)),
+        Some(newest.root_publish.reader_lease_floor),
         meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min()),
     ].into_iter().flatten().min().unwrap_or(Timestamp::MIN);
     let tagged: BTreeSet<ObjectKey> = rtdb_keys::storage::upload_tags::of(store.as_ref(), db).await?.into_keys().collect();

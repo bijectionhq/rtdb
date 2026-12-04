@@ -61,7 +61,6 @@ impl FoldMeta {
                 history_floor: store_history_floor, // (1)
                 last_reading: last_store_reading, // (1)
                 writers: _, // (2)
-                holds: _, // (2)
             },
             definitions: Definitions {
                 tables: definitions, // (1)

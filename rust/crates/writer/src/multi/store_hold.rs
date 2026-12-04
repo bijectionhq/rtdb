@@ -1,22 +1,23 @@
-use std::{collections::BTreeSet, sync::{Arc, Weak}, time::Duration};
+use std::{collections::BTreeSet, time::{Duration, SystemTime}};
 
-use rtdb_fold::store::holds::{StoreHolds, hold_unavailable};
-use rtdb_types::store::hold::{StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
-use rtdb_format::db_log::{OrderedStoreHold, OrderedStoreWatchTurn, Record, StoreHoldChange, StoreWatchReceiver};
+use rtdb_types::store::hold::{StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, StoreWatchReceiver};
 use rtdb_fold::meta::FoldMeta;
 use rtdb_keys::storage::sealing::DeliveryDeadline;
-use rtdb_tx::transact::{Lookup};
+use rtdb_tx::transact::Lookup;
+use rtdb_log::SignedTime;
 use rtdb_fold::persisted::ReadKey;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, AnomalyKind, Result, Timestamp, rtdb_v1::{At, Basis},
+    Anomaly, AnomalyCategory, AnomalyKind, HostClock, Result, Timestamp, rtdb_v1::{At, Basis},
 };
 
-use super::{MultiDatabase, Uuid, erasure_pending};
+use super::{MultiDatabase, erasure_pending};
 
 mod admission;
 use admission::HeldReadMode;
 
-const MAX_HOLD_MICROS: i64 = 3_600_000_000;
+mod leases;
+pub(super) use leases::ReaderLeases;
+use leases::{LeaseGuard, MAX_LEASE_MICROS, WatchBinding, hold_unavailable};
 
 pub(super) fn stale_read_turn() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb.store/stale-read-turn",
@@ -28,33 +29,12 @@ pub(super) fn stale_read_turn() -> Anomaly {
 pub struct StoreReadTurn {
     basis: Basis,
     retained_from: Basis,
-    deadline: Option<StoreWatchDeadline>,
+    expires_at: Timestamp,
+    deadline: DeliveryDeadline,
+    retained_transport: bool,
     epoch: u64,
     writer_fence_position: Option<u64>,
-    owner: Arc<()>,
-    watch: Option<(StoreVersionHoldKey, OrderedStoreWatchTurn)>,
-    drain: Option<StoreWatchDrain>,
-}
-
-struct StoreWatchDeadline {
-    expires_at: Timestamp,
-    transport: DeliveryDeadline,
-}
-
-pub(super) struct StoreWatchDrain(Option<Box<dyn FnOnce() + Send + Sync>>);
-
-impl StoreWatchDrain {
-    pub(super) fn new(finish: impl FnOnce() + Send + Sync + 'static) -> Self {
-        Self(Some(Box::new(finish)))
-    }
-}
-
-impl Drop for StoreWatchDrain {
-    fn drop(&mut self) {
-        if let Some(finish) = self.0.take() {
-            finish();
-        }
-    }
+    lease: LeaseGuard,
 }
 
 impl StoreReadTurn {
@@ -62,12 +42,8 @@ impl StoreReadTurn {
 
     pub(super) fn retained_from(&self) -> Basis { self.retained_from }
 
-    pub(super) fn settle_watch_on_drop(&mut self, drain: StoreWatchDrain) {
-        self.drain = Some(drain);
-    }
-
     pub fn delivery_deadline(&self) -> Option<DeliveryDeadline> {
-        self.deadline.as_ref().map(|deadline| deadline.transport)
+        self.retained_transport.then_some(self.deadline)
     }
 
     pub fn bound_watch_deadline(&self, deadline: tokio::time::Instant) -> Result<tokio::time::Instant> {
@@ -79,7 +55,7 @@ impl StoreReadTurn {
     }
 
     pub(super) fn require_unexpired(&self, upper: i64) -> Result<()> {
-        if self.deadline.as_ref().is_some_and(|deadline| upper >= deadline.expires_at.0) {
+        if upper >= self.expires_at.0 || !self.deadline.is_live() {
             return Err(watch_gap());
         }
         Ok(())
@@ -92,76 +68,27 @@ impl StoreReadTurn {
     }
 }
 
-struct InFlightStoreRead {
-    retained_from: Basis,
-    owner: Weak<()>,
+struct LeaseClock {
+    time: SignedTime,
+    instant: tokio::time::Instant,
+    wall: SystemTime,
+    clock: &'static dyn HostClock,
 }
 
-#[derive(Default)]
-pub(super) struct StoreReads(Vec<InFlightStoreRead>);
-
-impl StoreReads {
-    fn add(&mut self, turn: &StoreReadTurn) {
-        self.reap();
-        self.0.push(InFlightStoreRead {
-            retained_from: turn.retained_from,
-            owner: Arc::downgrade(&turn.owner),
-        });
-    }
-
-    fn reap(&mut self) {
-        self.0.retain(|read| read.owner.strong_count() > 0);
-    }
-
-    pub(super) fn check_floor(&mut self, keep_from: u64) -> Result<()> {
-        self.reap();
-        if self.0.iter().any(|read| read.retained_from.position() < keep_from) {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/purge-retention",
-                "An active Store read still retains history"));
-        }
-        Ok(())
+impl LeaseClock {
+    fn deadline(&self, expires: Timestamp) -> Option<DeliveryDeadline> {
+        if expires <= self.time.upper { return None; }
+        let remaining = u64::try_from(expires.0.saturating_sub(self.time.upper.0)).ok()?;
+        DeliveryDeadline::from_clock_sample(self.instant, self.wall, Duration::from_micros(remaining), self.clock)
+            .filter(DeliveryDeadline::is_live)
     }
 }
 
-fn plan(
-    holds: StoreHolds<'_>, request: StoreVersionHoldRequest, reader: [u8; 32], lower: i64, upper: i64,
-) -> Result<(StoreVersionHoldReply, Vec<StoreHoldChange>)> {
-    match request {
-        StoreVersionHoldRequest::Retain { basis, expires_at, change_history } => {
-            if !(1..=MAX_HOLD_MICROS).contains(&expires_at.0.saturating_sub(upper)) {
-                return Err(Anomaly::incorrect("rtdb.store/hold-deadline",
-                    "A Store hold needs a live deadline within its maximum lifetime"));
-            }
-            let id = *Uuid::new_v4().as_bytes();
-            let ordered = OrderedStoreHold {
-                id, reader, basis, expires_at_micros: expires_at.0, change_history, watch_turn: None,
-            };
-            holds.check_new(ordered, lower)?;
-            let held = StoreVersionHold { key: StoreVersionHoldKey { basis, id }, expires_at, change_history };
-            Ok((StoreVersionHoldReply::Held(held), vec![StoreHoldChange::Retain(ordered)]))
-        },
-        StoreVersionHoldRequest::Reopen(key) => {
-            let hold = holds.find(key, reader, upper)?;
-            Ok((StoreVersionHoldReply::Held(StoreVersionHold {
-                key, expires_at: Timestamp(hold.expires_at_micros), change_history: hold.change_history,
-            }), Vec::new()))
-        },
-        StoreVersionHoldRequest::Release(key) => {
-            let hold = holds.find(key, reader, lower)?;
-            Ok((StoreVersionHoldReply::Released(key), vec![StoreHoldChange::Release(hold)]))
-        },
-        StoreVersionHoldRequest::DrainWatch { key, proof } => {
-            let mut changes = Vec::new();
-            for hold in holds.holds().filter(|hold| hold.reader == reader && hold.basis == key.basis) {
-                let Some(watch) = hold.watch_turn.filter(|turn|
-                    turn.receipt == key.id && turn.receiver.session == proof.receiver)
-                else { continue; };
-                proof.verify(&watch.receiver.drain_key)?;
-                changes.push(StoreHoldChange::DrainedWatch { turn: *hold, signature: proof.signature });
-            }
-            Ok((StoreVersionHoldReply::WatchDrained { key, receiver: proof.receiver }, changes))
-        },
-    }
+struct HeldTurn {
+    receipt: StoreVersionHold,
+    floor: Timestamp,
+    watch: WatchBinding,
+    clock: LeaseClock,
 }
 
 fn watch_gap() -> Anomaly {
@@ -195,6 +122,15 @@ impl MultiDatabase {
 }
 
 impl StoreRetention<'_> {
+    async fn witness_lease(&self) -> Result<LeaseClock> {
+        let clock = self.database.runtime_clock();
+        let instant = clock.runtime_now().into();
+        let wall = clock.wall_now();
+        let time = self.database.keeper_time().await?;
+        self.database.reader_leases.observe(time);
+        Ok(LeaseClock { time, instant, wall, clock })
+    }
+
     /// Refuses `rtdb/cursor-expired` for a Store read of this database at `basis` below the admitted Store floor.
     pub fn require_store_basis_retained(&self, basis: Basis) -> Result<()> {
         let state = self.database.state();
@@ -215,17 +151,8 @@ impl StoreRetention<'_> {
         self.admit_store_turn(StoreReadPoint::Watch(after), None).await
     }
 
-    /// The receipt lookup and the in-flight byte turn share the writer lock
-    /// with hold release and floor publication.
-    #[cfg(test)]
-    pub(super) async fn enter_held_store_watch(
-        &mut self, after: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, id: [u8; 16], receiver: StoreWatchReceiver,
-    ) -> Result<StoreReadTurn> {
-        self.enter_held_store_turn(StoreReadPoint::Watch(after), reader, hold, id, receiver).await
-    }
-
     pub(super) async fn enter_held_store_turn(
-        &mut self, point: StoreReadPoint, reader: [u8; 32], hold: StoreVersionHoldKey, id: [u8; 16], receiver: StoreWatchReceiver,
+        &mut self, point: StoreReadPoint, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: StoreWatchReceiver,
     ) -> Result<StoreReadTurn> {
         let (mode, requested) = match point {
             StoreReadPoint::Read(At::Exactly(basis)) => (HeldReadMode::Exact, Some(basis)),
@@ -246,43 +173,19 @@ impl StoreRetention<'_> {
         if self.database.state().transactions.pending_erasure().is_some() {
             return Err(erasure_pending());
         }
-        let time = self.database.keeper_time().await?;
-        let retained = self.database.state().store_holds().find(hold, reader, time.upper.0).map_err(|_| watch_gap())?;
-        if change_history && (!retained.change_history || hold.basis.position() < self.database.state().retained_changes_after()?) {
+        let clock = self.witness_lease().await?;
+        let (receipt, floor) = self.database.reader_leases.find(hold, reader, clock.time.upper).map_err(|_| watch_gap())?;
+        if change_history && (!receipt.change_history || hold.basis.position() < self.database.state().retained_changes_after()?) {
             return Err(watch_gap());
         }
-        let mut turn = self.admit_store_turn(point, Some(retained)).await?;
-        let lower = time.lower.0;
-        let admission = OrderedStoreWatchTurn { receipt: hold.id, receiver };
-        let use_record = OrderedStoreHold { id, change_history, watch_turn: Some(admission), ..retained };
-        self.database.state().store_holds().check_new(use_record, lower)?;
-        self.database.writes().append_control(writer_epoch, Record::StoreHold {
-            change: StoreHoldChange::Retain(use_record), lower_bound_micros: lower,
-        }).await?;
-        turn.require_unexpired(self.database.keeper_time().await?.upper.0)?;
-        turn.watch = Some((StoreVersionHoldKey { basis: hold.basis, id }, admission));
-        Ok(turn)
+        if receiver.session == [0; 16] || receiver.drain_key == [0; 32] { return Err(watch_gap()); }
+        let watch = WatchBinding { reader, receipt: hold.id, receiver };
+        let head = self.database.state().head;
+        self.require_store_writer_prefix(writer_epoch, head).await?;
+        self.admit_store_turn(point, Some(HeldTurn { receipt, floor, watch, clock })).await
     }
 
-    pub(super) async fn finish_held_store_watch(
-        &mut self, key: StoreVersionHoldKey, reader: [u8; 32], receiver: StoreWatchReceiver,
-    ) -> Result<()> {
-        self.database.refresh().await?;
-        let Some(hold) = self.database.state().store_holds().in_flight(key) else { return Ok(()); };
-        if hold.reader != reader || hold.watch_turn.is_none_or(|turn| turn.receiver != receiver) {
-            return Err(stale_read_turn());
-        }
-        let writer_epoch = self.settled_store_writer()?;
-        if self.database.state().transactions.pending_erasure().is_some() {
-            return Err(erasure_pending());
-        }
-        let lower = self.database.keeper_time().await?.lower.0;
-        self.database.writes().append_control(writer_epoch, Record::StoreHold {
-            change: StoreHoldChange::Release(hold), lower_bound_micros: lower,
-        }).await
-    }
-
-    async fn admit_store_turn(&mut self, point: StoreReadPoint, retained: Option<OrderedStoreHold>) -> Result<StoreReadTurn> {
+    async fn admit_store_turn(&mut self, point: StoreReadPoint, retained: Option<HeldTurn>) -> Result<StoreReadTurn> {
         let writer = self.database.authority()?;
         let state = self.database.state();
         let head = self.database.durable_transactions().head();
@@ -317,43 +220,30 @@ impl StoreRetention<'_> {
                 after
             }
         };
-        let retained_from = retained.map_or(basis, |hold| hold.basis);
+        let retained_from = retained.as_ref().map_or(basis, |held| held.receipt.key.basis);
         if !admission::admits_retained_span(floor, retained_from.position(), basis.position(),
             retained_from.database_id() == basis.database_id())
         {
             return Err(watch_gap());
         }
-        let deadline = match retained {
-            Some(hold) => {
-                let upper = self.database.keeper_time().await?.upper.0;
-                // Time spent admitting and materializing the reply consumes this allowance. The local samples only
-                // carry it to the transport: the keepers' `upper` decided it.
-                let clock = self.database.options.runtime_clock;
-                let instant = clock.runtime_now().into();
-                let wall = clock.wall_now();
-                let expires_at = Timestamp(hold.expires_at_micros);
-                let remaining = u64::try_from(expires_at.0.saturating_sub(upper)).map_err(|_| watch_gap())?;
-                if remaining == 0 {
-                    return Err(watch_gap());
-                }
-                let transport = DeliveryDeadline::from_clock_sample(instant, wall, Duration::from_micros(remaining), clock)
-                    .ok_or_else(watch_gap)?;
-                Some(StoreWatchDeadline { expires_at, transport })
+        let (expires_at, watch, lease_floor, clock) = match retained {
+            Some(held) => (held.receipt.expires_at, Some(held.watch), held.floor, held.clock),
+            None => {
+                let lease_floor = head.catalog.fold().read_floor();
+                let clock = self.witness_lease().await?;
+                let expires_at = Timestamp(clock.time.lower.0.saturating_add(MAX_LEASE_MICROS));
+                let head = self.database.state().head;
+                self.require_store_writer_prefix(writer, head).await?;
+                (expires_at, None, lease_floor, clock)
             }
-            None => None,
         };
-        let turn = StoreReadTurn {
-            basis,
-            retained_from,
-            deadline,
-            epoch: writer.epoch.0,
-            writer_fence_position: head.meta.store().writers().writer_fence_position(),
-            owner: Arc::new(()),
-            watch: None,
-            drain: None,
-        };
-        self.database.store_reads.add(&turn);
-        Ok(turn)
+        let deadline = clock.deadline(expires_at).ok_or_else(watch_gap)?;
+        let head = self.database.durable_transactions().head();
+        let lease = self.database.reader_leases.turn(retained_from, expires_at, lease_floor, watch);
+        Ok(StoreReadTurn {
+            basis, retained_from, expires_at, deadline, retained_transport: watch.is_some(), epoch: writer.epoch.0,
+            writer_fence_position: head.meta.store().writers().writer_fence_position(), lease,
+        })
     }
 
     async fn store_read_basis(&self, at: At, floor: u64) -> Result<Basis> {
@@ -447,15 +337,12 @@ impl StoreRetention<'_> {
 
     pub(super) async fn require_local_store_turn(&mut self, basis: Basis, turn: &StoreReadTurn) -> Result<()> {
         let writer = self.database.authority()?;
-        let owner = Arc::downgrade(&turn.owner);
         let meta = &self.database.durable_transactions().head().meta;
         require_plain_store(meta)?;
-        let ordered = turn.watch.is_none_or(|(key, admission)| self.database.state().store_holds().in_flight(key)
-            .is_some_and(|hold| hold.watch_turn == Some(admission)));
-        let registered = self.database.store_reads.0.iter().any(|read| read.retained_from == turn.retained_from && read.owner.ptr_eq(&owner));
+        let registered = self.database.reader_leases.contains(&turn.lease);
         if !admission::admits_delivery(basis == turn.basis, writer.epoch.0, turn.epoch,
             meta.store().writers().writer_fence_position(),
-            turn.writer_fence_position, ordered, registered)
+            turn.writer_fence_position, turn.deadline.is_live(), registered)
         {
             return Err(stale_read_turn());
         }
@@ -478,9 +365,8 @@ impl StoreRetention<'_> {
         }
         let head = state.head;
 
+        let clock = self.witness_lease().await?;
         self.require_store_writer_prefix(writer_epoch, head).await?;
-        let time = self.database.keeper_time().await?;
-        let (lower, upper) = (time.lower.0, time.upper.0);
 
         if matches!(request, StoreVersionHoldRequest::Retain { .. } | StoreVersionHoldRequest::Reopen(_)) {
             let state = self.database.state();
@@ -492,19 +378,40 @@ impl StoreRetention<'_> {
             }
             self.store_read_basis(At::Exactly(basis), 0).await?;
         }
-        let (reply, changes) = plan(self.database.state().store_holds(), request, reader, lower, upper)?;
-        if matches!(reply, StoreVersionHoldReply::Held(hold) if hold.change_history)
-            && basis.position() < self.database.state().retained_changes_after()?
-        {
-            return Err(watch_gap());
+        let leases = &self.database.reader_leases;
+        let require_changes = |change_history| {
+            if change_history && basis.position() < self.database.state().retained_changes_after()? {
+                return Err(watch_gap());
+            }
+            Ok(())
+        };
+        match request {
+            StoreVersionHoldRequest::Retain { expires_at, change_history, .. } => {
+                if expires_at.0 > clock.time.lower.0.saturating_add(MAX_LEASE_MICROS) || clock.deadline(expires_at).is_none() {
+                    return Err(Anomaly::incorrect("rtdb.store/hold-deadline",
+                        "A Store hold needs a live deadline within its maximum lifetime"));
+                }
+                if reader == [0; 32] {
+                    return Err(Anomaly::incorrect("rtdb.store/hold-reader", "A Store hold needs a reader identity"));
+                }
+                require_changes(change_history)?;
+                let floor = self.database.state().transactions.head().catalog.fold().read_floor();
+                Ok(StoreVersionHoldReply::Held(leases.retain(basis, reader, expires_at, change_history, floor)))
+            }
+            StoreVersionHoldRequest::Reopen(key) => {
+                let (hold, _) = leases.find(key, reader, clock.time.upper)?;
+                clock.deadline(hold.expires_at).ok_or_else(hold_unavailable)?;
+                require_changes(hold.change_history)?;
+                Ok(StoreVersionHoldReply::Held(hold))
+            }
+            StoreVersionHoldRequest::Release(key) => {
+                leases.release(key, reader)?;
+                Ok(StoreVersionHoldReply::Released(key))
+            }
+            StoreVersionHoldRequest::DrainWatch { key, proof } => {
+                leases.drain(key, reader, proof)?;
+                Ok(StoreVersionHoldReply::WatchDrained { key, receiver: proof.receiver })
+            }
         }
-        for change in changes {
-            self.database.writes().append_control(writer_epoch, Record::StoreHold { change, lower_bound_micros: lower }).await?;
-        }
-        let upper = self.database.keeper_time().await?.upper.0;
-        if matches!(reply, StoreVersionHoldReply::Held(hold) if upper >= hold.expires_at.0) {
-            return Err(hold_unavailable());
-        }
-        Ok(reply)
     }
 }

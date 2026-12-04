@@ -1,6 +1,12 @@
 use crate::{Timestamp, rtdb_v1::Basis, store_watch_drain::Proof as WatchDrainProof};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoreWatchReceiver {
+    pub session: [u8; 16],
+    pub drain_key: [u8; 32],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StoreVersionHoldKey {
     pub basis: Basis,
     pub id: [u8; 16],

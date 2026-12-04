@@ -313,6 +313,7 @@ mod tests {
                         chain,
                         fold: [3; 32],
                         t_through: rtdb_types::Timestamp(0),
+                        reader_lease_floor: rtdb_types::Timestamp::MIN,
                     }),
                     digest: stored_frame_digest(b"publish"),
                 },

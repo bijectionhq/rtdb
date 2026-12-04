@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_format::db_log::StoreWatchReceiver;
+use rtdb_types::store::hold::StoreWatchReceiver;
 use rtdb_types::{
     MemoryReservation, Result,
     rtdb_v1::{At, Basis},

@@ -857,3 +857,15 @@ No prover runs until the final pass: a written task names its checker command in
       include_str!("../../../rust/crates/query-scan/src/partition.rs"),
   ```
 - The executor retains capture and extension routing, while the partition module now calls the same temporal fold.
+
+## S6 Store reader leases
+
+- Status is owed after the reader lease cutover.
+- In `verification/rtdb/RTDB/Core/FoldMetaDispatch.lean`, delete `  | retainStoreHold | releaseStoreHold | expireStoreHolds` and `  | .retainStoreHold | .releaseStoreHold | .expireStoreHolds => .one .store`.
+- In `verification/rtdb/RTDB/Core/FoldMetaLaws.lean`, move the block from `structure StoreHold where` up to `theorem scoped_hold_expires_at_its_bound` into a reader-lease law outside the fold, replacing `StoreHold` with `ReaderLease`, dropping the `watch : Bool` field, and replacing `hold.watch || decide (lo < hold.expires)` with `decide (lo < hold.expires)`.
+  Rename the expiry theorem to `reader_lease_expiry_keeps_only_live_leases` and replace `(hold.watch = true ∨ lo < hold.expires)` with `lo < hold.expires`.
+  Delete `  storeHolds : List StoreHold := []` and ` next.own.storeHolds = state.own.storeHolds ∧` from the state and restore theorem, then remove one `rfl` from that theorem's conjunction proof.
+- In `rust/crates/writer/src/multi/store_hold/admission.rs` and `verification/verus/retained_store_delivery/proof.rs`, replace the delivery predicate's `ordered` parameter and references with `cutoff_live`.
+  The call now obtains that predicate from `turn.deadline.is_live()` and obtains registration from `reader_leases.contains(&turn.lease)`.
+- Prove recovery grace from `expires <= admission.lower + MAX_LEASE_MICROS`, the predecessor's prefix confirmation after its admission sample, and the successor's `grace_until = takeover.upper + MAX_LEASE_MICROS`.
+  The aggregate in the newest root bounds leases present at publication, and that root's history floor bounds leases admitted after it.

@@ -121,6 +121,25 @@ The adapter's `FAMILY` erase is the lineage root's ordinary erase: its erase job
 Only the lineage root may issue one, or the declared successor of a lost root, every ancestor of which was declared lost and succeeded by it; any other database is refused `rtdb/erase-family-forbidden`.
 A byte-range erase resolves its ranges to the keys present at the latest cut, reading at most `PREDICATE_READ_BYTES` (64 MiB), and a retry whose key already has a receipt returns it.
 
+## Store reader leases
+
+Each writer keeps its database's Store receipts and in-flight reads and watches in memory for up to one hour.
+A held turn inherits its receipt's retention floor and deadline, including after the receipt is released.
+Admission, release, receiver drain and expiry use the database's lease registry.
+The writer appends only the aggregate reader floor with a root publication.
+It chooses the minimum of the resulting history floor, every live reader lease floor and any floor held through takeover grace.
+The effective compaction horizon also respects the database's scoped holds and history pins.
+Collection uses the published aggregate to protect roots until another flush publishes a newer floor.
+A parked database incurs storage retention for this purpose.
+
+A successor writer takes the newest root's aggregate floor through a grace period of one full lease term.
+A lease already live when that root was published contributed its floor, and a later lease started at or above that root's history floor.
+The old writer computed each deadline from a keeper lower bound sampled before confirming its fenced prefix.
+The successor starts grace at a keeper upper bound sampled after takeover and ends it when a keeper lower bound reaches that bound plus the maximum TTL.
+This covers every outstanding predecessor lease, including one admitted after the last flush.
+The successor defers advancing Store position purges during grace because the aggregate contains only a time floor.
+Clients acquire a fresh receipt at their retained basis when the writer changes.
+
 ## The Logkeeper log adapter
 
 `rtdb_log::keeper::log::logkeeper` implements RTDB's `Log` mirror as a pass-through to Logkeeper's r4 `LogApi` (`next::log`, pinned at Logkeeper `b14c9c1d`), which Logkeeper's `Log` implements.

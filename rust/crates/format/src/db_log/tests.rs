@@ -38,13 +38,6 @@ fn record_kinds_round_trip_with_fixed_tags() {
             keep_from: u64::MAX - 1,
             clock: StorePurgeClock { census_micros: 7, lower_bound_micros: 8 },
         },
-        Record::StoreHold {
-            change: StoreHoldChange::Retain(OrderedStoreHold {
-                basis: Basis::new([0xab; 16], 12), id: [1; 16], reader: [2; 32], expires_at_micros: 25, change_history: true,
-                watch_turn: Some(OrderedStoreWatchTurn { receipt: [3; 16], receiver: StoreWatchReceiver { session: [4; 16], drain_key: [5; 32] } }),
-            }),
-            lower_bound_micros: 4,
-        },
         Record::publish(&publication(), files()).unwrap(),
         Record::RootPublish(root_publish()),
         Record::Removed { names: vec![name(1), name(2)] },
@@ -66,8 +59,8 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 150 }, DroppedSketches { oid: 9, through: i64::MAX }] },
         Record::Punctured { issuer: Uuid::from_u128(11), erase: 4 },
     ];
-    // Fields 2, 3, 6, 9, 10, 11, 12, 13, 18, 19, 20, 27, 35 and 40 belonged to removed records and stay unused.
-    let fields = [1u32, 4, 5, 7, 8, 14, 15, 16, 17, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 33, 34, 41, 41, 37, 38, 39];
+    // Fields 2, 3, 6, 9, 10, 11, 12, 13, 17, 18, 19, 20, 27, 35 and 40 belonged to removed records and stay unused.
+    let fields = [1u32, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 33, 34, 41, 41, 37, 38, 39];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();
@@ -76,6 +69,19 @@ fn record_kinds_round_trip_with_fixed_tags() {
         assert_eq!(&encoded[RECORD_HEADER.len()..][..key.len()], key, "{record:?}");
         assert_eq!(Record::decode(&encoded).unwrap(), record);
     }
+}
+
+#[test]
+fn a_format_114_store_hold_record_is_refused() {
+    let mut old = RECORD_HEADER.to_vec();
+    old.extend_from_slice(&[0x8a, 0x01, 86, 0x08, 8, 0x12, 82, 0x0a, 24]);
+    old.extend_from_slice(&Basis::new([1; 16], 12).to_bytes());
+    old.extend_from_slice(&[0x12, 16]);
+    old.extend_from_slice(&[2; 16]);
+    old.extend_from_slice(&[0x1a, 32]);
+    old.extend_from_slice(&[3; 32]);
+    old.extend_from_slice(&[0x20, 50, 0x28, 1]);
+    assert!(Record::decode(&old).is_err());
 }
 
 #[test]
@@ -155,6 +161,7 @@ fn root_publish() -> kernel::RootPublish {
         chain: [3; 32],
         fold: [4; 32],
         t_through: Timestamp(-5),
+        reader_lease_floor: rtdb_types::Timestamp::MIN,
     }
 }
 

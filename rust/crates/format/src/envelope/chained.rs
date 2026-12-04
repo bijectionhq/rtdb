@@ -307,6 +307,7 @@ impl TryFrom<RootPublish> for proto::CheckpointPublish {
             chain: Some(root_publish.chain.to_vec()),
             fold: Some(root_publish.fold.to_vec()),
             t_through: Some(root_publish.t_through.0),
+            reader_lease_floor: Some(root_publish.reader_lease_floor.0),
         })
     }
 }
@@ -329,6 +330,7 @@ impl TryFrom<proto::CheckpointPublish> for RootPublish {
             chain: digest(wire.chain)?,
             fold: digest(wire.fold)?,
             t_through: rtdb_types::Timestamp(wire.t_through.ok_or_else(missing)?),
+            reader_lease_floor: rtdb_types::Timestamp(wire.reader_lease_floor.ok_or_else(missing)?),
         })
     }
 }
@@ -500,6 +502,7 @@ mod tests {
             chain: [4; DIGEST_LENGTH],
             fold: [5; DIGEST_LENGTH],
             t_through: rtdb_types::Timestamp(-3),
+            reader_lease_floor: rtdb_types::Timestamp::MIN,
         };
         let wire = proto::CheckpointPublish::try_from(root_publish.clone()).unwrap();
         let decoded = proto::CheckpointPublish::decode(wire.encode_to_vec().as_slice()).unwrap();
@@ -540,6 +543,8 @@ mod tests {
             })
             .is_err()
         );
+        let format_114 = proto::CheckpointPublish { reader_lease_floor: None, ..wire.clone() };
+        assert!(RootPublish::try_from(proto::CheckpointPublish::decode(format_114.encode_to_vec().as_slice()).unwrap()).is_err());
         assert!(
             RootPublish::try_from(proto::CheckpointPublish {
                 chain: Some(vec![0; 31]),

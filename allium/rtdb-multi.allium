@@ -1305,14 +1305,29 @@ rule NodeAdmitsByOneBudgetFunction {
     ensures: Admitted(node, database) or Queued(node, database) or Refused(node, database)
 }
 
+rule StoreReadersLeaseHistoryInTheirWriterEpoch {
+    -- Each Store receipt and in-flight read or watch is a lease in its database writer's memory.
+    -- The writer grants at most one hour from a keeper lower bound sampled before confirming its own serving prefix, and stops delivery at the lease deadline.
+    -- Release, a verified receiver drain, turn completion and witnessed expiry remove the applicable leases within the writer's epoch.
+    -- The writer publishes one aggregate reader floor with each flushed root.
+    -- On recovery the writer retains the floor from its newest published root for a full lease term measured from the first keeper upper bound after takeover.
+    -- An advancing Store purge remains blocked during that grace because the predecessor's individual Store positions are unknown.
+    -- An older lease already live at the root publication is included in the aggregate, and a later lease starts at or above the history floor established by that root.
+    -- The old writer's prefix confirmation must precede fencing, so all of its leases expire before a keeper lower bound can end the successor's grace.
+    -- A reader that reconnects to a successor obtains a new receipt at its retained basis.
+    when: StoreReaderLeaseRequested(database, basis, deadline)
+    ensures: AdmittedStoreReaderLease(database, basis, deadline) or RefusedStoreReaderLease(database)
+}
+
 rule WriterTickVisitsOnlyTheDatabasesDue {
     -- A node keeps one deadline per database it writes, in one queue that one task drains, so the background work it does per second grows with the databases due.
     -- A database is due within a step after it applies a record, whoever wrote it, after a splice or call on it ends, and after a chore on it fails or leaves more owed; β after its newest append, for its witness beacon; when its segment comes due to roll by its age; and at its park.
     -- A visit parks a database unused for the idle period whose source committed nothing in it, and otherwise runs its writer's self-seal check, witness beacon, reclaim pass and one Store closure scan step, most unflushed bytes first among the databases due.
     -- An idle database that parks on a timer is visited once, to park it; one that parks on none is visited at a long quiet interval, so no held database goes longer than its park or that interval without a visit.
     -- A segment that loses a member while its database is idle rolls at the database's next append, whose refusal rolls it, or at its next visit.
-    -- Every other timed obligation of an awake database is a pool due marker that fires without the writer tick, an erase's pass and its retries, a disposal's deferral and a sweep for a revocation, or is judged by keeper-witnessed time where it is read, a pin's or a Store hold's expiry and an erase's in-flight bound.
-    -- Every collection pass judges each folded pin, scoped hold and Store hold against a keeper witness it fetches itself, so one past its expiry keeps no root object, nor the files only that root reaches, though the fold has not dropped it yet; with no witness it retires late, never early.
+    -- Every other timed obligation of an awake database is a pool due marker that fires without the writer tick, an erase's pass and its retries, a disposal's deferral and a sweep for a revocation, or is judged by keeper-witnessed time where it is read, a pin's or a Store reader lease's expiry and an erase's in-flight bound.
+    -- Every collection pass judges each folded pin and scoped hold against a keeper witness it fetches itself.
+    -- Collection keeps the roots needed at or above the newest published reader lease floor until another root supplies it.
     -- A visit that finds the writer published a root since its job loop last planned asks the loop for a pass: planning reads a root's catalog, so only a new root offers new work.
     -- The loop plans when the writer opens and when asked, at most once per job interval, and otherwise twenty job intervals after its last pass, so a database plans nothing between its flushes until then.
     -- See: multi/src/agent/watch.rs (run_writer_tick, plan_jobs), multi/src/agent/deadlines.rs, writer/src/domain/dispatch.rs (JobDispatcher::run)
@@ -1605,8 +1620,8 @@ rule NoCommitAfterASuspensionReceipt {
     -- The database continues to serve its own reads, changes, holds, head confirmations and suspension reads.
     -- Writer handoff, the successor's handoff seal and a terminal seal order refuse `Suspended`.
     -- An erase bound to no writer epoch is the erase authority's and is admitted, so a legal erasure is never blocked; it carries its own exact seal, and with a custody group's revocation it is the only commit that moves the head past the fence cut.
-    -- A suspension never blocks the database's obligations: erase deadlines and passes, owed custody revocations and destroys, pin, hold and Store-hold expiry, retention, disposal and collection run on a suspended database through its erase-only writer, or with no writer at all.
-    -- That writer admits every record they append: a transaction whose effects are erases, their size and group tallies, or a custody group's revocation; a transaction's terminal; and the maintenance records that commit no row: flush cuts, publications of flushes, compactions and erase passes, root publishes, removals, punctures, dropped sketches, erase records, pins and history pins and their releases, Store holds, Store purge floors and reclaims, fork pins, releases and materializations, format floors and beacons.
+    -- A suspension never blocks the database's obligations: erase deadlines and passes, owed custody revocations and destroys, pin, scoped hold and Store reader lease expiry, retention, disposal and collection run on a suspended database through its erase-only writer, or with no writer at all.
+    -- That writer admits every record they append: a transaction whose effects are erases, their size and group tallies, or a custody group's revocation; a transaction's terminal; and the maintenance records that commit no row: flush cuts, publications of flushes, compactions and erase passes, root publishes, removals, punctures, dropped sketches, erase records, pins and history pins and their releases, Store purge floors and reclaims, fork pins, releases and materializations, format floors and beacons.
     -- It admits no other transaction, history window or restore.
     -- An erase bound to the suspended epoch is that server's output and is refused `Suspended`.
     -- Every other write from any route, a submit, a session write, a Store append, a source's ingest, a history window, a source binding, a restore and a handoff, is refused `Suspended` at its admission and again at its append.

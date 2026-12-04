@@ -545,8 +545,10 @@ message PurgeFloorReply {
   optional uint64 keep_from = 2;
 }
 
-// rtdb.store.v1.HoldVersion orders exact byte retention on the current Multi writer.
-// A fresh Store handshake advertises x-rtdb-store-hold-version: 5 for holds and drain settlement.
+// rtdb.store.v1.HoldVersion leases exact byte retention on the current Multi writer.
+// A lease lasts up to one hour in the writer epoch that admitted it.
+// After a writer change, use Retain at the retained Version to obtain a new lease.
+// A fresh Store handshake advertises x-rtdb-store-hold-version: 5 for leases and drain settlement.
 // A retained Watch additionally requires the gateway's enrolled Store drain session and
 // a request with x-rtdb-retained-watch: 1 to isolate the watch's provider socket.
 // Reopen and release require database read access for the same authenticated account

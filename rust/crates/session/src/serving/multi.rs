@@ -972,14 +972,14 @@ impl StoreSurface for MultiServing {
     }
 
     async fn enter_held_store_read(
-        &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::db_log::StoreWatchReceiver, cancellation: &CancellationToken,
+        &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_types::store::hold::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
         cancellation.run_until_cancelled(self.serve(self.handle.enter_held_store_read(at, retention_window, reader, hold, receiver)))
             .await.ok_or_else(interrupted)?
     }
 
     async fn enter_held_store_watch(
-        &self, after: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::db_log::StoreWatchReceiver, cancellation: &CancellationToken,
+        &self, after: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_types::store::hold::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
         cancellation.run_until_cancelled(self.serve(self.handle.enter_held_store_watch(after, reader, hold, receiver)))
             .await.ok_or_else(interrupted)?

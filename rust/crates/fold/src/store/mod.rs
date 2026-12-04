@@ -963,5 +963,4 @@ mod tests {
 
 }
 
-pub mod holds;
 pub mod store_watch_window;

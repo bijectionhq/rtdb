@@ -1,9 +1,8 @@
 //! What a database's fold holds of the Store it serves: the history floor, the writer's clock readings, the
-//! store-writer fences and the admitted holds.
+//! and store-writer fences.
 
 use rtdb_types::Timestamp;
 
-use super::{Map, StoreHeld};
 use crate::store_writer::WriterHistory;
 
 #[derive(Clone, Debug, Default)]
@@ -11,7 +10,6 @@ pub struct StoreFence {
     pub(super) history_floor: Option<u64>,
     pub(super) last_reading: Option<Timestamp>,
     pub(super) writers: WriterHistory,
-    pub(super) holds: Map<[u8; 16], StoreHeld>,
 }
 
 impl StoreFence {

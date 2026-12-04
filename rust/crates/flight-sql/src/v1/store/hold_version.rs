@@ -53,12 +53,12 @@ pub(super) fn encode_key(key: StoreVersionHoldKey) -> proto::HeldVersionKey {
 
 pub(super) fn retained_receiver(
     call: &Call, database_id: [u8; 16],
-) -> Result<([u8; 32], rtdb_format::db_log::StoreWatchReceiver), Status> {
+) -> Result<([u8; 32], rtdb_types::store::hold::StoreWatchReceiver), Status> {
     call.require_retained_store_transport()?;
     let reader = reader_identity(database_id, reader_account(call)?);
     let session = uuid::Uuid::parse_str(&call.session.id)
         .map_err(|_| Status::internal("The Store session has no receiver identity"))?;
-    Ok((reader, rtdb_format::db_log::StoreWatchReceiver {
+    Ok((reader, rtdb_types::store::hold::StoreWatchReceiver {
         session: *session.as_bytes(),
         drain_key: call.store_watch_public_key()?,
     }))

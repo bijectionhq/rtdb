@@ -736,6 +736,7 @@ mod tests {
         RootPublish {
             through: Pos(through), root: [3; 32], codec: 1, chain: [4; 32], fold: [5; 32],
             t_through: Timestamp(17),
+            reader_lease_floor: rtdb_types::Timestamp::MIN,
         }
     }
 

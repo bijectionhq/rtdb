@@ -259,7 +259,7 @@ pub struct MultiDatabase {
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
     ledger_reads: rtdb_fold::ledger::erase_ledger::LedgerReads,
     applied: tokio::sync::watch::Sender<u64>,
-    store_reads: store_hold::StoreReads,
+    reader_leases: store_hold::ReaderLeases,
     /// Set once the log moved backwards (`rtdb/log-regressed`). Every
     /// later catch-up refuses with it: nothing rebuilds a rewound log.
     regressed: Option<Anomaly>,
@@ -317,7 +317,7 @@ impl MultiDatabase {
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
             ledger_reads: rtdb_fold::ledger::erase_ledger::LedgerReads::default(),
             applied: tokio::sync::watch::channel(0).0,
-            store_reads: store_hold::StoreReads::default(),
+            reader_leases: store_hold::ReaderLeases::default(),
             regressed: None,
             quarantine: None,
         })
@@ -572,6 +572,12 @@ impl MultiDatabase {
             return Err(no_writer());
         }
         Ok(())
+    }
+
+    async fn observe_reader_leases(&self) {
+        if self.reader_leases.needs_witness() && let Ok(time) = self.keeper_time().await {
+            self.reader_leases.observe(time);
+        }
     }
 
     /// Keeper-witnessed time, asked after this call began: an after-T judgement needs `lower >= T`, a before-T one

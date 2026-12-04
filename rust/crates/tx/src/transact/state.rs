@@ -567,8 +567,6 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
                 }
             }
             FoldMetaEffect::ReclaimStoreHistory { .. } | FoldMetaEffect::SetHistoryWindow { .. }
-            | FoldMetaEffect::RetainStoreHold { .. }
-            | FoldMetaEffect::ReleaseStoreHold { .. } | FoldMetaEffect::ExpireStoreHolds { .. }
             | FoldMetaEffect::ForkMaterialized { .. } | FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. }
             | FoldMetaEffect::Witnessed { .. } => return Err(invalid_record()),
             FoldMetaEffect::BindSource { .. } | FoldMetaEffect::UnbindSource => {
