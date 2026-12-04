@@ -407,8 +407,9 @@ pub(crate) struct LogicalDocument {
 }
 
 impl TreeFile {
-    pub async fn remote(storage: Arc<BufferPool>, object: ObjectKey, cache: Arc<PageCache>, locator: &TreeLocator,
-        columns: &[String], identity: &str, version: i64, memory: Arc<MemoryBudget>) -> Result<Self> {
+    pub async fn remote(storage: Arc<BufferPool>, object: ObjectKey, cache: Arc<PageCache>, spec: super::TreeFileSpec<'_>,
+        memory: Arc<MemoryBudget>) -> Result<Self> {
+        let super::TreeFileSpec { locator, columns, identity, version } = spec;
         Self::open(PageSource::Remote(PageOwner::new(&storage, object, cache)), locator, Some(columns), identity, version, memory).await
     }
 

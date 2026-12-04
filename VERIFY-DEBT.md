@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(search): use the tree specification for remote search files` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-search --lib file::`.
 - `refactor(search): use the partition rank value for projected rows` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-search --lib nearest::tests`.
 - `tidy(node,server): drop the dead interactive flag, Node::await_transaction and the standalone interactive test` (eg-s6/b1): not built; run `cargo check --locked -p rtdb-node -p rtdb-server --tests`.
 - `refactor(search): group the description of a written search run` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-search --lib lane::logical`, `cargo test --locked -p rtdb-node --features search --test search logical_postings_survive_compaction`.

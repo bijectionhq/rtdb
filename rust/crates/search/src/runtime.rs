@@ -801,7 +801,8 @@ impl SearchRuntime {
                 Ok((file, Some(weight)))
             } else if remote {
                 let pages = if share { Arc::clone(&self.search_pages) } else { Arc::new(crate::file::PageCache::new(0)) };
-                let file = crate::file::TreeFile::remote(Arc::clone(storage), key.clone(), pages, locator, columns, identity, version, Arc::clone(memory)).await?;
+                let spec = crate::file::TreeFileSpec { locator, columns, identity, version };
+                let file = crate::file::TreeFile::remote(Arc::clone(storage), key.clone(), pages, spec, Arc::clone(memory)).await?;
                 Ok((file, Some(65_536)))
             } else {
                 let bytes = bytes::Bytes::from_owner(storage.get(key).await?);
