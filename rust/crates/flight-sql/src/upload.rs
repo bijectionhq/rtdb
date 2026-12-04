@@ -2,8 +2,7 @@ use std::sync::Arc;
 use arrow_flight::{FlightData, PutResult, sql::{Command, CommandStatementIngest, CommandStatementUpdate, DoPutUpdateResult, TableExistsOption, TableNotExistOption}};
 use prost::Message;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_session::{IngestDocuments, PutDocuments};
-use rtdb_tx::SqlArguments;
+use rtdb_session::{IngestDocuments, PutDocuments, UploadedSqlArguments};
 use rtdb_types::TableRef;
 use tonic::{Response, Status, Streaming};
 use rtdb_native_api::flight::error::{cancelled, invalid, status, unsupported};
@@ -46,16 +45,16 @@ impl Upload {
             if let Some(batch) = self.decoder.decode(data)? { return Ok(Some(batch)); }
         }
     }
-    async fn all_arguments(&mut self) -> Result<Option<SqlArguments>, Status> {
-        let mut arguments: Option<SqlArguments> = None;
+    async fn all_arguments(&mut self) -> Result<Option<UploadedSqlArguments>, Status> {
+        let mut arguments: Option<UploadedSqlArguments> = None;
         while let Some(batch) = self.next().await? {
             if batch.batch().num_columns() == 0 { return Ok(None); }
-            let next = SqlArguments::from_arrow(batch, self.service.memory()).map_err(status)?;
+            let next = UploadedSqlArguments::from_arrow(batch, self.service.memory()).map_err(status)?;
             match &mut arguments { Some(arguments) => arguments.append(next).map_err(status)?, None => arguments = Some(next) }
         }
         if arguments.is_none() {
             if let Some(batch) = self.decoder.empty_batch()? {
-                arguments = Some(SqlArguments::from_arrow(batch, self.service.memory()).map_err(status)?);
+                arguments = Some(UploadedSqlArguments::from_arrow(batch, self.service.memory()).map_err(status)?);
             }
         }
         Ok(arguments)

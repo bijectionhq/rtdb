@@ -10,8 +10,7 @@ use rtdb_session::NativeSessionService;
 use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, control_schema};
 use rtdb_plan::{Binder, ControlStatement};
 use rtdb_query::{QueryContext, QueryCursor};
-use rtdb_session::ControlArguments;
-use rtdb_tx::SqlArguments;
+use rtdb_session::UploadedSqlArguments;
 use rtdb_types::{Anomaly, LogicalType, ScalarType, TimeUnit, Value};
 use rtdb_types::Instant;
 use tokio_util::sync::{CancellationToken, DropGuard};
@@ -117,13 +116,13 @@ impl Service {
             None => wire::OwnedSchema::empty(self.memory()),
         }
     }
-    pub async fn execute_update(&self, connection: &Arc<ConnectionResource>, source: &str, arguments: Option<SqlArguments>) -> Result<(), Status> {
+    pub async fn execute_update(&self, connection: &Arc<ConnectionResource>, source: &str, arguments: Option<UploadedSqlArguments>) -> Result<(), Status> {
         let mut native = connection.borrow().await?;
         self.execute_update_in(&mut native, source, arguments).await
     }
 
     pub(crate) async fn execute_prepared_upload(
-        &self, connection: &Arc<ConnectionResource>, source: &str, plan: Option<&PreparedSql>, arguments: Option<SqlArguments>,
+        &self, connection: &Arc<ConnectionResource>, source: &str, plan: Option<&PreparedSql>, arguments: Option<UploadedSqlArguments>,
     ) -> Result<(), Status> {
         let Some(plan) = plan.filter(|plan| plan.is_dml()) else {
             return Box::pin(self.execute_update(connection, source, arguments)).await;
@@ -134,7 +133,7 @@ impl Service {
         native.prepare_context(&token).await.map_err(status)?.check_cancelled().map_err(status)?;
         execute_prepared_update(&mut native, plan, arguments, true).await
     }
-    async fn execute_update_in(&self, native: &mut NativeSession<NativeSessionService<Node>>, source: &str, arguments: Option<SqlArguments>) -> Result<(), Status> {
+    async fn execute_update_in(&self, native: &mut NativeSession<NativeSessionService<Node>>, source: &str, arguments: Option<UploadedSqlArguments>) -> Result<(), Status> {
         let token = native.state().cancellation().child_token(); let _cancel = token.clone().drop_guard();
         let options = options(native);
         if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
@@ -162,7 +161,7 @@ impl Service {
         let mut cut_charge = None;
         let (schema, ticket) = if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
             let Some(schema) = control_schema(control.statement()).map_err(status)? else {
-                let arguments = params.as_ref().map(|params| params.arguments(self.memory())).transpose()?;
+                let arguments = params.as_ref().map(|params| params.arguments(self.memory()).map(UploadedSqlArguments::from)).transpose()?;
                 execute_control_update(&mut native, control.statement(), arguments.as_ref(), &token, self.memory()).await?;
                 drop(control);
                 return self.empty_update_info();
@@ -177,7 +176,7 @@ impl Service {
                 }
             };
             if prepared.is_dml() {
-                let arguments = params.as_ref().map(|params| params.arguments(self.memory())).transpose()?;
+                let arguments = params.as_ref().map(|params| params.arguments(self.memory()).map(UploadedSqlArguments::from)).transpose()?;
                 native.prepare_context(&token).await.map_err(status)?;
                 execute_prepared_update(&mut native, &prepared, arguments, previous.is_some()).await?;
                 return self.empty_update_info();
@@ -341,29 +340,18 @@ fn clock_cursor(context: Arc<QueryContext>) -> Result<QueryCursor, Status> {
     QueryCursor::from_rows(schema, vec![vec![value]], context, reservation).map_err(status)
 }
 
-async fn execute_control_update(native: &mut NativeSession<NativeSessionService<Node>>, control: &ControlStatement, arguments: Option<&SqlArguments>, token: &CancellationToken, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<(), Status> {
+async fn execute_control_update(native: &mut NativeSession<NativeSessionService<Node>>, control: &ControlStatement, arguments: Option<&UploadedSqlArguments>, token: &CancellationToken, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<(), Status> {
     let options = ControlExecutionOptions { frontend: ControlFrontend::FlightSql, implicit_transaction: false };
-    let result = if let Some(arguments) = arguments && let Some(page) = arguments.first_arrow_page() {
-        let params = ControlArguments::from_arrow(page, arguments.execution_types(), memory).map_err(status)?;
-        Box::pin(native.execute_control_arrow_with(control, Some(&params), token, options)).await
-    } else {
-        let params = arguments.and_then(|arguments| arguments.rows().next()).transpose().map_err(status)?;
-        Box::pin(native.execute_control_with(control, params.as_deref().unwrap_or_default(), token, options)).await
-    };
+    let result = native.execute_control_upload(control, arguments, memory, token, options).await;
     match result.map_err(status)? {
         ControlResult::Command { .. } => Ok(()),
         _ => Err(invalid("Statement is not supported by Flight SQL executeUpdate")),
     }
 }
 
-async fn execute_prepared_update(native: &mut NativeSession<NativeSessionService<Node>>, prepared: &PreparedSql, arguments: Option<SqlArguments>, reuse_plan: bool) -> Result<(), Status> {
+async fn execute_prepared_update(native: &mut NativeSession<NativeSessionService<Node>>, prepared: &PreparedSql, arguments: Option<UploadedSqlArguments>, reuse_plan: bool) -> Result<(), Status> {
     if !prepared.is_dml() { return Err(not_an_update()); }
-    let operation = if reuse_plan {
-        prepared.schedule_dml(arguments)
-    } else {
-        prepared.dml_operation(arguments).map(Into::into)
-    }.map_err(status)?;
-    if let Some(result) = Box::pin(native.state_mut().execute_scheduled_operation(operation)).await.map_err(status)? {
+    if let Some(result) = Box::pin(native.state_mut().execute_uploaded_dml(prepared, arguments, reuse_plan)).await.map_err(status)? {
         if let Some(error) = result.error() { return Err(status(error.clone())); }
     }
     Ok(())

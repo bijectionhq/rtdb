@@ -615,7 +615,24 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     where
         W: TransactionWrite<C, Operation = rtdb_tx::ScheduledOperation<rtdb_sql::PreparedDml>>,
     {
-        let arguments = arguments.map(crate::BoundSqlArguments::into_arguments);
+        self.execute_sql_dml(statement, arguments.map(crate::BoundSqlArguments::into_arguments), reuse_plan).await
+    }
+
+    pub async fn execute_uploaded_dml(
+        &mut self, statement: &crate::PreparedSql, arguments: Option<crate::UploadedSqlArguments>, reuse_plan: bool,
+    ) -> Result<Option<TransactionResult>>
+    where
+        W: TransactionWrite<C, Operation = rtdb_tx::ScheduledOperation<rtdb_sql::PreparedDml>>,
+    {
+        self.execute_sql_dml(statement, arguments.map(crate::UploadedSqlArguments::into_arguments), reuse_plan).await
+    }
+
+    async fn execute_sql_dml(
+        &mut self, statement: &crate::PreparedSql, arguments: Option<rtdb_tx::SqlArguments>, reuse_plan: bool,
+    ) -> Result<Option<TransactionResult>>
+    where
+        W: TransactionWrite<C, Operation = rtdb_tx::ScheduledOperation<rtdb_sql::PreparedDml>>,
+    {
         let operation = if reuse_plan {
             statement.schedule_dml(arguments)?
         } else {

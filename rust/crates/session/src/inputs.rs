@@ -30,6 +30,33 @@ impl BoundSqlArguments {
     }
 }
 
+/// Positional arguments admitted from a protocol upload, retaining every Arrow page through submission.
+pub struct UploadedSqlArguments(SqlArguments);
+
+impl UploadedSqlArguments {
+    pub fn from_arrow(batch: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        SqlArguments::from_arrow(batch, memory).map(Self)
+    }
+
+    pub fn append(&mut self, next: Self) -> Result<()> {
+        self.0.append(next.0)
+    }
+
+    pub(crate) fn arguments(&self) -> &SqlArguments {
+        &self.0
+    }
+
+    pub(crate) fn into_arguments(self) -> SqlArguments {
+        self.0
+    }
+}
+
+impl From<SqlArguments> for UploadedSqlArguments {
+    fn from(arguments: SqlArguments) -> Self {
+        Self(arguments)
+    }
+}
+
 /// A funded batch of documents admitted for a write.
 pub struct IngestDocuments(ArrowDocuments);
 
@@ -80,4 +107,21 @@ impl From<PutDocuments> for TxOp {
     fn from(write: PutDocuments) -> Self {
         write.0
     }
+}
+
+#[cfg(test)]
+#[test]
+fn uploaded_sql_arguments_keep_the_first_page_and_count_every_row() {
+    use arrow_array::{Int64Array, RecordBatch};
+
+    let memory = MemoryBudget::new(1 << 20);
+    let bind = |value| {
+        let batch = RecordBatch::try_from_iter([("argument", Arc::new(Int64Array::from(vec![value])) as arrow_array::ArrayRef)]).unwrap();
+        UploadedSqlArguments::from_arrow(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap()
+    };
+    let mut arguments = bind(3);
+    arguments.append(bind(7)).unwrap();
+    assert_eq!(arguments.arguments().row_count(), 2);
+    let first = arguments.arguments().first_arrow_page().unwrap().batch();
+    assert_eq!(first.column(0).as_any().downcast_ref::<Int64Array>().unwrap().value(0), 3);
 }

@@ -153,6 +153,20 @@ impl<B: NativeSessionBackend> NativeSession<B> {
         cancellation.run_until_cancelled(self.control(statement, parameters, true, cancellation, options)).await.ok_or_else(cancelled)?
     }
 
+    pub async fn execute_control_upload(
+        &mut self, statement: &ControlStatement, arguments: Option<&crate::UploadedSqlArguments>,
+        memory: &Arc<MemoryBudget>, cancellation: &CancellationToken, options: ControlExecutionOptions,
+    ) -> Result<ControlResult> {
+        let arguments = arguments.map(crate::UploadedSqlArguments::arguments);
+        if let Some(arguments) = arguments && let Some(page) = arguments.first_arrow_page() {
+            let parameters = ControlArguments::from_arrow(page, arguments.execution_types(), memory)?;
+            Box::pin(self.execute_control_arrow_with(statement, Some(&parameters), cancellation, options)).await
+        } else {
+            let parameters = arguments.and_then(|arguments| arguments.rows().next()).transpose()?;
+            Box::pin(self.execute_control_with(statement, parameters.as_deref().unwrap_or_default(), cancellation, options)).await
+        }
+    }
+
     /// Revalidates the session and admits the arguments for a frontend-owned SQL PREPARE.
     /// A failed transaction or an argument reservation failure rejects preparation.
     /// The cancellation token must descend from this session.
