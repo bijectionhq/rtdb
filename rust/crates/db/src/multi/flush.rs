@@ -217,7 +217,7 @@ impl MultiDatabase {
                 // A compaction that rewrote a fork ancestor's last capped file drops its caps; a failure here
                 // leaves that to the next job or reclaim pass, and does not undo the publication.
                 if decision == Decision::Applied
-                    && let Err(error) = self.settle_fork_caps().await
+                    && let Err(error) = self.forks().settle_fork_caps().await
                 {
                     tracing::warn!(code = %error.code, "A fork's materialization could not be recorded");
                 }

@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(tx): the resolver can assign system time across the crate boundary` (codex-resolve-prep): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-node --tests`, `cargo test --locked -p rtdb-tx --lib system_time::tests` and `cargo test --locked -p rtdb-tx --test resolution supplied_time_`; see P7 in `PROOF-TASKS.md` for the public Verus contract check.
+- `refactor(db): split fork and restore operations from the database root` (codex-multidb): built: no. Run `cargo check --locked -p rtdb-db -p rtdb-multi -p rtdb-node -p rtdb-flight-sql --tests` and `cargo test --locked -p rtdb-db --lib fork`, `cargo test --locked -p rtdb-db --lib restore`, `cargo test --locked -p rtdb-db --lib pin_`.
 - `refactor(spatial): group the retained matches for spatial range gathering` (codex-params): built: no. Run `cargo check --locked -p rtdb-spatial --tests` and `cargo test --locked -p rtdb-spatial --lib tests::spatial_`. The placed node’s held spatial integration cases are currently ignored.
 - `dev(verification): renumber the classic-deletion proof re-check to P25` (eg-s6/b2): built: no; numbering only.
 - `refactor(db): split Store retention from the database root` (codex-multidb): built: no. Run `cargo check --locked -p rtdb-db -p rtdb-node --tests` and `cargo test --locked -p rtdb-db --lib store_`, `cargo test --locked -p rtdb-node --lib store_`.

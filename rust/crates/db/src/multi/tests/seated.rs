@@ -339,7 +339,7 @@ async fn a_parked_database_restores_with_one_seal_drops_the_segment_its_parker_l
     assert!(log.holds_key(parked_on.id), "the parker crashed before its drop");
 
     let mut restorer = cell.storage.reader_database(DATABASE).await.unwrap();
-    let (sealed, restored) = restorer.restore_cold(&handle, c).await.unwrap();
+    let (sealed, restored) = restorer.forks().restore_cold(&handle, c).await.unwrap();
     assert!(!log.holds_key(parked_on.id), "the restore dropped the parked segment before it re-rooted");
     assert_eq!(restored.cap, c);
     let Head::Cold { through, chain, basis: RootBasis::Reroot { prev, leaves }, .. } = &sealed.value else {
@@ -357,9 +357,9 @@ async fn a_parked_database_restores_with_one_seal_drops_the_segment_its_parker_l
     let genesis = segment(&handle).await.genesis;
     assert!(matches!(genesis.predecessor, Predecessor::Root { chain, .. } if chain == restored_chain),
         "the wake's genesis continues the extended chain");
-    assert_eq!(woken.last_restored().map(|restored| restored.cap), Some(c));
+    assert_eq!(woken.fork_history().last_restored().map(|restored| restored.cap), Some(c));
     let position = woken.head().meta.lineage().restores().last().unwrap().position;
-    assert_eq!(woken.restore_cap_time(position).await.unwrap(), Some(c), "the cap's batch is the one committed at the restore point");
+    assert_eq!(woken.fork_history().restore_cap_time(position).await.unwrap(), Some(c), "the cap's batch is the one committed at the restore point");
     assert_eq!(super::visible_docs(&woken).await, 1, "the write after the restore's time reads as never written");
 }
 
@@ -377,15 +377,15 @@ async fn a_root_with_no_batch_at_or_below_its_cut_reads_no_recorded_time() {
     assert!(through > 0, "the wake and the park logged records that are no batches");
 
     let mut reader = cell.storage.reader_database(DATABASE).await.unwrap();
-    reader.load_newest_root().await.unwrap();
-    assert_eq!(reader.restore_cap_time(through).await.unwrap(), None);
-    assert_eq!(reader.restore_cap_time(0).await.unwrap(), None);
+    reader.forks().load_newest_root().await.unwrap();
+    assert_eq!(reader.fork_history().restore_cap_time(through).await.unwrap(), None);
+    assert_eq!(reader.fork_history().restore_cap_time(0).await.unwrap(), None);
 
     let parked = handle.head().await.unwrap();
     let mut writer = wake(&cell, &handle, parked).await;
     writer.transact(&put(1, 1, "timed")).await.unwrap();
     let written = writer.head().cut();
-    assert_eq!(writer.restore_cap_time(written.basis.position()).await.unwrap(), Some(written.system_time));
+    assert_eq!(writer.fork_history().restore_cap_time(written.basis.position()).await.unwrap(), Some(written.system_time));
 }
 
 /// Where `db` lives in a memory log's cell and pool.
@@ -397,7 +397,7 @@ fn parent_ref(db: Uuid) -> DbRef {
 /// parent root's `RootBasis::Fork`.
 async fn fork_parked(cell: &Cell, handle: &DatabaseLog, parent: Uuid, child: Uuid) -> (ColdImage, Versioned<Head>) {
     let (forked, basis) = cell.storage.reader_database(parent).await.unwrap()
-        .fork_cold(child, ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        .forks().fork_cold(child, ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
     crate::multi::roots::put_birth_root(cell.store.as_ref(), child, &forked).await.unwrap();
     let born = adopt_child(&handle.sibling(child), forked.root.clone(), basis).await.unwrap();
     (forked, born)
@@ -421,7 +421,7 @@ async fn a_re_root_naming_another_previous_root_is_refused_at_adopt_and_one_nami
     writer.transact(&put(2, 2, "undone")).await.unwrap();
     let parked = writer.park_cold().await.unwrap();
     writer.seal_parked(parked.clone()).await.unwrap();
-    let (sealed, _) = cell.storage.reader_database(DATABASE).await.unwrap().restore_cold(&handle, c).await.unwrap();
+    let (sealed, _) = cell.storage.reader_database(DATABASE).await.unwrap().forks().restore_cold(&handle, c).await.unwrap();
     let Head::Cold { root, through, last_masking, basis: RootBasis::Reroot { prev, leaves }, .. } = sealed.value.clone() else {
         panic!("a cold restore re-roots the parked root")
     };
@@ -493,7 +493,7 @@ async fn a_fork_child_whose_basis_names_another_parent_root_than_its_fork_root_i
     writer.seal_parked(parked.clone()).await.unwrap();
 
     let (forked, basis) = cell.storage.reader_database(DATABASE).await.unwrap()
-        .fork_cold(CHILD, ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        .forks().fork_cold(CHILD, ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
     crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
     let RootBasis::Fork { parent, cap } = basis.clone() else { panic!("a fork is born on a `RootBasis::Fork`") };
     let other = RootBasis::Fork { parent: Box::new(Checkpoint { root: [9; 32], ..*parent }), cap };
@@ -536,7 +536,7 @@ async fn a_chain_of_eight_cold_forks_is_born_the_ninth_is_refused_and_each_depth
         assert_eq!(crate::newest_root(cell.store.as_ref(), child).await.unwrap().map(|root| root.depth), Some(depth));
         parent = child;
     }
-    let refused = cell.storage.reader_database(parent).await.unwrap().fork_cold(NINTH, ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap_err();
+    let refused = cell.storage.reader_database(parent).await.unwrap().forks().fork_cold(NINTH, ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap_err();
     assert_eq!(refused.code, "rtdb/fork-depth");
 }
 
@@ -629,7 +629,7 @@ async fn a_loss_successor_carries_its_marker_and_a_loss_link_that_outlives_its_b
     else { panic!("a flush root object carries its checkpoint") };
 
     let successor = Uuid::from_u128(0x3001);
-    let (cold, basis) = cell.storage.reader_database(DATABASE).await.unwrap().fork_lost(&durable, successor).await.unwrap();
+    let (cold, basis) = cell.storage.reader_database(DATABASE).await.unwrap().forks().fork_lost(&durable, successor).await.unwrap();
     let born = adopt_child(&handle.sibling(successor), cold.root.clone(), basis).await.unwrap();
     let (parent, _) = fork_parent(&born.value);
     assert_eq!(parent, *durable, "the successor's basis names the lost database's newest checkpoint");
@@ -766,12 +766,12 @@ async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlem
     let sealed = writer.seal_parked(parked).await.unwrap();
 
     let mut parent = cell.storage.reader_database(DATABASE).await.unwrap();
-    let point = parent.cold_fork_point(COPY, ForkFrom::AsOf(cut)).await.unwrap().point;
+    let point = parent.forks().cold_fork_point(COPY, ForkFrom::AsOf(cut)).await.unwrap().point;
     assert_eq!(point.cap, Some(cut));
     assert_eq!(Lsn(point.at), sealed.value.recorded(), "the fork inherits the parked root");
     let edges = crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap();
     assert_eq!(edges[&crate::domain::edge_key(COPY)].roots, [(point.at, point.root)], "the edge records the root its fork read");
-    assert_eq!(parent.cold_fork_point(COPY, ForkFrom::AsOf(cut)).await.unwrap().point.root, point.root, "a repeat keeps the edge");
+    assert_eq!(parent.forks().cold_fork_point(COPY, ForkFrom::AsOf(cut)).await.unwrap().point.root, point.root, "a repeat keeps the edge");
 
     crate::close_fork_edge(&cell.storage, DATABASE, COPY).await.unwrap();
     assert!(crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
@@ -788,7 +788,7 @@ async fn an_awake_parents_fork_at_a_cut_in_its_unflushed_tail_flushes_without_pa
     writer.transact(&put(2, 2, "after the cut")).await.unwrap();
     let awake = handle.head().await.unwrap();
 
-    let basis = writer.fork_root(CHILD, ForkFrom::AsOf(cut)).await.unwrap();
+    let basis = writer.forks().fork_root(CHILD, ForkFrom::AsOf(cut)).await.unwrap();
     assert_eq!(basis.point.cap, Some(cut));
     assert_eq!(basis.parent.through, Lsn(basis.point.at), "the basis names the checkpoint of the root the child inherits");
     assert_eq!(handle.head().await.unwrap(), awake, "the parent kept its segment: nothing parked it");
@@ -822,7 +822,7 @@ async fn a_fork_at_a_past_cut_of_a_parked_parent_inherits_exactly_the_rows_at_or
 
     for (child, from) in [(CHILD, ForkFrom::AsOf(cut)), (super::SIBLING, ForkFrom::Position(first.basis.position()))] {
         let (forked, basis) = cell.storage.reader_database(DATABASE).await.unwrap()
-            .fork_cold(child, from, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
+            .forks().fork_cold(child, from, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
         crate::multi::roots::put_birth_root(cell.store.as_ref(), child, &forked).await.unwrap();
         adopt_child(&handle.sibling(child), forked.root.clone(), basis).await.unwrap();
         let mut woken = wake_db(&cell, &handle, child).await;
@@ -844,8 +844,8 @@ async fn a_fork_below_the_parents_history_floor_is_refused_history_window() {
     cell.at(1_000_000);
     writer.transact(&put(2, 2, "above it")).await.unwrap();
     writer.flush().await.unwrap();
-    assert!(writer.restorable_range().await.unwrap().from > cut, "the narrowed window put the floor above the cut");
-    let refused = writer.fork_root(CHILD, ForkFrom::AsOf(cut)).await.unwrap_err();
+    assert!(writer.fork_history().restorable_range().await.unwrap().from > cut, "the narrowed window put the floor above the cut");
+    let refused = writer.forks().fork_root(CHILD, ForkFrom::AsOf(cut)).await.unwrap_err();
     assert_eq!(refused.code, "rtdb/history-window");
 }
 
@@ -865,7 +865,7 @@ async fn fork_racing_a_pass(cell: &Cell, handle: &DatabaseLog) -> MultiDatabase 
     let mut parent = cell.storage.reader_database(DATABASE).await.unwrap();
     let reclamation = Reclamation::over(&cell.storage);
     let (forked, pass) = futures::join!(
-        parent.fork_cold(CHILD, ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW),
+        parent.forks().fork_cold(CHILD, ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW),
         reclamation.collect_db(DATABASE),
     );
     let (forked, basis) = forked.unwrap();
@@ -1082,7 +1082,7 @@ async fn a_fork_with_a_birth_window_out_of_bounds_is_refused_before_its_edge_ope
 
     let mut parent = cell.storage.reader_database(DATABASE).await.unwrap();
     for window in [Duration::ZERO, crate::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
-        let refused = parent.fork_cold(OTHER, ForkFrom::Head, window).await.unwrap_err();
+        let refused = parent.forks().fork_cold(OTHER, ForkFrom::Head, window).await.unwrap_err();
         assert_eq!(refused.code, "rtdb.multi/history-window");
     }
     assert!(!crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&crate::domain::edge_key(OTHER)),
@@ -1245,7 +1245,7 @@ async fn a_cold_restore_of_a_head_on_a_minority_certificate_is_refused_before_it
     let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
     let forged = Forged::over(&handle, forged_minority);
     let mut restorer = cell.storage.reader_database(DATABASE).await.unwrap();
-    let refused = restorer.restore_cold(&forged, Timestamp(0)).await.unwrap_err();
+    let refused = restorer.forks().restore_cold(&forged, Timestamp(0)).await.unwrap_err();
     assert_eq!(refused.code, FENCE_CERTIFICATE);
     assert_eq!(handle.head().await.unwrap(), sealed, "nothing was sealed");
 }
@@ -1282,7 +1282,7 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_a
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.transact(&put(1, 1, "inherited")).await.unwrap();
-    let forked = writer.fork_root(CHILD, ForkFrom::Head).await.unwrap();
+    let forked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
     let cold = forked.cold(crate::DEFAULT_HISTORY_WINDOW).unwrap();
     crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &cold).await.unwrap();
     let child = adopt_child(&handle.sibling(CHILD), cold.root.clone(), forked.basis()).await.unwrap();
@@ -1311,7 +1311,7 @@ async fn a_fork_child_whose_parent_root_object_cannot_be_read_is_refused_at_open
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.transact(&put(1, 1, "inherited")).await.unwrap();
-    let forked = writer.fork_root(CHILD, ForkFrom::Head).await.unwrap();
+    let forked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
     let cold = forked.cold(crate::DEFAULT_HISTORY_WINDOW).unwrap();
     crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &cold).await.unwrap();
     let born = adopt_child(&handle.sibling(CHILD), cold.root.clone(), forked.basis()).await.unwrap();
@@ -1487,7 +1487,7 @@ async fn a_cut_another_writer_froze_publishes_from_its_seal_and_its_checkpoint_d
     assert_eq!(super::visible_docs(&third).await, 3);
     assert!(!log.holds_key(s0.id), "the drop of the segment below the tip verified against the checkpoint");
 
-    let basis = third.fork_root(CHILD, ForkFrom::AsOf(at_cut)).await.unwrap();
+    let basis = third.forks().fork_root(CHILD, ForkFrom::AsOf(at_cut)).await.unwrap();
     assert_eq!(basis.parent.through, Lsn(tip), "the child inherits the root the seal checkpoints");
     let forked = basis.cold(crate::DEFAULT_HISTORY_WINDOW).unwrap();
     crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();

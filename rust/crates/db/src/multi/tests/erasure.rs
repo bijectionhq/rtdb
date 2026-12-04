@@ -17,16 +17,16 @@ async fn erased_in_a_family() -> (Cell, MultiDatabase, MultiDatabase) {
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "inherited")).await.unwrap();
     parent.transact(&put(2, 2, "kept")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
     child.transact(&put(3, 1, "the child's own, before the erase")).await.unwrap();
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
     cell.at(3_000);
     parent.transact(&erase(4, 1)).await.unwrap();
-    parent.retained_root(None).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
     (cell, parent, child)
 }
 
@@ -41,13 +41,13 @@ async fn a_childs_erase_of_a_row_only_an_inherited_file_holds_is_rewritten_in_th
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "inherited")).await.unwrap();
     parent.transact(&put(2, 2, "kept")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
     child.transact(&erase(3, 1)).await.unwrap();
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
     let tainted = |writer: &MultiDatabase| {
         let catalog = Arc::clone(&writer.state().transactions.head().catalog);
         async move { catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count() }
@@ -58,7 +58,7 @@ async fn a_childs_erase_of_a_row_only_an_inherited_file_holds_is_rewritten_in_th
     let cancellation = tokio_util::sync::CancellationToken::new();
     let mut applied = Vec::new();
     for _ in 0..8 {
-        child.retained_root(None).await.unwrap();
+        child.forks().retained_root(None).await.unwrap();
         let requests = cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap();
         if requests.is_empty() { break; }
         for request in requests {
@@ -84,7 +84,7 @@ async fn an_erase_reaches_the_issuer_and_a_fork_childs_inherited_and_own_version
     let before_the_later_version = child.head().cut();
     cell.at(4_000);
     child.transact(&put(5, 1, "written after the erase")).await.unwrap();
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
 
     let outcomes = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
@@ -161,7 +161,7 @@ async fn a_descendant_keeps_the_issuers_erase_deadline_across_coverage_passes() 
 
     cell.at(4_000);
     child.transact(&put(5, 3, "flushed after the first pass")).await.unwrap();
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
     let second = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     assert!(second[&position].reached.contains(&CHILD), "the second pass covers the child's new root: {second:?}");
     assert!(second[&position].late.is_none());
@@ -254,7 +254,7 @@ async fn a_patch_is_collected_once_no_reachable_file_names_it() {
     Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.unwrap();
     parent.reclaim_keys().await.expect("the pass that releases the disposed child's fork pin");
     drain(&cell, DATABASE, &mut parent, 10).await;
-    parent.retained_root(None).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
     for step in 1..4 {
         cell.at(10_000 + step * 60_000_005);
         collect_all(&cell).await;
@@ -277,7 +277,7 @@ async fn a_descendants_later_root_is_covered_by_the_next_pass() {
     let (cell, _parent, mut child) = erased_in_a_family().await;
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     child.transact(&put(6, 7, "unrelated")).await.unwrap();
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.reached, [CHILD].into(), "only the database with a root newer than its coverage is walked again");
 }
@@ -289,16 +289,16 @@ async fn a_lost_databases_successor_and_the_forks_taken_before_the_loss_are_cove
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "shared")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
-    parent.fork(rtdb_lineage::LineageDbId(SIBLING), at).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(SIBLING), at).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
     cell.child_for(SIBLING, DATABASE, at, root).await;
     drop(parent);
     let mut successor = cell.writer(CHILD, 1).await;
     cell.at(2_000);
     successor.transact(&erase(2, 1)).await.unwrap();
-    successor.retained_root(None).await.unwrap();
+    successor.forks().retained_root(None).await.unwrap();
 
     let outcome = Collector::over(&cell.storage).run_erasures(CHILD).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
@@ -335,8 +335,8 @@ async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 2, "kept")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
@@ -373,7 +373,7 @@ async fn a_descendant_compaction_planned_before_a_ledger_entry_is_refused_and_pl
     let (cell, mut parent, mut child) = erased_in_a_family().await;
     cell.at(5_000);
     child.transact(&put(5, 7, "another flush")).await.unwrap();
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
     let request = cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap().into_iter().next()
         .expect("the child's files offer a compaction");
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
@@ -404,7 +404,7 @@ async fn a_descendants_artefact_built_while_an_ancestor_erase_lands_is_refused_a
     assert_eq!(child.accept_job(&request, JobReply::Built(built)).await.unwrap(), None,
         "an artefact planned before the parent's newer ledger entry is not decided");
 
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
     let replanned = artefact(cell.storage.artefact_requests(CHILD, child.job_root().unwrap(), &cancellation).await.unwrap());
     assert_ne!(replanned.ledger, request.ledger, "the next plan records the newer entry");
     let rebuilt = crate::domain::DomainJobs(&cell.storage).build(&replanned, &cancellation).await.unwrap().expect("the root offers it again");
@@ -417,7 +417,7 @@ async fn the_writer_refuses_at_publish_a_job_an_ancestor_erase_overtook_after_it
     let (cell, mut parent, mut child) = erased_in_a_family().await;
     cell.at(5_000);
     child.transact(&put(5, 7, "another flush")).await.unwrap();
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
     let request = cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap().into_iter().next()
         .expect("the child's files offer a compaction");
     let Some(JobReply::Built(built)) = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new())
@@ -438,16 +438,16 @@ async fn a_fork_taken_before_a_loss_reads_the_successors_its_lost_parents_succes
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "erased")).await.unwrap();
     parent.transact(&put(2, 2, "kept")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
-    parent.fork(rtdb_lineage::LineageDbId(SIBLING), at).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(SIBLING), at).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
     cell.child_for(SIBLING, DATABASE, at, root).await;
     drop(parent);
     let mut successor = cell.writer(CHILD, 1).await;
     cell.at(2_000);
     successor.transact(&erase(3, 1)).await.unwrap();
-    successor.retained_root(None).await.unwrap();
+    successor.forks().retained_root(None).await.unwrap();
 
     let files = |reader: &MultiDatabase| {
         let catalog = Arc::clone(&reader.state().transactions.head().catalog);
@@ -469,8 +469,8 @@ async fn a_fork_child_derives_the_same_iids_as_its_parent() {
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put_subject(1, 0)).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let child = cell.writer(CHILD, 1).await;
     let subject = EntityId::String(SUBJECT.into());
@@ -486,7 +486,7 @@ async fn a_lost_marker_places_no_database_in_a_lineage() {
     cell.create(SIBLING).await;
     let mut unrelated = cell.writer(SIBLING, 1).await;
     unrelated.transact(&put(1, 1, "unrelated")).await.unwrap();
-    unrelated.retained_root(None).await.unwrap();
+    unrelated.forks().retained_root(None).await.unwrap();
     drop(unrelated);
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -495,7 +495,7 @@ async fn a_lost_marker_places_no_database_in_a_lineage() {
     rtdb_storage::ObjectStore::put(cell.store.as_ref(), &marker, bytes::Bytes::copy_from_slice(SIBLING.as_bytes())).await.unwrap();
     cell.at(2_000);
     writer.transact(&erase(2, 1)).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
 
     assert!(cell.storage.loss_links([DATABASE, SIBLING]).await.unwrap().is_empty(), "reads follow no lost/ marker");
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
@@ -528,22 +528,22 @@ async fn an_erase_hides_and_covers_a_descendants_history_of_a_table_it_has_since
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 2, "kept")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
     child.transact(&put_subject(2, 0)).await.unwrap();
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
     let before_the_drop = child.head().cut();
     let held = visible_docs_at(&child, before_the_drop).await;
     child.transact(&request(3, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Drop })).await.unwrap();
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
     drop(child);
 
     cell.at(3_000);
     parent.transact(&request(4, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
-    parent.retained_root(None).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
     assert_eq!(visible_docs_at(&cell.reader(CHILD).await, before_the_drop).await, held - 1,
         "the dropped table's history as of before the drop no longer reads the erased row");
 
@@ -702,7 +702,7 @@ async fn a_later_pass_reads_the_patches_an_earlier_one_wrote_and_patches_none_th
     assert!(first.patched > 0, "{first:?}");
     let written = patches(&cell, DATABASE).await;
     child.transact(&put(6, 7, "unrelated")).await.unwrap();
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
 
     let again = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(again.reached, [CHILD].into(), "the child's later root is walked");
@@ -769,8 +769,8 @@ async fn a_parked_descendants_sketch_page_is_punctured_and_its_first_root_after_
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "inherited")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
@@ -779,7 +779,7 @@ async fn a_parked_descendants_sketch_page_is_punctured_and_its_first_root_after_
     drop(child);
     cell.at(3_000);
     parent.transact(&erase(4, 1)).await.unwrap();
-    parent.retained_root(None).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
 
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
@@ -830,9 +830,9 @@ async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_maski
 
     cell.at(5_000);
     parent.transact(&put(7, 9, "after the puncture")).await.unwrap();
-    parent.retained_root(None).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
     child.transact(&put(8, 9, "after the puncture")).await.unwrap();
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
     assert!(logged(&parent) && logged(&child), "each writer of the subtree logs the puncture at its next root");
     for database in [DATABASE, CHILD] {
         assert!(crate::domain::erase_ledger::unlogged_punctures(cell.store.as_ref(), "test", DATABASE, database).await.unwrap().is_empty(),
@@ -848,8 +848,8 @@ async fn an_erase_punctures_what_an_ended_ancestor_holds_that_only_its_subtree_r
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "inherited")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     drop(parent);
     Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
@@ -857,7 +857,7 @@ async fn an_erase_punctures_what_an_ended_ancestor_holds_that_only_its_subtree_r
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(3_000);
     child.transact(&erase(2, 1)).await.unwrap();
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
     let outcome = Collector::over(&cell.storage).run_erasures(CHILD).await.unwrap().into_values().next().unwrap();
     assert!(outcome.patched > 0 && outcome.punctured > 0,
         "the ended parent's file, which a root it keeps for the child pins, is punctured: {outcome:?}");
@@ -961,14 +961,14 @@ async fn one_row_of_many_erased() -> (Cell, MultiDatabase, Stored) {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put_many(1, 1..=4096)).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     let mut data = published_data(&writer).await;
     assert_eq!(data.len(), 1, "one flush publishes one file");
     let data = data.remove(0);
     assert!(data.pages > 4, "a file of 4096 rows spans many pages: {}", data.pages);
     cell.at(2_000);
     writer.transact(&erase(2, 7)).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     (cell, writer, data)
 }
 
@@ -1231,7 +1231,7 @@ async fn a_writers_head_follows_successors_across_its_own_flushes_and_roots() {
     assert!(!writer.head().catalog.successors().none_apply(), "the opened head follows successors");
     for key in 1..=3u8 {
         writer.transact(&put(key, i64::from(key), "stepped")).await.unwrap();
-        writer.retained_root(None).await.unwrap();
+        writer.forks().retained_root(None).await.unwrap();
         assert!(!writer.head().catalog.successors().none_apply(), "the head after root {key} still follows successors");
     }
 }
@@ -1309,11 +1309,11 @@ async fn erased_from_a_small_file(cell: &Cell) -> (MultiDatabase, Stored) {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put_many(1, 1..=3)).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     let data = published_data(&writer).await.remove(0);
     cell.at(2_000);
     writer.transact(&erase(2, 1)).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     (writer, data)
 }
 
@@ -1391,9 +1391,9 @@ async fn a_native_erase_of_every_id_type_leaves_its_rows_absent_and_the_audit_fi
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         writer.transact(&put_ids(1, &[matching.clone(), vec![kept.clone()]].concat())).await.unwrap();
-        writer.retained_root(None).await.unwrap();
+        writer.forks().retained_root(None).await.unwrap();
         writer.transact(&request(2, Op::Erase { table: table(), ids: matching.clone(), permit_digest: None })).await.unwrap();
-        writer.retained_root(None).await.unwrap();
+        writer.forks().retained_root(None).await.unwrap();
         assert_eq!(visible_docs(&writer).await, 1, "{kind}: only the row the erase left reads");
 
         let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
@@ -1411,14 +1411,14 @@ async fn a_predicate_erase_over_string_ids_erases_every_row_in_its_range_and_the
     let (_, matching, kept) = ids_of_every_type().remove(1);
     writer.transact(&put_ids(1, &[matching, vec![kept]].concat())).await.unwrap();
     writer.transact(&erasable(2)).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     let predicate = crate::EraseRows {
         selector: crate::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
         ..adapter_erase(9, IssuerAndDescendants)
     };
     crate::erase_rows(&mut writer, predicate).await.unwrap();
     assert_eq!(visible_docs(&writer).await, 1, "the three string ids in the range read absent");
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
 
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
@@ -1468,14 +1468,14 @@ async fn an_adapter_erase_by_typed_id_erases_every_id_type_reports_what_it_resol
         let mut writer = cell.writer(DATABASE, 1).await;
         writer.transact(&put_ids(1, &[matching.clone(), vec![kept]].concat())).await.unwrap();
         writer.transact(&erasable(2)).await.unwrap();
-        writer.retained_root(None).await.unwrap();
+        writer.forks().retained_root(None).await.unwrap();
         let absent = crate::EraseKey::Id(EntityId::String("never put".into()));
         let keys = matching.iter().cloned().map(crate::EraseKey::Id).chain([absent.clone()]).collect();
 
         let erased = crate::erase_rows(&mut writer, keys_erase(9, keys)).await.unwrap();
         assert_eq!((erased.resolved, erased.unmatched.clone()), (matching.len() as u64, vec![absent]), "{kind}");
         assert_eq!(visible_docs(&writer).await, 1, "{kind}: every resolved row reads absent");
-        writer.retained_root(None).await.unwrap();
+        writer.forks().retained_root(None).await.unwrap();
         let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
         assert_eq!(outcome.audit, Some(EraseAudit::default()), "{kind}: {outcome:?}");
     }
@@ -1546,7 +1546,7 @@ async fn an_adapter_erase_by_key_erases_an_entity_deleted_and_compacted_into_his
 
     let erased = crate::erase_rows(&mut writer, keys_erase(9, vec![crate::EraseKey::Bytes(b"gone".to_vec())])).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched.len()), (1, 0), "{erased:?}");
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     assert_eq!(visible_docs_at(&cell.reader(DATABASE).await, before_the_delete).await, 1, "no version of the erased entity reads");
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
@@ -1560,20 +1560,20 @@ async fn an_adapter_erase_by_a_key_its_issuer_never_held_erases_a_childs_row_und
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&erasable(1)).await.unwrap();
     parent.transact(&put_ids(2, &[EntityId::String("kept".into())])).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
     child.transact(&put_ids(3, &[EntityId::String("child-only".into())])).await.unwrap();
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
     assert_eq!(visible_docs(&child).await, 2);
     cell.at(3_000);
 
     let key = crate::EraseKey::Bytes(b"child-only".to_vec());
     let erased = crate::erase_rows(&mut parent, keys_erase(9, vec![key.clone()])).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched), (0, vec![key]), "the issuer holds none of it");
-    parent.retained_root(None).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1, "the child's row reads absent");
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
@@ -1672,7 +1672,7 @@ async fn a_predicate_erase_erases_a_row_deleted_and_compacted_into_history() {
 
     let erased = crate::erase_rows(&mut writer, predicate_erase(9, b"s", b"t")).await.unwrap();
     assert_eq!(erased.resolved, 1, "{erased:?}");
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     assert_eq!(visible_docs_at(&cell.reader(DATABASE).await, before_the_delete).await, 1, "no version of the deleted row reads");
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
@@ -1710,13 +1710,13 @@ async fn a_family_with_rows_in_range() -> (Cell, MultiDatabase, MultiDatabase) {
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&erasable(1)).await.unwrap();
     parent.transact(&put_ids(2, &[EntityId::String("sa".into()), EntityId::String("z".into())])).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
     child.transact(&put_ids(3, &[EntityId::String("sb".into()), EntityId::String("y".into())])).await.unwrap();
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
     assert_eq!(visible_docs(&child).await, 4);
     cell.at(3_000);
     (cell, parent, child)
@@ -1743,8 +1743,8 @@ async fn a_predicate_erase_hides_a_fork_childs_own_rows_in_range_and_its_key_is_
     assert!(resolutions.has_writer(CHILD), "the child's writer recorded its resolution");
     assert!(!predicate_key_destroyed(&cell, 9).await);
 
-    child.retained_root(None).await.unwrap();
-    parent.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
@@ -1757,7 +1757,7 @@ async fn the_job_resolves_a_childs_root_cut_before_the_erase_and_keeps_the_key_u
     let (cell, mut parent, child) = a_family_with_rows_in_range().await;
     drop(child);
     let erased = crate::erase_rows(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
-    parent.retained_root(None).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
     let position = erased.basis.position();
 
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
@@ -1770,7 +1770,7 @@ async fn the_job_resolves_a_childs_root_cut_before_the_erase_and_keeps_the_key_u
 
     let mut child = cell.writer(CHILD, 2).await;
     child.refresh_ledgers_now().await.unwrap();
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     assert!(predicate_key_destroyed(&cell, 9).await, "the child's writer resolved, so the key is spent");
 }
@@ -1784,13 +1784,13 @@ async fn a_family_whose_parent_holds_no_row_in_range() -> (Cell, MultiDatabase, 
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&erasable(1)).await.unwrap();
     parent.transact(&put_ids(2, &[EntityId::String("z".into())])).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
     child.transact(&put_ids(3, &[EntityId::String("sb".into()), EntityId::String("y".into())])).await.unwrap();
-    let early = child.retained_root(None).await.unwrap();
+    let early = child.forks().retained_root(None).await.unwrap();
     assert_eq!(visible_docs(&child).await, 3);
     cell.at(3_000);
     (cell, parent, child, early)
@@ -1807,8 +1807,8 @@ async fn a_predicate_that_names_no_row_of_its_issuer_erases_the_rows_a_fork_chil
     cell.past_lease();
     child.refresh_ledgers().await.unwrap();
     assert_eq!(visible_docs(&child).await, 2, "the child's own sb reads absent before any job");
-    child.retained_root(None).await.unwrap();
-    parent.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&erased.basis.position()).unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     assert!(outcome.reached.contains(&CHILD), "the job rewrote the child's files: {outcome:?}");
@@ -1822,12 +1822,12 @@ async fn a_fork_cut_below_a_predicate_erase_after_its_key_is_destroyed_reads_wit
     let erased = crate::erase_rows(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     cell.past_lease();
     child.refresh_ledgers().await.unwrap();
-    child.retained_root(None).await.unwrap();
-    parent.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&erased.basis.position()).unwrap();
     assert!(predicate_key_destroyed(&cell, 9).await);
 
-    child.fork(rtdb_lineage::LineageDbId(NINTH), early_at).await.unwrap();
+    child.forks().fork(rtdb_lineage::LineageDbId(NINTH), early_at).await.unwrap();
     cell.child_for(NINTH, CHILD, early_at, early_root).await;
     let fork = cell.reader(NINTH).await;
     assert_eq!(visible_docs(&fork).await, 2, "the fork at the child's root cut before the erase reads z and y, and no sb");
@@ -1867,7 +1867,7 @@ async fn a_disposal_records_the_ended_childs_resolution_and_then_the_predicate_k
 
     Collector::over(&cell.storage).dispose(ended).await.unwrap();
     assert!(resolved(&cell, position, CHILD, erased.system_time).await, "the disposal resolved the child from the root its ended log is held at");
-    parent.retained_root(None).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     assert!(predicate_key_destroyed(&cell, 9).await, "the disposed child counts through its recorded resolution");
 }
@@ -1916,7 +1916,7 @@ async fn an_erased_store_keys_nomination_is_erased_punctured_and_audited_with_it
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     put_store_keys(&mut writer, &[b"ssn:123-45-6789", b"other"]).await;
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     assert_eq!(store_keys_listed(&writer).await.len(), 2);
     let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
     let nominations: Vec<Stored> = catalog.tries(&store_keys_table()).await.unwrap().descriptors().iter()
@@ -1926,7 +1926,7 @@ async fn an_erased_store_keys_nomination_is_erased_punctured_and_audited_with_it
     let erase = request(3, Op::Erase { table: store_table(), ids: vec![EntityId::Binary(b"ssn:123-45-6789".to_vec())], permit_digest: None });
     writer.transact(&erase).await.unwrap();
     assert_eq!(store_keys_listed(&writer).await, vec![b"other".to_vec()], "the erased key is listed nowhere");
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
 
     let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
@@ -1974,7 +1974,7 @@ async fn an_erase_by_the_parent_of_a_capped_fork_keeps_the_parents_version_above
     assert_eq!(visible_docs(&child).await, 2);
     cell.at(30);
     parent.transact(&erase(4, 3)).await.unwrap();
-    parent.retained_root(None).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
 
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
@@ -1992,7 +1992,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "erased")).await.unwrap();
     writer.transact(&put(2, 2, "kept")).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
     let descriptors = catalog.tries(&table()).await.unwrap().descriptors().to_vec();
     assert_eq!(descriptors.len(), 1, "one flush publishes one file");
@@ -2001,7 +2001,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     let others = original.metadata.iter().chain(original.artefacts.iter().filter_map(|artefact| artefact.object.as_ref())).count();
     cell.at(2_000);
     writer.transact(&erase(3, 1)).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
 
     // A successor of the issuer's erase on the metadata, scoped where no reader follows it, with nothing punctured.
@@ -2037,7 +2037,7 @@ async fn build_history(cell: &Cell, writer: &mut MultiDatabase) {
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
         .expect("the root offers the artefact");
     assert_eq!(writer.accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
 }
 
 /// The entity histories `file` carries.
@@ -2054,26 +2054,26 @@ async fn a_derived_file_published_after_a_patch_stays_in_the_view_is_built_once_
     writer.transact(&put(1, 1, "erased first")).await.unwrap();
     writer.transact(&put(2, 2, "erased second")).await.unwrap();
     writer.transact(&put(3, 3, "kept")).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     build_history(&cell, &mut writer).await;
     assert_eq!(histories(&followed_file(&cell.reader(DATABASE).await).await.0), 1);
 
     cell.at(2_000);
     writer.transact(&erase(4, 1)).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     let first = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().last().unwrap();
     assert_eq!(first.audit, Some(EraseAudit::default()),
         "the history built over the erased row is dropped and punctured in the pass that patches its file: {first:?}");
     assert_eq!(histories(&followed_file(&cell.reader(DATABASE).await).await.0), 0);
 
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     build_history(&cell, &mut writer).await;
     assert_eq!(histories(&followed_file(&cell.reader(DATABASE).await).await.0), 1, "the history published after the patch is read");
     assert!(history_request(&cell, &writer).await.is_none(), "so it is not built again");
 
     cell.at(3_000);
     writer.transact(&erase(5, 2)).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     let second = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().last().unwrap();
     assert_eq!(second.audit, Some(EraseAudit::default()),
         "the second erase drops and punctures the history its view shows, which is all its audit reads: {second:?}");
@@ -2088,10 +2088,10 @@ async fn an_erase_pass_whose_audit_budget_is_spent_still_patches_a_patch_page_it
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "erased first")).await.unwrap();
     writer.transact(&put(2, 2, "erased second")).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     cell.at(2_000);
     writer.transact(&erase(3, 1)).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     let (followed, _) = followed_file(&cell.reader(DATABASE).await).await;
     let overlay = followed.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|sealed| sealed.overlay.clone())
@@ -2105,7 +2105,7 @@ async fn an_erase_pass_whose_audit_budget_is_spent_still_patches_a_patch_page_it
 
     cell.at(3_000);
     writer.transact(&erase(4, 2)).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     let spent = cell.storage.clone().with_erase_audit_pages(0);
     let unfinished = Collector::over(&spent).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(unfinished.code, "rtdb.multi/erase-audit-unfinished", "{unfinished:?}");
@@ -2121,10 +2121,10 @@ async fn the_audit_reads_a_search_run_its_artefact_names_and_refuses_one_named_n
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "erased")).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     cell.at(2_000);
     writer.transact(&erase(2, 1)).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let slug = writer.head().catalog.table_catalog().entry(&table()).unwrap().slug.clone();
@@ -2166,7 +2166,7 @@ async fn an_adapter_erase_of_one_key_leaves_every_other_key_of_its_table_readabl
     assert_eq!((erased.resolved, erased.unmatched.len()), (2, 0), "{erased:?}");
     assert_eq!((visible_docs(&writer).await, visible_adapter_rows(&writer).await), (3, 3),
         "only the String and Binary rows the erased bytes spell are erased");
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     let reader = cell.reader(DATABASE).await;
     assert_eq!((visible_docs(&reader).await, visible_adapter_rows(&reader).await), (3, 3), "and so they read once published");
 }
@@ -2179,16 +2179,16 @@ async fn a_second_erase_reaching_a_page_an_earlier_erase_patched_patches_its_pat
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "erased first")).await.unwrap();
     writer.transact(&put(2, 2, "erased second")).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     cell.at(2_000);
     writer.transact(&erase(3, 1)).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1, "the first erase's patch holds the second row");
 
     cell.at(3_000);
     writer.transact(&erase(4, 2)).await.unwrap();
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     let outcomes = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     let outcome = outcomes.values().last().unwrap();
     assert!(outcome.patched > 0, "{outcome:?}");
@@ -2250,16 +2250,16 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "erased by the parent")).await.unwrap();
     parent.transact(&put(2, 2, "erased by the child")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
     let data = published_data(&parent).await.remove(0);
-    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
     parent.transact(&erase(3, 1)).await.unwrap();
-    parent.retained_root(None).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
     child.transact(&erase(4, 2)).await.unwrap();
-    child.retained_root(None).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
 
     // The child's swap on the shared file's keyring is held after it read the leaf, while the parent's pass runs whole.
     *hold.lock().unwrap() = Some(ring_name(&data));
@@ -2470,7 +2470,7 @@ async fn collection_retires_the_original_and_its_patches_once_compaction_superse
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     assert!(patches(&cell, DATABASE).await > 0, "the erase wrote its patches");
     drain(&cell, DATABASE, &mut writer, 10).await;
-    writer.retained_root(None).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
     for step in 1..4 {
         cell.at(10_000 + step * 60_000_005);
         collect_all(&cell).await;
@@ -2507,7 +2507,7 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "erased")).await.unwrap();
     parent.flush().await.unwrap();
-    let (at, root) = parent.newest_retained_publish(None).map(|(_, through, root)| (through, root)).unwrap();
+    let (at, root) = parent.fork_history().newest_retained_publish(None).map(|(_, through, root)| (through, root)).unwrap();
     let mut pinned = published_data(&parent).await;
     assert_eq!(pinned.len(), 1, "one flush publishes one file");
     let pinned = pinned.remove(0);
@@ -2517,7 +2517,7 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
 
     cell.at(2_000);
     parent.transact(&erase(20, 1)).await.unwrap();
-    parent.retained_root(None).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
     crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
@@ -2532,12 +2532,12 @@ async fn a_disposed_issuer_with_a_fork_child() -> Cell {
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "erased")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     cell.at(2_000);
     parent.transact(&erase(2, 1)).await.unwrap();
-    parent.retained_root(None).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
     drop(parent);
     Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
     cell

@@ -14,12 +14,12 @@ use uuid::Uuid;
 use logkeeper_contract::{Digest32, Head, Lsn, Record as LogRecord, Versioned, chain_step, leaf_digest};
 use rtdb_log::DatabaseLog;
 
-use super::{MultiDatabase, roots::{ColdImage, ColdRoot}, seat::{checked_head, log_anomaly, write_anomaly}};
+use super::{fork::{ForkHistory, Forks}, roots::{ColdImage, ColdRoot}, seat::{checked_head, log_anomaly, write_anomaly}};
 use rtdb_log::db_log::next;
 
 use crate::replay::Committed;
 
-/// What [`MultiDatabase::restore_to`] did: the time the database now reads as of, the root published through `at`
+/// What [`Forks::restore_to`] did: the time the database now reads as of, the root published through `at`
 /// that the restore started from, whose top-page digest is `root`, and the fork that keeps the head from before the
 /// restore, with the name the control plane binds it to. A restore at the head's own time changes nothing, keeps
 /// nothing and reports that time.
@@ -31,7 +31,7 @@ pub struct Restored {
     pub kept: Option<KeptFork>,
 }
 
-impl MultiDatabase {
+impl Forks<'_> {
     /// Restores this database in place to system time `time` in its restorable range.
     ///
     /// The writer flushes and publishes its head and then appends `Restored`: from that record on, every batch after
@@ -40,19 +40,19 @@ impl MultiDatabase {
     /// With `keep_undone`, the name for a fork that keeps the undone head, the same record pins that head's root for
     /// the fork, whose database is derived from this one, the name and the head it keeps, so there is never a kept fork
     /// without its name and two restores keeping one name keep two forks. A retry of a restore that landed reads its
-    /// fork from [`MultiDatabase::last_restored`]. The control plane binds the name to it, refusing a name another
+    /// fork from [`ForkHistory::last_restored`]. The control plane binds the name to it, refusing a name another
     /// database holds, and creates its log from the root, as for any fork.
     /// It is an append under the writer's own turn, with no seal: a writer whose segment is fenced is refused before any
     /// effect, and it holds the database for the whole restore, so no write interleaves with it. To park the database
     /// afterwards, the caller runs `restore_to`, then [`MultiDatabase::park_cold`], then [`MultiDatabase::seal_parked`].
-    /// A parked database restores with [`MultiDatabase::restore_cold`] instead.
-    /// Refuses `rtdb/history-window` below [`MultiDatabase::restorable_range`], `rtdb/restore-unflushed` (Busy)
+    /// A parked database restores with [`Forks::restore_cold`] instead.
+    /// Refuses `rtdb/history-window` below [`ForkHistory::restorable_range`], `rtdb/restore-unflushed` (Busy)
     /// when rows remain above the flushed head, `rtdb/name-taken` (Conflict) when an earlier restore's kept fork still
     /// pinned here holds the name, and `rtdb/fold-meta-full` (Busy) when the fork-pin budget is full.
     pub async fn restore_to(&mut self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
         Box::pin(async move {
-            self.refresh().await?;
-            let writer_epoch = self.authority()?;
+            self.database.refresh().await?;
+            let writer_epoch = self.database.authority()?;
             let point = match self.flushed_point(time).await? {
                 Undo::Nothing(unchanged) => return Ok(unchanged),
                 Undo::Above(point) => point,
@@ -61,26 +61,26 @@ impl MultiDatabase {
             if let Some(kept) = &kept {
                 point.head.meta.apply(FoldMetaEffect::ForkPinned { child: kept.child.into_bytes(), pin: PinnedRoot { at: point.at, root: point.root } })?;
             }
-            let position = crate::head::batch_at(&point.head, &self.buffers, point.cap).await?;
+            let position = crate::head::batch_at(&point.head, &self.database.buffers, point.cap).await?;
             let record = Record::Restored { cap: point.cap.0, position, at: point.at, root: point.root, kept: kept.clone() };
-            self.append_control(writer_epoch, record).await?;
-            self.register_roots(writer_epoch, None).await?;
+            self.database.append_control(writer_epoch, record).await?;
+            self.database.register_roots(writer_epoch, None).await?;
             // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
-            if let Err(error) = self.publish_catalog(writer_epoch).await {
+            if let Err(error) = self.database.publish_catalog(writer_epoch).await {
                 tracing::warn!(code = %error.code, "The publish after a restore did not finish; the next flush publishes the caps");
             }
             Ok(Restored { cap: point.cap, at: point.at, root: point.root, kept })
         }).await
     }
 
-    /// The head a restore to `time` undoes, flushed and published as [`MultiDatabase::fork_point`] leaves it, with no
+    /// The head a restore to `time` undoes, flushed and published as [`Forks::fork_point`] leaves it, with no
     /// row above its root: the only head a `Restored` is appended from.
     async fn flushed_point(&mut self, time: Timestamp) -> Result<Undo> {
         let point = self.fork_point(time).await?;
         let Some(cap) = point.cap else {
             return Ok(Undo::Nothing(Restored { cap: time, at: point.at, root: point.root, kept: None }));
         };
-        let head = self.state().transactions.head().clone();
+        let head = self.database.state().transactions.head().clone();
         if head.cut().basis.position() > point.at || !head.live().last_writes().is_empty() {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/restore-unflushed",
                 "Rows remain above the restore's flush; restore again"));
@@ -92,14 +92,14 @@ impl MultiDatabase {
     /// holds the name and is still pinned here; whether any other database holds it only the control plane can see,
     /// and it checks that when it binds the name.
     fn kept_fork(&self, name: String, at: u64) -> Result<KeptFork> {
-        let meta = &self.state().transactions.head().meta;
+        let meta = &self.database.state().transactions.head().meta;
         let taken = meta.lineage().restores().iter().filter_map(|restore| restore.kept)
             .any(|child| meta.lineage().kept_name(&child) == Some(name.as_str()) && meta.retention().fork_pin(&child).is_some());
         if taken {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken",
                 "An earlier restore's kept fork still holds this name"));
         }
-        Ok(KeptFork { child: kept_id(self.options.database, &name, at), name })
+        Ok(KeptFork { child: kept_id(self.database.options.database, &name, at), name })
     }
 
     /// Restores a parked database in place to system time `time` with one CAS and nothing woken (SPEC r4 §3.3 restore,
@@ -109,14 +109,14 @@ impl MultiDatabase {
     /// extended by it, so Logkeeper's re-root basis binds the new root to the parked one; a head whose basis does not
     /// admit its `through` and chain is refused `rtdb/fence-certificate`.
     ///
-    /// A hot database restores with [`MultiDatabase::restore_to`] under its writer instead; this refuses
+    /// A hot database restores with [`Forks::restore_to`] under its writer instead; this refuses
     /// `rtdb/restore-awake` (Conflict) on a head that is not `Cold`, and `rtdb/head-moved` when the head moved after it
     /// was read. A kept fork of the undone head is the control plane's to take first, from the same `Cold` root.
-    /// Refuses `rtdb/history-window` below [`MultiDatabase::restorable_range`]; at or past the head's own time it
+    /// Refuses `rtdb/history-window` below [`ForkHistory::restorable_range`]; at or past the head's own time it
     /// changes nothing and returns the head as it was.
     pub async fn restore_cold(&mut self, log: &DatabaseLog, time: Timestamp) -> Result<(Versioned<Head>, Restored)> {
         Box::pin(async move {
-            if self.writer.is_some() {
+            if self.database.writer.is_some() {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake", "A writer restores with restore_to"));
             }
             let head = log.head().await.map_err(log_anomaly)?;
@@ -134,21 +134,21 @@ impl MultiDatabase {
             let ColdRoot::Root(parked) = ColdImage::of_head(root, parked_basis.clone(), through, last_masking).decode()? else {
                 return Err(Anomaly::unsupported("rtdb/restore-unrooted", "A database restores only once it has a root of its own"));
             };
-            let state = Committed::from_cold(self.options.database, &self.catalogs, &ColdRoot::Root(parked.clone())).await?;
-            self.install_committed(state);
-            let from = self.restorable_range().await?.from;
+            let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, &ColdRoot::Root(parked.clone())).await?;
+            self.database.install_committed(state);
+            let from = self.database.fork_history().restorable_range().await?.from;
             if time < from {
                 return Err(super::fork::before_history(from));
             }
             let unchanged = Restored { cap: time, at: parked.root_publish.through.0, root: parked.root_publish.root, kept: None };
-            let state = self.state();
+            let state = self.database.state();
             let current = state.transactions.head().clone();
             if time >= current.meta.head().system_time {
                 return Ok((head, unchanged));
             }
             let at = next(through)?;
             let restore = rtdb_index::fold_meta::Restore {
-                position: crate::head::batch_at(&current, &self.buffers, time).await?,
+                position: crate::head::batch_at(&current, &self.database.buffers, time).await?,
                 cap: time,
                 at: state.coordinates.position(at)?,
                 through: parked.root_publish.through.0,
@@ -159,7 +159,7 @@ impl MultiDatabase {
                 cap: time.0, position: restore.position, at: restore.through, root: restore.root, kept: None,
             };
             let restored = current.restored(restore)?;
-            let state = self.committed.as_mut().ok_or_else(super::no_writer)?;
+            let state = self.database.committed.as_mut().ok_or_else(super::no_writer)?;
             state.transactions.rebase(restored)?;
             state.head = at;
             // The record lives only folded into the root, so the chain links its plaintext in place of a stored frame.
@@ -168,12 +168,12 @@ impl MultiDatabase {
             let folded = LogRecord::masking(bytes::Bytes::from(plaintext));
             let restored_chain = chain_step(&log_chain, &folded);
             let writer_epoch = super::WriterEpoch { epoch: rtdb_log::db_log::Epoch(head.version.0) };
-            let root = self.cut_root(writer_epoch, at, chain, at).await?;
+            let root = self.database.cut_root(writer_epoch, at, chain, at).await?;
             let sealed = log.heads.seal(&log.db, head.version, root.reroot(restored_chain, vec![leaf_digest(&folded)])?).await
                 .map_err(write_anomaly)?.into_head();
             let image = ColdImage::of_cold_head(&sealed.value)
                 .ok_or_else(|| Anomaly::fault("rtdb/restore-head", "A cold restore's seal installed no Cold head"))?;
-            super::roots::put_cold(self.store.as_ref(), self.options.database, writer_epoch.epoch.0, &image).await?;
+            super::roots::put_cold(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &image).await?;
             Ok((sealed, Restored { cap: time, ..unchanged }))
         }).await
     }
@@ -181,33 +181,35 @@ impl MultiDatabase {
     /// Installs this database's newest root object, a root it cut or the birth root it was created with, as the head a
     /// read of a parked database answers from. A database opened without a seat holds an empty head until then.
     pub async fn load_newest_root(&mut self) -> Result<()> {
-        let image = super::roots::newest_object(self.store.as_ref(), self.options.database).await?
+        let image = super::roots::newest_object(self.database.store.as_ref(), self.database.options.database).await?
             .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb/no-root", "The database has no root object"))?;
         self.install_cold(&image).await
     }
 
-    /// [`MultiDatabase::load_newest_root`] for the birth root this database was created with.
+    /// [`Forks::load_newest_root`] for the birth root this database was created with.
     pub async fn load_birth_root(&mut self) -> Result<()> {
-        let image = super::roots::object_at(self.store.as_ref(), self.options.database, Lsn(0)).await?;
+        let image = super::roots::object_at(self.database.store.as_ref(), self.database.options.database, Lsn(0)).await?;
         self.install_cold(&image).await
     }
 
     async fn install_cold(&mut self, image: &ColdImage) -> Result<()> {
-        let state = Committed::from_cold(self.options.database, &self.catalogs, &image.decode()?).await?;
-        self.install_committed(state);
+        let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, &image.decode()?).await?;
+        self.database.install_committed(state);
         Ok(())
     }
+}
 
+impl ForkHistory<'_> {
     /// The system time of the newest batch at or below `position`, a restore's cap or a cut: the time a change feed
     /// reports the restore went back to, and the time a `seal_terminal` expects at its cut. `None` where no batch at or
     /// below `position` assigned one, position zero included.
     pub async fn restore_cap_time(&self, position: u64) -> Result<Option<Timestamp>> {
-        crate::head::recorded_time(self.state().transactions.head(), &self.buffers, position).await
+        crate::head::recorded_time(self.database.state().transactions.head(), &self.database.buffers, position).await
     }
 
     /// The head's last restore, from its fold.
     pub fn last_restored(&self) -> Option<Restored> {
-        let meta = &self.state().transactions.head().meta;
+        let meta = &self.database.state().transactions.head().meta;
         meta.lineage().restores().last().map(|restore| Restored {
             cap: restore.cap, at: restore.through, root: restore.root,
             kept: restore.kept.and_then(|child| Some(KeptFork { child: Uuid::from_bytes(child), name: meta.lineage().kept_name(&child)?.to_owned() })),

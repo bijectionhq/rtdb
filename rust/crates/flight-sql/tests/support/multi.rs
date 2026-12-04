@@ -176,7 +176,7 @@ impl Running {
 
     /// Flushes `name`'s head into a published root, so later reads find its rows in published files.
     pub async fn flush(&self, name: &str) {
-        self.serving(name).database().lock().await.retained_root(None).await.unwrap();
+        self.serving(name).database().lock().await.forks().retained_root(None).await.unwrap();
     }
 
     /// Runs every compaction `name`'s root offers, as its job loop would.

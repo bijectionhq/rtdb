@@ -146,8 +146,8 @@ async fn replaying_child_until(
     let (cell, mut parent, bound_at) = bound().await;
     parent.source_ingest().ingest(IngestBatch { bound_at, rows, end }).await.unwrap();
     erase(&mut parent).await;
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     let binding = SourceBinding { snapshot_until, ..binding(child.database_id()) };
@@ -265,8 +265,8 @@ async fn a_fresh_snapshot_after_a_stream_reinsert_of_an_erased_id_reads_it_as_pr
     let rows = pg_rows(stream(30), &[1], "reinserted");
     child.source_ingest().ingest(IngestBatch { bound_at, rows, end: pg_at(PgPosition::Stream { lsn: 31 }) }).await.unwrap();
 
-    let (at, root) = child.retained_root(None).await.unwrap();
-    child.fork(rtdb_lineage::LineageDbId(GRANDCHILD), at).await.unwrap();
+    let (at, root) = child.forks().retained_root(None).await.unwrap();
+    child.forks().fork(rtdb_lineage::LineageDbId(GRANDCHILD), at).await.unwrap();
     cell.child_for(GRANDCHILD, CHILD, at, root).await;
     let mut grandchild = cell.writer(GRANDCHILD, 1).await;
     let binding = binding(grandchild.database_id());

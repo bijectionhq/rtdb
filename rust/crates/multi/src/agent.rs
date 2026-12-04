@@ -744,7 +744,7 @@ async fn restore_mark(database: &MultiDatabase, before: usize, as_of_micros: i64
         return Ok(None);
     };
     let (cap, at) = (newest.position, newest.at);
-    let cap_time_micros = database.restore_cap_time(cap).await?.map(|time| time.0);
+    let cap_time_micros = database.fork_history().restore_cap_time(cap).await?.map(|time| time.0);
     Ok(Some(RestoreMark { cap, at, cap_time_micros }))
 }
 
@@ -820,7 +820,7 @@ impl Storage for NodeStorage {
             let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
             // The scratch opening has no fold to count restores in: a restore that sealed a new head is new.
             let before = log.head().await.ok().map(|head| head.version);
-            let (after, _) = database.restore_cold(&log, Timestamp(as_of_micros)).await?;
+            let (after, _) = database.forks().restore_cold(&log, Timestamp(as_of_micros)).await?;
             let restored = before != Some(after.version);
             restore_mark(&database, if restored { 0 } else { usize::MAX }, as_of_micros).await
         })
@@ -829,7 +829,7 @@ impl Storage for NodeStorage {
     fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let mut database = self.agent()?.databases.reader_database(LineageDbId(parent.0)).await?;
-            let basis = database.cold_fork_point(child.0, fork_from(at)).await?;
+            let basis = database.forks().cold_fork_point(child.0, fork_from(at)).await?;
             let cold = basis.cold(window.of(basis.point.window))?;
             // Before the child's `Log::adopt`: its failover finds the fork root by digest.
             let buffers = self.agent()?.databases.storage().buffers();
@@ -841,8 +841,8 @@ impl Storage for NodeStorage {
     fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>> {
         Box::pin(async move {
             let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
-            database.load_newest_root().await?;
-            Ok(database.restore_cap_time(position).await?.map(|time| time.0))
+            database.forks().load_newest_root().await?;
+            Ok(database.fork_history().restore_cap_time(position).await?.map(|time| time.0))
         })
     }
 
@@ -867,7 +867,7 @@ impl Storage for NodeStorage {
         Box::pin(async move {
             let (cold, basis) = match &durable {
                 DurablePoint::Checkpoint(checkpoint) => {
-                    self.agent()?.databases.reader_database(LineageDbId(lost.0)).await?.fork_lost(checkpoint, successor.0).await?
+                    self.agent()?.databases.reader_database(LineageDbId(lost.0)).await?.forks().fork_lost(checkpoint, successor.0).await?
                 }
                 DurablePoint::Fork { .. } | DurablePoint::Empty => {
                     let agent = self.agent()?;
@@ -883,7 +883,7 @@ impl Storage for NodeStorage {
     fn birth_cut(&self, db: Db) -> Fut<'_, SurvivingCut> {
         Box::pin(async move {
             let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
-            database.load_birth_root().await?;
+            database.forks().load_birth_root().await?;
             let cut = database.head().cut();
             let position = cut.basis.position();
             Ok(SurvivingCut { position, time_micros: (position > 0).then_some(cut.system_time.0) })
@@ -914,7 +914,7 @@ impl Storage for NodeStorage {
         Box::pin(async move {
             let agent = self.agent()?;
             let mut database = agent.databases.reader_database(LineageDbId(db.0)).await?;
-            database.load_newest_root().await?;
+            database.forks().load_newest_root().await?;
             let Some((binding, start)) = SourceStart::running(&database.head().meta) else { return Ok(SourcePoll::Unbound) };
             let factory = agent.sources.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
             Ok(match factory.upstream_past(&binding, start.cursor.as_ref()).await? {
@@ -1002,8 +1002,8 @@ impl Writer for NodeWriter {
         Box::pin(async move {
             let mut database = self.serving.database().lock().await;
             let before = database.head().meta.lineage().restores().len();
-            if !database.last_restored().is_some_and(|done| done.cap.0 == as_of_micros) {
-                database.restore_to(Timestamp(as_of_micros), None).await?;
+            if !database.fork_history().last_restored().is_some_and(|done| done.cap.0 == as_of_micros) {
+                database.forks().restore_to(Timestamp(as_of_micros), None).await?;
             }
             restore_mark(&database, before, as_of_micros).await
         })
@@ -1012,7 +1012,7 @@ impl Writer for NodeWriter {
     fn fork_root(&self, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let mut database = self.serving.database().lock().await;
-            let basis = database.fork_root(child.0, fork_from(at)).await?;
+            let basis = database.forks().fork_root(child.0, fork_from(at)).await?;
             drop(database);
             let cold = basis.cold(window.of(basis.point.window))?;
             // Before the child's `Log::adopt`: its failover finds the fork root by digest. A restore's kept fork comes
@@ -1026,7 +1026,7 @@ impl Writer for NodeWriter {
     fn cut_time(&self, position: u64) -> Fut<'_, Option<i64>> {
         Box::pin(async move {
             let database = self.serving.database().lock().await;
-            Ok(database.restore_cap_time(position).await?.map(|time| time.0))
+            Ok(database.fork_history().restore_cap_time(position).await?.map(|time| time.0))
         })
     }
 
@@ -1057,7 +1057,7 @@ impl Writer for NodeWriter {
     fn restore_points(&self) -> Fut<'_, RestorePoints> {
         Box::pin(async move {
             let database = self.serving.database().lock().await;
-            let range = database.restorable_range().await?;
+            let range = database.fork_history().restorable_range().await?;
             Ok(RestorePoints {
                 readable_floor: ReadableFloor { system_time_micros: database.history_floor().0, history_window_secs: database.history_window().as_secs() },
                 restorable: RestorableRange { from_micros: range.from.0, through_micros: range.through.0 },

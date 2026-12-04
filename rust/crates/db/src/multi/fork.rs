@@ -78,86 +78,58 @@ pub async fn close_fork_edge(storage: &crate::DomainStorage, parent: Uuid, child
     Ok(())
 }
 
-impl MultiDatabase {
+pub struct Forks<'a> {
+    pub(super) database: &'a mut MultiDatabase,
+}
 
+impl MultiDatabase {
+    pub fn forks(&mut self) -> Forks<'_> {
+        Forks { database: self }
+    }
+}
+
+pub struct ForkHistory<'a> {
+    pub(super) database: &'a MultiDatabase,
+}
+
+impl MultiDatabase {
+    pub fn fork_history(&self) -> ForkHistory<'_> {
+        ForkHistory { database: self }
+    }
+}
+
+impl Forks<'_> {
     /// The newest published root at or before `at` (the head, flushed, when `None`) that is still retained, and its
     /// top-page digest. Nothing holds it: a fork holds the root it reads through its edge.
     pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, Digest)> {
         Box::pin(async move {
-            self.refresh().await?;
-            let writer_epoch = self.authority()?;
+            self.database.refresh().await?;
+            let writer_epoch = self.database.authority()?;
             if at.is_none() {
-                while self.flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
-                if !self.state().transactions.head().live().last_writes().is_empty() {
+                while self.database.flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
+                if !self.database.state().transactions.head().live().last_writes().is_empty() {
                     return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/retained-root", "Rows remain unflushed at the head"));
                 }
                 // A definition or control record since the newest root is in no root until one is cut through it.
-                self.publish_catalog(writer_epoch).await?;
+                self.database.publish_catalog(writer_epoch).await?;
             }
-            let (_, through, root) = self.newest_retained_publish(at).ok_or_else(basis_retired)?;
+            let (_, through, root) = self.database.fork_history().newest_retained_publish(at).ok_or_else(basis_retired)?;
             Ok((through, root))
         }).await
     }
 
-    pub(super) fn newest_retained_publish(&self, at: Option<u64>) -> Option<(Lsn, u64, Digest)> {
-        self.newest_retained(at).map(|(lsn, root_publish)| (lsn, root_publish.through.0, root_publish.root))
-    }
-
-    /// The newest retained `RootPublish` at or before `at`, and where it is in the log.
-    fn newest_retained(&self, at: Option<u64>) -> Option<(Lsn, &RootPublish)> {
-        let state = self.state();
-        let fits = |through: u64| at.is_none_or(|at| through <= at);
-        let retained = state.records.iter().enumerate().filter_map(|(offset, record)| match record {
-            Record::RootPublish(root_publish) => Some((Lsn(state.floor.0 + offset as u64), root_publish)),
-            _ => None,
-        });
-        let recovery = state.root_publishes.iter()
-            .flat_map(|(previous, newest)| previous.iter().chain(std::iter::once(newest)))
-            .map(|root_published| (root_published.at, &root_published.root_publish));
-        retained.chain(recovery)
-            .filter(|(lsn, root_publish)| *lsn >= state.log_floor && fits(root_publish.through.0))
-            .max_by_key(|(lsn, root_publish)| (root_publish.through.0, *lsn))
-    }
-
-    /// Registers the newest published root and every root a fork child pins with the domain's collector, and `extra`
-    /// with them: a cut registers its root before appending its `RootPublish`, so no collection pass sees the root's
-    /// objects unregistered. No older root is current (IDEAL §1): a read on one restarts on the newest once a file it
-    /// needs has gone, and a fork holds the root it reads through its edge.
-    pub(super) async fn register_roots(&self, writer_epoch: WriterEpoch, extra: Option<&RootPublish>) -> Result<()> {
-        let state = self.state();
-        let registered = |root_publish: &RootPublish| (root_publish.through.0, root_publish.root);
-        let roots: BTreeSet<_> = state.root_publishes.iter().map(|(_, newest)| registered(&newest.root_publish)).collect();
-        let pending = extra.map(registered);
-        let pins = state.transactions.head().meta.retention().fork_pins()
-            .map(|(child, pin)| RegisteredPin { child: Uuid::from_bytes(child), root: (pin.at, pin.root) })
-            .collect();
-        crate::domain::register_roots(self.store.as_ref(), self.options.database, writer_epoch.epoch, roots, pending, pins).await
-    }
-
-    /// The system times a fork or restore of this database may be taken at, through its head, from the later of its
-    /// history floor and the time of its first batch at or above its store history floor: a fork earlier than either
-    /// would claim history its files no longer hold.
-    /// Reads the folded head and its batch times, with no flush and no hold.
-    pub async fn restorable_range(&self) -> Result<RestorableRange> {
-        let head = self.state().transactions.head().clone();
-        let through = head.meta.head().system_time;
-        let floor = self.state().store_purge_floor.max(head.meta.store().history_floor());
-        let store_from = crate::head::first_batch_time_from(&head, &self.buffers, floor).await?.unwrap_or(through);
-        Ok(RestorableRange { from: head.catalog.fold().read_floor().max(store_from), through })
-    }
-
     /// Where a fork or restore at system time `time` starts: the newest root, flushed and published through the head
-    /// and held as [`MultiDatabase::retained_root`] holds it, read as of `time` when `time` is below the root's head.
+    /// and held as [`Forks::retained_root`] holds it, read as of `time` when `time` is below the root's head.
     /// A restore reads it to find the root it goes back over. Refuses `rtdb/history-window` below
-    /// [`MultiDatabase::restorable_range`].
+    /// [`ForkHistory::restorable_range`].
     pub async fn fork_point(&mut self, time: Timestamp) -> Result<ForkPoint> {
         Box::pin(async move {
-            let from = self.restorable_range().await?.from;
+            let from = self.database.fork_history().restorable_range().await?.from;
             if time < from {
                 return Err(before_history(from));
             }
             let (at, root) = self.retained_root(None).await?;
-            let head = self.state().transactions.head();
+            let head = self.database.state().transactions.head();
             if head.cut().basis.position() > at {
                 return Err(Anomaly::fault("rtdb/fork-root-behind", "The fork's root does not reach the head it was cut through"));
             }
@@ -174,13 +146,13 @@ impl MultiDatabase {
     /// file remains.
     pub async fn settle_fork_caps(&mut self) -> Result<bool> {
         Box::pin(async move {
-            let Some(at) = self.state().transactions.head().meta.lineage().fork_caps().iter().map(|cap| cap.at).max() else { return Ok(false) };
-            let writer_epoch = self.authority()?;
-            let catalog = std::sync::Arc::clone(&self.state().transactions.head().catalog);
+            let Some(at) = self.database.state().transactions.head().meta.lineage().fork_caps().iter().map(|cap| cap.at).max() else { return Ok(false) };
+            let writer_epoch = self.database.authority()?;
+            let catalog = std::sync::Arc::clone(&self.database.state().transactions.head().catalog);
             if rtdb_maintenance::capped_files_remain(&catalog, at).await? {
                 return Ok(true);
             }
-            self.append_control(writer_epoch, Record::ForkMaterialized { at }).await?;
+            self.database.append_control(writer_epoch, Record::ForkMaterialized { at }).await?;
             Ok(false)
         }).await
     }
@@ -188,23 +160,23 @@ impl MultiDatabase {
     /// Pins the root at `at` for `child` and appends `Fork`; a repeat for the same child returns its first pin.
     pub async fn fork(&mut self, child: LineageDbId, at: u64) -> Result<(u64, Digest)> {
         Box::pin(async move {
-            self.refresh().await?;
-            let writer_epoch = self.authority()?;
-            if crate::domain::disposed(self.store.as_ref(), child.0).await? {
+            self.database.refresh().await?;
+            let writer_epoch = self.database.authority()?;
+            if crate::domain::disposed(self.database.store.as_ref(), child.0).await? {
                 return Err(Anomaly::incorrect("rtdb/fork-child-disposed", "The fork child has been disposed"));
             }
-            if let Some(pin) = self.state().transactions.head().meta.retention().fork_pin(child.0.as_bytes()) {
+            if let Some(pin) = self.database.state().transactions.head().meta.retention().fork_pin(child.0.as_bytes()) {
                 return if pin.at == at { Ok((pin.at, pin.root)) } else { Err(fork_conflict()) };
             }
-            let (through, root) = match self.newest_retained_publish(Some(at)) {
+            let (through, root) = match self.database.fork_history().newest_retained_publish(Some(at)) {
                 Some((_, through, root)) if through == at => (through, root),
                 _ => return Err(basis_retired()),
             };
             // A full pin budget refuses `Busy` here, rather than wedge every replay on a record that cannot fold.
             let pin = PinnedRoot { at: through, root };
-            self.state().transactions.head().meta.apply(FoldMetaEffect::ForkPinned { child: child.0.into_bytes(), pin })?;
-            self.append_control(writer_epoch, Record::Fork { child: child.0, at: through, root }).await?;
-            self.register_roots(writer_epoch, None).await?;
+            self.database.state().transactions.head().meta.apply(FoldMetaEffect::ForkPinned { child: child.0.into_bytes(), pin })?;
+            self.database.append_control(writer_epoch, Record::Fork { child: child.0, at: through, root }).await?;
+            self.database.register_roots(writer_epoch, None).await?;
             Ok((through, root))
         }).await
     }
@@ -212,20 +184,71 @@ impl MultiDatabase {
     /// Appends `ForkReleased` for every pinned child that has a registered root of its own or has been disposed: the
     /// child's own roots then reach what it inherited, or nothing needs it, so the pin need not keep the parent root.
     pub(super) async fn release_forks(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
-        let children: Vec<Uuid> = self.state().transactions.head().meta.retention().fork_pins().map(|(child, _)| Uuid::from_bytes(child)).collect();
+        let children: Vec<Uuid> = self.database.state().transactions.head().meta.retention().fork_pins().map(|(child, _)| Uuid::from_bytes(child)).collect();
         let mut released = false;
         for child in children {
-            let store = self.store.as_ref();
+            let store = self.database.store.as_ref();
             if crate::domain::disposed(store, child).await? || crate::domain::has_registered_root(store, child).await? {
-                self.append_control(writer_epoch, Record::ForkReleased { child }).await?;
+                self.database.append_control(writer_epoch, Record::ForkReleased { child }).await?;
                 released = true;
             }
         }
         if released {
-            self.register_roots(writer_epoch, None).await?;
-            self.collect_or_warn().await;
+            self.database.register_roots(writer_epoch, None).await?;
+            self.database.collect_or_warn().await;
         }
         Ok(())
+    }
+}
+
+impl<'a> ForkHistory<'a> {
+    pub(super) fn newest_retained_publish(&self, at: Option<u64>) -> Option<(Lsn, u64, Digest)> {
+        self.newest_retained(at).map(|(lsn, root_publish)| (lsn, root_publish.through.0, root_publish.root))
+    }
+
+    /// The newest retained `RootPublish` at or before `at`, and where it is in the log.
+    fn newest_retained(&self, at: Option<u64>) -> Option<(Lsn, &'a RootPublish)> {
+        let state = self.database.state();
+        let fits = |through: u64| at.is_none_or(|at| through <= at);
+        let retained = state.records.iter().enumerate().filter_map(|(offset, record)| match record {
+            Record::RootPublish(root_publish) => Some((Lsn(state.floor.0 + offset as u64), root_publish)),
+            _ => None,
+        });
+        let recovery = state.root_publishes.iter()
+            .flat_map(|(previous, newest)| previous.iter().chain(std::iter::once(newest)))
+            .map(|root_published| (root_published.at, &root_published.root_publish));
+        retained.chain(recovery)
+            .filter(|(lsn, root_publish)| *lsn >= state.log_floor && fits(root_publish.through.0))
+            .max_by_key(|(lsn, root_publish)| (root_publish.through.0, *lsn))
+    }
+
+    /// The system times a fork or restore of this database may be taken at, through its head, from the later of its
+    /// history floor and the time of its first batch at or above its store history floor: a fork earlier than either
+    /// would claim history its files no longer hold.
+    /// Reads the folded head and its batch times, with no flush and no hold.
+    pub async fn restorable_range(&self) -> Result<RestorableRange> {
+        let head = self.database.state().transactions.head().clone();
+        let through = head.meta.head().system_time;
+        let floor = self.database.state().store_purge_floor.max(head.meta.store().history_floor());
+        let store_from = crate::head::first_batch_time_from(&head, &self.database.buffers, floor).await?.unwrap_or(through);
+        Ok(RestorableRange { from: head.catalog.fold().read_floor().max(store_from), through })
+    }
+}
+
+impl MultiDatabase {
+    /// Registers the newest published root and every root a fork child pins with the domain's collector, and `extra`
+    /// with them: a cut registers its root before appending its `RootPublish`, so no collection pass sees the root's
+    /// objects unregistered. No older root is current (IDEAL §1): a read on one restarts on the newest once a file it
+    /// needs has gone, and a fork holds the root it reads through its edge.
+    pub(super) async fn register_roots(&self, writer_epoch: WriterEpoch, extra: Option<&RootPublish>) -> Result<()> {
+        let state = self.state();
+        let registered = |root_publish: &RootPublish| (root_publish.through.0, root_publish.root);
+        let roots: BTreeSet<_> = state.root_publishes.iter().map(|(_, newest)| registered(&newest.root_publish)).collect();
+        let pending = extra.map(registered);
+        let pins = state.transactions.head().meta.retention().fork_pins()
+            .map(|(child, pin)| RegisteredPin { child: Uuid::from_bytes(child), root: (pin.at, pin.root) })
+            .collect();
+        crate::domain::register_roots(self.store.as_ref(), self.options.database, writer_epoch.epoch, roots, pending, pins).await
     }
 }
 
@@ -237,7 +260,7 @@ pub enum ForkFrom {
     Position(u64),
 }
 
-impl MultiDatabase {
+impl Forks<'_> {
     /// The root a fork of `child` of this awake database inherits, cut `from` (SPEC r4 §3.3 fork step 3), with its
     /// writer: the newest retained root when it reaches the cut, else the root of a flush through the head. The parent
     /// keeps writing throughout, and nothing parks it.
@@ -247,46 +270,46 @@ impl MultiDatabase {
     /// then the root is chosen and recorded on the edge, which alone pins it in collection until the edge closes
     /// ([`close_fork_edge`]). A repeat keeps the edge and adds the root it reads.
     /// The child's basis names the checkpoint the chosen root's object carries ([`ForkOrigin`]).
-    /// Refuses as [`MultiDatabase::cold_fork_point`] does, and [`FORK_UNCHECKPOINTED`] when the chosen root's object is
+    /// Refuses as [`Forks::cold_fork_point`] does, and [`FORK_UNCHECKPOINTED`] when the chosen root's object is
     /// a cold re-root's, which no checkpoint names.
     pub async fn fork_root(&mut self, child: Uuid, from: ForkFrom) -> Result<ForkOrigin> {
         Box::pin(async move {
-            let rolled = match self.roll().await? {
+            let rolled = match self.database.roll().await? {
                 super::seat::Roll::InPlace(end) => Some(end),
                 super::seat::Roll::NotDue | super::seat::Roll::Fenced => None,
                 super::seat::Roll::Lost => return Err(super::no_writer()),
             };
-            self.refresh().await?;
-            self.authority()?;
+            self.database.refresh().await?;
+            self.database.authority()?;
             let from = match (from, rolled) {
-                (ForkFrom::Head, Some(end)) => ForkFrom::Position(self.state().coordinates.position(end)?),
+                (ForkFrom::Head, Some(end)) => ForkFrom::Position(self.database.state().coordinates.position(end)?),
                 (from, _) => from,
             };
-            let depth = child_depth(&self.state().transactions.head().meta)?;
+            let depth = child_depth(&self.database.state().transactions.head().meta)?;
             let cap = self.fork_cap(from).await?;
-            let newest = self.newest_retained_publish(None).map(|(_, through, root)| (through, root));
-            crate::domain::open_edge(self.store.as_ref(), self.options.database, child, (self.clock)().0, newest).await?;
-            let reaching = self.newest_retained(None)
+            let newest = self.database.fork_history().newest_retained_publish(None).map(|(_, through, root)| (through, root));
+            crate::domain::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, newest).await?;
+            let reaching = self.database.fork_history().newest_retained(None)
                 .filter(|(_, root_publish)| cap.is_some_and(|cap| cap <= root_publish.t_through))
                 .map(|(_, root_publish)| (root_publish.through.0, root_publish.root));
             let (at, root) = match reaching {
                 Some(reaching) => reaching,
                 None => self.retained_root(None).await?,
             };
-            let (_, root_publish) = self.newest_retained(Some(at))
+            let (_, root_publish) = self.database.fork_history().newest_retained(Some(at))
                 .filter(|(_, root_publish)| (root_publish.through.0, root_publish.root) == (at, root))
                 .ok_or_else(basis_retired)?;
             let t_through = root_publish.t_through;
-            crate::domain::root_edge(self.store.as_ref(), self.options.database, child, at, root).await?;
-            let parent = self.root_checkpoint(self.state().coordinates.lsn(at)?).await?;
-            let window = self.state().transactions.head().meta.retention().readable_window();
+            crate::domain::root_edge(self.database.store.as_ref(), self.database.options.database, child, at, root).await?;
+            let parent = self.root_checkpoint(self.database.state().coordinates.lsn(at)?).await?;
+            let window = self.database.state().transactions.head().meta.retention().readable_window();
             Ok(ForkOrigin { point: ForkPoint { at, root, cap: cap.filter(|cap| *cap < t_through), depth, window }, parent })
         }).await
     }
 
     /// The checkpoint this database's root object at `through` carries: the one its flush took there.
     async fn root_checkpoint(&self, through: Lsn) -> Result<Checkpoint> {
-        let image = super::roots::object_at(self.store.as_ref(), self.options.database, through).await?;
+        let image = super::roots::object_at(self.database.store.as_ref(), self.database.options.database, through).await?;
         match image.basis {
             RootBasis::Checkpoint(checkpoint) if checkpoint.root == root_digest(&image.root) => Ok(*checkpoint),
             RootBasis::Checkpoint(_) => Err(Anomaly::fault("rtdb/root-mismatch", "A root object's checkpoint names other root bytes")),
@@ -313,10 +336,10 @@ impl MultiDatabase {
     /// `Fork { durable, cap: durable.through }`.
     pub async fn fork_lost(&mut self, durable: &Checkpoint, child: Uuid) -> Result<(ColdImage, RootBasis)> {
         Box::pin(async move {
-            if Uuid::from_u128(durable.db.db.0) != self.options.database {
+            if Uuid::from_u128(durable.db.db.0) != self.database.options.database {
                 return Err(Anomaly::fault("rtdb/fork-parent", "A loss successor inherits another database's root"));
             }
-            let image = super::roots::object_at(self.store.as_ref(), self.options.database, durable.through).await?;
+            let image = super::roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through).await?;
             if root_digest(&image.root) != durable.root {
                 return Err(Anomaly::fault("rtdb/root-mismatch", "The lost database's root object is not the root its checkpoint names"));
             }
@@ -324,21 +347,21 @@ impl MultiDatabase {
             let point = self.fork_over(root, child, ForkFrom::Head).await?;
             let basis = ForkOrigin { point, parent: durable.clone() };
             // The successor continues the lost database's history, so it keeps its window.
-            let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.options.database }, point.window)?;
-            super::roots::put_birth_root(self.store.as_ref(), child, &cold).await?;
+            let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?;
+            super::roots::put_birth_root(self.database.store.as_ref(), child, &cold).await?;
             Ok((cold, basis.basis()))
         }).await
     }
 
-    /// [`MultiDatabase::fork_cold`] up to the child's root: the edge and the point over this parked database's newest
+    /// [`Forks::fork_cold`] up to the child's root: the edge and the point over this parked database's newest
     /// root, whose `window` is this database's, for a creator that resolves the child's window over it and then calls
     /// [`ForkOrigin::cold`].
     /// Refuses `rtdb/fork-unrooted` for a database with no root of its own, [`FORK_UNCHECKPOINTED`] when that root is a
-    /// cold re-root's, `rtdb/history-window` for a cut below its [`MultiDatabase::restorable_range`], and
+    /// cold re-root's, `rtdb/history-window` for a cut below its [`ForkHistory::restorable_range`], and
     /// `rtdb/fork-depth` when the child would be deeper than eight forks.
     pub async fn cold_fork_point(&mut self, child: Uuid, from: ForkFrom) -> Result<ForkOrigin> {
         Box::pin(async move {
-            let image = super::roots::newest_object(self.store.as_ref(), self.options.database).await?.ok_or_else(unrooted)?;
+            let image = super::roots::newest_object(self.database.store.as_ref(), self.database.options.database).await?.ok_or_else(unrooted)?;
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
             let parent = self.root_checkpoint(root.through).await?;
             let point = self.fork_over(root, child, from).await?;
@@ -351,26 +374,26 @@ impl MultiDatabase {
         let depth = root.depth.checked_add(1).filter(|depth| *depth <= rtdb_index::fold_meta::MAX_FORK_DEPTH)
             .ok_or_else(rtdb_index::fold_meta::fork_too_deep)?;
         let point = (root.root_publish.through.0, root.root_publish.root);
-        crate::domain::open_edge(self.store.as_ref(), self.options.database, child, (self.clock)().0, Some(point)).await?;
-        crate::domain::root_edge(self.store.as_ref(), self.options.database, child, point.0, point.1).await?;
-        let state = crate::replay::Committed::from_cold(self.options.database, &self.catalogs, &ColdRoot::Root(root)).await?;
-        self.install_committed(state);
+        crate::domain::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, Some(point)).await?;
+        crate::domain::root_edge(self.database.store.as_ref(), self.database.options.database, child, point.0, point.1).await?;
+        let state = crate::replay::Committed::from_cold(self.database.options.database, &self.database.catalogs, &ColdRoot::Root(root)).await?;
+        self.database.install_committed(state);
         let cap = self.fork_cap(from).await?;
-        let window = self.state().transactions.head().meta.retention().readable_window();
+        let window = self.database.state().transactions.head().meta.retention().readable_window();
         Ok(ForkPoint { at: point.0, root: point.1, cap, depth, window })
     }
 
     /// The system time a fork cut `from` reads its inherited root as of: none at or past the head. Refuses
-    /// `rtdb/history-window` below [`MultiDatabase::restorable_range`].
+    /// `rtdb/history-window` below [`ForkHistory::restorable_range`].
     async fn fork_cap(&self, from: ForkFrom) -> Result<Option<Timestamp>> {
-        let head = self.state().transactions.head().clone();
+        let head = self.database.state().transactions.head().clone();
         let time = match from {
             ForkFrom::Head => return Ok(None),
             ForkFrom::AsOf(time) => time,
             ForkFrom::Position(position) if position >= head.cut().basis.position() => return Ok(None),
-            ForkFrom::Position(position) => crate::head::batch_time(&head, &self.buffers, position).await?,
+            ForkFrom::Position(position) => crate::head::batch_time(&head, &self.database.buffers, position).await?,
         };
-        let range = self.restorable_range().await?;
+        let range = self.database.fork_history().restorable_range().await?;
         if time < range.from {
             return Err(before_history(range.from));
         }

@@ -9,12 +9,12 @@ use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::{FoldMetaEffect, HeldPin};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 
-use super::{MultiDatabase, fork::basis_retired};
+use super::fork::{ForkHistory, Forks, basis_retired};
 
-impl MultiDatabase {
+impl Forks<'_> {
     /// Pins this database's history from `time` under `name` until `expires`. A repeat with the same name and time
     /// keeps the later expiry.
-    /// Refuses `basis-retired` below [`MultiDatabase::restorable_range`] or past the head, `PIN_OUT_OF_WINDOW` for an
+    /// Refuses `basis-retired` below [`ForkHistory::restorable_range`] or past the head, `PIN_OUT_OF_WINDOW` for an
     /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_index::fold_meta::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
     /// time, and `Overloaded{pins}` once the database's pin quota is full.
     pub async fn pin_time(&mut self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HeldPin> {
@@ -23,16 +23,16 @@ impl MultiDatabase {
 
     async fn pin_from(&mut self, name: &str, time: Timestamp, expires: Timestamp, after: Option<u64>) -> Result<HeldPin> {
         Box::pin(async move {
-            self.refresh().await?;
-            let writer_epoch = self.authority()?;
-            let range = self.restorable_range().await?;
+            self.database.refresh().await?;
+            let writer_epoch = self.database.authority()?;
+            let range = self.database.fork_history().restorable_range().await?;
             if time < range.from || time > range.through {
                 return Err(basis_retired());
             }
             let effect = FoldMetaEffect::Pin { name: name.to_owned(), time, expires, at: None, after };
-            let pinned = self.state().transactions.head().meta.apply(effect)?;
+            let pinned = self.database.state().transactions.head().meta.apply(effect)?;
             let held = pinned.pin(name).ok_or_else(|| Anomaly::incorrect("rtdb/pin-expiry", "The pin would expire before it is held"))?;
-            self.append_control(writer_epoch, Record::HistoryPin { name: name.to_owned(), time: time.0, expires: held.expires.0, after }).await?;
+            self.database.append_control(writer_epoch, Record::HistoryPin { name: name.to_owned(), time: time.0, expires: held.expires.0, after }).await?;
             Ok(held)
         }).await
     }
@@ -41,35 +41,25 @@ impl MultiDatabase {
     /// changes nothing.
     pub async fn release_pin(&mut self, name: &str) -> Result<()> {
         Box::pin(async move {
-            self.refresh().await?;
-            if self.live_pin(&self.state().transactions.head().meta, name).is_none() {
+            self.database.refresh().await?;
+            if self.live_pin(&self.database.state().transactions.head().meta, name).is_none() {
                 return Ok(());
             }
-            let writer_epoch = self.authority()?;
-            self.append_control(writer_epoch, Record::HistoryPinReleased { name: name.to_owned() }).await
+            let writer_epoch = self.database.authority()?;
+            self.database.append_control(writer_epoch, Record::HistoryPinReleased { name: name.to_owned() }).await
         }).await
-    }
-
-    /// The system time of this database's batch at `basis`; refuses `basis-retired` for a basis of another
-    /// database id or past the head.
-    pub async fn basis_time(&self, basis: Basis) -> Result<Timestamp> {
-        let head = self.state().transactions.head().clone();
-        if basis.database_id() != self.database_id() || basis.position() > head.cut().basis.position() {
-            return Err(basis_retired());
-        }
-        crate::head::batch_time(&head, &self.buffers, basis.position()).await
     }
 
     /// Holds this database's history from the batch at `after` until `until`, for a change-feed consumer: a pin named
     /// `name`, which expires as any pin does once the folded keeper-witnessed lower bound reaches `until`.
     /// Returns the cut of the hold's record, after `after`; a repeat with the same name and `after` returns that same
     /// cut and appends nothing, so a retried hold is idempotent.
-    /// Refuses as [`MultiDatabase::pin_time`] does, and `rtdb/pin-conflict` for a name held from another `after`, matched
+    /// Refuses as [`Forks::pin_time`] does, and `rtdb/pin-conflict` for a name held from another `after`, matched
     /// exactly rather than by the cursor's batch time.
     pub async fn hold_feed(&mut self, name: &str, after: u64, until: Timestamp) -> Result<rtdb_index::head::Cut> {
-        self.refresh().await?;
-        let time = self.basis_time(Basis::new(self.database_id(), after)).await?;
-        let held = match self.head().meta.pin(name) {
+        self.database.refresh().await?;
+        let time = self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after)).await?;
+        let held = match self.database.head().meta.pin(name) {
             Some(held) if held.after != Some(after) => {
                 return Err(Anomaly::incorrect(rtdb_types::PIN_CONFLICT, "The hold id names a hold from another cursor")
                     .with_context("pin", name.into()));
@@ -77,16 +67,28 @@ impl MultiDatabase {
             Some(held) => held,
             None => {
                 self.pin_from(name, time, until, Some(after)).await?;
-                self.head().meta.pin(name).ok_or_else(pin_unknown)?
+                self.database.head().meta.pin(name).ok_or_else(pin_unknown)?
             }
         };
         let at = held.at.ok_or_else(|| Anomaly::fault("rtdb/pin-position", "A logged pin carries its record's position"))?;
-        let system_time = crate::head::batch_time(&self.head(), &self.buffers, at).await?;
-        Ok(rtdb_index::head::Cut { basis: Basis::new(self.database_id(), at), system_time })
+        let system_time = crate::head::batch_time(&self.database.head(), &self.database.buffers, at).await?;
+        Ok(rtdb_index::head::Cut { basis: Basis::new(self.database.database_id(), at), system_time })
     }
 }
 
-impl MultiDatabase {
+impl ForkHistory<'_> {
+    /// The system time of this database's batch at `basis`; refuses `basis-retired` for a basis of another
+    /// database id or past the head.
+    pub async fn basis_time(&self, basis: Basis) -> Result<Timestamp> {
+        let head = self.database.state().transactions.head().clone();
+        if basis.database_id() != self.database.database_id() || basis.position() > head.cut().basis.position() {
+            return Err(basis_retired());
+        }
+        crate::head::batch_time(&head, &self.database.buffers, basis.position()).await
+    }
+}
+
+impl Forks<'_> {
     /// The pin `name` while it is live by this database's folded witness ([`rtdb_index::fold_meta::FoldMeta::live_pins`]).
     fn live_pin(&self, meta: &rtdb_index::fold_meta::FoldMeta, name: &str) -> Option<HeldPin> {
         meta.live_pins(None).find_map(|(held, pin)| (held == name).then_some(pin))

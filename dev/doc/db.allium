@@ -3521,7 +3521,7 @@ rule ForkDepthBounded {
     -- A fork child is one fork deeper than its parent, as the parent's fold carries it: a child woken and forked again before it cut a root of its own counts its own fork.
     -- The depth is a fold field, so a replay from any root keeps it, and opening a root whose depth is not its fold's is a fault.
     -- A fork deeper than eight is refused `rtdb/fork-depth`; a restore reads a fork point but forks nothing, and is not refused.
-    -- See: index/src/fold_meta/fork_child.rs, db/src/multi/fork.rs (MultiDatabase::fork_root, cold_fork_point, fork_cold)
+    -- See: index/src/fold_meta/fork_child.rs, db/src/multi/fork.rs (Forks::fork_root, cold_fork_point, fork_cold)
     when: ForkRequested(parent, child)
 
     requires: parent.fold_meta.fork_depth + 1 <= 8
@@ -3625,7 +3625,7 @@ rule WriterCoversRolledSegments {
 
 deferred restored -- see: ../../rust/crates/index/src/fold_meta/restore.rs
   -- A fold restored in place to its batch at a position and time (RestoreInPlace).
-  -- See: index/src/fold_meta/restore.rs (FoldMeta::restored), index/src/head.rs (HeadState::restored), db/src/multi/restore.rs (MultiDatabase::restore_to)
+  -- See: index/src/fold_meta/restore.rs (FoldMeta::restored), index/src/head.rs (HeadState::restored), db/src/multi/restore.rs (Forks::restore_to)
 
 deferred write_root -- see: ../../rust/crates/replication/src/flush.rs
   -- Write the pages the catalog named since the previous root, ending with its top page named for `through`, and return the root an RootPublish names.

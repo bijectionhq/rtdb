@@ -239,7 +239,7 @@ impl Placed {
 
     /// Flushes every row of `name`'s head into a published root, which also names every definition since the last one.
     pub async fn flush(&self, name: &str) {
-        self.serving(name).database().lock().await.retained_root(None).await.unwrap();
+        self.serving(name).database().lock().await.forks().retained_root(None).await.unwrap();
     }
 
     /// Builds, in this process, every compaction and artefact `name`'s newest root offers, pass after pass until a pass

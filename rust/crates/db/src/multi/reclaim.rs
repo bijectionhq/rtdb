@@ -25,9 +25,9 @@ impl MultiDatabase {
     pub async fn reclaim_keys(&mut self) -> Result<ReclaimedKeys> {
         Box::pin(async move {
             let reclaimed = async {
-                self.settle_fork_caps().await?;
+                self.forks().settle_fork_caps().await?;
                 let writer_epoch = self.authority()?;
-                self.release_forks(writer_epoch).await?;
+                self.forks().release_forks(writer_epoch).await?;
                 // An idle database flushes nothing, so only this names a published rewrite or moves its pages along.
                 self.publish_catalog(writer_epoch).await?;
                 self.revoke_inherited().await?;

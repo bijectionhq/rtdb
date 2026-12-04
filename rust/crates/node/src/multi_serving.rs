@@ -1205,7 +1205,7 @@ impl TimedStore for MultiServing {
 #[async_trait]
 impl Lifecycle for MultiServing {
     async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_index::head::Cut> {
-        self.serve(async { self.database.lock().await.hold_feed(&name, after, until).await }).await
+        self.serve(async { self.database.lock().await.forks().hold_feed(&name, after, until).await }).await
     }
 
     async fn erase_rows(&self, request: rtdb_db::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows> {
@@ -2252,7 +2252,7 @@ mod tests {
         clock.store(20, Ordering::Relaxed);
         let second = writer.transact(write(2, "two", None), &cancellation).await.unwrap();
         writer.database().lock().await.set_history_window(Duration::from_micros(5)).await.unwrap();
-        writer.database().lock().await.retained_root(None).await.unwrap();
+        writer.database().lock().await.forks().retained_root(None).await.unwrap();
         let floor = writer.database().lock().await.history_floor();
         assert!(first.system_time < floor && floor <= second.system_time, "the floor trails the root by the window");
         clock.store(30, Ordering::Relaxed);
@@ -2278,11 +2278,11 @@ mod tests {
         let now = || Timestamp(clock.load(Ordering::Relaxed));
         let cancellation = CancellationToken::new();
         let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
-        writer.database().lock().await.retained_root(None).await.unwrap();
+        writer.database().lock().await.forks().retained_root(None).await.unwrap();
         let six_days = i64::try_from(Duration::from_secs(6 * 24 * 60 * 60).as_micros()).unwrap();
         clock.store(first.system_time.0 + six_days, Ordering::Relaxed);
         writer.transact(write(2, "two", None), &cancellation).await.unwrap();
-        writer.database().lock().await.retained_root(None).await.unwrap();
+        writer.database().lock().await.forks().retained_root(None).await.unwrap();
         assert!(writer.database().lock().await.history_floor() <= first.system_time);
 
         for at in [At::Exactly(first.basis), At::AsOf(first.system_time)] {
@@ -2303,7 +2303,7 @@ mod tests {
         clock.store(20, Ordering::Relaxed);
         writer.transact(write(2, "two", None), &cancellation).await.unwrap();
         writer.database().lock().await.set_history_window(Duration::from_micros(5)).await.unwrap();
-        writer.database().lock().await.retained_root(None).await.unwrap();
+        writer.database().lock().await.forks().retained_root(None).await.unwrap();
         assert!(writer.database().lock().await.history_floor() > first.system_time);
 
         let reads = || Reads::Tables(vec![TableRef::new("public", "notes")]);
@@ -2367,7 +2367,7 @@ mod tests {
         clock.store(20, Ordering::Relaxed);
         let second = writer.transact(write(2, "two", None), &cancellation).await.unwrap();
         writer.database().lock().await.set_history_window(Duration::from_micros(5)).await.unwrap();
-        writer.database().lock().await.retained_root(None).await.unwrap();
+        writer.database().lock().await.forks().retained_root(None).await.unwrap();
         clock.store(30, Ordering::Relaxed);
         writer.transact(write(3, "three", None), &cancellation).await.unwrap();
 
@@ -2431,7 +2431,7 @@ mod tests {
     async fn rewrite_erasures(cell: &TestCell, id: Uuid, writer: &MultiServing) {
         let dispatcher = no_workers(cell);
         let mut database = writer.database().lock().await;
-        database.retained_root(None).await.unwrap();
+        database.forks().retained_root(None).await.unwrap();
         let root = database.job_root().unwrap();
         for request in cell.storage().compaction_requests(id, root).await.unwrap() {
             if let Some(reply @ rtdb_maintenance::jobs::JobReply::Built(_)) = dispatcher.dispatch(request.clone()).await.unwrap() {
@@ -2447,7 +2447,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         let written = writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap().basis;
         writer.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
-        writer.database().lock().await.retained_root(None).await.unwrap();
+        writer.database().lock().await.forks().retained_root(None).await.unwrap();
         let erased = writer.transact(erase_note(3, 1), &cancellation).await.unwrap().basis;
         assert!(notes_tainted(&writer).await, "the flushed file still holds the erased row");
         (cell, Uuid::from_u128(1), writer, written, erased)
@@ -2627,8 +2627,8 @@ mod tests {
         let shared = parent.transact(note(1, 1, "pii"), &cancellation).await.unwrap().basis;
         parent.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
         let mut parent = parent.database().lock().await;
-        let (at, root) = parent.retained_root(None).await.unwrap();
-        parent.fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
+        let (at, root) = parent.forks().retained_root(None).await.unwrap();
+        parent.forks().fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_db::ForkCut::Head, rtdb_db::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await, Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
@@ -2666,8 +2666,8 @@ mod tests {
         parent.transact(single(1, Op::CreateCustodyGroup { group }), &cancellation).await.unwrap();
         parent.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
         let mut parent = parent.database().lock().await;
-        let (at, root) = parent.retained_root(None).await.unwrap();
-        parent.fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
+        let (at, root) = parent.forks().retained_root(None).await.unwrap();
+        parent.forks().fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_db::ForkCut::Head, rtdb_db::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
         let mut protected = note(3, 1, "revoked");
@@ -2709,8 +2709,8 @@ mod tests {
         parent.transact(single(1, Op::CreateCustodyGroup { group }), &cancellation).await.unwrap();
         parent.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
         let mut parent = parent.database().lock().await;
-        let (at, root) = parent.retained_root(None).await.unwrap();
-        parent.fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
+        let (at, root) = parent.forks().retained_root(None).await.unwrap();
+        parent.forks().fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_db::ForkCut::Head, rtdb_db::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
         let mut protected = note(3, 1, "revoked");
@@ -2751,8 +2751,8 @@ mod tests {
         let mut parent = parent.database().lock().await;
         let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
         parent.transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-        let (at, root) = parent.retained_root(None).await.unwrap();
-        parent.fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
+        let (at, root) = parent.forks().retained_root(None).await.unwrap();
+        parent.forks().fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_db::ForkCut::Head, rtdb_db::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
         let own = child.transact(note(5, 3, "own"), &cancellation).await.unwrap().basis;
@@ -2781,7 +2781,7 @@ mod tests {
         rows[0].protected_columns = vec!["secret".into()];
         rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
         let written = writer.transact(protected, &cancellation).await.unwrap().basis;
-        writer.database().lock().await.retained_root(None).await.unwrap();
+        writer.database().lock().await.forks().retained_root(None).await.unwrap();
         let mut database = writer.database().lock().await;
         let inventory_sha256 = database.head().meta.custody_inventory(group).unwrap().sha256;
         database.transact(&single(3, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
@@ -2799,8 +2799,8 @@ mod tests {
         let cancellation = CancellationToken::new();
         parent.transact(note(1, 2, "kept"), &cancellation).await.unwrap();
         let mut parent = parent.database().lock().await;
-        let (at, root) = parent.retained_root(None).await.unwrap();
-        parent.fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
+        let (at, root) = parent.forks().retained_root(None).await.unwrap();
+        parent.forks().fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_db::ForkCut::Head, rtdb_db::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await, Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
@@ -2822,8 +2822,8 @@ mod tests {
         let cancellation = CancellationToken::new();
         parent.transact(note(1, 2, "kept"), &cancellation).await.unwrap();
         let mut parent = parent.database().lock().await;
-        let (at, root) = parent.retained_root(None).await.unwrap();
-        parent.fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
+        let (at, root) = parent.forks().retained_root(None).await.unwrap();
+        parent.forks().fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_db::ForkCut::Head, rtdb_db::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await, Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
@@ -2862,8 +2862,8 @@ mod tests {
             parent.transact(note(1, 1, "pii"), &cancellation).await.unwrap();
         }
         parent.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
-        let (at, root) = parent.database().lock().await.retained_root(None).await.unwrap();
-        parent.database().lock().await.fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
+        let (at, root) = parent.database().lock().await.forks().retained_root(None).await.unwrap();
+        parent.database().lock().await.forks().fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_db::ForkCut::Head, rtdb_db::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = cell.writer(child_id, 1).await;
         let child = MultiServing::new(if custody { child.with_row_custody().unwrap() } else { child }, Arc::clone(&cell.memory));
@@ -2879,7 +2879,7 @@ mod tests {
         let view = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
         assert_eq!(opened_titles(view, &cell).await.unwrap().len(), 3, "the child leases the keys of every row it reads");
         cell.advance_lease(L_KEY / 2);
-        child.database().lock().await.retained_root(None).await.unwrap();
+        child.database().lock().await.forks().retained_root(None).await.unwrap();
         (cell, parent, child)
     }
 
@@ -2987,7 +2987,7 @@ mod tests {
         let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
         writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap();
         writer.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
-        writer.database().lock().await.retained_root(None).await.unwrap();
+        writer.database().lock().await.forks().retained_root(None).await.unwrap();
         writer.transact(erase_note(3, 1), &cancellation).await.unwrap();
         let objects = || async {
             raw.list(Some(&rtdb_storage::ObjectKey::new("~objects").unwrap())).await.unwrap().into_iter().map(|object| object.key)
@@ -3447,14 +3447,14 @@ mod tests {
         assert_eq!(origins, vec![(b"k".to_vec(), crate::serving::AdapterOrigin { database: None, position: second.basis.position() })],
             "the visible version's own write position");
 
-        driver.database.lock().await.restore_to(first.system_time, None).await.unwrap();
+        driver.database.lock().await.forks().restore_to(first.system_time, None).await.unwrap();
         let restored = driver.adapter_changes(request(second.basis.position(), None), &cancel).await.unwrap();
         let AdapterChanges::Restored { cap, at, .. } = restored else { panic!("a cursor in the undone interval reads its marker: {restored:?}") };
         assert!(cap <= second.basis.position() && second.basis.position() < at, "{cap} {at}");
 
         clock.store(10_000, Ordering::SeqCst);
         driver.database.lock().await.set_history_window(std::time::Duration::from_micros(5)).await.unwrap();
-        driver.database.lock().await.retained_root(None).await.unwrap();
+        driver.database.lock().await.forks().retained_root(None).await.unwrap();
         let expired = driver.adapter_changes(request(first.basis.position(), None), &cancel).await.unwrap();
         let AdapterChanges::Expired { floor, floor_time, last_restore } = expired else { panic!("a cursor below the floor expires: {expired:?}") };
         assert!(floor > first.basis.position());
