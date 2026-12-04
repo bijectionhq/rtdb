@@ -5892,6 +5892,7 @@ dependencies = [
  "rtdb-types",
  "serde",
  "tokio",
+ "tracing",
  "uuid",
 ]
 
@@ -5981,6 +5982,7 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-ipc",
+ "async-trait",
  "bytes",
  "rtdb-cache",
  "rtdb-columnar",
