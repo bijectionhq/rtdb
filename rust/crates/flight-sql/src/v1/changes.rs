@@ -1,4 +1,3 @@
-use rtdb_cell::delivery::DeliveryGrant;
 use rtdb_native_api::{error, tokens::{self, cursor_expired}};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -26,8 +25,7 @@ use rtdb_format::ipc::{PreparedStreamRow, RowStreamEncoder};
 use rtdb_types::applied_cut::RestoreMark;
 use rtdb_session::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::node_runtime::Database;
-use rtdb_session::{PreparedSql, ResultSignaturePolicy};
-use rtdb_query::{QueryContext, QueryCursor};
+use rtdb_session::{ResultCursor, StatementOptions, StatementRead};
 use rtdb_types::{StructFields, TableRef, TimeUnit, Timestamp, Value, rtdb_v1::Basis};
 use tonic::{Response, Status};
 
@@ -70,7 +68,7 @@ struct Request {
 
 struct Page {
     frames: Vec<(usize, Vec<FlightData>)>,
-    readers: Vec<QueryCursor>,
+    readers: Vec<ResultCursor>,
     has_changes: bool,
     through: Timestamp,
     complete: bool,
@@ -904,13 +902,19 @@ impl Service {
                 let source = rtdb_session::cut::QuerySource::new(rtdb_types::rtdb_v1::At::Exactly(cut.basis), rtdb_session::cut::Reads::Tables(change.read_tables()));
                 let view = super::workload_root(driver)?.query_workload_root(source, cut, now, &call.cancellation)
                     .await.map_err(error::anomaly)?;
-                let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(database.storage()), rtdb_query::open_source);
-                (page, self.scoped_wire_context(&call, snapshot, now)?.with_plaintext())
+                let read = StatementRead::from_view(
+                    &call.database, &database.query_files(), Some(view.snapshot),
+                    Arc::clone(call.memory()), now, &call.cancellation,
+                ).map_err(error::anomaly)?;
+                (page, read.with_plaintext())
             } else if let Some(scope) = &visibility {
                 let now = self.0.node.now();
                 let page = super::row_visibility(driver)?.changes_scoped(change, scope, &call.cancellation).await.map_err(error::anomaly)?;
-                let snapshot = rtdb_query::DatabaseSnapshot::without_partitions(Arc::clone(database.storage()), rtdb_query::open_source);
-                (page, self.scoped_wire_context(&call, snapshot, now)?.with_plaintext())
+                let read = StatementRead::from_view(
+                    &call.database, &database.query_files(), None,
+                    Arc::clone(call.memory()), now, &call.cancellation,
+                ).map_err(error::anomaly)?;
+                (page, read.with_plaintext())
             } else {
                 let context = self.wire_context(&call, &database, false).await?;
                 super::feed(driver)?.changes_with_delivery(change, context, &call.cancellation)
@@ -925,7 +929,7 @@ impl Service {
                 None
             };
             self.check_attachment(&call, &database)?;
-            let initial = context.delivery_grant().await.map(DeliveryGrant::from).map_err(error::anomaly)?;
+            let initial = context.delivery_grant().await.map_err(error::anomaly)?;
             let (headers, cutoff) = call
                 .delivery_headers(&initial, true)
                 .map_err(error::map_status)?;
@@ -990,7 +994,7 @@ impl Service {
                     let batch = RecordBatch::try_new(Arc::clone(&schema), columns)
                         .map_err(|error| error::map_status(Status::internal(error.to_string())))?;
                     for frame in encoder.batch(&batch, &memory).map_err(error::map_status)? {
-                        let grant = context.delivery_grant().await.map(DeliveryGrant::from).map_err(error::anomaly)?;
+                        let grant = context.delivery_grant().await.map_err(error::anomaly)?;
                         service.check_query_delivery(&call, &database, page.through, page.key_generation, &page.custody_groups).await?;
                         service.check_attachment(&call, &database)?;
                         call.handoff(grant, cutoff).map_err(error::map_status)?;
@@ -998,7 +1002,7 @@ impl Service {
                     }
                 }
             }
-            let grant = context.delivery_grant().await.map(DeliveryGrant::from).map_err(error::anomaly)?;
+            let grant = context.delivery_grant().await.map_err(error::anomaly)?;
             service.check_query_delivery(&call, &database, page.through, page.key_generation, &page.custody_groups).await?;
             service.check_attachment(&call, &database)?;
             call.handoff(grant, cutoff).map_err(error::map_status)?;
@@ -1139,7 +1143,7 @@ fn time_value(time: Timestamp) -> Value {
 }
 
 async fn change_page(
-    context: Arc<QueryContext>,
+    context: StatementRead,
     request: &Request,
     upper: Timestamp,
     memory: &Arc<MemoryBudget>,
@@ -1181,20 +1185,10 @@ async fn change_page(
             let sql = format!(
                 "SELECT {column}{projection} FROM {name} FOR ALL VALID_TIME FOR ALL SYSTEM_TIME WHERE {column} > $1 AND {column} <= $2 ORDER BY {column} {direction}"
             );
-            let prepared = PreparedSql::prepare(
-                &sql,
-                &context,
-                Default::default(),
-                ResultSignaturePolicy::Dynamic,
-            )
-            .map_err(error::anomaly)?;
-            let mut cursor = prepared
-                .open_query(
-                    context.clone(),
-                    vec![time_value(request.after), time_value(upper)],
-                )
-                .await
-                .map_err(error::anomaly)?;
+            let prepared = context.prepare(StatementOptions::default(), &sql, None).map_err(error::anomaly)?;
+            let mut cursor = context.clone().execute(
+                &prepared, vec![time_value(request.after), time_value(upper)],
+            ).await.map_err(error::anomaly)?;
             let reader_index = readers.len();
             let mut reader_groups = 0;
             let mut last_time = None;
@@ -1239,7 +1233,7 @@ async fn change_page(
                         });
                         for row in 0..batch.num_rows() {
                             let time = rtdb_session::history_event_time(
-                                time_field, batch.column(time_index).as_ref(), row, &context.timezone,
+                                time_field, batch.column(time_index).as_ref(), row, context.timezone(),
                             ).map_err(error::anomaly)?;
                             if last_time != Some(time) {
                                 reader_groups += 1;

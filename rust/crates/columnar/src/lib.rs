@@ -13,6 +13,7 @@ mod hash;
 mod memory;
 mod read_allocation;
 mod read_check;
+pub mod query_arguments;
 mod schema;
 mod text;
 mod values;

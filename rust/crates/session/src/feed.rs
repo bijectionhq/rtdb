@@ -10,7 +10,7 @@ use rtdb_fold::head::HeadState;
 use rtdb_fold::persisted::{ReadKey, ReadSet};
 use rtdb_keys::storage::cache::BufferPool;
 use crate::feed_batches::{AppliedBatch, read_applied_batches};
-use rtdb_query::QueryContext;
+use crate::StatementRead;
 use rtdb_tx::transact::workload;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, MemoryBudget, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::Basis};
 use tokio::time::Instant;
@@ -175,10 +175,10 @@ pub trait Feed: Send + Sync {
     async fn changes(&self, request: Changes, cancellation: &CancellationToken) -> Result<ChangePage>;
 
     async fn changes_with_delivery(
-        &self, request: Changes, context: Arc<QueryContext>, cancellation: &CancellationToken,
-    ) -> Result<(ChangePage, Arc<QueryContext>)> {
+        &self, request: Changes, context: StatementRead, cancellation: &CancellationToken,
+    ) -> Result<(ChangePage, StatementRead)> {
         let context = context.with_plaintext();
-        let page = context.reading(self.changes(request, cancellation)).await?;
+        let page = context.0.reading(self.changes(request, cancellation)).await?;
         Ok((page, context))
     }
 }

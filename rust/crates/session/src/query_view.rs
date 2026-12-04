@@ -57,6 +57,10 @@ impl From<Arc<BufferPool>> for QueryFiles {
 }
 
 impl QueryFiles {
+    pub(crate) fn storage(&self) -> &Arc<BufferPool> {
+        &self.0
+    }
+
     pub fn snapshot(&self, read: Read) -> DatabaseSnapshot {
         DatabaseSnapshot::from_read(read, Arc::clone(&self.0), rtdb_query::open_source)
     }

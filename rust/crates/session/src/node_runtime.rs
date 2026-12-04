@@ -178,10 +178,10 @@ impl Node {
     pub fn session(&self, database: impl Into<String>, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession<NativeSessionService<Self>>> {
         NativeSessionService::open(self.clone(), database.into(), identity)
     }
-    pub async fn admit_retained_catalog(
-        &self, catalog: &CatalogSnapshot, identity: &dyn SessionIdentity, cancellation: &CancellationToken,
+    pub async fn admit_retained_statement(
+        &self, read: &crate::StatementRead, identity: &dyn SessionIdentity, cancellation: &CancellationToken,
     ) -> Result<()> {
-        PlacedSessionHost::admit_retained_catalog(self, catalog, identity, cancellation).await
+        PlacedSessionHost::admit_retained_catalog(self, &read.0.catalog, identity, cancellation).await
     }
 
     pub async fn query_context(
@@ -196,8 +196,8 @@ impl Node {
     pub async fn wire_query_context(
         &self, database: &str, identity: &dyn SessionIdentity, linearizable: bool,
         cancellation: &CancellationToken,
-    ) -> Result<Arc<QueryContext>> {
-        PlacedSessionHost::wire_query_context(self, database, identity, linearizable, cancellation).await
+    ) -> Result<crate::StatementRead> {
+        PlacedSessionHost::wire_query_context(self, database, identity, linearizable, cancellation).await.map(crate::StatementRead)
     }
 
     pub async fn wire_await_time(

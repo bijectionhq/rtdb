@@ -1,5 +1,4 @@
 mod accelerate;
-pub mod ranked_ivf;
 mod ranking;
 #[doc(hidden)]
 pub use ranking::VerifiedRankRow;

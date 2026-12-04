@@ -6,7 +6,7 @@ pub mod serving;
 pub mod retained_changes;
 pub mod node_runtime;
 
-mod ranked_ivf;
+pub mod ranked_ivf;
 pub use ranked_ivf::RankedIvf;
 
 mod workload;
@@ -15,6 +15,7 @@ pub use workload::Workload;
 mod scoped_writer;
 pub use scoped_writer::{RowVisibility, TransactionWriter};
 
+pub mod query_arguments;
 mod query_view;
 pub use query_view::{QueryFiles, QueryHead, QueryView};
 
@@ -86,7 +87,7 @@ mod shared_plans;
 mod statement;
 pub mod statement_batch;
 mod statement_read;
-pub use statement_read::{ResultCursor, StatementRead};
+pub use statement_read::{ReadCpuAllowance, ResultCursor, StatementRead};
 pub use shared_plans::SharedPlans;
 pub use statement::{AdmittedSqlControl, PreparedSql, ResultSignaturePolicy, StatementOptions, prepare_query, prepare_query_at_snapshot};
 

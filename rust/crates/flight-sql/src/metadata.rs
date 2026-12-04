@@ -9,7 +9,7 @@ use arrow_schema::{Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_plan::QualifiedTable;
-use rtdb_query::CatalogSnapshot;
+use rtdb_session::StatementRead;
 use rtdb_types::TableRef;
 use tonic::{Response, Status};
 
@@ -72,15 +72,15 @@ impl Service {
                     let connection = self.connection(&call, &call.database).await?;
                     let mut native = connection.borrow().await?;
                     let token = native.state().cancellation().child_token(); let _cancel = token.clone().drop_guard();
-                    let context = native.query_context_with(&token, false).await.map_err(status)?;
-                    let catalog = &context.catalog;
+                    let context = native.open_statement_read(&token, false).await.map_err(status)?;
+                    let catalog = &context;
                     let memory = self.memory();
                     match command {
                         Command::CommandGetDbSchemas(mut command) => {
                             let filter = command.catalog.take();
                             let mut builder = command.into_builder();
                             for database in catalog.database_names().filter(|database| filter.as_deref().is_none_or(|name| *database == name)) {
-                                let names = catalog.table_names_reserved(database, memory).map_err(status)?;
+                                let names = catalog.table_names(database, memory).map_err(status)?;
                                 let mut previous = None;
                                 for table in names.rows() {
                                     let schema = table.schema.as_str();
@@ -104,7 +104,7 @@ impl Service {
                             let mut names = CommandGetTables { include_schema: false, ..command }.into_builder();
                             let empty = Schema::empty();
                             for database in catalog.database_names().filter(|database| includes_table && filter.as_deref().is_none_or(|name| *database == name)) {
-                                let tables = catalog.table_names_reserved(database, memory).map_err(status)?;
+                                let tables = catalog.table_names(database, memory).map_err(status)?;
                                 let bytes = tables.rows().iter().try_fold(8192, |bytes, table| {
                                     let name = wire::add(database.len(), wire::add(table.schema.len(), table.table.len())?)?;
                                     wire::add(bytes, wire::add(512, wire::mul(name, 16)?)?)
@@ -155,7 +155,7 @@ fn encode_table_schema<'a, S: AsRef<str> + 'a>(
 fn with_table_schemas(
     selected: RecordBatch,
     schema: SchemaRef,
-    catalog: &CatalogSnapshot,
+    catalog: &StatementRead,
     memory: &Arc<MemoryBudget>,
     charges: &mut Vec<Arc<MemoryReservation>>,
 ) -> Result<RecordBatch, Status> {
@@ -168,7 +168,7 @@ fn with_table_schemas(
             database: databases.value(row).into(),
             table: TableRef::new(schemas.value(row), tables.value(row)),
         };
-        let (table, _binding) = catalog.table_binding_reserved(&name, memory).map_err(status)?
+        let (table, _binding) = catalog.table_binding(&name, memory).map_err(status)?
             .ok_or_else(|| Status::internal("Selected table is missing from its captured catalog"))?;
         let bytes = table.columns.iter().try_fold(512, |bytes, (name, ty)| {
             let field = wire::add(name.len(), wire::add(ty.retained_bytes().map_err(status)?, 512)?)?;

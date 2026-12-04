@@ -5,10 +5,13 @@ use arrow_flight::FlightData;
 use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
 use arrow_schema::{DataType, Schema, SchemaRef};
 use bytes::Bytes;
-use rtdb_columnar::{BufferIdentity, MemoryBudget, MemoryReservation, OwnedBatch, RetainedArray, from_field};
+use rtdb_columnar::{BufferIdentity, MemoryBudget, MemoryReservation, OwnedBatch, RetainedArray};
 use rtdb_format::ipc::normalize_stream_slices;
+use rtdb_columnar::query_arguments::{ParameterTypes, validate_argument_columns};
 use rtdb_tx::SqlArguments;
-use rtdb_types::{LogicalType, Value};
+use rtdb_types::LogicalType;
+#[cfg(test)]
+use rtdb_types::Value;
 use tokio::sync::OnceCell;
 use tonic::Status;
 use super::error::{arrow, invalid, status};
@@ -21,10 +24,7 @@ pub fn retain(bytes: impl Into<Bytes>, reservation: Arc<MemoryReservation>) -> B
 pub fn add(left: usize, right: usize) -> Result<usize, Status> { left.checked_add(right).ok_or_else(|| invalid("Flight allocation size overflow")) }
 pub fn mul(value: usize, factor: usize) -> Result<usize, Status> { value.checked_mul(factor).ok_or_else(|| invalid("Flight allocation size overflow")) }
 pub fn schema_bound(schema: &Schema) -> Result<usize, Status> {
-    let metadata = schema.metadata().iter().try_fold(8192, |size, (key, value)| add(size, add(mul(add(key.len(), value.len())?, 8)?, 128)?))?;
-    schema.fields().iter().try_fold(metadata, |size, field| {
-        add(size, add(mul(field.size(), 8)?, 2048)?)
-    })
+    rtdb_columnar::query_arguments::schema_bound(schema).map_err(|error| invalid(error.to_string()))
 }
 pub struct OwnedSchema { schema: Schema, reservation: Arc<MemoryReservation> }
 impl std::ops::Deref for OwnedSchema { type Target = Schema; fn deref(&self) -> &Schema { &self.schema } }
@@ -478,30 +478,23 @@ impl BoundParameters {
 
     pub async fn query_types(&self, memory: &Arc<MemoryBudget>) -> Result<&[LogicalType], Status> {
         let types = self.query_types.get_or_try_init(|| async {
-            let mut types = ParameterTypes::from_batch(self.batch(), memory)?;
-            let spare = types.types.capacity() - types.types.len();
-            let retained = types.types.iter().try_fold(add(256, mul(spare, std::mem::size_of::<LogicalType>())?)?, |bytes, ty| {
-                add(bytes, ty.retained_bytes().map_err(status)?)
-            })?;
-            let grant = Arc::get_mut(&mut types.reservation).expect("parameter types own their grant");
-            if retained <= grant.bytes() {
-                grant.shrink_to(retained).map_err(status)?;
-            } else {
-                grant.grow_to(retained).map_err(status)?;
-            }
+            let mut types = ParameterTypes::from_batch(self.batch(), memory).map_err(status)?;
+            types.compact().map_err(status)?;
             Ok::<_, Status>(types)
         }).await?;
         Ok(types.as_slice())
     }
 
-    pub async fn validated_query_types(&self, memory: &Arc<MemoryBudget>) -> Result<&[LogicalType], Status> {
+    #[cfg(test)]
+    async fn validated_query_types(&self, memory: &Arc<MemoryBudget>) -> Result<&[LogicalType], Status> {
         let types = self.query_types(memory).await?;
-        validate_argument_columns(self.batch(), types, memory)?;
+        validate_argument_columns(self.batch(), types, memory).map_err(status)?;
         Ok(types)
     }
 
-    pub fn first_query_row(&self, types: &[LogicalType], memory: &Arc<MemoryBudget>) -> Result<(Vec<Value>, Arc<MemoryReservation>), Status> {
-        first_query_row(self.batch(), types, memory)
+    #[cfg(test)]
+    fn first_query_row(&self, types: &[LogicalType], memory: &Arc<MemoryBudget>) -> Result<(Vec<Value>, Arc<MemoryReservation>), Status> {
+        rtdb_columnar::query_arguments::first_query_row(self.batch(), types, memory).map_err(status)
     }
 
     pub fn arguments(&self, memory: &Arc<MemoryBudget>) -> Result<SqlArguments, Status> {
@@ -548,62 +541,19 @@ fn parameter_header<'a>(bytes: &'a [u8], position: &mut usize) -> Result<Option<
     Ok(Some(header))
 }
 
-fn logical_parameter_types(schema: &Schema) -> Result<Vec<LogicalType>, Status> {
-    schema.fields().iter().map(|field| from_field(field).map_err(status)).collect()
-}
-
-pub struct ParameterTypes {
-    types: Vec<LogicalType>,
-    reservation: Arc<MemoryReservation>,
-}
-impl ParameterTypes {
-    pub fn from_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Self, Status> {
-        let schema = batch.schema_ref();
-        let reservation = memory.reserve(schema_bound(schema)?).map_err(status)?;
-        Ok(Self { types: logical_parameter_types(schema)?, reservation })
-    }
-
-    pub fn as_slice(&self) -> &[LogicalType] { &self.types }
-}
-
 pub(crate) fn arguments(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<SqlArguments, Status> {
     let record = batch.batch();
     let _check = memory.reserve(schema_bound(record.schema_ref())?).map_err(status)?;
     let arguments = SqlArguments::from_arrow(batch.clone(), memory).map_err(status)?;
-    validate_argument_columns(record, arguments.types(), memory)?;
+    validate_argument_columns(record, arguments.types(), memory).map_err(status)?;
     Ok(arguments)
-}
-
-pub fn validate_argument_columns(record: &RecordBatch, types: &[LogicalType], memory: &Arc<MemoryBudget>) -> Result<(), Status> {
-    for ((field, array), logical) in record.schema_ref().fields().iter().zip(record.columns()).zip(types) {
-        rtdb_columnar::validate_readable_column(field, array.as_ref(), logical, memory).map_err(status)?;
-    }
-    Ok(())
-}
-
-pub fn reserve_first_query_row(batch: &RecordBatch, width: usize, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>, Status> {
-    if batch.num_rows() == 0 { return Err(invalid("Query parameter batch has no rows")); }
-    let bound = batch.schema_ref().fields().iter().zip(batch.columns()).try_fold(mul(width, std::mem::size_of::<Value>())?, |bytes, (field, array)| {
-        add(bytes, rtdb_columnar::estimate_read_value_bytes(field, array.as_ref(), 0).map_err(status)?)
-    })?;
-    memory.reserve(bound).map_err(status)
-}
-
-pub fn first_query_row(batch: &RecordBatch, types: &[LogicalType], memory: &Arc<MemoryBudget>) -> Result<(Vec<Value>, Arc<MemoryReservation>), Status> {
-    let charge = reserve_first_query_row(batch, types.len(), memory)?;
-    let mut row = Vec::with_capacity(types.len());
-    for ((field, array), ty) in batch.schema_ref().fields().iter().zip(batch.columns()).zip(types) {
-        row.push(rtdb_columnar::read_value_as(ty, field, array.as_ref(), 0).map_err(status)?);
-    }
-    row.iter_mut().try_for_each(Value::admit_object_dates).map_err(status)?;
-    Ok((row, charge))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use arrow_array::Int64Array;
-    use rtdb_columnar::read_value;
+    use rtdb_columnar::{from_field, read_value};
     use rtdb_types::Value;
     use arrow_schema::Field;
 

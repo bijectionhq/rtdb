@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_session::node_runtime::Database;
-use rtdb_query::QueryContext;
+use rtdb_session::StatementRead;
 use rtdb_types::{Timestamp, rtdb_v1::Basis};
 use tokio::{sync::OwnedSemaphorePermit, time::Instant};
 use tokio_util::sync::CancellationToken;
@@ -27,7 +27,7 @@ pub(crate) struct ExactRead {
     pub(super) time: Timestamp,
     pub(super) assignment: proto::FollowerProgress,
     track: bool,
-    context: Arc<QueryContext>,
+    context: StatementRead,
     deadline: Instant,
     cancellation: CancellationToken,
     _permit: OwnedSemaphorePermit,
@@ -46,9 +46,9 @@ impl ExactRead {
         basis: Basis,
         track: bool,
         cancellation: &CancellationToken,
-    ) -> Result<Arc<QueryContext>, Status> {
+    ) -> Result<StatementRead, Status> {
         self.require_cut(basis, track)?;
-        Ok(self.context.for_wire_scope_page(cancellation))
+        Ok(self.context.for_page(cancellation))
     }
 
     pub(super) fn require_cut(&self, basis: Basis, track: bool) -> Result<(), Status> {
@@ -94,9 +94,6 @@ impl Service {
         call: &Call,
         request: proto::OpenExactReadRequest,
     ) -> Result<proto::OpenExactReadResponse, Status> {
-        use rtdb_session::cut::{self, Reads};
-        use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-
         let route = self.follower().ok_or_else(|| error::unsupported(FEATURE))?;
         if !(1..=MAX_TTL_MILLIS).contains(&request.ttl_millis) {
             return Err(error::incorrect(
@@ -116,7 +113,7 @@ impl Service {
         let basis = Basis::from_bytes(&basis.value).map_err(error::anomaly)?;
         let (database, cut, context) = tokio::time::timeout_at(deadline, async {
             let database = route.current(&self.0.node).map_err(error::follower)?;
-            let mut read = route
+            let read = route
                 .reader
                 .retained_head(basis, self.0.node.now(), &call.cancellation)
                 .await
@@ -124,39 +121,11 @@ impl Service {
             if read.cut.basis != basis {
                 return Err(expired());
             }
-            let (selected, custody_scan) = (read.cut, read.custody_scan.take());
-            let time = selected.system_time;
-            let unloaded = cut::read(&read.head, selected, &Reads::Tables(Vec::new()))
-                .await
-                .map_err(error::anomaly)?;
-            let captured = DatabaseSnapshot::new(vec![unloaded], Arc::clone(database.storage()), rtdb_query::open_source);
-            let name = call.database.clone();
-            let catalog = CatalogSnapshot::new(
-                name.clone(),
-                std::collections::BTreeMap::from([(name.clone(), captured)]),
-                false,
-            )
-            .map_err(error::anomaly)?
-            .with_statement_residency(Arc::new(cut::HeadResidency::new(read, name)));
-            let context = QueryContext::new(
-                catalog,
-                Arc::clone(call.memory()),
-                time,
-                "UTC",
-                QueryOptions::default(),
-                &cancellation,
-            )
-            .map_err(error::anomaly)?
-            .with_wire_cut(time, time.into())
-            .map_err(error::anomaly)?;
-            let context = match &custody_scan {
-                Some(scan) => scan.install(call.database.clone(), context).map_err(error::anomaly)?,
-                None => context,
-            };
-            context
-                .retain_wire_scope(deadline.into_std())
-                .await
-                .map_err(error::anomaly)?;
+            let selected = read.cut;
+            let context = StatementRead::retain_head(
+                &call.database, &database.query_files(), read, Arc::clone(call.memory()),
+                deadline.into_std(), &cancellation,
+            ).await.map_err(error::anomaly)?;
             self.check_attachment(call, &database)?;
             route
                 .reader

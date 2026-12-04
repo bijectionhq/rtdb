@@ -17,7 +17,7 @@ use rtdb_session::{ROW_VISIBILITY, RowVisibility, ServingScope, TransactionWrite
 use rtdb_session::{Feed, Writer};
 use rtdb_session::node_runtime::Database;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
+use rtdb_session::{StatementRead, query_arguments::ReadPlanCache};
 use rtdb_tx::transact::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_types::{Timestamp, rtdb_v1::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF}};
 use tonic::{Response, Status};
@@ -41,7 +41,7 @@ const MAX_CHANGE_GROUPS: u32 = 256;
 pub(crate) const MAX_WAIT: Duration = Duration::from_secs(30);
 #[derive(Default)]
 pub(crate) struct State {
-    plans: query::PlanCache,
+    plans: ReadPlanCache,
     scoped_reads: custody::ScopedReads,
 }
 
@@ -389,20 +389,12 @@ impl Service {
         Ok(Some(ServingScope { labels: scope.labels().clone(), receipt_namespace: scope.receipt_namespace(), custody_evidence: false, hold: None }))
     }
 
-    fn scoped_wire_context(&self, call: &Call, snapshot: DatabaseSnapshot, clock: Timestamp) -> Result<Arc<QueryContext>, Status> {
-        let name = call.database.clone();
-        let catalog = CatalogSnapshot::new(name.clone(), std::collections::BTreeMap::from([(name, snapshot)]), false)
-            .map_err(error::anomaly)?;
-        QueryContext::new(catalog, Arc::clone(call.memory()), clock, "UTC", QueryOptions::default(), &call.cancellation)
-            .map_err(error::anomaly)
-    }
-
     async fn wire_context(
         &self,
         call: &Call,
         database: &Arc<Database>,
         linearizable: bool,
-    ) -> Result<Arc<QueryContext>, Status> {
+    ) -> Result<StatementRead, Status> {
         if call.session.caller.principal.label_scope().is_some() { return Err(error::unsupported(ROW_VISIBILITY)); }
         let context = call
             .cancellation

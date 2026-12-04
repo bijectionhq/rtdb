@@ -44,7 +44,7 @@ pub struct ExactReplicaAttachment {
     pub driver: Arc<dyn ServingDriver>,
     pub files: QueryFiles,
     pub memory: Arc<MemoryBudget>,
-    pub cpu: Option<Arc<rtdb_query::QueryCpu>>,
+    pub cpu: Option<rtdb_session::ReadCpuAllowance>,
 }
 
 pub trait ExactReplicaResolver: std::fmt::Debug + Send + Sync {

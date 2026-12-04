@@ -2,16 +2,27 @@ use std::{sync::Arc, time::Instant};
 
 use rtdb_cell::delivery::DeliveryGrant;
 use rtdb_columnar::{MemoryBudget, OwnedBatch};
-use rtdb_plan::Schema;
-use rtdb_query::{QueryContext, QueryCursor};
+use rtdb_plan::{Binder, QualifiedTable, Schema, TableBinding};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCpu, QueryCursor, QueryOptions, open_source};
 use rtdb_sql::DeferredStatementSyntax;
-use rtdb_types::{Anomaly, PgType, Result};
+use rtdb_types::{Anomaly, LogicalType, PgType, Result, ScalarType, TableRef, TimeUnit, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{BoundSqlArguments, NativeSession, NativeSessionBackend, PreparedSql, ResultSignaturePolicy, SharedPlans, StatementOptions};
+use crate::{BoundSqlArguments, CustodyScan, NativeSession, NativeSessionBackend, PreparedSql, QueryBasis, QueryFiles, QueryHead, ScopedLabels, SharedPlans, StatementOptions, cut};
 
 /// A captured statement basis shared by preparation and execution.
-pub struct StatementRead(Arc<QueryContext>);
+#[derive(Clone)]
+pub struct StatementRead(pub(crate) Arc<QueryContext>);
+
+/// The CPU allowance shared by statements on an enrolled read replica.
+#[derive(Clone)]
+pub struct ReadCpuAllowance(Arc<QueryCpu>);
+
+impl ReadCpuAllowance {
+    pub fn limited(millis_per_second: u64) -> Result<Self> {
+        QueryCpu::limited(millis_per_second).map(Self)
+    }
+}
 
 impl<B: NativeSessionBackend> NativeSession<B> {
     pub async fn prepare_statement_read(
@@ -25,9 +36,156 @@ impl<B: NativeSessionBackend> NativeSession<B> {
     ) -> Result<StatementRead> {
         self.query_context_with(cancellation, checked).await.map(StatementRead)
     }
+
+    pub async fn capture_statement_read(
+        &mut self, cancellation: &CancellationToken,
+    ) -> Result<(QueryBasis<B::Capture>, StatementRead)> {
+        let (basis, context) = self.read_context(cancellation).await?;
+        Ok((basis, StatementRead(context)))
+    }
+
+    pub async fn resume_statement_read(
+        &mut self, basis: &QueryBasis<B::Capture>, cancellation: &CancellationToken,
+    ) -> Result<StatementRead> {
+        self.query_context_at(basis, cancellation).await.map(StatementRead)
+    }
 }
 
 impl StatementRead {
+    pub fn from_view(
+        database: &str, files: &QueryFiles, read: Option<rtdb_fold::read::Read>,
+        memory: Arc<MemoryBudget>, clock: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<Self> {
+        let snapshot = match read {
+            Some(read) => DatabaseSnapshot::new(vec![read], Arc::clone(files.storage()), open_source),
+            None => DatabaseSnapshot::without_partitions(Arc::clone(files.storage()), open_source),
+        };
+        let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into(), false)?;
+        QueryContext::new(catalog, memory, clock, "UTC", QueryOptions::default(), cancellation).map(Self)
+    }
+
+    pub async fn retain_head(
+        database: &str, files: &QueryFiles, mut head: QueryHead, memory: Arc<MemoryBudget>,
+        deadline: Instant, cancellation: &CancellationToken,
+    ) -> Result<Self> {
+        let custody = head.custody_scan.take();
+        let loaded = cut::read(&head.head, head.cut, &cut::Reads::Tables(Vec::new())).await?;
+        let snapshot = DatabaseSnapshot::new(vec![loaded], Arc::clone(files.storage()), open_source);
+        let time = head.cut.system_time;
+        let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into(), false)?
+            .with_statement_residency(Arc::new(cut::HeadResidency::new(head, database.to_owned())));
+        let read = Self(QueryContext::new(catalog, memory, time, "UTC", QueryOptions::default(), cancellation)?)
+            .with_wire_cut(time, time.into())?.with_scoped_rows(database, None, custody.as_ref())?;
+        read.0.retain_wire_scope(deadline).await?;
+        Ok(read)
+    }
+
+    pub fn for_page(&self, cancellation: &CancellationToken) -> Self {
+        Self(self.0.for_wire_scope_page(cancellation))
+    }
+
+    pub fn with_wire_cut(self, time: Timestamp, clock: rtdb_types::Instant) -> Result<Self> {
+        self.0.with_wire_cut(time, clock).map(Self)
+    }
+
+    pub fn replace_snapshot(
+        self, read: rtdb_fold::read::Read, files: Option<QueryFiles>, time: Timestamp, clock: rtdb_types::Instant,
+    ) -> Result<Self> {
+        QueryFiles::replace_snapshot(self.0, read, files, time, clock).map(Self)
+    }
+
+    pub fn with_query_cpu(self, allowance: Option<&ReadCpuAllowance>) -> Self {
+        Self(self.0.with_query_cpu(allowance.map(|allowance| Arc::clone(&allowance.0))))
+    }
+
+    pub fn with_scoped_rows(
+        self, database: &str, labels: Option<&ScopedLabels>, custody: Option<&CustodyScan>,
+    ) -> Result<Self> {
+        let context = match labels {
+            Some(labels) => self.0.with_label_filter(labels.filter(database)),
+            None => self.0,
+        };
+        match custody {
+            Some(scan) => scan.install(database, context).map(Self),
+            None => Ok(Self(context)),
+        }
+    }
+
+    pub fn check_cancelled(&self) -> Result<()> {
+        self.0.check_cancelled()
+    }
+
+    pub fn retention_deadline(&self) -> Option<Instant> {
+        self.0.retention_deadline()
+    }
+
+    pub fn timezone(&self) -> &str {
+        &self.0.timezone
+    }
+
+    pub fn with_plaintext(self) -> Self {
+        Self(self.0.with_plaintext())
+    }
+
+    pub async fn check_reading(&self) -> Result<()> {
+        self.0.reading(async { Ok(()) }).await
+    }
+
+    pub async fn delivery_grant(&self) -> Result<DeliveryGrant> {
+        self.0.delivery_grant().await.map(DeliveryGrant::from)
+    }
+
+    pub fn database_names(&self) -> impl Iterator<Item = &str> {
+        self.0.catalog.database_names()
+    }
+
+    pub fn table_names(
+        &self, database: &str, memory: &Arc<MemoryBudget>,
+    ) -> Result<rtdb_observe::CatalogRows<TableRef>> {
+        self.0.catalog.table_names_reserved(database, memory)
+    }
+
+    pub fn table_binding(
+        &self, name: &QualifiedTable, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<(TableBinding, Arc<rtdb_columnar::MemoryReservation>)>> {
+        self.0.catalog.table_binding_reserved(name, memory)
+    }
+
+    pub fn visible_time(&self, name: &str) -> Result<Option<rtdb_types::Instant>> {
+        let database = self.0.catalog.database(name)?;
+        Ok(database.partitions().first().and_then(|snapshot| snapshot.tx_basis().map(|head| {
+            snapshot.system_time_cap().map_or(head.system_time, |cap| cap.min(head.system_time)).into()
+        })))
+    }
+
+    pub fn prepare(
+        &self, options: StatementOptions, source: &str, plans: Option<&Arc<SharedPlans>>,
+    ) -> Result<PreparedSql> {
+        options.prepare(source, &self.0, plans)
+    }
+
+    pub fn result_schema(
+        &self, prepared: &PreparedSql, types: &[LogicalType],
+    ) -> Result<Arc<rtdb_query_operators::RuntimeSchema>> {
+        prepared.result_schema(&self.0, types)
+    }
+
+    pub async fn execute(self, query: &PreparedSql, values: Vec<Value>) -> Result<ResultCursor> {
+        query.open_query(self.0, values).await.map(ResultCursor)
+    }
+
+    pub fn clock_result(self) -> Result<ResultCursor> {
+        let context = self.0;
+        let reservation = context.memory.reserve(8192)?;
+        let timezone = Some(context.timezone.clone());
+        let unit = TimeUnit::Microsecond;
+        let ty = LogicalType::Scalar(ScalarType::Timestamp { unit, timezone: timezone.clone() });
+        let field = Binder::default().field("clock_time", None, ty)?;
+        let schema = Schema::new(vec![field])?;
+        let value = Value::Timestamp { value: context.current_time.as_micros()?.0, unit, timezone };
+        QueryCursor::from_rows(schema, vec![vec![value]], context, reservation).map(ResultCursor)
+    }
+
     pub fn reserve_rewrite(
         original_bytes: usize, rewritten_bytes: usize, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<Arc<rtdb_columnar::MemoryReservation>>> {
@@ -110,6 +268,14 @@ impl From<QueryCursor> for ResultCursor {
 }
 
 impl ResultCursor {
+    pub fn schema(&self) -> &Schema {
+        self.0.schema()
+    }
+
+    pub fn statement_read(&self) -> StatementRead {
+        StatementRead(Arc::clone(self.0.context()))
+    }
+
     pub fn runtime_schema(&self) -> &Schema {
         self.0.runtime_schema()
     }
