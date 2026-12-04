@@ -151,6 +151,16 @@ fn store_purge_census_requires_ordered_clock_coverage() {
 }
 
 #[test]
+fn a_flush_cut_carrying_a_format_88_seal_is_refused() {
+    let mut cut = Vec::new();
+    prost::encoding::uint64::encode(1, &7, &mut cut);
+    prost::encoding::bytes::encode(2, &vec![12u8; 8 + 32 + 8 + 64], &mut cut);
+    let mut format88 = RECORD_HEADER.to_vec();
+    prost::encoding::bytes::encode(31, &cut, &mut format88);
+    assert!(Record::decode(&format88).is_err(), "a seal without `previous_last` and `previous` cannot be checked against its batch");
+}
+
+#[test]
 fn malformed_record_envelopes_are_refused() {
     let mut bytes = Record::Settle { tx_lsn: 10 }.encode().unwrap();
     for end in 0..bytes.len() {

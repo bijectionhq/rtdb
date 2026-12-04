@@ -223,6 +223,8 @@ impl MultiDatabase {
     }
 }
 
+const _: () = assert!(rtdb_format::db_log::BATCH_SEAL_BYTES == logkeeper_contract::BATCH_SEAL_BYTES);
+
 impl FlushWriter<'_> {
     /// Decides a worker's reply to `request` and appends it through the write pipeline when the catalog applies it.
     /// A stale job's decision (`AlreadyApplied`, `InputNotLive`) is its outcome; a job no longer offered has none, and

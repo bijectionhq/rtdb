@@ -284,8 +284,9 @@ pub enum Record {
     },
 }
 
-/// The bytes of a [`Record::FlushCut`]'s seal: Logkeeper's batch seal, `last ‖ chain ‖ commit ‖ signature`.
-pub const BATCH_SEAL_BYTES: usize = 8 + 32 + 8 + 64;
+/// The bytes of a [`Record::FlushCut`]'s seal: Logkeeper's batch seal, `last ‖ previous_last ‖ previous ‖ chain ‖ commit ‖
+/// signature`.
+pub const BATCH_SEAL_BYTES: usize = 8 + 8 + 32 + 32 + 8 + 64;
 
 /// One table of a `SketchesDropped`: its catalog oid, and the latest admission time, in microseconds, of an inherited
 /// erase naming it that the drop covers.
