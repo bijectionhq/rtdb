@@ -3,6 +3,11 @@ use rtdb_java_date::{clojure_string_hasheq, clojure_symbol_hasheq};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+pub const REQUIRED_INSTALLATION_PARAMETER: &str = "rtdb.require_installation";
+pub const VERIFIED_INSTALLATION_PARAMETER: &str = "rtdb.verified_installation";
+
+pub const CAPABILITY_PARAMETER: &str = "rtdb.capability";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum PgType {
     Default, Null, Int8, Int4, Int2, Float4, Float8, Bool, Text, VarChar, Numeric,

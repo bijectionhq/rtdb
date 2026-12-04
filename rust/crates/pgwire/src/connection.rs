@@ -9,7 +9,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use crate::{DELEGABLE_PARAMETER, GATEWAY_AWAIT_TOKEN_PARAMETER, GATEWAY_REPLAY_VERSION, GATEWAY_SETTINGS_PARAMETER, ServerConfig, error::{network, protocol}, server::CancellationRegistry, wire::{FlushTiming, Input, Reader, Writer, STARTUP_LIMIT}};
-use rtdb_pg_codec::{CAPABILITY_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, VERIFIED_INSTALLATION_PARAMETER};
+use rtdb_types::{CAPABILITY_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, VERIFIED_INSTALLATION_PARAMETER};
 
 trait Socket: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Socket for T {}

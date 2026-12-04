@@ -5279,7 +5279,6 @@ dependencies = [
  "rtdb-cell",
  "rtdb-directory",
  "rtdb-identity",
- "rtdb-pg-codec",
  "rtdb-types",
  "tokio",
  "tokio-rustls 0.26.6",

@@ -12,7 +12,6 @@ rtdb-cell.workspace = true
 rtdb-directory.workspace = true
 rtdb-identity.workspace = true
 logkeeper-contract.workspace = true
-rtdb-pg-codec.workspace = true
 rtdb-types.workspace = true
 async-trait.workspace = true
 parking_lot.workspace = true

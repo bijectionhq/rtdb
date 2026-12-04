@@ -42,7 +42,7 @@ pub use logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, 
 pub use type_edn::{TypeForm, function_type_mismatch};
 pub use position::*;
 pub use term::{Term, TermSequence};
-pub use pg::{PgType, PgTypeDescriptor, pg_name_oid, pg_table_oid};
+pub use pg::{CAPABILITY_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, VERIFIED_INSTALLATION_PARAMETER, PgType, PgTypeDescriptor, pg_name_oid, pg_table_oid};
 pub use time::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, RANGE_EVENT_POSITION_COLUMN, EventHeader, EventOp, EventOrigin, EventPosition, Interval, RowVersion, TemporalBounds, TimedLogCutoff};
 #[cfg(feature = "arrow")]
 pub use list_value::{FloatComponent, FloatListSlice, ListBuilder, ListValue, ListView};

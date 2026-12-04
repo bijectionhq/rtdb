@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use rtdb_directory::{Pool, Registers};
 use rtdb_directory::registers::name::NameRecord;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, CAPABILITY_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, Result, VERIFIED_INSTALLATION_PARAMETER};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::LazyConfigAcceptor;
@@ -169,9 +169,9 @@ async fn startup(client: &mut (impl AsyncRead + Unpin), db_id: LineageDbId) -> R
         if key.is_empty() { break; }
         parameters.insert(key, value);
     }
-    parameters.remove(rtdb_pg_codec::CAPABILITY_PARAMETER);
-    parameters.retain(|key, _| !key.eq_ignore_ascii_case(rtdb_pg_codec::REQUIRED_INSTALLATION_PARAMETER)
-        && !key.eq_ignore_ascii_case(rtdb_pg_codec::VERIFIED_INSTALLATION_PARAMETER));
+    parameters.remove(CAPABILITY_PARAMETER);
+    parameters.retain(|key, _| !key.eq_ignore_ascii_case(REQUIRED_INSTALLATION_PARAMETER)
+        && !key.eq_ignore_ascii_case(VERIFIED_INSTALLATION_PARAMETER));
     parameters.insert("database".into(), catalog_name(db_id));
     Ok(encode_startup(&parameters))
 }
@@ -207,7 +207,9 @@ mod tests {
         let sent = encode_startup(&BTreeMap::from([
             ("database".to_owned(), "orders".to_owned()),
             ("user".to_owned(), "alice".to_owned()),
-            (rtdb_pg_codec::CAPABILITY_PARAMETER.to_owned(), "forged".to_owned()),
+            (CAPABILITY_PARAMETER.to_owned(), "forged".to_owned()),
+            (REQUIRED_INSTALLATION_PARAMETER.to_ascii_uppercase(), "forged".to_owned()),
+            (VERIFIED_INSTALLATION_PARAMETER.to_ascii_uppercase(), "forged".to_owned()),
         ]));
         let rewritten = startup(&mut sent.as_slice(), db_id).await.unwrap();
         assert_eq!(rewritten, encode_startup(&BTreeMap::from([
