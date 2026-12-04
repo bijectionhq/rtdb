@@ -10,7 +10,7 @@ use rtdb_index::store::{
     closure_fence::{ClosureMarkerReads, closure_marker_ranges, needs_closure_check},
     sizes::{StorageSizes, store_sizes_table},
 };
-use rtdb_index_reader::{ReadKey, ReadSet};
+use rtdb_fold::persisted::{ReadKey, ReadSet};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, Iid, MemoryBudget, Result, TableRef, rtdb_v1::Basis};
 
@@ -25,7 +25,7 @@ pub async fn store_size_snapshot(head: &HeadState, storage: &Arc<BufferPool>) ->
     let cut = head.cut();
     let table = store_sizes_table();
     let key = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
-    let reads = rtdb_index_reader::read_with_limit(head, storage, &BTreeSet::from([key]), cut, SIZES_READ_BYTES).await?;
+    let reads = rtdb_fold::persisted::read_with_limit(head, storage, &BTreeSet::from([key]), cut, SIZES_READ_BYTES).await?;
     StorageSizes::from_rows(cut.basis, reads.range(&table, &[], &[])?, cut.system_time)
 }
 
@@ -39,7 +39,7 @@ pub async fn store_page(head: &HeadState, storage: &Arc<BufferPool>, at: Cut, re
     let keys = std::iter::once(range).chain(markers.iter().cloned())
         .map(|range| ReadKey::Range { table: rtdb_fold::meta::store_rows::store_table(), lo: range.start, hi: range.end.unwrap_or_default() })
         .collect();
-    let reads = rtdb_index_reader::read_with_limit(head, storage, &keys, at, STORE_PAGE_READ_BYTES).await?;
+    let reads = rtdb_fold::persisted::read_with_limit(head, storage, &keys, at, STORE_PAGE_READ_BYTES).await?;
     StoreView::new(&ClosureMarkerReads::new(&reads, &markers), &head.meta, at, head.snapshot.lineage_keys()).store_page(read)
 }
 
@@ -52,7 +52,7 @@ pub async fn require_store_closure_ready(
     }
     let cut = head.cut();
     let key = ReadKey::Range { table: rtdb_fold::meta::store_rows::store_table(), lo: Vec::new(), hi: Vec::new() };
-    let reads = rtdb_index_reader::read_with_limit(head, storage, &BTreeSet::from([key]), cut, STORE_PAGE_READ_BYTES).await?;
+    let reads = rtdb_fold::persisted::read_with_limit(head, storage, &BTreeSet::from([key]), cut, STORE_PAGE_READ_BYTES).await?;
     StoreView::new(&WholeStore(&reads), &head.meta, cut, head.snapshot.lineage_keys()).require_store_closure_ready_at(ranges, served)
 }
 

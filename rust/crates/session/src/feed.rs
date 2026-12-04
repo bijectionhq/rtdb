@@ -5,7 +5,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold::meta::{CustodyGroupId, Cut, RestoreMark, store_rows::StoreReads};
 use rtdb_log::AppliedWatch;
 use rtdb_index::head::HeadState;
-use rtdb_index_reader::{ReadKey, ReadSet};
+use rtdb_fold::persisted::{ReadKey, ReadSet};
 use rtdb_keys::storage::cache::BufferPool;
 use crate::feed_batches::{AppliedBatch, read_applied_batches};
 use rtdb_query::QueryContext;
@@ -340,5 +340,5 @@ pub async fn point_histories(
     bytes: u64,
 ) -> Result<ReadSet> {
     let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect::<BTreeSet<_>>();
-    rtdb_index_reader::read_with_limit(head, storage, &keys, at, bytes).await
+    rtdb_fold::persisted::read_with_limit(head, storage, &keys, at, bytes).await
 }

@@ -37,10 +37,10 @@ use rtdb_fold::inventory::{CatalogTrie, TrieState};
 use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::live::{IndexBatch, RowSource};
 use rtdb_format::metadata::iid_path::{path_range};
-use rtdb_index_reader::point_cancelled;
+use rtdb_fold::persisted::point_cancelled;
 use rtdb_query_scan::file_iid_range;
 #[cfg(test)]
-use rtdb_index_reader::{PageReader, arrow_footer_length, read_point_directory};
+use rtdb_fold::persisted::{PageReader, arrow_footer_length, read_point_directory};
 #[cfg(test)]
 use rtdb_query_scan::visit_buffered_pages;
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
@@ -2272,7 +2272,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!(visit_trie_iids(context, Arc::clone(&storage), &slug, &published, 3, |iid| { iids.push(iid); Ok(()) }).await.unwrap(), Some(3));
         assert_eq!(iids, expected);
         let (lower, upper) = (*expected.iter().min().unwrap(), *expected.iter().max().unwrap());
-        use rtdb_index_reader::{trie_events_in, EventSelection};
+        use rtdb_fold::persisted::{trie_events_in, EventSelection};
         let mut routed = Vec::new();
         trie_events_in(&storage, &context.memory, &context.cancellation, &slug, &published, EventSelection::Span(lower, upper), None,
             |event| { routed.push(event.iid); Ok(()) }).await.unwrap();

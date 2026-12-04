@@ -201,7 +201,7 @@ The host reads the sealing store’s retry counters into its metrics registry.
   Candidate and prepared-query values are passive, and ordered streams advance on their caller’s task.
   The ranked scan monitor tracks outstanding work and funded winners for caller-run partition tasks.
 - `rtdb-query` implements the scan-source port over the funded page reader and buffer pool.
-  `rtdb-index-reader` owns persisted reads and physical trie diagnostics.
+  `rtdb-fold::persisted` owns persisted reads and physical trie diagnostics.
   The node and other capture owners supply it when constructing a database snapshot for execution.
 - `rtdb-query` assembles physical scans over index snapshots and drives prepared queries and cursors.
   The executor chooses page tasks and coordinates visibility, projections and extensions through the injected scan source.
@@ -467,7 +467,7 @@ The captured snapshot implements the transaction base port that supplies the ini
 `rtdb-fold::snapshot` owns captured read views over the passive trie inventory and live row segments.
 The snapshot cap and read admission share the fold's history-window refusal.
 
-`rtdb-index-reader` owns the passive file adapter and read sets that service point, range and retained batch-time lookups.
+`rtdb-fold::persisted` owns the passive file adapter and read sets that service point, range and retained batch-time lookups.
 The head supplies the capture and makes the requested tables resident through the read basis port.
 The writer supplies the retained batch lookup when opening a fork at a time.
 

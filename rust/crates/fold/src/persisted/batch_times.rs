@@ -1,12 +1,12 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-use rtdb_fold::snapshot::ReadBasis;
-use rtdb_fold::temporal::time_map::batches_table;
+use crate::table_catalog::{Limits, UnpublishedBudget};
+use crate::snapshot::ReadBasis;
+use crate::temporal::time_map::batches_table;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 
-use crate::{ReadKey, prefetch};
+use super::{ReadKey, prefetch};
 
 /// The system time of `head`'s batch at `position`.
 pub async fn batch_time(head: &impl ReadBasis, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {

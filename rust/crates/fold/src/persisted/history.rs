@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_fold::snapshot::ReadBasis;
+use crate::snapshot::ReadBasis;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 
-use crate::{batch_time, first_batch_time_from};
+use super::{batch_time, first_batch_time_from};
 
 /// Where a fork cuts its parent's history: at its head, as of a system time, or through a committed position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

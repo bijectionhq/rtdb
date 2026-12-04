@@ -13,9 +13,9 @@ use rtdb_keys::storage::ReadPriority;
 use rtdb_keys::storage::cache::{BufferPool, CacheLease, Cached, View};
 use rtdb_types::{Anomaly, EventOp, Iid, Result, Timestamp};
 
-use rtdb_fold::inventory::CatalogTrie;
+use crate::inventory::CatalogTrie;
 use rtdb_format::metadata::iid_path::path_range;
-use rtdb_fold::live::IndexBatch;
+use crate::live::IndexBatch;
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
@@ -768,8 +768,8 @@ pub async fn predicate_iids_of(
 #[doc(hidden)]
 pub async fn trie_events_in(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &CatalogTrie, selected: crate::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
-    mut visit: impl FnMut(crate::StoredEvent) -> Result<()>,
+    slug: &TableSlug, trie: &CatalogTrie, selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
+    mut visit: impl FnMut(super::StoredEvent) -> Result<()>,
 ) -> Result<()> {
     let routed = route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |first, last| selected.meets(first, last)).await?;
     let RoutedPages { mut file, pages, .. } = routed;
@@ -804,7 +804,7 @@ pub async fn trie_events_in(
 pub(crate) async fn trie_events_admitted(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     slug: &TableSlug, trie: &CatalogTrie, admits: impl Fn(&rtdb_format::metadata::LeafStatistics<'_>) -> bool,
-    mut visit: impl FnMut(crate::StoredEvent) -> Result<()>,
+    mut visit: impl FnMut(super::StoredEvent) -> Result<()>,
 ) -> Result<()> {
     let metadata = read_metadata(storage, trie.metadata_key(slug)?, Some(trie), ReadPriority::Interactive, memory).await?;
     let mut pages = BTreeSet::new();
@@ -874,7 +874,7 @@ impl KeyedTrie {
     /// Every event of `page`, its documents narrowed to `put_columns` where given.
     pub(crate) async fn events(
         &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
-    ) -> Result<Vec<crate::StoredEvent>> {
+    ) -> Result<Vec<super::StoredEvent>> {
         let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
         let (batch, _charge) = self.file.decode_event_page(page, memory, projection, true).await?;
         let events = EventBatch::new(batch)?;
@@ -886,7 +886,7 @@ impl KeyedTrie {
 pub(crate) async fn trie_predecessor(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     slug: &TableSlug, trie: &CatalogTrie, target: Iid,
-) -> Result<Option<crate::StoredEvent>> {
+) -> Result<Option<super::StoredEvent>> {
     let routed = route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |first, _| first <= target).await?;
     let RoutedPages { mut file, pages, .. } = routed;
     let mut pages: Vec<_> = pages.into_iter().map(|(page, ((lower, _), _))| (lower, page)).collect();

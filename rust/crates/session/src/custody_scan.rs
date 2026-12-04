@@ -76,7 +76,7 @@ impl CustodyScan {
         Ok(())
     }
 
-    fn admission(&self) -> Result<Admission> { rtdb_index_reader::read_admission(self.bytes) }
+    fn admission(&self) -> Result<Admission> { rtdb_fold::persisted::read_admission(self.bytes) }
 
     /// The sealed cells, or `None` where the group is revoked in the read's fold state, or its key is missing and
     /// [`rtdb_fold::meta::Custody::explain_missing_key`] explains why, or an ancestor's revocation read once afresh does.

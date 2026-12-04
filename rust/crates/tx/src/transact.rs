@@ -36,7 +36,7 @@ pub mod db_writer;
 pub use db_writer::{Effect, HeadState};
 use rtdb_fold::temporal::time_map::receipts_table;
 pub(crate) use rtdb_fold::meta::{Cut, FoldMeta, FoldMetaEffect};
-use rtdb_index_reader::{ReadKey, ReadSet};
+use rtdb_fold::persisted::{ReadKey, ReadSet};
 pub mod peer;
 mod pipeline;
 mod publication;

@@ -81,7 +81,7 @@ impl WriterBatch {
         for (table, iids) in unnamed_entities(&staged)? {
             reads.record_iids(&table, &iids);
             let mut admission = Admission::read(memory)?;
-            let found = rtdb_index_reader::entities_ever(base.head(), storage, &table, None, &iids, &mut admission).await?;
+            let found = rtdb_fold::persisted::entities_ever(base.head(), storage, &table, None, &iids, &mut admission).await?;
             ids.insert(table, found);
         }
         let meta = &base.head().meta;

@@ -72,3 +72,5 @@ pub mod inventory;
 
 pub mod meta;
 pub mod snapshot;
+
+pub mod persisted;

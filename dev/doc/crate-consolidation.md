@@ -20,9 +20,7 @@ The `index-*` and `query-*` entries are placement candidates until their respect
 | `text` | 714 | base | tokenizer shared by search index and residual check | types |
 | `tls` | 4,215 | base | key stores | host (process assembly), with source TLS in its leaf |
 | `trace` | 388 | base | opt-in runtime trace recording | metrics |
-| `trie` | 2,788 | base | trie config, memory trie, persisted trie | format |
 | `log` | 2,161 | log | one database's log: entries, seat, head install, witnessed time | log |
-| `logkeeper` | 224 | log | keeper client and verified storage evidence | log |
 | `directory` | 2,552 | store | conditional-put registers; route/name/member/due content is cell | store |
 | `store` | 254 | store | byte-level reads, writes and provider observations | store |
 | `cache` | 4,030 | keys | buffer pool and ciphertext disk and peer read adapters | keys |
@@ -32,11 +30,10 @@ The `index-*` and `query-*` entries are placement candidates until their respect
 | `storage` | 5,618 | keys | object store composition, I/O admission, and storage capabilities | keys |
 | `store-remote` | 1,316 | keys | shared remote object transport and conditional publication | keys |
 | `unit-store` | 1,131 | keys | opens and publishes sealed units over the object store | keys |
-| `fold` | 2,048 | fold | pure fold decisions | fold |
+| `fold` | — | fold | fold decisions, captured state, persisted reads and prefetch | fold |
 | `index` | 2,989 | fold | catalog, fold meta, live index, snapshots | fold |
 | `index-artefact` | 230 | fold | artefact job and staged-file contracts | index |
 | `index-catalog` | 605 | fold | table definitions, identities and statistics | fold |
-| `index-contract` | 12 | fold | passive index component contracts | fold |
 | `index-footprint` | 297 | fold | erased version and page locators | fold |
 | `index-inventory` | 1,169 | fold | resident trie inventory and derived file membership | fold |
 | `index-io` | 387 | fold | passive page and artefact file adapters | index |
@@ -45,7 +42,6 @@ The `index-*` and `query-*` entries are placement candidates until their respect
 | `index-mask` | 477 | fold | lineage erase and revocation masks | fold |
 | `index-meta` | 3,967 | fold | fold metadata and its sub-folds | index |
 | `index-pages` | 2,700 | fold | catalog images, paged table lives and admission | index |
-| `index-reader` | 2,307 | fold | Persisted scan sources, file reads, prefetch and retained batch times | query (scan adapter) |
 | `index-snapshot` | 573 | fold | snapshot read custody and memo lifetimes | index |
 | `index-store` | 3,240 | fold | ordered Store reads, bounds and derived writes | index (fold band) |
 | `index-writer` | 326 | fold | folded Store writer claims and fences | fold |
@@ -96,6 +92,9 @@ The `base` directory contains timestamp source mounted by `types` and has no wor
 The `multi-cli` directory contains the `rtdb-multi` launcher, while `multi` contains the `rtdb-host` library.
 
 ## Boundaries
+
+`rtdb-fold::persisted` owns the passive file reader, funded read sets and retained batch times.
+`rtdb-query` implements its scan port over these reads.
 
 - Store owns passive byte transport and conditional registers.
   Keys owns passive sealing, custody, remote transport and plaintext access, while its cache monitors retain admitted buffers and coordinate fetches.

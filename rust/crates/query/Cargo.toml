@@ -7,7 +7,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-rtdb-index-reader.workspace = true
 rtdb-store.workspace = true
 rtdb-query-aggregate.workspace = true
 rtdb-query-columnar.workspace = true

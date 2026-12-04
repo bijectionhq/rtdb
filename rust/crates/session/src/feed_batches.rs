@@ -8,7 +8,7 @@ use rtdb_fold::meta::{store_rows::StoreReads, store_rows::store_key};
 use rtdb_index::store::watch::StoreWatchIndex;
 use rtdb_fold::meta::Cut;
 use rtdb_format::protected_row::written_basis;
-use rtdb_index_reader::ReadKey;
+use rtdb_fold::persisted::ReadKey;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_fold::temporal::time_map;
 use rtdb_types::{EntityId, Iid, MemoryBudget, Result, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
@@ -64,8 +64,8 @@ pub async fn read_applied_batches(
     let window = Window {
         after,
         upper,
-        from: if after == 0 { Timestamp::MIN } else { rtdb_index_reader::batch_time(head, storage, after).await? },
-        through: if upper == current.basis.position() { current.system_time } else { rtdb_index_reader::batch_time(head, storage, upper).await? },
+        from: if after == 0 { Timestamp::MIN } else { rtdb_fold::persisted::batch_time(head, storage, after).await? },
+        through: if upper == current.basis.position() { current.system_time } else { rtdb_fold::persisted::batch_time(head, storage, upper).await? },
     };
     let tables = if tables.is_empty() {
         head.snapshot.tables().into_iter().filter(|table| table.schema != time_map::SCHEMA).collect::<Vec<_>>()
@@ -77,7 +77,7 @@ pub async fn read_applied_batches(
     crate::cut::require_erasures_masked(head, from, &scanned).await?;
     let snapshot = crate::cut::read(head, current, &scanned).await?;
     let erased = snapshot.lineage_erasures();
-    let mut admission = rtdb_index_reader::read_admission(CHANGE_READ_BYTES)?;
+    let mut admission = rtdb_fold::persisted::read_admission(CHANGE_READ_BYTES)?;
     let cancellation = CancellationToken::new();
     let mut placed = Vec::<(u64, TableRef, StoredEvent)>::new();
     let mut unplaced = Vec::<(TableRef, StoredEvent)>::new();
@@ -103,7 +103,7 @@ pub async fn read_applied_batches(
         }
         let Some(entry) = snapshot.table_entry(&table) else { continue };
         for trie in snapshot.trie_entries_covering(&table, Pos(window.after), Pos(window.upper)) {
-            rtdb_index_reader::visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {
+            rtdb_fold::persisted::visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {
                 for row in 0..events.len() {
                     let event = events.read_event(row)?;
                     if trie.hides(&event.header()) { continue; }
@@ -119,7 +119,7 @@ pub async fn read_applied_batches(
         let position = match placements.get(&event.system_from) {
             Some(&position) => position,
             None => {
-                let position = rtdb_index_reader::batch_written_at(head, storage, event.system_from).await?;
+                let position = rtdb_fold::persisted::batch_written_at(head, storage, event.system_from).await?;
                 placements.insert(event.system_from, position);
                 position
             }
@@ -150,7 +150,7 @@ async fn batch_cuts(
         .flat_map(|&position| [position, position.saturating_sub(1)])
         .map(|pos| ReadKey::BatchTime { pos })
         .collect::<BTreeSet<_>>();
-    let times = rtdb_index_reader::read_with_limit(head, storage, &keys, head.cut(), CHANGE_READ_BYTES).await?;
+    let times = rtdb_fold::persisted::read_with_limit(head, storage, &keys, head.cut(), CHANGE_READ_BYTES).await?;
     let database_id = head.cut().basis.database_id();
     let cut = |position: u64| -> Result<Cut> {
         Ok(Cut { basis: Basis::new(database_id, position), system_time: times.batch_time(position)?.unwrap_or(Timestamp::MIN) })
@@ -179,7 +179,7 @@ async fn identities(
         return Ok(ids);
     }
     let keys = unnamed.iter().map(|(table, iid)| ReadKey::Point { table: table.clone(), iid: *iid }).collect();
-    let histories = rtdb_index_reader::read_with_limit(head, storage, &keys, head.cut(), CHANGE_READ_BYTES).await?;
+    let histories = rtdb_fold::persisted::read_with_limit(head, storage, &keys, head.cut(), CHANGE_READ_BYTES).await?;
     for (table, iid) in unnamed {
         if let Some(id) = histories.point(&table, iid)?.iter().find_map(id_of) {
             ids.insert((table, iid), id);

@@ -600,14 +600,14 @@ async fn an_erase_passs_replacements_survive_a_failover_and_collection() {
 #[tokio::test]
 async fn the_resolvers_head_reads_under_the_lineage_erasures() {
     use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-    use rtdb_index_reader::{CountRange, ReadKey};
+    use rtdb_fold::persisted::{CountRange, ReadKey};
     let (cell, _parent, mut child) = erased_in_a_family().await;
     cell.past_lease();
     child.erasure_work().refresh_ledgers().await.unwrap();
     let head = child.write_state.writer.as_ref().unwrap().pipeline.read_head(&put(9, 9, "probe")).unwrap();
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: None } };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
-    let reads = rtdb_index_reader::prefetch(&head, &child.buffers, &std::collections::BTreeSet::from([key.clone()]), head.cut(), &mut admission)
+    let reads = rtdb_fold::persisted::prefetch(&head, &child.buffers, &std::collections::BTreeSet::from([key.clone()]), head.cut(), &mut admission)
         .await.unwrap();
     assert_eq!(reads.count(&key), Some(1), "a constraint resolved at the writer's head never counts the erased row");
 }
@@ -1652,11 +1652,11 @@ fn predicate_erase(key: u8, lo: &[u8], hi: &[u8]) -> rtdb_tx::adapter::EraseRows
 /// How many `docs` rows `writer`'s head reads now at valid time `valid_at`.
 async fn visible_docs_valid_at(writer: &MultiDatabase, valid_at: Timestamp) -> u64 {
     use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-    use rtdb_index_reader::{CountRange, ReadKey};
+    use rtdb_fold::persisted::{CountRange, ReadKey};
     let head = writer.head();
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: Some(valid_at) } };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
-    let reads = rtdb_index_reader::prefetch(&head, &writer.buffers, &std::collections::BTreeSet::from([key.clone()]), head.cut(), &mut admission)
+    let reads = rtdb_fold::persisted::prefetch(&head, &writer.buffers, &std::collections::BTreeSet::from([key.clone()]), head.cut(), &mut admission)
         .await.unwrap();
     reads.count(&key).expect("the count was prefetched")
 }

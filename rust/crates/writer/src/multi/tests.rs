@@ -990,11 +990,11 @@ async fn visible_adapter_rows(writer: &MultiDatabase) -> u64 {
 /// How many `docs` rows `writer`'s head reads as of `cut` with `column` present.
 async fn present_at(writer: &MultiDatabase, cut: rtdb_fold::meta::Cut, column: &str) -> u64 {
     use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-    use rtdb_index_reader::{CountRange, ReadKey};
+    use rtdb_fold::persisted::{CountRange, ReadKey};
     let head = writer.head();
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec![column.into()], valid_at: None } };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
-    let reads = rtdb_index_reader::prefetch(&head, &writer.buffers, &std::collections::BTreeSet::from([key.clone()]), cut, &mut admission)
+    let reads = rtdb_fold::persisted::prefetch(&head, &writer.buffers, &std::collections::BTreeSet::from([key.clone()]), cut, &mut admission)
         .await.unwrap();
     reads.count(&key).expect("the count was prefetched")
 }
@@ -1360,7 +1360,7 @@ async fn a_collector_judging_pins_on_its_own_logs_witness_retires_an_expired_pin
 #[tokio::test]
 async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-    use rtdb_index_reader::{CountRange, ReadKey};
+    use rtdb_fold::persisted::{CountRange, ReadKey};
     let cell = Cell::new();
     let (_, expires) = parked_with_a_pin(&cell).await;
     let pinned = root_objects(&cell, DATABASE).await;
@@ -1381,7 +1381,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
 
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: None } };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
-    let refused = rtdb_index_reader::prefetch(&head, &scratch.buffers, &std::collections::BTreeSet::from([key]), head.cut(), &mut admission).await
+    let refused = rtdb_fold::persisted::prefetch(&head, &scratch.buffers, &std::collections::BTreeSet::from([key]), head.cut(), &mut admission).await
         .err().expect("a read of a collected file never answers");
     assert!(refused.is(rtdb_types::AnomalyKind::MissingObject), "it refuses as a missing object: {refused:?}");
 }
@@ -4453,7 +4453,7 @@ async fn put_adapter_key(writer: &mut MultiDatabase, retry: u8, key: &'static [u
 async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages() {
     use rtdb_fold::meta::store_rows::StoreReads as _;
     use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-    use rtdb_index_reader::ReadKey;
+    use rtdb_fold::persisted::ReadKey;
     use rtdb_types::EntityId;
     use std::collections::BTreeSet;
 
@@ -4480,13 +4480,13 @@ async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages
     let keys = (1..=12).map(|id| ReadKey::Point { table: table.clone(), iid: point(id) }).collect::<BTreeSet<_>>();
     let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap();
     let mut admission = budget.admit(0, 0).unwrap();
-    let read = rtdb_index_reader::prefetch(&head, &writer.buffers, &keys, head.cut(), &mut admission).await.unwrap();
+    let read = rtdb_fold::persisted::prefetch(&head, &writer.buffers, &keys, head.cut(), &mut admission).await.unwrap();
     let mut separate_bytes = 0;
     for key in keys {
         let ReadKey::Point { iid, .. } = &key else { unreachable!() };
         let iid = *iid;
         let mut admission = budget.admit(0, 0).unwrap();
-        let individual = rtdb_index_reader::prefetch(&head, &writer.buffers, &BTreeSet::from([key]), head.cut(), &mut admission)
+        let individual = rtdb_fold::persisted::prefetch(&head, &writer.buffers, &BTreeSet::from([key]), head.cut(), &mut admission)
             .await.unwrap();
         separate_bytes += individual.bytes();
         assert_eq!(read.point(&table, iid).unwrap(), individual.point(&table, iid).unwrap(), "point {iid:?}");
@@ -4508,7 +4508,7 @@ async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages
 async fn multiple_byte_ranges_keep_their_own_keys_and_histories_at_one_cut() {
     use rtdb_fold::meta::store_rows::StoreReads as _;
     use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-    use rtdb_index_reader::ReadKey;
+    use rtdb_fold::persisted::ReadKey;
     use std::collections::BTreeSet;
 
     let cell = Cell::new();
@@ -4526,13 +4526,13 @@ async fn multiple_byte_ranges_keep_their_own_keys_and_histories_at_one_cut() {
     let head = writer.head();
     let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap();
     let mut admission = budget.admit(0, 0).unwrap();
-    let shared = rtdb_index_reader::prefetch(&head, &writer.buffers, &BTreeSet::from(keys.clone()), head.cut(), &mut admission)
+    let shared = rtdb_fold::persisted::prefetch(&head, &writer.buffers, &BTreeSet::from(keys.clone()), head.cut(), &mut admission)
         .await.unwrap();
 
     let mut separate_bytes = 0;
     for ((lo, hi), key) in ranges.into_iter().zip(keys) {
         let mut admission = budget.admit(0, 0).unwrap();
-        let separate = rtdb_index_reader::prefetch(&head, &writer.buffers, &BTreeSet::from([key]), head.cut(), &mut admission)
+        let separate = rtdb_fold::persisted::prefetch(&head, &writer.buffers, &BTreeSet::from([key]), head.cut(), &mut admission)
             .await.unwrap();
         separate_bytes += separate.bytes();
         assert_eq!(shared.range(&table, lo, hi).unwrap(), separate.range(&table, lo, hi).unwrap());
@@ -4867,9 +4867,9 @@ async fn store_keys_listed(db: &MultiDatabase) -> Vec<Vec<u8>> {
     use rtdb_fold::meta::{store_rows::StoreReads as _, store_rows::store_table};
     use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
     let head = db.head();
-    let key = rtdb_index_reader::ReadKey::Range { table: store_table(), lo: Vec::new(), hi: Vec::new() };
+    let key = rtdb_fold::persisted::ReadKey::Range { table: store_table(), lo: Vec::new(), hi: Vec::new() };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
-    let reads = rtdb_index_reader::prefetch(&head, &db.buffers, &std::collections::BTreeSet::from([key]), head.cut(), &mut admission).await.unwrap();
+    let reads = rtdb_fold::persisted::prefetch(&head, &db.buffers, &std::collections::BTreeSet::from([key]), head.cut(), &mut admission).await.unwrap();
     reads.range(&store_table(), &[], &[]).unwrap().iter().map(|(key, _)| key.clone()).collect()
 }
 

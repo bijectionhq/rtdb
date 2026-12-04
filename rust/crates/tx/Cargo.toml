@@ -6,7 +6,6 @@ license.workspace = true
 publish = false
 
 [dependencies]
-rtdb-index-reader.workspace = true
 rtdb-keys.workspace = true
 rtdb-fold.workspace = true
 rtdb-types.workspace = true

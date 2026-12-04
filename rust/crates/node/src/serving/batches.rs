@@ -96,7 +96,7 @@ mod tests {
     #[tokio::test]
     async fn a_scoped_change_page_from_the_cap_with_the_record_past_the_head_advances_to_the_cap_with_the_marker() {
         use rtdb_session::ServingScope;
-        use rtdb_index_reader::projected;
+        use rtdb_fold::persisted::projected;
         use rtdb_session::{ChangeImages, ChangeOrder, Changes};
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
@@ -120,7 +120,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_projected_cursor_resolves_to_the_last_raw_position_it_names() {
-        use rtdb_index_reader::{projected, source_cut};
+        use rtdb_fold::persisted::{projected, source_cut};
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
         let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
@@ -176,9 +176,9 @@ mod tests {
     #[tokio::test]
     async fn a_version_is_placed_at_the_batch_that_wrote_it_not_at_a_later_record_sharing_its_time() {
         let (head, storage) = head_without_the_later_docs_file().await;
-        assert_eq!(rtdb_index_reader::batch_at(&head, &storage, Timestamp(20)).await.unwrap(), 4,
+        assert_eq!(rtdb_fold::persisted::batch_at(&head, &storage, Timestamp(20)).await.unwrap(), 4,
             "the catalog's publish records at 3 and 4 carry batch 2's time");
-        assert_eq!(rtdb_index_reader::batch_written_at(&head, &storage, Timestamp(20)).await.unwrap(), 2);
-        assert_eq!(rtdb_index_reader::batch_written_at(&head, &storage, Timestamp(10)).await.unwrap(), 1);
+        assert_eq!(rtdb_fold::persisted::batch_written_at(&head, &storage, Timestamp(20)).await.unwrap(), 2);
+        assert_eq!(rtdb_fold::persisted::batch_written_at(&head, &storage, Timestamp(10)).await.unwrap(), 1);
     }
 }

@@ -279,7 +279,7 @@ mod tests {
     #[async_trait::async_trait]
     impl ForkBatchTime for BatchTimes {
         async fn batch_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
-            rtdb_index_reader::batch_at(head, storage, time).await
+            rtdb_fold::persisted::batch_at(head, storage, time).await
         }
     }
 

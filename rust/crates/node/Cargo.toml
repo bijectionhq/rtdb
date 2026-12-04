@@ -15,7 +15,6 @@ fts-experiments = ["search", "rtdb-search/experiments"]
 [dependencies]
 rtdb-cell.workspace = true
 rtdb-query-columnar.workspace = true
-rtdb-index-reader.workspace = true
 rtdb-session.workspace = true
 rtdb-java-date.workspace = true
 rtdb-fold.workspace = true

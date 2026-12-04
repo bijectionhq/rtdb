@@ -9,7 +9,7 @@ use rtdb_log::no_writer;
 use std::sync::Arc;
 
 use rtdb_format::db_log::Record;
-use rtdb_index_reader::{ReadSet, prefetch};
+use rtdb_fold::persisted::{ReadSet, prefetch};
 use rtdb_tx::{
     DecisionClock,
     transact::{

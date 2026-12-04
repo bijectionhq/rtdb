@@ -10,7 +10,7 @@ use super::db_writer::{
     Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, NEED_READS, ReceiptRow, Reads, Staged,
     Version, head_cut, point, stage, store_point, visible, whole_table,
 };
-use rtdb_index_reader::{ReadKey, ReadSet};
+use rtdb_fold::persisted::{ReadKey, ReadSet};
 use super::*;
 
 /// The outcome of one resolve round.

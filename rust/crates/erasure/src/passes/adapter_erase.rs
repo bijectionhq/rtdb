@@ -33,7 +33,7 @@ use rtdb_format::data::StoredOperation;
 use rtdb_fold::meta::store_rows::StoreReads as _;
 use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_fold::meta::EraseBy;
-use rtdb_index_reader::ReadKey;
+use rtdb_fold::persisted::ReadKey;
 use rtdb_tx::adapter::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows};
 use rtdb_tx::transact::{Erasure, Op, Outcome, Transact, Window};
 use rtdb_types::{
@@ -362,7 +362,7 @@ impl AdapterErase<'_> {
         let points: BTreeSet<Iid> = keys.iter().flat_map(named_ids).map(|id| iids.of(&id)).collect();
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
-        let held = rtdb_index_reader::entities_ever(&head, &self.site.buffers, table, None, &points, &mut admission).await?;
+        let held = rtdb_fold::persisted::entities_ever(&head, &self.site.buffers, table, None, &points, &mut admission).await?;
         let unmatched = keys.iter()
             .filter(|key| !named_ids(key).iter().any(|id| held.contains_key(&iids.of(id))))
             .cloned().collect();
@@ -376,7 +376,7 @@ impl AdapterErase<'_> {
         let reads: BTreeSet<ReadKey> = iids.iter().map(|iid| ReadKey::Point { table: table.clone(), iid: *iid }).collect();
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
-        let read = rtdb_index_reader::prefetch(&head, &self.site.buffers, &reads, head.cut(), &mut admission).await?;
+        let read = rtdb_fold::persisted::prefetch(&head, &self.site.buffers, &reads, head.cut(), &mut admission).await?;
         iids.iter().map(|iid| entity_id(read.point(table, *iid)?)).collect()
     }
 
@@ -386,7 +386,7 @@ impl AdapterErase<'_> {
         let head = self.db.head();
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
-        let held = rtdb_index_reader::entities_ever(&head, &self.site.buffers, table, Some(predicate), &BTreeSet::new(), &mut admission).await?;
+        let held = rtdb_fold::persisted::entities_ever(&head, &self.site.buffers, table, Some(predicate), &BTreeSet::new(), &mut admission).await?;
         Ok(held.into_values().collect())
     }
 }

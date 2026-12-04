@@ -10,7 +10,6 @@ publish.workspace = true
 native-ivf = []
 
 [dependencies]
-rtdb-index-reader.workspace = true
 rtdb-keys.workspace = true
 rtdb-fold.workspace = true
 rtdb-query-scan.workspace = true

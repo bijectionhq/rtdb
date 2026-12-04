@@ -7,6 +7,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+arrow-buffer.workspace = true
+arrow-ipc.workspace = true
+rtdb-keys.workspace = true
+tokio-util.workspace = true
 rtdb-observe.workspace = true
 rtdb-store.workspace = true
 arrow-select.workspace = true

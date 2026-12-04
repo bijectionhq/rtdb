@@ -13,7 +13,7 @@ use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::meta::RankedIndexDeclaration;
 use rtdb_query::{QueryContext};
 use rtdb_query_scan::{CandidateIids, IidScope, OrderedIidBuffer};
-use rtdb_index_reader::visit_projected_data_events;
+use rtdb_fold::persisted::visit_projected_data_events;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::cache::{BufferPool, CacheLease};
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef, TemporalBounds};

@@ -13,7 +13,7 @@ use crate::{AdapterChanges, AdapterChangesRequest};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::head::HeadState;
 use rtdb_fold::meta::Cut;
-use rtdb_index_reader::{KeySeek, OrderedWork, TableWork};
+use rtdb_fold::persisted::{KeySeek, OrderedWork, TableWork};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::adapter::Value as AdapterValue;
 use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
@@ -98,7 +98,7 @@ pub async fn read_adapter_ranges(
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is not applied here"));
         }
         Some(position) => {
-            let system_time = if position == 0 { Timestamp::MIN } else { rtdb_index_reader::batch_time(head, storage, position).await? };
+            let system_time = if position == 0 { Timestamp::MIN } else { rtdb_fold::persisted::batch_time(head, storage, position).await? };
             let cut = Cut { basis: Basis::new(current.basis.database_id(), position), system_time };
             rtdb_index::read::within_floor(cut, head.catalog.fold().read_floor())?;
             cut
@@ -113,7 +113,7 @@ pub async fn read_adapter_ranges(
     };
     let erasures = rtdb_index::read::masks(head);
     let bounds = ranges.iter().map(AdapterRange::bounds).collect::<Result<Vec<_>>>()?;
-    let mut admission = rtdb_index_reader::read_admission(ADAPTER_READ_BYTES)?;
+    let mut admission = rtdb_fold::persisted::read_admission(ADAPTER_READ_BYTES)?;
     let mut found = vec![Vec::new(); ranges.len()];
     let mut work = BTreeMap::new();
     for table in tables {
@@ -127,9 +127,9 @@ pub async fn read_adapter_ranges(
         let counts = |events: &[StoredEvent]| {
             visible(events, cut.system_time, |event| rtdb_fold::snapshot::hides_stored_event(&erasures, &table, event)).is_some()
         };
-        let seek = rtdb_index_reader::seek_ranges(head, storage, &table, cut, &seeks, &counts, &mut admission).await?;
+        let seek = rtdb_fold::persisted::seek_ranges(head, storage, &table, cut, &seeks, &counts, &mut admission).await?;
         for (index, entries) in sought.into_iter().zip(seek.entries) { found[index] = entries; }
-        let scan = rtdb_index_reader::range_work(head, &table, cut)?;
+        let scan = rtdb_fold::persisted::range_work(head, &table, cut)?;
         work.insert(table, AdapterWork { scan, ordered: seek.work });
     }
     let own = current.basis.database_id();
@@ -142,7 +142,7 @@ pub async fn read_adapter_ranges(
             let StoredOperation::Put(cells) = &version.operation else { continue };
             let origin = match written(cells) {
                 Some(basis) => AdapterOrigin { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },
-                None => AdapterOrigin { database: None, position: rtdb_index_reader::batch_written_at(head, storage, version.system_from).await? },
+                None => AdapterOrigin { database: None, position: rtdb_fold::persisted::batch_written_at(head, storage, version.system_from).await? },
             };
             rows.push((key, value(&range.table, cells)?, origin));
         }

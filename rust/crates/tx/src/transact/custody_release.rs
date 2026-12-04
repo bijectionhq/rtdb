@@ -14,16 +14,16 @@ pub struct CustodyWriterFence {
 
 impl CustodyWriterFence {
     /// Whether the writer's row still carries the fenced write, at its valid time and now.
-    pub fn matches(&self, state: &TransactState, set: &rtdb_index_reader::ReadSet, now: Timestamp) -> Result<Lookup<bool>> {
+    pub fn matches(&self, state: &TransactState, set: &rtdb_fold::persisted::ReadSet, now: Timestamp) -> Result<Lookup<bool>> {
         self.matches_at(state.head(), set, now)
     }
 
-    pub fn matches_at(&self, head: &HeadState, set: &rtdb_index_reader::ReadSet, now: Timestamp) -> Result<Lookup<bool>> {
+    pub fn matches_at(&self, head: &HeadState, set: &rtdb_fold::persisted::ReadSet, now: Timestamp) -> Result<Lookup<bool>> {
         super::receipts::lookup_view(set, head, |view| self.check(view, now))
     }
 
     /// The read [`Self::matches`] makes, in the database `lineage_keys` keys.
-    pub fn read_key(&self, lineage_keys: &rtdb_types::LineageKeys) -> rtdb_index_reader::ReadKey { db_writer::point(lineage_keys, &self.table, &self.id) }
+    pub fn read_key(&self, lineage_keys: &rtdb_types::LineageKeys) -> rtdb_fold::persisted::ReadKey { db_writer::point(lineage_keys, &self.table, &self.id) }
 
     pub(super) fn check(&self, rows: &dyn Rows, now: Timestamp) -> Result<bool> {
         let current = now.max(rows.head().system_time);

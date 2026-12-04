@@ -7,7 +7,7 @@ use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, TableRef, rtdb_v1::{At, Basis}};
 
-use rtdb_index_reader::basis_ahead;
+use rtdb_fold::persisted::basis_ahead;
 
 use rtdb_keys::storage::crypt::tokens::PageToken;
 
@@ -112,7 +112,7 @@ async fn select(head: &HeadState, storage: &Arc<BufferPool>, at: At) -> Result<C
         }
         At::Exactly(basis) => exact(head, storage, basis).await,
         At::AsOf(time) => {
-            let position = rtdb_index_reader::batch_at(head, storage, time).await?;
+            let position = rtdb_fold::persisted::batch_at(head, storage, time).await?;
             exact(head, storage, Basis::new(current.basis.database_id(), position)).await
         }
     }
@@ -123,7 +123,7 @@ pub async fn exact(head: &HeadState, storage: &Arc<BufferPool>, basis: Basis) ->
     require_database_id(current, basis)?;
     if basis > current.basis { return Err(basis_ahead()); }
     if basis == current.basis { return Ok(current); }
-    Ok(Cut { basis, system_time: rtdb_index_reader::batch_time(head, storage, basis.position()).await? })
+    Ok(Cut { basis, system_time: rtdb_fold::persisted::batch_time(head, storage, basis.position()).await? })
 }
 
 /// The read of `head` at `cut` with the files of the tables `reads` scans resident: the read law's one entry.

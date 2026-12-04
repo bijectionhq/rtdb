@@ -7,7 +7,7 @@ use rtdb_log::no_writer;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_format::db_log::Record;
-use rtdb_index_reader::{ReadSet, prefetch};
+use rtdb_fold::persisted::{ReadSet, prefetch};
 use logkeeper_contract::BoxFuture;
 use rtdb_log::LogId;
 use rtdb_tx::transact::{Decision, Outcome, Receipt, TimedStorePair, Transact, TransactionRecord};

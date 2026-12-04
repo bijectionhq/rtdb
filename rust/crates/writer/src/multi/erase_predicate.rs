@@ -32,7 +32,7 @@ fn vault(issuer: Uuid, custody: &Arc<dyn CustodyKeys>) -> CustodyVault {
 pub(crate) async fn resolve_at(head: &HeadState, buffers: &Arc<BufferPool>, table: &TableRef, predicate: &ErasePredicate) -> Result<BTreeSet<Iid>> {
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
         .admit(0, 0)?;
-    Ok(rtdb_index_reader::entities_ever(head, buffers, table, Some(predicate), &BTreeSet::new(), &mut admission).await?.into_keys().collect())
+    Ok(rtdb_fold::persisted::entities_ever(head, buffers, table, Some(predicate), &BTreeSet::new(), &mut admission).await?.into_keys().collect())
 }
 
 impl ErasureView<'_> {

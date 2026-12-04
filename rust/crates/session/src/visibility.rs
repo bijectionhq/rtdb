@@ -4,7 +4,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{head::HeadState, read::Read};
 use rtdb_fold::meta::store_rows::StoreReads;
 use rtdb_fold::meta::{Cut, ScopedHold, Visibility};
-use rtdb_index_reader::{projected, source_cut, visible_to_labels};
+use rtdb_fold::persisted::{projected, source_cut, visible_to_labels};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_query::LabelFilter;
 use rtdb_tx::transact::ScopedTransact;

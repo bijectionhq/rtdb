@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(query-columnar): remove the expression test edge` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query-operators --test ordered_keys`.
+- `refactor(fold): own persisted index reads` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-fold --lib, cargo test --locked -p rtdb-query --test scan, cargo test --locked -p rtdb-writer --lib.
 
 - `refactor(log): own the Logkeeper client adapter` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-log keeper; cargo test --locked -p rtdb-cell test_logkeeper; cargo test --locked -p rtdb-simulation durable_keepers.
 

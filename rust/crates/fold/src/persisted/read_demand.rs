@@ -1,13 +1,13 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_fold::table_catalog::{Admission, Limits, UnpublishedBudget};
+use crate::table_catalog::{Admission, Limits, UnpublishedBudget};
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_fold::meta::{Cut, Visibility};
-use rtdb_fold::snapshot::ReadBasis;
+use crate::meta::{Cut, Visibility};
+use crate::snapshot::ReadBasis;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, MemoryBudget, Result, rtdb_v1::{Basis, LabelScope}};
 
-use crate::{ReadKey, ReadSet, batch_time, prefetch, projected_basis};
+use super::{ReadKey, ReadSet, batch_time, prefetch, projected_basis};
 
 /// A serving read is not an admitted batch, so it does not draw on the writer's `U`.
 /// It takes a budget of its own, sized to the read: past `bytes` the read refuses `Overloaded` before it returns.

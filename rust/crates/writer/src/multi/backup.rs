@@ -9,7 +9,7 @@ use rtdb_format::db_log::Record;
 use rtdb_fold::meta::{FoldMetaEffect, HeldPin};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 
-use rtdb_index_reader::history::basis_retired;
+use rtdb_fold::persisted::history::basis_retired;
 
 use super::fork::{ForkHistory, Forks};
 
@@ -73,7 +73,7 @@ impl Forks<'_> {
             }
         };
         let at = held.at.ok_or_else(|| Anomaly::fault("rtdb/pin-position", "A logged pin carries its record's position"))?;
-        let system_time = rtdb_index_reader::batch_time(&self.database.head(), &self.database.buffers, at).await?;
+        let system_time = rtdb_fold::persisted::batch_time(&self.database.head(), &self.database.buffers, at).await?;
         Ok(rtdb_fold::meta::Cut { basis: Basis::new(self.database.database_id(), at), system_time })
     }
 }
@@ -86,7 +86,7 @@ impl ForkHistory<'_> {
         if basis.database_id() != self.database.database_id() || basis.position() > head.cut().basis.position() {
             return Err(basis_retired());
         }
-        rtdb_index_reader::batch_time(&head, &self.database.buffers, basis.position()).await
+        rtdb_fold::persisted::batch_time(&head, &self.database.buffers, basis.position()).await
     }
 }
 

@@ -630,6 +630,6 @@ impl rtdb_index::catalog::roots::ForkBatchTime for ForkBatchTimes {
     async fn batch_at(
         &self, head: &HeadState, storage: &Arc<rtdb_keys::storage::cache::BufferPool>, time: Timestamp,
     ) -> Result<u64> {
-        rtdb_index_reader::batch_at(head, storage, time).await
+        rtdb_fold::persisted::batch_at(head, storage, time).await
     }
 }

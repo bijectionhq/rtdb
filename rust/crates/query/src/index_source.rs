@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_keys::storage::cache::{BufferPool, Cached, View};
 use rtdb_columnar::{IidView, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{data::EventBatch, ipc::PageProjection};
-use rtdb_index_reader::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages};
+use rtdb_fold::persisted::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages};
 use rtdb_fold::inventory::CatalogTrie;
 use rtdb_fold::live::IndexBatch;
 use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointVisitor, ScanPage, ScanSource, check_page_order, visit_buffered_pages};

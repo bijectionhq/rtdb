@@ -24,7 +24,7 @@ use rtdb_fold::table_catalog::{Admission, Decision as CatalogDecision, Unpublish
 use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot, SourceBinding, SourceCursor};
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_maintenance::{CapRewrite, available_artefact_jobs};
-use rtdb_index_reader::{ReadKey, ReadSet, prefetch};
+use rtdb_fold::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_keys::storage::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use rtdb_metrics::dst_trace;
@@ -2419,7 +2419,7 @@ async fn project_scoped_receipt(
     labels: &rtdb_types::rtdb_v1::LabelScope,
 ) -> Result<Receipt> {
     let cut = rtdb_fold::meta::Cut { basis: receipt.basis, system_time: receipt.system_time };
-    let position = rtdb_index_reader::projected_basis(head, storage, memory, cut, labels).await?;
+    let position = rtdb_fold::persisted::projected_basis(head, storage, memory, cut, labels).await?;
     receipt.basis = rtdb_types::rtdb_v1::Basis::new(receipt.basis.database_id(), position);
     Ok(receipt)
 }

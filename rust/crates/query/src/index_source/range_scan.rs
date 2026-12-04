@@ -7,7 +7,7 @@ use rtdb_query_scan::{DecodedRangePage, MAX_SCAN_BATCH_BYTES, RangeFile, RangePa
 use rtdb_store::FrameRange;
 use rtdb_types::{Result, store::{self, ObjectKey}};
 
-use rtdb_index_reader::PageReader;
+use rtdb_fold::persisted::PageReader;
 
 pub(super) struct PrimaryRangeFile(pub(super) PageReader);
 

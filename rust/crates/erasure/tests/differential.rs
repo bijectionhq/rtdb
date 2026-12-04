@@ -11,7 +11,7 @@ use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_erasure::ByReachability;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::HeadState;
-use rtdb_index_reader::visit_full_trie_events;
+use rtdb_fold::persisted::visit_full_trie_events;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};

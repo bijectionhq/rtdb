@@ -30,7 +30,7 @@ The surviving feeds are the row change feed, the ordered Store changes and watch
 | `metrics.rs` | Wiring stays for observation registration, logic moves to `rtdb-cell` for attachment accounting | Passive observer reads weak catalog and plan handles and returns funded rows |
 | `runtime.rs` | Wiring stays for catalog provider registration, logic moves to `rtdb-session` | Passive providers carry collaborators and the runtime resolves catalog rows for one read |
 | `scan_dispatch.rs` | Logic moves to `rtdb-session`, process installs the chosen dispatcher | Active dispatch task runs delegated work, passive answer owns its join and cancellation on drop |
-| `placed_receipts.rs` | Logic moves to `rtdb-session`, replica read port belongs with its evidence in `rtdb-log` or `rtdb-index-reader` | Passive receipt authority, epoch recovery, codec and protected read evidence |
+| `placed_receipts.rs` | Logic moves to `rtdb-session`, replica read port belongs with its evidence in `rtdb-log` or `rtdb-fold::persisted` | Passive receipt authority, epoch recovery, codec and protected read evidence |
 | `session.rs` | Logic moves to `rtdb-session` | Passive log and transaction captures own read evidence for a session, residency materializes only requested tables |
 | `signed_time.rs` | Logic moves to `rtdb-tx` | Passive `CertifiedDecisionClock` owns the database identity it can admit |
 | `sql_snapshots.rs` | Logic test moves with capture and cut residency | Passive test fixture builds an exact sealed basis |
@@ -38,14 +38,14 @@ The surviving feeds are the row change feed, the ordered Store changes and watch
 | `statement.rs` | Logic moves to `rtdb-session` | Passive `PreparedSql` holds parsed syntax and result policy, `CachedPlan` retains one replayable plan and its admission |
 | `control.rs` | Logic moves to `rtdb-session` | Passive command options and result values, evaluation mutates the caller's session state |
 | `multi_serving.rs` | Wiring stays for binding capabilities, logic moves to `rtdb-cell` for placed lifecycle, `rtdb-session` for delivery and feed admission, `rtdb-writer` for submissions and `rtdb-erasure` for custody | Passive driver delegates individual operations, passive delivery owns its read guard, Active source and workload tasks drive work, follower progress waits on applied state |
-| `multi_serving/derived.rs` | Logic moves to `rtdb-index-reader` | Passive extraction of derived files from the captured read |
+| `multi_serving/derived.rs` | Logic moves to `rtdb-fold::persisted` | Passive extraction of derived files from the captured read |
 | `multi_serving/source_ingest.rs` | Logic moves to `rtdb-writer` | Active source loop chooses between driver completion, backoff and cancellation, passive ingest port records its last commit |
 | `multi_serving/view_cache.rs` | Logic moves to `rtdb-cell` | Monitor coalesces waiters on one fresh view round and hands off a completed result |
 | `multi_serving/work_gate.rs` | Logic moves to `rtdb-writer` | Monitor gates admission and waits for existing work to drain |
-| `serving.rs` | Logic moves to `rtdb-session` for serving capabilities and read admission, `rtdb-index-store` for Store reads and `rtdb-index-reader` for row reconstruction | Passive capabilities and read, change and watch requests, pages and sources, watch waits on the writer's applied Monitor |
+| `serving.rs` | Logic moves to `rtdb-session` for serving capabilities and read admission, `rtdb-index-store` for Store reads and `rtdb-fold::persisted` for row reconstruction | Passive capabilities and read, change and watch requests, pages and sources, watch waits on the writer's applied Monitor |
 | `serving/adapter_changes.rs` | Logic moves to `rtdb-session`, frames remain in the adapter protocol crates | Passive adapter feed request, cursor data, change and expired restore results |
 | `serving/adapter_read.rs` | Logic moves to `rtdb-session`, frames remain in the adapter protocol crates | Passive range, work allowance, row origin and result page |
-| `serving/batches.rs` | Logic moves to `rtdb-index-reader` | Passive bounded window and applied batch projection |
+| `serving/batches.rs` | Logic moves to `rtdb-fold::persisted` | Passive bounded window and applied batch projection |
 | `serving/custody.rs` | Logic moves to `rtdb-erasure` | Passive custody scan, inventory, occurrence and vault opener hold evidence scoped to a cut |
 | `serving/custody_release.rs` | Logic moves to `rtdb-erasure` for release decisions and `rtdb-session` for authenticated presentation | Passive carrier observation, release coordinator and carrier log port |
 | `serving/custody_release/derivative_retirement.rs` | Logic moves to `rtdb-erasure` | Passive retirement scan, request, disposition, evidence and page |
@@ -57,14 +57,14 @@ The surviving feeds are the row change feed, the ordered Store changes and watch
 | `serving/custody_release/original.rs` | Logic moves to `rtdb-erasure` | Passive original and inherited receipt and observation values, attached carrier log calls a narrow port |
 | `serving/custody_release/survivor_readiness.rs` | Logic moves to `rtdb-erasure` | Passive enrollment seals, census, readiness request and attestation |
 | `serving/custody_release/survivor_readiness/admission.rs` | Logic moves to `rtdb-erasure` | Passive readiness and census predicates |
-| `serving/cut.rs` | Logic moves to `rtdb-index-reader` for read law and `rtdb-session` for query residency | Passive read demand, residency and lookup state |
+| `serving/cut.rs` | Logic moves to `rtdb-fold::persisted` for read law and `rtdb-session` for query residency | Passive read demand, residency and lookup state |
 | `serving/ranked_ivf.rs` | Logic moves to `rtdb-vector` | Passive ranked request, target, staged replacement and catalog |
-| `serving/reads.rs` | Logic moves to `rtdb-index-reader` | Passive cut and batch-time lookup over a caller-supplied head and files |
+| `serving/reads.rs` | Logic moves to `rtdb-fold::persisted` | Passive cut and batch-time lookup over a caller-supplied head and files |
 | `serving/restart.rs` | Logic moves to `rtdb-session` | Passive retry state for the caller's read and delivery |
 | `serving/sizes.rs` | Logic moves to `rtdb-index-store` for the size calculation and `rtdb-session` for read orchestration | Passive storage size calculation over a held read |
 | `serving/store_changes.rs` | Logic moves to `rtdb-index-store` | Passive range-normalized request and changed-key page, including restore boundary |
 | `serving/store_watch_window.rs` | Logic moves with the Store read predicates to `rtdb-index-store` | Passive watch window and cursor classification |
-| `serving/visibility.rs` | Logic moves to `rtdb-session` for scoped calls and `rtdb-index-reader` for event visibility | Passive label scope, write and read admission and visibility projection |
+| `serving/visibility.rs` | Logic moves to `rtdb-session` for scoped calls and `rtdb-fold::persisted` for event visibility | Passive label scope, write and read admission and visibility projection |
 
 Inline test modules follow their items, with tests that need a full process staying at the node entry point.
 The `node.rs` test declaration for `quarantine_tests` points at a file upstream removed in `51d06f2e54`; it has no implementation to classify.

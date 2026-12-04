@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use rtdb_format::db_log::Record;
 use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot};
-use rtdb_index_reader::history::{ForkFrom, RestorableRange, basis_retired, before_history};
+use rtdb_fold::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
 use rtdb_types::lineage::{Digest, LineageDbId};
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::RootPublish};
@@ -211,7 +211,7 @@ impl<'a> ForkHistory<'a> {
     pub async fn restorable_range(&self) -> Result<RestorableRange> {
         let head = self.database.state().transactions.head().clone();
         let floor = self.database.state().store_purge_floor.max(head.meta.store().history_floor());
-        rtdb_index_reader::history::restorable_range(&head, &self.database.buffers, head.catalog.fold().read_floor(), floor).await
+        rtdb_fold::persisted::history::restorable_range(&head, &self.database.buffers, head.catalog.fold().read_floor(), floor).await
     }
 }
 
@@ -344,7 +344,7 @@ impl Forks<'_> {
         let state = self.database.state();
         let head = state.transactions.head();
         let floor = state.store_purge_floor.max(head.meta.store().history_floor());
-        rtdb_index_reader::history::fork_cap(head, &self.database.buffers, from, head.catalog.fold().read_floor(), floor).await
+        rtdb_fold::persisted::history::fork_cap(head, &self.database.buffers, from, head.catalog.fold().read_floor(), floor).await
     }
 }
 

@@ -13,7 +13,6 @@ rtdb-fold.workspace = true
 logkeeper-contract.workspace = true
 arrow-ipc.workspace = true
 arrow-buffer.workspace = true
-rtdb-index-reader.workspace = true
 rtdb-log.workspace = true
 arrow-flight = "=58.4.1"
 arrow-array.workspace = true
