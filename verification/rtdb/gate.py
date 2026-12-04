@@ -31,7 +31,6 @@ TARGETS.update({
     )
 })
 READINESS_FEATURES = {
-    "rtdb-writer": {"dst"},
     "rtdb-node": {"multi"},
     "rtdb-multi": {"dst"},
     "rtdb-server": {"multi"},
@@ -109,16 +108,16 @@ def readiness_status(evidence):
                 continue
             if package in READINESS_FEATURES and READINESS_FEATURES[package] <= features:
                 covered.add(package)
-            if package in {"rtdb-logkeeper", "rtdb-flight-sql"} and "dst" in features:
+            if package in {"rtdb-db", "rtdb-logkeeper", "rtdb-flight-sql"} and "dst" in features:
                 historical.add(package)
             if package == "rtdb-logkeeper" and "dst" not in features:
                 covered.add(package)
-            if package == "rtdb-simulation" and "dst" in features:
+            if package in {"rtdb-writer", "rtdb-simulation"} and "dst" in features:
                 covered.add(package)
             if subcommand == "check" and package == "rtdb-flight-sql" and "multi" in features and "dst" not in features:
                 covered.add(package)
-        current = {"rtdb-logkeeper", "rtdb-simulation", "rtdb-flight-sql"} <= covered
-        previous = historical == {"rtdb-logkeeper", "rtdb-flight-sql"}
+        current = {"rtdb-writer", "rtdb-logkeeper", "rtdb-simulation", "rtdb-flight-sql"} <= covered
+        previous = historical == {"rtdb-db", "rtdb-logkeeper", "rtdb-flight-sql"}
         results[field] = "pass" if READINESS_FEATURES.keys() <= covered and (current or previous) else "not_run"
     closed = f"- {PHASE_1B_CLOSED}" in evidence.get("11", "").splitlines()
     results["runtime_discovery"] = "pass" if closed and all(
@@ -512,7 +511,7 @@ class GateTests(unittest.TestCase):
                 for package, features in targets.items()
             )
 
-        old_targets = {**READINESS_FEATURES, "rtdb-logkeeper": {"dst"}, "rtdb-flight-sql": {"dst"}}
+        old_targets = {**READINESS_FEATURES, "rtdb-db": {"dst"}, "rtdb-logkeeper": {"dst"}, "rtdb-flight-sql": {"dst"}}
         build = commands("check", " --tests", old_targets)
         tests = commands("test", targets=old_targets)
         closure = f"- {PHASE_1B_CLOSED}"
@@ -525,7 +524,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual(readiness_status({"3": tests.replace("--features=multi", "--features=")})["tests"], "not_run")
         self.assertEqual(readiness_status({"3": tests.replace("Tests passed: 1", "Tests passed: 0")})["tests"], "not_run")
 
-        live_targets = {**READINESS_FEATURES, "rtdb-simulation": {"dst"}}
+        live_targets = {**READINESS_FEATURES, "rtdb-writer": {"dst"}, "rtdb-simulation": {"dst"}}
         flight = {"rtdb-flight-sql": {"multi"}}
         logkeeper = {"rtdb-logkeeper": set()}
         build = "\n".join((commands("check", " --tests", live_targets), commands("check", " --tests", flight),
@@ -534,6 +533,8 @@ class GateTests(unittest.TestCase):
                            commands("test", targets=logkeeper)))
         self.assertEqual(readiness_status({"2": build, "3": tests, "11": closure})["runtime_discovery"], "pass")
         self.assertEqual(readiness_status({"3": tests.replace(" --lib", "")})["tests"], "not_run")
+        self.assertEqual(readiness_status({"3": tests.replace("rtdb-writer --features=dst", "rtdb-db --features=dst")})["tests"],
+                         "not_run")
         self.assertEqual(readiness_status({"3": tests.replace("rtdb-simulation --features=dst", "rtdb-simulation")})["tests"],
                          "not_run")
 

@@ -1000,7 +1000,7 @@ def verify_system_time_replay(args, source):
         "CARGO_INCREMENTAL": "0",
     }
     test = "multi::tests::placed_writer_advances_the_replayed_system_time_after_clock_regression"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-db", "--lib", test, "--", "--exact"]
+    command = ["cargo", "test", "--locked", "-p", "rtdb-writer", "--lib", test, "--", "--exact"]
     baseline = run_case(command, source / "rust", args.evidence, "rust-system-time-baseline", env)
     if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
         raise ValueError("the placed writer clock baseline failed")

@@ -145,8 +145,8 @@ The erasure mounts are already in `rtdb-erasure` after `cf5e010ad6`.
 | `view-cache` | `domain.rs`, `multi.rs`, `multi/pipeline.rs` | — |
 
 - The live Verus areas `retained_watch_ack` and `retained_store_delivery` mount `rtdb-writer/src/acknowledged.rs` and `rtdb-writer/src/multi/store_hold/admission.rs`, respectively.
-- The Lean source drivers `branch_index_store_put`, `ordered_effect_composition`, `ordered_effect_publication` and the mixed-write roundtrip driver named in P7 mount `rtdb-writer/src/replay.rs`.
-- The `ordered_effect_supplier` driver mounts `rtdb-writer/src/replay.rs` and `rtdb-writer/src/multi/pipeline.rs`.
+- The current Lean source drivers `ordered_effect_composition` and `mixed_journal_roundtrip` mount `rtdb-writer/src/replay.rs`.
+- The pinned `branch_index_store_put`, `ordered_effect_publication` and `ordered_effect_supplier` drivers bind the original paths inside their historical revisions.
 - Retarget the `dst` feature registration and exclusion in `verification/rtdb/gate.py` from `rtdb-db` to the crate carrying the writer tests.
 - Keep the pure lifecycle decisions in `rtdb-cell` and the existing Logkeeper replay-order registration in `rtdb-log`.
 

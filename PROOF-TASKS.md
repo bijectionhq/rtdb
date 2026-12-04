@@ -53,7 +53,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: retry without the attempt record check; attempt record written after transact.
 
 ## P7 Area rebinds owed by the crate-graph waves
-- status: todo (ongoing)
+- status: written
 - claimed: codex-rtdb 2026-12-04T17:00:00+01:00
 - proof: the FoldMeta models now cover the surviving sub-folds, and the parked terminal path still binds its position and time check and the pure successor decision before ordering with its recovered seal.
 - question: `rtdb-log` has landed and P25 covers its replay-order binding, but `rtdb-writer` and `rtdb-erasure` have yet to take the remaining `rtdb-db` mounts.
@@ -83,6 +83,9 @@ No prover runs until the final pass: a written task names its checker command in
 - Testkit cutover (partly addressed by `c25c57306d`): the readiness matcher recognizes Flight unit tests and the scheduler. Update its live simulation evidence for the feature-free `rtdb-simulation` target from `d930042725`. Keep recognition of archived `dst` evidence.
 - proof: Current readiness evidence covers the Flight library tests with Multi and the simulation crate with its cell fixtures.
   The earlier Flight and Logkeeper `dst` evidence remains valid for the historical wave.
+- proof: Live replay checks and retained Store and watch proof areas bind the writer crate.
+  Active erasure and lifecycle bindings use their current source owners, and the historical Lean drivers read the replay and pipeline files from their original revisions.
+  Current readiness covers the writer's `dst` target and preserves prior database-crate evidence.
 
 ## P8 Later, when their source lands
 - status: todo (config and classic retirement recorded, page payload projection written, literal-value proof open)

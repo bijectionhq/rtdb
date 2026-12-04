@@ -11,9 +11,9 @@ from branch_index_store_put import TX, pinned_sources, require_in_order, section
 
 TX_PIPELINE = 'rust/crates/tx/src/transact/pipeline.rs'
 HISTORICAL_REVISION = '4a5a8f7edb838bb89e5bd3045fdc57adeb3c5656'
-DB_PIPELINE = 'rust/crates/writer/src/multi/pipeline.rs'
+DB_PIPELINE = 'rust/crates/db/src/multi/pipeline.rs'
 ENCODING = 'rust/crates/tx/src/transact/encoding.rs'
-REPLAY = 'rust/crates/writer/src/replay.rs'
+REPLAY = 'rust/crates/db/src/replay.rs'
 INPUTS = (TX, TX_PIPELINE, DB_PIPELINE, ENCODING, REPLAY)
 
 RECORD_PREFIX = 'fingerprint, receipt: receipt(cut.basis, cut.system_time, outcome), '
