@@ -18,6 +18,7 @@ from gate import ERRORS, HERE, ROOT
 
 RULES = HERE / "shells"
 LOGKEEPER_ROLL = HERE / "dependencies" / "logkeeper-seat-roll.json"
+LOGKEEPER_PAGE_SUCCESSORS = HERE / "dependencies" / "logkeeper-page-successors.json"
 
 
 def shell_paths(root, patterns):
@@ -213,6 +214,107 @@ class ShellTests(unittest.TestCase):
                 "funded-clock-range", f"{kind} check ordered groups and exact event progression",
                 order, (f"if {count} == 0",),
             )
+
+    def test_erasure_rejects_stale_or_misdirected_page_edits(self):
+        leaf = "Some(patch) => (patch.patch.clone(), patch.page),"
+        compare = "keyring.successors(leaf).filter(|held| *held != successor).eq(over.iter())"
+        for law, original, replacements in (
+            ("the patch writes only the resolved leaf and reuses an existing edit to that leaf",
+             leaf, ("Some(_) => (site.original.clone(), page),",)),
+            ("the keyring compares the prior set without the idempotent successor",
+             compare, ("true", "keyring.successors(leaf).eq(over.iter())")),
+            ("the expected leaf links are fresh and exclude links visible in the selected view",
+             "if over.iter().any(|successor| follows.contains(&successor.scope)) {", ("if false {",)),
+            ("the collector and audit resolve a fresh view", "read: KeyringRead::Fresh,", ("read: KeyringRead::Leased,",)),
+        ):
+            self.check_rejected_replacements("page-successors", law, original, replacements)
+
+    def test_erasure_follows_each_page_and_protects_shared_objects(self):
+        follow = "Some(next) => at = patch_page(&next)?,"
+        puncture = "if outside.contains(&leaf.object) { Puncture::Keep } else { Puncture::Pages(BTreeSet::from([leaf.page])) }"
+        for law, original, changed in (
+            ("the view follows every page through its last applicable successor", follow, "Some(_) => break,"),
+            ("data leaf punctures share the successor edit and respect outside reach",
+             puncture, "Puncture::Pages(BTreeSet::from([leaf.page]))"),
+            ("keep cannot cancel the accumulated puncture",
+             "(Puncture::Keep, other) | (other, Puncture::Keep) => other,",
+             "(Puncture::Keep, _) | (_, Puncture::Keep) => Puncture::Keep,"),
+            ("lost reached pages are refused unless the view already overlays them",
+             ".filter(|page| reached_pages.contains(page) && !overlay.contains_key(page))",
+             ".filter(|page| !reached_pages.contains(page) && !overlay.contains_key(page))"),
+            ("collection traverses fresh page patches and replacement metadata", "PatchKind::Pages => pending.push(patch),",
+             "PatchKind::Pages => (),"),
+        ):
+            self.check_rejected_replacements("page-successors", law, original, (changed,))
+
+    def test_erasure_metadata_covers_only_the_patched_blocks_and_dropped_objects(self):
+        patched = "let digests = blocks.iter().map(|(block, (_, digest))| (*block, *digest));"
+        sketches = "let (bytes, index) = file.write_run_index(&directory, Vec::new())?;"
+        attachments = "dropped: site.descriptor.artefacts.clone()"
+        drops = "replaced.extend(patch.dropped_objects()?);"
+        for law, original, replacements in (
+            ("metadata adopts the patched block digests without reusing sketches",
+             patched, ("let digests = std::iter::empty();",)),
+            ("metadata adopts the patched block digests without reusing sketches",
+             sketches, (sketches.replace("Vec::new()", "old_sketches"),)),
+            ("the patch rebuilds metadata over the same blocks and records the view artefacts",
+             attachments, ("dropped: unfollowed.artefacts.clone()",)),
+            ("a view removes exactly the artefacts listed by each metadata patch",
+             "replaced.artefacts.retain(|artefact| !patch.dropped.contains(artefact));", ("replaced.artefacts.clear();",)),
+            ("the fresh metadata audit walks every link and counts the issuer’s dropped objects",
+             drops, ("replaced.extend(file.object_names());",)),
+            ("the fresh metadata audit walks every link and counts the issuer’s dropped objects",
+             "condemned_by(&successor.patch).is_some_and(|(by, _)| by == issuer)", ("true",)),
+            ("the fresh metadata audit walks every link and counts the issuer’s dropped objects",
+             "pending.extend(sealed_object(patch.file.metadata.as_ref())?.map(|(key, seal, _)| (key, seal)));", ("",)),
+        ):
+            self.check_rejected_replacements("page-successors", law, original, replacements)
+
+    def test_old_artefacts_cannot_escape_the_mark_or_the_union_of_subtree_views(self):
+        final_check = "if self.database.options.domain_storage.ledger_overtaken(self.database.options.database, ancestors, &planned).await? {"
+        for law, original, replacements in (
+            ("one confirmed head supplies the builder view and its planned ledger mark",
+             "Ok((database.head(), self.planned(database.ledger_reads.mark())))",
+             ("Ok((database.head(), self.planned(mark_after_build)))",)),
+            ("the final check reads the whole lineage including declared loss links",
+             "let chain = self.chain_of(db_id, ancestors).await?;\n        super::erase_ledger::overtaken",
+             ("let chain = [db_id];\n        super::erase_ledger::overtaken",)),
+            ("the writer stamps every job and checks every ledger as its last pre-append await",
+             final_check, (final_check.replace(".await? {", ".await? && later.await? {"),)),
+            ("a clean read can skip only without a held derived object",
+             "if erased.held(descriptor, &reached)?.is_empty() {", ("if true {",)),
+            ("the audit fails when the overlaid view still carries a stale derived artefact",
+             "held.extend(erased.held_artefacts(table, descriptor).await?);", ("",)),
+            ("the writer overrides every artefact mark and missing marks count as old",
+             "artefact.planned = Some(planned.clone());", ("artefact.planned.get_or_insert(planned.clone());",)),
+            ("the writer overrides every artefact mark and missing marks count as old",
+             "let Some(planned) = &self.planned else { return true };", ("let Some(planned) = &self.planned else { return false };",)),
+            ("the shared view patch carries the union of artefacts from all subtree members",
+             "let carried = self.carried(&reading, &tables).await?;", ("let carried = self.carried(&reading[..1], &tables).await?;",)),
+        ):
+            self.check_rejected_replacements("page-successors", law, original, replacements)
+
+    def test_a_failed_erase_pages_only_inside_the_margin_without_changing_its_error(self):
+        for original, replacements in (
+            ("Err(error) if error.code != ERASURE_INCIDENT => error,", ("Err(error) => error,",)),
+            ("for (position, erase_by) in owed {\n            if within_margin(&self.storage, erase_by).await {",
+             ("for (position, erase_by) in owed {\n            if true {", "for (position, erase_by) in owed {\n            if false {")),
+            ("incident.raise();\n            }\n        }\n        Err(error)", ("incident.raise();\n            }\n        }\n        Ok(BTreeMap::new())",)),
+        ):
+            self.check_rejected_replacements(
+                "page-successors", "the incident path checks only owed deadlines and returns the original error",
+                original, replacements,
+            )
+
+    def test_logkeeper_cannot_ignore_nearest_scope_order_on_a_page(self):
+        if self.logkeeper_root is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        order = "lineage.iter().find_map(|database| successors(keyring, leaf).find(|successor| successor.scope == *database))"
+        self.check_rejected_replacements(
+            "logkeeper-page-successors", "the keyring takes the first matching scope from the reader's lineage",
+            order, (order.replace(".iter().find_map", ".iter().rev().find_map"),),
+            source_root=self.logkeeper_root, manifest=LOGKEEPER_PAGE_SUCCESSORS,
+        )
 
     def test_feed_rejects_a_page_from_another_head(self):
         read = "                        let mut page = change_page(self.change_source(&head), &request).await?;"
@@ -797,7 +899,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("shells", nargs="*", help="check the named shells (default: all registered shells)")
     parser.add_argument("--selftest", action="store_true")
-    parser.add_argument("--logkeeper-root", type=Path, help="check the seat-roll rules against the pinned Logkeeper source")
+    parser.add_argument("--logkeeper-root", type=Path, help="check dependency rules against the pinned Logkeeper source")
     args = parser.parse_args()
     if args.selftest:
         ShellTests.logkeeper_root = args.logkeeper_root
@@ -809,7 +911,10 @@ def main():
     try:
         failures = [failure for name in names for failure in check_shell(ROOT, manifests[name])]
         if args.logkeeper_root is not None:
-            failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_ROLL))
+            if "seat-roll" in names:
+                failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_ROLL))
+            if "page-successors" in names:
+                failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_PAGE_SUCCESSORS))
         if failures:
             print("\n".join(failures), file=sys.stderr)
             return 1

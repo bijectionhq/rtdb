@@ -1,0 +1,10 @@
+{
+  "checks": [
+    {
+      "paths": ["keyhome/src/keyring/rotation.rs"],
+      "require": {
+        "the keyring takes the first matching scope from the reader's lineage": "lineage\\.iter\\(\\)\\.find_map\\(\\|database\\|\\s*successors\\(keyring,\\s*leaf\\)\\.find\\(\\|successor\\|\\s*successor\\.scope\\s*==\\s*\\*database\\)\\)"
+      }
+    }
+  ]
+}

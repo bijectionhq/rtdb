@@ -23,6 +23,7 @@
 | P18 writer-owned scan for adapter erase retries | `db/src/multi/adapter_erase.rs` `erase_rows` and `AdapterErase::never_committed`, `db/src/multi/erase_port.rs` `ErasureView::{erase_site, committed_since}` | `RTDB.Erase.AdapterRetry` `recorded_retry_requires_clear_scan`, `recorded_retry_past_scan_budget_expires`, `recorded_frame_blocks_execution`, and `shells/adapter-erase.json` |
 | P19 FoldMeta sub-fold steps, fork and restore | `index/src/fold_meta/{custody,retention,lineage,definitions,attachments,format_floor,source,erasure,fork_child,restore}.rs` and `index/src/store/writer.rs` | `RTDB.Core.FoldMetaLaws`, `fold_format_floor`, and `shells/fold-subfolds.json` |
 | P20 FoldMeta effect routing and refusal atomicity | `index/src/fold_meta.rs` `FoldMeta::{apply, apply_above, apply_effect}`, `Head::witness`, and `index/src/fold_meta/pins.rs` `Retention::expire_pins` | `RTDB.Core.FoldMetaDispatch` and `shells/fold-meta.json` |
+| P21 page successors, audit and derived coverage | `db/src/domain/erasure{.rs,/patch.rs,/swap.rs,/plan.rs,/audit.rs}`, `db/src/{multi/flush,domain/jobs}.rs`, `storage/src/sealing/{keyrings,unit_store}.rs`, and `format/src/{page_patch,publication}.rs` | `RTDB.Erase.{PageSuccessors,DerivedCoverage}`, `shells/page-successors.json`, and the pinned Keyhome nearest-scope check |
 | Held row admission correspondence, retired at `6b28d62a2d` | `node/src/node/owned_rows.rs` and the owned row history API | Historical `system_time` mount and `shells/held-rows.json` at `6b28d62a2d^` |
 | P22 terminal decision, replay, and disposal | `directory/src/registers/terminal.rs` `TerminalRecord` and `TerminalRegisters::drop_terminal`, `log/src/terminal.rs` `TerminalMemo::{encode, decode}` and `recorded`, `db/src/log_ended.rs` `LogEnded::{checked, read}` | `RTDB.Serve.Terminal` and `shells/terminal-disposal.json` |
 | Held access path correspondence, retired at `6b28d62a2d` | `node/src/node/owned_paths.rs` and the owned path API | Historical `system_time` mount and `shells/held-paths.json` at `6b28d62a2d^` |
@@ -204,3 +205,8 @@ P31 retires `direct_archive_plan`, `owned_change_group`, `owned_flight_decision`
 Their last registrations and the held-path and held-row shell excerpts are available at `6b28d62a2d^`.
 The funded transaction binds its business time to the admitted clock slot and its terminal receipt to the original seat.
 When a durable range's frontier moves, both validators require strict ordered progress in the recorded prefix and the exact accumulated event frontier.
+
+P21 projects the selected page, its terminal successor, the same-length overlay and the keyring compare-and-swap into the page model.
+The audit binding distinguishes outside reach from subtree views, and follows both metadata replacements and the artefacts each patch dropped.
+The derived coverage model connects the final ledger check, writer-stamped mark and stale-artefact audit after a concurrent erase.
+The incident checks cover the owed set the pass returns. Whether that set contains every outstanding erase after an early error remains open.

@@ -1,0 +1,128 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/db/src/domain/erasure.rs"
+      ],
+      "require": {
+        "the collector and audit resolve a fresh view": "lineage:\\s+tokio::sync::OnceCell::new_with\\(Some\\(follows\\(database,\\s+chain\\)\\)\\),\\s+read:\\s+KeyringRead::Fresh,",
+        "the view follows every page through its last applicable successor": "match\\s+self\\.successor\\(\\&at\\.patch,\\s+seal,\\s+at\\.page\\)\\.await\\?\\s+\\{\\s+Some\\(next\\)\\s+=>\\s+at\\s+=\\s+patch_page\\(\\&next\\)\\?,\\s+None\\s+=>\\s+break,\\s+\\}\\s+\\}\\s+overlay\\.insert\\(page,\\s+at\\);",
+        "a view removes exactly the artefacts listed by each metadata patch": "replaced\\.run_index\\s+=\\s+patch\\.file\\.run_index;\\s+replaced\\.artefacts\\.retain\\(\\|artefact\\|\\s+!patch\\.dropped\\.contains\\(artefact\\)\\);\\s+metadata\\s+=\\s+sealed_object\\(replaced\\.metadata\\.as_ref\\(\\)\\)\\?;",
+        "collection traverses fresh page patches and replacement metadata": "for\\s+\\(_,\\s+successor\\)\\s+in\\s+units\\.keys\\(\\)\\.fresh_object_successors\\(\\&key,\\s+header\\.seal,\\s+header\\.page_count\\(\\)\\)\\.await\\?\\s+\\{[\\s\\S]*?PatchKind::Pages\\s+=>\\s+pending\\.push\\(patch\\),\\s+PatchKind::Metadata\\s+=>\\s+\\{\\s+let\\s+replacement\\s+=\\s+read_metadata_patch\\(store,\\s+\\&successor\\)\\.await\\?;[\\s\\S]*?all\\.push\\(object\\.clone\\(\\)\\);\\s+pending\\.push\\(object\\);",
+        "the incident path checks only owed deadlines and returns the original error": "Err\\(error\\)\\s+if\\s+error\\.code\\s+!=\\s+ERASURE_INCIDENT\\s+=>\\s+error,\\s+done\\s+=>\\s+return\\s+done,[\\s\\S]*?for\\s+\\(position,\\s+erase_by\\)\\s+in\\s+owed\\s+\\{\\s+if\\s+within_margin\\(\\&self\\.storage,\\s+erase_by\\)\\.await\\s+\\{\\s+let\\s+incident\\s+=\\s+if\\s+error\\.code\\s+==\\s+SUCCESSOR_MOVED\\s+\\{\\s+ErasureIncident::PassContended\\s+\\{\\s+issuer,\\s+position,\\s+erase_by,\\s+rebuilds:\\s+swap::MOVED_REBUILDS\\s+\\}\\s+\\}\\s+else\\s+\\{\\s+ErasureIncident::PassFailedNearDeadline\\s+\\{\\s+issuer,\\s+position,\\s+erase_by,\\s+code:\\s+error\\.code\\.clone\\(\\)\\s+\\}\\s+\\};\\s+incident\\.raise\\(\\);\\s+\\}\\s+\\}\\s+Err\\(error\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/erasure/patch.rs"
+      ],
+      "require": {
+        "the patch writes only the resolved leaf and reuses an existing edit to that leaf": "let\\s+leaf\\s+=\\s+match\\s+site\\.overlay\\.get\\(\\&page\\)\\s+\\{\\s+Some\\(patch\\)\\s+=>\\s+\\(patch\\.patch\\.clone\\(\\),\\s+patch\\.page\\),\\s+None\\s+=>\\s+\\(site\\.original\\.clone\\(\\),\\s+page\\),\\s+\\};\\s+if\\s+let\\s+Some\\(done\\)\\s+=\\s+leaves\\.get\\(\\&leaf\\)\\s+\\{\\s+blocks\\.insert\\(block,\\s+done\\.clone\\(\\)\\);\\s+continue;\\s+\\}[\\s\\S]*?let\\s+over\\s+=\\s+successors_over\\(\\&self\\.storage\\.units,\\s+\\&leaf\\.0,\\s+seal,\\s+leaf\\.1,\\s+site\\.follows\\)\\.await\\?;\\s+blocks\\.insert\\(block\\.block,\\s+\\(block\\.leaf\\.clone\\(\\),\\s+block\\.digest\\)\\);\\s+leaves\\.insert\\(leaf\\.clone\\(\\),\\s+\\(block\\.leaf\\.clone\\(\\),\\s+block\\.digest\\)\\);\\s+patched\\.push\\(\\(leaf,\\s+seal,\\s+over,\\s+block\\)\\);",
+        "the patch rebuilds metadata over the same blocks and records the view artefacts": "let\\s+rebuilt\\s+=\\s+patch_metadata\\(metadata_bytes,\\s+site\\.trie\\.run_index\\.as_ref\\(\\),\\s+\\&blocks,\\s+memory\\)\\?;[\\s\\S]*?let\\s+record\\s+=\\s+Replacement\\s+\\{\\s+file:\\s+replacement,\\s+dropped:\\s+site\\.descriptor\\.artefacts\\.clone\\(\\)\\s+\\}\\.encode\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/erasure/swap.rs"
+      ],
+      "require": {
+        "a clean read can skip only without a held derived object": "if\\s+erased\\.held\\(descriptor,\\s+\\&reached\\)\\?\\.is_empty\\(\\)\\s+\\{[\\s\\S]*?if\\s+skip\\s+\\{\\s+continue;\\s+\\}\\s+\\}\\s+let\\s+header\\s+=\\s+self\\.storage\\.units\\.header_of\\(\\&original\\)\\.await\\?;",
+        "lost reached pages are refused unless the view already overlays them": "let\\s+lost:\\s+BTreeSet<u32>\\s+=\\s+self\\.storage\\.units\\.keys\\(\\)\\.lost_pages\\(\\&original,\\s+seal,\\s+pages\\)\\.await\\?\\.into_iter\\(\\)\\s+\\.filter\\(\\|page\\|\\s+reached_pages\\.contains\\(page\\)\\s+\\&\\&\\s+!overlay\\.contains_key\\(page\\)\\)\\.collect\\(\\);\\s+if\\s+!lost\\.is_empty\\(\\)\\s+\\{\\s+outcome\\.lost\\.insert\\(original,\\s+lost\\);\\s+continue;\\s+\\}",
+        "data leaf punctures share the successor edit and respect outside reach": "let\\s+puncture\\s+=\\s+if\\s+outside\\.contains\\(\\&leaf\\.object\\)\\s+\\{\\s+Puncture::Keep\\s+\\}\\s+else\\s+\\{\\s+Puncture::Pages\\(BTreeSet::from\\(\\[leaf\\.page\\]\\)\\)\\s+\\};\\s+let\\s+successor\\s+=\\s+PageSuccessor\\s+\\{\\s+page:\\s+leaf\\.page,\\s+successor:\\s+published\\.successor\\(\\&leaf\\.patch,\\s+leaf\\.patch_page\\),\\s+over:\\s+leaf\\.over\\s+\\};\\s+add_edit\\(\\&mut\\s+edits,\\s+leaf\\.object,\\s+leaf\\.seal,\\s+vec!\\[successor\\],\\s+puncture\\);",
+        "metadata and derived objects are punctured whole only without outside reach": "let\\s+whole\\s+=\\s+\\|object:\\s+\\&ObjectKey\\|\\s+if\\s+outside\\.contains\\(object\\)\\s+\\{\\s+Puncture::Keep\\s+\\}\\s+else\\s+\\{\\s+Puncture::Whole\\s+\\};\\s+let\\s+\\(metadata,\\s+metadata_seal,\\s+over\\)\\s+=\\s+patch\\.metadata;\\s+let\\s+puncture\\s+=\\s+whole\\(\\&metadata\\);[\\s\\S]*?add_edit\\(\\&mut\\s+edits,\\s+metadata,\\s+metadata_seal,\\s+vec!\\[successor\\],\\s+puncture\\);\\s+for\\s+\\(object,\\s+seal\\)\\s+in\\s+patch\\.derived\\s+\\{\\s+let\\s+puncture\\s+=\\s+whole\\(\\&object\\);\\s+add_edit\\(\\&mut\\s+edits,\\s+object,\\s+seal,\\s+Vec::new\\(\\),\\s+puncture\\);",
+        "keep cannot cancel the accumulated puncture": "\\(Puncture::Keep,\\s+other\\)\\s+\\|\\s+\\(other,\\s+Puncture::Keep\\)\\s+=>\\s+other,",
+        "the expected leaf links are fresh and exclude links visible in the selected view": "let\\s+over:\\s+BTreeSet<Successor>\\s+=\\s+units\\.keys\\(\\)\\.fresh_successors\\(object,\\s+seal,\\s+page\\)\\.await\\?\\.into_iter\\(\\)\\.collect\\(\\);\\s+if\\s+over\\.iter\\(\\)\\.any\\(\\|successor\\|\\s+follows\\.contains\\(\\&successor\\.scope\\)\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Conflict,\\s+SUCCESSOR_MOVED,",
+        "the shared view patch carries the union of artefacts from all subtree members": "let\\s+reading:\\s+Vec<\\&Member>\\s+=\\s+members\\.iter\\(\\)\\.filter\\(\\|member\\|\\s+subtree\\.contains\\(\\&member\\.database\\)\\)\\.collect\\(\\);[\\s\\S]*?let\\s+carried\\s+=\\s+self\\.carried\\(\\&reading,\\s+\\&tables\\)\\.await\\?;[\\s\\S]*?let\\s+artefacts\\s+=\\s+carried\\.get\\(\\&\\(view\\.clone\\(\\),\\s+metadata\\.clone\\(\\)\\)\\)\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\|\\s+descriptor\\.artefacts\\.clone\\(\\)\\);\\s+let\\s+descriptor\\s+=\\s+\\&publication::File\\s+\\{\\s+artefacts,\\s+\\.\\.descriptor\\.as_ref\\(\\)\\.clone\\(\\)\\s+\\};[\\s\\S]*?let\\s+artefacts\\s+=\\s+carried\\.entry\\(\\(trie\\.data_key\\(\\&slug\\)\\?,\\s+trie\\.metadata_key\\(\\&slug\\)\\?\\)\\)\\.or_default\\(\\);\\s+for\\s+artefact\\s+in\\s+\\&descriptor\\.artefacts\\s+\\{\\s+if\\s+!artefacts\\.contains\\(artefact\\)\\s+\\{\\s+artefacts\\.push\\(artefact\\.clone\\(\\)\\);\\s+\\}\\s+\\}",
+        "only successor contention retries the bounded rebuild": "Err\\(moved\\)\\s+if\\s+moved\\.code\\s+==\\s+SUCCESSOR_MOVED\\s+\\&\\&\\s+rebuilds\\s+<\\s+MOVED_REBUILDS\\s+=>\\s+rebuilds\\s+\\+=\\s+1,\\s+done\\s+=>\\s+break\\s+done\\?,",
+        "puncture judgement uses the bounded upper witness": "Some\\(witnesses\\)\\s+=>\\s+witnesses\\.bounded_time\\(\\)\\.await,[\\s\\S]*?outcome\\.late\\s+=\\s+\\(witnessed\\.upper\\s+>\\s+deadline\\)\\.then_some\\(witnessed\\.upper\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/storage/src/sealing/keyrings.rs"
+      ],
+      "require": {
+        "the keyring compares the prior set without the idempotent successor": "if\\s+!keyring\\.successors\\(leaf\\)\\.filter\\(\\|held\\|\\s+\\*held\\s+!=\\s+successor\\)\\.eq\\(over\\.iter\\(\\)\\)\\s+\\{\\s+moved\\s+=\\s+Some\\(\\(edit\\.object\\.clone\\(\\),\\s+\\*page\\)\\);\\s+return\\s+Err\\(keyhome::Error::Conflict\\);\\s+\\}\\s+keyring\\.add_successor\\(leaf,\\s+successor\\.clone\\(\\)\\)\\?;[\\s\\S]*?\\(Err\\(keyhome::Error::Conflict\\),\\s+Some\\(\\(object,\\s+page\\)\\)\\)\\s+=>\\s+return\\s+Err\\(Error::SuccessorMoved\\s+\\{\\s+key:\\s+object\\.to_string\\(\\),\\s+page\\s+\\}\\),",
+        "page selection asks the keyring for the nearest scope": "Ok\\(\\(0\\.\\.pages\\.max\\(1\\)\\)\\.filter_map\\(\\|page\\|\\s+\\{\\s+keyring\\.successor_for\\(Leaf\\s+\\{\\s+object:\\s+u32::from\\(seal\\.object\\),\\s+page\\s+\\},\\s+lineage\\)\\.map\\(\\|successor\\|\\s+\\(page,\\s+successor\\.clone\\(\\)\\)\\)",
+        "only fresh punctured leaves without a successor are lost": "let\\s+keyring\\s+=\\s+self\\.fresh\\(object,\\s+seal\\)\\.await\\?;\\s+let\\s+leaf\\s+=\\s+\\|page\\|\\s+Leaf\\s+\\{\\s+object:\\s+u32::from\\(seal\\.object\\),\\s+page\\s+\\};\\s+Ok\\(\\(0\\.\\.pages\\.max\\(1\\)\\)\\.filter\\(\\|page\\|\\s+keyring\\.is_punctured\\(leaf\\(\\*page\\)\\)\\s+\\&\\&\\s+keyring\\.successors\\(leaf\\(\\*page\\)\\)\\.next\\(\\)\\.is_none\\(\\)\\)\\.collect\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/storage/src/sealing/unit_store.rs"
+      ],
+      "require": {
+        "an overlay without a mapping reads the original bytes": "while\\s+end\\s+<\\s+range\\.end\\s+\\&\\&\\s+!view\\.pages\\(\\)\\.contains_key\\(\\&next\\)\\s+\\{\\s+end\\s+=\\s+range\\.end\\.min\\(page_range\\(\\&header,\\s+base,\\s+next\\)\\?\\.end\\);\\s+next\\s+\\+=\\s+1;\\s+\\}\\s+bytes\\.extend_from_slice\\(\\&self\\.get_range\\(base,\\s+at\\.\\.end\\)\\.await\\?\\);",
+        "the selected patch preserves the original page bounds": "if\\s+replaced\\.end\\s+\\-\\s+replaced\\.start\\s+!=\\s+pages\\.end\\s+\\-\\s+pages\\.start\\s+\\{[\\s\\S]*?let\\s+from\\s+=\\s+replaced\\.start\\s+\\+\\s+\\(at\\s+\\-\\s+pages\\.start\\);\\s+bytes\\.extend_from_slice\\(\\&self\\.get_range\\(patch_key,\\s+from\\.\\.from\\s+\\+\\s+\\(end\\s+\\-\\s+at\\)\\)\\.await\\?\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/page_patch.rs"
+      ],
+      "require": {
+        "the redaction uses the original metadata and body lengths": "let\\s+bytes\\s+=\\s+crate::ipc::encode_padded_page\\(schema\\.as_ref\\(\\),\\s+\\&redaction\\.batch,\\s+metadata_length,\\s+body_length\\)\\?;\\s+let\\s+digest\\s+=\\s+frame_digest\\(\\[bytes\\.as_slice\\(\\)\\]\\);",
+        "metadata adopts the patched block digests without reusing sketches": "let\\s+digests\\s+=\\s+blocks\\.iter\\(\\)\\.map\\(\\|\\(block,\\s+\\(_,\\s+digest\\)\\)\\|\\s+\\(\\*block,\\s+\\*digest\\)\\);\\s+let\\s+directory\\s+=\\s+match\\s+\\&opened\\.point\\s+\\{\\s+Some\\(point\\)\\s+=>\\s+point\\.directory\\.pages\\.patched\\(digests\\)\\?,[\\s\\S]*?let\\s+\\(bytes,\\s+index\\)\\s+=\\s+file\\.write_run_index\\(\\&directory,\\s+Vec::new\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/erasure/audit.rs"
+      ],
+      "require": {
+        "the raw scan skips shared objects and the subtree scan checks each overlaid view": "let\\s+originals\\s+=\\s+catalog\\.with_successors\\(Arc::new\\(NoSuccessors\\)\\)\\.tries\\(table\\)\\.await\\?;[\\s\\S]*?if\\s+outside\\.contains\\(\\&key\\)\\s+\\{\\s+continue;\\s+\\}\\s+if\\s+content\\.data_file\\(table,\\s+\\&slug,\\s+descriptor\\)\\.await\\?\\s+==\\s+Read::Holds\\s+\\{[\\s\\S]*?if\\s+outside\\.contains\\(\\&object\\)\\s+\\|\\|\\s+leftover\\.contains\\(\\&object\\)\\s+\\{\\s+continue;\\s+\\}[\\s\\S]*?for\\s+descriptor\\s+in\\s+catalog\\.tries\\(table\\)\\.await\\?\\.descriptors\\(\\)\\s+\\{\\s+if\\s+content\\.data_file\\(table,\\s+\\&slug,\\s+descriptor\\)\\.await\\?\\s+==\\s+Read::Holds\\s+\\{",
+        "the audit fails when the overlaid view still carries a stale derived artefact": "held\\.extend\\(erased\\.held_artefacts\\(table,\\s+descriptor\\)\\.await\\?\\);[\\s\\S]*?audit\\.held_artefacts\\s+=\\s+held\\.len\\(\\);",
+        "the fresh metadata audit walks every link and counts the issuer’s dropped objects": "for\\s+successor\\s+in\\s+self\\.storage\\.units\\.keys\\(\\)\\.fresh_successors\\(\\&metadata,\\s+seal,\\s+0\\)\\.await\\?\\s+\\{\\s+let\\s+patch\\s+=\\s+read_metadata_patch\\(self\\.storage\\.store\\.as_ref\\(\\),\\s+\\&successor\\)\\.await\\?;\\s+if\\s+condemned_by\\(\\&successor\\.patch\\)\\.is_some_and\\(\\|\\(by,\\s+_\\)\\|\\s+by\\s+==\\s+issuer\\)\\s+\\{\\s+replaced\\.insert\\(metadata\\.clone\\(\\)\\);\\s+replaced\\.extend\\(patch\\.dropped_objects\\(\\)\\?\\);\\s+\\}\\s+pending\\.extend\\(sealed_object\\(patch\\.file\\.metadata\\.as_ref\\(\\)\\)\\?\\.map\\(\\|\\(key,\\s+seal,\\s+_\\)\\|\\s+\\(key,\\s+seal\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/erasure/plan.rs"
+      ],
+      "require": {
+        "the footprint and audit hold pre-erase artefacts of every derived kind": "\\.filter\\(\\|object\\|\\s+matches!\\(object\\.kind,\\s+PageKind::WriteHistory\\s+\\|\\s+PageKind::Artefact\\s+\\|\\s+PageKind::SearchRun\\)\\)[\\s\\S]*?for\\s+artefact\\s+in\\s+file\\.artefacts\\.iter\\(\\)\\.filter\\(\\|artefact\\|\\s+artefact\\.planned_before\\(\\*self\\.issuer\\.as_bytes\\(\\),\\s+self\\.position\\)\\)\\s+\\{\\s+held\\.extend\\(artefact_objects\\(artefact\\)\\?\\.into_iter\\(\\)\\.filter\\(\\|object\\|\\s+derived\\.contains\\(object\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/pipeline.rs"
+      ],
+      "require": {
+        "one confirmed head supplies the builder view and its planned ledger mark": "database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s+Ok\\(\\(database\\.head\\(\\),\\s+self\\.planned\\(database\\.ledger_reads\\.mark\\(\\)\\)\\)\\)",
+        "the builder publishes using the mark it captured with its root": "self\\.pipeline\\.publish_job\\(record,\\s+self\\.planned\\.clone\\(\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/jobs.rs"
+      ],
+      "require": {
+        "the final check reads the whole lineage including declared loss links": "let\\s+chain\\s+=\\s+self\\.chain_of\\(db_id,\\s+ancestors\\)\\.await\\?;\\s+super::erase_ledger::overtaken\\(self\\.store\\.as_ref\\(\\),\\s+self\\.domain\\.as_str\\(\\),\\s+\\&chain,\\s+planned\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/flush.rs"
+      ],
+      "require": {
+        "the writer stamps every job and checks every ledger as its last pre-append await": "let\\s+record\\s+=\\s+record\\.planned_under\\(\\&planned\\.0\\)\\?;[\\s\\S]*?let\\s+resident\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.make_event_resident\\(\\&event\\)\\.await\\?;[\\s\\S]*?crate::domain::record_unrooted\\(self\\.database\\.store\\.as_ref\\(\\),\\s+self\\.database\\.options\\.database,\\s+at\\.0,\\s+\\&published_keys\\(\\&record\\)\\?\\)\\.await\\?;\\s+let\\s+ancestors\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.lineage\\(\\)\\.ancestors\\(\\)\\.iter\\(\\)\\s+\\.map\\(\\|ancestor\\|\\s+uuid::Uuid::from_bytes\\(ancestor\\.database_id\\)\\)\\.collect\\(\\);\\s+if\\s+self\\.database\\.options\\.domain_storage\\.ledger_overtaken\\(self\\.database\\.options\\.database,\\s+ancestors,\\s+\\&planned\\)\\.await\\?\\s+\\{\\s+return\\s+Err\\(crate::domain::erase_ledger::overtaken_refusal\\(\\)\\);\\s+\\}\\s+self\\.database\\.writes\\(\\)\\.append_group\\(writer_epoch,\\s+vec!\\[Record::Publish\\(record\\)\\]\\)\\.await\\?;\\s+self\\.database\\.erasure_work\\(\\)\\.masked_under\\(\\&planned\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/publication.rs"
+      ],
+      "require": {
+        "the writer overrides every artefact mark and missing marks count as old": "for\\s+artefact\\s+in\\s+wire\\.derivations\\.iter_mut\\(\\)\\.flat_map\\(\\|derivation\\|\\s+derivation\\.artefacts\\.iter_mut\\(\\)\\)\\s+\\{\\s+artefact\\.planned\\s+=\\s+Some\\(planned\\.clone\\(\\)\\);\\s+\\}[\\s\\S]*?let\\s+Some\\(planned\\)\\s+=\\s+\\&self\\.planned\\s+else\\s+\\{\\s+return\\s+true\\s+\\};\\s+let\\s+newest\\s+=\\s+planned\\.ledgers\\.iter\\(\\)\\.find\\(\\|ledger\\|\\s+ledger\\.issuer\\.as_deref\\(\\)\\s+==\\s+Some\\(issuer\\.as_slice\\(\\)\\)\\)\\.and_then\\(\\|ledger\\|\\s+ledger\\.newest\\);\\s+newest\\.is_none_or\\(\\|newest\\|\\s+newest\\s+<\\s+position\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/db_log/wire.rs"
+      ],
+      "require": {
+        "both log encoding and decoding refuse unmarked derivations": "Publish\\(record\\)\\s+=>\\s+\\{\\s+record\\.check_planned\\(\\)\\?;\\s+Kind::Publish\\(record\\.into\\(\\)\\)\\s+\\}[\\s\\S]*?Kind::Publish\\(publication\\)\\s+=>\\s+\\{\\s+let\\s+record:\\s+crate::PublishRecord\\s+=\\s+publication\\.try_into\\(\\)\\?;\\s+record\\.check_planned\\(\\)\\?;\\s+Self::Publish\\(record\\)\\s+\\}"
+      }
+    }
+  ]
+}
