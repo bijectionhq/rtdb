@@ -4,7 +4,6 @@ use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::ServingDriver;
 use rtdb_session::ServingScope;
 use rtdb_session::auth::DatabaseAccess;
-use rtdb_tx::transact::{Outcome, Transact};
 use rtdb_types::scoped_hold::{HoldRequest, PublicationRow, ScopedHold, ScopedHoldCommand};
 use rtdb_types::{EntityId, TableRef, Timestamp, rtdb_v1::Basis};
 use serde::Deserialize;
@@ -130,17 +129,11 @@ impl Service {
         scope: &ServingScope,
         command: ScopedHoldCommand,
     ) -> Result<(), Status> {
-        let mut request = Transact::scoped_hold(command);
-        request.request_memory = Some(call.request_reservation());
-        let receipt = super::row_visibility(driver)?
-            .transact_scoped(request, scope.clone(), &call.cancellation)
+        let settled = super::row_visibility(driver)?
+            .order_scoped_hold(command, scope, call.request_reservation(), &call.cancellation)
             .await
             .map_err(error::anomaly)?;
-        match receipt.outcome {
-            Outcome::Then => Ok(()),
-            Outcome::Refused { error } => Err(rtdb_native_api::error::anomaly(error)),
-            Outcome::Otherwise { .. } | Outcome::StoreDenied | Outcome::StoreWriterClosed { .. } => Err(hold_unavailable()),
-        }
+        if settled { Ok(()) } else { Err(hold_unavailable()) }
     }
 
     pub(super) async fn read_scoped_hold(

@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use async_trait::async_trait;
-use rtdb_tx::transact::{Receipt, Transact};
-use rtdb_types::{Result, Timestamp};
+use rtdb_tx::transact::{Outcome, Receipt, Transact};
+use rtdb_types::{MemoryReservation, Result, Timestamp, scoped_hold::ScopedHoldCommand};
 use tokio_util::sync::CancellationToken;
 
 use crate::{ChangePage, Changes, QueryView, ServingScope, Writer, cut::QuerySource};
@@ -40,4 +42,22 @@ pub trait RowVisibility: Send + Sync {
 
     async fn changes_scoped(&self, request: Changes, scope: &ServingScope,
                             cancellation: &CancellationToken) -> Result<ChangePage>;
+}
+
+
+impl dyn RowVisibility + '_ {
+    /// Orders a scoped hold under the same labels used to read its publication.
+    pub async fn order_scoped_hold(
+        &self, command: ScopedHoldCommand, scope: &ServingScope, memory: Arc<MemoryReservation>,
+        cancellation: &CancellationToken,
+    ) -> Result<bool> {
+        let mut request = Transact::scoped_hold(command);
+        request.request_memory = Some(memory);
+        let receipt = self.transact_scoped(request, scope.clone(), cancellation).await?;
+        match receipt.outcome {
+            Outcome::Then => Ok(true),
+            Outcome::Refused { error } => Err(error),
+            Outcome::Otherwise { .. } | Outcome::StoreDenied | Outcome::StoreWriterClosed { .. } => Ok(false),
+        }
+    }
 }
