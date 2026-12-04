@@ -1055,6 +1055,63 @@ pub(crate) async fn trie_events_admitted(
     Ok(())
 }
 
+/// One persisted trie opened for a key-ordered read: each data page with the `_id` byte bounds and the IID bounds its
+/// sealed metadata records, read one page at a time so that the pages of several tries interleave.
+pub(crate) struct KeyedTrie {
+    file: DataFileReader,
+    pub(crate) pages: Vec<KeyedPage>,
+    _metadata: OpenedTrieMetadata,
+}
+
+/// One data page's bounds; `None` where its statistics record none, so that it may hold any key or any IID.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct KeyedPage {
+    pub(crate) page: usize,
+    pub(crate) keys: Option<(Vec<u8>, Vec<u8>)>,
+    pub(crate) iids: Option<(Iid, Iid)>,
+}
+
+impl KeyedPage {
+    /// The bounds of a page several leaves route to, which holds every leaf's rows.
+    fn widen(&mut self, other: &KeyedPage) {
+        self.keys = self.keys.take().zip(other.keys.clone())
+            .map(|((min, max), (other_min, other_max))| (min.min(other_min), max.max(other_max)));
+        self.iids = self.iids.zip(other.iids)
+            .map(|((min, max), (other_min, other_max))| (min.min(other_min), max.max(other_max)));
+    }
+}
+
+impl KeyedTrie {
+    pub(crate) async fn open(
+        storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &TableSlug, trie: &CatalogTrie,
+    ) -> Result<Self> {
+        let metadata = read_metadata(storage, trie.metadata_key(slug)?, Some(trie), ReadPriority::Interactive, memory).await?;
+        let mut pages = BTreeMap::<usize, KeyedPage>::new();
+        for node in metadata.file.nodes() {
+            let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
+            let statistics = columns.statistics()?;
+            let keys = statistics.root_column("_id").and_then(|column| column.byte_bounds())
+                .map(|(min, max)| (min.to_vec(), max.to_vec()));
+            let iids = statistics.root_column("_iid").and_then(|column| column.byte_bounds())
+                .and_then(|(min, max)| Some((Iid(min.try_into().ok()?), Iid(max.try_into().ok()?))));
+            let leaf = KeyedPage { page: *data_page_index, keys, iids };
+            pages.entry(*data_page_index).and_modify(|page| page.widen(&leaf)).or_insert(leaf);
+        }
+        let file = DataFileReader::for_trie(storage, slug, trie)?.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
+        Ok(Self { file, pages: pages.into_values().collect(), _metadata: metadata })
+    }
+
+    /// Every event of `page`, its documents narrowed to `put_columns` where given.
+    pub(crate) async fn events(
+        &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
+    ) -> Result<Vec<rtdb_index::StoredEvent>> {
+        let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
+        let (batch, _charge) = self.file.decode_event_page(page, memory, projection, true).await?;
+        let events = EventBatch::new(batch)?;
+        (0..events.len()).map(|row| events.read_event(row)).collect()
+    }
+}
+
 /// The event with the greatest IID at or below `target` in one persisted trie, reading pages from the highest down.
 pub(crate) async fn trie_predecessor(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,

@@ -279,8 +279,8 @@ pub async fn entities_ever(
     Ok(found)
 }
 
-/// The physical population a range read of `table` at `at` scans, from the catalog alone: the read's first pass visits
-/// every version of every file and live segment it reads, whatever its bounds, page limit or continuation.
+/// The physical population a complete scan of `table` at `at` reads, from the catalog alone: every version of every
+/// file and live segment the read sees, whatever its bounds, page limit or continuation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TableWork {
     pub files: u64,
@@ -304,6 +304,89 @@ pub fn range_work(head: &HeadState, table: &TableRef, at: Cut) -> Result<Option<
         total.checked_add(rows)
     });
     Ok(Some(TableWork { files: files.len() as u64, versions }))
+}
+
+/// One key range a seek walks: `[lo, hi)`, an empty `hi` unbounded above, ascending, or descending with `reverse`,
+/// until `wanted` of its entries count, or to its end without.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeySeek<'a> {
+    pub lo: &'a [u8],
+    pub hi: &'a [u8],
+    pub reverse: bool,
+    pub wanted: Option<usize>,
+}
+
+impl KeySeek<'_> {
+    fn whole(&self) -> bool { self.lo.is_empty() && self.hi.is_empty() }
+
+    /// The key and entity a put with `id` nominates in this range, if any.
+    fn nominee(&self, table: &TableRef, id: &Value, iid: Iid) -> Result<Option<(Vec<u8>, Iid)>> {
+        let key = match key_bytes(id) {
+            Some(key) if key >= self.lo && (self.hi.is_empty() || key < self.hi) => key,
+            Some(_) => return Ok(None),
+            None if self.whole() => iid.0.as_slice(),
+            None => return Err(unordered_id(table)),
+        };
+        Ok(Some((key.to_vec(), iid)))
+    }
+
+    fn meets(&self, keys: Option<&(Vec<u8>, Vec<u8>)>) -> bool {
+        keys.is_none_or(|(min, max)| rtdb_format::metadata::byte_bounds_meet((min.as_slice(), max.as_slice()), self.lo, self.hi))
+    }
+
+    /// Pages in the order the walk reads them: those without bounds first, then by the bound the walk approaches from.
+    fn page_order(&self, left: Option<&(Vec<u8>, Vec<u8>)>, right: Option<&(Vec<u8>, Vec<u8>)>) -> std::cmp::Ordering {
+        match (left, right) {
+            (None, None) => std::cmp::Ordering::Equal,
+            (None, Some(_)) => std::cmp::Ordering::Less,
+            (Some(_), None) => std::cmp::Ordering::Greater,
+            (Some((left_min, left_max)), Some((right_min, right_max))) =>
+                if self.reverse { right_max.cmp(left_max) } else { left_min.cmp(right_min) },
+        }
+    }
+
+    /// Whether no page from `following` on can hold a key at or before `key` in the walk's direction.
+    /// Page bounds are prefixes, so they are compared against the key's own prefix.
+    fn settled(&self, key: &[u8], following: Option<Option<&(Vec<u8>, Vec<u8>)>>) -> bool {
+        let key = &key[..key.len().min(rtdb_format::metadata::BYTE_BOUND_PREFIX)];
+        match following {
+            None => true,
+            Some(None) => false,
+            Some(Some((min, max))) => if self.reverse { max.as_slice() < key } else { min.as_slice() > key },
+        }
+    }
+}
+
+/// What a seek decoded of one table: the distinct data pages it read, and the versions those pages and the table's live
+/// segments hold.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OrderedWork {
+    pub pages: u64,
+    pub versions: u64,
+}
+
+/// Each seek's entries in its direction, the uncounted ones included, and what reading them decoded.
+#[derive(Debug)]
+pub struct RangeSeek {
+    pub entries: Vec<Vec<(Vec<u8>, Vec<StoredEvent>)>>,
+    pub work: OrderedWork,
+}
+
+/// Walks each of `seeks` over `table` at `at` in key order, reading off `head`, which has to hold `table` resident.
+/// The live segments are read whole; of each file only the pages whose `_id` byte bounds meet a range nominate keys, in
+/// the order of those bounds. A nominated key resolves, its history read from the pages whose IID bounds may hold it,
+/// once no page left unread can hold a key before it; a seek stops once `wanted` of its resolved histories `count`.
+/// Every event of a resolved history is charged to `admission`.
+pub async fn seek_ranges(
+    head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
+    counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync), admission: &mut Admission,
+) -> Result<RangeSeek> {
+    if !head.unresident([table]).is_empty() {
+        return Err(Anomaly::fault("rtdb/range-seek-unresident", "A range is sought on a head that holds its table"));
+    }
+    let reader = Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))?;
+    let mut charge = Charge { admission, bytes: 0 };
+    reader.seek(table, seeks, counts, &mut |event| charge.event(event)).await
 }
 
 /// The snapshot a read at `cut` sees, the cut's position, and whether the cut is the head's.
@@ -582,6 +665,150 @@ impl<'a> Reader<'a> {
         let mut entries = entries.into_values().collect::<Vec<_>>();
         entries.sort_by(|left, right| left.0.cmp(&right.0));
         Ok(entries)
+    }
+
+    async fn seek(
+        &self, table: &TableRef, seeks: &[KeySeek<'_>], counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync),
+        charge: &mut ChargeEvent<'_>,
+    ) -> Result<RangeSeek> {
+        let mut work = OrderedWork::default();
+        if seeks.is_empty() { return Ok(RangeSeek { entries: Vec::new(), work }); }
+        let erased = self.snapshot.lineage_erasures();
+        let admitted = |event: &StoredEvent| !erased.hides_event(table, event) && self.admits(event);
+        let identity = ["_id".to_owned()];
+        let mut held = 4096usize;
+        let mut scratch = self.memory.reserve(held)?;
+
+        let mut live = Vec::<(Value, Iid)>::new();
+        for segment in self.snapshot.iter_segments(table) {
+            work.versions = work.versions.saturating_add(u64::from(segment.row_count()));
+            for row in segment.ordered_events()? {
+                let event = row.source.batch.view().read_event_with_put_columns(row.source.row, Some(&identity))?;
+                if !admitted(&event) { continue; }
+                let StoredOperation::Put(cells) = &event.operation else { continue };
+                let Some(id) = cells.get("_id") else { continue };
+                held = held.saturating_add(96);
+                grow(&mut scratch, held)?;
+                live.push((id.clone(), event.iid));
+            }
+        }
+        let tries = self.files(table, None);
+        let mut keyed = Vec::with_capacity(tries.len());
+        if let Some(entry) = self.snapshot.table_entry(table) {
+            for trie in &tries { keyed.push(crate::scan::KeyedTrie::open(self.storage, &self.memory, &entry.slug, trie).await?); }
+        }
+        let mut decoded = BTreeMap::<(usize, usize), u64>::new();
+
+        let mut entries = Vec::with_capacity(seeks.len());
+        for seek in seeks {
+            let mut candidates = BTreeSet::<(Vec<u8>, Iid)>::new();
+            let mut resolved = BTreeSet::<Iid>::new();
+            for (id, iid) in &live {
+                if let Some(nominee) = seek.nominee(table, id, *iid)? {
+                    held = held.saturating_add(nominee.0.len()).saturating_add(96);
+                    grow(&mut scratch, held)?;
+                    candidates.insert(nominee);
+                }
+            }
+            let mut pages = Vec::new();
+            for (trie, opened) in keyed.iter().enumerate() {
+                for page in &opened.pages {
+                    if seek.meets(page.keys.as_ref()) { pages.push((trie, page.page, page.keys.clone())); }
+                }
+            }
+            pages.sort_by(|left, right| seek.page_order(left.2.as_ref(), right.2.as_ref()));
+            let mut next = 0;
+            let mut counted = 0usize;
+            let mut found = Vec::new();
+            while seek.wanted.is_none_or(|wanted| counted < wanted) {
+                let room = seek.wanted.map_or(usize::MAX, |wanted| wanted - counted);
+                let following = pages.get(next).map(|(_, _, keys)| keys.as_ref());
+                let is_settled = |(key, _): &&(Vec<u8>, Iid)| seek.settled(key, following);
+                let settled = if seek.reverse {
+                    candidates.iter().rev().take(room).take_while(is_settled).count()
+                } else {
+                    candidates.iter().take(room).take_while(is_settled).count()
+                };
+                // Resolving waits for a full batch while pages remain, so each history pass serves as many keys as it can.
+                if settled < room && let Some((trie, page, _)) = pages.get(next) {
+                    next += 1;
+                    let events = keyed[*trie].events(*page, &self.memory, Some(&identity)).await?;
+                    decoded.insert((*trie, *page), events.len() as u64);
+                    for event in events {
+                        if tries[*trie].hides(&event.header()) || !admitted(&event) { continue; }
+                        let StoredOperation::Put(cells) = &event.operation else { continue };
+                        let Some(id) = cells.get("_id") else { continue };
+                        if resolved.contains(&event.iid) { continue; }
+                        if let Some(nominee) = seek.nominee(table, id, event.iid)? {
+                            held = held.saturating_add(nominee.0.len()).saturating_add(96);
+                            grow(&mut scratch, held)?;
+                            candidates.insert(nominee);
+                        }
+                    }
+                    continue;
+                }
+                if settled == 0 { break; }
+                let batch = (0..settled)
+                    .filter_map(|_| if seek.reverse { candidates.pop_last() } else { candidates.pop_first() })
+                    .collect::<Vec<_>>();
+                let mut iids = batch.iter().map(|(_, iid)| *iid).collect::<Vec<_>>();
+                iids.sort();
+                iids.dedup();
+                let mut histories = self.seek_histories(table, &tries, &mut keyed, &iids, &mut decoded, charge).await?;
+                for (key, iid) in batch {
+                    if !resolved.insert(iid) { continue; }
+                    let events = std::mem::take(&mut histories[iids.binary_search(&iid).expect("each nominee's history was read")]);
+                    if counts(events.as_slice()) { counted += 1; }
+                    found.push((key, events));
+                }
+            }
+            entries.push(found);
+        }
+        work.pages = decoded.len() as u64;
+        work.versions = decoded.values().fold(work.versions, |total, rows| total.saturating_add(*rows));
+        Ok(RangeSeek { entries, work })
+    }
+
+    /// The history of each of the sorted `iids`, newest first: from the live segments, and of each file from the pages
+    /// whose IID bounds may hold one of them. Every page decoded is recorded in `decoded` with its row count.
+    async fn seek_histories(
+        &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &mut [crate::scan::KeyedTrie], iids: &[Iid],
+        decoded: &mut BTreeMap<(usize, usize), u64>, charge: &mut ChargeEvent<'_>,
+    ) -> Result<Vec<Vec<StoredEvent>>> {
+        let erased = self.snapshot.lineage_erasures();
+        let admitted = |event: &StoredEvent| !erased.hides_event(table, event) && self.admits(event);
+        let selected = EventSelection::Selected(iids);
+        let mut histories = vec![Vec::new(); iids.len()];
+        let mut keep = |event: StoredEvent, histories: &mut Vec<Vec<StoredEvent>>| -> Result<()> {
+            let Ok(index) = iids.binary_search(&event.iid) else { return Ok(()) };
+            if !admitted(&event) { return Ok(()); }
+            charge(&event)?;
+            histories[index].push(event);
+            Ok(())
+        };
+        for segment in self.snapshot.iter_segments(table) {
+            for &iid in iids {
+                for located in segment.iid_sources(iid, &self.memory)? {
+                    let (_, row) = located?;
+                    keep(row.batch.view().read_event_with_put_columns(row.row, None)?, &mut histories)?;
+                }
+            }
+        }
+        for (trie, keyed) in keyed.iter_mut().enumerate() {
+            let pages = keyed.pages.iter()
+                .filter(|page| page.iids.is_none_or(|(first, last)| selected.meets(first, last)))
+                .map(|page| page.page)
+                .collect::<Vec<_>>();
+            for page in pages {
+                let events = keyed.events(page, &self.memory, None).await?;
+                decoded.insert((trie, page), events.len() as u64);
+                for event in events {
+                    if !tries[trie].hides(&event.header()) { keep(event, &mut histories)?; }
+                }
+            }
+        }
+        for events in &mut histories { newest_first(events); }
+        Ok(histories)
     }
 
     /// The store keys in `[lo, hi)`, in key order: the nominations of the key index on pages whose `_id` bounds meet the

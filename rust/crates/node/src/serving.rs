@@ -27,7 +27,7 @@ use tokio_util::sync::CancellationToken;
 #[cfg(feature = "multi")]
 pub(crate) mod adapter_read;
 #[cfg(feature = "multi")]
-pub use adapter_read::{ADAPTER_READ_BYTES, AdapterOrigin, AdapterRange, AdapterRow, AdapterRows};
+pub use adapter_read::{ADAPTER_READ_BYTES, AdapterOrigin, AdapterPage, AdapterRange, AdapterRow, AdapterRows, AdapterWork};
 #[cfg(feature = "multi")]
 pub(crate) mod adapter_changes;
 #[cfg(feature = "multi")]

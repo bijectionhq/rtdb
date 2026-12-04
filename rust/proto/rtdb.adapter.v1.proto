@@ -263,7 +263,9 @@ message PhysicalReadEstimate {
     // A complete scan of the requested tables.
     PhysicalWork scan = 1;
     // The requested ranges in order, under their limits and continuations.
-    // RTDB's range read scans its table whole, so this equals scan.
+    // RTDB seeks each range by key, so this counts exactly the data pages
+    // the read decoded and the versions those pages and the live segments
+    // hold: at most scan's versions, and fewer for a narrow or limited range.
     PhysicalWork ordered = 2;
     uint64 row_upper_bound = 3;
     // The bytes the read may hold before it refuses Overloaded.
@@ -271,7 +273,7 @@ message PhysicalReadEstimate {
   }
   oneof estimate {
     // A requested table's catalog does not count its versions, or its ranges
-    // do not scan it whole.
+    // route through the store's key index.
     Empty unavailable = 1;
     Compared compared = 2;
   }

@@ -1,24 +1,47 @@
 //! The adapter's read of byte-table ranges at one admitted cut (`dev/doc/ordered-bytes-store.adoc`).
 //!
-//! A range read through [`super::reads::read`] at the cut, each key resolved to the `v` or `n` cell of its version
-//! visible there. The lineage's erase ledgers apply as they do to every read: an erased key reads as absent.
+//! Each range is sought in key order at the cut, each key resolved to the `v` or `n` cell of its version visible there,
+//! until its page holds its limit. The lineage's erase ledgers apply as they do to every read: an erased key reads as
+//! absent.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::{head::{Cut, HeadState}, store::StoreReads};
-use rtdb_query::{ReadKey, TableWork};
+use rtdb_index::head::{Cut, HeadState};
+use rtdb_query::{KeySeek, OrderedWork, TableWork};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::adapter::Value as AdapterValue;
 use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, rtdb_v1::Basis};
 
-/// One requested range of a byte table: `[start, end)`, unbounded above without an end.
+/// One requested page of a byte table's range `[start, end)`, unbounded above without an end: ascending, or descending
+/// with `reverse`, strictly past `after` in that direction, and at most `limit` rows, every row without one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdapterRange {
     pub table: TableRef,
     pub start: Vec<u8>,
     pub end: Option<Vec<u8>>,
+    pub after: Option<Vec<u8>>,
+    pub reverse: bool,
+    pub limit: Option<NonZeroUsize>,
+}
+
+impl AdapterRange {
+    /// The keys the page may return as `[lo, hi)`, an empty `hi` unbounded above; `None` when `after` leaves none.
+    fn bounds(&self) -> Option<(Vec<u8>, Vec<u8>)> {
+        let lo = self.start.clone();
+        let hi = self.end.clone().unwrap_or_default();
+        match (&self.after, self.reverse) {
+            (None, _) => Some((lo, hi)),
+            (Some(after), false) => {
+                let past = [after.as_slice(), &[0]].concat();
+                Some((lo.max(past), hi))
+            }
+            (Some(after), true) if after.is_empty() => None,
+            (Some(after), true) if hi.is_empty() || *after < hi => Some((lo, after.clone())),
+            (Some(_), true) => Some((lo, hi)),
+        }
+    }
 }
 
 /// Where a row's visible version was written: its position in this database's log, or with `database` the ancestor's
@@ -31,16 +54,31 @@ pub struct AdapterOrigin {
 
 pub type AdapterRow = (Vec<u8>, AdapterValue, AdapterOrigin);
 
-/// The live rows of each requested range at one cut, ascending by key, and when asked for, the SHA-256 of the stored
-/// frame committed at the cut's position (none at position zero, whose anchor is the genesis).
-/// `work` is what the read scanned for each requested table, read off the same view as its rows; `None` for a table
-/// whose ranges do not scan it whole.
+/// One range's page: its live rows in the page's direction, and where rows remain past them, the key of its last row,
+/// which the next page resumes after.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdapterPage {
+    pub rows: Vec<AdapterRow>,
+    pub resume: Option<Vec<u8>>,
+}
+
+/// The work of a read over one requested table: what a complete scan of it reads, from the catalog, `None` for a table
+/// whose ranges route through the store's key index; and what the read's seeks decoded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AdapterWork {
+    pub scan: Option<TableWork>,
+    pub ordered: OrderedWork,
+}
+
+/// The page of each requested range at one cut, and when asked for, the SHA-256 of the stored frame committed at the
+/// cut's position (none at position zero, whose anchor is the genesis).
+/// `work` is read off the same view as the pages, for each requested table.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdapterRows {
     pub cut: Cut,
-    pub ranges: Vec<Vec<AdapterRow>>,
+    pub ranges: Vec<AdapterPage>,
     pub frame_digest: Option<[u8; 32]>,
-    pub work: BTreeMap<TableRef, Option<TableWork>>,
+    pub work: BTreeMap<TableRef, AdapterWork>,
 }
 
 /// The bytes one adapter read may fetch before it refuses `Overloaded`.
@@ -64,10 +102,6 @@ pub(crate) async fn read(
             cut
         }
     };
-    let key = |range: &AdapterRange| ReadKey::Range {
-        table: range.table.clone(), lo: range.start.clone(), hi: range.end.clone().unwrap_or_default(),
-    };
-    let keys = ranges.iter().map(key).collect::<BTreeSet<_>>();
     let tables = ranges.iter().map(|range| range.table.clone()).collect::<BTreeSet<_>>();
     let missing = head.unresident(&tables);
     let resident;
@@ -75,28 +109,55 @@ pub(crate) async fn read(
         resident = head.make_resident(&missing).await?;
         &resident
     };
-    let work = tables.into_iter()
-        .map(|table| Ok((table.clone(), rtdb_query::range_work(head, &table, cut)?)))
-        .collect::<Result<BTreeMap<_, _>>>()?;
-    let set = super::reads::read(head, storage, &keys, cut, ADAPTER_READ_BYTES).await?;
     let erasures = rtdb_index::read::masks(head);
+    let bounds = ranges.iter().map(AdapterRange::bounds).collect::<Vec<_>>();
+    let mut admission = super::reads::admission(ADAPTER_READ_BYTES)?;
+    let mut found = vec![Vec::new(); ranges.len()];
+    let mut work = BTreeMap::new();
+    for table in tables {
+        let mut sought = Vec::new();
+        let mut seeks = Vec::new();
+        for (index, (range, bounds)) in ranges.iter().zip(&bounds).enumerate() {
+            let Some((lo, hi)) = bounds.as_ref().filter(|_| range.table == table) else { continue };
+            sought.push(index);
+            seeks.push(KeySeek { lo, hi, reverse: range.reverse, wanted: range.limit.map(|limit| limit.get().saturating_add(1)) });
+        }
+        let counts = |events: &[StoredEvent]| {
+            visible(events, cut.system_time, |event| erasures.hides_event(&table, event)).is_some()
+        };
+        let seek = rtdb_query::seek_ranges(head, storage, &table, cut, &seeks, &counts, &mut admission).await?;
+        for (index, entries) in sought.into_iter().zip(seek.entries) { found[index] = entries; }
+        let scan = rtdb_query::range_work(head, &table, cut)?;
+        work.insert(table, AdapterWork { scan, ordered: seek.work });
+    }
     let own = current.basis.database_id();
     let mut read = Vec::with_capacity(ranges.len());
-    for range in ranges {
-        let entries = set.range(&range.table, &range.start, range.end.as_deref().unwrap_or_default())?;
+    for (range, entries) in ranges.iter().zip(found) {
         let mut rows = Vec::new();
         for (key, events) in entries {
-            let Some(version) = visible(events, cut.system_time, |event| erasures.hides_event(&range.table, event)) else { continue };
+            let Some(version) = visible(&events, cut.system_time, |event| erasures.hides_event(&range.table, event)) else { continue };
             let StoredOperation::Put(cells) = &version.operation else { continue };
             let origin = match written(cells) {
                 Some(basis) => AdapterOrigin { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },
                 None => AdapterOrigin { database: None, position: super::reads::batch_written_at(head, storage, version.system_from).await? },
             };
-            rows.push((key.clone(), value(&range.table, cells)?, origin));
+            rows.push((key, value(&range.table, cells)?, origin));
         }
-        read.push(rows);
+        read.push(page(rows, range.limit));
     }
     Ok(AdapterRows { cut, ranges: read, frame_digest: None, work })
+}
+
+/// The page of `rows`, which hold at most one row past `limit`: that row says the range continues past the page.
+fn page(mut rows: Vec<AdapterRow>, limit: Option<NonZeroUsize>) -> AdapterPage {
+    let resume = match limit {
+        Some(limit) if rows.len() > limit.get() => {
+            rows.truncate(limit.get());
+            rows.last().map(|(key, _, _)| key.clone())
+        }
+        _ => None,
+    };
+    AdapterPage { rows, resume }
 }
 
 /// The put visible at `at` in a newest-first history, which an erase ends.
@@ -158,5 +219,35 @@ mod tests {
         assert_eq!(visible(&history, Timestamp(35), |_| true), None, "hidden by the lineage's erase ledger");
         let erased = [event(40, StoredOperation::Erase), put(10, b"one")];
         assert_eq!(visible(&erased, Timestamp(45), |_| false), None, "an erase ends the history");
+    }
+
+    fn range(start: &[u8], end: Option<&[u8]>, after: Option<&[u8]>, reverse: bool) -> AdapterRange {
+        AdapterRange {
+            table: TableRef::new("public", "bytes"), start: start.to_vec(), end: end.map(<[u8]>::to_vec),
+            after: after.map(<[u8]>::to_vec), reverse, limit: None,
+        }
+    }
+
+    #[test]
+    fn a_continuation_narrows_its_range_to_the_keys_strictly_past_its_resume_key() {
+        fn both(lo: &[u8], hi: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> { Some((lo.to_vec(), hi.to_vec())) }
+        assert_eq!(range(b"b", Some(b"m"), None, false).bounds(), both(b"b", b"m"));
+        assert_eq!(range(b"b", Some(b"m"), Some(b"d"), false).bounds(), both(b"d\0", b"m"), "the least key after d");
+        assert_eq!(range(b"b", Some(b"m"), Some(b"a"), false).bounds(), both(b"b", b"m"), "a resume key below the range");
+        assert_eq!(range(b"b", None, Some(b"d"), true).bounds(), both(b"b", b"d"), "descending, below d");
+        assert_eq!(range(b"b", Some(b"m"), Some(b"z"), true).bounds(), both(b"b", b"m"), "a resume key above the range");
+        assert_eq!(range(b"", None, Some(b""), true).bounds(), None, "no key lies below the empty key");
+    }
+
+    #[test]
+    fn a_page_past_its_limit_resumes_after_its_last_row() {
+        fn rows(keys: &[&[u8]]) -> Vec<AdapterRow> {
+            let origin = AdapterOrigin { database: None, position: 1 };
+            keys.iter().map(|key| (key.to_vec(), AdapterValue::Counter(1), origin)).collect()
+        }
+        let two = NonZeroUsize::new(2);
+        assert_eq!(page(rows(&[b"a", b"b", b"c"]), two), AdapterPage { rows: rows(&[b"a", b"b"]), resume: Some(b"b".to_vec()) });
+        assert_eq!(page(rows(&[b"a", b"b"]), two), AdapterPage { rows: rows(&[b"a", b"b"]), resume: None }, "a page that ends its range");
+        assert_eq!(page(rows(&[b"c", b"b", b"a"]), None), AdapterPage { rows: rows(&[b"c", b"b", b"a"]), resume: None });
     }
 }

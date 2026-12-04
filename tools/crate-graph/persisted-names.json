@@ -1306,6 +1306,7 @@
    "rtdb/query-cpu-limit",
    "rtdb/query-flushed-position",
    "rtdb/query-head",
+   "rtdb/range-seek-unresident",
    "rtdb/range-work-unresident",
    "rtdb/rank-bound",
    "rtdb/read-restarts-exhausted",

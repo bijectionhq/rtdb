@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use rtdb_auth::Principal;
 use rtdb_columnar::MemoryBudget;
 use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
-use rtdb_node::serving::AdapterRow;
+use rtdb_node::serving::{AdapterRow, AdapterWork};
 use rtdb_storage::sealing::{PlaintextDelivery, PlaintextView};
 use rtdb_types::Anomaly;
 use tokio_util::sync::CancellationToken;
@@ -46,9 +46,18 @@ pub trait AdapterRoute: Debug + Send + Sync {
 }
 
 /// The rows a bounded adapter read returns per range when the request names no limit.
-const DEFAULT_READ_LIMIT: usize = 1024;
+const DEFAULT_READ_LIMIT: std::num::NonZeroUsize = std::num::NonZeroUsize::new(1024).unwrap();
 
-/// The read route over the attachment's own database: every requested range read at one admitted cut, the head or an
+/// The rows one range's page returns at most, `None` for every row of the range.
+fn page_limit(limit: u32, stream_all: bool) -> Option<std::num::NonZeroUsize> {
+    match limit {
+        0 if stream_all => None,
+        0 => Some(DEFAULT_READ_LIMIT),
+        limit => std::num::NonZeroUsize::new(limit as usize),
+    }
+}
+
+/// The read route over the attachment's own database: every requested range sought by key at one admitted cut, the head or an
 /// exact position within the history window, through the node's range read, with the plaintext view of the read as its
 /// delivery fence. The lineage's erase ledgers apply as they do to every read.
 #[derive(Debug)]
@@ -65,6 +74,9 @@ impl AdapterRoute for NodeRead {
                 table: rtdb_types::TableRef::new(&table.schema, &table.name),
                 start: range.start.to_vec(),
                 end: range.end.as_ref().map(|end| end.to_vec()),
+                after: read.after.as_ref().map(|after| after.to_vec()),
+                reverse: read.reverse,
+                limit: page_limit(read.limit, request.stream_all),
             })
         }).collect::<Outcome<Vec<_>>>()?;
         let (read, view) = call.database.adapter_read(ranges, request.at, request.require_cut_evidence, &call.cancellation).await
@@ -77,10 +89,12 @@ impl AdapterRoute for NodeRead {
         };
         let mut pages = Vec::with_capacity(read.ranges.len());
         let mut selected = Vec::new();
-        for (requested, rows) in request.ranges.iter().zip(read.ranges) {
-            let (page, rows) = page(requested, rows, request.stream_all);
-            pages.push(page);
-            selected.extend(rows);
+        for page in read.ranges {
+            pages.push(proto::RangePage {
+                rows: u32::try_from(page.rows.len()).unwrap_or(u32::MAX),
+                resume: page.resume.map(bytes::Bytes::from),
+            });
+            selected.extend(page.rows);
         }
         let rows = read_rows(&selected, request.keys_only).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
         let evidence = request.require_cut_evidence.then(|| cut_evidence(read.frame_digest));
@@ -98,37 +112,34 @@ impl AdapterRoute for NodeRead {
     }
 }
 
-/// The physical work of a read, from what it scanned of each requested table. Every range scans its table whole, so
-/// the ordered work is the scan's, and only the page limits bound the rows below the versions scanned.
-fn preparation(
-    request: &ReadRequest, work: &BTreeMap<rtdb_types::TableRef, Option<rtdb_query::TableWork>>,
-) -> proto::PhysicalReadEstimate {
+/// The physical work of a read: a complete scan of each requested table from its catalog, and what the read's key-ordered
+/// seeks decoded, exactly. The page limits bound the rows below the versions a scan holds.
+fn preparation(request: &ReadRequest, work: &BTreeMap<rtdb_types::TableRef, AdapterWork>) -> proto::PhysicalReadEstimate {
     use proto::{physical_read_estimate::{Compared, Estimate}, work_bound::Bound};
 
     let unavailable = proto::PhysicalReadEstimate { estimate: Some(Estimate::Unavailable(proto::Empty {})) };
     let mut tables = Vec::with_capacity(work.len());
     for (table, work) in work {
-        let Some(rtdb_query::TableWork { files, versions: Some(versions) }) = *work else { return unavailable };
-        tables.push((table, files, versions));
+        let Some(rtdb_query::TableWork { files, versions: Some(versions) }) = work.scan else { return unavailable };
+        tables.push((table, files, versions, work.ordered));
     }
-    let files = tables.iter().map(|(_, files, _)| files).sum::<u64>();
-    let versions = tables.iter().try_fold(0u64, |total, (_, _, versions)| total.checked_add(*versions));
+    let files = tables.iter().map(|(_, files, _, _)| files).sum::<u64>();
+    let versions = tables.iter().try_fold(0u64, |total, (_, _, versions, _)| total.checked_add(*versions));
     let Some(versions) = versions else { return unavailable };
+    let pages = tables.iter().fold(0u64, |total, (_, _, _, ordered)| total.saturating_add(ordered.pages));
+    let decoded = tables.iter().fold(0u64, |total, (_, _, _, ordered)| total.saturating_add(ordered.versions));
     let mut rows = 0u64;
     for read in &request.ranges {
         let table = read.range.as_ref().and_then(|range| range.table.as_ref())
             .map(|table| rtdb_types::TableRef::new(&table.schema, &table.name));
-        let Some((_, _, scanned)) = tables.iter().find(|(named, _, _)| Some(*named) == table.as_ref()) else { return unavailable };
-        let limit = match read.limit {
-            0 if request.stream_all => u64::MAX,
-            0 => DEFAULT_READ_LIMIT as u64,
-            limit => u64::from(limit),
-        };
+        let Some((_, _, scanned, _)) = tables.iter().find(|(named, _, _, _)| Some(*named) == table.as_ref()) else { return unavailable };
+        let limit = page_limit(read.limit, request.stream_all).map_or(u64::MAX, |limit| limit.get() as u64);
         rows = rows.saturating_add((*scanned).min(limit));
     }
     let bound = |bound| Some(proto::WorkBound { bound: Some(bound) });
     let stored = |none_stored: bool| if none_stored { bound(Bound::Exact(0)) } else { bound(Bound::Unknown(proto::Empty {})) };
     let memory = rtdb_node::serving::ADAPTER_READ_BYTES;
+    let retained = |versions: u64| bound(if versions == 0 { Bound::Exact(0) } else { Bound::UpperBound(memory) });
     let scan = proto::PhysicalWork {
         blocks: bound(if files == 0 { Bound::Exact(0) } else { Bound::LowerBound(files) }),
         versions: bound(Bound::Exact(versions)),
@@ -137,29 +148,20 @@ fn preparation(
         local_bytes: stored(files == 0),
         peer_bytes: stored(files == 0),
         decoded_bytes: stored(versions == 0),
-        retained_bytes: bound(if versions == 0 { Bound::Exact(0) } else { Bound::UpperBound(memory) }),
+        retained_bytes: retained(versions),
     };
-    let compared = Compared { ordered: Some(scan.clone()), scan: Some(scan), row_upper_bound: rows, memory_bytes: memory };
+    let ordered = proto::PhysicalWork {
+        blocks: bound(Bound::Exact(pages)),
+        versions: bound(Bound::Exact(decoded)),
+        object_requests: stored(pages == 0),
+        object_bytes: stored(pages == 0),
+        local_bytes: stored(pages == 0),
+        peer_bytes: stored(pages == 0),
+        decoded_bytes: stored(decoded == 0),
+        retained_bytes: retained(decoded),
+    };
+    let compared = Compared { scan: Some(scan), ordered: Some(ordered), row_upper_bound: rows, memory_bytes: memory };
     proto::PhysicalReadEstimate { estimate: Some(Estimate::Compared(compared)) }
-}
-
-/// One range's page in scan order: after its resume key, up to its limit, naming where the next page resumes.
-fn page(read: &proto::ReadRange, mut rows: Vec<AdapterRow>, stream_all: bool) -> (proto::RangePage, Vec<AdapterRow>) {
-    if read.reverse {
-        rows.reverse();
-    }
-    if let Some(after) = &read.after {
-        let past = |key: &[u8]| if read.reverse { key < after.as_ref() } else { key > after.as_ref() };
-        rows.retain(|(key, _, _)| past(key.as_slice()));
-    }
-    let limit = match read.limit {
-        0 if stream_all => usize::MAX,
-        0 => DEFAULT_READ_LIMIT,
-        limit => limit as usize,
-    };
-    let resume = (rows.len() > limit).then(|| bytes::Bytes::copy_from_slice(&rows[limit - 1].0));
-    rows.truncate(limit);
-    (proto::RangePage { rows: u32::try_from(rows.len()).unwrap_or(u32::MAX), resume }, rows)
 }
 
 fn read_rows(rows: &[AdapterRow], keys_only: bool) -> Result<Rows, arrow_schema::ArrowError> {
@@ -1089,15 +1091,6 @@ mod tests {
 
     use super::*;
 
-    fn rows(keys: &[&[u8]]) -> Vec<AdapterRow> {
-        let origin = rtdb_node::serving::AdapterOrigin { database: None, position: 1 };
-        keys.iter().map(|key| (key.to_vec(), Value::Bytes(bytes::Bytes::copy_from_slice(key)), origin)).collect()
-    }
-
-    fn range(after: Option<&'static [u8]>, reverse: bool, limit: u32) -> proto::ReadRange {
-        proto::ReadRange { range: None, after: after.map(bytes::Bytes::from_static), reverse, limit }
-    }
-
     #[test]
     fn an_expired_cursor_names_the_last_restore_below_the_floor_or_confirms_there_was_none() {
         use proto::refusal::cursor_expired::Restores;
@@ -1113,7 +1106,7 @@ mod tests {
     }
 
     #[test]
-    fn a_read_estimate_counts_the_scanned_versions_and_bounds_rows_by_each_page_limit() {
+    fn a_read_estimate_reports_the_seeks_decoded_work_beside_a_complete_scan() {
         use proto::{physical_read_estimate::Estimate, work_bound::Bound};
 
         let table = rtdb_types::TableRef::new("public", "bytes");
@@ -1128,28 +1121,31 @@ mod tests {
             limit,
         };
         let request = ReadRequest { ranges: vec![ranged(2), ranged(0)], preparation_estimate: true, ..Default::default() };
-        let scanned = BTreeMap::from([(table.clone(), Some(rtdb_query::TableWork { files: 2, versions: Some(5) }))]);
+        let work = |versions| AdapterWork {
+            scan: Some(rtdb_query::TableWork { files: 2, versions }),
+            ordered: rtdb_query::OrderedWork { pages: 1, versions: 3 },
+        };
+        let scanned = BTreeMap::from([(table.clone(), work(Some(5)))]);
         let Some(Estimate::Compared(compared)) = preparation(&request, &scanned).estimate else { panic!("the catalog counts every version") };
         assert_eq!(compared.row_upper_bound, 2 + 5, "a limit of two, then the versions an unlimited page can return at most");
-        assert_eq!(compared.scan, compared.ordered, "a range read scans its table whole");
         let scan = compared.scan.unwrap();
         assert_eq!(scan.versions.unwrap().bound, Some(Bound::Exact(5)));
         assert_eq!(scan.blocks.unwrap().bound, Some(Bound::LowerBound(2)), "each file has at least one page");
         assert_eq!(scan.object_bytes.unwrap().bound, Some(Bound::Unknown(proto::Empty {})), "residency is not guessed");
+        let ordered = compared.ordered.unwrap();
+        assert_eq!(ordered.blocks.unwrap().bound, Some(Bound::Exact(1)), "the pages the seeks decoded");
+        assert_eq!(ordered.versions.unwrap().bound, Some(Bound::Exact(3)), "the versions those pages and the live segments hold");
+        assert_eq!(ordered.retained_bytes.unwrap().bound, Some(Bound::UpperBound(rtdb_node::serving::ADAPTER_READ_BYTES)));
 
-        let uncounted = BTreeMap::from([(table, Some(rtdb_query::TableWork { files: 2, versions: None }))]);
+        let uncounted = BTreeMap::from([(table, work(None))]);
         assert_eq!(preparation(&request, &uncounted).estimate, Some(Estimate::Unavailable(proto::Empty {})));
     }
 
     #[test]
-    fn a_page_resumes_after_its_key_in_scan_order_and_names_where_the_next_resumes() {
-        let (page, selected) = super::page(&range(Some(b"a"), false, 2), rows(&[b"a", b"b", b"c", b"d"]), false);
-        assert_eq!(selected, rows(&[b"b", b"c"]));
-        assert_eq!(page, proto::RangePage { rows: 2, resume: Some(bytes::Bytes::from_static(b"c")) });
-
-        let (page, selected) = super::page(&range(Some(b"d"), true, 0), rows(&[b"a", b"b", b"c", b"d"]), false);
-        assert_eq!(selected, rows(&[b"c", b"b", b"a"]), "a reverse page descends from before its resume key");
-        assert_eq!(page.resume, None);
+    fn a_zero_limit_takes_the_default_page_or_the_whole_range_when_streaming() {
+        assert_eq!(page_limit(0, false), Some(DEFAULT_READ_LIMIT));
+        assert_eq!(page_limit(0, true), None);
+        assert_eq!(page_limit(3, true), std::num::NonZeroUsize::new(3));
     }
 
     #[test]

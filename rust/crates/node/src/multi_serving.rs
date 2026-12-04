@@ -2898,17 +2898,18 @@ mod tests {
         cell.create(id).await;
         let driver = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
         let ranges = vec![crate::serving::AdapterRange {
-            table: TableRef::new("public", "bytes"), start: Vec::new(), end: None,
+            table: TableRef::new("public", "bytes"), start: Vec::new(), end: None, after: None, reverse: false, limit: None,
         }];
         let (read, view) = driver.adapter_read(ranges, None, true, &CancellationToken::new()).await.unwrap();
-        assert_eq!(read.ranges, vec![vec![]]);
+        assert_eq!(read.ranges, vec![crate::serving::AdapterPage { rows: vec![], resume: None }]);
         let grant = view.grant().await.unwrap();
         assert!(grant.is_bounded());
         grant.check().unwrap();
     }
 
-    #[tokio::test]
-    async fn an_adapter_read_reports_every_version_it_scans_whatever_its_range() {
+    /// A byte-table writer that flushes after each of its writes but the last, so that each earlier write lands in a
+    /// file of its own and the last stays live.
+    async fn byte_table(writes: &[(&[u8], Option<&[u8]>)]) -> (TestCell, MultiServing) {
         use bytes::Bytes;
         use rtdb_tx::adapter;
 
@@ -2921,34 +2922,129 @@ mod tests {
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
         let epoch = writer.adapter_writer().await.unwrap().epoch;
-        let table = TableRef::new("public", "bytes");
-        for (retry, key) in [(1u8, b"a"), (2, b"b"), (3, b"a")] {
+        for (index, (key, value)) in writes.iter().enumerate() {
+            let key = adapter::Key { table: TableRef::new("public", "bytes"), bytes: Bytes::copy_from_slice(key) };
+            let op = match value {
+                Some(value) => adapter::Op::Put { key, value: Bytes::copy_from_slice(value) },
+                None => adapter::Op::Delete(key),
+            };
             let submit = adapter::Submit {
                 database_id: adapter::log_database_id(writer.database_id()).0,
-                retry_key: vec![retry; 16],
+                retry_key: (index as u64 + 1).to_be_bytes().repeat(2),
                 requested: Timestamp(clock.fetch_add(10, Ordering::SeqCst) + 10),
                 guards: vec![],
-                ops: vec![adapter::Op::Put {
-                    key: adapter::Key { table: table.clone(), bytes: Bytes::copy_from_slice(key) },
-                    value: Bytes::from_static(b"v"),
-                }],
+                ops: vec![op],
                 alternative: None,
             };
             writer.adapter_submit(epoch, [4; 32], submit).await.unwrap();
-            if retry < 3 { writer.flush().await.unwrap(); }
+            if index + 1 < writes.len() { writer.flush().await.unwrap(); }
         }
-
         let driver = MultiServing::new(writer, Arc::clone(&cell.memory));
+        (cell, driver)
+    }
+
+    fn byte_range(start: &[u8], end: Option<&[u8]>, after: Option<&[u8]>, reverse: bool, limit: usize) -> crate::serving::AdapterRange {
+        crate::serving::AdapterRange {
+            table: TableRef::new("public", "bytes"), start: start.to_vec(), end: end.map(<[u8]>::to_vec),
+            after: after.map(<[u8]>::to_vec), reverse, limit: std::num::NonZeroUsize::new(limit),
+        }
+    }
+
+    fn page_keys(page: &crate::serving::AdapterPage) -> Vec<Vec<u8>> {
+        page.rows.iter().map(|(key, _, _)| key.clone()).collect()
+    }
+
+    #[tokio::test]
+    async fn a_narrow_adapter_range_decodes_fewer_pages_than_a_wide_one() {
+        let keys: [&[u8]; 8] = [b"a", b"b", b"c", b"d", b"e", b"f", b"g", b"h"];
+        let (_cell, driver) = byte_table(&keys.map(|key| (key, Some(&b"v"[..])))).await;
         let cancel = CancellationToken::new();
-        let range = |start: &[u8], end: &[u8]| crate::serving::AdapterRange {
-            table: table.clone(), start: start.to_vec(), end: Some(end.to_vec()),
+        let table = TableRef::new("public", "bytes");
+        let (narrow, _) = driver.adapter_read(vec![byte_range(b"b", Some(b"c"), None, false, 0)], None, false, &cancel).await.unwrap();
+        assert_eq!(page_keys(&narrow.ranges[0]), vec![b"b".to_vec()]);
+        let (wide, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 0)], None, false, &cancel).await.unwrap();
+        assert_eq!(page_keys(&wide.ranges[0]).len(), keys.len());
+        let (narrow, wide) = (narrow.work[&table], wide.work[&table]);
+        assert_eq!(narrow.scan, wide.scan, "a complete scan reads the same population whatever the range");
+        assert_eq!(wide.scan.and_then(|scan| scan.versions), Some(keys.len() as u64));
+        assert!(narrow.ordered.pages < wide.ordered.pages, "{narrow:?} {wide:?}");
+        assert!(narrow.ordered.versions < wide.ordered.versions, "{narrow:?} {wide:?}");
+
+        let (limited, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 2)], None, false, &cancel).await.unwrap();
+        assert!(limited.work[&table].ordered.pages < wide.ordered.pages, "a limited page stops seeking once it is full");
+    }
+
+    #[tokio::test]
+    async fn adapter_range_pages_match_a_full_scan_over_generated_ranges() {
+        let alphabet: [&[u8]; 6] = [b"", b"a", b"b", b"bb", b"c", b"d"];
+        let (even, odd): (&[u8], &[u8]) = (b"even", b"odd");
+        let mut writes = Vec::<(&[u8], Option<&[u8]>)>::new();
+        for (index, key) in [b"a" as &[u8], b"ab", b"b", b"ba", b"bb", b"c", b"ca", b"d"].into_iter().enumerate() {
+            writes.push((key, Some(if index % 2 == 0 { even } else { odd })));
+        }
+        writes.push((b"ba", None));
+        writes.push((b"c", Some(b"again")));
+        writes.push((b"ab", None));
+        writes.push((b"e", Some(b"live")));
+        let (_cell, driver) = byte_table(&writes).await;
+        let cancel = CancellationToken::new();
+        let (whole, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 0)], None, false, &cancel).await.unwrap();
+        let scanned = whole.ranges[0].rows.clone();
+        assert_eq!(scanned.len(), 7, "eight keys and a live one, two of them deleted");
+
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = |bound: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % bound as u64) as usize
         };
-        let (read, _) = driver.adapter_read(vec![range(b"b", b"c")], None, false, &cancel).await.unwrap();
-        assert_eq!(read.ranges[0].len(), 1);
-        let work = read.work.get(&table).copied().flatten().expect("a byte table's catalog counts its versions");
-        assert_eq!(work.versions, Some(3), "every version of the table, though the range selects one key");
-        let (whole, _) = driver.adapter_read(vec![range(b"", b"z")], None, false, &cancel).await.unwrap();
-        assert_eq!(whole.work, read.work, "a wider range scans the same population");
+        for _ in 0..64 {
+            let start = alphabet[next(alphabet.len())];
+            let end = [None, Some(alphabet[next(alphabet.len())])][next(2)];
+            let after = [None, Some(alphabet[next(alphabet.len())])][next(2)];
+            let reverse = next(2) == 1;
+            let limit = next(4);
+            let range = byte_range(start, end, after, reverse, limit);
+            let mut expected = scanned.iter()
+                .filter(|(key, _, _)| key.as_slice() >= start && end.is_none_or(|end| end.is_empty() || key.as_slice() < end))
+                .filter(|(key, _, _)| after.is_none_or(|after| if reverse { key.as_slice() < after } else { key.as_slice() > after }))
+                .cloned()
+                .collect::<Vec<_>>();
+            if reverse { expected.reverse(); }
+            let resume = (limit > 0 && expected.len() > limit).then(|| expected[limit - 1].0.clone());
+            if limit > 0 { expected.truncate(limit); }
+            let (read, _) = driver.adapter_read(vec![range.clone()], None, false, &cancel).await.unwrap();
+            assert_eq!(read.ranges[0], crate::serving::AdapterPage { rows: expected, resume }, "{range:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_adapter_page_resumes_after_its_last_key_in_either_direction() {
+        let keys: [&[u8]; 5] = [b"a", b"b", b"c", b"d", b"e"];
+        let (_cell, driver) = byte_table(&keys.map(|key| (key, Some(&b"v"[..])))).await;
+        let cancel = CancellationToken::new();
+        for reverse in [false, true] {
+            let mut after = None::<Vec<u8>>;
+            let mut seen = Vec::new();
+            loop {
+                let range = byte_range(b"", None, after.as_deref(), reverse, 2);
+                let (read, _) = driver.adapter_read(vec![range], None, false, &cancel).await.unwrap();
+                let page = &read.ranges[0];
+                assert!(page.rows.len() <= 2);
+                seen.extend(page_keys(page));
+                match &page.resume {
+                    Some(resume) => {
+                        assert_eq!(Some(resume), seen.last(), "a page resumes after its last row");
+                        after = Some(resume.clone());
+                    }
+                    None => break,
+                }
+            }
+            let mut expected = keys.map(<[u8]>::to_vec).to_vec();
+            if reverse { expected.reverse(); }
+            assert_eq!(seen, expected, "the pages partition the range in order, reverse: {reverse}");
+        }
     }
 
     #[tokio::test]
@@ -3008,10 +3104,12 @@ mod tests {
         assert_eq!(scoped.len(), touches.len());
         assert!(scoped.iter().all(|touch| !touch.visible), "a scope that cannot read the unlabelled byte table sees none of its touches");
 
-        let range = crate::serving::AdapterRange { table: table.clone(), start: Vec::new(), end: None };
+        let range = crate::serving::AdapterRange {
+            table: table.clone(), start: Vec::new(), end: None, after: None, reverse: false, limit: None,
+        };
         let (read, _) = driver.adapter_read(vec![range], None, true, &cancel).await.unwrap();
         assert!(read.frame_digest.is_some(), "the cut's frame digest is delivered as its evidence");
-        let origins = read.ranges[0].iter().map(|(key, _, origin)| (key.clone(), *origin)).collect::<Vec<_>>();
+        let origins = read.ranges[0].rows.iter().map(|(key, _, origin)| (key.clone(), *origin)).collect::<Vec<_>>();
         assert_eq!(origins, vec![(b"k".to_vec(), crate::serving::AdapterOrigin { database: None, position: second.basis.position() })],
             "the visible version's own write position");
 
