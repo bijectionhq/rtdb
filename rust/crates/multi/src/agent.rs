@@ -17,7 +17,7 @@ mod member;
 mod watch;
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -178,6 +178,8 @@ pub struct Agent {
     holdings: Mutex<BTreeMap<LineageDbId, Tenancy>>,
     admission: Admission,
     draining: AtomicBool,
+    /// Eager flushes after an open (`Agent::cover_rolled`) that failed; each leaves its drop to the next flush.
+    cover_failures: AtomicU64,
     /// Cancelled when the node must exit: drained, or certificate expired.
     exit: CancellationToken,
 }
@@ -220,7 +222,7 @@ impl Agent {
             me: me.clone(), node_id, pool, member, registers, dialer, residences, jobs, node,
             fresh: FreshProbes::new(Arc::clone(&log)), log, cell,
             writer_key, addr, options, standing, holdings: Default::default(), admission,
-            draining: AtomicBool::new(false), exit: CancellationToken::new(),
+            draining: AtomicBool::new(false), cover_failures: AtomicU64::new(0), exit: CancellationToken::new(),
         });
         let _ = storage.agent.set(Arc::downgrade(&agent));
         Ok(agent)
@@ -230,6 +232,9 @@ impl Agent {
     pub fn pool(&self) -> &Pool { &self.pool }
     pub fn exit(&self) -> CancellationToken { self.exit.clone() }
     pub fn is_draining(&self) -> bool { self.draining.load(Ordering::Acquire) }
+
+    /// How many eager flushes after an open (`Agent::cover_rolled`) failed. None withdrew its writer.
+    pub fn cover_failures(&self) -> u64 { self.cover_failures.load(Ordering::Relaxed) }
     pub fn residences(&self) -> &Arc<dyn Residences> { &self.residences }
     pub fn cell(&self) -> &Arc<CellLifecycle> { &self.cell }
     /// The node's admission: what every activation here is admitted against, and what it decided
@@ -414,16 +419,19 @@ impl Agent {
         }
     }
 
-    /// After a writer opens above its own fenced segment (a roll, by a reseal or a self-seal through a wake), runs its
-    /// flush at once (IDEAL §0.1): it cuts a root over that segment if none covers it yet, and drops it, so an idle
-    /// awake database keeps no rolled segment's `K_S` until its next write or its park. A failure is logged: the next
-    /// flush, park or roll drops it.
+    /// After a writer opens above a fenced segment (a roll, by a reseal or a self-seal through a wake, or a failover or
+    /// a move above another writer's), runs its flush at once (IDEAL §0.1): it cuts a root over that segment if none
+    /// covers it yet, and drops it, so an idle awake database keeps no rolled segment's `K_S` until its next write or
+    /// its park. The writer is installed and serving by then: a failure is logged and counted, never withdraws it, and
+    /// leaves the drop to the next flush, park or roll.
     async fn cover_rolled(&self, db: Db) {
         let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
         let Some(serving) = serving else { return };
         let flushed = Box::pin(async { serving.database().lock().await.flush().await }).await;
         if let Err(error) = flushed {
-            tracing::warn!(%db, code = %error.code, "The rolled segment was not covered and dropped; the next flush drops it");
+            self.cover_failures.fetch_add(1, Ordering::Relaxed);
+            tracing::warn!(%db, code = %error.code, message = ?error.message,
+                "The fenced segment below the new writer was not covered and dropped; the next flush drops it");
         }
     }
 
@@ -494,9 +502,9 @@ impl Agent {
     async fn open_won(&self, db: Db, won: Won) -> Result<Arc<dyn Writer>> {
         let db_id = LineageDbId(db.0);
         let version = won.version;
-        // A roll: this node wrote the segment the new one continues. After a failover or a move the segments below are
-        // another writer's, whose pending cut the new writer cannot checkpoint yet; its next flush drops them.
-        let rolled = won.tail.last().is_some_and(|older| older.genesis.writer == self.writer_key.0);
+        // A roll, a failover or a move: fenced segments lie below the new one. A pending flush cut of another writer's
+        // carries its committed seal, so the new writer covers and drops them as it would its own.
+        let rolled = !won.tail.is_empty();
         let permit = self.node.try_reserve_placed_open()?.ok_or_else(|| {
             Anomaly::overloaded_with(OverloadCause::AwakeState, "The node has no free database open slot")
         })?;

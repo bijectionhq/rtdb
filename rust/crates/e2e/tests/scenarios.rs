@@ -862,6 +862,7 @@ async fn fresh_reads_never_go_backwards_across_a_failover() {
         last = now;
     }
     assert!(last > k2, "the write after the failover moves the cut");
+    assert_eq!(second.agent().cover_failures(), 0, "the successor's eager flush covers the killed writer's segments");
     second.kill().await;
 }
 
