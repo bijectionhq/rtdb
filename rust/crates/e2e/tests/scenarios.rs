@@ -1262,6 +1262,45 @@ async fn a_fork_of_a_parent_whose_segment_expired_rolls_it_and_forks() {
     node.kill().await;
 }
 
+// An append in flight on the parent while a fork rolls its expired segment.
+// Setup: one cell, one node, D_SEG 2s, the writer tick stalled at an hour.
+// Actions and assertions:
+// 1. Create P and write on S1; wait past D_SEG, so S1 expires before any tick rolls it.
+// 2. Send a keyed write (2,"in flight") on P while a fork of P drops P's writer and wakes it onto a fresh segment.
+// 3. The write ends acknowledged, refused definitely, or with its outcome unknown; replaying its key until it is
+//    acknowledged applies it exactly once, and the fork is created.
+// Must NOT happen: the write acknowledged and then absent; the write applied twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_append_in_flight_while_a_fork_rolls_the_parent_is_never_lost() {
+    let cell = Cell::new();
+    let node = cell.start_node_with(NodeOptions {
+        segment_lifetime: Some(Duration::from_secs(2)), writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default()
+    }).await.unwrap();
+    let parent = node.create("parent").await.unwrap();
+    node.put(parent, &[(1, "one")]).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+
+    let key = uuid::Uuid::new_v4().into_bytes();
+    let (written_first, forked) = tokio::join!(
+        node.put_keyed(parent, &[(2, "in flight")], key),
+        node.lifecycle().fork("parent", "child", None, CHILD_WINDOW),
+    );
+    assert!(matches!(forked.unwrap(), Outcome::Created { .. }), "the fork is created");
+    if let Err(error) = &written_first {
+        assert!(["rtdb/segment-expired", "rtdb/writer-fenced", "rtdb/log-unavailable", "rtdb/no-writer", "rtdb/speculative-write-withdrawn"]
+            .contains(&error.code.as_ref()), "a definite refusal or an unknown outcome: {error:?}");
+    }
+    for _ in 0..100 {
+        match node.put_keyed(parent, &[(2, "in flight")], key).await {
+            Ok(()) => break,
+            Err(error) if error.code == "rtdb/no-writer" => tokio::time::sleep(Duration::from_millis(20)).await,
+            Err(error) => panic!("{error:?}"),
+        }
+    }
+    assert_eq!(versions(&node, parent, 2).await, 1, "the in-flight write applies exactly once");
+    node.kill().await;
+}
+
 // Drop refused without coverage.
 // Setup: one cell, one node.
 // Actions and assertions:

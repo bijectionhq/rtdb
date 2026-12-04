@@ -10,6 +10,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Clippy `-D warnings` fails outside multi and e2e: crypt `aad.rs:7`, `aad.rs:10`, `key_table.rs:135`, `receiver_clock.rs:132`, `tokens.rs:526`; fold `history.rs:143`; plan `expr.rs:515` (`never_loop`, deny by default); plain warnings in format, index, storage, maintenance, tls and trie (reported by logkeeper-04).
 - Joint M4 e2e ×5 and the full `verification/run.py` sweep, at the final SHA pair.
 - Bijection-side changes since 6fd9daa92fb (CC-RV-37, CC-RV-40) were reviewed from source only.
+- (f) in-writer roll: when (f) lands after API-v1, the `drop_writer` + `wake_locked` in `CellLifecycle::fork_as` (dfeed9e3b8) is replaced by the in-writer roll, so a fork no longer disrupts the parent's in-flight appends; `an_append_in_flight_while_a_fork_rolls_the_parent_is_never_lost` must stay green across that change.
 
 ## Per commit
 
@@ -19,6 +20,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(types,compat): Java text and case rules live in rtdb-compat` (cgmove): not built; run `cargo check --locked -p rtdb-types -p rtdb-compat -p rtdb-expr -p rtdb-sql -p rtdb-kafka --tests`, `cargo test --locked -p rtdb-compat --test java_text`, `cargo test --locked -p rtdb-compat java_` and `cargo test --locked -p rtdb-expr --test strings`.
 - `tidy(storage): drop the three storage::Log capability flags nothing overrides` (w5-iface): run `cargo check --locked -p rtdb-storage -p rtdb-replication --tests`; nothing was compiled.
 - `test(e2e): a handoff, a failover, a restore, a pool move and a drop each end a session's placement` (ROLLDELIV-v2 token scope): run `cargo test -p rtdb-e2e --test scenarios ends_a_sessions_placement`; nothing was compiled. Park and wake are covered by `a_park_and_a_wake_on_the_same_node_end_a_sessions_placement` (23d93249e3); a declared loss has no test.
+- `test(e2e): an append in flight while a fork rolls the parent is never lost`: run `cargo test -p rtdb-e2e --test scenarios an_append_in_flight_while_a_fork_rolls_the_parent_is_never_lost` (x5); nothing was compiled.
 
 ## Regressions
 
