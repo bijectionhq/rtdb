@@ -11,16 +11,13 @@ default = []
 checkpoint-bench = ["rtdb-node/checkpoint-bench", "rtdb-pgwire/checkpoint-bench"]
 multi = ["dep:rtdb-index-meta", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-erasure", "dep:rtdb-identity", "dep:rtdb-index", "dep:rtdb-search", "serde_json/arbitrary_precision"]
 backup-object-holds = ["multi", "rtdb-s3/versioning"]
-kafka = ["dep:rtdb-kafka"]
-kafka-connect = ["multi", "kafka", "rtdb-node/kafka-connect", "dep:rtdb-kafka-connect"]
+kafka-connect = ["multi", "rtdb-node/kafka-connect"]
 s3 = ["dep:rtdb-s3", "rtdb-crypt/aws", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "dep:object_store", "keyhome/object-store", "keyhome/aws"]
 # Serialization audit: profile heap allocations into BIJECTION_DHAT_DIR.
 dhat-heap = ["dep:dhat"]
-azure = ["dep:rtdb-azure"]
-gcs = []
-pg-source = ["multi", "rtdb-node/pg-source", "dep:rtdb-pg-source"]
+pg-source = ["multi", "rtdb-node/pg-source"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
-all-backends = ["kafka", "kafka-connect", "s3", "azure", "gcs", "pg-source", "cloudwatch", "backup-object-holds"]
+all-backends = ["kafka-connect", "s3", "pg-source", "cloudwatch", "backup-object-holds"]
 
 [dependencies]
 rtdb-adapter-server = { workspace = true, optional = true }
@@ -62,11 +59,7 @@ rtdb-flight-sql.workspace = true
 rtdb-storage.workspace = true
 keyhome = { workspace = true, features = ["logkeeper"] }
 object_store = { workspace = true, features = ["aws"], optional = true }
-rtdb-kafka = { workspace = true, optional = true }
-rtdb-kafka-connect = { workspace = true, optional = true }
 rtdb-s3 = { workspace = true, optional = true }
-rtdb-azure = { workspace = true, optional = true }
-rtdb-pg-source = { workspace = true, optional = true }
 regex.workspace = true
 uuid.workspace = true
 bytes.workspace = true
@@ -88,6 +81,7 @@ libc = "0.2"
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-pg-source.workspace = true
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
 store.workspace = true

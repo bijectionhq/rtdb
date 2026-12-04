@@ -11,7 +11,7 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 
 [features]
 default = []
-all-backends = ["rtdb-server/all-backends"]
+all-backends = ["rtdb-server/all-backends", "rtdb-multi/azure", "rtdb-multi/gcs"]
 
 [dependencies]
 rtdb-session.workspace = true

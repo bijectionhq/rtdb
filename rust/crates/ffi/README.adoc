@@ -16,7 +16,7 @@ Sessions open on the attached name only; any other name is refused `rtdb.ffi/not
 The node's catalog holds the database under its id (`catalog_name`), which a session's current database, metadata, scans and `rtdb_v1_database_catalog_status` report, as they do for a client the edge splices to the node.
 Closing the region releases the database and drains the node, which hands the database to a successor or parks it.
 The allocation limit is the call's `memory_bytes`, the node's `--memory-limit`; the arguments may not give it, nor the process-only `--ready-file` and `--parent-stdin`.
-`all-backends` enables the native backend features exposed by `rtdb-server`.
+`all-backends` enables the native backend features of `rtdb-server` and the Azure and GCS object stores of `rtdb-multi`.
 The node always serves pgwire on loopback behind its client front; the other listener port functions return `-1` for listeners its configuration does not bind.
 The PostgreSQL client-host functions write the reached address into caller-owned storage and report `localhost` for wildcard bindings.
 `rtdb_v1_database_catalog_status` returns catalog membership and completed keys as an owned Transit JSON byte handle.

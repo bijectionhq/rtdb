@@ -22,7 +22,7 @@ pub use host_zone::host_timezone_from;
 #[cfg(feature = "multi")]
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 #[cfg(feature = "multi")]
-pub use domain_storage::{DomainObjects, DomainStorageSettings, KeyServiceSettings, KmsKeyArn, PlaintextCacheSettings};
+pub use domain_storage::{CloudObjects, DomainObjects, DomainStorageSettings, KeyServiceSettings, KmsKeyArn, PlaintextCacheSettings};
 
 #[derive(Clone, Debug)]
 pub struct PgwireSettings { pub host: String, pub port: i32, pub read_only_port: i32, pub connections: usize, pub ssl: Option<KeyStoreSettings> }

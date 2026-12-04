@@ -32,6 +32,8 @@
   "diskCache": {"path": true, "maxSizeBytes": true, "maxSizeRatio": true},
   "domainStorage": {
     "bucket": true, "prefix": true, "domain": true, "collectionInterval": true, "jobInterval": true,
+    "azure": {"storageAccount": true, "container": true, "prefix": true, "userManagedIdentityClientId": true, "storageAccountEndpoint": true},
+    "gcs": {"projectId": true, "bucket": true, "prefix": true},
     "keyService": {"primaryBucket": true, "replicaBucket": true, "kmsKeyArn": true, "replicaKmsKeyArn": true},
     "plaintextCache": {"memoryBytes": true, "spillPath": true, "spillBytes": true, "swapEncrypted": true}
   },

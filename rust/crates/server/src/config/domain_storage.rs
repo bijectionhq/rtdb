@@ -27,7 +27,24 @@ pub struct DomainStorageSettings {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DomainObjects {
     S3 { bucket: String, prefix: Option<String> },
+    Cloud(CloudObjects),
     Files(PathBuf),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CloudObjects {
+    Azure {
+        storage_account: String,
+        container: String,
+        prefix: Option<String>,
+        user_managed_identity_client_id: Option<String>,
+        storage_account_endpoint: Option<String>,
+    },
+    Gcs {
+        project_id: String,
+        bucket: String,
+        prefix: Option<String>,
+    },
 }
 
 /// `domainStorage.plaintextCache`: the node's cache of opened units (DEC-E6), `memoryBytes` of them locked in memory,
@@ -84,6 +101,8 @@ impl DomainStorageSettings {
         let mut fields = YamlFields::new(value, "domainStorage")?;
         let bucket = fields.string("bucket")?;
         let prefix = fields.string("prefix")?;
+        let azure = fields.take_nullable("azure");
+        let gcs = fields.take_nullable("gcs");
         let domain = StorageDomain::new(fields.required_string("domain")?)?;
         let collection_interval = duration(&mut fields, "collectionInterval", 10 * 60)?;
         let job_interval = duration(&mut fields, "jobInterval", 30)?;
@@ -100,16 +119,44 @@ impl DomainStorageSettings {
         #[cfg(feature = "multi")]
         rtdb_index::erase_inflight::EraseInflight::new(erase_inflight, rtdb_index::erase_inflight::ERASE_REWRITE_BOUND)
             .map_err(|error| invalid(format!("domainStorage.eraseInflight: {}", error.message.unwrap_or_default())))?;
-        let objects = match (&key_service, bucket, prefix) {
-            (KeyServiceSettings::Buckets { primary_bucket, replica_bucket, .. }, Some(bucket), prefix) => {
+        let objects = match (&key_service, bucket, prefix, azure, gcs) {
+            (KeyServiceSettings::Buckets { primary_bucket, replica_bucket, .. }, Some(bucket), prefix, None, None) => {
                 if *primary_bucket == bucket || *replica_bucket == bucket {
                     return Err(invalid("domainStorage.keyService buckets must not be domainStorage.bucket"));
                 }
                 DomainObjects::S3 { bucket, prefix }
             }
-            (KeyServiceSettings::Files(path), None, None) => DomainObjects::Files(path.clone()),
-            (KeyServiceSettings::Buckets { .. }, None, _) => return Err(invalid("domainStorage.bucket is required with KMS keys")),
-            (KeyServiceSettings::Files(_), _, _) => return Err(invalid("A file domain uses no bucket or prefix")),
+            (KeyServiceSettings::Buckets { .. }, None, None, Some(azure), None) => {
+                let mut fields = YamlFields::new(azure, "domainStorage.azure")?;
+                let objects = CloudObjects::Azure {
+                    storage_account: fields.required_string("storageAccount")?,
+                    container: fields.required_string("container")?,
+                    prefix: fields.string("prefix")?,
+                    user_managed_identity_client_id: fields.string("userManagedIdentityClientId")?,
+                    storage_account_endpoint: fields.string("storageAccountEndpoint")?,
+                };
+                fields.finish()?;
+                DomainObjects::Cloud(objects)
+            }
+            (KeyServiceSettings::Buckets { .. }, None, None, None, Some(gcs)) => {
+                let mut fields = YamlFields::new(gcs, "domainStorage.gcs")?;
+                let objects = CloudObjects::Gcs {
+                    project_id: fields.required_string("projectId")?,
+                    bucket: fields.required_string("bucket")?,
+                    prefix: fields.string("prefix")?,
+                };
+                fields.finish()?;
+                DomainObjects::Cloud(objects)
+            }
+            (KeyServiceSettings::Files(path), None, None, None, None) => DomainObjects::Files(path.clone()),
+            (KeyServiceSettings::Buckets { .. }, None, _, None, None) => {
+                return Err(invalid("domainStorage.bucket is required with KMS keys"));
+            }
+            (KeyServiceSettings::Files(_), _, _, None, None) => return Err(invalid("A file domain uses no bucket or prefix")),
+            (KeyServiceSettings::Buckets { .. }, _, _, _, _) => {
+                return Err(invalid("domainStorage requires exactly one of bucket, azure or gcs with KMS keys; prefix belongs to the selected backend"));
+            }
+            (KeyServiceSettings::Files(_), _, _, _, _) => return Err(invalid("A file domain uses no bucket, prefix, azure or gcs settings")),
         };
         Ok(Self { objects, domain, collection_interval, job_interval, erase_inflight, key_service, plaintext_cache })
     }

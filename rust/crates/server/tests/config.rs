@@ -330,6 +330,32 @@ fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
 
 #[cfg(feature = "multi")]
 #[test]
+fn a_hosted_domain_selects_one_cloud_object_medium() {
+    use rtdb_server::config::{CloudObjects, DomainObjects, NodeConfiguration};
+
+    let s3_fields = "  bucket: objects\n  prefix: cells/one\n";
+    let azure = "  azure: {storageAccount: account, container: objects, prefix: cells/one, userManagedIdentityClientId: client}\n";
+    let gcs = "  gcs: {projectId: project, bucket: objects, prefix: cells/two}\n";
+    let hosted = |objects: &str| NodeConfiguration::from_hosted_yaml(
+        &DOMAIN_STORAGE.replace(s3_fields, objects), std::time::UNIX_EPOCH,
+    );
+
+    assert_eq!(hosted(azure).unwrap().domain_storage.unwrap().objects, DomainObjects::Cloud(CloudObjects::Azure {
+        storage_account: "account".into(), container: "objects".into(), prefix: Some("cells/one".into()),
+        user_managed_identity_client_id: Some("client".into()), storage_account_endpoint: None,
+    }));
+    assert_eq!(hosted(gcs).unwrap().domain_storage.unwrap().objects, DomainObjects::Cloud(CloudObjects::Gcs {
+        project_id: "project".into(), bucket: "objects".into(), prefix: Some("cells/two".into()),
+    }));
+    assert!(hosted(&format!("{azure}{gcs}")).is_err());
+    assert!(hosted(&format!("{s3_fields}{azure}")).is_err());
+    assert!(hosted(&format!("  prefix: cells/one\n{gcs}")).is_err());
+    assert!(hosted("  gcs: {bucket: objects}\n").is_err());
+    assert!(decode(&format!("domainStorage:\n{azure}  domain: pool-a\n  keyService: {{files: /keys}}\n")).is_err());
+}
+
+#[cfg(feature = "multi")]
+#[test]
 fn a_domain_storage_section_names_t_inflight_and_refuses_one_outside_its_bounds() {
     assert_eq!(decode(DOMAIN_STORAGE).unwrap().domain_storage.unwrap().erase_inflight, Duration::from_secs(60 * 60));
     let named = |inflight: &str| decode(&DOMAIN_STORAGE.replace("  jobInterval: PT10S\n", &format!("  jobInterval: PT10S\n  eraseInflight: {inflight}\n")));

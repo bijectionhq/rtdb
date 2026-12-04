@@ -76,7 +76,7 @@ class SelectedArtifacts(unittest.TestCase):
                 identity = "linux-amd64/" + engine + "/" + variant + "/package"
                 directory = root / engine
                 (directory / "run").mkdir(parents=True)
-                selected = {"engine": engine, "variant": variant, **({"features": ["rtdb-server/gcs"]} if engine == "rust" else {"capabilities": ["local", "gcs"]})}
+                selected = {"engine": engine, "variant": variant, **({"features": ["rtdb-multi/gcs"]} if engine == "rust" else {"capabilities": ["local", "gcs"]})}
                 path = directory / "run/package.json"
                 path.write_text(json.dumps({**selected, "platform": "linux/amd64", "image_id": engine}))
                 producers[identity] = ({"platform": "linux/amd64", "selection": selected}, directory)
@@ -84,7 +84,7 @@ class SelectedArtifacts(unittest.TestCase):
             identity = "linux-amd64/rust/gcs/production"
             binary = root / "rtdb-conformance"
             binary.write_bytes(b"selected gcs production helper")
-            producer = {"id": identity, "platform": "linux/amd64", "selection": {"variant": "gcs", "features": ["rtdb-server/gcs"]}}
+            producer = {"id": identity, "platform": "linux/amd64", "selection": {"variant": "gcs", "features": ["rtdb-multi/gcs"]}}
             (root / "production-artifacts.json").write_text(json.dumps({"configuration": identity, "selection": producer["selection"],
                 "binaries": [{"retained_artifact": retained(root, binary), "compiler_artifact": {"target": {"name": "rtdb-conformance"}, "profile": {"test": False}}}]}))
             producers[identity] = (producer, root)

@@ -17,7 +17,7 @@ mod storage {
     };
     use rtdb_types::{Anomaly, LineageSecrets, MemoryBudget, Result, Timestamp};
 
-    use crate::config::{DomainObjects, NodeConfiguration};
+    use crate::config::{CloudObjects, DomainObjects, NodeConfiguration};
 
     const CLOCK_DRIFT_MICROS: i64 = 250_000;
     const LIMITS: Limits = Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 };
@@ -28,12 +28,13 @@ mod storage {
 
     /// The storage domain named by `configuration`'s `domainStorage` section, for a node of `scope`'s pool.
     /// Its databases charge their memory to a scope of the node's `memory`. With `cache`, the node's or worker's disk
-    /// cache, its immutable objects are read from that cache, then from the zone peer the cache consults, then from S3.
+    /// cache, its immutable objects are read from that cache, then from the zone peer the cache consults, then from storage.
     /// Each database derives its iids from its fork family's lineage secret, from the domain's key home; its log records
     /// are sealed by Logkeeper's client under each segment's own key `K_S`.
     pub async fn domain_storage(
         configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>,
         cache: Option<&Arc<DiskCache>>, runtime_clock: &'static dyn rtdb_types::HostClock,
+        open_cloud_objects: impl AsyncFnOnce(&CloudObjects, &ObjectKey, Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>>,
     ) -> Result<DomainStorage> {
         let settings = configuration.domain_storage.as_ref().ok_or_else(|| {
             Anomaly::incorrect("rtdb.multi/domain-storage", "A placed node requires a domainStorage section")
@@ -48,6 +49,9 @@ mod storage {
                 objects.prefix = prefix.clone();
                 objects.region = aws.region().map(|region| region.as_ref().to_owned());
                 objects.open(&ObjectKey::new(format!("data/{domain}"))?, &BTreeMap::<String, rtdb_s3::S3Credentials>::new(), IoRegion::new()).await?
+            }
+            DomainObjects::Cloud(objects) => {
+                open_cloud_objects(objects, &ObjectKey::new(format!("data/{domain}"))?, IoRegion::new()).await?
             }
         };
         let keys = crate::resources::domain_key_service(settings).await?;

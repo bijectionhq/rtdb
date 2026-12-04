@@ -13,8 +13,8 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_tx::external_source::SourceFactories;
 use rtdb_directory::Registers;
 use rtdb_identity::{NodeIdentity, Standing, admit_pool};
-use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle, config::{NodeConfiguration, PeerCacheSettings}};
-use rtdb_storage::disk_cache::DiskCache;
+use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle, config::{CloudObjects, NodeConfiguration, PeerCacheSettings}};
+use rtdb_storage::{IoRegion, ObjectKey, ObjectStore, disk_cache::DiskCache};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
@@ -31,6 +31,43 @@ use rtdb_cell::zone_peers;
 
 /// How long a node's drain may take: inside ECS's `stopTimeout = 90` (SPEC §5.5).
 pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
+
+pub async fn domain_storage(
+    configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>,
+    cache: Option<&Arc<DiskCache>>, clock: &'static dyn rtdb_types::HostClock,
+) -> Result<rtdb_writer::DomainStorage> {
+    rtdb_server::multi::domain_storage(configuration, scope, memory, cache, clock, open_cloud_objects).await
+}
+
+async fn open_cloud_objects(objects: &CloudObjects, root: &ObjectKey, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
+    #[cfg(not(any(feature = "azure", feature = "gcs")))]
+    let _ = (root, io);
+
+    match objects {
+        #[cfg(feature = "azure")]
+        CloudObjects::Azure { storage_account, container, prefix, user_managed_identity_client_id, storage_account_endpoint } => {
+            let mut config = rtdb_azure::AzureConfig::new(storage_account.clone(), container.clone());
+            config.prefix = prefix.clone();
+            config.user_managed_identity_client_id = user_managed_identity_client_id.clone();
+            config.storage_account_endpoint = storage_account_endpoint.clone();
+            config.open(root, &std::collections::BTreeMap::new(), io).await
+        }
+        #[cfg(not(feature = "azure"))]
+        CloudObjects::Azure { .. } => Err(Anomaly::incorrect(
+            "rtdb.server/domain-storage", "Azure domain objects require the azure feature",
+        )),
+        #[cfg(feature = "gcs")]
+        CloudObjects::Gcs { project_id, bucket, prefix } => {
+            let mut config = rtdb_gcs::GcsConfig::new(project_id.clone(), bucket.clone());
+            config.prefix = prefix.clone();
+            config.open(root, io).await
+        }
+        #[cfg(not(feature = "gcs"))]
+        CloudObjects::Gcs { .. } => Err(Anomaly::incorrect(
+            "rtdb.server/domain-storage", "GCS domain objects require the gcs feature",
+        )),
+    }
+}
 
 pub struct NodeSettings {
     pub runtime_clock: &'static dyn rtdb_types::HostClock,
@@ -107,7 +144,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let timer_sink = Agent::timer_sink(settings.registers.clone(), pool.clone(), &settings.identity.node().to_string());
     let opened = async {
         let own_log = settings.logs.of(&pool)?;
-        let storage = rtdb_server::multi::domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache(), settings.runtime_clock).await?;
+        let storage = domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache(), settings.runtime_clock).await?;
         Ok::<_, Anomaly>(rtdb_cell::databases::writer_databases(
             storage, &settings.identity, &settings.registers, &pool,
             timer_sink as Arc<dyn rtdb_writer::ObligationSink>, settings.logs.parent_roots(), own_log,

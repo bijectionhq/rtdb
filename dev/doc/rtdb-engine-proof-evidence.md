@@ -120,7 +120,7 @@ It verifies that all three RTDB processes exited after `SIGKILL` before starting
 On the runtime based on `773adfde9`, two local runs verified the recovered queries 1.08 and 1.10 seconds after initiating worker termination.
 One earlier initialization attempt without precreated topics returned `xtdb.kafka/topic-metadata` with `RD_KAFKA_RESP_ERR_UNKNOWN_TOPIC_OR_PART`. [Classic process fixture](../../verification/classic-kafka-s3.sh)
 
-Run the classic fixture with Docker, MinIO, the AWS CLI, and `psql` available.
+Run the classic fixture from revision `773adfde9` with Docker, MinIO, the AWS CLI, and `psql` available.
 It starts disposable local services and records its logs under `build/proof-runs/classic-kafka-s3`.
 
 ```sh

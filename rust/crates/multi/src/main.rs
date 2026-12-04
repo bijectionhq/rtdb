@@ -186,7 +186,7 @@ async fn worker(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock
         Some(settings) => Some(DiskCache::open(&settings.path, settings.maximum_bytes.unwrap_or(WORKER_CACHE_BYTES), Arc::clone(&memory), clock)?),
         None => None,
     };
-    let jobs = rtdb_cell::databases::jobs(rtdb_server::multi::domain_storage(&configuration, &identity.scope(), &memory, disk.as_ref(), clock).await?);
+    let jobs = rtdb_cell::databases::jobs(process::domain_storage(&configuration, &identity.scope(), &memory, disk.as_ref(), clock).await?);
     let zone = arguments.optional("zone").unwrap_or("local").to_owned();
     let cancellation = cancel_on_signal();
     let mut peer_tasks = tokio::task::JoinSet::new();

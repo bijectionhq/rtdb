@@ -76,6 +76,11 @@ That medium is durable on its one disk only, with no replica and no irreversible
 A hosted node (`rtdb-multi`) refuses to start, with `rtdb.server/hosted-key-home`, unless `keyService` names the key buckets and `kmsKeyArn`: AWS KMS is its only key home, and neither `files` nor a missing `domainStorage`, which would leave it on a file or in-memory KMS, is accepted.
 The key home wraps its keys under `kmsKeyArn` with the encryption context `{"domain": <domain>, "keyhome-context": <hex>}`, so an IAM policy can scope a role to one domain with `kms:EncryptionContext:domain`.
 AWS credentials, and the region of the object `bucket`, come from the default AWS configuration chain.
+To store data objects in Azure Blob Storage, enable the `rtdb-multi/azure` feature and replace `bucket` and `prefix` with `azure: {storageAccount: <account>, container: <container>}`.
+The Azure settings accept an optional `prefix`, `userManagedIdentityClientId` and `storageAccountEndpoint`.
+To store data objects in Google Cloud Storage, enable `rtdb-multi/gcs` and use `gcs: {projectId: <project>, bucket: <bucket>}` with an optional `prefix` inside `gcs`.
+Azure uses the Azure credential chain, and GCS uses Application Default Credentials.
+Both backends store objects under `data/<domain>/` within the configured prefix and use the same AWS KMS key-home configuration as an S3 domain.
 Collection runs per database and walks the retained roots of its lineage before deleting retired objects.
 An ended writer's stray uploads become eligible when no retained root or unrooted publication needs them.
 An erasure patch can become reachable through a later keyring update, so collection checks that dependency when retiring the predecessor or sweeping the disposed issuer.
