@@ -12,9 +12,23 @@ use rtdb_format::{
 use rtdb_index::{IndexBatch, Snapshot};
 use rtdb_storage::{HeldView, IoRegion, ObjectKey};
 use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, EventOrigin, Interval, LogicalType, OwnedRelation,
-    PlacedAttemptScope, Result, StructFields, TableIids, TableRef, Timestamp, Value,
+    Anomaly,
+    AnomalyCategory,
+    EntityId,
+    EventHeader,
+    EventOp,
+    EventOrigin,
+    Interval,
+    LogicalType,
+    OwnedRelation,
+    Result,
+    StructFields,
+    TableIids,
+    TableRef,
+    Timestamp,
+    Value,
 };
+use rtdb_format::PlacedAttemptScope;
 use rtdb_fold::{
     OwnedChange,
     OwnedChangeKind,
@@ -677,10 +691,27 @@ mod tests {
     use rtdb_query::QueryOptions;
     use rtdb_storage::{MemoryStore, cache::BufferPool};
     use rtdb_types::{
-        DecimalValue, EntityId, EventOrigin, EventPosition, Iid, LineageKeys, Interval, OwnedRelation,
-        PlacedAttemptScope, ROOT_ROW_CARRIERS, Result, RootRowCarrier, SHARED_COLUMN_CARRIERS, SourcePosition,
-        StructFields, TableRef, Timestamp, TransactionKey, TxId, Value,
+        DecimalValue,
+        EntityId,
+        EventOrigin,
+        EventPosition,
+        Iid,
+        LineageKeys,
+        Interval,
+        OwnedRelation,
+        ROOT_ROW_CARRIERS,
+        Result,
+        RootRowCarrier,
+        SHARED_COLUMN_CARRIERS,
+        SourcePosition,
+        StructFields,
+        TableRef,
+        Timestamp,
+        TransactionKey,
+        TxId,
+        Value,
     };
+    use rtdb_format::PlacedAttemptScope;
     use rtdb_fold::{
         OwnedChange,
         OwnedChangeKind,

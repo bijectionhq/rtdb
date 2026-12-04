@@ -1,5 +1,6 @@
 use rtdb_storage::log::LogOffset;
-use rtdb_types::{Anomaly, PlacedAttempt, PlacedAttemptScope, ReplicaPosition, Result, Timestamp};
+use rtdb_types::{Anomaly, ReplicaPosition, Result, Timestamp};
+use rtdb_format::{PlacedAttempt, PlacedAttemptScope};
 
 use crate::ReplicaReadIndex;
 

@@ -7,7 +7,8 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{envelope::{ReplicaBody, chained::{ChainedBody, ChainedReplicaFrame}}, log::proto};
 use rtdb_index::{PreparedSearchDelta, PreparedWrite};
 use rtdb_tx::{OwnedReplicaBody, ResolvedTx, TransactionResult};
-use rtdb_types::{Anomaly, PlacedReservation, PlacedTerminal, ReplicaPosition, Result, Term, TermSequence, Timestamp, kernel::{Digest, Header, Pos}};
+use rtdb_types::{Anomaly, ReplicaPosition, Result, Term, TermSequence, Timestamp, kernel::{Digest, Header, Pos}};
+use rtdb_format::{PlacedReservation, PlacedTerminal};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 

@@ -2,7 +2,8 @@ use prost::{Message, bytes::Bytes};
 use rtdb_format::envelope::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, ReplicaPeek, ReplicaPeekBody, replica_uses_extension};
 use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
 use rtdb_format::generated::xtdb::log::proto as pb;
-use rtdb_types::{PlacedAttemptScope, PlacedReservation, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
+use rtdb_format::{PlacedAttemptScope, PlacedReservation};
+use rtdb_types::{SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
 
 #[test]
 fn arrow_byte_path_every_message_kind_keeps_prost_envelope_bytes() {

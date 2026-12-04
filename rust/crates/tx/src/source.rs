@@ -10,7 +10,8 @@ use bytes::{BufMut, Bytes};
 use prost::{Message, encoding::{WireType, encode_key, encode_varint, encoded_len_varint, key_len}};
 use rtdb_columnar::{ArrowCell, BatchBuilder, MemoryBudget, MemoryReservation, OwnedBatch, build_array, copy_array_refs, estimate_builder_bytes, estimate_builder_bytes_refs, estimate_read_value_bytes, from_field, read_value, struct_field_cell, to_field};
 use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, envelope::{SourceBody, SourceMessage}};
-use rtdb_types::{Anomaly, EntityId, Iid, LogicalType, OrderedSet, PlacedAttempt, PlacedAttemptSeed, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, Value};
+use rtdb_types::{Anomaly, EntityId, Iid, LogicalType, OrderedSet, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, Value};
+use rtdb_format::{PlacedAttempt, PlacedAttemptSeed};
 
 use crate::{ArrowDocumentWrite, ArrowDocuments, Documents, EntityIds, OwnedPeriodEffect, OwnedRelativePeriod, ReplaySubmission, RetainedBytes, SqlArguments, SubmitOptions, TxOp, UserMetadata};
 use crate::bounded_retry::{BOUNDED_RETRY_METADATA_KEY, BoundedRetry};
@@ -2758,7 +2759,7 @@ impl SourceOperationReader<'_> {
                 TxOp::OwnedCheckRange {
                     relation: rtdb_types::OwnedRelation::new(relation)?,
                     basis: rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(basis_id), system_time: Timestamp(basis_time) },
-                    scope: rtdb_types::PlacedAttemptScope::decode(&scope)?,
+                    scope: rtdb_format::PlacedAttemptScope::decode(&scope)?,
                     frontier, until: Timestamp(until),
                     region: match name.as_str() {
                         "rtdb-owned-check-range-v5" => Some(Arc::new(rtdb_fold::OwnedRangeEvidence::FixedPath(
@@ -2791,7 +2792,7 @@ impl SourceOperationReader<'_> {
                         };
                     Some(rtdb_fold::WorldClockLimit { world: Iid(world), pin: Iid(pin), before: Timestamp(before) })
                 } else { None };
-                TxOp::OwnedCheckWorldScope { scope: rtdb_types::PlacedAttemptScope::decode(&scope)?, clock }
+                TxOp::OwnedCheckWorldScope { scope: rtdb_format::PlacedAttemptScope::decode(&scope)?, clock }
             }
             "rtdb-hosted-control-v1" | "rtdb-hosted-control-check-v1" | "rtdb-hosted-catalog-arrow-v1" => {
                 let (Value::Utf8(relation), Value::Binary(scope), expected) =
@@ -2803,7 +2804,7 @@ impl SourceOperationReader<'_> {
                     _ => return Err(invalid("Hosted control has an invalid expectation")),
                 };
                 let relation = rtdb_types::OwnedRelation::new(relation)?;
-                let scope = rtdb_types::PlacedAttemptScope::decode(&scope)?;
+                let scope = rtdb_format::PlacedAttemptScope::decode(&scope)?;
                 let control = if name == "rtdb-hosted-catalog-arrow-v1" {
                     let (table, rows) = source_document_rows(body, offset)?;
                     let structs = rows.as_any().downcast_ref::<StructArray>()
@@ -2878,7 +2879,7 @@ impl SourceOperationReader<'_> {
                 TxOp::OwnedSweepExpired {
                     relation: rtdb_types::OwnedRelation::new(relation)?, id: value("id")?.owned_entity_id()?,
                     created: Timestamp(created), expiry: Timestamp(expiry),
-                    scope: rtdb_types::PlacedAttemptScope::decode(&scope)?,
+                    scope: rtdb_format::PlacedAttemptScope::decode(&scope)?,
                 }
             }
             "rtdb-owned-replay-residue-v1" => {
@@ -3399,7 +3400,7 @@ mod tests {
     #[test]
     fn log_source_bytes_match_generated_protobuf_for_ordinary_and_hosted_guards() {
         use rtdb_format::generated::xtdb::log::proto;
-        use rtdb_types::PlacedAttemptScope;
+        use rtdb_format::PlacedAttemptScope;
 
         let memory = budget();
         let nonce = "0123456789abcdef0123456789abcdef";
@@ -3592,7 +3593,7 @@ mod tests {
     #[test]
     fn hosted_catalog_source_retains_arrow_payload_and_exact_field_presence() {
         use arrow_array::{BinaryArray, Int64Array, StringArray};
-        use rtdb_types::PlacedAttemptScope;
+        use rtdb_format::PlacedAttemptScope;
 
         let memory = budget();
         let scope = PlacedAttemptScope::new("hosted-catalog", 1).unwrap();
@@ -3635,7 +3636,8 @@ mod tests {
 
     #[test]
     fn hosted_row_source_borrows_replacements_in_the_legacy_operation_layout() {
-        use rtdb_types::{OwnedRelation, PlacedAttemptScope};
+        use rtdb_types::OwnedRelation;
+        use rtdb_format::PlacedAttemptScope;
 
         let memory = budget();
         let scope = PlacedAttemptScope::new("hosted-replacement", 1).unwrap();
@@ -3847,7 +3849,7 @@ mod tests {
     #[test]
     fn classic_sql_replay_uses_ordinal_tags_without_changing_retry_source_bytes() {
         use arrow_array::{Int64Array, NullArray, StringArray};
-        use rtdb_types::{PlacedAttemptScope, PlacedReservation};
+        use rtdb_format::{PlacedAttemptScope, PlacedReservation};
 
         let memory = budget();
         let legs = UnionFields::try_new([42, 3, 17], [

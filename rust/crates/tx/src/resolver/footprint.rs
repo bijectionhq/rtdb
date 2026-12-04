@@ -4,7 +4,8 @@ use std::{
 };
 
 use rtdb_columnar::MemoryReservation;
-use rtdb_types::{Anomaly, EntityId, Iid, OwnedRelation, PlacedAttempt, Result, Timestamp};
+use rtdb_types::{Anomaly, EntityId, Iid, OwnedRelation, Result, Timestamp};
+use rtdb_format::PlacedAttempt;
 use rtdb_fold::{OwnedWorld, WorldClockMode};
 
 /// What an open transaction has reached beyond its own rows: the owned worlds it read or publishes, the timed

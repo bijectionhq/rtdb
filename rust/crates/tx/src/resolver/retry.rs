@@ -3,7 +3,8 @@ use std::sync::Arc;
 use rtdb_columnar::read_value;
 use rtdb_index::Snapshot;
 use rtdb_query::{QueryContext, QueryCursor};
-use rtdb_types::{Anomaly, AnomalyCategory, PlacedAttemptScope, Result, StructFields, TimeUnit, Timestamp, TransactionKey, TxId, Value};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, StructFields, TimeUnit, Timestamp, TransactionKey, TxId, Value};
+use rtdb_format::PlacedAttemptScope;
 use sha2::{Digest, Sha256};
 
 use crate::bounded_retry::{BoundedRetry, bounded_receipts_table, duplicate, retry_unverifiable};

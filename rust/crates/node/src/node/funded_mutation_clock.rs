@@ -1,6 +1,7 @@
 use sha2::{Digest, Sha256};
 use rtdb_tx::{DecisionObservation, HostedControlWrite, OwnedClockSlot};
-use rtdb_types::{Anomaly, EntityId, HOSTED_ROOT_RECEIPTS_TABLE, PlacedAttemptScope, Result, Timestamp, TxId, Value};
+use rtdb_types::{Anomaly, EntityId, HOSTED_ROOT_RECEIPTS_TABLE, Result, Timestamp, TxId, Value};
+use rtdb_format::PlacedAttemptScope;
 
 use super::NativeSession;
 

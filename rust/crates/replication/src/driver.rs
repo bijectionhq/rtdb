@@ -13,7 +13,8 @@ use rtdb_types::kernel::Removed;
 use rtdb_index::{CatalogCut, CatalogTrie, PartitionState, PreparedSearchDelta, SearchDelta, ServingSearch, Snapshot, StagedWrite};
 use rtdb_storage::{Error as StorageError, IoRegion, ObjectKey, ObjectStore, log::{AppendCapacity, LogOffset, LogRecord, ReplayHead}, object_store::ReadReservation};
 use rtdb_tx::{ResolveContext, ResolvedTx, SourceTransaction, TransactionResult, TransactionWriter, TxResolver, WriterPublication};
-use rtdb_types::{Anomaly, AnomalyCategory, EventOp, PlacedReservation, PlacedTerminal, ReplicaPosition, Result, SourcePosition, TableRef, Term, TermSequence, Timestamp, TransactionKey, TxId};
+use rtdb_types::{Anomaly, AnomalyCategory, EventOp, ReplicaPosition, Result, SourcePosition, TableRef, Term, TermSequence, Timestamp, TransactionKey, TxId};
+use rtdb_format::{PlacedReservation, PlacedTerminal};
 #[cfg(feature = "checkpoint-bench")]
 use rtdb_metrics::write_path_trace;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -461,7 +462,7 @@ enum SourcePlacement {
 }
 
 impl SourcePlacement {
-    fn attempt(&self) -> rtdb_types::PlacedAttempt {
+    fn attempt(&self) -> rtdb_format::PlacedAttempt {
         match *self {
             Self::Reserved(admission) | Self::Direct(admission) => admission.attempt,
         }

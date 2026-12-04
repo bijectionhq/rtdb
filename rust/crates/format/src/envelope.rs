@@ -1,6 +1,7 @@
 use prost::{Message, bytes::{BufMut, Bytes}, encoding::int64};
 use sha2::{Digest, Sha256};
-use rtdb_types::{Anomaly, PhysicalObjectVersion, PlacedAttempt, Result, S3ObjectNamespace, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
+use rtdb_types::{Anomaly, PhysicalObjectVersion, Result, S3ObjectNamespace, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
+use crate::PlacedAttempt;
 
 use crate::stage_binding::{InvalidStageBinding, stage_coordinates};
 use crate::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
@@ -210,9 +211,9 @@ pub struct AcceptanceStageWitness {
 }
 
 impl crate::log::proto::ResolvedTx {
-    pub fn checked_direct_placed_admission(&self) -> Result<Option<rtdb_types::PlacedReservation>> {
+    pub fn checked_direct_placed_admission(&self) -> Result<Option<crate::PlacedReservation>> {
         let Some(wire) = &self.placed_direct_admission else { return Ok(None); };
-        let admission = rtdb_types::PlacedReservation::decode(wire)?;
+        let admission = crate::PlacedReservation::decode(wire)?;
         let attempt = self.placed_attempt.as_deref().map(decode_replica_outcome_attempt).transpose()?;
         let position = Some(admission.attempt.position().0);
         if attempt != Some(admission.attempt)

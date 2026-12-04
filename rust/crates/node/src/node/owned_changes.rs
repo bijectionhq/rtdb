@@ -321,7 +321,7 @@ impl OwnedReadSession {
     /// A bounded diagnostic page, not authority to sweep or advance a floor.
     pub async fn expired_candidate_page(
         &self, relation: &OwnedRelation, after: Timestamp, groups: usize,
-        scope: rtdb_types::PlacedAttemptScope,
+        scope: rtdb_format::PlacedAttemptScope,
     ) -> Result<ExpiryCandidatePage> {
         let page = self.expired_typed_candidate_page(relation, after, groups, scope).await?;
         let candidates = page.candidates.into_iter().map(|candidate| ExpiryCandidate {
@@ -339,7 +339,7 @@ impl OwnedReadSession {
     /// A bounded diagnostic page with complete typed identities for direct reply encoding.
     pub async fn expired_typed_candidate_page(
         &self, relation: &OwnedRelation, after: Timestamp, groups: usize,
-        scope: rtdb_types::PlacedAttemptScope,
+        scope: rtdb_format::PlacedAttemptScope,
     ) -> Result<TypedExpiryCandidatePage> {
         const MAX_CANDIDATES: usize = 64;
         self.require_unscoped_root()?;

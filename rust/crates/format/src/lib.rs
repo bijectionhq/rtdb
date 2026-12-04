@@ -96,3 +96,12 @@ pub use log_headers::{
 };
 
 pub mod db_log;
+
+mod assertion;
+mod placed_attempt;
+
+pub use assertion::{ASSERTION_FAMILY_FENCES, AssertionFamilyFenceMarker,
+    AssertionId, AssertionWireError, PlacedId,
+    PlacementBinding, Position, RootFamilyDerivativeId, RootLandingBinding, RootLandingTarget,
+};
+pub use placed_attempt::{PlacedAttempt, PlacedAttemptScope, PlacedAttemptSeed, PlacedDecision, PlacedReservation, PlacedTerminal, PlacedTransfer, PlacedTransferDebt};

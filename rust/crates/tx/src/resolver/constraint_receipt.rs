@@ -698,7 +698,8 @@ mod tests {
 
     fn publications(head: &str) -> Vec<Operation> {
         use rtdb_columnar::MemoryBudget;
-        use rtdb_types::{OwnedRelation, PlacedAttemptScope, Timestamp};
+        use rtdb_types::{OwnedRelation, Timestamp};
+        use rtdb_format::PlacedAttemptScope;
 
         let memory = MemoryBudget::new(1 << 20);
         let scope = PlacedAttemptScope::new("installed-replica", 1).unwrap();
@@ -814,7 +815,8 @@ mod tests {
 
     #[test]
     fn kept_constraint_refusal_preserves_decision_impact_pages() -> Result<()> {
-        use rtdb_types::{OwnedRelation, PlacedAttemptScope, Timestamp};
+        use rtdb_types::{OwnedRelation, Timestamp};
+        use rtdb_format::PlacedAttemptScope;
 
         let digest = "a".repeat(64);
         let decision = format!("{DECISION_PREFIX}{digest}");
@@ -848,7 +850,8 @@ mod tests {
 
     #[test]
     fn selection_keeps_the_entire_retained_world_guard() -> Result<()> {
-        use rtdb_types::{Iid, OwnedRelation, PlacedAttemptScope, Timestamp};
+        use rtdb_types::{Iid, OwnedRelation, Timestamp};
+        use rtdb_format::PlacedAttemptScope;
 
         let world = Iid([1; 16]);
         let relation = OwnedRelation::new("fact_row")?.in_world(world)?;

@@ -3,7 +3,8 @@ use std::sync::Arc;
 use arrow_array::{Int64Array, RecordBatch, TimestampMicrosecondArray};
 use rtdb_columnar::{MemoryBudget, selected_cell};
 use rtdb_tx::HostedControlWrite;
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Interval, LogicalType, OwnedRelation, PlacedAttemptScope, Result, ScalarType, Timestamp, TransactionKey, Value};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Interval, LogicalType, OwnedRelation, Result, ScalarType, Timestamp, TransactionKey, Value};
+use rtdb_format::PlacedAttemptScope;
 
 use super::{CatalogReadCut, DurableRange, NativeSession, OwnedRangeWitness, OwnedReadSession, QueryBasis, TimeBasis, covers_transaction, hosted_source_unavailable, prepare_query};
 use super::transaction_evidence::exact_transaction_row;

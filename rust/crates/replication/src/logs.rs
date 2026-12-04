@@ -148,7 +148,7 @@ pub struct PartitionLogs {
     pub storage_version: StorageVersion, pub storage_epoch: StorageEpoch,
     store: Arc<dyn ObjectStore>, cache: Arc<BufferPool>, memory: Arc<MemoryBudget>,
     data_suspended: AtomicBool,
-    placed_transfer: Option<rtdb_types::PlacedTransfer>,
+    placed_transfer: Option<rtdb_format::PlacedTransfer>,
 }
 impl PartitionLogs {
     pub fn new(source: Arc<dyn Log>, replica: Arc<dyn Log>, source_epoch: StorageEpoch, replica_epoch: StorageEpoch,
@@ -158,7 +158,7 @@ impl PartitionLogs {
         ReplicaPosition::from_epoch_offset(replica_epoch, -1)?;
         Ok(Arc::new(Self { source, replica, source_epoch, replica_epoch, storage_version, storage_epoch, store, cache, memory, data_suspended: AtomicBool::new(false), placed_transfer: None }))
     }
-    pub fn with_placed_transfer(mut self: Arc<Self>, transfer: Option<rtdb_types::PlacedTransfer>) -> Result<Arc<Self>> {
+    pub fn with_placed_transfer(mut self: Arc<Self>, transfer: Option<rtdb_format::PlacedTransfer>) -> Result<Arc<Self>> {
         if let Some(transfer) = transfer {
             let invalid = || Anomaly::fault("rtdb.replication/transfer-cut", "The placed transfer has another replica interval");
             if transfer.after > transfer.through
@@ -173,7 +173,7 @@ impl PartitionLogs {
         Ok(self)
     }
 
-    pub(crate) fn placed_transfer(&self) -> Option<&rtdb_types::PlacedTransfer> {
+    pub(crate) fn placed_transfer(&self) -> Option<&rtdb_format::PlacedTransfer> {
         self.placed_transfer.as_ref()
     }
 
@@ -511,7 +511,7 @@ impl PartitionLogs {
         // An offload reference is charged for the body it replaces.
         let fenced_terminal = match body {
             ReplicaBody::ResolvedTx(tx) => tx.placed_slot_terminal.as_deref()
-                .map(rtdb_types::PlacedTerminal::decode).transpose()?.is_some_and(|terminal| terminal.fenced),
+                .map(rtdb_format::PlacedTerminal::decode).transpose()?.is_some_and(|terminal| terminal.fenced),
             _ => false,
         };
         let maintenance = is_maintenance(

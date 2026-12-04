@@ -187,7 +187,7 @@ impl<'a> RootFamilyDerivativeId<'a> {
         // Preserve the admission ceiling of the previously charged physical selector.
         if 6 + 32 + 1 + 64 + 1 + 2 * address.len() > Self::MAX_KEY_BYTES
             || *family == [0; 16] || *member == [0; 32]
-            || crate::RootRowCarrier::parse(address).is_none()
+            || rtdb_types::RootRowCarrier::parse(address).is_none()
         {
             return Err(AssertionWireError);
         }
@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn root_family_derivative_keeps_logical_and_physical_coordinates_distinct() {
-        let mut address = crate::RootRowCarrier::table_prefix(&[1; 16]).to_vec();
+        let mut address = rtdb_types::RootRowCarrier::table_prefix(&[1; 16]).to_vec();
         address.extend_from_slice(&[0, 255, 0, 255]);
         address.extend_from_slice(&[2; 64]);
         address.extend_from_slice(&[0, 1]);

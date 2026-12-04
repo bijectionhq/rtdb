@@ -42,7 +42,8 @@ use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor};
 use rtdb_storage::cache::{BufferPool, CacheBudget};
 use rtdb_tx::{IDEMPOTENCY_GUARD_RESULT, RetainedAnomaly, ScheduledOperation, SubmitOptions, SubmittedTx, TransactionAuthorization, TransactionResult, TxOp, prepare_scheduled_submission};
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, CatalogCut, EntityId, Interval, LogicalType, PlacedAttempt, PlacedDecision, ReplicaPosition, Result, ScalarType, SourcePosition, TimeBasis, TimeUnit, Timestamp, TransactionKey, TxBasis, TxId, Value};
+use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, CatalogCut, EntityId, Interval, LogicalType, ReplicaPosition, Result, ScalarType, SourcePosition, TimeBasis, TimeUnit, Timestamp, TransactionKey, TxBasis, TxId, Value};
+use rtdb_format::{PlacedAttempt, PlacedDecision};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -1519,7 +1520,7 @@ impl NodeDriver {
 pub struct OwnedRangeWitness {
     relation: rtdb_types::OwnedRelation,
     basis: TransactionKey,
-    scope: rtdb_types::PlacedAttemptScope,
+    scope: rtdb_format::PlacedAttemptScope,
     frontier: i64,
     until: Timestamp,
     region: Option<Arc<rtdb_fold::OwnedRangeEvidence>>,
@@ -1548,7 +1549,7 @@ impl OwnedRangeWitness {
 
     pub fn same_range(&self, other: &Self) -> bool { self.region == other.region && self.until == other.until }
 
-    pub fn matches_scope(&self, scope: Option<rtdb_types::PlacedAttemptScope>) -> bool {
+    pub fn matches_scope(&self, scope: Option<rtdb_format::PlacedAttemptScope>) -> bool {
         Some(self.scope) == scope
     }
 }
@@ -1599,8 +1600,8 @@ pub struct OwnedReadSession {
     owner: String,
     present: TransactionKey,
     receiver_observation: Option<rtdb_tx::DecisionObservation>,
-    witness_scope: Option<rtdb_types::PlacedAttemptScope>,
-    applied_scope: Option<rtdb_types::PlacedAttemptScope>,
+    witness_scope: Option<rtdb_format::PlacedAttemptScope>,
+    applied_scope: Option<rtdb_format::PlacedAttemptScope>,
     witness_until: Timestamp,
     fork_until: Timestamp,
     cancellation: CancellationToken,
@@ -1706,7 +1707,7 @@ impl OwnedReadSession {
         self.relation_witness_for(relation, true, expiry)
     }
 
-    pub async fn fork_cut(&self, scope: rtdb_types::PlacedAttemptScope) -> Result<OwnedForkCut> {
+    pub async fn fork_cut(&self, scope: rtdb_format::PlacedAttemptScope) -> Result<OwnedForkCut> {
         self.require_unscoped_root()?;
         self.admit_access().await?;
         let attached_scope = self.attachment.upgrade()
@@ -1746,7 +1747,7 @@ impl OwnedReadSession {
 
     /// Retain the application publication seen by this original live hold.
     /// The placed archive resolves its full transaction key.
-    pub async fn fork_publication_cut(&self, scope: rtdb_types::PlacedAttemptScope) -> Result<OwnedForkCut> {
+    pub async fn fork_publication_cut(&self, scope: rtdb_format::PlacedAttemptScope) -> Result<OwnedForkCut> {
         let mut cut = self.fork_cut(scope).await?;
         let head = cut.live.take().ok_or_else(rtdb_fold::OwnedWorld::unavailable)?;
         let publication = rtdb_query::read_owned_root_publication(Arc::clone(&self.context), &self.owner)
@@ -1759,7 +1760,7 @@ impl OwnedReadSession {
 
     /// Admit a pin at the current public version of the caller's original hold.
     pub async fn fork_public_version_cut(
-        &self, scope: rtdb_types::PlacedAttemptScope, publication: TransactionKey,
+        &self, scope: rtdb_format::PlacedAttemptScope, publication: TransactionKey,
     ) -> Result<OwnedForkCut> {
         let unavailable = rtdb_fold::OwnedWorld::unavailable;
         let mut cut = self.fork_cut(scope).await?;
@@ -1781,7 +1782,7 @@ impl OwnedReadSession {
     /// The publication is named by its position: a tied publication shares
     /// its time, so it is read at its own position cut (T7).
     pub async fn fork_root_publication_at(
-        &self, scope: rtdb_types::PlacedAttemptScope, requested: TransactionKey, mode: WorldClockRequest,
+        &self, scope: rtdb_format::PlacedAttemptScope, requested: TransactionKey, mode: WorldClockRequest,
     ) -> Result<OwnedForkCut> {
         let mut cut = self.fork_publication_cut(scope).await?;
         if !requested.at_or_before(cut.positioned_basis()) {
@@ -1799,7 +1800,7 @@ impl OwnedReadSession {
 
     /// Certifies the original Held publication for an independently retained fork.
     pub async fn fork_overlay_cut(
-        &self, scope: rtdb_types::PlacedAttemptScope, world: &rtdb_fold::OwnedWorld, publication: TransactionKey,
+        &self, scope: rtdb_format::PlacedAttemptScope, world: &rtdb_fold::OwnedWorld, publication: TransactionKey,
         archived: Option<&rtdb_query::ArchivedHeldClock>,
     ) -> Result<OwnedForkCut> {
         let unavailable = rtdb_fold::OwnedWorld::unavailable;
@@ -1828,7 +1829,7 @@ impl OwnedReadSession {
 
     pub async fn fork_inherited_root_cut(
         &self,
-        scope: rtdb_types::PlacedAttemptScope,
+        scope: rtdb_format::PlacedAttemptScope,
         world: &rtdb_fold::OwnedWorld,
     ) -> Result<OwnedForkCut> {
         let unavailable = rtdb_fold::OwnedWorld::unavailable;
@@ -1860,7 +1861,7 @@ impl OwnedReadSession {
     }
 
     pub async fn fork_renewal_cut(
-        &self, scope: rtdb_types::PlacedAttemptScope, predecessor: TransactionKey,
+        &self, scope: rtdb_format::PlacedAttemptScope, predecessor: TransactionKey,
     ) -> Result<OwnedForkCut> {
         let mut cut = self.fork_cut(scope).await?;
         if cut.live.is_none_or(|live| predecessor.system_time > live.system_time || predecessor.tx_id >= live.tx_id) {
@@ -1946,7 +1947,7 @@ impl OwnedReadSession {
 
     /// The held receipt names the exact destination archive cut.
     pub async fn replayed_parent_cut(
-        &self, binding: [u8; 32], original: TransactionKey, scope: rtdb_types::PlacedAttemptScope,
+        &self, binding: [u8; 32], original: TransactionKey, scope: rtdb_format::PlacedAttemptScope,
     ) -> Result<(OwnedForkCut, Timestamp)> {
         let archive = self.replay_parent_hold(binding, false).await?;
         let id = format!("native-transaction/{}", original.tx_id.0);
@@ -2551,7 +2552,7 @@ pub struct OwnedWorldWitness {
     pin: rtdb_types::Iid,
     relation: rtdb_types::OwnedRelation,
     observation: OwnedWorldObservation,
-    scope: rtdb_types::PlacedAttemptScope,
+    scope: rtdb_format::PlacedAttemptScope,
     until: Timestamp,
     purge_frontier: i64,
 }
@@ -2565,7 +2566,7 @@ enum OwnedWorldObservation {
 impl OwnedWorldWitness {
     pub fn purge_frontier(&self) -> i64 { self.purge_frontier }
 
-    pub fn matches_scope(&self, scope: rtdb_types::PlacedAttemptScope) -> bool { self.scope == scope }
+    pub fn matches_scope(&self, scope: rtdb_format::PlacedAttemptScope) -> bool { self.scope == scope }
 
     pub fn is_absent_point(
         &self, relation: &rtdb_types::OwnedRelation, id: &rtdb_types::EntityId, at: Option<Timestamp>,
@@ -2595,7 +2596,8 @@ impl OwnedWorldWitness {
 #[cfg(test)]
 #[test]
 fn world_witness_matches_only_its_original_history_and_writer_epoch() {
-    use rtdb_types::{Iid, OwnedRelation, PlacedAttemptScope};
+    use rtdb_types::{Iid, OwnedRelation};
+    use rtdb_format::PlacedAttemptScope;
 
     let world = Iid([1; 16]);
     let scope = PlacedAttemptScope::new("history-a", 1).unwrap();
@@ -2616,7 +2618,8 @@ fn world_witness_matches_only_its_original_history_and_writer_epoch() {
 #[cfg(test)]
 #[test]
 fn world_create_absence_matches_the_observed_valid_instant() {
-    use rtdb_types::{EntityId, Iid, OwnedRelation, PlacedAttemptScope};
+    use rtdb_types::{EntityId, Iid, OwnedRelation};
+    use rtdb_format::PlacedAttemptScope;
 
     let world = Iid([1; 16]);
     let relation = OwnedRelation::new("facts").unwrap();
@@ -2647,7 +2650,7 @@ pub struct OwnedForkCut {
     retained_world: Option<RetainedWorldCut>,
     renewal: bool,
     until: Timestamp,
-    scope: rtdb_types::PlacedAttemptScope,
+    scope: rtdb_format::PlacedAttemptScope,
 }
 
 #[derive(Clone, Copy)]
@@ -2698,7 +2701,7 @@ impl OwnedForkCut {
     }
 
     pub fn until(&self) -> Timestamp { self.until }
-    pub fn scope(&self) -> rtdb_types::PlacedAttemptScope { self.scope }
+    pub fn scope(&self) -> rtdb_format::PlacedAttemptScope { self.scope }
 }
 
 #[derive(Clone, Copy)]
@@ -2834,7 +2837,7 @@ impl NativeSession {
     pub fn state(&self) -> &Session { &self.state }
     pub fn state_mut(&mut self) -> &mut Session { &mut self.state }
     /// Identifies the placed replica history of this authenticated attachment.
-    pub fn placed_history(&self) -> Result<Option<rtdb_types::PlacedAttemptScope>> {
+    pub fn placed_history(&self) -> Result<Option<rtdb_format::PlacedAttemptScope>> {
         Ok(self.service.database()?.await_authority.codec().map(|codec| codec.scope()))
     }
 

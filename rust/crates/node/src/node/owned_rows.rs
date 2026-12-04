@@ -128,7 +128,7 @@ impl<'a> OwnedRowReader<'a> {
     /// This authenticates discovery only. Replay retention authorizes removal.
     pub async fn nominate_expired_identity(
         &self, relation: &rtdb_types::OwnedRelation, id: &rtdb_types::EntityId,
-        scope: rtdb_types::PlacedAttemptScope,
+        scope: rtdb_format::PlacedAttemptScope,
     ) -> Result<(String, Timestamp, Timestamp)> {
         self.held.require_unscoped_root()?;
         self.held.admit_read().await?;
@@ -172,7 +172,7 @@ impl<'a> OwnedRowReader<'a> {
 
     pub(super) async fn resolve_expiry_nomination(
         &self, relation: &rtdb_types::OwnedRelation, id: &rtdb_types::EntityId, nomination: &str,
-        scope: rtdb_types::PlacedAttemptScope, deadline: Timestamp,
+        scope: rtdb_format::PlacedAttemptScope, deadline: Timestamp,
     ) -> Result<(Timestamp, Timestamp)> {
         self.held.require_unscoped_root()?;
         self.held.admit_read().await?;
@@ -313,7 +313,7 @@ impl<'a> OwnedRowReader<'a> {
 }
 
 fn expiry_nomination_digest(
-    scope: rtdb_types::PlacedAttemptScope, owner: &str,
+    scope: rtdb_format::PlacedAttemptScope, owner: &str,
     relation: &rtdb_types::OwnedRelation, id: &rtdb_types::EntityId,
 ) -> [u8; 32] {
     use sha2::{Digest, Sha256};
@@ -339,7 +339,7 @@ fn expiry_nomination_v1_hashes_the_complete_handle_as_one_field() {
     use rtdb_types::EntityId;
     use sha2::{Digest, Sha256};
 
-    let scope = rtdb_types::PlacedAttemptScope::new("expiry-history", 17).unwrap();
+    let scope = rtdb_format::PlacedAttemptScope::new("expiry-history", 17).unwrap();
     let relation = rtdb_types::OwnedRelation::new("facts").unwrap();
     let owner = "expiry-owner";
     for id in [

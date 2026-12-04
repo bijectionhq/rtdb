@@ -1467,7 +1467,7 @@ def main():
         "rust/crates/format/src/envelope/decoder_leaves.rs",
         "rust/crates/format/tests/source_classification.rs",
         "rust/crates/format/tests/term_sequence.rs",
-        "rust/crates/types/src/placed_attempt.rs",
+        "rust/crates/format/src/placed_attempt.rs",
         "rust/crates/flight-sql/src/config.rs",
         "rust/crates/flight-sql/src/service.rs",
         "core/src/main/proto/xtdb/log/proto/log.proto",

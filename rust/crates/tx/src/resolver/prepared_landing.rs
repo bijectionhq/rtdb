@@ -1,5 +1,6 @@
 use rtdb_format::data::StoredOperation;
-use rtdb_types::{CatalogCut, OWNED_ATTEMPT_RELATION, OwnedRelation, PlacedAttemptScope};
+use rtdb_types::{CatalogCut, OWNED_ATTEMPT_RELATION, OwnedRelation};
+use rtdb_format::PlacedAttemptScope;
 use rtdb_fold::OwnedWorld;
 
 use super::control_order::{LandingMarker, landing_marker_matches};
@@ -94,7 +95,7 @@ impl SourceTransaction {
             if !write.relation.is_root_data() || !write.relation.name().ends_with("_search") { continue; }
             for row in write.documents.rows() {
                 let Some(key) = row.binary_id() else { continue; };
-                let Some(selector) = rtdb_types::RootFamilyDerivativeId::parse(key).map_err(|_| invalid())?
+                let Some(selector) = rtdb_format::RootFamilyDerivativeId::parse(key).map_err(|_| invalid())?
                     else { continue; };
                 let original = context.world_constraints.as_ref().ok_or_else(OwnedWorld::unavailable)?;
                 original.require_root_landing_derivative(PreparedFamilyDerivative {

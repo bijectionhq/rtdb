@@ -3,9 +3,19 @@ use std::{cmp::Ordering, sync::Arc};
 use arrow_array::{ArrayRef, BinaryArray, builder::{BinaryBuilder, StringBuilder}};
 use rtdb_columnar::{EntityIdRef, MemoryReservation, estimate_read_value_bytes, read_owned_entity_id, retain_array};
 use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, OwnedIdentityScan, OwnedRelation, PlacedAttemptScope, Result,
-    SEALED_SEARCH_UNIT_ROWS, SHARED_COLUMN_CARRIERS, SharedColumnCarrierPrefix, Timestamp, sealed_search_inventory_row,
+    Anomaly,
+    AnomalyCategory,
+    EntityId,
+    OwnedIdentityScan,
+    OwnedRelation,
+    Result,
+    SEALED_SEARCH_UNIT_ROWS,
+    SHARED_COLUMN_CARRIERS,
+    SharedColumnCarrierPrefix,
+    Timestamp,
+    sealed_search_inventory_row,
 };
+use rtdb_format::PlacedAttemptScope;
 use rtdb_fold::OwnedSchema;
 
 use super::{OwnedRangeWitness, OwnedRowReader};
@@ -146,7 +156,7 @@ fn checked_binary_prefix(
 impl OwnedRowReader<'_> {
     /// Observe existence over the complete valid extent without opening ciphertext.
     pub async fn protected_row_carrier_exists(
-        &self, relation: &OwnedRelation, id: &EntityId, scope: rtdb_types::PlacedAttemptScope,
+        &self, relation: &OwnedRelation, id: &EntityId, scope: rtdb_format::PlacedAttemptScope,
     ) -> Result<bool> {
         self.held.require_unscoped_root()?;
         self.held.admit_read().await?;
@@ -177,7 +187,7 @@ impl OwnedRowReader<'_> {
         prefix: SharedColumnCarrierPrefix<'_>,
         after: Option<&[u8]>,
         limit: usize,
-        scope: rtdb_types::PlacedAttemptScope,
+        scope: rtdb_format::PlacedAttemptScope,
     ) -> Result<(OwnedIdentityArrowPage, Option<OwnedRangeWitness>)> {
         if !(1..=PROTECTED_PAGE_ROWS).contains(&limit) || after.is_some_and(|id| !prefix.contains(id)) {
             return Err(protected_page_unavailable());
@@ -230,7 +240,7 @@ impl OwnedRowReader<'_> {
         &self,
         relation: &OwnedRelation,
         _prefix: SharedColumnCarrierPrefix<'_>,
-        scope: rtdb_types::PlacedAttemptScope,
+        scope: rtdb_format::PlacedAttemptScope,
     ) -> Result<([u8; 72], OwnedRangeWitness)> {
         self.admit_shared_column_carriers(relation, scope).await?;
         let witness = self.held.relation_witness(relation)?.ok_or_else(protected_page_unavailable)?;

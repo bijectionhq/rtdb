@@ -2,12 +2,11 @@ use std::num::NonZeroU64;
 
 use sha2::{Digest, Sha256};
 
-use crate::{Anomaly, Result, SourcePosition, TransactionKey};
+use rtdb_types::{Anomaly, Result, SourcePosition, TransactionKey};
 
 const SCOPE_BYTES: usize = 40;
 const SEED_BYTES: usize = SCOPE_BYTES + 16;
 const ATTEMPT_BYTES: usize = SEED_BYTES + 8 + 32;
-pub const PLACED_ATTEMPT_OUTCOME_TABLE: &str = "placed_attempt_outcomes";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlacedAttemptScope {
@@ -138,12 +137,12 @@ impl PlacedAttempt {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlacedReservation {
     pub attempt: PlacedAttempt,
-    pub submitted_at: crate::Timestamp,
+    pub submitted_at: rtdb_types::Timestamp,
     pub commitment: [u8; 32],
 }
 
 impl PlacedReservation {
-    pub fn new(attempt: PlacedAttempt, submitted_at: crate::Timestamp, source: &[u8]) -> Self {
+    pub fn new(attempt: PlacedAttempt, submitted_at: rtdb_types::Timestamp, source: &[u8]) -> Self {
         let mut digest = Sha256::new();
         digest.update(b"rtdb/placed-receiver-input/v1\0");
         digest.update(attempt.encode());
@@ -163,7 +162,7 @@ impl PlacedReservation {
     pub fn decode(wire: &[u8]) -> Result<Self> {
         if wire.len() != ATTEMPT_BYTES + 40 { return Err(invalid()); }
         let attempt = PlacedAttempt::decode(&wire[..ATTEMPT_BYTES])?;
-        let submitted_at = crate::Timestamp(i64::from_be_bytes(
+        let submitted_at = rtdb_types::Timestamp(i64::from_be_bytes(
             wire[ATTEMPT_BYTES..ATTEMPT_BYTES + 8].try_into().map_err(|_| invalid())?,
         ));
         let commitment = wire[ATTEMPT_BYTES + 8..].try_into().map_err(|_| invalid())?;

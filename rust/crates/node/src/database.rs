@@ -124,7 +124,7 @@ impl Database {
     pub fn attachment(&self) -> u64 { self.attachment }
     pub fn configuration(&self) -> &DatabaseConfig { &self.configuration }
     /// The immutable receipt authority of this live writer attachment.
-    pub fn placed_writer_scope(&self) -> Option<rtdb_types::PlacedAttemptScope> {
+    pub fn placed_writer_scope(&self) -> Option<rtdb_format::PlacedAttemptScope> {
         match &self.await_authority {
             crate::AwaitAuthority::Live { codec, .. } => Some(codec.scope()),
             _ => None,

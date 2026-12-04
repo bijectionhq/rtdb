@@ -111,9 +111,9 @@ pub trait PlaintextReleaseCheck: Send + Sync {
 /// A protected Root member selected at the rank's held cut.
 pub struct RootRankSelection<'a> {
     pub family: uuid::Uuid,
-    pub assertion: rtdb_types::AssertionId,
+    pub assertion: rtdb_format::AssertionId,
     pub stage: [u8; 40],
-    pub target: rtdb_types::RootLandingTarget,
+    pub target: rtdb_format::RootLandingTarget,
     pub link_digest: [u8; 32],
     pub payload_digest: [u8; 32],
     pub publication: u64,
@@ -129,7 +129,7 @@ pub struct InheritedRootRankCut {
     pub pin: rtdb_types::Iid,
     pub basis: rtdb_types::TransactionKey,
     pub registration: rtdb_types::OwnedPointVersion,
-    pub writer: rtdb_types::PlacedAttemptScope,
+    pub writer: rtdb_format::PlacedAttemptScope,
     pub database_id: u64,
     pub log_epoch: i32,
     pub storage_generation: Option<uuid::Uuid>,

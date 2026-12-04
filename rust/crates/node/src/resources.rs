@@ -53,7 +53,7 @@ pub struct OpenedLogs {
     pub replica: Arc<dyn Log>,
     pub source_epoch: StorageEpoch,
     pub replica_epoch: StorageEpoch,
-    pub placed_transfer: Option<rtdb_types::PlacedTransfer>,
+    pub placed_transfer: Option<rtdb_format::PlacedTransfer>,
     pub replica_read_index: Option<Box<dyn ReplicaReadIndex>>,
     pub await_authority: crate::AwaitAuthority,
     pub drivers: Vec<ResourceDriver>,

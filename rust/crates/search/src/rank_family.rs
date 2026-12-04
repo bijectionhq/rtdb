@@ -4,7 +4,8 @@ use std::{num::NonZeroU64, sync::Arc};
 use rtdb_columnar::{ArrowCell, EntityIdRef, OwnedBatch};
 use rtdb_query::{QueryContext, owned_row_revision, owned_row_revision_for, read_owned_point_revision};
 use rtdb_storage::sealing::{InheritedRootRankProof, PlaintextView, RootRankSelection};
-use rtdb_types::{Anomaly, AnomalyCategory, AssertionId, EntityId, Interval, OwnedPointVersion, OwnedRelation, Result, ROOT_ROW_CARRIERS, RootFamilyDerivativeId, RootLandingTarget, RootRowCarrier, Timestamp};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Interval, OwnedPointVersion, OwnedRelation, Result, ROOT_ROW_CARRIERS, RootRowCarrier, Timestamp};
+use rtdb_format::{AssertionId, RootFamilyDerivativeId, RootLandingTarget};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 

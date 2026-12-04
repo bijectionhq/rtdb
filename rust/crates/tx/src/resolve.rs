@@ -5,7 +5,8 @@ use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::generated::xtdb::log::proto::resolved_tx::DbOp;
 use rtdb_index::Snapshot;
-use rtdb_types::{Anomaly, PlacedAttempt, Result, SourcePosition, Timestamp, TransactionKey, kernel::Pos};
+use rtdb_types::{Anomaly, Result, SourcePosition, Timestamp, TransactionKey, kernel::Pos};
+use rtdb_format::PlacedAttempt;
 
 use crate::system_time::{TimeReq, assign, time_refusal};
 use crate::{ResolvedTx, SourceFailure, SourceTransaction, TransactionWriter, WriterPublication};

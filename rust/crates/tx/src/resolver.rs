@@ -14,7 +14,8 @@ use rtdb_format::transit::{self, TransitValue as T};
 use rtdb_index::{Snapshot, StagedWrite, TransactionBuffer};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_storage::cache::BufferPool;
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, Interval, LogicalType, OwnedRelation, PLACED_ATTEMPT_OUTCOME_TABLE, PlacedAttempt, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, Interval, LogicalType, OwnedRelation, PLACED_ATTEMPT_OUTCOME_TABLE, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
+use rtdb_format::PlacedAttempt;
 use rtdb_types::{ROOT_ROW_CARRIERS, RootRowCarrier, SHARED_COLUMN_CARRIERS, SharedColumnCarrierPrefix};
 use tokio_util::sync::CancellationToken;
 
@@ -86,7 +87,7 @@ pub struct ResolveContext {
     pub footprint_grants: FootprintGrantOptions,
     pub decision_clock: Option<Arc<dyn crate::DecisionClock>>,
     pub write_event_origins: bool,
-    pub owned_witness_scope: Option<rtdb_types::PlacedAttemptScope>,
+    pub owned_witness_scope: Option<rtdb_format::PlacedAttemptScope>,
     pub world_constraints: Option<Arc<dyn WorldConstraintArchive>>,
     pub database: String,
     pub storage: Arc<BufferPool>,
@@ -1114,7 +1115,7 @@ fn independent_world_observations(operations: &[Operation], publishing: &BTreeSe
 fn batch_observers_exclude_the_publishing_world_and_include_clock_only_worlds() -> Result<()> {
     let writer = Iid([1; 16]);
     let clock_only = Iid([2; 16]);
-    let scope = rtdb_types::PlacedAttemptScope::new("held-batch-observations", 1)?;
+    let scope = rtdb_format::PlacedAttemptScope::new("held-batch-observations", 1)?;
     let guarded = rtdb_types::OwnedRelation::new("facts")?.in_world(writer)?;
     let operations = [
         Operation::Public(TxOp::OwnedCheckWorldPurge {
@@ -2236,7 +2237,7 @@ impl<'a> OpenTransaction<'a> {
         &mut self,
         primary: &[Operation],
         refusal: &[Operation],
-        scope: Option<rtdb_types::PlacedAttemptScope>,
+        scope: Option<rtdb_format::PlacedAttemptScope>,
     ) -> Result<()> {
         let _checks = self.context.memory.reserve(
             (primary.len() + refusal.len()).checked_mul(std::mem::size_of::<Operation>() + 128)
@@ -2289,7 +2290,7 @@ impl<'a> OpenTransaction<'a> {
     }
 
     async fn check_owned_preconditions(
-        &mut self, operations: &[Operation], source_scope: Option<rtdb_types::PlacedAttemptScope>, has_clock_slot: bool,
+        &mut self, operations: &[Operation], source_scope: Option<rtdb_format::PlacedAttemptScope>, has_clock_slot: bool,
     ) -> Result<()> {
         let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
         let replay = crate::hosted_control::hosted_replay_controls(operations.iter().filter_map(|op| match op {
@@ -6081,7 +6082,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
-            owned_witness_scope: Some(rtdb_types::PlacedAttemptScope::new("native-capacity", 1)?),
+            owned_witness_scope: Some(rtdb_format::PlacedAttemptScope::new("native-capacity", 1)?),
             world_constraints: None,
             database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
@@ -6126,7 +6127,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_hosted_root_can_publish_only_a_ready_spatial_index() -> Result<()> {
-        use rtdb_types::{EntityId, OwnedRelation, PlacedAttemptScope, SpatialGeometryEncoding};
+        use rtdb_types::{EntityId, OwnedRelation, SpatialGeometryEncoding};
+        use rtdb_format::PlacedAttemptScope;
         use rtdb_fold::OwnedSchema;
 
         let scope = PlacedAttemptScope::new("spatial-catalog", 1)?;
@@ -6348,7 +6350,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
-            owned_witness_scope: Some(rtdb_types::PlacedAttemptScope::new("native-world-unique", 1)?),
+            owned_witness_scope: Some(rtdb_format::PlacedAttemptScope::new("native-world-unique", 1)?),
             world_constraints: None,
             database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
@@ -6444,7 +6446,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
-            owned_witness_scope: Some(rtdb_types::PlacedAttemptScope::new("native-world-capacity", 1)?),
+            owned_witness_scope: Some(rtdb_format::PlacedAttemptScope::new("native-world-capacity", 1)?),
             world_constraints: None,
             database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
@@ -6604,7 +6606,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
-            owned_witness_scope: Some(rtdb_types::PlacedAttemptScope::new("valid-unique", 1)?),
+            owned_witness_scope: Some(rtdb_format::PlacedAttemptScope::new("valid-unique", 1)?),
             world_constraints: None,
             database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),

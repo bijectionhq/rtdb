@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use rtdb_columnar::ArrowCell;
 use rtdb_query::{QueryContext, read_hosted_control_point, owned_row_event_position};
-use rtdb_types::{AssertionFamilyFenceMarker, Position, RootLandingBinding, RootRowCarrier, TransactionKey, TxId};
+use rtdb_format::{AssertionFamilyFenceMarker, Position, RootLandingBinding};
+use rtdb_types::{RootRowCarrier, TransactionKey, TxId};
 use sha2::{Digest, Sha256};
 
 use crate::{TxOp, source::Operation};
@@ -204,7 +205,7 @@ pub fn bind_retired_family_authority(
 mod tests {
     use std::num::NonZeroU64;
 
-    use rtdb_types::{AssertionId, RootLandingTarget};
+    use rtdb_format::{AssertionId, RootLandingTarget};
 
     use super::*;
 

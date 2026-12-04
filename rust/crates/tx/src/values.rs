@@ -1826,7 +1826,7 @@ pub enum TxOp {
     OwnedDeadline { until: Timestamp, recheck_at_staging: bool, log_before: Option<rtdb_types::TimedLogCutoff> },
     OwnedClockSlot { slot: OwnedClockSlot },
     OwnedFootprintGrant(OwnedFootprintGrantOp),
-    OwnedCheckWorldScope { scope: rtdb_types::PlacedAttemptScope, clock: Option<rtdb_fold::WorldClockLimit> },
+    OwnedCheckWorldScope { scope: rtdb_format::PlacedAttemptScope, clock: Option<rtdb_fold::WorldClockLimit> },
     OwnedForkWorld {
         record: StructFields<Value>, previous: Option<rtdb_types::Iid>, sibling: Option<rtdb_types::Iid>,
         overlay_source: Option<(rtdb_types::Iid, rtdb_types::Iid)>,
@@ -1837,7 +1837,7 @@ pub enum TxOp {
     OwnedCheckWorldPurge { relation: rtdb_types::OwnedRelation, pin: rtdb_types::Iid, frontier: i64, local_frontier: Option<i64> },
     OwnedCheckRange {
         relation: rtdb_types::OwnedRelation, basis: rtdb_types::TransactionKey,
-        scope: rtdb_types::PlacedAttemptScope, frontier: i64, until: Timestamp,
+        scope: rtdb_format::PlacedAttemptScope, frontier: i64, until: Timestamp,
         region: Option<Arc<rtdb_fold::OwnedRangeEvidence>>,
         /// After the frontier moved, accept changes that leave what the reader revealed unchanged.
         revealed: Option<rtdb_types::OwnedRevealed>,
@@ -1857,7 +1857,7 @@ pub enum TxOp {
     /// Apply one live nomination and order the same relation's replay floor.
     OwnedSweepExpired {
         relation: rtdb_types::OwnedRelation, id: EntityId, created: Timestamp,
-        expiry: Timestamp, scope: rtdb_types::PlacedAttemptScope,
+        expiry: Timestamp, scope: rtdb_format::PlacedAttemptScope,
     },
     OwnedDelete { relation: rtdb_types::OwnedRelation, id: EntityId, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     OwnedArrowDocs { relation: rtdb_types::OwnedRelation, documents: ArrowDocuments, create_only: bool, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },

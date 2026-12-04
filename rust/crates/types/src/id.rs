@@ -661,6 +661,8 @@ pub struct TableRef {
     pub table: String,
 }
 
+pub const PLACED_ATTEMPT_OUTCOME_TABLE: &str = "placed_attempt_outcomes";
+
 impl TableRef {
     pub fn new(schema: impl Into<String>, table: impl Into<String>) -> Self {
         Self { schema: schema.into(), table: table.into() }
@@ -686,7 +688,7 @@ impl TableRef {
 
     pub fn stores_expiring_transaction_metadata(&self) -> bool {
         self.schema == "xt" && matches!(self.table.as_str(),
-            "idempotency_receipts" | "bounded_retry_receipts" | "rtdb_replay_keys" | crate::PLACED_ATTEMPT_OUTCOME_TABLE)
+            "idempotency_receipts" | "bounded_retry_receipts" | "rtdb_replay_keys" | PLACED_ATTEMPT_OUTCOME_TABLE)
     }
 
     pub fn schema_and_table(&self) -> String { format!("{}/{}", self.schema, self.table) }

@@ -5499,6 +5499,7 @@ dependencies = [
  "protoc-bin-vendored",
  "roaring",
  "rtdb-columnar",
+ "rtdb-format",
  "rtdb-trie",
  "rtdb-types",
  "serde",

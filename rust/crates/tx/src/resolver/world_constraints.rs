@@ -1,5 +1,6 @@
 use rtdb_plan::Catalog;
-use rtdb_types::{EntityId, OwnedRelation, PlacedAttemptScope};
+use rtdb_types::{EntityId, OwnedRelation};
+use rtdb_format::PlacedAttemptScope;
 use rtdb_fold::{OwnedWorld, WorldClockMode, WorldShadow};
 
 use super::{
@@ -32,17 +33,17 @@ pub trait WorldConstraintArchive: Send + Sync {
 pub struct PreparedFamilyDerivative<'a> {
     pub database: &'a str,
     pub placement: PlacedAttemptScope,
-    pub selector: rtdb_types::RootFamilyDerivativeId<'a>,
+    pub selector: rtdb_format::RootFamilyDerivativeId<'a>,
     pub relation: &'a str,
     pub key: &'a [u8],
 }
 
 pub struct AssertionFenceClaim<'a> {
     pub database: &'a str,
-    pub attempt: rtdb_types::PlacedAttempt,
+    pub attempt: rtdb_format::PlacedAttempt,
     pub durable_predecessor: Option<rtdb_types::TransactionKey>,
     pub family: [u8; 16],
-    pub marker: rtdb_types::AssertionFamilyFenceMarker,
+    pub marker: rtdb_format::AssertionFamilyFenceMarker,
     pub winner: Option<AssertionFenceWorldWinner<'a>>,
     pub root_carrier: Option<&'a [u8]>,
     pub root_erases: &'a BTreeSet<(&'a OwnedRelation, &'a EntityId)>,

@@ -1043,7 +1043,7 @@ fn replay_rejects_an_omitted_bounded_retry_guard() {
 
 #[tokio::test]
 async fn a_bounded_identity_survives_a_writer_epoch_change_but_is_local_to_its_placed_history() {
-    use rtdb_types::PlacedAttemptScope;
+    use rtdb_format::PlacedAttemptScope;
 
     let context = context();
     let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
@@ -1570,7 +1570,8 @@ async fn world_mutations_refuse_source_operations_without_held_admission() {
 #[tokio::test]
 async fn owned_range_witness_checks_only_its_relation_before_mutation() {
     use rtdb_format::envelope::SourceMessage;
-    use rtdb_types::{OwnedRelation, PlacedAttemptScope};
+    use rtdb_types::OwnedRelation;
+    use rtdb_format::PlacedAttemptScope;
 
     let mut context = context();
     let scope = PlacedAttemptScope::new("installed-replica", 1).unwrap();
@@ -1626,7 +1627,8 @@ async fn owned_range_witness_checks_only_its_relation_before_mutation() {
 #[tokio::test]
 async fn entity_region_refuses_a_shadowed_phantom_and_allows_disjoint_assertions() {
     use rtdb_format::envelope::SourceMessage;
-    use rtdb_types::{EntityId, Interval, OwnedRelation, PlacedAttemptScope};
+    use rtdb_types::{EntityId, Interval, OwnedRelation};
+    use rtdb_format::PlacedAttemptScope;
     use rtdb_fold::{OwnedEntityRegion, OwnedRangeEvidence};
 
     let mut context = context();
@@ -1686,7 +1688,8 @@ async fn entity_region_refuses_a_shadowed_phantom_and_allows_disjoint_assertions
 async fn fixed_range_checks_full_old_and_new_keys_at_the_pinned_valid_instant() {
     use rtdb_format::envelope::SourceMessage;
     use rtdb_fold::{FixedRangeEvidence, FixedRangeKey, FixedRangeRule, OwnedSchema};
-    use rtdb_types::{OwnedRelation, PlacedAttemptScope};
+    use rtdb_types::OwnedRelation;
+    use rtdb_format::PlacedAttemptScope;
 
     let mut context = context();
     let scope = PlacedAttemptScope::new("installed-replica", 1).unwrap();
@@ -1786,7 +1789,8 @@ async fn fixed_range_checks_full_old_and_new_keys_at_the_pinned_valid_instant() 
 #[tokio::test]
 async fn hosted_control_replacement_and_owned_facts_abort_together() {
     use rtdb_format::envelope::SourceMessage;
-    use rtdb_types::{OwnedRelation, PlacedAttemptScope};
+    use rtdb_types::OwnedRelation;
+    use rtdb_format::PlacedAttemptScope;
 
     let mut context = context();
     let scope = PlacedAttemptScope::new("installed-replica", 1).unwrap();
@@ -2216,7 +2220,8 @@ async fn source_metadata_expires_at_the_installed_cut_but_its_historical_outcome
 #[tokio::test]
 async fn a_placed_outcome_retires_expired_receipts_and_requires_the_marked_format() {
     use rtdb_format::envelope::{ReplicaBody, decode_replica_outcome_attempt};
-    use rtdb_types::{EntityId, PlacedAttempt, PlacedAttemptScope, PLACED_ATTEMPT_OUTCOME_TABLE};
+    use rtdb_types::{EntityId, PLACED_ATTEMPT_OUTCOME_TABLE};
+    use rtdb_format::{PlacedAttempt, PlacedAttemptScope};
 
     let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let context = context();
