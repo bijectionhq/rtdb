@@ -546,7 +546,10 @@ impl SearchAccelerator {
     fn live_candidates(&self, request: &ScanRequest<'_>, column: &str, query: &Query) -> Result<BTreeSet<Iid>> {
         let mut candidates = BTreeSet::new();
         for segment in request.snapshot.iter_segments(&request.scan.table.name.table) {
-            let complete = self.runtime.visit_live_matches_at(Some(request.snapshot), request.database, segment, column, query, true, request.cancellation, |row, _| {
+            let matching = crate::runtime::LiveMatchQuery {
+                snapshot: Some(request.snapshot), database: request.database, segment, column, query, phrases: true,
+            };
+            let complete = self.runtime.visit_live_matches_at(matching, request.cancellation, |row, _| {
                 let header = segment.header(row)?;
                 if may_be_visible(header.valid_time.lower().0, header.valid_time.upper().0, header.system_from.0, Timestamp::MAX.0, request.bounds) {
                     candidates.insert(header.iid);
@@ -1346,7 +1349,10 @@ impl SearchAccelerator {
             seen: BTreeSet::new(), scored: 0, max_candidates: self.max_candidates, scratch: request.memory.reserve(4096)?,
         };
         for segment in request.snapshot.iter_segments(&request.scan.table.name.table) {
-            let complete = self.runtime.visit_live_matches_at(Some(request.snapshot), request.database, segment, column, matching, true, request.cancellation, |row, matched| {
+            let live = crate::runtime::LiveMatchQuery {
+                snapshot: Some(request.snapshot), database: request.database, segment, column, query: matching, phrases: true,
+            };
+            let complete = self.runtime.visit_live_matches_at(live, request.cancellation, |row, matched| {
                 if request.cancellation.is_cancelled() { return Err(search_cancelled()); }
                 if cfg!(feature = "experiments") { work.postings_visited += 1; }
                 let header = segment.header(row)?;

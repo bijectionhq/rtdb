@@ -157,6 +157,15 @@ struct LiveText<'a> {
     integer_id: Option<i64>,
 }
 
+pub(crate) struct LiveMatchQuery<'a> {
+    pub(crate) snapshot: Option<&'a Snapshot>,
+    pub(crate) database: &'a str,
+    pub(crate) segment: &'a rtdb_index::LiveTable,
+    pub(crate) column: &'a str,
+    pub(crate) query: &'a rtdb_text::Query,
+    pub(crate) phrases: bool,
+}
+
 pub(crate) enum LiveMatch<'a> {
     Posting(&'a LivePostingPage, u32),
     Text(&'a str),
@@ -1109,7 +1118,8 @@ impl SearchRuntime {
     pub(crate) fn visit_live_matches(&self, database: &str, segment: &rtdb_index::LiveTable, column: &str,
         query: &rtdb_text::Query, phrases: bool, cancellation: &CancellationToken, visit: impl FnMut(u32, LiveMatch<'_>) -> Result<bool>,
     ) -> Result<bool> {
-        self.visit_live_matches_at(None, database, segment, column, query, phrases, cancellation, visit)
+        let request = LiveMatchQuery { snapshot: None, database, segment, column, query, phrases };
+        self.visit_live_matches_at(request, cancellation, visit)
     }
 
     pub(crate) fn live_pages_at(&self, snapshot: Option<&Snapshot>, database: &str, segment: &rtdb_index::LiveTable, column: &str,
@@ -1145,9 +1155,10 @@ impl SearchRuntime {
         (!batches.is_empty()).then(|| Arc::new(ServingTerms { analyzer, batches, _reservation: reservation }) as Arc<dyn rtdb_query::LiveSearchTerms>)
     }
 
-    pub(crate) fn visit_live_matches_at(&self, snapshot: Option<&Snapshot>, database: &str, segment: &rtdb_index::LiveTable, column: &str,
-        query: &rtdb_text::Query, phrases: bool, cancellation: &CancellationToken, mut visit: impl FnMut(u32, LiveMatch<'_>) -> Result<bool>,
+    pub(crate) fn visit_live_matches_at(&self, request: LiveMatchQuery<'_>, cancellation: &CancellationToken,
+        mut visit: impl FnMut(u32, LiveMatch<'_>) -> Result<bool>,
     ) -> Result<bool> {
+        let LiveMatchQuery { snapshot, database, segment, column, query, phrases } = request;
         let (pages, covered) = self.live_pages_at(snapshot, database, segment, column, query.analyzer());
         if snapshot.is_some() && !self.can_scan_live_gap(segment, column, covered)? { return Ok(false); }
         for page in pages {
