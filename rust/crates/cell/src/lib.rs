@@ -55,13 +55,13 @@ use std::{
 
 use bytes::Bytes;
 use rtdb_db::ParentRoots;
-use logkeeper::{Condition, HintStore, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag, TransportPort};
+use logkeeper::{Condition, HintStore, KeeperDirectory, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag, TransportPort};
 use logkeeper_contract::{BoxFuture, CellId, IdentityVerifier, Member, PoolId, Reads, RootFetch, Scope, SegmentKeys};
 use logkeeper_net::Transport;
 use rtdb_directory::{ConditionalStore, Expect, OUTCOME_UNKNOWN, Pool, Put};
 use rtdb_identity::NodeIdentity;
 use rtdb_log::{LogLimits, PoolLog};
-use rtdb_logkeeper::{HintDiscovery, LogTier};
+use rtdb_logkeeper::LogTier;
 pub use rtdb_logkeeper::{Scale, Zones};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -99,8 +99,8 @@ pub fn keeper_zones(zones: impl IntoIterator<Item = String>) -> Result<Zones> {
 /// Keepers are chosen from the hints they advertise themselves at `hint/<cell>/<zone>/b<prefix>/` in the registers
 /// store ([`LogkeeperLogs::refresh_keepers`]), never from a configured list: a node reads the leaves of its own few hash
 /// points in each of the cell's zones, a segment's members are the better loaded of two rendezvous candidates per zone
-/// among their eligible hints, and the transport dials the address each hint names. A stale hint costs a failed
-/// genesis, never safety.
+/// among their eligible hints, and the transport dials the address each hint names, learned by the cell's one
+/// [`KeeperDirectory`] until its hint expires, or else looked up. A stale hint costs a failed genesis, never safety.
 pub struct LogkeeperLogs {
     tier: Arc<LogTier>,
     cell_id: CellId,
@@ -110,7 +110,11 @@ pub struct LogkeeperLogs {
     /// (`DomainStorage::with_parent_roots`), and a database's current head for a root not yet written as an object.
     parent_roots: Arc<ParentRoots>,
     transport: Arc<dyn Transport>,
-    discovery: Arc<HintDiscovery>,
+    /// The cell's one keeper directory, which every pool log of this node is refreshed through, over the discovery the
+    /// transport locates keepers by.
+    directory: KeeperDirectory,
+    /// The pool this node writes, whose log places segments.
+    own: PoolId,
 }
 
 /// How often a node re-reads the keeper hints.
@@ -127,23 +131,26 @@ impl LogkeeperLogs {
         identity: &NodeIdentity, store: Arc<dyn ConditionalStore>, limits: LogLimits, scale: Scale, zones: Zones,
         segment_keys: Arc<dyn SegmentKeys>,
     ) -> Result<Arc<Self>> {
-        let hints = Arc::new(HintRegisters(Arc::clone(&store)));
-        let discovery = Arc::new(HintDiscovery::new(hints, identity.scope().cell.to_string(), zones, wall_ms));
-        let transport = rtdb_logkeeper::connect(identity, Arc::clone(&discovery)).map_err(tier_error)?;
+        let hints: Arc<dyn HintStore> = Arc::new(HintRegisters(Arc::clone(&store)));
+        let cell = identity.scope().cell.to_string();
+        let discovery = rtdb_logkeeper::keeper_discovery(Arc::clone(&hints), &cell, &zones);
+        let directory = rtdb_logkeeper::keeper_directory(hints, &cell, &zones, Arc::clone(&discovery));
+        let transport = rtdb_logkeeper::connect(identity, discovery).map_err(tier_error)?;
         let port = Arc::new(TransportPort::new(Arc::clone(&transport)));
         // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
         // chain to.
-        let logs = Self::over(identity, transport, discovery, port, store, Vec::new(), limits, scale, rtdb_logkeeper::ca_verifier(identity.trust()), segment_keys)?;
+        let logs = Self::over(identity, transport, directory, port, store, Vec::new(), limits, scale, rtdb_logkeeper::ca_verifier(identity.trust()), segment_keys)?;
         if let Err(error) = logs.refresh_keepers().await {
             tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");
         }
         Ok(logs)
     }
 
-    /// Re-reads the leaves of this node's hash points in the cell's keeper hints: the transport dials what they name,
-    /// and new segments go on the eligible ones. Returns how many are eligible.
+    /// Re-reads the leaves of this node's hash points in the cell's keeper hints for each pool log, its own pool's
+    /// first: the transport dials what they name until their hints expire, and new segments go on the eligible ones.
+    /// Returns how many are eligible.
     pub async fn refresh_keepers(&self) -> Result<usize> {
-        self.tier.refresh_keepers(&self.discovery, wall_ms()).await.map_err(|error| {
+        self.tier.refresh_keepers(&self.directory, &self.own).await.map_err(|error| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/keeper-hints", format!("The keeper hints could not be read: {error:?}"))
         })
     }
@@ -167,7 +174,7 @@ impl LogkeeperLogs {
     fn over(
         identity: &NodeIdentity,
         transport: Arc<dyn Transport>,
-        discovery: Arc<HintDiscovery>,
+        directory: KeeperDirectory,
         port: Arc<dyn KeeperPort>,
         store: Arc<dyn ConditionalStore>,
         members: Vec<Member>,
@@ -184,6 +191,8 @@ impl LogkeeperLogs {
         }
         let cell = CellId::new(identity.scope().cell)
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", "The node certificate names no valid cell"))?;
+        let own = PoolId::new(identity.scope().pool)
+            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/pool", "The node certificate names no valid pool"))?;
         // The tier takes its root fetch at construction (API-v1), and the root fetch reads a parent's head through the
         // tier: it reaches the tier through a cell set once the tier is built.
         let built: Arc<OnceLock<Weak<LogTier>>> = Arc::new(OnceLock::new());
@@ -219,7 +228,8 @@ impl LogkeeperLogs {
             verifier,
             parent_roots,
             transport,
-            discovery,
+            directory,
+            own,
         }))
     }
 
@@ -268,10 +278,6 @@ impl HintStore for HintRegisters {
     fn get<'a>(&'a self, key: String) -> BoxFuture<'a, std::result::Result<Option<Vec<u8>>, RegisterError>> {
         Box::pin(async move { Ok(self.0.get(&key).await.map_err(register_error)?.map(|(bytes, _)| bytes)) })
     }
-}
-
-fn wall_ms() -> u64 {
-    u64::try_from(rtdb_directory::now_ms()).unwrap_or(0)
 }
 
 fn tier_error(error: std::io::Error) -> Anomaly {

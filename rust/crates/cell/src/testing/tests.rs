@@ -1553,8 +1553,15 @@ fn zones(names: &[&str]) -> crate::Zones {
     crate::keeper_zones(names.iter().map(|name| (*name).to_owned())).unwrap()
 }
 
-fn discovery() -> Arc<rtdb_logkeeper::HintDiscovery> {
-    Arc::new(rtdb_logkeeper::HintDiscovery::new(Arc::new(logkeeper::MemoryHints::new()), "cell", zones(&["a", "b", "c"]), crate::wall_ms))
+/// The cell's keeper directory over `hints`, and the one discovery it teaches.
+fn directory_over(hints: Arc<dyn logkeeper::HintStore>) -> logkeeper::KeeperDirectory {
+    let zones = zones(&["a", "b", "c"]);
+    let discovery = rtdb_logkeeper::keeper_discovery(Arc::clone(&hints), "cell", &zones);
+    rtdb_logkeeper::keeper_directory(hints, "cell", &zones, discovery)
+}
+
+fn directory() -> logkeeper::KeeperDirectory {
+    directory_over(Arc::new(logkeeper::MemoryHints::new()))
 }
 
 fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> logkeeper_proto::KeeperHint {
@@ -1586,16 +1593,22 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
     hints.publish("other", &hint(9, "a", far)).await.unwrap();
     store.put("hint/cell/a/b/stray", b"not a hint".to_vec(), rtdb_directory::Expect::Absent).await.unwrap();
 
-    let discovery = rtdb_logkeeper::HintDiscovery::new(Arc::new(hints), "cell", zones(&["a", "b", "c"]), crate::wall_ms);
-    let read = || async {
-        let mut read: Vec<_> = discovery.read(LogNode(1), 3, now).await.unwrap().into_iter().map(|ranked| ranked.hint).collect();
-        read.sort_by_key(|hint| hint.keeper.0);
-        read
-    };
-    assert_eq!(read().await, live.to_vec(), "the live hints of the cell's zones, and no expired hint, stray object, other zone or other cell");
+    let directory = directory_over(Arc::new(hints));
+    let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, LIMITS.quiet_ms);
+    let (cell, own) = (CellId::new("cell").unwrap(), pool_id(&pool("pool")).unwrap());
+    let tier = rtdb_logkeeper::LogTier::new(
+        keepers.port([1; 32], LogNode(1), cell.clone(), own.clone()), Arc::new(logkeeper::MemoryRegisters::new()), Vec::new(), cell,
+        LIMITS.quiet_ms, logkeeper::LogConfig::new(Duration::from_millis(LIMITS.quiet_ms)), keepers.identities(),
+        Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), Arc::new(logkeeper_contract::NoRoots),
+    ).unwrap();
+    assert_eq!(tier.refresh_keepers(&directory, &own).await.unwrap(), live.len(),
+        "the live hints of the cell's zones, and no expired hint, stray object, other zone or other cell");
+    for hint in &live {
+        assert_eq!(logkeeper_net::Discovery::locate(directory.discovery().as_ref(), hint.keeper).await.unwrap(), hint.address);
+    }
 
     store.delete(&hint_members_key("cell", "a", HintBucket::ROOT)).await.unwrap();
-    assert_eq!(read().await, live[1..].to_vec(), "a zone whose summary is gone reads as empty: nothing lists it");
+    assert_eq!(tier.refresh_keepers(&directory, &own).await.unwrap(), live.len() - 1, "a zone whose summary is gone reads as empty: nothing lists it");
 }
 
 #[test]
@@ -1615,9 +1628,9 @@ async fn keeper_logs() -> (Arc<crate::LogkeeperLogs>, KeyDigest) {
     let me = identity.key().digest();
     let cell = CellId::new("cell").unwrap();
     let port: Arc<dyn KeeperPort> = keepers.port(me, LogNode(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
-    let discovery = discovery();
-    let transport = rtdb_logkeeper::connect(&identity, Arc::clone(&discovery)).unwrap();
-    let logs = crate::LogkeeperLogs::over(&identity, transport, discovery, port, store, keepers.members(), LIMITS, rtdb_logkeeper::Scale::default(), keepers.identities(),
+    let directory = directory();
+    let transport = rtdb_logkeeper::connect(&identity, Arc::clone(directory.discovery())).unwrap();
+    let logs = crate::LogkeeperLogs::over(&identity, transport, directory, port, store, keepers.members(), LIMITS, rtdb_logkeeper::Scale::default(), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
     (logs, me)
 }
@@ -1681,9 +1694,9 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
     let cell = CellId::new("cell").unwrap();
     let port: Arc<dyn KeeperPort> = keepers.port([7; 32], LogNode(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
-    let discovery = discovery();
-    let transport = rtdb_logkeeper::connect(&identity, Arc::clone(&discovery)).unwrap();
-    let refused = crate::LogkeeperLogs::over(&identity, transport, discovery, port, Arc::new(FileStore::in_memory()), keepers.members(), LIMITS, rtdb_logkeeper::Scale::default(), keepers.identities(),
+    let directory = directory();
+    let transport = rtdb_logkeeper::connect(&identity, Arc::clone(directory.discovery())).unwrap();
+    let refused = crate::LogkeeperLogs::over(&identity, transport, directory, port, Arc::new(FileStore::in_memory()), keepers.members(), LIMITS, rtdb_logkeeper::Scale::default(), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).err().unwrap();
     assert_eq!(refused.code, crate::WRITER_KEY_MISMATCH);
 }

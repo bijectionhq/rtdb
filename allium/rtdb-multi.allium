@@ -1093,14 +1093,15 @@ rule DisposeNativeApplication {
 -- A zone's hint buckets split as keepers join, so each holds at most 64 hints and no bucket count is configured.
 -- A node is told the cell's zones (`--zones`) and starts on keeper hints only with at least one, refusing `rtdb.multi/no-keeper-zones` otherwise, since nothing lists them.
 -- It re-reads only the leaves of its own few hash points in each zone (`--node-buckets`), periodically and by reads of single objects, so a refresh costs the same however many keepers and databases the cell holds.
--- Its keeper transport dials the address each hint names, over mTLS under the node's certificate, and a keeper outside its leaves, such as a member of a segment another node placed, is resolved by Logkeeper's member lookup and kept until its hint expires.
+-- The cell has one Logkeeper keeper directory and one discovery on a node, shared by every pool log: each log is refreshed through the directory, and each refresh teaches the discovery its leaves' live addresses.
+-- Its keeper transport dials the address the discovery learned for a keeper, kept only until that keeper's hint expires, and a keeper outside its leaves, such as a member of a segment another node placed, is resolved by Logkeeper's member lookup and kept likewise.
 -- A draining keeper takes no new segment: its hint says so, placement skips it, and a genesis it refuses goes to another keeper of its zone, while it serves the segments it holds.
 -- Keepers are Logkeeper's processes, not a node's: one drains on SIGUSR1.
 -- How long a bound on now reuses witnessed time is `--witness-reuse-ms`.
 -- A stale hint costs a failed genesis, never safety; a failed read keeps the hints last read.
 -- A renewed certificate is installed into that same transport, and calls in flight finish on their connections.
 -- Each pool has one log handle for the life of the process, since Logkeeper holds a writer's state on its handle.
--- See: cell/src/lib.rs (LogkeeperLogs, HeadRegisters, HintRegisters), logkeeper/src/tier.rs (HintDiscovery, LogTier::refresh_keepers)
+-- See: cell/src/lib.rs (LogkeeperLogs, HeadRegisters, HintRegisters), logkeeper/src/tier.rs (keeper_discovery, keeper_directory, LogTier::refresh_keepers)
 
 rule NodeOpensItsLogTier {
     -- Logkeeper writes geneses under the key digest the node's keeper transport presents, and the agent names itself in heads by its certificate's SPKI digest.
