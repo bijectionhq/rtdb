@@ -7,7 +7,7 @@ mod range;
 #[path = "../../../rust/crates/flight-sql/src/v1/store/read_reply.rs"]
 mod read_reply;
 
-#[path = "../../../rust/crates/index/src/visibility/winner.rs"]
+#[path = "../../../rust/crates/fold/src/visibility/winner.rs"]
 mod winner;
 #[path = "../hosted_held_event_page/laws.rs"]
 mod producer;

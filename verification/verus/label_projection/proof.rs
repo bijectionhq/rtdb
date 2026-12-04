@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/index/src/visibility.rs"]
+#[path = "../../../rust/crates/fold/src/visibility.rs"]
 mod production;
 
 fn main() {}

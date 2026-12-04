@@ -3,8 +3,8 @@
   "flags": ["--no-external-by-default", "--triggers-mode", "silent"],
   "min_verified_functions": 28,
   "required_functions": {
-    "proof::winner::event_candidate": "rust/crates/index/src/visibility/winner.rs",
-    "proof::winner::first_at": "rust/crates/index/src/visibility/winner.rs",
+    "proof::winner::event_candidate": "rust/crates/fold/src/visibility/winner.rs",
+    "proof::winner::first_at": "rust/crates/fold/src/visibility/winner.rs",
     "proof::laws::original_at_held_cut": "verification/verus/hosted_held_visible_rows/laws.rs"
   },
   "controls": {
@@ -12,14 +12,14 @@
       "defect": "The candidate reverses the captured cut's writing-position check.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/visibility/winner.rs",
+          "file": "rust/crates/fold/src/visibility/winner.rs",
           "find": "Candidate { generation, basis_applies, lower, upper, image: Some(event) }",
           "replace": "Candidate { generation, basis_applies: !basis_applies, lower, upper, image: Some(event) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/visibility/winner.rs",
+          "file": "rust/crates/fold/src/visibility/winner.rs",
           "function": "event_candidate",
           "category": "postcondition not satisfied"
         }

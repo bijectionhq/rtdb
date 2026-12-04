@@ -659,10 +659,10 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Row visibility source after the index split
 
-- status: open
-- Move `rust/crates/index/src/visibility.rs` and `rust/crates/index/src/visibility/winner.rs` to the same paths in `rust/crates/index-meta`, and remove `#[path = "../../index/src/visibility.rs"]` from `rust/crates/index-meta/src/lib.rs`.
-- In `verification/verus/label_projection/{proof.rs,area.json}`, `verification/lean/ordered_effect_composition.py` and `verification/rtdb/link/{specs.json,areas/label_projection/controls.json}`, replace `rust/crates/index/src/visibility.rs` with `rust/crates/index-meta/src/visibility.rs`.
-- In `verification/verus/{hosted_held_visible_rows,hosted_same_incarnation_writer_replacement,retired_store_range}/`, replace `rust/crates/index/src/visibility/winner.rs` with `rust/crates/index-meta/src/visibility/winner.rs` wherever present in `proof.rs` and `area.json`.
+- status: landing
+- Row visibility and its winner selection now live in `rust/crates/fold/src/visibility.rs` and `rust/crates/fold/src/visibility/winner.rs`.
+- The current metadata package mounts the same Fold sources while its package consolidation is pending.
+- The existing verification bindings and their mutation controls follow the new source paths.
 
 ## Store resolver source after the index split
 
