@@ -2,14 +2,15 @@
 //! lifetime, sealed under the rewrite's own publication keyring. A rewrite that loses its race leaves its copies
 //! unreachable, for collection.
 
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::{io::Write as _, sync::Arc};
 
 use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_types::object_keys::{PhysicalObjectName, published_object_key};
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_index::catalog::BoundedCatalog;
-use rtdb_storage::{ObjectKey, ObjectStore, UnitName};
+use rtdb_store::ObjectKey;
+use rtdb_storage::{ObjectStore, UnitName};
 use rtdb_types::object_keys::legacy_database_id;
 use rtdb_types::{
     Anomaly, Result, TableRef,

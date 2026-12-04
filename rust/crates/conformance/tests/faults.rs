@@ -1,10 +1,11 @@
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use async_trait::async_trait;
 use rtdb_storage::ReservedReads;
 use bytes::Bytes;
 use rtdb_conformance::faults::{Action, EventKind, FaultSchedule, FaultStore, GateDecision, KeyMatch, Operation, Phase, Rule};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::{Error, ObjectKey, ObjectStore, Result, object_store::{ReadReservation, StoredObject}};
+use rtdb_store::{Error, ObjectKey, Result, StoredObject};
+use rtdb_storage::{ObjectStore, object_store::ReadReservation};
 use std::{future::{Future, pending, poll_fn}, path::Path, sync::{Arc, atomic::{AtomicBool, Ordering}}, task::Poll};
 
 fn rule(operation: Operation, phase: Phase, action: Action) -> Rule {
@@ -75,11 +76,11 @@ impl ObjectStore for PendingRead {
         }
     }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> { self.inner.head(key).await }
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
     async fn put_file(&self, key: &ObjectKey, path: &Path) -> Result<()> { self.inner.put_file(key, path).await }
-    async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
     async fn list(&self, key: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.inner.list(key).await }
     async fn delete(&self, key: &ObjectKey) -> Result<()> { self.inner.delete(key).await }
 }

@@ -6,7 +6,8 @@ use async_trait::async_trait;
 use bytes::Bytes;
 
 use super::{DiskCache, cache_closed};
-use crate::{Error, FrameRange, IoRegion, ObjectKey, ObjectRead, ObjectStore, ObservedRead, ReadReservation, Result, RetainedBytes, StoredObject, object_store::ScanRange};
+use rtdb_store::{Error, FrameRange, ObjectKey, ObjectRead, ObservedRead, Result, StoredObject};
+use crate::{IoRegion, ObjectStore, ReadReservation, RetainedBytes, object_store::ScanRange};
 use crate::ReservedReads;
 
 /// Removing an object invalidates its blocks before the provider call, so that a crash between the two cannot leave them recoverable,
@@ -64,7 +65,7 @@ impl CachedStore {
         for ScanRange { range, reservation, .. } in &read.ranges {
             reservation.check_range(range)?;
             if range.end > read.length {
-                return Err(crate::Error::InvalidRange { key: read.key.to_string(), start: range.start, end: range.end, length: read.length });
+                return Err(rtdb_store::Error::InvalidRange { key: read.key.to_string(), start: range.start, end: range.end, length: read.length });
             }
         }
         let object = Arc::new(super::ranges::ScanObject {
@@ -107,11 +108,11 @@ impl ObjectStore for CachedStore {
         let _operation = self.cache.operations.admit()?;
         self.cache.transfer(self.remote.as_ref(), 0, self.remote.head_fresh(key)).await
     }
-    async fn observe_head(&self, key: &ObjectKey) -> Result<crate::ObjectObservation<StoredObject>> {
+    async fn observe_head(&self, key: &ObjectKey) -> Result<rtdb_store::ObjectObservation<StoredObject>> {
         self.remote.observe_head(key).await
     }
     /// An observed range reads the provider directly; an observed exact read is admitted like a fresh one.
-    async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<crate::ObjectObservation<Bytes>> {
+    async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<rtdb_store::ObjectObservation<Bytes>> {
         match read {
             ObservedRead::Range(range) => self.remote.observe_object(key, ObservedRead::Range(range)).await,
             ObservedRead::Exact(length) => {
@@ -144,7 +145,7 @@ impl ObjectStore for CachedStore {
         let size = self.head(key).await?.size;
         Ok((size, self.cached_range(key, size.saturating_sub(length)..size).await?))
     }
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: crate::Precondition)
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;
@@ -156,8 +157,8 @@ impl ObjectStore for CachedStore {
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
         self.put_file_with_publication(key, source).await.map(drop)
     }
-    async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
     async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;

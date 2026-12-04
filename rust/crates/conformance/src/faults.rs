@@ -1,12 +1,10 @@
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use async_trait::async_trait;
 use rtdb_storage::ReservedReads;
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_storage::{
-    Error, ExpectedObject, ObjectKey, ObjectStore, Result,
-    object_store::{ReadReservation, RetainedBytes, StoredObject},
-};
+use rtdb_store::{Error, ExpectedObject, ObjectKey, Result, StoredObject};
+use rtdb_storage::{ObjectStore, object_store::{ReadReservation, RetainedBytes}};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap, future::Future, ops::Range, path::Path, sync::Arc,
@@ -360,7 +358,7 @@ impl ObjectStore for FaultStore {
             read => self.owner.around(Operation::Get, Some(key), self.inner.read_object(key, read)).await,
         }
     }
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         self.owner.around(Operation::Put, Some(key), self.inner.write(key, bytes, precondition)).await
     }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> { self.owner.around(Operation::PutFile, Some(key), self.inner.put_file(key, source)).await }

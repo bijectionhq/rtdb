@@ -1,8 +1,11 @@
 use std::{path::PathBuf, sync::Arc};
 
+/// The code of [`Error::SuccessorMoved`].
+pub const SUCCESSOR_MOVED: &str = "rtdb.storage/successor-moved";
+
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// The cutoff a [`crate::ReadLease`] passed.
+/// The cutoff a read lease passed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LeaseCutoff {
     /// A deadline on the caller's monotonic clock, such as an owned read's validation deadline.
@@ -106,7 +109,7 @@ pub enum Error {
 }
 
 impl Error {
-    pub(crate) fn io(path: impl Into<PathBuf>, source: std::io::Error) -> Self {
+    pub fn io(path: impl Into<PathBuf>, source: std::io::Error) -> Self {
         Self::Io { path: path.into(), source: Arc::new(source) }
     }
 }
@@ -157,7 +160,7 @@ impl From<Error> for rtdb_types::Anomaly {
             Error::ForeignKeyring { key } => (Category::Fault, "rtdb/foreign-keyring", serde_json::json!({"key": key})),
             Error::UnsealedKeyFamily { key } => (Category::Fault, "rtdb/unsealed-key-family", serde_json::json!({"key": key})),
             Error::UntaggedUpload { key } => (Category::Fault, "rtdb/untagged-upload", serde_json::json!({"key": key})),
-            Error::SuccessorMoved { key, page } => (Category::Conflict, crate::sealing::keyrings::SUCCESSOR_MOVED, serde_json::json!({"key": key, "page": page})),
+            Error::SuccessorMoved { key, page } => (Category::Conflict, SUCCESSOR_MOVED, serde_json::json!({"key": key, "page": page})),
             Error::ErasedUnderView => (Category::Forbidden, "rtdb/erased-under-view", serde_json::json!({})),
             Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => (Category::Unavailable, "rtdb.storage/read-lease-expired", serde_json::json!({})),
             // The provider withdrew the serving view, as when a placement moves; the read is closed rather than late.

@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::{ORDERED_INDEX_ARTEFACT_KIND, published_object_key};
-use rtdb_storage::ObjectKey;
+use rtdb_store::ObjectKey;
 use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos}};
 
 use rtdb_index_mask::ErasedSubjects;

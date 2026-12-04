@@ -4,10 +4,8 @@ use aws_sdk_s3::types::ChecksumAlgorithm;
 use aws_sdk_s3::{error::ProvideErrorMetadata, primitives::ByteStream};
 use bytes::Bytes;
 use object_store::path::Path;
-use rtdb_storage::{
-    ObjectKey,
-    remote::{PublicationResult, S3_RETIREMENT_ATTRIBUTE, strong_entity_tag},
-};
+use rtdb_store::{ObjectKey, strong_entity_tag};
+use rtdb_storage::remote::{PublicationResult, S3_RETIREMENT_ATTRIBUTE};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, S3TombstoneCondition, S3TombstoneTarget, TerminalObjectPublication};
 use uuid::Uuid;
 

@@ -4,7 +4,7 @@ use object_store::{
 };
 
 use super::*;
-use crate::ObjectKey;
+use rtdb_store::ObjectKey;
 
 #[derive(Clone)]
 struct RemoteLedger {

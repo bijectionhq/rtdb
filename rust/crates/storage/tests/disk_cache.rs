@@ -4,7 +4,8 @@ use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_types::MemoryBudget;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::{Error, FrameRange, ObjectKey, ObjectRead, ObjectStore, ObservedRead, ReadReservation, Result, StoredObject, cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
+use rtdb_store::{Error, FrameRange, ObjectKey, ObjectRead, ObservedRead, Result, StoredObject};
+use rtdb_storage::{ObjectStore, ReadReservation, cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
 use rtdb_storage::ReservedReads;
 use rtdb_storage::object_store::{ScanFetch, ScanSink};
 use tokio::sync::Semaphore;
@@ -75,20 +76,20 @@ impl ObjectStore for ObservedStore {
             ObjectRead::Range(range) => self.ranged(key, range).await,
         }
     }
-    async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<rtdb_storage::ObjectObservation<Bytes>> {
+    async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<rtdb_store::ObjectObservation<Bytes>> {
         let ObservedRead::Range(range) = read else { return rtdb_storage::object_store::unobserved(self, key, read).await };
         let value = self.ranged(key, range).await?;
         let version = self.version.lock().unwrap().clone();
-        Ok(rtdb_storage::ObjectObservation { value, version })
+        Ok(rtdb_store::ObjectObservation { value, version })
     }
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
     async fn put_file(&self, key: &ObjectKey, path: &Path) -> Result<()> {
         let bytes = std::fs::read(path).map_err(|source| Error::Io { path: path.to_owned(), source: source.into() })?;
         self.inner.put(key, bytes.into()).await
     }
-    async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.inner.list(directory).await }
     async fn delete(&self, key: &ObjectKey) -> Result<()> { self.inner.delete(key).await }
 }
@@ -1202,8 +1203,8 @@ async fn two_claims_on_one_key_through_the_cache_reach_the_provider_and_exactly_
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
     let key = ObjectKey::new("ledger/0000000000000001").unwrap();
     let (first, second) = tokio::join!(
-        store.write(&key, Bytes::from_static(b"first"), rtdb_storage::Precondition::Absent),
-        store.write(&key, Bytes::from_static(b"second"), rtdb_storage::Precondition::Absent),
+        store.write(&key, Bytes::from_static(b"first"), rtdb_store::Precondition::Absent),
+        store.write(&key, Bytes::from_static(b"second"), rtdb_store::Precondition::Absent),
     );
     let winner: &[u8] = match (first, second) {
         (Ok(_), Err(Error::ConflictingObject(_))) => b"first",
@@ -1212,7 +1213,7 @@ async fn two_claims_on_one_key_through_the_cache_reach_the_provider_and_exactly_
     };
     assert_eq!(remote.inner.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), winner, "the provider holds the winner's bytes");
     assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), winner, "the cache serves the provider's bytes, not the loser's");
-    assert!(matches!(store.write(&key, Bytes::copy_from_slice(winner), rtdb_storage::Precondition::Absent).await,
+    assert!(matches!(store.write(&key, Bytes::copy_from_slice(winner), rtdb_store::Precondition::Absent).await,
         Err(Error::ConflictingObject(_))), "a won claim does not let a later claim of the same bytes win");
     cache.close_and_wait().await;
 }
@@ -1226,8 +1227,8 @@ async fn a_claim_after_a_cached_miss_loses_to_a_writer_that_created_the_key_at_t
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
     let key = ObjectKey::new("ledger/0000000000000002").unwrap();
     assert!(store.read_object(&key, ObjectRead::Whole).await.is_err(), "the key is absent before the other writer creates it");
-    remote.inner.write(&key, Bytes::from_static(b"other"), rtdb_storage::Precondition::Absent).await.unwrap();
-    assert!(matches!(store.write(&key, Bytes::from_static(b"mine"), rtdb_storage::Precondition::Absent).await,
+    remote.inner.write(&key, Bytes::from_static(b"other"), rtdb_store::Precondition::Absent).await.unwrap();
+    assert!(matches!(store.write(&key, Bytes::from_static(b"mine"), rtdb_store::Precondition::Absent).await,
         Err(Error::ConflictingObject(_))), "the claim is decided at the provider, not by the earlier miss");
     assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"other");
     cache.close_and_wait().await;

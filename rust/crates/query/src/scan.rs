@@ -37,7 +37,8 @@ use rtdb_index::page_reader::{DataProjection, MAX_IID_DEPTH, PageReader, RoutedP
 #[cfg(test)]
 use rtdb_index::page_reader::arrow_footer_length;
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
-use rtdb_storage::{FrameRange, ObjectKey, ReadPriority, cache::{BufferPool, CacheLease, Cached, View}};
+use rtdb_store::{FrameRange, ObjectKey};
+use rtdb_storage::{ReadPriority, cache::{BufferPool, CacheLease, Cached, View}};
 use rtdb_temporal::{HistoryResolver, ResolvedRow};
 use rtdb_query_scan::{PageTest, gather, gather_with_funded_columns, history_column, resolved_match_column, resolved_text, may_satisfy_not_null, page_temporal, summarize_headers};
 use rtdb_trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
@@ -56,7 +57,7 @@ const MAX_SCAN_BATCH_BYTES: u64 = 4 << 20;
 
 struct ScanBatch {
     remaining: usize,
-    pages: BoxStream<'static, rtdb_storage::Result<CacheLease>>,
+    pages: BoxStream<'static, rtdb_store::Result<CacheLease>>,
 }
 
 struct ScanReadAhead {
@@ -2369,7 +2370,7 @@ impl PartitionScan {
         };
         match pages {
             Ok(pages) => Ok(Some(ScanBatch { remaining, pages })),
-            Err(rtdb_storage::Error::MemoryLimit { .. }) => Ok(None),
+            Err(rtdb_store::Error::MemoryLimit { .. }) => Ok(None),
             Err(error) => Err(error.into()),
         }
     }
@@ -2422,7 +2423,7 @@ impl PartitionScan {
         let version = data.version();
         match data.storage().scan_frames(data.key(), layout.file_size, version, frames, memory) {
             Ok(pages) => Ok(Some(ScanBatch { remaining, pages })),
-            Err(rtdb_storage::Error::MemoryLimit { .. }) => Ok(None),
+            Err(rtdb_store::Error::MemoryLimit { .. }) => Ok(None),
             Err(error) => Err(error.into()),
         }
     }
@@ -2633,7 +2634,7 @@ impl PartitionScan {
                         if current.remaining == 0 { batch = None; }
                         Some(wire)
                     }
-                    Some(Err(rtdb_storage::Error::MemoryLimit { .. })) => {
+                    Some(Err(rtdb_store::Error::MemoryLimit { .. })) => {
                         batch = None;
                         None
                     }
@@ -3055,7 +3056,8 @@ mod tests {
     use rtdb_index_live::LiveIndex;
     use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable};
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_storage::{ObjectRead, ObjectStore, Result as StorageResult, StoredObject};
+    use rtdb_store::{ObjectRead, Result as StorageResult, StoredObject};
+    use rtdb_storage::ObjectStore;
     use rtdb_trie::TrieConfig;
     use rtdb_types::{EntityId, LogicalType, ScalarType, TableRef, TimeUnit, TransactionKey, TxId, kernel::Pos};
     use tokio_util::sync::CancellationToken;
@@ -4011,11 +4013,11 @@ mod tests {
                 }
             }
         }
-        async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
+        async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
         -> StorageResult<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
         async fn put_file(&self, key: &ObjectKey, path: &std::path::Path) -> StorageResult<()> { self.inner.put_file(key, path).await }
-        async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
         async fn list(&self, directory: Option<&ObjectKey>) -> StorageResult<Vec<StoredObject>> { self.inner.list(directory).await }
         async fn delete(&self, key: &ObjectKey) -> StorageResult<()> { self.inner.delete(key).await }
     }

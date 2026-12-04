@@ -3,9 +3,10 @@
 //! receipt was stamped, so the writer drops a whole hour once every receipt in it has expired, and disposal sweeps the
 //! database's prefix.
 
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use bytes::Bytes;
-use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_store::ObjectKey;
+use rtdb_storage::ObjectStore;
 use rtdb_types::{Result, Timestamp};
 use uuid::Uuid;
 
@@ -29,7 +30,7 @@ fn seal_key(domain: &str, database: Uuid, time: Timestamp, key: &[u8]) -> Result
 /// Keeps `seal` through `sealing`, create-only: a racing attempt's record stands.
 pub(crate) async fn record_seal(sealing: &dyn ObjectStore, domain: &str, database: Uuid, time: Timestamp, key: &[u8], seal: Bytes) -> Result<()> {
     match rtdb_index::erase_ledger::put_unit(sealing, seal_key(domain, database, time, key)?, seal).await {
-        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_store::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -38,7 +39,7 @@ pub(crate) async fn record_seal(sealing: &dyn ObjectStore, domain: &str, databas
 pub(crate) async fn seal(store: &dyn ObjectStore, domain: &str, database: Uuid, time: Timestamp, key: &[u8]) -> Result<Option<Bytes>> {
     match store.read_object(&seal_key(domain, database, time, key)?, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
-        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+        Err(rtdb_store::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }

@@ -1,4 +1,4 @@
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -7,7 +7,8 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::ipc::{ArrowFile, inspect_file_reserved};
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
-use rtdb_storage::{ExpectedObject, ObjectKey, ObjectStore, ReadReservation, RetainedBytes};
+use rtdb_store::{ExpectedObject, ObjectKey};
+use rtdb_storage::{ObjectStore, ReadReservation, RetainedBytes};
 
 // The codes are persisted names, kept from when these reads lived in rtdb-maintenance.
 fn invalid(message: impl std::fmt::Display) -> rtdb_types::Anomaly {

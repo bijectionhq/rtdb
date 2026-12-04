@@ -4,7 +4,7 @@ use rtdb_types::object_keys::TrieKey;
 use rtdb_index_inventory::CatalogTrie;
 use rtdb_index::{catalog::BoundedCatalog, catalog::TableTries};
 use rtdb_index_meta::FoldMeta;
-use rtdb_storage::ExpectedObject;
+use rtdb_store::ExpectedObject;
 use rtdb_types::kernel::{Edge, Name};
 use rtdb_trie::{FileClass, FileMeta};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{ObjectName, Pos}};

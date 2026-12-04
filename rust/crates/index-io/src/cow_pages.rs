@@ -1,9 +1,10 @@
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::sync::Arc;
 
 use bytes::Bytes;
 use rtdb_format::cow_tree::{PageDigest, PageStore, RootRef, page_key};
-use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool};
+use rtdb_store::ObjectKey;
+use rtdb_storage::{ObjectStore, cache::BufferPool};
 use rtdb_types::{Anomaly, Result};
 
 pub struct ObjectPageStore {
@@ -45,7 +46,7 @@ impl PageStore for ObjectPageStore {
         let key = ObjectKey::new(page_key(&self.prefix, digest))?;
         // A store that frames objects compares encodings, and two encodings of one content-addressed page differ.
         match self.store.put(&key, bytes.clone()).await {
-            Err(rtdb_storage::Error::ConflictingObject(_)) if self.store.read_object(&key, ObjectRead::Whole).await? == bytes => {
+            Err(rtdb_store::Error::ConflictingObject(_)) if self.store.read_object(&key, ObjectRead::Whole).await? == bytes => {
                 Ok(())
             }
             result => Ok(result?),

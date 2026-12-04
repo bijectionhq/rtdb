@@ -1,10 +1,11 @@
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, HashMap}, sync::{Arc, Weak}};
 
 use bytes::Bytes;
 use imbl::OrdMap;
 use parking_lot::Mutex;
-use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_store::ObjectKey;
+use rtdb_storage::ObjectStore;
 use rtdb_types::{MemoryBudget, MemoryReservation, ObjectNameKey, Result, kernel::ObjectRef};
 
 use super::{LeafPage, PAGE_FORMAT, PageRef, TableCat, TablePage, TopMeta, TopPage, WireRef,

@@ -11,6 +11,7 @@ publish.workspace = true
 aws = ["dep:aws-sdk-s3", "dep:aws-sdk-kms"]
 
 [dependencies]
+rtdb-store.workspace = true
 keyhome.workspace = true
 aes-siv = "0.7"
 aws-sdk-kms = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "rustls"], optional = true }

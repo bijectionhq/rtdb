@@ -64,6 +64,7 @@ Semantic types, event headers, temporal ceilings, schemas, immutable tries, meta
 Temporal calculators and batch builders are single-writer transients that publish only completed values.
 An owning batch or cache lease retains the allocation and its memory charge until the last view is released.
 
+`rtdb-store` owns the passive object names, byte read requests, provider observations and storage errors.
 Storage adapters are passive I/O objects.
 The local log writer owns its ordered input queue and durable file handle; its driver is an active object that selects between queued writes and shutdown.
 Log progress and cache fetch completion are separate monitor objects.

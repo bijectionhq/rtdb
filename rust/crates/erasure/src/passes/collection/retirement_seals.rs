@@ -1,7 +1,7 @@
 //! The seals of what each retirement record (`retirements`) retires, beside it under `collection/punctures/`, which
 //! collection writes before a record's first deletion and removes once its punctures are done.
 
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use rtdb_types::kernel::LineageId;
 use serde::{Deserialize, Serialize};
 

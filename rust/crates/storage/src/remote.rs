@@ -2,10 +2,8 @@ use crate::object_store::{ScanFetch, ScanSink};
 use crate::ReservedReads;
 use crate::ledger::{Ledger, StoreLedgerRevision};
 use rtdb_types::kernel::Settled;
-use crate::{
-    Error, IoRegion, ObjectKey, ObjectObservation, ObjectRead, ObjectStore, ObservedRead, Precondition, ReadReservation, Result,
-    RetainedBytes, StoredObject,
-};
+use rtdb_store::{Error, ObjectKey, ObjectObservation, ObjectRead, ObservedRead, Precondition, Result, StoredObject};
+use crate::{IoRegion, ObjectStore, ReadReservation, RetainedBytes};
 use async_trait::async_trait;
 use crate::provider_publication::ProviderPublication as _;
 use bytes::Bytes;
@@ -22,7 +20,9 @@ use rtdb_types::{
 use std::{ops::Range, sync::Arc};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
-pub use crate::{object_store::strong_entity_tag, valid_object_version};
+use rtdb_store::strong_entity_tag;
+
+pub use crate::valid_object_version;
 
 #[path = "remote_catalog.rs"]
 mod catalog;
@@ -496,8 +496,8 @@ impl ObjectStore for RemoteStore {
     async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> Result<()> {
         self.put_file_with_publication(key, source).await.map(drop)
     }
-    async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
     async fn put_file_with_publication(&self, key: &ObjectKey, source: &std::path::Path) -> Result<Option<PhysicalObjectPublication>> {
         if self.cell {
             return Err(Error::Remote { key: key.to_string(), message: "Cell writes must supply the final sealed bytes".into() });
@@ -883,7 +883,7 @@ impl RemoteObjects {
     async fn observe_exact(&self, key: &ObjectKey, length: usize, namespace: Option<&S3ObjectNamespace>) -> Result<ObjectObservation<Bytes>> {
         let path = self.path(key)?;
         let object = self.read(key, GetOptions::default()).await?;
-        let wrong_size = || crate::object_store::wrong_size(key, length);
+        let wrong_size = || rtdb_store::wrong_size(key, length);
         if object.meta.size != length as u64 || object.range != (0..length as u64) {
             return Err(wrong_size());
         }

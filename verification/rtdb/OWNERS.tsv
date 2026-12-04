@@ -179,7 +179,7 @@ rust/crates/reclaim/src/ledger/erasure.rs	r-w7-erase
 rust/crates/storage/src/sealing/delivery.rs	r-w7-erase
 rust/crates/store/**	r-w9-retire-docs
 rust/crates/store/src/erasure.rs	r-w7-erase
-rust/crates/store/src/gc.rs	r-w3-storage
+rust/crates/store/**	r-w3-storage
 rust/crates/temporal/**	r-w4-temporal
 rust/crates/text/**	r-w4-query
 rust/crates/tls/**	r-w2-replication

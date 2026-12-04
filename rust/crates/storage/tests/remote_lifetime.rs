@@ -1,6 +1,6 @@
 #![cfg(feature = "remote")]
 
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::{fmt, future::{Future, poll_fn}, pin::Pin, sync::{Arc, atomic::{AtomicUsize, Ordering}}, task::Poll, time::Duration};
 
 use async_trait::async_trait;
@@ -8,7 +8,8 @@ use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream::BoxStream};
 use object_store::{CopyOptions, GetOptions, GetResult, GetResultPayload, ListResult, MultipartUpload, ObjectMeta, ObjectStore as ProviderStore, ObjectStoreExt, PutMultipartOptions, PutOptions, PutPayload, PutResult, UploadPart, memory::InMemory, path::Path};
 use rtdb_types::MemoryBudget;
-use rtdb_storage::{Error, IoRegion, ObjectKey, ObjectStore, ReadReservation, remote::{PublicationLog, PublicationResult, PublicationUploads, RemoteStore}};
+use rtdb_store::{Error, ObjectKey};
+use rtdb_storage::{IoRegion, ObjectStore, ReadReservation, remote::{PublicationLog, PublicationResult, PublicationUploads, RemoteStore}};
 use tokio::sync::Semaphore;
 
 #[derive(Debug)]
@@ -165,13 +166,13 @@ impl ProviderStore for ControlledStore {
 
 #[async_trait]
 impl PublicationUploads for ControlledStore {
-    async fn reserve(&self, path: &Path, attempt: uuid::Uuid) -> rtdb_storage::Result<String> {
+    async fn reserve(&self, path: &Path, attempt: uuid::Uuid) -> rtdb_store::Result<String> {
         let upload = format!("upload-{attempt}");
         assert!(self.uploads.lock().unwrap().insert(upload.clone(), (path.clone(), attempt)).is_none());
         Ok(upload)
     }
 
-    async fn complete(&self, path: &Path, upload: &str, bytes: Bytes) -> rtdb_storage::Result<PublicationResult> {
+    async fn complete(&self, path: &Path, upload: &str, bytes: Bytes) -> rtdb_store::Result<PublicationResult> {
         let (owner, attempt) = self.uploads.lock().unwrap().get(upload).unwrap().clone();
         assert_eq!(owner, *path);
         let mut options = PutOptions { mode: object_store::PutMode::Create, ..Default::default() };
@@ -186,7 +187,7 @@ impl PublicationUploads for ControlledStore {
         }
     }
 
-    async fn abort(&self, path: &Path, upload: &str) -> rtdb_storage::Result<()> {
+    async fn abort(&self, path: &Path, upload: &str) -> rtdb_store::Result<()> {
         let aborts = self.observed.publication_aborts.fetch_add(1, Ordering::SeqCst);
         if self.hooks.fail_first_publication_abort && aborts == 0 {
             return Err(Error::Remote { key: path.to_string(), message: "provider did not confirm abort".into() });
@@ -253,12 +254,12 @@ struct PublicationInventory {
 
 #[async_trait]
 impl PublicationLog for PublicationInventory {
-    async fn admit(&self, key: &ObjectKey, attempt: uuid::Uuid, upload: &str) -> rtdb_storage::Result<()> {
+    async fn admit(&self, key: &ObjectKey, attempt: uuid::Uuid, upload: &str) -> rtdb_store::Result<()> {
         assert!(self.pending.lock().unwrap().insert(attempt, (key.clone(), upload.to_owned())).is_none());
         Ok(())
     }
 
-    async fn settle(&self, key: &ObjectKey, attempt: uuid::Uuid, upload: &str, submitted: bool) -> rtdb_storage::Result<()> {
+    async fn settle(&self, key: &ObjectKey, attempt: uuid::Uuid, upload: &str, submitted: bool) -> rtdb_store::Result<()> {
         assert!(submitted);
         assert_eq!(self.pending.lock().unwrap().remove(&attempt), Some((key.clone(), upload.to_owned())));
         Ok(())
@@ -293,14 +294,14 @@ async fn publication_versions_come_from_the_acknowledgement_or_verified_existing
             RemoteStore::new_in(provider, Some(prefix), io.clone())
         }.with_s3_versioning(S3ObjectNamespace { bucket: "objects".into(), endpoint: None, region: None });
 
-        let written = store.write(&path, contents.clone(), rtdb_storage::Precondition::AbsentOrIdentical).await.unwrap().unwrap().into_version().unwrap();
+        let written = store.write(&path, contents.clone(), rtdb_store::Precondition::AbsentOrIdentical).await.unwrap().unwrap().into_version().unwrap();
         assert_eq!(written.key, "cell/data.arrow");
         assert_eq!(written.version, "write-version", "the provider write acknowledgement supplies the version");
-        let retried = store.write(&path, contents.clone(), rtdb_storage::Precondition::AbsentOrIdentical).await.unwrap().unwrap().into_version().unwrap();
+        let retried = store.write(&path, contents.clone(), rtdb_store::Precondition::AbsentOrIdentical).await.unwrap().unwrap().into_version().unwrap();
         assert_eq!(retried.version, "retried-version", "the same read must supply the body and version");
         assert_eq!(retried.namespace, written.namespace);
         assert_eq!(rtdb_storage::provider_publication::of(&store).retirement_version(&path).await.unwrap().unwrap().version, "unbound-current-version");
-        assert!(matches!(store.write(&path, Bytes::from_static(b"other"), rtdb_storage::Precondition::AbsentOrIdentical).await, Err(Error::ConflictingObject(_))));
+        assert!(matches!(store.write(&path, Bytes::from_static(b"other"), rtdb_store::Precondition::AbsentOrIdentical).await, Err(Error::ConflictingObject(_))));
         io.close_and_wait().await;
         assert!(db_log.pending.lock().unwrap().is_empty());
     }
@@ -357,9 +358,9 @@ async fn terminal_publication_carries_the_tag_from_its_acknowledgement_or_confir
         let receipt = |etag: &str| Some(rtdb_types::PhysicalObjectPublication::Terminal(rtdb_types::TerminalObjectPublication {
             namespace: namespace.clone(), key: "terminal-root/data.arrow".into(), allocation, etag: etag.into(),
         }));
-        let committed = store.write(&path, contents.clone(), rtdb_storage::Precondition::AbsentOrIdentical).await.unwrap();
+        let committed = store.write(&path, contents.clone(), rtdb_store::Precondition::AbsentOrIdentical).await.unwrap();
         assert_eq!(committed, receipt(if lose_put_reply { "\"confirmed\"" } else { "\"acknowledged\"" }));
-        assert_eq!(store.write(&path, contents.clone(), rtdb_storage::Precondition::AbsentOrIdentical).await.unwrap(), receipt("\"retried\""));
+        assert_eq!(store.write(&path, contents.clone(), rtdb_store::Precondition::AbsentOrIdentical).await.unwrap(), receipt("\"retried\""));
         io.close_and_wait().await;
         assert!(db_log.pending.lock().unwrap().is_empty());
     }
@@ -385,7 +386,7 @@ async fn managed_completion_recovers_exact_bytes_or_retires_the_upload() {
     let provider = ControlledStore::new(Hooks { lose_put_reply: true, head_version: Some("confirmed-attempt-version"), ..Default::default() });
     let store = RemoteStore::new_managed(provider.clone(), prefix.clone(), io.clone(), provider.clone())
         .with_s3_versioning(rtdb_types::S3ObjectNamespace { bucket: "objects".into(), endpoint: None, region: None });
-    let recovered = store.write(&key, contents.clone(), rtdb_storage::Precondition::AbsentOrIdentical).await.unwrap().unwrap().into_version().unwrap();
+    let recovered = store.write(&key, contents.clone(), rtdb_store::Precondition::AbsentOrIdentical).await.unwrap().unwrap().into_version().unwrap();
     assert_eq!(recovered.version, "confirmed-attempt-version");
     io.close_and_wait().await;
     assert!(db_log.pending.lock().unwrap().is_empty());
@@ -442,7 +443,7 @@ struct PublicationGate {
 
 #[async_trait]
 impl PublicationLog for PublicationGate {
-    async fn admit(&self, _key: &ObjectKey, _attempt: uuid::Uuid, _upload: &str) -> rtdb_storage::Result<()> {
+    async fn admit(&self, _key: &ObjectKey, _attempt: uuid::Uuid, _upload: &str) -> rtdb_store::Result<()> {
         self.admission.enter().await;
         if self.refused {
             return Err(Error::Task("directory refused the publication".into()));
@@ -450,7 +451,7 @@ impl PublicationLog for PublicationGate {
         Ok(())
     }
 
-    async fn settle(&self, _key: &ObjectKey, _attempt: uuid::Uuid, _upload: &str, submitted: bool) -> rtdb_storage::Result<()> {
+    async fn settle(&self, _key: &ObjectKey, _attempt: uuid::Uuid, _upload: &str, submitted: bool) -> rtdb_store::Result<()> {
         assert_eq!(submitted, !self.refused);
         self.settlements.fetch_add(1, Ordering::SeqCst);
         Ok(())

@@ -30,7 +30,8 @@ use rtdb_testkit::placed::TestCell;
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::{Error as StorageError, ExpectedObject, ObjectKey, ObjectRead, ObjectStore, StoredObject};
+use rtdb_store::{Error as StorageError, ExpectedObject, ObjectKey, ObjectRead, StoredObject};
+use rtdb_storage::ObjectStore;
 use rtdb_storage::ReservedReads;
 use rtdb_types::{Anomaly, MemoryBudget, Timestamp};
 use serde::Serialize;
@@ -414,7 +415,7 @@ struct ScheduledObjects {
 }
 
 impl ScheduledObjects {
-    async fn complete(&self, operation: &str, key: Option<&ObjectKey>) -> rtdb_storage::Result<()> {
+    async fn complete(&self, operation: &str, key: Option<&ObjectKey>) -> rtdb_store::Result<()> {
         let endpoint = key.map_or("objects", |key| {
             let path = key.as_str();
             // An epoch's allocation sequence is stable while its encrypted digest varies by run.
@@ -437,12 +438,12 @@ impl ObjectStore for ScheduledObjects {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
 
-    async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> {
+    async fn head(&self, key: &ObjectKey) -> rtdb_store::Result<StoredObject> {
         self.complete("object.head", Some(key)).await?;
         self.store.head(key).await
     }
 
-    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_storage::Result<Bytes> {
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::Result<Bytes> {
         match read {
             ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
             ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
@@ -457,39 +458,39 @@ impl ObjectStore for ScheduledObjects {
         }
     }
 
-    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_storage::Result<()> {
+    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_store::Result<()> {
         self.store.prefetch_sealed(key, expected).await
     }
 
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
-        -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
+        -> rtdb_store::Result<Option<rtdb_types::PhysicalObjectPublication>> {
         self.complete("object.put", Some(key)).await?;
         let written = self.store.write(key, bytes, precondition).await?;
         self.complete("object.put.reply", Some(key)).await?;
         Ok(written)
     }
 
-    async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_storage::Result<()> {
+    async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_store::Result<()> {
         Err(StorageError::Task(
             "The DST object store accepts only in-memory publications".to_owned(),
         ))
     }
-    async fn put_unit(&self, name: &rtdb_storage::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> {
+    async fn put_unit(&self, name: &rtdb_storage::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> {
         self.complete("object.put", Some(name.key())).await?;
         let stored = self.store.put_unit(name, form, bytes).await?;
         self.complete("object.put.reply", Some(name.key())).await?;
         Ok(stored)
     }
-    async fn put_unit_file(&self, _: &rtdb_storage::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: &Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> {
+    async fn put_unit_file(&self, _: &rtdb_storage::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: &Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> {
         Err(StorageError::Task("The DST object store accepts only in-memory publications".to_owned()))
     }
 
-    async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<StoredObject>> {
+    async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_store::Result<Vec<StoredObject>> {
         self.complete("object.list", directory).await?;
         self.store.list(directory).await
     }
 
-    async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> {
+    async fn delete(&self, key: &ObjectKey) -> rtdb_store::Result<()> {
         self.complete("object.delete", Some(key)).await?;
         self.store.delete(key).await
     }
@@ -512,7 +513,7 @@ impl ReservedReads for ScheduledObjects {
 
 #[async_trait]
 impl rtdb_storage::retirement::Retirement for ScheduledObjects {
-    async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> rtdb_storage::Result<bool> {
+    async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> rtdb_store::Result<bool> {
         self.complete("object.reclaim", Some(key)).await?;
         rtdb_storage::retirement::of(&self.store).reclaim_unreachable_object(key).await
     }

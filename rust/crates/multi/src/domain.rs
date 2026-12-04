@@ -13,10 +13,8 @@ mod storage {
     use rtdb_index::erase_inflight::{ERASE_REWRITE_BOUND, EraseInflight};
     use rtdb_index_catalog::Limits;
     use rtdb_index_meta::FoldMetaLimits;
-    use rtdb_storage::{
-        IoRegion, LocalStore, ObjectKey, ObjectStore, disk_cache::DiskCache,
-        sealing::plaintext_cache::{PlaintextCache, PlaintextCacheConfig, SpillConfig, SystemPageLock},
-    };
+    use rtdb_storage::{IoRegion, LocalStore, ObjectStore, disk_cache::DiskCache, sealing::plaintext_cache::{PlaintextCache, PlaintextCacheConfig, SpillConfig, SystemPageLock}};
+    use rtdb_store::ObjectKey;
     use rtdb_types::{Anomaly, LineageSecrets, MemoryBudget, Result, Timestamp};
 
     use crate::config::{CloudObjects, DomainObjects, NodeConfiguration};

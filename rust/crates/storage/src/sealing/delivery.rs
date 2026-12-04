@@ -18,7 +18,8 @@ use rtdb_types::HostClock;
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, time::Instant};
 
 use super::{ObjectCipher, UnitOperation};
-use crate::{Error, HeldView, IoRegion, ObjectKey, ReadLease, Result};
+use rtdb_store::{Error, ObjectKey, Result};
+use crate::{HeldView, IoRegion, ReadLease};
 
 /// Sample before consulting the key owner. An issuer cannot extend this window
 /// by delaying its reply or by reusing a successful earlier read.
@@ -538,7 +539,7 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for DeliveryIo<W> {
 
 #[cfg(test)]
 mod tests {
-    use crate::ObjectRead;
+    use rtdb_store::ObjectRead;
     use std::sync::atomic::{AtomicI64, Ordering};
 
     use super::*;

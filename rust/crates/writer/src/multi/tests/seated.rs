@@ -1,7 +1,7 @@
 //! The writer on the head register: `open_writer`, `park_cold`, the cold restore and the fork root.
 
 use rtdb_index::placed_roots::{ColdImage, ColdRoot};
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::sync::MutexGuard;
 
 use logkeeper_contract::{

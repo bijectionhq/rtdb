@@ -1,5 +1,5 @@
 use rtdb_types::object_keys::legacy_database_id;
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
@@ -8,10 +8,8 @@ use rtdb_types::object_keys::PhysicalObjectName;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_index_inventory::CatalogTrie;
 use rtdb_index_mask::ErasedSubjects;
-use rtdb_storage::{
-    ObjectKey, ObjectStore, UnitName,
-    sealing::{keyrings::Successor, unit::UnitHeader, view::PatchPage},
-};
+use rtdb_store::ObjectKey;
+use rtdb_storage::{ObjectStore, UnitName, sealing::{keyrings::Successor, unit::UnitHeader, view::PatchPage}};
 use rtdb_types::{Result, StatsSeed, TableRef, Timestamp, Value, kernel::{ObjectName, UnitSeal}};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

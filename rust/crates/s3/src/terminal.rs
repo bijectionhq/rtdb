@@ -1,9 +1,10 @@
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use object_store::path::Path;
 use ring::signature::{ED25519, UnparsedPublicKey};
-use rtdb_storage::{Error, IoRegion, ObjectKey, ObjectStore, remote::RemoteStore};
+use rtdb_store::{Error, ObjectKey};
+use rtdb_storage::{IoRegion, ObjectStore, remote::RemoteStore};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, S3ObjectNamespace};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -238,7 +239,7 @@ mod tests {
                 let store = config.open_cell(&root, &remotes, IoRegion::new()).await.unwrap();
                 assert_eq!(store.read_object(&marker, ObjectRead::Whole).await.unwrap().as_ref(), allocation.as_bytes());
                 let Some(rtdb_types::PhysicalObjectPublication::Terminal(publication)) =
-                    store.write(&object, Bytes::from_static(b"after enrollment"), rtdb_storage::Precondition::AbsentOrIdentical).await.unwrap()
+                    store.write(&object, Bytes::from_static(b"after enrollment"), rtdb_store::Precondition::AbsentOrIdentical).await.unwrap()
                 else { panic!("the terminal provider returned no publication identity"); };
                 assert_eq!(config.enroll_terminal_cell(&remotes, evidence).await.unwrap(), allocation);
                 let release = ObjectKey::new("release").unwrap();

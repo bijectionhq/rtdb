@@ -7,7 +7,8 @@ use crate::{Digest, Edges, DatabaseId, Position};
 use rtdb_types::kernel::Edge;
 use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectPublication, Result};
 
-use rtdb_storage::{ObjectKey, ObjectStore, allocation::{ObjectAllocator, snapshot_file}, ledger::CasOutcome};
+use rtdb_store::ObjectKey;
+use rtdb_storage::{ObjectStore, allocation::{ObjectAllocator, snapshot_file}, ledger::CasOutcome};
 
 use super::ReclamationLedger;
 use rtdb_types::object_keys::legacy_database_id;
@@ -127,7 +128,7 @@ impl AllocationWriter {
             }
         };
         let key = ObjectKey::new(name.to_string())?;
-        let publication = self.objects.write(&key, bytes, rtdb_storage::Precondition::Absent).await?;
+        let publication = self.objects.write(&key, bytes, rtdb_store::Precondition::Absent).await?;
         Ok(StoredAllocation {
             name,
             digest,

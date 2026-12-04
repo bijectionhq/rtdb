@@ -20,7 +20,7 @@
 //! - Each object a pass deletes has every page punctured in its publication keyring, so no copy of it opens once the
 //!   keyring's leases end, and a keyring goes once nothing it covers is left (IDEAL §5, GC step 5).
 
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -30,8 +30,10 @@ use std::{
 use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_index::catalog::{BoundedCatalog, Successors, pages::read::reachable_pages};
-use rtdb_storage::{ObjectKey, ObjectStore};
-use rtdb_storage::{Error as StorageError, sealing::{Passthrough, unit_store::UnitStore}};
+use rtdb_store::ObjectKey;
+use rtdb_storage::ObjectStore;
+use rtdb_store::Error as StorageError;
+use rtdb_storage::sealing::{Passthrough, unit_store::UnitStore};
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
 use rtdb_log::{DatabaseLog, WitnessSource as _};
 use uuid::Uuid;
@@ -735,7 +737,7 @@ impl Reclamation<'_> {
         }
         let bytes = match self.storage.store().read_object(key, ObjectRead::Fresh).await {
             Ok(bytes) => bytes,
-            Err(rtdb_storage::Error::MissingObject(_)) => return Ok(false),
+            Err(rtdb_store::Error::MissingObject(_)) => return Ok(false),
             Err(error) => return Err(error.into()),
         };
         Ok(match rtdb_index::placed_roots::RootObject::decode(&bytes)?.image()?.decode()? {
@@ -1196,8 +1198,8 @@ impl Reclamation<'_> {
         for key in candidates {
             match store.head_fresh(&key).await {
                 // A sealed family's head reads the unit header, so an object that is no unit is present but corrupt.
-                Ok(_) | Err(rtdb_storage::Error::InvalidRange { .. } | rtdb_storage::Error::CorruptUnit { .. }) => strays.push(key),
-                Err(rtdb_storage::Error::MissingObject(_)) => {}
+                Ok(_) | Err(rtdb_store::Error::InvalidRange { .. } | rtdb_store::Error::CorruptUnit { .. }) => strays.push(key),
+                Err(rtdb_store::Error::MissingObject(_)) => {}
                 Err(error) => return Err(error.into()),
             }
         }

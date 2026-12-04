@@ -292,7 +292,8 @@ mod tests {
     use arrow_array::StringArray;
     use bytes::Bytes;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool};
+    use rtdb_store::ObjectKey;
+    use rtdb_storage::{ObjectStore, cache::BufferPool};
     use rtdb_types::{Iid, Interval, Timestamp};
 
     use crate::{

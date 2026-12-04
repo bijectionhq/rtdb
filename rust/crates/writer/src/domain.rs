@@ -3,13 +3,14 @@
 //! The store a `DomainStorage` is given is rooted at `data/<domain>/`. Every object key under it already names the
 //! database id that wrote it, so a fork child reads its parent's objects in place.
 
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::{KeyService, database_keys::DatabaseKeys};
 use rtdb_directory::Registers;
 use rtdb_storage::{read_tiers::ReadTiers, cache::BufferPool, sealing::{Passthrough, keyrings::{LeaseClock, UnitKeyrings}, unit_store::UnitStore}};
-use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_store::ObjectKey;
+use rtdb_storage::ObjectStore;
 use rtdb_types::{Anomaly, Result, Timestamp};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -472,7 +473,7 @@ impl DisposalTombstone {
 
     pub async fn write(store: &dyn ObjectStore, db: Uuid, parent: Option<Uuid>) -> Result<()> {
         let version = Passthrough::tombstone(db, Uuid::new_v4())?;
-        store.write(version.key(), bytes::Bytes::copy_from_slice(parent.unwrap_or(db).as_bytes()), rtdb_storage::Precondition::Absent).await?;
+        store.write(version.key(), bytes::Bytes::copy_from_slice(parent.unwrap_or(db).as_bytes()), rtdb_store::Precondition::Absent).await?;
         Ok(())
     }
 
@@ -490,7 +491,7 @@ impl DisposalTombstone {
                         "rtdb/disposal-tombstone", "A disposal tombstone has a malformed parent id"))?;
                     observed.push(Self { key: object.key, parent: (parent != db).then_some(parent) });
                 }
-                Err(rtdb_storage::Error::MissingObject(_)) => {}
+                Err(rtdb_store::Error::MissingObject(_)) => {}
                 Err(error) => return Err(error.into()),
             }
         }
@@ -511,7 +512,7 @@ pub fn loss_released(db_id: Uuid) -> Result<Passthrough> {
 pub async fn released(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
     match store.read_object(loss_released(db_id)?.key(), ObjectRead::Fresh).await {
         Ok(_) => Ok(true),
-        Err(rtdb_storage::Error::MissingObject(_)) => Ok(false),
+        Err(rtdb_store::Error::MissingObject(_)) => Ok(false),
         Err(error) => Err(error.into()),
     }
 }

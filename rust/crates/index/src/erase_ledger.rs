@@ -6,7 +6,7 @@
 //! by reference; the issuer's erase job reads its own to find what each erase reached in it and in every descendant.
 //! What the erase job records of its own progress beside the ledger is `erase_progress`'s.
 
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
 
 use bytes::Bytes;
@@ -18,7 +18,8 @@ use crate::erase_inflight::EraseInflight;
 use rtdb_index_meta::SourceCursor;
 use rtdb_index_mask::{LineageErasures, ErasedSubjects};
 use rtdb_index_mask::LedgerMark;
-use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_store::ObjectKey;
+use rtdb_storage::ObjectStore;
 use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef, Timestamp, kernel::Pos};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -280,7 +281,7 @@ pub async fn write_revocation(sealing: &dyn ObjectStore, domain: &str, issuer: U
     let mut bytes = Vec::new();
     ciborium::into_writer(&Revocation { groups }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, revocation_key(domain, issuer, position)?, Bytes::from(bytes)).await {
-        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_store::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -331,13 +332,13 @@ pub async fn unlogged_punctures(store: &dyn ObjectStore, domain: &str, issuer: U
 
 pub async fn put_once(sealing: &dyn ObjectStore, key: &ObjectKey) -> Result<()> {
     match put_unit(sealing, key.clone(), Bytes::new()).await {
-        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_store::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
 
 /// Seals `bytes` through `sealing` as the unit at `key`; a retry of the same bytes is a completed write.
-pub async fn put_unit(sealing: &dyn ObjectStore, key: ObjectKey, bytes: Bytes) -> rtdb_storage::Result<()> {
+pub async fn put_unit(sealing: &dyn ObjectStore, key: ObjectKey, bytes: Bytes) -> rtdb_store::Result<()> {
     sealing.put_unit(&UnitName::new(key)?, ObjectForm::Opaque, bytes).await.map(drop)
 }
 
@@ -355,7 +356,7 @@ fn predicate_key(domain: &str, issuer: Uuid, request: [u8; 32]) -> Result<Object
 /// create-only, so a retry's sealing of the same predicate leaves the first standing.
 pub async fn record_predicate(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, request: [u8; 32], sealed: Bytes) -> Result<()> {
     match put_unit(sealing, predicate_key(domain, issuer, request)?, sealed).await {
-        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_store::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -364,7 +365,7 @@ pub async fn record_predicate(sealing: &dyn ObjectStore, domain: &str, issuer: U
 pub async fn sealed_predicate(store: &dyn ObjectStore, domain: &str, issuer: Uuid, request: [u8; 32]) -> Result<Option<Bytes>> {
     match store.read_object(&predicate_key(domain, issuer, request)?, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
-        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+        Err(rtdb_store::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }
@@ -402,7 +403,7 @@ pub async fn record_resolution(
     let mut bytes = Vec::new();
     ciborium::into_writer(&Resolution { iids: iids.iter().map(|iid| iid.0).collect(), cut }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, resolution_key(domain, issuer, position, database, resolver)?, Bytes::from(bytes)).await {
-        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_store::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -464,7 +465,7 @@ pub async fn entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position
 pub async fn written_entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Option<Entry>> {
     match store.read_object(&entry_key(domain, issuer, position)?, ObjectRead::Whole).await {
         Ok(bytes) => ciborium::from_reader(bytes.as_ref()).map(Some).map_err(corrupt),
-        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+        Err(rtdb_store::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }

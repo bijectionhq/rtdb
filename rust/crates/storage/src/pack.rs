@@ -7,7 +7,7 @@ use std::ops::Range;
 use bytes::{Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, ObjectKey};
+use rtdb_store::{Error, ObjectKey};
 use crate::write_vectored::write_all_vectored;
 
 mod extent;

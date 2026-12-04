@@ -10,6 +10,7 @@ publish.workspace = true
 remote = ["rtdb-storage/remote"]
 
 [dependencies]
+rtdb-store.workspace = true
 bytes.workspace = true
 parking_lot.workspace = true
 ring = "0.17"

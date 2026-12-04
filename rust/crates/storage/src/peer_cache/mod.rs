@@ -17,7 +17,7 @@ use bytes::Bytes;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use tokio::sync::Semaphore;
 
-use crate::{ObjectKey, Result};
+use rtdb_store::{ObjectKey, Result};
 
 pub use wire::{MAX_PEER_RANGE_BYTES, PeerConnector, PeerStream, StreamTransport, serve_peer_connection};
 

@@ -32,6 +32,7 @@ MAP = {
     'rtdb-log': ('log', 1, "one database's log: entries, seat, head install, witnessed time"),
     'rtdb-kafka': ('log', 1, 'Kafka log backend and its client stack: properties, providers, TLS, OAuth, HTTP'),
     'rtdb-directory': ('store', 0, 'conditional-put registers; route/name/member/due content is cell'),
+    'rtdb-store': ('store', 0, 'byte-level object names, reads, and errors'),
     'rtdb-storage': ('store', 1, 'object store, caches, sealing and byte registers'),
     'rtdb-crypt': ('keys', 0, 'key generations, envelopes, custody, tokens'),
     'rtdb-fold': ('fold', 0, 'pure fold decisions'),

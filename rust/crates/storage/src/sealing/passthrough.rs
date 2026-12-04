@@ -6,7 +6,8 @@
 use bytes::Bytes;
 use uuid::Uuid;
 
-use crate::{Error, ObjectKey, ObjectStore, Precondition, Result};
+use rtdb_store::{Error, ObjectKey, Precondition, Result};
+use crate::ObjectStore;
 
 /// The roots whose objects are revisions of a replaceable value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

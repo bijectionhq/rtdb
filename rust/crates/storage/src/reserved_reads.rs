@@ -1,12 +1,13 @@
-use crate::ObservedRead;
-use crate::ObjectRead;
+use rtdb_store::ObservedRead;
+use rtdb_store::ObjectRead;
 use std::ops::Range;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 
 use crate::object_store::{ObjectReadAllocation, ReadPriority, ReadReservation, RetainedBytes, ScanFetch, ScanRange, ScanRead, ScanSink};
-use crate::{Error, ObjectKey, ObjectStore, Result};
+use rtdb_store::{Error, ObjectKey, Result};
+use crate::ObjectStore;
 
 /// A store's reads into memory the buffer pool has already charged: whether their bytes may be shared and read in
 /// ranges, what a read must admit before it starts, and the reads that keep that charge with the bytes they return.

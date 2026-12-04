@@ -4,11 +4,12 @@
 //! seal.
 //! The ledger's writer reads none of them.
 
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
-use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_store::ObjectKey;
+use rtdb_storage::ObjectStore;
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -66,8 +67,8 @@ pub(crate) async fn claim_selector(store: &dyn ObjectStore, domain: &str, issuer
     let object = selector_key(domain, issuer, key)?;
     match erase_ledger::put_unit(store, object.clone(), Bytes::copy_from_slice(&digest)).await {
         Ok(()) => Ok(()),
-        Err(rtdb_storage::Error::ConflictingObject(_)) if store.read_object(&object, ObjectRead::Whole).await?.as_ref() == digest => Ok(()),
-        Err(rtdb_storage::Error::ConflictingObject(_)) => Err(Anomaly::new(rtdb_types::AnomalyCategory::Conflict,
+        Err(rtdb_store::Error::ConflictingObject(_)) if store.read_object(&object, ObjectRead::Whole).await?.as_ref() == digest => Ok(()),
+        Err(rtdb_store::Error::ConflictingObject(_)) => Err(Anomaly::new(rtdb_types::AnomalyCategory::Conflict,
             "rtdb/idempotency-key", "The key belongs to an erase of other rows")),
         Err(error) => Err(error.into()),
     }
@@ -87,7 +88,7 @@ fn selections(domain: &str, issuer: Uuid) -> String {
 /// stands.
 pub(crate) async fn record_selection(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8], selection: Bytes) -> Result<()> {
     match erase_ledger::put_unit(sealing, selection_key(domain, issuer, key)?, selection).await {
-        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_store::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -96,7 +97,7 @@ pub(crate) async fn record_selection(sealing: &dyn ObjectStore, domain: &str, is
 pub(crate) async fn selection(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<Bytes>> {
     match store.read_object(&selection_key(domain, issuer, key)?, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
-        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+        Err(rtdb_store::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }
@@ -114,7 +115,7 @@ fn attempt_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
 /// above, create-only: the first attempt's record stands, so a retry looks for a commit from the earliest attempt on.
 pub(crate) async fn record_attempt(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8], from: u64) -> Result<()> {
     match erase_ledger::put_unit(sealing, attempt_key(domain, issuer, key)?, Bytes::copy_from_slice(&from.to_be_bytes())).await {
-        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_store::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -124,7 +125,7 @@ pub(crate) async fn attempt(store: &dyn ObjectStore, domain: &str, issuer: Uuid,
     match store.read_object(&attempt_key(domain, issuer, key)?, ObjectRead::Whole).await {
         Ok(bytes) => <[u8; 8]>::try_from(bytes.as_ref()).map(|from| Some(u64::from_be_bytes(from)))
             .map_err(|_| Anomaly::fault("rtdb/erase-attempt", "An erase attempt's recorded position is not 8 bytes")),
-        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+        Err(rtdb_store::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }
@@ -143,7 +144,7 @@ fn frame_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
 /// through `sealing`, create-only: a racing attempt's record stands.
 pub(crate) async fn record_frame(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8], frame: Bytes) -> Result<()> {
     match erase_ledger::put_unit(sealing, frame_key(domain, issuer, key)?, frame).await {
-        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_store::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -152,7 +153,7 @@ pub(crate) async fn record_frame(sealing: &dyn ObjectStore, domain: &str, issuer
 pub(crate) async fn frame(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<Bytes>> {
     match store.read_object(&frame_key(domain, issuer, key)?, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
-        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+        Err(rtdb_store::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }
@@ -170,7 +171,7 @@ fn seal_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
 /// its segment genesis, through `sealing`, create-only: a racing attempt's record stands, and every retry answers it.
 pub(crate) async fn record_seal(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8], seal: Bytes) -> Result<()> {
     match erase_ledger::put_unit(sealing, seal_key(domain, issuer, key)?, seal).await {
-        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_store::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -179,7 +180,7 @@ pub(crate) async fn record_seal(sealing: &dyn ObjectStore, domain: &str, issuer:
 pub(crate) async fn seal(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<Bytes>> {
     match store.read_object(&seal_key(domain, issuer, key)?, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
-        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+        Err(rtdb_store::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }
@@ -209,7 +210,7 @@ pub(crate) async fn covered(store: &dyn ObjectStore, domain: &str, issuer: Uuid,
 pub(crate) async fn record_covered(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, database: Uuid, through: u64) -> Result<()> {
     let key = ObjectKey::new(format!("{}/{}/{through:016x}", covered_prefix(domain, issuer, position), database.simple()))?;
     match erase_ledger::put_unit(sealing, key, Bytes::new()).await {
-        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_store::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -238,7 +239,7 @@ pub(crate) async fn audited(store: &dyn ObjectStore, domain: &str, issuer: Uuid,
 pub(crate) async fn record_audited(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, name: &str) -> Result<()> {
     let key = ObjectKey::new(format!("{}/{name}", audited_prefix(domain, issuer, position)))?;
     match erase_ledger::put_unit(sealing, key, Bytes::new()).await {
-        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_store::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }

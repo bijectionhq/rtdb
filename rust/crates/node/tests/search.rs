@@ -1,4 +1,4 @@
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 
 use async_trait::async_trait;
@@ -248,7 +248,7 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
     for file in files {
         let [Value::Utf8(key), Value::I64(size)] = file.as_slice() else { panic!("invalid file usage: {file:?}") };
         assert_eq!(expected_files.remove(key), Some(*size));
-        let object = rtdb_storage::ObjectKey::new(key.clone()).unwrap();
+        let object = rtdb_store::ObjectKey::new(key.clone()).unwrap();
         assert_eq!(placed.cell.buffers.object_store().head_fresh(&object).await.unwrap().size, u64::try_from(*size).unwrap());
     }
     assert!(expected_files.is_empty());
@@ -330,7 +330,7 @@ async fn compaction_publishes_each_trie_it_writes_with_its_search_file() {
     let slug = placed.head("xtdb").await.snapshot.table_entry(&docs).unwrap().slug.clone();
     for trie in settled {
         let record = trie.artefacts.iter().find(|record| record.kind() == "search").unwrap_or_else(|| panic!("{} was published without its search file", trie.key));
-        let key = rtdb_storage::ObjectKey::new(slug.artefact_key(&trie.key, "search", &record.artefact_id(), record.definition_version()).unwrap()).unwrap();
+        let key = rtdb_store::ObjectKey::new(slug.artefact_key(&trie.key, "search", &record.artefact_id(), record.definition_version()).unwrap()).unwrap();
         assert!(store.head(&key).await.is_ok(), "{key} was uploaded before the trie was published");
     }
     assert_eq!(ids(rows(session.query_sql("SELECT _id FROM docs WHERE MATCH(body, 'overdue')", vec![]).await.unwrap()).await), (0..20).step_by(2).collect::<Vec<_>>());
@@ -383,7 +383,7 @@ async fn a_dropped_index_leaves_no_search_file_and_no_record_behind() {
     let recorded = artefacts().await;
     assert!(!recorded.is_empty());
     let format = format!("f{}-v", rtdb_search::FORMAT_VERSION);
-    let stray = rtdb_storage::ObjectKey::new(recorded[0].as_str().replace(&format, "f0-v")).unwrap();
+    let stray = rtdb_store::ObjectKey::new(recorded[0].as_str().replace(&format, "f0-v")).unwrap();
     store.put(&stray, b"uploaded by a builder that failed before publishing".to_vec().into()).await.unwrap();
     placed.compact_all("xtdb").await;
     assert!(artefacts().await.contains(&stray), "the lane looks again only when the table's definitions change");
@@ -461,7 +461,7 @@ async fn plain_match_scans_historical_pages_with_independent_recency_order() {
     let table = TableRef::new("public", "docs");
     let entry = snapshot.table_entry(&table).unwrap();
     let history = snapshot.trie_entries(&table).into_iter().find(|trie| trie.key.recency().is_some()).unwrap();
-    let key = rtdb_storage::ObjectKey::new(entry.slug.data_key(&history.key)).unwrap();
+    let key = rtdb_store::ObjectKey::new(entry.slug.data_key(&history.key)).unwrap();
     let lease = placed.cell.buffers.get(&key).await.unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let columns = ["body".to_string()];
@@ -727,7 +727,7 @@ async fn corruption_in_a_scoring_only_page_falls_back_and_queues_repair() {
     let (trie, record) = snapshot.trie_catalog().current_tries(&table).into_iter().find_map(|trie| {
         trie.artefacts.iter().find(|record| record.encoding().ends_with("f13")).map(|record| (trie, record))
     }).unwrap();
-    let key = rtdb_storage::ObjectKey::new(rtdb_format::artefact_keys::recorded_artefact_key(&slug, &trie.key, record).unwrap()).unwrap();
+    let key = rtdb_store::ObjectKey::new(rtdb_format::artefact_keys::recorded_artefact_key(&slug, &trie.key, record).unwrap()).unwrap();
     let store = placed.cell.buffers.object_store();
     let original = store.read_object(&key, ObjectRead::Whole).await.unwrap();
     let trailer = original.len() - 10;
@@ -969,7 +969,7 @@ impl rtdb_query::ScanAccelerator for Answering {
         let Some(answers) = self.inner.match_answers(request, column, query).await? else { return Ok(None) };
         let mut counted = rtdb_query_accelerate::MatchAnswers::default();
         for (key, matches) in answers.iter() {
-            counted.insert(&rtdb_storage::ObjectKey::new(key).unwrap(), Arc::new(Answered { inner: Arc::clone(matches), count: Arc::clone(&self.answered) }));
+            counted.insert(&rtdb_store::ObjectKey::new(key).unwrap(), Arc::new(Answered { inner: Arc::clone(matches), count: Arc::clone(&self.answered) }));
         }
         Ok(Some(counted))
     }
@@ -1225,7 +1225,7 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
                 &rtdb_types::object_keys::entity_history_id(), rtdb_types::object_keys::ENTITY_HISTORY_VERSION).is_some()));
             let plain_snapshot = placed.head("xtdb").await.snapshot;
             let plain_entry = plain_snapshot.table_entry(&plain).unwrap();
-            let primary_meta = rtdb_storage::ObjectKey::new(plain_entry.slug.metadata_key(&plain_tries[0].key)).unwrap();
+            let primary_meta = rtdb_store::ObjectKey::new(plain_entry.slug.metadata_key(&plain_tries[0].key)).unwrap();
             let store = placed.cell.buffers.object_store();
             let metadata = store.read_object(&primary_meta, ObjectRead::Whole).await.unwrap();
             placed.cell.buffers.invalidate(&primary_meta).await.unwrap();
@@ -1282,7 +1282,7 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
 
 #[tokio::test]
 async fn native_search_rebuilds_from_the_retained_log_after_loss_of_postings_and_source_tries() {
-    use rtdb_storage::ObjectKey;
+    use rtdb_store::ObjectKey;
     use rtdb_types::kernel::Pos;
 
     let settings = options();
@@ -1373,7 +1373,7 @@ async fn a_same_commit_reinsert_keeps_only_the_post_erase_search_revision() {
     assert_eq!(ids(rows(session.query_sql(point, vec![]).await.unwrap()).await), [1]);
     assert_eq!(runtime.logical_run_reads(), reads);
     let slug = placed.head("xtdb").await.snapshot.table_entry(&table).unwrap().slug.clone();
-    let page = rtdb_storage::ObjectKey::new(rtdb_format::cow_tree::page_key(
+    let page = rtdb_store::ObjectKey::new(rtdb_format::cow_tree::page_key(
         &rtdb_format::term_directory::page_prefix(&slug), root.digest)).unwrap();
     placed.cell.buffers.invalidate(&page).await.unwrap();
     placed.cell.buffers.object_store().delete(&page).await.unwrap();
@@ -1428,13 +1428,13 @@ async fn check_missing_logical_run_repair() {
     let mut runs: Vec<_> = catalog.search_runs(&table).cloned().collect();
     runs.sort_unstable_by_key(|run| std::cmp::Reverse(run.blocks.len()));
     assert_eq!(runs.len(), 2);
-    let missing = rtdb_storage::ObjectKey::new(runs[0].object_key().unwrap()).unwrap();
+    let missing = rtdb_store::ObjectKey::new(runs[0].object_key().unwrap()).unwrap();
     placed.cell.buffers.invalidate(&missing).await.unwrap();
     placed.cell.buffers.object_store().delete(&missing).await.unwrap();
 
     let uuid_table = TableRef::new("public", "uuid_docs");
     let missing_uuid = catalog.search_runs(&uuid_table).next().unwrap().object_key().unwrap();
-    let missing_uuid = rtdb_storage::ObjectKey::new(missing_uuid).unwrap();
+    let missing_uuid = rtdb_store::ObjectKey::new(missing_uuid).unwrap();
     placed.cell.buffers.invalidate(&missing_uuid).await.unwrap();
     placed.cell.buffers.object_store().delete(&missing_uuid).await.unwrap();
 
@@ -1489,7 +1489,7 @@ async fn check_missing_logical_run_repair() {
     assert_ne!(replacement.object_key().unwrap(), runs[0].object_key().unwrap());
     let directory = repaired.term_directory(&table, &replacement.artefact_id(), replacement.definition_version()).unwrap();
     assert_eq!(directory.runs(), active.len() as i64);
-    assert!(placed.cell.buffers.object_store().head(&rtdb_storage::ObjectKey::new(replacement.object_key().unwrap()).unwrap()).await.is_ok());
+    assert!(placed.cell.buffers.object_store().head(&rtdb_store::ObjectKey::new(replacement.object_key().unwrap()).unwrap()).await.is_ok());
     for (accelerated, oracle) in queries {
         assert_eq!(rows(session.query_sql(accelerated, vec![]).await.unwrap()).await, rows(session.query_sql(oracle, vec![]).await.unwrap()).await);
     }

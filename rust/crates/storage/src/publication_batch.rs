@@ -9,7 +9,8 @@ use std::{
 
 use bytes::Bytes;
 
-use crate::{Error, LocalStore, ObjectKey, Result};
+use rtdb_store::{Error, ObjectKey, Result};
+use crate::LocalStore;
 
 #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
 use crate::{AppleSync, sync_file};

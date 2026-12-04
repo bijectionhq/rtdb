@@ -1,4 +1,4 @@
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log::proto::publication;
@@ -7,7 +7,8 @@ use rtdb_index_inventory::CatalogTrie;
 use rtdb_index::catalog::NoSuccessors;
 use rtdb_index_io::SearchAudit;
 use rtdb_index_mask::ErasedSubjects;
-use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool};
+use rtdb_store::ObjectKey;
+use rtdb_storage::{ObjectStore, cache::BufferPool};
 use rtdb_types::{MemoryBudget, Result, TableRef, kernel::UnitSeal};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -296,7 +297,7 @@ impl<'a> ErasureAudit<'a> {
                     if outside.contains(&page) || !sketches.insert(page.clone()) { continue; }
                     match self.storage.store().read_object(&page, ObjectRead::Whole).await {
                         Ok(_) => audit.sketch_pages += 1,
-                        Err(rtdb_storage::Error::KeyPunctured { .. }) => {}
+                        Err(rtdb_store::Error::KeyPunctured { .. }) => {}
                         Err(error) => return Err(error.into()),
                     }
                 }
@@ -371,7 +372,7 @@ impl<'a> ErasureAudit<'a> {
     async fn opens(&self, object: &ObjectKey) -> Result<bool> {
         match self.storage.store().read_object(object, ObjectRead::Range(0..1)).await {
             Ok(_) => Ok(true),
-            Err(rtdb_storage::Error::KeyPunctured { .. }) => Ok(false),
+            Err(rtdb_store::Error::KeyPunctured { .. }) => Ok(false),
             Err(error) => Err(error.into()),
         }
     }

@@ -14,7 +14,8 @@ use rtdb_index_artefact::{ArtefactStager, StagedDerived, StagingDirectory, stage
 use rtdb_index::artefact::ArtefactBuilder;
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob};
 use rtdb_query::DatabaseSnapshot;
-use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool};
+use rtdb_store::ObjectKey;
+use rtdb_storage::{ObjectStore, cache::BufferPool};
 use rtdb_types::{Anomaly, EventOp, Result, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
 

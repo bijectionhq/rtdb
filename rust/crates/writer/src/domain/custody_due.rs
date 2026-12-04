@@ -6,10 +6,12 @@
 //! Collection executes it once the origin's masking mark names the revocation, so a reader that meets the missing key
 //! finds the revocation explaining it: it destroys the key in the key home, then deletes the record.
 
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use bytes::Bytes;
-use rtdb_storage::{Error as StorageError, sealing::Passthrough};
-use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_store::Error as StorageError;
+use rtdb_storage::sealing::Passthrough;
+use rtdb_store::ObjectKey;
+use rtdb_storage::ObjectStore;
 use rtdb_types::{Anomaly, Result, Timestamp};
 use uuid::Uuid;
 

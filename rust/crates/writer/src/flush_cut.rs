@@ -12,7 +12,8 @@ use rtdb_index::catalog::BoundedCatalog;
 use rtdb_index::{StoredEvent, StoredOperation};
 use rtdb_index_live::{BlockPages, FrozenLive, LiveTable, TableWrite};
 use rtdb_index_live::IndexBatch;
-use rtdb_storage::{ObjectKey, ObjectStore, StoredUnit, UnitName};
+use rtdb_store::ObjectKey;
+use rtdb_storage::{ObjectStore, StoredUnit, UnitName};
 use rtdb_types::object_keys::legacy_database_id;
 use rtdb_temporal::time_map::{
     BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table,
@@ -413,7 +414,7 @@ fn check_cancelled(cancellation: &CancellationToken) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_storage::ObjectRead;
+    use rtdb_store::ObjectRead;
     use super::*;
 
     #[test]

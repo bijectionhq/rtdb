@@ -23,7 +23,7 @@ use ring::{
 };
 use rtdb_types::{MemoryBudget, MemoryReservation, kernel::LineageId};
 
-use crate::{Error, ObjectKey, Result, object_store::sha256};
+use rtdb_store::{Error, ObjectKey, Result, sha256};
 
 /// What an entry's plaintext was opened under, which decides when it must go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

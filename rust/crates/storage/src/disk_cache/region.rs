@@ -6,7 +6,7 @@
 
 use std::{fs::{self, File, OpenOptions}, os::unix::fs::FileExt, path::{Path, PathBuf}};
 
-use crate::{Error, ObjectKey, Result};
+use rtdb_store::{Error, ObjectKey, Result};
 
 const MAGIC: &[u8; 8] = b"RTDBREG3";
 pub(super) const HEADER: u64 = 20;

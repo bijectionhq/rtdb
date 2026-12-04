@@ -19,7 +19,8 @@ use std::sync::{Arc, LazyLock, Weak};
 use bytes::Bytes;
 
 use crate::pack::{PackEntry, PackIndex, PackWriter};
-use crate::{AppleSync, Error, ObjectKey, Result};
+use crate::AppleSync;
+use rtdb_store::{Error, ObjectKey, Result};
 
 pub(crate) const SEGMENT_DIRECTORY: &str = "~segments";
 const SEGMENT_SUFFIX: &str = ".seg";

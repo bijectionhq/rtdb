@@ -11,7 +11,8 @@ use arrow_ipc::{MetadataVersion, reader::FileDecoder};
 use async_lock::OnceCell;
 use parking_lot::Mutex;
 use futures::{StreamExt, TryStreamExt};
-use rtdb_storage::{ObjectKey, cache::BufferPool};
+use rtdb_store::ObjectKey;
+use rtdb_storage::cache::BufferPool;
 use rtdb_types::{MemoryBudget, MemoryReservation, Result};
 use rtdb_types::AnomalyKind;
 

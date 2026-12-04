@@ -7,13 +7,15 @@
 //! has no fork child left whose walk passes through it. Databases born before birth records existed have none, and no
 //! record is backfilled for them.
 
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::{collections::HashMap, future::Future, pin::Pin, sync::{Arc, Mutex}};
 
 use bytes::Bytes;
 use keyhome::LineageSecrets as KeyHomeSecrets;
-use rtdb_storage::{Error as StorageError, sealing::Passthrough};
-use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_store::Error as StorageError;
+use rtdb_storage::sealing::Passthrough;
+use rtdb_store::ObjectKey;
+use rtdb_storage::ObjectStore;
 use rtdb_types::{Anomaly, AnomalyCategory, LineageSecret, LineageSecrets, Result};
 use uuid::Uuid;
 

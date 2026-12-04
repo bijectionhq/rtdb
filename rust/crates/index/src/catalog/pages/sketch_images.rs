@@ -1,12 +1,13 @@
 //! The sketch pages a catalog image names, each as one replica holds it, by table oid.
 
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::OrdMap;
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_storage::{ObjectKey, ObjectStore, UnitName};
+use rtdb_store::ObjectKey;
+use rtdb_storage::{ObjectStore, UnitName};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{ObjectName, ObjectRef}};
 use serde::{Deserialize, Serialize};
 
@@ -223,14 +224,14 @@ pub(super) struct SketchPage {
 /// The sketch page `page`, as this replica holds it, with the sketches it reads there: none where an erase punctured it.
 /// The page is checked against the digest of its bytes as stored, which is what its root commits to.
 async fn read_sketch_page(store: &PageStore, page: PageRef) -> Result<(SketchImage, BTreeMap<String, Vec<u8>>)> {
-    let expected = rtdb_storage::ExpectedObject { sha256: page.digest, length: None };
+    let expected = rtdb_store::ExpectedObject { sha256: page.digest, length: None };
     match store.objects.read_object(&store.key(page)?, ObjectRead::Sealed(&expected)).await {
         Ok(bytes) => {
             let SketchPage { hlls } = decode(&bytes)?;
             if hlls.is_empty() { return Err(corrupt("A sketch page holds no sketch")); }
             Ok((SketchImage::Held { page, bytes }, hlls))
         }
-        Err(rtdb_storage::Error::KeyPunctured { .. }) => Ok((SketchImage::Punctured(page), BTreeMap::new())),
+        Err(rtdb_store::Error::KeyPunctured { .. }) => Ok((SketchImage::Punctured(page), BTreeMap::new())),
         Err(error) => Err(error.into()),
     }
 }

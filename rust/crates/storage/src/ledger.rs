@@ -1,4 +1,4 @@
-use crate::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::{
     fs::{self, File, OpenOptions},
     io::{ErrorKind, Write},
@@ -12,7 +12,8 @@ use fs2::FileExt;
 use parking_lot::Mutex;
 use rtdb_types::{Anomaly, Result};
 
-use crate::{AppleSync, Error, IoRegion, LocalStore, ObjectKey, object_store::sync_publication_parents};
+use crate::{AppleSync, IoRegion, LocalStore, object_store::sync_publication_parents};
+use rtdb_store::{Error, ObjectKey};
 
 
 
@@ -396,7 +397,7 @@ impl Backend for StoreLedger {
         }
         let next = replacement.revision;
         let slot = StoreLedgerRevision(self.key(next)?);
-        let result = match self.store.write(slot.key(), replacement.encode(), crate::Precondition::Absent).await {
+        let result = match self.store.write(slot.key(), replacement.encode(), rtdb_store::Precondition::Absent).await {
             Ok(_) => Ok(true),
             Err(Error::ConflictingObject(_)) => Ok(false),
             Err(error) => Err(error.into()),

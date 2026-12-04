@@ -5,7 +5,8 @@
 use async_trait::async_trait;
 use rtdb_types::{PhysicalObjectPublication, PhysicalObjectVersion, S3ObjectNamespace};
 
-use crate::{ObjectKey, ObjectStore, Result};
+use rtdb_store::{ObjectKey, Result};
+use crate::ObjectStore;
 
 #[async_trait]
 pub trait ProviderPublication: Send + Sync {

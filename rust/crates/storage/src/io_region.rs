@@ -1,4 +1,5 @@
-use crate::{Error, IoClass, IoLane, ReadLease, Result};
+use rtdb_store::{Error, Result};
+use crate::{IoClass, IoLane, ReadLease};
 use parking_lot::Mutex;
 use std::sync::Arc;
 use tokio_util::{
@@ -440,7 +441,7 @@ impl IoRegion {
 
 #[cfg(test)]
 mod tests {
-    use crate::ObjectRead;
+    use rtdb_store::ObjectRead;
     use super::*;
     use std::{future::{Future, poll_fn}, task::Poll};
 
@@ -471,7 +472,8 @@ mod tests {
 
     #[tokio::test]
     async fn separate_provider_regions_for_one_deployment_share_its_request_limit() {
-        use crate::{LocalStore, ObjectKey, ObjectStore};
+        use crate::{LocalStore, ObjectStore};
+        use rtdb_store::ObjectKey;
 
         let lane = IoLane::cell();
         let owner = IoRegion::new();
@@ -507,7 +509,7 @@ mod tests {
         let region = IoRegion::new();
         let owner = Arc::new(String::from("root"));
         let ownership = Arc::downgrade(&owner);
-        let key = crate::ObjectKey::new("blocks/b00.binpb").unwrap();
+        let key = rtdb_store::ObjectKey::new("blocks/b00.binpb").unwrap();
         let (entered, started) = tokio::sync::oneshot::channel();
         let (finish, finished) = std::sync::mpsc::channel();
         let read = {

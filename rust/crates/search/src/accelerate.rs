@@ -17,7 +17,7 @@ use rtdb_index_inventory::TrieState;
 use rtdb_plan::{BinaryOp, Catalog, Expr};
 use rtdb_query::{ScanAccelerator, ScanRequest, ScanSelection};
 use rtdb_query_accelerate::{IidScope, MatchAnswers, PreparedSearchQuery};
-use rtdb_storage::ObjectKey;
+use rtdb_store::ObjectKey;
 use rtdb_text::Query;
 use rtdb_types::{Anomaly, AnomalyCategory, EventOp, Iid, Result, TableRef, TemporalBounds, Timestamp};
 use rtdb_types::AnomalyKind;
@@ -1053,18 +1053,18 @@ mod tests {
 
     #[test]
     fn ranked_file_errors_decline_only_for_budget_missing_or_corrupt_files() {
-        let budget = Anomaly::from(rtdb_storage::Error::MemoryLimit { requested: 16, limit: 8, retained: 8 });
+        let budget = Anomaly::from(rtdb_store::Error::MemoryLimit { requested: 16, limit: 8, retained: 8 });
         assert!(matches!(classify_ranked_file_error(budget), RankedFileAction::ReleaseCacheAndDecline));
 
-        let missing = Anomaly::from(rtdb_storage::Error::MissingObject("search/missing".into()));
+        let missing = Anomaly::from(rtdb_store::Error::MissingObject("search/missing".into()));
         assert!(matches!(classify_ranked_file_error(missing), RankedFileAction::RepairAndDecline));
 
         let corrupt = crate::runtime::corrupt_file("bad footer");
         assert!(matches!(classify_ranked_file_error(corrupt), RankedFileAction::RepairAndDecline));
 
         for propagated in [
-            Anomaly::from(rtdb_storage::Error::PermissionDenied { key: "k".into(), message: "denied".into() }),
-            Anomaly::from(rtdb_storage::Error::ErasedUnderView),
+            Anomaly::from(rtdb_store::Error::PermissionDenied { key: "k".into(), message: "denied".into() }),
+            Anomaly::from(rtdb_store::Error::ErasedUnderView),
             Anomaly::fault("rtdb.search/corrupt-file", "untyped error"),
             search_cancelled(),
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.storage/io", "transient io"),

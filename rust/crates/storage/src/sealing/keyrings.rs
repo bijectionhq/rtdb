@@ -17,7 +17,7 @@ use keyhome::{BootClock, Keyring, KeyringName, Keyrings, Leaf, LineageSecrets};
 pub use keyhome::{L_KEY, LeaseClock, Successor};
 use rtdb_types::kernel::{KeyringId, LineageId, UnitSeal};
 
-use crate::{Error, ObjectKey, Result};
+use rtdb_store::{Error, ObjectKey, Result};
 
 /// `error`, met while sealing or opening `object`, as a storage error.
 pub(crate) fn key_error(object: &ObjectKey, error: keyhome::Error) -> Error {
@@ -299,9 +299,6 @@ impl UnitKeyrings {
         Ok(())
     }
 }
-
-/// The code of [`Error::SuccessorMoved`].
-pub const SUCCESSOR_MOVED: &str = "rtdb.storage/successor-moved";
 
 /// Whether a successor read is served from this node's lease of the keyring, at most [`L_KEY`] old, or read from the
 /// key home past it.

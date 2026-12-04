@@ -1,6 +1,7 @@
 use std::{collections::HashMap, fs::File, os::unix::fs::MetadataExt, path::Path, thread};
 
-use crate::{AppleSync, Error, Result, durability::unsupported_full_sync, sync_file};
+use crate::{AppleSync, durability::unsupported_full_sync, sync_file};
+use rtdb_store::{Error, Result};
 
 use super::{Directory, StagedObject, open_destination_directories};
 

@@ -15,8 +15,10 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_storage::{Error as StorageError, sealing::{Passthrough, unit_store::UploadTag}};
-use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_store::Error as StorageError;
+use rtdb_storage::sealing::{Passthrough, unit_store::UploadTag};
+use rtdb_store::ObjectKey;
+use rtdb_storage::ObjectStore;
 use rtdb_types::{Result, kernel::{KeyringId, LineageId}};
 use uuid::Uuid;
 
@@ -105,7 +107,7 @@ fn parse_ring(text: &str) -> Option<Option<KeyringId>> {
 
 #[async_trait]
 impl UploadTag for WriterUploadTag {
-    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_storage::Result<()> {
+    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_store::Result<()> {
         let epoch = self.epoch.ok_or_else(|| StorageError::Task(format!("{key} is uploaded only under a writer's epoch")))?;
         put_tag(self.store.as_ref(), &tag_key(self.database, TagWriter::Epoch(epoch), Some(ring), key)?).await
     }
@@ -138,7 +140,7 @@ impl EraseUploads {
 
 #[async_trait]
 impl UploadTag for EraseUploads {
-    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_storage::Result<()> {
+    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_store::Result<()> {
         put_tag(self.store.as_ref(), &tag_key(self.issuer, TagWriter::ErasePending, Some(ring), key)?).await?;
         self.uploaded.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((key.clone(), ring));
         Ok(())

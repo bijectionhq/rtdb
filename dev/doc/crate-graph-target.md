@@ -183,6 +183,11 @@ The `rtdb-multi` launcher and `rtdb-ffi` both call this library.
   The scan driver opens pages and coordinates visibility, projections and extensions.
   Moving the driver with its `rtdb-index` dependency into `rtdb-query-scan` adds an edge to the current longest path.
 
+### Store contract values
+
+`rtdb-store` owns object names, preconditions, read requests, provider observations, digests and storage errors in the store band.
+The values are passive and shared by object-store callers and implementations.
+
 ## God objects and the primitives that replace them
 
 Measured at `813756eeed` by counting inherent methods, trait methods, struct fields and parameters outside test modules.

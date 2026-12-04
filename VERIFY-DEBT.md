@@ -153,6 +153,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(plan): own allocation bounds for query plans` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-plan -p rtdb-query -p rtdb-resolve --tests` and `cargo test --locked -p rtdb-query --lib cursor::tests`.
 
 - `refactor(query): move scan identity narrowing below execution` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query --tests` and `cargo test --locked -p rtdb-query-scan --lib identity::tests`.
+- `refactor(store): extract the byte contract values` (codex-split-storage): built: no. Run `cargo check --locked --workspace --all-targets` and `cargo test --locked -p rtdb-store error::tests`.
 
 - `refactor(writer): dissolve the remaining database crate` (codex-dbsplit): built: no. Run `cargo check --locked -p rtdb-writer -p rtdb-erasure -p rtdb-cell -p rtdb-multi -p rtdb-node -p rtdb-server -p rtdb-testkit -p rtdb-e2e --features rtdb-writer/test-util,rtdb-server/multi --tests`, `cargo test --locked -p rtdb-writer --lib tests::seated`, `cargo test --locked -p rtdb-writer --lib tests::suspension`, `cargo test --locked -p rtdb-writer --lib terminal::tests` and `cargo test --locked -p rtdb-erasure --test differential`. Live proof mounts and workflow package filters were re-pointed mechanically.
 - `docs(ordered-index): specify the catalog's erase witness decision` (codex-ordered-inc): documentation only.

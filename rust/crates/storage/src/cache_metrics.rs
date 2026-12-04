@@ -118,7 +118,7 @@ mod tests {
         let budget = CacheBudget::new(1 << 20);
         let registration = register_memory_cache(&registry, &budget).unwrap();
         let store = Arc::new(crate::memory_store::MemoryStore::default());
-        let key = crate::ObjectKey::new("object").unwrap();
+        let key = rtdb_store::ObjectKey::new("object").unwrap();
         crate::ObjectStore::put(store.as_ref(), &key, bytes::Bytes::from_static(b"bytes")).await.unwrap();
         let pool = crate::cache::BufferPool::with_budget(store, Arc::clone(&budget));
         drop(pool.get(&key).await.unwrap());

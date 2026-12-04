@@ -3006,7 +3006,7 @@ mod tests {
         writer.database().lock().await.forks().retained_root(None).await.unwrap();
         writer.transact(erase_note(3, 1), &cancellation).await.unwrap();
         let objects = || async {
-            raw.list(Some(&rtdb_storage::ObjectKey::new("~objects").unwrap())).await.unwrap().into_iter().map(|object| object.key)
+            raw.list(Some(&rtdb_store::ObjectKey::new("~objects").unwrap())).await.unwrap().into_iter().map(|object| object.key)
                 .collect::<BTreeSet<_>>()
         };
         let mut stale = Some(writer.query(latest(), false, Timestamp(10), &cancellation).await.unwrap());

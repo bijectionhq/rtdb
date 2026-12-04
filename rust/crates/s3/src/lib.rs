@@ -11,10 +11,8 @@ use std::sync::Arc;
 use aws_credential_types::provider::SharedCredentialsProvider;
 use object_store::{RetryConfig, StaticCredentialProvider, aws::{AmazonS3Builder, AmazonS3ConfigKey, AwsCredential, S3ConditionalPut, S3CopyIfNotExists}};
 use rtdb_storage::layout::StorageRoot;
-use rtdb_storage::{
-    IoRegion, ObjectKey, ObjectStore,
-    remote::RemoteStore,
-};
+use rtdb_storage::{IoRegion, ObjectStore, remote::RemoteStore};
+use rtdb_store::ObjectKey;
 use rtdb_types::{Anomaly, Result, S3ObjectNamespace};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -392,7 +390,7 @@ fn reserved_terminal_root() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_storage::ObservedRead;
+    use rtdb_store::ObservedRead;
     use super::*;
 
     #[test]

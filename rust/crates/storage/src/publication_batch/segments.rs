@@ -8,7 +8,8 @@ use rtdb_types::HostClock;
 #[cfg(feature = "checkpoint-bench")]
 use tokio::sync::{Semaphore, SemaphorePermit};
 
-use crate::{AppleSync, Error, ObjectKey, Result, pack::{PackWriter, write_buffered_pack}, segments::{SegmentFile, Segments}, sync_file};
+use crate::{AppleSync, pack::{PackWriter, write_buffered_pack}, segments::{SegmentFile, Segments}, sync_file};
+use rtdb_store::{Error, ObjectKey, Result};
 
 use super::{Directory, StagedObject};
 
@@ -239,7 +240,7 @@ fn already_stored(root: &Directory, segments: &Segments, key: &ObjectKey, payloa
 #[cfg(test)]
 mod tests {
     use super::collected_with_block;
-    use crate::ObjectKey;
+    use rtdb_store::ObjectKey;
 
     #[test]
     fn table_blocks_and_the_catalog_are_collected_with_their_block() {

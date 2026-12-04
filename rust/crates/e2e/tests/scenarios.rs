@@ -1,7 +1,7 @@
 //! RTDB Multi on Logkeeper end to end: one cell of Logkeeper's in-process keepers, two nodes, every database act
 //! through the node's lifecycle, every write through `rtdb.v1.Transact`'s serving call and every read through pgwire.
 
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,7 +23,8 @@ use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::seam::ChildWindow;
 use rtdb_cell::wire::{self, Act};
 use rtdb_cell::peer::Verdict;
-use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_store::ObjectKey;
+use rtdb_storage::ObjectStore;
 
 fn docs(rows: &[(i64, &str)]) -> BTreeMap<i64, String> {
     rows.iter().map(|(id, v)| (*id, (*v).to_owned())).collect()

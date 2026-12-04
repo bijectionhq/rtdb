@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use rtdb_format::log::proto::publication;
-use rtdb_storage::{Error, ObjectKey, Result, sealing::view::{PageView, PatchPage}};
+use rtdb_store::{Error, ObjectKey, Result};
+use rtdb_storage::sealing::view::{PageView, PatchPage};
 
 /// `base` read through the overlay a reader's view of a published object records.
 pub fn page_view(base: ObjectKey, overlay: &publication::PageOverlay) -> Result<PageView> {

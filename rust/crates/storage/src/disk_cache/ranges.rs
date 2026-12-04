@@ -11,7 +11,8 @@ use super::{DiskCache, Geometry, MAX_FETCH_BYTES, cache_closed};
 use super::fetch::{Completion, Fetch};
 use super::index::{Index, ReadSource};
 use super::writer::Command;
-use crate::{Error, FrameRange, IoClass, IoRegion, ObjectKey, ObjectStore, ReadPriority, ReadReservation, Result, RetainedBytes, io_region::IoAdmission, object_store::ScanFetch};
+use rtdb_store::{Error, FrameRange, ObjectKey, Result};
+use crate::{IoClass, IoRegion, ObjectStore, ReadPriority, ReadReservation, RetainedBytes, io_region::IoAdmission, object_store::ScanFetch};
 
 #[derive(Default)]
 pub(super) struct FetchCost {

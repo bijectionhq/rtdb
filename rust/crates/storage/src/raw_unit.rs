@@ -6,11 +6,8 @@ use std::path::Path;
 
 use bytes::Bytes;
 
-use crate::{
-    Error, ObjectStore, Result, StoredUnit,
-    object_store::{file_sha256, sha256},
-    sealing::unit_store::UnitName,
-};
+use rtdb_store::{Error, Result, file_sha256, sha256};
+use crate::{ObjectStore, StoredUnit, sealing::unit_store::UnitName};
 
 pub async fn put<S: ObjectStore + ?Sized>(store: &S, name: &UnitName, bytes: Bytes) -> Result<StoredUnit> {
     let stored = StoredUnit { sha256: sha256(&bytes), length: bytes.len() as u64, sealed: None };

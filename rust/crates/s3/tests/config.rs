@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use rtdb_s3::{S3Config, S3Credentials};
-use rtdb_storage::ObjectKey;
+use rtdb_store::ObjectKey;
 
 #[test]
 fn node_local_alias_credentials_resolve_separately_from_options() {

@@ -3,7 +3,8 @@ use std::sync::Arc;
 use crate::{Grant, DatabaseId, erase::CondemnedKey};
 use rtdb_types::{Anomaly, kernel::{KeyName, Settled}};
 
-use rtdb_storage::{Error, ObjectStore, Result};
+use rtdb_store::{Error, Result};
+use rtdb_storage::ObjectStore;
 
 use super::{CommittedGrant, ReclamationLedger, authenticated::refused as refusal, trace::observe_delete};
 

@@ -1,17 +1,11 @@
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log::proto::publication;
 use rtdb_index_inventory::CatalogTrie;
 use rtdb_index::{catalog::NoSuccessors, footprint::PageKind, footprint::Reach, footprint::Site, footprint::footprint};
-use rtdb_storage::{
-    ObjectKey, ObjectStore,
-    sealing::{
-        keyrings::{L_KEY, ObjectErasure, PageSuccessor, PublicationKeys, Puncture, SUCCESSOR_MOVED, Successor},
-        unit_store::UnitStore,
-        view::PageView,
-    },
-};
+use rtdb_store::{ObjectKey, SUCCESSOR_MOVED};
+use rtdb_storage::{ObjectStore, sealing::{keyrings::{L_KEY, ObjectErasure, PageSuccessor, PublicationKeys, Puncture, Successor}, unit_store::UnitStore, view::PageView}};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, kernel::{KeyringId, UnitSeal}};
 use rtdb_log::WitnessSource as _;
 use uuid::Uuid;
@@ -287,7 +281,7 @@ impl<'a> EraseSwap<'a> {
             if outside.contains(&object) || !rtdb_storage::sealing::unit_store::is_unit(&object) { continue; }
             match self.storage.store().read_object(&object, ObjectRead::Whole).await {
                 Ok(_) => {}
-                Err(rtdb_storage::Error::KeyPunctured { .. }) => continue,
+                Err(rtdb_store::Error::KeyPunctured { .. }) => continue,
                 Err(error) => return Err(error.into()),
             }
             let seal = self.storage.units().seal_of(&object).await?;

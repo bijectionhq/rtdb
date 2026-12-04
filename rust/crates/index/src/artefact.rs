@@ -4,7 +4,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope};
 use rtdb_types::object_keys::{ArtefactId, ArtefactOwner, ArtefactPack, TableSlug, TrieKey};
-use rtdb_storage::ObjectKey;
+use rtdb_store::ObjectKey;
 use rtdb_types::{Anomaly, Result, StorageEpoch, StorageVersion, TableRef};
 use tokio_util::sync::CancellationToken;
 

@@ -7,7 +7,8 @@ use std::{
 use fs2::FileExt;
 use uuid::Uuid;
 
-use crate::{AppleSync, Error, Result, sync_directory, sync_file};
+use crate::{AppleSync, sync_directory, sync_file};
+use rtdb_store::{Error, Result};
 
 /// Durable admission and drain under the original Classic object vault.
 pub struct LocalErasureCustody {

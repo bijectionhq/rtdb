@@ -4,7 +4,8 @@ use bytes::Bytes;
 use object_store::{Error as ProviderError, ObjectStore as ProviderStore, ObjectStoreExt, PutMode, PutOptions, UpdateVersion, path::Path};
 use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, Result};
 
-use crate::{IoRegion, ObjectKey, local_catalog::{covers, same_storage, well_formed}};
+use crate::{IoRegion, local_catalog::{covers, same_storage, well_formed}};
+use rtdb_store::ObjectKey;
 
 const MAX_LEDGER_BYTES: usize = 1024 * 1024;
 

@@ -1,7 +1,8 @@
 use std::{sync::Arc, time::Duration};
 
 use keyhome::{BootClock, Key32, KeyBucket, KeyHome, LineageSecrets, MemoryKeyBucket, MemoryKms};
-use rtdb_storage::{Error, Result, sealing::keyrings::{LeaseClock, UnitKeyrings}};
+use rtdb_store::{Error, Result};
+use rtdb_storage::sealing::keyrings::{LeaseClock, UnitKeyrings};
 
 /// Keyrings in a key home held in memory under a KMS held in memory, for tests.
 pub async fn memory_keyrings(clock: Arc<dyn LeaseClock>) -> Result<Arc<UnitKeyrings>> {

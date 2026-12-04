@@ -4,7 +4,6 @@ pub mod cache;
 pub mod catalog_authority;
 pub mod disk_cache;
 pub mod cache_metrics;
-pub mod error;
 mod io_lane;
 pub mod io_region;
 pub mod layout;
@@ -33,14 +32,13 @@ pub use durability::{AppleSync, sync_directory, sync_file};
 #[cfg(feature = "remote")]
 pub mod remote;
 
-pub use error::{Error, LeaseCutoff, Result};
 pub use io_lane::{IoClass, IoLane};
 pub use remote_version_step::valid_object_version;
 pub use io_region::{HeldView, IoRegion};
 pub use read_lease::ReadLease;
 pub use reserved_reads::ReservedReads;
 pub use publication_batch::{LocalPublicationBatch, PreparedLocalObject};
-pub use object_store::{ExpectedObject, FrameRange, LocalFile, LocalFileReader, LocalStore, ObjectKey, ObjectObservation, ObjectRead, ObjectStore, ObjectVersionHold, ObservedRead, Precondition, ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredObject, StoredUnit, ObjectReadAllocation};
+pub use object_store::{LocalFile, LocalFileReader, LocalStore, ObjectStore, ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredUnit, ObjectReadAllocation};
 
 pub const CELL_STORAGE_NAMESPACE_MARKER: &str = "~cell-namespace";
 pub use sealing::unit_store::UnitName;

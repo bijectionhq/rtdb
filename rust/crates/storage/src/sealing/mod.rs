@@ -22,10 +22,8 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_types::Result;
 
-use crate::{
-    Error, ObjectKey, ObjectObservation, ObjectRead, ObjectReadAllocation, ObjectStore, ObservedRead, ReadReservation,
-    RetainedBytes, StoredObject, cache::reserve_read, object_store::{ScanRange, ScanRead},
-};
+use rtdb_store::{Error, ObjectKey, ObjectObservation, ObjectRead, ObservedRead, StoredObject};
+use crate::{ObjectReadAllocation, ObjectStore, ReadReservation, RetainedBytes, cache::reserve_read, object_store::{ScanRange, ScanRead}};
 use crate::cache_metrics::refused_retries;
 use cipher::{
     Cipher,
@@ -38,18 +36,18 @@ pub trait ObjectCipher: Send + Sync {
         &self,
         name: &ObjectKey,
         operation: UnitOperation,
-    ) -> crate::Result<UnitOutput>;
+    ) -> rtdb_store::Result<UnitOutput>;
 
     /// An enclosing provider lease can shorten a unit delivery grant.
     fn delivery_deadline(&self) -> Option<tokio::time::Instant> { None }
 
-    async fn withdraw(&self, _name: &ObjectKey) -> crate::Result<()> {
+    async fn withdraw(&self, _name: &ObjectKey) -> rtdb_store::Result<()> {
         Err(Error::Closed(
             "The object cipher has no Classic withdrawal authority".into(),
         ))
     }
 
-    async fn withdraw_all(&self, names: &[ObjectKey]) -> crate::Result<()> {
+    async fn withdraw_all(&self, names: &[ObjectKey]) -> rtdb_store::Result<()> {
         for name in names { self.withdraw(name).await?; }
         Ok(())
     }
@@ -82,7 +80,7 @@ impl UnitOperation {
         }
     }
 
-    pub fn apply(self, key: &Cipher, name: &ObjectKey) -> crate::Result<UnitOutput> {
+    pub fn apply(self, key: &Cipher, name: &ObjectKey) -> rtdb_store::Result<UnitOutput> {
         match self {
             Self::Grant => Ok(UnitOutput::Granted),
             Self::Seal(body) => key.seal_object(name, &body).map(UnitOutput::Bytes),
@@ -130,7 +128,7 @@ impl UnitOperation {
         }
     }
 
-    pub async fn apply_async(self, key: &Cipher, name: &ObjectKey) -> crate::Result<UnitOutput> {
+    pub async fn apply_async(self, key: &Cipher, name: &ObjectKey) -> rtdb_store::Result<UnitOutput> {
         let mut operation = self;
         let mut logical_name = None;
         while let Self::AtLogicalName(logical, inner) = operation {
@@ -154,21 +152,21 @@ pub enum UnitOutput {
 }
 
 impl UnitOutput {
-    fn matches(self) -> crate::Result<bool> {
+    fn matches(self) -> rtdb_store::Result<bool> {
         match self {
             Self::Matches(matches) => Ok(matches),
             _ => Err(Error::Task("Expected a sealed object comparison".into())),
         }
     }
 
-    pub fn bytes(self) -> crate::Result<Bytes> {
+    pub fn bytes(self) -> rtdb_store::Result<Bytes> {
         match self {
             Self::Bytes(bytes) => Ok(bytes),
             _ => Err(Error::Task("Expected unit bytes".into())),
         }
     }
 
-    fn granted(self) -> crate::Result<(Option<tokio::time::Instant>, Option<Arc<dyn Send + Sync>>)> {
+    fn granted(self) -> rtdb_store::Result<(Option<tokio::time::Instant>, Option<Arc<dyn Send + Sync>>)> {
         match self {
             Self::Granted => Ok((None, None)),
             Self::HeldGrant { until, custody } => Ok((until, Some(custody))),
@@ -176,7 +174,7 @@ impl UnitOutput {
         }
     }
 
-    pub fn header(self) -> crate::Result<FramedObject> {
+    pub fn header(self) -> rtdb_store::Result<FramedObject> {
         match self {
             Self::Header(header) => Ok(header),
             _ => Err(Error::Task("Expected a sealed unit header".into())),
@@ -236,17 +234,17 @@ impl EncryptingStore {
         self.published.as_ref().filter(|scope| scope.applies(key))
     }
 
-    fn sealed_size(&self, key: &ObjectKey, length: usize) -> crate::Result<usize> {
+    fn sealed_size(&self, key: &ObjectKey, length: usize) -> rtdb_store::Result<usize> {
         object::sealed_size(key, length)?.checked_add(self.publication(key).map_or(0, |_| PUBLICATION_ID_BYTES))
             .ok_or_else(|| Error::Task("Sealed publication length overflow".into()))
     }
 
-    fn plain(&self, stored: StoredObject) -> crate::Result<StoredObject> {
+    fn plain(&self, stored: StoredObject) -> rtdb_store::Result<StoredObject> {
         let overhead = self.publication(&stored.key).map_or(0, |_| PUBLICATION_ID_BYTES as u64);
         let body = stored.size.checked_sub(overhead).ok_or_else(|| Error::ConflictingObject(stored.key.to_string()))?;
         Ok(StoredObject { size: object::plaintext_size(&stored.key, body)?, ..stored })
     }
-    async fn crypt(&self, name: &ObjectKey, operation: UnitOperation) -> crate::Result<UnitOutput> {
+    async fn crypt(&self, name: &ObjectKey, operation: UnitOperation) -> rtdb_store::Result<UnitOutput> {
         match &self.keys {
             ObjectKeys::Deployment { cipher, delivery } => {
                 let reads_plaintext = !operation.provisions();
@@ -265,7 +263,7 @@ impl EncryptingStore {
         }
     }
 
-    async fn seal(&self, key: &ObjectKey, plaintext: Bytes) -> crate::Result<Bytes> {
+    async fn seal(&self, key: &ObjectKey, plaintext: Bytes) -> rtdb_store::Result<Bytes> {
         if let Some(publication) = self.publication(key) {
             return publication.seal(key, plaintext).await;
         }
@@ -274,14 +272,14 @@ impl EncryptingStore {
             .bytes()
     }
 
-    async fn open(&self, key: &ObjectKey, sealed: Bytes) -> crate::Result<Bytes> {
+    async fn open(&self, key: &ObjectKey, sealed: Bytes) -> rtdb_store::Result<Bytes> {
         if let Some(publication) = self.publication(key) {
             return publication.open(key, sealed).await;
         }
         self.crypt(key, UnitOperation::Open(sealed)).await?.bytes()
     }
 
-    async fn open_retained(&self, key: &ObjectKey, sealed: RetainedBytes) -> crate::Result<Bytes> {
+    async fn open_retained(&self, key: &ObjectKey, sealed: RetainedBytes) -> rtdb_store::Result<Bytes> {
         if let Some(publication) = self.publication(key) {
             return publication.open_retained(key, sealed).await;
         }
@@ -292,7 +290,7 @@ impl EncryptingStore {
     /// Only an object sealed under this store's own keys can read as identical: one stored unsealed, under keys
     /// retired or destroyed, or that does not open refuses with an incident ([`refused_retry`]), and one sealed for
     /// another publication origin is a conflict.
-    async fn existing_for_put(&self, key: &ObjectKey) -> crate::Result<Option<Bytes>> {
+    async fn existing_for_put(&self, key: &ObjectKey) -> rtdb_store::Result<Option<Bytes>> {
         let sealed = match self.inner.read_object(key, ObjectRead::Fresh).await {
             Ok(sealed) => sealed,
             Err(Error::MissingObject(_)) => return Ok(None),
@@ -308,7 +306,7 @@ impl EncryptingStore {
         self.open(key, sealed).await.map(Some).map_err(|error| refused_retry(key, error))
     }
 
-    async fn seal_missing(&self, key: &ObjectKey, bytes: Bytes) -> crate::Result<Option<Bytes>> {
+    async fn seal_missing(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_store::Result<Option<Bytes>> {
         match self.existing_for_put(key).await? {
             Some(existing) if existing == bytes => Ok(None),
             Some(_) => Err(Error::ConflictingObject(key.to_string())),
@@ -318,7 +316,7 @@ impl EncryptingStore {
 
     async fn put_framed_file(
         &self, key: &ObjectKey, source: &Path, with_publication: bool,
-    ) -> crate::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+    ) -> rtdb_store::Result<Option<rtdb_types::PhysicalObjectPublication>> {
         let source = source.to_path_buf();
         let file = tokio::task::spawn_blocking(move || object::prepare_file(source))
             .await.map_err(|error| Error::Task(error.to_string()))??;
@@ -326,14 +324,14 @@ impl EncryptingStore {
     }
 
     async fn put_prepared_file(&self, key: &ObjectKey, file: object::PreparedFile, with_publication: bool)
-        -> crate::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        -> rtdb_store::Result<Option<rtdb_types::PhysicalObjectPublication>> {
         use object::PreparedFile;
 
         let file = match file {
             PreparedFile::Framed(file) => file,
             PreparedFile::Buffered(body) => {
                 return if with_publication {
-                    self.write(key, body, crate::Precondition::AbsentOrIdentical).await
+                    self.write(key, body, rtdb_store::Precondition::AbsentOrIdentical).await
                 } else {
                     self.put(key, body).await.map(|()| None)
                 };
@@ -353,7 +351,7 @@ impl EncryptingStore {
             None => self.crypt(key, UnitOperation::SealFile { prefix: Bytes::new(), file }).await?.bytes()?,
         };
         let written = if with_publication {
-            self.inner.write(key, sealed.clone(), crate::Precondition::AbsentOrIdentical).await
+            self.inner.write(key, sealed.clone(), rtdb_store::Precondition::AbsentOrIdentical).await
         } else {
             self.inner.put(key, sealed.clone()).await.map(|()| None)
         };
@@ -388,7 +386,7 @@ impl EncryptingStore {
     async fn read_scan_group(
         &self, key: &ObjectKey, length: u64, priority: crate::ReadPriority,
         memory: &Arc<rtdb_types::MemoryBudget>, pages: &[ScanRange],
-    ) -> crate::Result<RetainedBytes> {
+    ) -> rtdb_store::Result<RetainedBytes> {
         let start = pages.first().expect("nonempty scan group").range.start;
         let end = pages.last().expect("nonempty scan group").range.end;
         for page in pages { page.reservation.check_range(&page.range)?; }
@@ -407,7 +405,7 @@ impl EncryptingStore {
     async fn read_published_frames(
         &self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
         range: Range<u64>, reservation: ReadReservation, priority: crate::ReadPriority,
-    ) -> crate::Result<RetainedBytes> {
+    ) -> rtdb_store::Result<RetainedBytes> {
         reservation.check_range(&range)?;
         if range.end > length {
             return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
@@ -466,7 +464,7 @@ impl EncryptingStore {
         &self,
         key: &ObjectKey,
         range: Range<u64>,
-    ) -> crate::Result<ObjectObservation<Bytes>> {
+    ) -> rtdb_store::Result<ObjectObservation<Bytes>> {
         use object::SEALED_HEADER_BYTES;
 
         let head = self.inner.observe_head(key).await?;
@@ -515,7 +513,7 @@ impl EncryptingStore {
     }
 }
 
-fn frame_window(key: &ObjectKey, plaintext: Bytes, range: &Range<u64>) -> crate::Result<Bytes> {
+fn frame_window(key: &ObjectKey, plaintext: Bytes, range: &Range<u64>) -> rtdb_store::Result<Bytes> {
     let start = range.start as usize % object::FRAME_BYTES;
     let end = start + (range.end - range.start) as usize;
     if start == 0 && end == plaintext.len() { return Ok(plaintext); }
@@ -551,7 +549,7 @@ impl EncryptingStore {
         &self,
         key: &ObjectKey,
         length: usize,
-    ) -> crate::Result<ObjectObservation<Bytes>> {
+    ) -> rtdb_store::Result<ObjectObservation<Bytes>> {
         let exact = self.sealed_size(key, length)?;
         let observed = self.inner.observe_object(key, ObservedRead::Exact(exact)).await?;
         Ok(ObjectObservation {
@@ -559,7 +557,7 @@ impl EncryptingStore {
             version: observed.version,
         })
     }
-    async fn plain_range(&self, key: &ObjectKey, range: Range<u64>) -> crate::Result<Bytes> {
+    async fn plain_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_store::Result<Bytes> {
         if object::framed(key) {
             return Ok(self.observe_plain_range(key, range).await?.value);
         }
@@ -579,7 +577,7 @@ impl EncryptingStore {
         &self,
         key: &ObjectKey,
         range: Range<u64>,
-    ) -> crate::Result<ObjectObservation<Bytes>> {
+    ) -> rtdb_store::Result<ObjectObservation<Bytes>> {
         if object::framed(key) {
             if !self.supports_scan_ranges(key) {
                 return Err(Error::Closed(
@@ -618,16 +616,16 @@ impl ObjectStore for EncryptingStore {
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { Some(self) }
     fn apple_sync(&self) -> crate::AppleSync { self.inner.apple_sync() }
-    async fn head(&self, key: &ObjectKey) -> crate::Result<StoredObject> {
+    async fn head(&self, key: &ObjectKey) -> rtdb_store::Result<StoredObject> {
         self.inner.head(key).await.and_then(|stored| self.plain(stored))
     }
-    async fn head_fresh(&self, key: &ObjectKey) -> crate::Result<StoredObject> {
+    async fn head_fresh(&self, key: &ObjectKey) -> rtdb_store::Result<StoredObject> {
         self.inner.head_fresh(key).await.and_then(|stored| self.plain(stored))
     }
     async fn observe_head(
         &self,
         key: &ObjectKey,
-    ) -> crate::Result<ObjectObservation<StoredObject>> {
+    ) -> rtdb_store::Result<ObjectObservation<StoredObject>> {
         let observed = self.inner.observe_head(key).await?;
         Ok(ObjectObservation {
             value: self.plain(observed.value)?,
@@ -636,7 +634,7 @@ impl ObjectStore for EncryptingStore {
     }
 
     /// This store authenticates and decrypts the stored bytes when it opens an object.
-    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> crate::Result<Bytes> {
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::Result<Bytes> {
         match read {
             ObjectRead::Whole | ObjectRead::Sealed(_) => self.open(key, self.inner.read_object(key, ObjectRead::Whole).await?).await,
             ObjectRead::Expecting(sha256) => crate::object_store::read_expecting(self, key, sha256).await,
@@ -648,14 +646,14 @@ impl ObjectStore for EncryptingStore {
             ObjectRead::Range(range) => self.plain_range(key, range).await,
         }
     }
-    async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> crate::Result<ObjectObservation<Bytes>> {
+    async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> rtdb_store::Result<ObjectObservation<Bytes>> {
         match read {
             ObservedRead::Exact(length) => self.observe_exact(key, length).await,
             ObservedRead::Range(range) => self.observe_plain_range(key, range).await,
         }
     }
 
-    async fn put_file(&self, key: &ObjectKey, source: &Path) -> crate::Result<()> {
+    async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_store::Result<()> {
         if object::framed(key) {
             return self.put_framed_file(key, source, false).await.map(|_| ());
         }
@@ -664,16 +662,16 @@ impl ObjectStore for EncryptingStore {
             .map_err(|error| Error::Task(format!("cannot read {}: {error}", source.display())))?;
         self.put(key, Bytes::from(bytes)).await
     }
-    async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
 
     async fn write(
         &self,
         key: &ObjectKey,
         bytes: Bytes,
-        precondition: crate::Precondition,
-    ) -> crate::Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        if precondition == crate::Precondition::Absent {
+        precondition: rtdb_store::Precondition,
+    ) -> rtdb_store::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        if precondition == rtdb_store::Precondition::Absent {
             return self.inner.write(key, self.seal(key, bytes).await?, precondition).await;
         }
         let sealed = if matches!(&self.keys, ObjectKeys::Units(_)) {
@@ -695,16 +693,16 @@ impl ObjectStore for EncryptingStore {
         &self,
         key: &ObjectKey,
         source: &Path,
-    ) -> crate::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+    ) -> rtdb_store::Result<Option<rtdb_types::PhysicalObjectPublication>> {
         if object::framed(key) {
             return self.put_framed_file(key, source, true).await;
         }
         let bytes = tokio::fs::read(source)
             .await
             .map_err(|error| Error::Task(format!("cannot read {}: {error}", source.display())))?;
-        self.write(key, Bytes::from(bytes), crate::Precondition::AbsentOrIdentical).await
+        self.write(key, Bytes::from(bytes), rtdb_store::Precondition::AbsentOrIdentical).await
     }
-    async fn list(&self, directory: Option<&ObjectKey>) -> crate::Result<Vec<StoredObject>> {
+    async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_store::Result<Vec<StoredObject>> {
         self.inner
             .list(directory)
             .await?
@@ -712,10 +710,10 @@ impl ObjectStore for EncryptingStore {
             .map(|stored| self.plain(stored))
             .collect()
     }
-    async fn delete(&self, key: &ObjectKey) -> crate::Result<()> {
+    async fn delete(&self, key: &ObjectKey) -> rtdb_store::Result<()> {
         self.inner.delete(key).await
     }
-    async fn forget(&self, key: &ObjectKey) -> crate::Result<()> {
+    async fn forget(&self, key: &ObjectKey) -> rtdb_store::Result<()> {
         self.inner.forget(key).await
     }
 }
@@ -725,10 +723,10 @@ impl crate::provider_publication::ProviderPublication for EncryptingStore {
     fn s3_publication_address(&self, key: &ObjectKey) -> Option<(rtdb_types::S3ObjectNamespace, String)> {
         crate::provider_publication::of(&*self.inner).s3_publication_address(key)
     }
-    async fn retirement_version(&self, key: &ObjectKey) -> crate::Result<Option<rtdb_types::PhysicalObjectVersion>> {
+    async fn retirement_version(&self, key: &ObjectKey) -> rtdb_store::Result<Option<rtdb_types::PhysicalObjectVersion>> {
         crate::provider_publication::of(&*self.inner).retirement_version(key).await
     }
-    async fn retirement_publication(&self, key: &ObjectKey) -> crate::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+    async fn retirement_publication(&self, key: &ObjectKey) -> rtdb_store::Result<Option<rtdb_types::PhysicalObjectPublication>> {
         crate::provider_publication::of(&*self.inner).retirement_publication(key).await
     }
 }
@@ -771,7 +769,7 @@ impl ReservedReads for EncryptingStore {
         &self,
         key: &ObjectKey,
         length: usize,
-    ) -> crate::Result<ObjectReadAllocation> {
+    ) -> rtdb_store::Result<ObjectReadAllocation> {
         let sealed = self.sealed_size(key, length)?;
         let source = self.inner.reserved_reads().whole_object_allocation(key, sealed)?;
         let scratch_bytes = source
@@ -787,7 +785,7 @@ impl ReservedReads for EncryptingStore {
         &self,
         key: &ObjectKey,
         mut reservation: ReadReservation,
-    ) -> crate::Result<RetainedBytes> {
+    ) -> rtdb_store::Result<RetainedBytes> {
         if !reservation.covers(&ObjectReadAllocation {
             retained_bytes: reservation.length(),
             scratch_bytes: 0,
@@ -811,7 +809,7 @@ impl ReservedReads for EncryptingStore {
         &self,
         key: &ObjectKey,
         length: usize,
-    ) -> crate::Result<ObjectReadAllocation> {
+    ) -> rtdb_store::Result<ObjectReadAllocation> {
         let sealed = self.sealed_size(key, length)?;
         let scratch_bytes = sealed
             .checked_mul(3)
@@ -826,7 +824,7 @@ impl ReservedReads for EncryptingStore {
         key: &ObjectKey,
         range: Range<u64>,
         reservation: ReadReservation,
-    ) -> crate::Result<RetainedBytes> {
+    ) -> rtdb_store::Result<RetainedBytes> {
         if object::framed(key) {
             return self.get_reserved_scan_range(key, range, reservation).await;
         }
@@ -838,7 +836,7 @@ impl ReservedReads for EncryptingStore {
         &self,
         key: &ObjectKey,
         length: usize,
-    ) -> crate::Result<ObjectReadAllocation> {
+    ) -> rtdb_store::Result<ObjectReadAllocation> {
         let overflow = || Error::Task("Encrypted range allocation size overflow".into());
         if !object::framed(key) {
             return Ok(ObjectReadAllocation {
@@ -864,7 +862,7 @@ impl ReservedReads for EncryptingStore {
         key: &ObjectKey,
         range: Range<u64>,
         reservation: ReadReservation,
-    ) -> crate::Result<RetainedBytes> {
+    ) -> rtdb_store::Result<RetainedBytes> {
         reservation.check_range(&range)?;
         if !self.supports_scan_ranges(key)
             || !reservation.covers(&self.scan_range_allocation(key, reservation.length())?)
@@ -878,7 +876,7 @@ impl ReservedReads for EncryptingStore {
     }
     async fn get_reserved_scan_range_with_length(
         &self, key: &ObjectKey, length: u64, range: Range<u64>, reservation: ReadReservation,
-    ) -> crate::Result<RetainedBytes> {
+    ) -> rtdb_store::Result<RetainedBytes> {
         if object::primary_data(key.as_str()) || range.start == 0 && object::run_index(key.as_str()) {
             return self.read_published_frames(key, length, None, range, reservation, crate::ReadPriority::Interactive).await;
         }
@@ -890,7 +888,7 @@ impl ReservedReads for EncryptingStore {
     async fn get_reserved_versioned_scan_range(
         &self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion, length: u64,
         range: Range<u64>, reservation: ReadReservation,
-    ) -> crate::Result<RetainedBytes> {
+    ) -> rtdb_store::Result<RetainedBytes> {
         if object::primary_data(key.as_str()) || range.start == 0 && object::run_index(key.as_str()) {
             return self.read_published_frames(key, length, Some(version), range, reservation, crate::ReadPriority::Interactive).await;
         }
@@ -905,7 +903,7 @@ impl ReservedReads for EncryptingStore {
         reservation.finish(observed.value)
     }
     fn get_reserved_scan_ranges(self: Arc<Self>, read: ScanRead)
-        -> futures::stream::BoxStream<'static, crate::Result<RetainedBytes>> {
+        -> futures::stream::BoxStream<'static, rtdb_store::Result<RetainedBytes>> {
         use futures::{StreamExt, TryStreamExt};
         let ScanRead { priority, key, length, version, ranges, query_memory } = read;
         let memory = query_memory.filter(|_| priority == crate::ReadPriority::Scan && version.is_none()
@@ -962,7 +960,7 @@ impl ReservedReads for EncryptingStore {
     async fn get_reserved_exact_scan_range(
         &self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
         range: Range<u64>, reservation: ReadReservation, priority: crate::ReadPriority,
-    ) -> crate::Result<RetainedBytes> {
+    ) -> rtdb_store::Result<RetainedBytes> {
         if object::primary_data(key.as_str()) || range.start == 0 && object::run_index(key.as_str()) {
             return self.read_published_frames(key, length, version, range, reservation, priority).await;
         }
@@ -979,7 +977,7 @@ impl crate::retirement::Retirement for EncryptingStore {
         crate::retirement::of(self.inner.as_ref()).ledger()
     }
 
-    async fn delete_versions(&self, key: &ObjectKey, observer: crate::retirement::DeletionObserver) -> crate::Result<rtdb_types::kernel::Settled> {
+    async fn delete_versions(&self, key: &ObjectKey, observer: crate::retirement::DeletionObserver) -> rtdb_store::Result<rtdb_types::kernel::Settled> {
         crate::retirement::of(self.inner.as_ref()).delete_versions(key, observer).await
     }
 }
@@ -989,7 +987,7 @@ mod tests {
     use super::*;
     use crate::ReservedReads;
     use crate::memory_store::MemoryStore;
-    use crate::{ExpectedObject};
+    use rtdb_store::ExpectedObject;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[derive(Default)]
@@ -1005,12 +1003,12 @@ mod tests {
     impl ObjectStore for MeasuredStore {
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-        async fn head(&self, key: &ObjectKey) -> crate::Result<StoredObject> {
+        async fn head(&self, key: &ObjectKey) -> rtdb_store::Result<StoredObject> {
             self.heads.fetch_add(1, Ordering::Relaxed);
             self.inner.head(key).await
         }
-        async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> crate::Result<()> { self.inner.prefetch_sealed(key, expected).await }
-        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> crate::Result<Bytes> {
+        async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_store::Result<()> { self.inner.prefetch_sealed(key, expected).await }
+        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::Result<Bytes> {
             match read {
                 ObjectRead::Range(range) => {
                     self.ranges.lock().unwrap().push(range.clone());
@@ -1024,8 +1022,8 @@ mod tests {
                 }
             }
         }
-        async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: crate::Precondition)
-            -> crate::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
+            -> rtdb_store::Result<Option<rtdb_types::PhysicalObjectPublication>> {
             let racing_body = self.racing_body.lock().unwrap().take();
             if let Some(racing_body) = racing_body {
                 self.inner.put(key, racing_body).await?;
@@ -1033,15 +1031,15 @@ mod tests {
             }
             self.inner.write(key, bytes, precondition).await
         }
-        async fn put_file(&self, key: &ObjectKey, source: &Path) -> crate::Result<()> {
+        async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_store::Result<()> {
             self.inner.put_file(key, source).await
         }
-        async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
-        async fn list(&self, directory: Option<&ObjectKey>) -> crate::Result<Vec<StoredObject>> {
+        async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
+        async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_store::Result<Vec<StoredObject>> {
             self.inner.list(directory).await
         }
-        async fn delete(&self, key: &ObjectKey) -> crate::Result<()> {
+        async fn delete(&self, key: &ObjectKey) -> rtdb_store::Result<()> {
             self.inner.delete(key).await
         }
     }
@@ -1057,7 +1055,7 @@ mod tests {
 
     #[async_trait]
     impl ObjectCipher for MeasuredCipher {
-        async fn operate(&self, name: &ObjectKey, operation: UnitOperation) -> crate::Result<UnitOutput> {
+        async fn operate(&self, name: &ObjectKey, operation: UnitOperation) -> rtdb_store::Result<UnitOutput> {
             let opens_frames = matches!(&operation, UnitOperation::Frames(..));
             let result = operation.apply(&self.cipher, name)?;
             if opens_frames && let UnitOutput::Bytes(bytes) = &result {
@@ -1074,7 +1072,7 @@ mod tests {
 
     #[async_trait]
     impl ObjectCipher for RetirableCipher {
-        async fn operate(&self, name: &ObjectKey, operation: UnitOperation) -> crate::Result<UnitOutput> {
+        async fn operate(&self, name: &ObjectKey, operation: UnitOperation) -> rtdb_store::Result<UnitOutput> {
             if self.retired.load(Ordering::Relaxed) && !operation.provisions() {
                 return Err(Error::KeyPunctured { key: name.to_string() });
             }
@@ -1144,7 +1142,7 @@ mod tests {
                 let reservation = reserve_read(bytes, allocation, |bytes| memory.reserve(bytes)
                     .map_err(|error| Error::Task(error.to_string())))?;
                 Ok(ScanRange { range: range.clone(), reservation, digest: None })
-            }).collect::<crate::Result<Vec<_>>>()?;
+            }).collect::<rtdb_store::Result<Vec<_>>>()?;
             let pages = Arc::clone(&store).get_reserved_scan_ranges(ScanRead {
                 priority: crate::ReadPriority::Scan, key: key.clone(), length, version: None, ranges: requests,
                 query_memory: Some(Arc::clone(&memory)),

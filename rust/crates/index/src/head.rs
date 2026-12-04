@@ -355,7 +355,7 @@ fn scan_tries(tries: &TableTries, meta: &FoldMeta) -> Result<Vec<CatalogTrie>> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_storage::ObjectRead;
+    use rtdb_store::ObjectRead;
     use std::collections::BTreeMap;
 
     use rtdb_columnar::MemoryBudget;
@@ -581,7 +581,7 @@ mod tests {
 
     /// The `Publish` of a rewrite of `docs`' flushed file that masks the erase at 5, whose one output holds the rows
     /// `ids`, with the output's sealed meta file stored under its key; and that key.
-    async fn masked_rewrite(store: &Arc<dyn ObjectStore>, ids: &[i64]) -> (CatalogEvent, rtdb_storage::ObjectKey) {
+    async fn masked_rewrite(store: &Arc<dyn ObjectStore>, ids: &[i64]) -> (CatalogEvent, rtdb_store::ObjectKey) {
         use sha2::Digest as _;
 
         let events: Vec<_> = ids.iter().map(|id| event(&docs(), *id)).collect();
@@ -591,7 +591,7 @@ mod tests {
         metadata.write_leaf(&page).unwrap();
         let bytes = metadata.finish().unwrap().0.write().unwrap();
         let (data, meta) = (allocated(20), allocated(21));
-        let key = rtdb_storage::ObjectKey::new(rtdb_types::object_keys::published_object_key(meta).unwrap()).unwrap();
+        let key = rtdb_store::ObjectKey::new(rtdb_types::object_keys::published_object_key(meta).unwrap()).unwrap();
         let digest: [u8; 32] = sha2::Sha256::digest(&bytes).into();
         let length = bytes.len() as u64;
         store.put(&key, bytes.into()).await.unwrap();

@@ -391,7 +391,7 @@ impl SearchFile {
         Self::open(source, columns)
     }
 
-    pub(crate) async fn open_remote(storage: &Arc<rtdb_storage::cache::BufferPool>, key: &rtdb_storage::ObjectKey,
+    pub(crate) async fn open_remote(storage: &Arc<rtdb_storage::cache::BufferPool>, key: &rtdb_store::ObjectKey,
         footer: &FooterLocator, columns: &[String]) -> Result<Self> {
         Self::open_reader(Reader::remote(storage, key, footer).await?, columns)
     }
@@ -880,7 +880,7 @@ impl Windows {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_storage::ObjectRead;
+    use rtdb_store::ObjectRead;
     use super::*;
     use rtdb_storage::ReservedReads;
     fn tokens(text: &str) -> Vec<String> { rtdb_text::Analyzer::Simple.tokens(text) }
@@ -1365,7 +1365,8 @@ mod tests {
     }
 
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_storage::{ObjectStore, StoredObject};
+    use rtdb_storage::ObjectStore;
+    use rtdb_store::StoredObject;
 
     #[derive(Default)]
     struct Remote {
@@ -1377,9 +1378,9 @@ mod tests {
     impl ObjectStore for Remote {
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-        async fn head(&self, key: &rtdb_storage::ObjectKey) -> rtdb_storage::Result<StoredObject> { self.store.head(key).await }
-        async fn prefetch_sealed(&self, key: &rtdb_storage::ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<()> { self.store.prefetch_sealed(key, expected).await }
-        async fn read_object(&self, key: &rtdb_storage::ObjectKey, read: ObjectRead<'_>) -> rtdb_storage::Result<bytes::Bytes> {
+        async fn head(&self, key: &rtdb_store::ObjectKey) -> rtdb_store::Result<StoredObject> { self.store.head(key).await }
+        async fn prefetch_sealed(&self, key: &rtdb_store::ObjectKey, expected: &rtdb_store::ExpectedObject) -> rtdb_store::Result<()> { self.store.prefetch_sealed(key, expected).await }
+        async fn read_object(&self, key: &rtdb_store::ObjectKey, read: ObjectRead<'_>) -> rtdb_store::Result<bytes::Bytes> {
             match read {
                 ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
                 ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
@@ -1390,13 +1391,13 @@ mod tests {
                 read => self.store.read_object(key, read).await,
             }
         }
-        async fn write(&self, key: &rtdb_storage::ObjectKey, bytes: bytes::Bytes, precondition: rtdb_storage::Precondition)
-        -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.store.write(key, bytes, precondition).await }
-        async fn put_file(&self, key: &rtdb_storage::ObjectKey, source: &std::path::Path) -> rtdb_storage::Result<()> { self.store.put_file(key, source).await }
-        async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
-        async fn list(&self, key: Option<&rtdb_storage::ObjectKey>) -> rtdb_storage::Result<Vec<StoredObject>> { self.store.list(key).await }
-        async fn delete(&self, key: &rtdb_storage::ObjectKey) -> rtdb_storage::Result<()> { self.store.delete(key).await }
+        async fn write(&self, key: &rtdb_store::ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Precondition)
+        -> rtdb_store::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.store.write(key, bytes, precondition).await }
+        async fn put_file(&self, key: &rtdb_store::ObjectKey, source: &std::path::Path) -> rtdb_store::Result<()> { self.store.put_file(key, source).await }
+        async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+        async fn list(&self, key: Option<&rtdb_store::ObjectKey>) -> rtdb_store::Result<Vec<StoredObject>> { self.store.list(key).await }
+        async fn delete(&self, key: &rtdb_store::ObjectKey) -> rtdb_store::Result<()> { self.store.delete(key).await }
     }
 
     impl ReservedReads for Remote {
@@ -1405,7 +1406,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_cold_ranked_read_fetches_neither_phrase_positions_nor_unrelated_postings() {
-        use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool};
+        use rtdb_store::ObjectKey;
+        use rtdb_storage::{ObjectStore, cache::BufferPool};
 
         let columns = ["body".to_owned()];
         let mut rows: Vec<_> = (0..8192).map(|id| {
@@ -1448,7 +1450,8 @@ mod tests {
 
     #[tokio::test]
     async fn tree_rank_and_visibility_read_only_authenticated_ranges() {
-        use rtdb_storage::{ObjectKey, cache::BufferPool};
+        use rtdb_store::ObjectKey;
+        use rtdb_storage::cache::BufferPool;
         use tree_file::{DOCUMENT, POSTING, TERM, VISIBILITY, event_key, ordinal, term_key};
 
         let columns = ["body".to_owned()];

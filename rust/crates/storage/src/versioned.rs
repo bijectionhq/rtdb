@@ -2,7 +2,8 @@
 //! creating the next revision is the compare-and-swap.
 
 use bytes::Bytes;
-use crate::{Error as StorageError, ObjectKey, ObjectRead, ObjectStore, sealing::{Passthrough, Register}};
+use rtdb_store::{Error as StorageError, ObjectKey, ObjectRead};
+use crate::{ObjectStore, sealing::{Passthrough, Register}};
 use rtdb_types::{Anomaly, Result};
 
 pub struct Versioned {

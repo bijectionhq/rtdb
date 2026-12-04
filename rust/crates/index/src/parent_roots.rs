@@ -17,14 +17,15 @@
 //! on a current-thread runtime it finishes only when the store needs no I/O driver, as a memory store does.
 
 
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, mpsc},
     time::Duration,
 };
 
-use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_store::ObjectKey;
+use rtdb_storage::ObjectStore;
 use logkeeper_contract::{DbRef, Digest32, FetchedRoot, Head, IdentityVerifier, Reads, RootFetch, root_digest};
 use rtdb_types::Result;
 
@@ -155,7 +156,7 @@ async fn stored(store: &dyn ObjectStore, db: &DbRef, digest: &Digest32) -> Resul
         let image = match store.read_object(&key, ObjectRead::Whole).await {
             Ok(bytes) => RootObject::decode(&bytes)?.image()?,
             // Collected since the listing.
-            Err(rtdb_storage::Error::MissingObject(_)) => continue,
+            Err(rtdb_store::Error::MissingObject(_)) => continue,
             Err(error) => return Err(error.into()),
         };
         if root_digest(&image.root) == *digest {

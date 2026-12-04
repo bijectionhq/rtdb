@@ -5,7 +5,7 @@
 //! A pack covers the source positions after its predecessor's through its own, and its pages name earlier pages of
 //! the same rebuild by generation, so a checkpoint reads through the chain of packs from its rebuild to itself.
 
-use rtdb_storage::ObjectRead;
+use rtdb_store::ObjectRead;
 use std::{collections::BTreeMap, io::Write, path::Path, sync::Arc};
 
 use bytes::Bytes;
@@ -14,7 +14,8 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_types::object_keys::{ArtefactId, ORDERED_INDEX_ARTEFACT_KIND};
 use rtdb_index_inventory::TrieCatalog;
-use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_store::ObjectKey;
+use rtdb_storage::ObjectStore;
 use rtdb_types::{Result, kernel::ObjectName};
 
 use super::{Definition, format_error};

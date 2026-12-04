@@ -8,7 +8,8 @@ use bytes::Bytes;
 
 use tokio::io::AsyncWriteExt;
 
-use crate::{Error, ObjectKey, ObjectStore, Result, disk_cache::DiskCache, peer_cache::MAX_PEER_RANGE_BYTES};
+use rtdb_store::{Error, ObjectKey, Result};
+use crate::{ObjectStore, disk_cache::DiskCache, peer_cache::MAX_PEER_RANGE_BYTES};
 
 /// Passive: reads of a provider's immutable objects through a disk cache and its zone's peers.
 pub struct ReadTiers {
@@ -113,15 +114,8 @@ mod tests {
     use super::*;
     use crate::ReservedReads;
     use crate::memory_store::MemoryStore;
-    use crate::{Error, ObjectRead, StoredObject,
-        disk_cache::Geometry,
-        ExpectedObject,
-        object_store::sha256,
-        peer_cache::MAX_PEER_RANGE_BYTES,
-        peer_cache::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection},
-        sealing::{keyrings::UnitKeyrings, unit::UnitHeader, unit_store::UnitStore},
-        test_keyrings::ManualClock,
-    };
+    use rtdb_store::{Error, ObjectRead, StoredObject, ExpectedObject, sha256};
+    use crate::{disk_cache::Geometry, peer_cache::{MAX_PEER_RANGE_BYTES, NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection}, sealing::{keyrings::UnitKeyrings, unit::UnitHeader, unit_store::UnitStore}, test_keyrings::ManualClock};
 
     const LINEAGE: rtdb_types::kernel::LineageId = rtdb_types::kernel::LineageId([6; 16]);
 
@@ -152,11 +146,11 @@ mod tests {
                 }
             }
         }
-        async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: crate::Precondition)
+        async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
         async fn put_file(&self, key: &ObjectKey, path: &Path) -> Result<()> { self.inner.put_file(key, path).await }
-        async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
         async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.inner.list(directory).await }
         async fn delete(&self, key: &ObjectKey) -> Result<()> { self.inner.delete(key).await }
     }

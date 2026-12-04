@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-store.workspace = true
 rtdb-session.workspace = true
 rtdb-observe.workspace = true
 rtdb-format.workspace = true

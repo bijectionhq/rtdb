@@ -13,7 +13,8 @@ use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use super::PeerTransport;
-use crate::{Error, ObjectKey, Result, disk_cache::DiskCache};
+use rtdb_store::{Error, ObjectKey, Result};
+use crate::disk_cache::DiskCache;
 
 /// The largest range one request may ask for.
 pub const MAX_PEER_RANGE_BYTES: usize = 8 << 20;
