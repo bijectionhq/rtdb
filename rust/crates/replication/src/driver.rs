@@ -47,7 +47,6 @@ mod pressure;
 mod recovery;
 mod source_cursor;
 mod replay_frame;
-mod writer_session;
 
 use ack::readback_mismatch;
 pub(crate) use apply::stale_replica_body;

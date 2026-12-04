@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 RUST = ROOT / "rust"
 GUARD = "BIJECTION_LOCAL_EXECUTION=owner-authorized"
 MIN_FREE = 30 * 1024**3
-KERNEL_CRATES = {"rtdb-fold", "rtdb-reclaim", "rtdb-temporal", "rtdb-tenure"}
+KERNEL_CRATES = {"rtdb-fold", "rtdb-reclaim", "rtdb-temporal"}
 REQUIRED_FEATURES = {"rtdb-db": "dst", "rtdb-node": "multi", "rtdb-server": "multi"}
 TARGETS = dict(zip(
     ("W0", "W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8", "W9", "W11"),
@@ -377,7 +377,7 @@ def infrastructure_commands(step):
         "0.5": [python_script("check_owners.py")],
         "0.6": [
             ["cargo", "check", "--locked", "--features=", *[
-                token for name in ("fold", "reclaim", "tenure", "keystore-file")
+                token for name in ("fold", "reclaim", "keystore-file")
                 for token in ("-p", f"rtdb-{name}")
             ]],
             ["cargo", "test", "--locked", "-p", "rtdb-reclaim", "--features=", "deps"],

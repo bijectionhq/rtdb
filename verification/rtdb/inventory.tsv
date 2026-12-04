@@ -70,7 +70,6 @@ rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_replay_prefix	
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_store_read_clock	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/fold/src/ack.rs	fold	verus	keep	r-w2-fold	fold	design	active
-rust/crates/fold/src/ack.rs	writer_session	verus	keep	r-w2-fold	RTDB.Writer.Session	design	active
 rust/crates/fold/src/admission_bounds.rs	fold	verus	keep	r-w2-fold	fold	design	active
 rust/crates/fold/src/changes.rs	retained_change_history	verus	keep	r-w2-fold	fold/src/changes.rs	design	active
 rust/crates/fold/src/codec.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
@@ -256,9 +255,9 @@ rust/crates/temporal/src/event_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Co
 rust/crates/temporal/src/event_step.rs	temporal_admission	verus	merge	r-w4-temporal	temporal	design	active
 rust/crates/temporal/src/order_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/crates/temporal/src/repr/steps.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal step refinement (887069accc)	design	active
-rust/crates/tenure/src/activation_rules.rs	activation	verus	keep	r-w6-tenure	RTDB.Activation	design	active
-rust/crates/tenure/src/policy_rules.rs	takeover_policy	verus	keep	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	active
-rust/crates/tenure/src/session_rules.rs	writer_session	verus	keep	r-w6-tenure	RTDB.Writer.Session	design	active
+rust/crates/tenure/src/activation_rules.rs	activation	verus	retire	r-w6-tenure	RTDB.Activation	design	retired
+rust/crates/tenure/src/policy_rules.rs	takeover_policy	verus	retire	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	retired
+rust/crates/tenure/src/session_rules.rs	writer_session	verus	retire	r-w6-tenure	RTDB.Writer.Session	design	retired
 rust/crates/trie/src/leaf_load_step.rs	trie_leaf_load	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/trie/src/leaf_merge_step.rs	trie_leaf_load	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/trie/src/leaf_merge_step.rs	trie_leaf_merge	verus	keep	r-w5-compaction	RTDB.Repr	design	active
@@ -1169,10 +1168,6 @@ verification/verus/acceptance_stage/laws.rs	-	verus	keep	r-w2-replication	accept
 verification/verus/acceptance_stage/laws.rs	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
 verification/verus/acceptance_stage/proof.rs	-	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
 verification/verus/acceptance_stage/proof.rs	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
-verification/verus/activation/area.json	-	verus	keep	r-w6-tenure	RTDB.Activation	design	active
-verification/verus/activation/area.json	activation	verus	keep	r-w6-tenure	RTDB.Activation	design	active
-verification/verus/activation/proof.rs	-	verus	keep	r-w6-tenure	RTDB.Activation	design	active
-verification/verus/activation/proof.rs	activation	verus	keep	r-w6-tenure	RTDB.Activation	design	active
 verification/verus/apply_before_observe/area.json	-	verus	keep	r-w4-temporal	RTDB.Core.Resolve apply-before-observe (68efada563)	design	active
 verification/verus/apply_before_observe/area.json	apply_before_observe	verus	keep	r-w4-temporal	RTDB.Core.Resolve apply-before-observe (68efada563)	design	active
 verification/verus/apply_before_observe/link_projection.rs	-	verus	keep	r-w4-temporal	RTDB.Core.Resolve apply-before-observe (68efada563)	design	active
@@ -1749,10 +1744,6 @@ verification/verus/system_time/link_projection.rs	-	verus	keep	r-w4-temporal	RTD
 verification/verus/system_time/link_projection.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time assignment projection (e1f1d87a55)	design	active
 verification/verus/system_time/proof.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/system_time/proof.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
-verification/verus/takeover_policy/area.json	-	verus	keep	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	active
-verification/verus/takeover_policy/area.json	takeover_policy	verus	keep	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	active
-verification/verus/takeover_policy/proof.rs	-	verus	keep	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	active
-verification/verus/takeover_policy/proof.rs	takeover_policy	verus	keep	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	active
 verification/verus/temporal/area.json	-	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 verification/verus/temporal/area.json	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 verification/verus/temporal/laws.rs	-	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
@@ -1796,7 +1787,3 @@ verification/verus/trie_retirement_intent/laws.rs	-	verus	merge	r-w3-reclaim	rec
 verification/verus/trie_retirement_intent/laws.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/trie_retirement_intent/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/trie_retirement_intent/proof.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-verification/verus/writer_session/area.json	-	verus	keep	r-w6-tenure	RTDB.Writer.Session	design	active
-verification/verus/writer_session/area.json	writer_session	verus	keep	r-w6-tenure	RTDB.Writer.Session	design	active
-verification/verus/writer_session/proof.rs	-	verus	keep	r-w6-tenure	RTDB.Writer.Session	design	active
-verification/verus/writer_session/proof.rs	writer_session	verus	keep	r-w6-tenure	RTDB.Writer.Session	design	active

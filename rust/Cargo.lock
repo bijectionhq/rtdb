@@ -5813,7 +5813,6 @@ dependencies = [
  "rtdb-storage",
  "rtdb-store",
  "rtdb-temporal",
- "rtdb-tenure",
  "rtdb-trie",
  "rtdb-tx",
  "rtdb-types",
@@ -6079,14 +6078,6 @@ dependencies = [
  "rtdb-types",
  "serde",
  "sha2 0.10.9",
-]
-
-[[package]]
-name = "rtdb-tenure"
-version = "0.1.0"
-dependencies = [
- "rtdb-fold",
- "rtdb-types",
 ]
 
 [[package]]

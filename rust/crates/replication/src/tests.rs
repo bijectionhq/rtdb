@@ -1811,28 +1811,6 @@ async fn a_placed_writer_claims_without_an_election_wait_and_an_idle_term_append
 
 
 
-#[tokio::test]
-async fn admission_claim_receipt_binds_the_stored_replica_slot_and_nonce() {
-    use rtdb_fold::cursor::Cursor;
-    use rtdb_storage::object_store::ReadReservation;
-    use rtdb_types::kernel::{Epoch, DatabaseId, Pos};
-
-    use super::{replay_frame::{KafkaReplayFrame, WriteStamp}, writer_session::append_claim};
-
-    let f = fixture(ReplicationConfig::default(), 1 << 20).await;
-    let cursor = Cursor::new(DatabaseId([1; 32]));
-    let nonce = [3; 16];
-    let expected = append_claim(&f.logs, &cursor, Epoch(1), nonce, Timestamp(10)).await.unwrap();
-    let mut tail = f.logs.replica_replay(f.logs.replica_floor().unwrap()).await.unwrap();
-    let head = tail.poll_head(Duration::ZERO).await.unwrap().unwrap();
-    let reservation = ReadReservation::new(head.allocation_bound, f.memory.reserve(head.allocation_bound).unwrap());
-    let record = tail.read_stored_head(head, reservation).await.unwrap();
-    let replay = KafkaReplayFrame::decode(&record).unwrap();
-    assert_eq!(expected.raw, Pos(1));
-    assert_eq!(replay.at, expected.raw);
-    assert_eq!(expected.stored, replay.stored);
-    assert_eq!(replay.write_stamp(), Some(WriteStamp::Claim { term: Term(1), nonce }));
-}
 
 #[tokio::test]
 async fn recovery_reads_a_bookmark_at_its_exact_stored_replica_position() {

@@ -147,7 +147,6 @@ rust/crates/store/**	r-w9-retire-docs
 rust/crates/store/src/erasure.rs	r-w7-erase
 rust/crates/store/src/gc.rs	r-w3-storage
 rust/crates/temporal/**	r-w4-temporal
-rust/crates/tenure/**	r-w6-tenure
 rust/crates/text/**	r-w4-query
 rust/crates/tls/**	r-w2-replication
 rust/crates/trie/**	r-w5-compaction
@@ -864,7 +863,6 @@ verification/rtdb/lakefile.lean	r-w1-core
 verification/rtdb/lean-toolchain	r-w1-core
 verification/rtdb/link/**	r-w1-log-link
 verification/rtdb/link/areas/access/**	eg-w8-access
-verification/rtdb/link/areas/activation/**	r-w6-tenure
 verification/rtdb/link/areas/apply_before_observe/**	r-w4-temporal
 verification/rtdb/link/areas/catalog_cut/**	r-w2-fold
 verification/rtdb/link/areas/catalog_publish/**	r-w5-compaction
@@ -944,7 +942,6 @@ verification/rtdb/link/areas/sql_resolution_candidate/**	r-w4-temporal
 verification/rtdb/link/areas/store_append_application/**	r-w9-retire-docs
 verification/rtdb/link/areas/store_append_judge/**	r-w9-retire-docs
 verification/rtdb/link/areas/system_time/**	r-w4-temporal
-verification/rtdb/link/areas/takeover_policy/**	r-w6-tenure
 verification/rtdb/link/areas/temporal/**	r-w4-temporal
 verification/rtdb/link/areas/temporal_admission/**	r-w4-temporal
 verification/rtdb/link/areas/tiered_publication/**	r-w5-compaction
@@ -952,7 +949,6 @@ verification/rtdb/link/areas/trie_leaf_load/**	r-w5-compaction
 verification/rtdb/link/areas/trie_leaf_merge/**	r-w5-compaction
 verification/rtdb/link/areas/trie_removal_receipt/**	r-w3-reclaim
 verification/rtdb/link/areas/trie_retirement_intent/**	r-w3-reclaim
-verification/rtdb/link/areas/writer_session/**	r-w6-tenure
 verification/rtdb/oracle/**	r-w1-log-link
 verification/rtdb/recovery_controls.py	r-w2-fold
 verification/rtdb/recovery_fixtures/**	r-w2-fold
@@ -1145,7 +1141,6 @@ verification/traces/**	r-w0-infra
 verification/traces/temporal.tsv	r-w4-temporal
 verification/verus/access/**	eg-w8-access
 verification/verus/acceptance_stage/**	r-w2-replication
-verification/verus/activation/**	r-w6-tenure
 verification/verus/apply_before_observe/**	r-w4-temporal
 verification/verus/catalog_cut/**	r-w2-fold
 verification/verus/catalog_publish/**	r-w5-compaction
@@ -1222,10 +1217,8 @@ verification/verus/sql_resolution_candidate/**	r-w4-temporal
 verification/verus/store_append_application/**	r-w9-retire-docs
 verification/verus/store_append_judge/**	r-w9-retire-docs
 verification/verus/system_time/**	r-w4-temporal
-verification/verus/takeover_policy/**	r-w6-tenure
 verification/verus/temporal/**	r-w4-temporal
 verification/verus/temporal_admission/**	r-w4-temporal
 verification/verus/tiered_publication/**	r-w5-compaction
 verification/verus/trie_leaf_load/**	r-w5-compaction
 verification/verus/trie_leaf_merge/**	r-w5-compaction
-verification/verus/writer_session/**	r-w6-tenure

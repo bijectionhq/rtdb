@@ -53,8 +53,7 @@ def fixtures : List Fixture :=
    ⟨"erase", "link/areas/erase_kernel/fixtures.tsv", fun _ => .ok RTDB.Erase.Exec.emit⟩,
    ⟨"fold", "../../rust/crates/fold/tests/fixtures/fold.json", fun _ => .ok RTDB.Recovery.Oracle.fixture⟩,
    ⟨"reclaim", "../../rust/crates/reclaim/tests/fixtures/reclaim.tsv", fun _ => .ok RTDB.Reclaim.Exec.fixtures⟩,
-   ⟨"temporal", "../traces/temporal.tsv", fun _ => RTDB.Trace.Temporal.fixture⟩,
-   ⟨"writer_session", "../../rust/crates/tenure/tests/replay.txt", fun _ => .ok RTDB.TenureReplay.fixture⟩]
+   ⟨"temporal", "../traces/temporal.tsv", fun _ => RTDB.Trace.Temporal.fixture⟩]
 
 def emit (path : System.FilePath) (contents : String) : IO Unit := do
   let temporary := path.addExtension s!"{← IO.Process.getPID}.tmp"

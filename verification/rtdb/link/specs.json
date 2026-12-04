@@ -1,28 +1,4 @@
 {
-  "writer_session": {
-    "rust/crates/tenure/src/session_rules.rs": {
-      "next_epoch": "RTDB.Writer.Session.nextEpoch",
-      "handoff_ok": "RTDB.Writer.Session.handoffOk",
-      "claim_outcome": "RTDB.Writer.Session.claimAdmission",
-      "may_serve": "RTDB.Writer.Session.mayServe",
-      "may_append": "RTDB.Writer.Session.mayAppend",
-      "install_matches": "RTDB.Writer.Session.installMatches",
-      "can_retake": "RTDB.Writer.Session.canRetake",
-      "ack_if_applied": "RTDB.Writer.Session.ackIfApplied",
-      "can_refuse": "RTDB.Writer.Session.canRefuse",
-      "retry_target": "RTDB.Writer.Session.afterUnavailable"
-    }
-  },
-  "takeover_policy": {
-    "rust/crates/tenure/src/policy_rules.rs": {
-      "classify_spec": "RTDB.Writer.Policy.classify"
-    }
-  },
-  "activation": {
-    "rust/crates/tenure/src/activation_rules.rs": {
-      "can_publish": "RTDB.Multi.Activation.canPublish"
-    }
-  },
   "fold": {
     "rust/crates/fold/src/ack.rs": {
       "may_acknowledge": "RTDB.Read.Ack.mayAcknowledge"

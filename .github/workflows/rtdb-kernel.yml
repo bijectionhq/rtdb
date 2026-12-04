@@ -66,7 +66,7 @@ jobs:
         working-directory: rust
         run: |
           BIJECTION_LOCAL_EXECUTION=owner-authorized cargo +1.94.1 check --locked --features= \
-            -p rtdb-fold -p rtdb-reclaim -p rtdb-tenure
+            -p rtdb-fold -p rtdb-reclaim
           BIJECTION_LOCAL_EXECUTION=owner-authorized cargo +1.94.1 check --locked -p rtdb-db --features dst
           BIJECTION_LOCAL_EXECUTION=owner-authorized cargo +1.94.1 check --locked -p rtdb-server --features multi
       - name: Verify the kernel dependency DAG
