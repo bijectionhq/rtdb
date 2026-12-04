@@ -522,6 +522,7 @@ Today's crate graph, rebuilt from references, has no cycle.
   The edge's `front` and `relay` ask the node through `front::Holdings` and `relay::NodeActs`, which `Agent` implements.
 - Dissolving `rtdb-db` into new crates per §7 leaves a six-crate cycle through what stays in `rtdb-db` (the `multi` and `domain` parents, with 92 references into `w-writer` and `w-erasure`), `w-writer → w-erasure` (23, `domain::jobs` and `multi::flush` on `erase_ledger`), `w-log → w-writer` (8, `db_log` on `signed_time`) and `w-test → w-writer` (15).
   The log edge is gone: `signed_time` moved down with `head` and `db_log` into `rtdb-log`, and `head`'s `Catalogs` reads successors through `FollowedSuccessors`, a trait the log crate owns and the erasure band implements.
+  The writer asks for collection, erase jobs and custody key destroys through `Collection`, a trait the writer's `DomainStorage` holds and the erasure band's `ByReachability` implements over a `Collector`, so those passes no longer pull the writer into `w-erasure`.
 - Dissolving it into the existing band crates (`logkeeper`, `replication`, `reclaim`, `multi`, `simulation`) closes a 31-crate cycle, because those crates already sit below what `rtdb-db` depends on.
 
 ### 9.3 Stale references

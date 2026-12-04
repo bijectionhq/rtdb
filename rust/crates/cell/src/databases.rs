@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use rtdb_db::{ColdImage, DomainStorage, MultiDatabase, ParentRoots};
+use rtdb_db::{ColdImage, Collector, DomainStorage, MultiDatabase, ParentRoots};
 use rtdb_directory::{Domain, MemberRecord, MemberRole, Pool, Registers, now_ms};
 use rtdb_identity::{NodeIdentity, admit_pool};
 use rtdb_types::Result;
@@ -104,7 +104,7 @@ impl WriterDatabases for DomainDatabases {
     }
 
     async fn dispose(&self, db_id: LineageDbId) -> Result<()> {
-        self.storage.collector().dispose(db_id.0).await
+        Collector::over(&self.storage).dispose(db_id.0).await
     }
 
     fn storage(&self) -> &DomainStorage {

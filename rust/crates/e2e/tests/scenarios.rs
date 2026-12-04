@@ -8,7 +8,7 @@ use std::time::Duration;
 use rtdb_directory::{Db, DueKind, DueMarker, SurvivingCut};
 use rtdb_e2e::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, now_micros, segment_members};
 use logkeeper_contract::next::log::{Head as Register, HeadRecord};
-use rtdb_db::{ColdRoot, ForkCut, ForkRoot};
+use rtdb_db::{ColdRoot, Collector, ForkCut, ForkRoot};
 use rtdb_logkeeper::log::{SegmentId, DbId, Head, HeadVersion, LogError, Lsn, Predecessor, RootBasis, SegmentRef};
 use rtdb_cell::lifecycle::{LossEvidence, Outcome};
 use rtdb_cell::seam::ChildWindow;
@@ -400,7 +400,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     node.erase(parent, &[1]).await.unwrap();
     let erased = cut().await;
 
-    let outcomes = node.storage().collector().run_erasures(parent.0).await.unwrap();
+    let outcomes = Collector::over(&node.storage()).run_erasures(parent.0).await.unwrap();
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
     assert!(outcome.reached.contains(&parent.0) && outcome.reached.contains(&child.0), "{outcome:?}");
     assert!(outcome.punctured > 0, "{outcome:?}");
@@ -464,7 +464,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
         other => panic!("the fork answered {other:?}"),
     };
     node.erase(parent, &[1]).await.unwrap();
-    let outcomes = node.storage().collector().run_erasures(parent.0).await.unwrap();
+    let outcomes = Collector::over(&node.storage()).run_erasures(parent.0).await.unwrap();
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
     assert!(outcome.reached.contains(&child.0) && outcome.punctured > 0, "{outcome:?}");
 

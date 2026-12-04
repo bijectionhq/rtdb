@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_directory::Domain;
-use rtdb_db::Audit;
+use rtdb_db::{Audit, Collector};
 use tokio_util::sync::CancellationToken;
 
 use super::Agent;
@@ -22,7 +22,7 @@ use super::Agent;
 impl Agent {
     pub(crate) async fn run_audit(self: Arc<Self>, cancellation: CancellationToken) {
         let storage = self.databases.storage().clone();
-        let collector = storage.collector();
+        let collector = Collector::over(&storage);
         let domain = Domain::new(storage.domain().as_str());
         loop {
             tokio::select! {

@@ -640,11 +640,10 @@ pub(crate) fn retired(
 }
 
 impl super::MultiDatabase {
-    /// Collects this database (`Collector::collect_db`): the files and root objects its roots retired that nothing
+    /// Collects this database (`Collection::collect`): the files and root objects its roots retired that nothing
     /// current in its lineage still reaches.
     pub(super) async fn collect(&self) -> Result<()> {
-        self.options.domain_storage.collector().collect_db(self.options.database).await?;
-        Ok(())
+        self.options.domain_storage.collect(self.options.database).await
     }
 
     /// [`Self::collect`] where a failure must not fail the writer: the next root cut, epoch trim or park retries it.

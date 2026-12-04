@@ -7,7 +7,7 @@ pub use storage::domain_storage;
 mod storage {
     use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-    use rtdb_db::{DomainOptions, DomainStorage, KeyHomeLineageSecrets};
+    use rtdb_db::{ByReachability, DomainOptions, DomainStorage, KeyHomeLineageSecrets};
     use rtdb_index::{catalog::Limits, fold_meta::FoldMetaLimits};
     use rtdb_storage::{
         IoRegion, LocalStore, ObjectKey, ObjectStore, disk_cache::DiskCache,
@@ -71,7 +71,7 @@ mod storage {
             erase_audit_pages: rtdb_db::DEFAULT_ERASE_AUDIT_PAGES,
             adapter_receipt_retention: rtdb_db::DEFAULT_ADAPTER_RECEIPT_RETENTION,
         };
-        DomainStorage::new(domain, store, Arc::new(keys), keyrings, options)
+        DomainStorage::new(domain, store, Arc::new(keys), keyrings, options, Arc::new(ByReachability))
     }
 
     /// The plaintext cache `settings` configure, charged to `memory`; `None` where none is configured or the node

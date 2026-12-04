@@ -4,7 +4,7 @@ mod multi;
 mod replay;
 
 pub use domain::{
-    Audit, Collected, Collector, DisposalProgress, DomainId, DomainOptions, DomainStorage, JobDispatcher, KeyHomeLineageSecrets, WorkerDirectory, lineage_of,
+    Audit, ByReachability, Collected, Collection, Collector, DisposalProgress, DomainId, DomainOptions, DomainStorage, JobDispatcher, KeyHomeLineageSecrets, WorkerDirectory, lineage_of,
 };
 pub use multi::{
     AppliedWatch, FORMAT_GATE_CLOSED, FormatGate, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, MultiDatabase, MultiOptions, Obligation, ObligationReason, ObligationSet, ObligationSink, Parked, ReclaimedKeys, Role, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WritePipeline,

@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, MultiDatabase, Won};
+use rtdb_db::{ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, MultiDatabase, Won};
 use rtdb_directory::{Db, MemberKey, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_directory::registers::ring_position;
 use rtdb_identity::{NodeIdentity, Standing};
@@ -632,7 +632,7 @@ impl Agent {
     /// at `at` (milliseconds).
     pub async fn dispose_until(&self, db_id: LineageDbId) -> Result<Option<Millis>> {
         self.databases.dispose(db_id).await?;
-        match self.databases.storage().collector().collect_disposed(db_id.0).await {
+        match Collector::over(&self.databases.storage()).collect_disposed(db_id.0).await {
             Ok(DisposalProgress::Gone) => Ok(None),
             Ok(DisposalProgress::Remaining { until }) => Ok(Some(until.0.div_euclid(1_000).max(now_ms() + 1_000))),
             Err(error) if error.code == "rtdb/not-disposed" => Ok(Some(now_ms() + 30_000)),
@@ -841,7 +841,7 @@ impl Storage for NodeStorage {
 
     fn collect(&self, db: Db) -> Fut<'_, ()> {
         Box::pin(async move {
-            self.agent()?.databases.storage().collector().collect_db(db.0).await?;
+            Collector::over(&self.agent()?.databases.storage()).collect_db(db.0).await?;
             Ok(())
         })
     }
@@ -851,7 +851,7 @@ impl Storage for NodeStorage {
     }
 
     fn erase(&self, db: Db) -> Fut<'_, ()> {
-        Box::pin(async move { self.agent()?.databases.storage().collector().run_erasures(db.0).await.map(drop) })
+        Box::pin(async move { Collector::over(&self.agent()?.databases.storage()).run_erasures(db.0).await.map(drop) })
     }
 }
 

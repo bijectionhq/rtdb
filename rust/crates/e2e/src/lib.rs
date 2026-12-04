@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_db::{ColdImage, DomainOptions, DomainStorage, KeyHomeLineageSecrets, MultiDatabase};
+use rtdb_db::{ByReachability, ColdImage, Collector, DomainOptions, DomainStorage, KeyHomeLineageSecrets, MultiDatabase};
 use rtdb_directory::{ConditionalStore, Db, DueKind, Expect, FileStore, Millis, Pool, Put, Registers};
 use rtdb_identity::{Certified, FakeAuthority, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, Subject, SystemClock};
 use rtdb_logkeeper::log::logkeeper::{Condition, KeeperPort, LogConfig, LogTier, MemoryKeepers, RegisterError, RegisterStore, Tag};
@@ -417,7 +417,7 @@ impl Cell {
             erase_audit_pages: rtdb_db::DEFAULT_ERASE_AUDIT_PAGES,
             adapter_receipt_retention: rtdb_db::DEFAULT_ADAPTER_RECEIPT_RETENTION,
         };
-        Ok((DomainStorage::new(domain, store, Arc::new(keys), Arc::clone(&keyrings), options)?, keyrings))
+        Ok((DomainStorage::new(domain, store, Arc::new(keys), Arc::clone(&keyrings), options, Arc::new(ByReachability))?, keyrings))
     }
 
     /// The domain's key home over the cell's key files, as each node opens it: segment keys and lineage secrets alike.
@@ -559,7 +559,7 @@ struct DomainDatabases {
 impl WriterDatabases for DomainDatabases {
     async fn writer_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> { self.storage.writer_database(db_id.0).await }
     async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> { self.storage.reader_database(db_id.0).await }
-    async fn dispose(&self, db_id: LineageDbId) -> Result<()> { self.storage.collector().dispose(db_id.0).await }
+    async fn dispose(&self, db_id: LineageDbId) -> Result<()> { Collector::over(&self.storage).dispose(db_id.0).await }
     async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>> { self.storage.newest_root(db_id.0).await }
     fn storage(&self) -> &DomainStorage { &self.storage }
     fn workers(&self) -> Option<Arc<MemberWorkers>> { Some(Arc::clone(&self.workers)) }

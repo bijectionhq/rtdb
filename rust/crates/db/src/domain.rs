@@ -116,6 +116,21 @@ pub struct DomainStorage {
     collection_witnesses: Option<Arc<dyn rtdb_log::WitnessSource>>,
     /// The domain's root objects, read from its store and remembered as fork children open, for Logkeeper's `RootFetch`.
     parent_roots: Arc<crate::multi::parent_roots::ParentRoots>,
+    collection: Arc<dyn Collection>,
+}
+
+/// The domain's collection and erase passes, as its writers ask for them; the erasure band answers ([`ByReachability`]).
+/// A writer reaches the passes only through this, so the writer band never depends on the erasure band.
+#[async_trait::async_trait]
+pub trait Collection: Send + Sync {
+    /// Deletes what `db`'s roots retired that nothing current in its lineage still reaches.
+    async fn collect(&self, storage: &DomainStorage, db: Uuid) -> Result<()>;
+
+    /// Runs the erase jobs `issuer`'s erase ledger owes.
+    async fn run_erasures(&self, storage: &DomainStorage, issuer: Uuid) -> Result<()>;
+
+    /// Executes every custody key destroy `db`'s fork family owes, and returns the groups of those whose key `db` created.
+    async fn discharge_custody_destroys(&self, storage: &DomainStorage, db: Uuid) -> Result<Vec<[u8; 16]>>;
 }
 
 impl DomainStorage {
@@ -130,6 +145,7 @@ impl DomainStorage {
     /// lineage keys its custody group keys are sealed under.
     pub fn new(
         domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, keyrings: Arc<UnitKeyrings>, options: DomainOptions,
+        collection: Arc<dyn Collection>,
     ) -> Result<Self> {
         let lease_clock = Arc::clone(keyrings.clock());
         let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages()));
@@ -151,7 +167,7 @@ impl DomainStorage {
         parent_roots.read_objects(Arc::clone(&store));
         Ok(Self {
             domain, store, keys, options, families, units, buffers, obligation_sink: None, masking_marks: None, lease_clock, format_gate: None,
-            time_witnesses: None, collection_witnesses: None, parent_roots,
+            time_witnesses: None, collection_witnesses: None, parent_roots, collection,
         })
     }
 
@@ -352,13 +368,48 @@ pub struct Collector {
 }
 
 impl DomainStorage {
-    /// The collection, disposal and erase passes over this domain.
-    pub fn collector(&self) -> Collector {
-        Collector { storage: self.clone() }
+    /// Asks the domain's [`Collection`] to collect `db`.
+    pub(crate) async fn collect(&self, db: Uuid) -> Result<()> {
+        self.collection.collect(self, db).await
+    }
+
+    /// Asks the domain's [`Collection`] to run the erase jobs `issuer`'s erase ledger owes.
+    pub(crate) async fn run_erasures(&self, issuer: Uuid) -> Result<()> {
+        self.collection.run_erasures(self, issuer).await
+    }
+
+    /// Asks the domain's [`Collection`] to execute the custody key destroys `db`'s fork family owes; returns the groups of
+    /// those whose key `db` created.
+    pub(crate) async fn discharge_custody_destroys(&self, db: Uuid) -> Result<Vec<[u8; 16]>> {
+        self.collection.discharge_custody_destroys(self, db).await
+    }
+}
+
+/// The erasure band's [`Collection`]: each ask runs its pass on a [`Collector`] over the asking domain.
+pub struct ByReachability;
+
+#[async_trait::async_trait]
+impl Collection for ByReachability {
+    async fn collect(&self, storage: &DomainStorage, db: Uuid) -> Result<()> {
+        Collector::over(storage).collect_db(db).await.map(drop)
+    }
+
+    async fn run_erasures(&self, storage: &DomainStorage, issuer: Uuid) -> Result<()> {
+        Collector::over(storage).run_erasures(issuer).await.map(drop)
+    }
+
+    async fn discharge_custody_destroys(&self, storage: &DomainStorage, db: Uuid) -> Result<Vec<[u8; 16]>> {
+        let discharged = Collector::over(storage).discharge_custody_destroys(db).await?;
+        Ok(discharged.into_iter().filter(|owed| owed.origin == db).map(|owed| owed.group).collect())
     }
 }
 
 impl Collector {
+    /// The collection, disposal and erase passes over `storage`'s domain.
+    pub fn over(storage: &DomainStorage) -> Self {
+        Self { storage: storage.clone() }
+    }
+
     /// Marks `db_id` disposed, records everything its roots reached as retired, and runs its first disposal pass;
     /// repeatable. The caller ends the log.
     /// `db_id`'s own roots are deregistered at once. A live fork child's pin, which `db_id`'s writer registered with its

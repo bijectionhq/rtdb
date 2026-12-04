@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use rtdb_crypt::{LocalKeyService, StorageDomain};
-use rtdb_db::{DomainOptions, DomainStorage, LogCell, MultiDatabase};
+use rtdb_db::{ByReachability, DomainOptions, DomainStorage, LogCell, MultiDatabase};
 use rtdb_storage::{MemoryStore, sealing::keyrings::UnitKeyrings};
 use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
 use rtdb_types::{EntityId, Iid, MemoryBudget, StructFields, Timestamp, Value};
@@ -106,7 +106,7 @@ async fn multi_route() -> [(Documents, Documents); 2] {
         adapter_receipt_retention: rtdb_db::DEFAULT_ADAPTER_RECEIPT_RETENTION,
     };
     let storage = DomainStorage::new(
-        StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), UnitKeyrings::in_memory(), options,
+        StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), UnitKeyrings::in_memory(), options, Arc::new(ByReachability),
     ).unwrap();
     let buffers = storage.buffers();
     let logs = LogCell::new(storage.clone(), store.clone());

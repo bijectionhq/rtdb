@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::{LocalKeyService, StorageDomain};
-use rtdb_db::{DomainOptions, DomainStorage, LogCell, MultiDatabase};
+use rtdb_db::{ByReachability, Collector, DomainOptions, DomainStorage, LogCell, MultiDatabase};
 use rtdb_index::catalog::Limits;
 use rtdb_storage::{cache::BufferPool, sealing::keyrings::{L_KEY, ManualClock, UnitKeyrings}};
 use rtdb_store::{MemoryStore, ObjectStore};
@@ -59,7 +59,7 @@ impl TestCell {
         let lease = Arc::new(ManualClock::default());
         let keyrings = futures::executor::block_on(UnitKeyrings::memory(lease.clone())).expect("a key home in memory opens");
         let storage = DomainStorage::new(
-            StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), keyrings, options,
+            StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), keyrings, options, Arc::new(ByReachability),
         ).unwrap().with_witnesses(time_witnesses).with_in_memory_masking_marks();
         let logs = LogCell::new(storage, store);
         logs.log().set_limits(Some(LIMITS));
@@ -78,6 +78,11 @@ impl TestCell {
 
     pub fn storage(&self) -> &DomainStorage {
         self.logs.storage()
+    }
+
+    /// The collection, disposal and erase passes over the cell's domain.
+    pub fn collector(&self) -> Collector {
+        Collector::over(self.logs.storage())
     }
 
     /// The cell's head register, for its fault hooks and for a node that calls it through a wrapper.
