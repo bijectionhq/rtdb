@@ -2,7 +2,8 @@ use std::sync::Arc;
 use arrow_flight::{FlightData, PutResult, sql::{Command, CommandStatementIngest, CommandStatementUpdate, DoPutUpdateResult, TableExistsOption, TableNotExistOption}};
 use prost::Message;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_tx::{ArrowDocuments, SqlArguments, TxOp};
+use rtdb_session::{IngestDocuments, PutDocuments};
+use rtdb_tx::SqlArguments;
 use rtdb_types::TableRef;
 use tonic::{Response, Status, Streaming};
 use rtdb_native_api::flight::error::{cancelled, invalid, status, unsupported};
@@ -115,15 +116,13 @@ impl Service {
                     grant.shrink_to(retained).map_err(status)?;
                     let mut native = connection.borrow().await?;
                     while let Some(batch) = upload.next().await? {
-                        let documents = match ArrowDocuments::from_batch(&batch, self.memory()).map_err(status)? {
-                            Some(documents) => documents,
-                            None => {
-                                let Some(documents) = ArrowDocuments::from_ingest_batch(&batch, self.memory()).map_err(status)? else { continue; };
-                                documents
-                            }
-                        };
-                        let operation = TxOp::PutArrowDocs { table: table.clone(), documents };
-                        if let Some(result) = Box::pin(native.state_mut().execute_operation(operation)).await.map_err(status)? { if let Some(error) = result.error() { return Err(status(error.clone())); } }
+                        let Some(documents) = IngestDocuments::from_flight(&batch, self.memory()).map_err(status)? else { continue; };
+                        let operation = PutDocuments::arrow(table.clone(), documents);
+                        if let Some(result) = Box::pin(native.state_mut().put_documents(operation)).await.map_err(status)?
+                            && let Some(error) = result.error()
+                        {
+                            return Err(status(error.clone()));
+                        }
                     }
                     Ok(update_ack())
                 }

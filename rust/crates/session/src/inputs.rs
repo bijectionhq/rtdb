@@ -38,6 +38,13 @@ impl IngestDocuments {
         ArrowDocuments::from_ingest_batch(batch, memory).map(|documents| documents.map(Self))
     }
 
+    pub fn from_flight(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+        match ArrowDocuments::from_batch(batch, memory)? {
+            Some(documents) => Ok(Some(Self(documents))),
+            None => Self::from_arrow(batch, memory),
+        }
+    }
+
     pub fn from_payload(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         ArrowDocuments::from_owned_payload(batch, memory).map(|documents| documents.map(Self))
     }

@@ -1453,3 +1453,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(types): own scoped hold requests and receipts` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-types --lib scoped_hold_release_retains_its_serialized_owner` and `cargo test --locked -p rtdb-fold --lib a_hold_view_finds_its_publication`.
 
 - `refactor(cell): own the in-flight erase delivery check` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib missed_erase_uses_the_bound_recorded_at_its_position`, `cargo test --locked -p rtdb-session --lib inflight`, and `cargo test --locked -p rtdb-flight-sql --test flight exact_replica_mid_stream_erasure_and_revocation_abort_delivery`.
+
+- `refactor(session): admit Flight document ingestion` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-flight-sql --test flight bulk_ingestion_uses_each_arrow_batch` and `cargo test --locked -p rtdb-flight-sql --test flight bulk_ingest_refuses_dictionary_and_view_columns`.
