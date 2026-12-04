@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(erasure): collect after closing a settled fork edge` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-erasure --test differential; cargo check --locked -p rtdb-host --features hosted.
+
 - `refactor(tx): validate retained Store deliveries on the read side` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-writer --lib store; cargo test --locked -p rtdb-tx --lib log_entry.
 
 - `refactor(fold): recover a placed root outside the writer seat` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-writer --lib multi::tests::seated; cargo check --locked -p rtdb-host --features hosted.

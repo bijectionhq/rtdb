@@ -66,17 +66,6 @@ pub async fn adopt_child(child: &DatabaseLog, root: Bytes, basis: RootBasis) -> 
     child.heads.adopt(&child.db, root, through, chain, basis.clone(), last_masking, HeadVersion(0)).await
 }
 
-/// Closes the edge from `parent` to `child` once the child's own pin or its abort has settled the fork, from `parent`'s
-/// lineage manifest alone: no writer of `parent` takes part, and a parked parent stays parked. The edge is the only thing
-/// that held the roots it names, so a collection of `parent` follows; one that fails is retried by the next.
-pub async fn close_fork_edge(storage: &crate::DomainStorage, parent: Uuid, child: Uuid) -> Result<()> {
-    rtdb_crypt::lineage::close_edge(storage.buffers().object_store().as_ref(), parent, child).await?;
-    if let Err(error) = storage.collect(parent).await {
-        tracing::warn!(database = %parent, code = %error.code, "Could not collect after a fork edge closed");
-    }
-    Ok(())
-}
-
 pub struct Forks<'a> {
     pub(super) database: &'a mut MultiDatabase,
 }
@@ -254,7 +243,7 @@ impl Forks<'_> {
     /// segment `D_SEG` old; a fork from the head then cuts the parent exactly at the end of the segment the roll fenced.
     /// The edge goes into this database's lineage manifest first, pinning its newest root by name while it is pending;
     /// then the root is chosen and recorded on the edge, which alone pins it in collection until the edge closes
-    /// ([`close_fork_edge`]). A repeat keeps the edge and adds the root it reads.
+    /// A repeat keeps the edge and adds the root it reads.
     /// The child's basis names the checkpoint the chosen root's object carries ([`ForkOrigin`]).
     /// Refuses as [`Forks::cold_fork_point`] does, and [`FORK_UNCHECKPOINTED`] when the chosen root's object is
     /// a cold re-root's, which no checkpoint names.

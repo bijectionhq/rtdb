@@ -1120,7 +1120,8 @@ impl Storage for NodeStorage {
     /// From the parent's lineage manifest alone, whether the parent is awake here, elsewhere or parked.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
         Box::pin(async move {
-            rtdb_writer::close_fork_edge(self.agent()?.databases.storage(), parent.0, child.0).await
+            let agent = self.agent()?;
+            Reclamation::over(agent.databases.storage()).close_fork_edge(&agent.log.database(parent.0), child.0).await
         })
     }
 

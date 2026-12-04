@@ -399,6 +399,17 @@ async fn current_roots(
 }
 
 impl Reclamation<'_> {
+    /// Closes a settled or aborted child's edge from the parent's lineage manifest without waking the parent.
+    /// A collection pass follows because the edge may have been the last reference to the roots it pinned.
+    pub async fn close_fork_edge(&self, parent: &DatabaseLog, child: Uuid) -> Result<()> {
+        let database = parent.database();
+        lineage::close_edge(self.storage.store().as_ref(), database, child).await?;
+        if let Err(error) = self.collect_db(parent).await {
+            tracing::warn!(%database, code = %error.code, "Could not collect after a fork edge closed");
+        }
+        Ok(())
+    }
+
     /// Whether `db_id`'s root through `through` with top digest `digest` is still registered, so that collection walks from it.
     /// A reader leases a root first and checks this second: once both hold, collection can no longer take the root's files.
     pub async fn root_registered(&self, db_id: Uuid, through: u64, digest: [u8; 32]) -> Result<bool> {
