@@ -314,6 +314,8 @@ impl ObjectStore for DenyUpload {
         }
         self.inner.put_file(key, source).await
     }
+    async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_storage::ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_storage::ObjectForm, source: &Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
     async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<StoredObject>> { self.inner.list(directory).await }
     async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.inner.delete(key).await }
 }

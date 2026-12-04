@@ -503,6 +503,15 @@ impl ObjectStore for ScheduledObjects {
             "The DST object store accepts only in-memory publications".to_owned(),
         ))
     }
+    async fn put_unit(&self, name: &rtdb_storage::UnitName, form: rtdb_storage::ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> {
+        self.complete("object.put", Some(name.key())).await?;
+        let stored = self.store.put_unit(name, form, bytes).await?;
+        self.complete("object.put.reply", Some(name.key())).await?;
+        Ok(stored)
+    }
+    async fn put_unit_file(&self, _: &rtdb_storage::UnitName, _: rtdb_storage::ObjectForm, _: &Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> {
+        Err(StorageError::Task("The DST object store accepts only in-memory publications".to_owned()))
+    }
 
     async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<StoredObject>> {
         self.complete("object.list", directory).await?;

@@ -211,6 +211,16 @@ impl ObjectStore for PartialStore {
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_storage::Result<()> {
         self.inner.put_file(key, source).await?; self.uploaded(key).await
     }
+    async fn put_unit(&self, name: &rtdb_storage::UnitName, form: rtdb_storage::ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> {
+        let stored = self.inner.put_unit(name, form, bytes).await?;
+        self.uploaded(name.key()).await?;
+        Ok(stored)
+    }
+    async fn put_unit_file(&self, name: &rtdb_storage::UnitName, form: rtdb_storage::ObjectForm, source: &Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> {
+        let stored = self.inner.put_unit_file(name, form, source).await?;
+        self.uploaded(name.key()).await?;
+        Ok(stored)
+    }
     async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<StoredObject>> { self.inner.list(directory).await }
     async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.inner.delete(key).await }
     async fn copy(&self, source: &ObjectKey, target: &ObjectKey) -> rtdb_storage::Result<()> { self.inner.copy(source, target).await }

@@ -4,7 +4,7 @@ use crate::reclaim::{
     kernel::DatabaseId,
     ledger::{Ledger, ReclamationLedger, StoreLedgerRevision},
 };
-use crate::sealing::cipher::Cipher;
+use crate::sealing::{cipher::Cipher, unit_store::UnitName};
 use crate::{AppleSync, Error, IoRegion, ReservedReads, Result};
 use async_trait::async_trait;
 use rtdb_format::page_layout::ObjectForm;
@@ -497,20 +497,10 @@ pub trait ObjectStore: Send + Sync {
         self.put_file(key, source).await?;
         Ok(None)
     }
-    /// Publishes a unit: a data file, catalog page or derived artefact, which a sealing store seals first, laid out in
-    /// pages as `form` declares. A plain `put` or `put_file` of a unit lays it out as [`ObjectForm::Opaque`].
-    async fn put_unit(&self, key: &ObjectKey, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> {
-        let stored = StoredUnit { sha256: sha256(&bytes), length: bytes.len() as u64, sealed: None };
-        self.put(key, bytes).await?;
-        Ok(stored)
-    }
-    async fn put_unit_file(&self, key: &ObjectKey, _form: ObjectForm, source: &Path) -> Result<StoredUnit> {
-        let path = source.to_path_buf();
-        let (sha256, length) = tokio::task::spawn_blocking(move || file_sha256(&path)).await
-            .map_err(|error| Error::Task(error.to_string()))??;
-        self.put_file(key, source).await?;
-        Ok(StoredUnit { sha256, length, sealed: None })
-    }
+    /// Publishes the unit `name`: a data file, catalog page or derived artefact, laid out in pages as `form` declares.
+    /// A sealing store seals it first; a leaf stores the bytes as given, through [`crate::raw_unit`].
+    async fn put_unit(&self, name: &UnitName, form: ObjectForm, bytes: Bytes) -> Result<StoredUnit>;
+    async fn put_unit_file(&self, name: &UnitName, form: ObjectForm, source: &Path) -> Result<StoredUnit>;
     /// Returns the object names reported under a directory, ordered lexicographically.
     /// A listing may observe concurrent writes or deletions while enumerating the names.
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>>;
@@ -603,6 +593,8 @@ impl ObjectStore for MemoryStore {
         let bytes = tokio::fs::read(source).await.map_err(|error| Error::io(source, error))?;
         self.put(key, Bytes::from(bytes)).await
     }
+    async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
 
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
         Ok(self.objects.read().iter()
@@ -1349,6 +1341,8 @@ impl ObjectStore for LocalStore {
         let local = LocalFile::whole(file).map_err(|error| Error::io(source, error))?;
         self.publish_file(key, AdmittedFile { file: local.into_reader(), _admission: admission }).await
     }
+    async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
 
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> {
         self.copy_to(source, self, destination).await

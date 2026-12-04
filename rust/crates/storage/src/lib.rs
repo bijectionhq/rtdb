@@ -13,6 +13,7 @@ pub mod object_store;
 pub mod pack;
 pub mod peer_cache;
 pub mod read_lease;
+pub mod raw_unit;
 pub mod reclaim;
 mod reserved_reads;
 pub mod read_tiers;
@@ -38,3 +39,5 @@ pub use publication_batch::{LocalPublicationBatch, PreparedLocalObject};
 pub use object_store::{ColumnNullness, ExpectedObject, FrameRange, LocalFile, LocalFileReader, LocalStore, MemoryStore, ObjectKey, ObjectObservation, ObjectStore, ObjectVersionHold, PointProjection, Precondition, ReadPriority, ReadReservation, RetainedBytes, ScanProjection, SealedPages, StoredObject, StoredUnit, ObjectReadAllocation};
 
 pub const CELL_STORAGE_NAMESPACE_MARKER: &str = "~cell-namespace";
+pub use sealing::unit_store::UnitName;
+pub use rtdb_format::page_layout::ObjectForm;

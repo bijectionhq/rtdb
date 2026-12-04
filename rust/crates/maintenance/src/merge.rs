@@ -1248,6 +1248,8 @@ mod tests {
         async fn get_range(&self, _: &ObjectKey, _: std::ops::Range<u64>) -> rtdb_storage::Result<bytes::Bytes> { unreachable!() }
         async fn write(&self, _: &ObjectKey, _: bytes::Bytes, _: rtdb_storage::Precondition) -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { unreachable!() }
         async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_storage::Result<()> { unreachable!() }
+        async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_storage::ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_storage::ObjectForm, source: &Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
         async fn list(&self, _: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> { unreachable!() }
         async fn delete(&self, _: &ObjectKey) -> rtdb_storage::Result<()> { unreachable!() }
     }

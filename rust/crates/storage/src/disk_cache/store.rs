@@ -165,6 +165,8 @@ impl ObjectStore for CachedStore {
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
         self.put_file_with_publication(key, source).await.map(drop)
     }
+    async fn put_unit(&self, name: &crate::UnitName, _form: crate::ObjectForm, bytes: Bytes) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &crate::UnitName, _form: crate::ObjectForm, source: &std::path::Path) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
     async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;

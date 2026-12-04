@@ -11,7 +11,7 @@ use rtdb_format::{
     page_layout::ObjectForm,
 };
 use rtdb_index::catalog::BoundedCatalog;
-use rtdb_storage::{ObjectKey, ObjectStore, reclaim::names::legacy_database_id};
+use rtdb_storage::{ObjectKey, ObjectStore, UnitName, reclaim::names::legacy_database_id};
 use rtdb_types::{
     Anomaly, Result, TableRef,
     kernel::{ObjectName, ObjectRef, Pos, Publication},
@@ -76,7 +76,7 @@ async fn copy(store: &Arc<dyn ObjectStore>, form: ObjectForm, object: &publicati
     staged.as_file().sync_all().map_err(staging)?;
     let target = PhysicalObjectName { database_id: fresh.0, sequence: fresh.1 };
     fresh.1 += 1;
-    let stored = store.put_unit_file(&ObjectKey::new(target.to_string())?, form, staged.path()).await?;
+    let stored = store.put_unit_file(&UnitName::new(ObjectKey::new(target.to_string())?)?, form, staged.path()).await?;
     Ok(publication::PhysicalObject {
         sealed: stored.sealed_under(),
         name: Some(ObjectName { database_id: legacy_database_id(target.database_id), seq: target.sequence }.into()),

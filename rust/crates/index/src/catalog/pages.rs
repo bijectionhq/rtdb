@@ -32,7 +32,7 @@ use imbl::OrdMap;
 use parking_lot::Mutex;
 use rtdb_fold::{digest::{CatalogMetadata, sigma_cat}, intake::Watermarks};
 use rtdb_format::{CustodyGroup, CustodyIndex, PublishRecord, catalog::TableEntry, keys::TableSlug, log::proto::publication, page_layout::ObjectForm};
-use rtdb_storage::{ObjectKey, ObjectStore, reclaim::kernel::{Edge, Name}};
+use rtdb_storage::{ObjectKey, ObjectStore, UnitName, reclaim::kernel::{Edge, Name}};
 use rtdb_trie::FileMeta;
 use rtdb_types::{
     Anomaly, LogicalType, MemoryBudget, MemoryReservation, Result, StructFields, TableRef, Timestamp,
@@ -706,7 +706,7 @@ impl BoundedCatalog {
             let SketchImage::Unsealed { name, bytes } = image else { continue };
             let bytes = bytes.clone().ok_or_else(|| Anomaly::fault("rtdb.catalog/sketch-unreadable",
                 format!("Table oid {oid}'s sketch page changed since it was punctured, and this replica cannot encode it")))?;
-            let stored = store.put_unit(&page_key(name)?, ObjectForm::Opaque, bytes.clone()).await?;
+            let stored = store.put_unit(&UnitName::new(page_key(name)?)?, ObjectForm::Opaque, bytes.clone()).await?;
             next.sketches.insert(*oid, SketchImage::Held { page: PageRef { name: *name, digest: stored.sha256 }, bytes });
         }
         Ok(next)
@@ -2844,7 +2844,8 @@ mod tests {
         async fn get_range(&self, key: &ObjectKey, range: std::ops::Range<u64>) -> rtdb_storage::Result<Bytes> { self.inner.get_range(key, range).await }
         async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
         -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
-        async fn put_unit(&self, key: &ObjectKey, _form: ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> {
+        async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: ObjectForm, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> {
+            let key = name.key();
             let secret = sha256(&[key.to_string().as_bytes(), b"secret"].concat());
             self.sealed.lock().insert(key.clone(), secret);
             let stored = Bytes::from([secret.as_slice(), &bytes].concat());
@@ -2853,6 +2854,7 @@ mod tests {
             Ok(rtdb_storage::StoredUnit { sha256, length: bytes.len() as u64, sealed: None })
         }
         async fn put_file(&self, key: &ObjectKey, file: &std::path::Path) -> rtdb_storage::Result<()> { self.inner.put_file(key, file).await }
+        async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: ObjectForm, source: &std::path::Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
         async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> { self.inner.list(prefix).await }
         async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.inner.delete(key).await }
     }

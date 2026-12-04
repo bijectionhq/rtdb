@@ -19,7 +19,7 @@ use rtdb_index::catalog::BoundedCatalog;
 use rtdb_index::{
     BlockPages, FrozenLive, IndexBatch, LiveTable, StoredEvent, StoredOperation, TableWrite,
 };
-use rtdb_storage::{ObjectKey, ObjectStore, StoredUnit, reclaim::names::legacy_database_id};
+use rtdb_storage::{ObjectKey, ObjectStore, StoredUnit, UnitName, reclaim::names::legacy_database_id};
 use rtdb_temporal::time_map::{
     BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table,
 };
@@ -308,7 +308,7 @@ async fn write_l0(
     drop(file);
     let data_name = names.next();
     let data = store
-        .put_unit_file(&ObjectKey::new(data_name.to_string())?, ObjectForm::ArrowIpc, temporary.path())
+        .put_unit_file(&UnitName::new(ObjectKey::new(data_name.to_string())?)?, ObjectForm::ArrowIpc, temporary.path())
         .await?;
 
     let _serialization = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
@@ -319,7 +319,7 @@ async fn write_l0(
     let metadata_name = names.next();
     let metadata = store
         .put_unit(
-            &ObjectKey::new(metadata_name.to_string())?,
+            &UnitName::new(ObjectKey::new(metadata_name.to_string())?)?,
             ObjectForm::Opaque,
             Bytes::from(bytes),
         )

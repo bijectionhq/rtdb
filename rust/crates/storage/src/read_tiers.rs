@@ -155,6 +155,8 @@ mod tests {
         async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: crate::Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
         async fn put_file(&self, key: &ObjectKey, path: &Path) -> Result<()> { self.inner.put_file(key, path).await }
+        async fn put_unit(&self, name: &crate::UnitName, _form: crate::ObjectForm, bytes: Bytes) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &crate::UnitName, _form: crate::ObjectForm, source: &std::path::Path) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
         async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.inner.list(directory).await }
         async fn delete(&self, key: &ObjectKey) -> Result<()> { self.inner.delete(key).await }
     }
@@ -272,7 +274,7 @@ mod tests {
     async fn data_file(domain: &Domain, node: &Node, length: u32) -> (ObjectKey, Bytes, ExpectedObject) {
         let key = ObjectKey::new("~objects/aa/0000000000000002").unwrap();
         let body: Bytes = (0..length).map(|byte| (byte * 7) as u8).collect();
-        let stored = node.units.untagged_publication(LINEAGE).put_unit(&key, ObjectForm::Opaque, body.clone()).await.unwrap();
+        let stored = node.units.untagged_publication(LINEAGE).put_unit(&crate::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
         let at_rest = domain.provider.inner.get(&key).await.unwrap();
         let header = UnitHeader::parse(&key, &at_rest).unwrap();
         assert_eq!((stored.sha256, header.sealed_length()), (sha256(&at_rest), at_rest.len() as u64));

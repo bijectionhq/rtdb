@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use rtdb_format::{Retirement, derived_retirement, keys::{TrieKey, published_object_key}, log::proto::{ArtefactRecord, publication}};
-use rtdb_storage::{ObjectKey, ObjectStore, allocation::ObjectAllocator};
+use rtdb_storage::{ObjectKey, ObjectStore, UnitName, allocation::ObjectAllocator};
 use rtdb_format::{catalog::TableEntry, page_layout::ObjectForm};
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, ObjectName, Pos}};
 
@@ -56,7 +56,7 @@ pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn Derive
         }
         (version, rtdb_storage::StoredUnit { sha256: staged.sha256, length: staged.length, sealed: None })
     } else {
-        (None, store.put_unit_file(&key, ObjectForm::Opaque, staged.file).await?)
+        (None, store.put_unit_file(&UnitName::new(key)?, ObjectForm::Opaque, staged.file).await?)
     };
     let file = publication::DerivedFile {
         object: Some(publication::PhysicalObject {
@@ -182,6 +182,8 @@ mod tests {
         async fn write(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_storage::Precondition)
         -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.0.write(key, bytes, precondition).await }
         async fn put_file(&self, key: &ObjectKey, file: &Path) -> rtdb_storage::Result<()> { self.0.put_file(key, file).await }
+        async fn put_unit(&self, name: &rtdb_storage::UnitName, _form: rtdb_storage::ObjectForm, bytes: bytes::Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_storage::ObjectForm, source: &Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
         async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> { self.0.list(prefix).await }
         async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.0.delete(key).await }
     }

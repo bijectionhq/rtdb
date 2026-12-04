@@ -747,6 +747,8 @@ impl ObjectStore for EncryptingStore {
             .map_err(|error| Error::Task(format!("cannot read {}: {error}", source.display())))?;
         self.put(key, Bytes::from(bytes)).await
     }
+    async fn put_unit(&self, name: &crate::UnitName, _form: crate::ObjectForm, bytes: Bytes) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &crate::UnitName, _form: crate::ObjectForm, source: &std::path::Path) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
 
     async fn write(
         &self,
@@ -1113,6 +1115,8 @@ mod tests {
         async fn put_file(&self, key: &ObjectKey, source: &Path) -> crate::Result<()> {
             self.inner.put_file(key, source).await
         }
+        async fn put_unit(&self, name: &crate::UnitName, _form: crate::ObjectForm, bytes: Bytes) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &crate::UnitName, _form: crate::ObjectForm, source: &std::path::Path) -> crate::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
         async fn list(&self, directory: Option<&ObjectKey>) -> crate::Result<Vec<StoredObject>> {
             self.inner.list(directory).await
         }

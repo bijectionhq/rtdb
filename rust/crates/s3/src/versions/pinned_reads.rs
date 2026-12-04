@@ -127,6 +127,8 @@ impl ObjectStore for PinnedReads {
 
     async fn write(&self, _: &ObjectKey, _: Bytes, _: rtdb_storage::Precondition) -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { Err(read_only()) }
     async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_storage::Result<()> { Err(read_only()) }
+    async fn put_unit(&self, _: &rtdb_storage::UnitName, _: rtdb_storage::ObjectForm, _: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { Err(read_only()) }
+    async fn put_unit_file(&self, _: &rtdb_storage::UnitName, _: rtdb_storage::ObjectForm, _: &Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { Err(read_only()) }
     async fn delete(&self, _: &ObjectKey) -> rtdb_storage::Result<()> { Err(read_only()) }
     async fn list(&self, _: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<StoredObject>> {
         Err(Error::Closed("The pinned S3 view only reads explicitly selected objects".into()))
