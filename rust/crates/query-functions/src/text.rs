@@ -8,7 +8,7 @@ use arrow_array::{
 use arrow_schema::DataType;
 use rtdb_columnar::MemoryReservation;
 use rtdb_expr::kernels::{
-    identifier_needs_quotes, literal_replace_length, parse_java_integer, text_overlay_edges,
+    identifier_needs_quotes, literal_replace_length, text_overlay_edges,
     text_substring, text_trim,
 };
 use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema};
@@ -462,7 +462,7 @@ where
         context.check_cancelled_at(row)?;
         match source.text(row) {
             Some(Some(text)) => {
-                let Some(value) = parse_java_integer(text, target)
+                let Some(value) = rtdb_java_date::scalar::parse_java_integer(text, target)
                     .ok()
                     .and_then(|value| T::Native::try_from(value).ok())
                 else {

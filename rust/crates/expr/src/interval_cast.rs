@@ -1,9 +1,10 @@
+use rtdb_types::numeric::integer;
 use bigdecimal::RoundingMode;
 use num_traits::ToPrimitive;
 use regex::Regex;
 use rtdb_plan::{IntervalField as F, IntervalQualifier};
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Value};
-use crate::{numeric::{inapplicable, integer}, temporal::{IntervalParts, interval_overflow}};
+use crate::{numeric::inapplicable, temporal::{IntervalParts, interval_overflow}};
 
 const SECOND: i128 = 1_000_000_000;
 const DAY: i128 = 86_400 * SECOND;
@@ -42,7 +43,7 @@ fn single(text: &str, field: F) -> Result<IntervalParts> {
         let value = normalized.ascii().parse::<i32>().map_err(|_| invalid())?;
         return integer_interval(i64::from(value), field);
     }
-    let (coefficient, scale) = crate::parse_decimal(text).map_err(|_| Anomaly::incorrect("xtdb.expression/invalid-interval", "Parse error. SECOND INTERVAL string must contain a positive or negative integer or decimal.").with_context("interval", text.into()))?.into_bigint_and_scale();
+    let (coefficient, scale) = rtdb_types::parse_decimal(text).map_err(|_| Anomaly::incorrect("xtdb.expression/invalid-interval", "Parse error. SECOND INTERVAL string must contain a positive or negative integer or decimal.").with_context("interval", text.into()))?.into_bigint_and_scale();
     let nanos = crate::decimal::rescale_coefficient(coefficient, scale, 9, 29, RoundingMode::Down).map_err(|_| interval_overflow())?.to_i128().ok_or_else(interval_overflow)?;
     Ok(IntervalParts { months: 0, days: 0, nanos: i64::try_from(nanos).map_err(|_| interval_overflow())? })
 }

@@ -1,5 +1,6 @@
 use rtdb_types::StructFields;
-use rtdb_expr::{arithmetic, decimal_rescale, decimal_sum, decimal_text};
+use rtdb_expr::{arithmetic, decimal_rescale, decimal_sum};
+use rtdb_types::decimal_text;
 use rtdb_plan::BinaryOp;
 use rtdb_types::{DecimalValue, Value};
 

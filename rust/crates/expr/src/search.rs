@@ -1,6 +1,6 @@
 use crate::EvalContext;
 use crate::compare::nullish;
-use crate::numeric::integer;
+use rtdb_types::numeric::integer;
 use rtdb_text::{Analyzer, Corpus, Query, Scorer, stored_length};
 use rtdb_types::{Anomaly, Result, Value, text_pair_fingerprint};
 

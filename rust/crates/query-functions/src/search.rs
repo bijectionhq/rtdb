@@ -84,7 +84,7 @@ impl<'a> Cell<'a> {
 
     fn count(self) -> Result<Option<u64>> {
         Ok(match self.selected()? {
-            Self::Literal(value) => rtdb_expr::integer(value).and_then(|count| u64::try_from(count).ok()),
+            Self::Literal(value) => rtdb_types::numeric::integer(value).and_then(|count| u64::try_from(count).ok()),
             Self::Arrow(array, field, _, row) if field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).is_none() => {
                 let count = match field.data_type() {
                     Type::Int8 => i64::from(array.as_primitive::<Int8Type>().value(row)),

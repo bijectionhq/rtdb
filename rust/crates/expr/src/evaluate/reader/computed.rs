@@ -321,7 +321,8 @@ pub(super) async fn arithmetic<'a>(
                 LogicalType::Scalar(b.scalar_type().unwrap()),
             ])
         {
-            use crate::numeric::{float_arithmetic, integer_arithmetic, integer_cell};
+            use crate::numeric::{float_arithmetic, integer_arithmetic};
+            use rtdb_types::numeric::integer_cell;
             if let (Some(a), Some(b)) = (a.integer(), b.integer()) {
                 return integer_cell(integer_arithmetic(op, a, b)?, &ty).map(Output::Number);
             }

@@ -1,16 +1,11 @@
-use crate::numeric::{decimal, decimal_value, floating_value, inapplicable, integer, integer_value, number, number_format, overflow};
+use crate::numeric::{decimal, decimal_value, inapplicable, overflow};
+use rtdb_java_date::scalar::{cast_number, parse_timestamp};
+use rtdb_types::numeric::{integer, number};
 use crate::timezone::{Zone, zone};
 use num_bigint::BigInt;
-use rtdb_types::{Anomaly, LogicalType, NumericCell, Result, ScalarType, TimeUnit, Timestamp, Value};
-use rtdb_java_date::{jvm_number::Number};
+use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TimeUnit, Timestamp, Value};
 use rtdb_types::{CivilDate, DateUnit, Instant};
 use std::str::FromStr;
-
-pub fn parse_timestamp(text: &str, timezone: &str) -> Result<Timestamp> {
-    if text == "infinity" { return Ok(Timestamp::MAX); }
-    if text == "-infinity" { return Ok(Timestamp::MIN); }
-    rtdb_java_date::parse_sql_timestamp_instant(text, timezone)?.as_micros()
-}
 
 /// Converts temporal ticks with truncation toward zero and reports overflow if they exceed the signed 64-bit range.
 pub fn rescale_units(value: i64, source: TimeUnit, target: TimeUnit) -> Result<i64> {
@@ -42,13 +37,10 @@ pub(crate) fn local_seconds_in(value: i64, unit: TimeUnit, zone: Option<&Zone>) 
 pub fn timestamp_micros(value: &Value, timezone: &str) -> Result<Timestamp> {
     match value {
         Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => query_clock_instant(value, timezone)?.as_micros(),
-        Value::Timestamp { value, unit, timezone: Some(_) } => {
-            let micros = (i128::from(*value) * 1_000_000).div_euclid(i128::from(unit.units_per_second()));
-            Ok(Timestamp(i64::try_from(micros).map_err(|_| overflow())?))
-        }
+        Value::Timestamp { value, unit, timezone: Some(_) } => unit.timestamp_micros(*value),
         Value::Timestamp { value, unit, timezone: None } => {
             let raw = shift_zone(*value, *unit, timezone, false)?;
-            Ok(Timestamp(i64::try_from((i128::from(raw) * 1_000_000).div_euclid(i128::from(unit.units_per_second()))).map_err(|_| overflow())?))
+            unit.timestamp_micros(raw)
         }
         Value::Utf8(text) => parse_timestamp(text, timezone),
         _ => Err(inapplicable("timestamp", &[value])),
@@ -80,48 +72,6 @@ pub fn query_clock_instant(value: &Value, timezone: &str) -> Result<Instant> {
 
 /// Produces a scalar intermediate, preserving calendar dates until the caller's admission boundary.
 /// Expression outputs use `Value::admit_expression_dates`; object inputs use `Value::admit_object_dates`.
-/// `Byte/parseByte` through `Long/parseLong`, which the reference's text casts call.
-pub(crate) fn parse_java_integer(text: &str, target: &ScalarType) -> Result<i128> {
-    let invalid = || number_format(format!("For input string: \"{text}\""));
-    let Number::Long(value) = Number::parse_long(text).map_err(|_| invalid())? else { unreachable!() };
-    Ok(match target {
-        ScalarType::I64 => i128::from(value),
-        ScalarType::I32 => i128::from(i32::try_from(value).map_err(|_| invalid())?),
-        ScalarType::I8 | ScalarType::I16 => {
-            let value = i32::try_from(value).map_err(|_| invalid())?;
-            let out_of_range = || number_format(format!("Value out of range. Value:\"{text}\" Radix:10"));
-            if *target == ScalarType::I8 { i128::from(i8::try_from(value).map_err(|_| out_of_range())?) }
-            else { i128::from(i16::try_from(value).map_err(|_| out_of_range())?) }
-        }
-        _ => unreachable!(),
-    })
-}
-
-pub(crate) fn parse_java_float(text: &str, target: &ScalarType) -> Result<NumericCell> {
-    let trimmed = text.trim_matches(|ch: char| ch <= ' ');
-    if trimmed.is_empty() { return Err(number_format("empty String".into())); }
-    let number = match target {
-        ScalarType::F32 => Number::parse_float(trimmed),
-        _ => Number::parse_double(trimmed),
-    }.map_err(|_| number_format(format!("For input string: \"{trimmed}\"")))?;
-    Ok(match number {
-        Number::Float(value) => NumericCell::F32(value),
-        Number::Double(value) if *target == ScalarType::F16 => NumericCell::F16(half::f16::from_f64(value).to_bits()),
-        Number::Double(value) => NumericCell::F64(value),
-        _ => unreachable!(),
-    })
-}
-
-pub(crate) fn decimal_integer(number: f64) -> Result<i128> {
-    if number < i64::MIN as f64 || number > i64::MAX as f64 { return Err(overflow()); }
-    Ok(i128::from(number as i64))
-}
-
-pub(crate) fn float_integer(number: f64) -> Result<i128> {
-    if !number.is_finite() || number < i128::MIN as f64 || number >= i128::MAX as f64 { return Err(overflow()); }
-    Ok(number.trunc() as i128)
-}
-
 pub(crate) fn timestamp_text_raw(text: &str, unit: TimeUnit, zoned: bool) -> Result<i64> {
     match text {
         "infinity" => return Ok(i64::MAX),
@@ -252,32 +202,12 @@ fn cast_from(value: &Value, source: &LogicalType, data_type: &LogicalType, timez
             };
             Ok(match target { S::Oid => Value::Oid(oid), S::RegClass => Value::RegClass(oid), S::RegProc => Value::RegProc(oid), _ => unreachable!() })
         }
-        S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64 => {
-            let value = match value {
-                Value::Utf8(text) => match target {
-                    S::I8 | S::I16 | S::I32 | S::I64 => parse_java_integer(text, target)?,
-                    _ => text.parse::<i128>().map_err(|_| inapplicable("integer", &[value]))?,
-                },
-                Value::Bool(value) => i128::from(*value),
-                Value::Decimal(value) => {
-                    let number = crate::decimal_to_f64(value);
-                    decimal_integer(number)?
-                }
-                value => if let Some(value) = integer(value) { value } else {
-                    let number = number(value).ok_or_else(|| inapplicable("integer", &[value]))?;
-                    float_integer(number)?
-                },
-            };
-            integer_value(value, target)
-        }
-        S::F16 | S::F32 | S::F64 => {
-            if let Value::Utf8(text) = value { return parse_java_float(text, target).map(NumericCell::into_value); }
-            Ok(floating_value(number(value).ok_or_else(|| inapplicable("float", &[value]))?, target))
-        }
+        S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64
+        | S::F16 | S::F32 | S::F64 => cast_number(value, target),
         S::Decimal { precision, scale, bit_width } => {
             let decimal = match value {
                 Value::Decimal(value) => decimal(value),
-                Value::Utf8(text) => crate::parse_decimal(text).map_err(|_| inapplicable("decimal", &[value]))?,
+                Value::Utf8(text) => rtdb_types::parse_decimal(text).map_err(|_| inapplicable("decimal", &[value]))?,
                 value => if let Some(integer) = integer(value) { bigdecimal::BigDecimal::new(BigInt::from(integer), 0) }
                     else { bigdecimal::BigDecimal::from_str(&number(value).ok_or_else(|| inapplicable("decimal", &[value]))?.to_string()).map_err(|_| overflow())? },
             };

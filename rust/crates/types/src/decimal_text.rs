@@ -1,5 +1,5 @@
 use crate::{Anomaly, Result};
-use std::borrow::Cow;
+use std::{borrow::Cow, fmt};
 
 /// A validated Java decimal spelling with ASCII digits and its signed 32-bit scale.
 /// ASCII input is borrowed; normalization retains at most the input's UTF-8 byte length.
@@ -85,4 +85,58 @@ fn ascii_scale(text: &str) -> Result<i32> {
         exponent.parse::<i64>().map_err(|_| invalid())?
     } else { 0 };
     i32::try_from(fraction.checked_sub(exponent).ok_or_else(invalid)?).map_err(|_| invalid())
+}
+
+/// Parses OpenJDK 21 decimal syntax with a signed 32-bit result scale.
+/// BMP decimal digits are normalized; supplementary-plane digits and non-ASCII signs are rejected.
+/// Normalization and coefficient allocation are proportional to input bytes and must be reserved by the caller.
+pub fn parse_decimal(text: &str) -> Result<bigdecimal::BigDecimal> {
+    let invalid = || Anomaly::incorrect("xtdb/invalid-decimal", "Invalid decimal text or scale");
+    let spelling = decimal_spelling(text)?;
+    let value = spelling.ascii().parse::<bigdecimal::BigDecimal>().map_err(|_| invalid())?;
+    Ok(value)
+}
+
+/// Formats the canonical Java BigDecimal representation, including its scale and scientific exponent.
+/// The output length is bounded by coefficient digits plus exponent digits, including at i32 scale limits.
+pub fn decimal_text(value: &crate::DecimalValue) -> String {
+    decimal_parts_text(&num_bigint::BigInt::from_signed_bytes_be(&value.unscaled), value.scale)
+}
+
+/// Formats a Java BigDecimal coefficient and signed scale without exponent-sized padding.
+/// The caller admits coefficient scratch and the returned text; storage is proportional to coefficient digits.
+pub fn decimal_parts_text(coefficient: &num_bigint::BigInt, scale: i32) -> String {
+    let signed = coefficient.to_str_radix(10);
+    let mut result = String::new();
+    write_decimal_digits(&mut result, signed.trim_start_matches('-'), coefficient.sign() == num_bigint::Sign::Minus, scale)
+        .expect("writing to String");
+    result
+}
+
+pub fn write_decimal_digits(result: &mut impl fmt::Write, digits: &str, negative: bool, scale: i32) -> fmt::Result {
+    let adjusted = digits.len() as i64 - 1 - i64::from(scale);
+    if negative { result.write_char('-')?; }
+    if scale == 0 { return result.write_str(digits); }
+    if scale >= 0 && adjusted >= -6 {
+        let point = digits.len() as i64 - i64::from(scale);
+        if point > 0 {
+            let point = point as usize;
+            result.write_str(&digits[..point])?;
+            result.write_char('.')?;
+            result.write_str(&digits[point..])
+        } else {
+            result.write_str("0.")?;
+            for _ in point..0 { result.write_char('0')?; }
+            result.write_str(digits)
+        }
+    } else {
+        result.write_str(&digits[..1])?;
+        if digits.len() > 1 {
+            result.write_char('.')?;
+            result.write_str(&digits[1..])?;
+        }
+        result.write_char('E')?;
+        if adjusted >= 0 { result.write_char('+')?; }
+        write!(result, "{adjusted}")
+    }
 }

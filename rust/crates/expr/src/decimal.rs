@@ -2,6 +2,7 @@ use bigdecimal::{BigDecimal, RoundingMode};
 use num_bigint::{BigInt, Sign};
 use num_traits::{Signed, Zero};
 use rtdb_plan::BinaryOp;
+use rtdb_types::decimal_parts_text;
 use rtdb_types::{Anomaly, DecimalValue, NumericCell, Result, ScalarType, Value, decimal_arrow::DecimalParameters};
 use std::cmp::Ordering;
 use std::str::FromStr;
@@ -156,16 +157,6 @@ fn coefficient(value: &DecimalValue) -> BigInt { BigInt::from_signed_bytes_be(&v
 fn digits(value: &BigInt) -> usize { value.to_str_radix(10).trim_start_matches('-').len() }
 fn power(exponent: i64) -> Result<BigInt> { Ok(BigInt::from(10u8).pow(u32::try_from(exponent).map_err(|_| overflow())?)) }
 
-/// Parses OpenJDK 21 decimal syntax with a signed 32-bit result scale.
-/// BMP decimal digits are normalized; supplementary-plane digits and non-ASCII signs are rejected.
-/// Normalization and coefficient allocation are proportional to input bytes and must be reserved by the caller.
-pub fn parse_decimal(text: &str) -> Result<BigDecimal> {
-    let invalid = || Anomaly::incorrect("xtdb/invalid-decimal", "Invalid decimal text or scale");
-    let spelling = rtdb_types::decimal_spelling(text)?;
-    let value = BigDecimal::from_str(spelling.ascii()).map_err(|_| invalid())?;
-    Ok(value)
-}
-
 fn physical_digits(bit_width: u16) -> Result<usize> {
     match bit_width { 32 => Ok(10), 64 => Ok(19), 128 => Ok(39), 256 => Ok(77), _ => Err(overflow()) }
 }
@@ -305,14 +296,6 @@ pub fn decimal_sum(previous: Option<&DecimalValue>, input: Option<&DecimalValue>
 pub(crate) fn rounded(value: &DecimalValue, scale: i32, mode: RoundingMode) -> Result<DecimalValue> {
     from_coefficient(rescale_coefficient(coefficient(value), i64::from(value.scale), scale, write_digits(value.precision, value.bit_width)?, mode)?, value.precision, scale, value.bit_width)
 }
-
-/// Formats the canonical Java BigDecimal representation, including its scale and scientific exponent.
-/// The output length is bounded by coefficient digits plus exponent digits, including at i32 scale limits.
-pub fn decimal_text(value: &DecimalValue) -> String {
-    decimal_parts_text(&coefficient(value),value.scale)
-}
-
-pub(crate) use rtdb_java_date::jvm_number::decimal_parts_text;
 
 /// Truncates toward zero and returns the low signed 64 bits, as Java BigDecimal.longValue does.
 pub fn decimal_long_value(value: &DecimalValue) -> i64 {

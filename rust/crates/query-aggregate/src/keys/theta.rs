@@ -144,7 +144,7 @@ impl ThetaNumber {
         match value {
             Value::F32(value) => Some(Self::Float(f64::from(*value))),
             Value::F64(value) => Some(Self::Float(*value)),
-            _ => rtdb_expr::integer(value).map(Self::Integer),
+            _ => rtdb_types::numeric::integer(value).map(Self::Integer),
         }
     }
 

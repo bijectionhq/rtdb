@@ -15,6 +15,7 @@ mod zone;
 mod tzdb;
 mod clojure_hash;
 mod decimal_float;
+pub mod numeric;
 
 pub use error::{
     Anomaly, AnomalyCategory, AnomalyKind, CUT_RETIRED, CUT_UNSEALABLE, ERASE_FAMILY_FORBIDDEN, GONE, HISTORY_WINDOW, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, NOT_HELD, OverloadCause, REPLICA_BEHIND,
@@ -23,7 +24,7 @@ pub use error::{
 };
 pub use allocation::AllocationScope;
 pub use memory::{MemoryBudget, MemoryReservation};
-pub use decimal_text::{DecimalSpelling, decimal_digit, decimal_spelling, decimal_text_scale, hexadecimal_digit};
+pub use decimal_text::{DecimalSpelling, decimal_digit, decimal_spelling, decimal_text_scale, hexadecimal_digit, decimal_parts_text, decimal_text, parse_decimal, write_decimal_digits};
 pub use float_text::{java_f32_text, java_f64_text, write_java_float};
 pub use murmur3::murmur3_32;
 pub use timestamp::Timestamp;

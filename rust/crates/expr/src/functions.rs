@@ -1,9 +1,10 @@
+use rtdb_types::numeric::{floating_value, integer, integer_value, number};
 use rtdb_types::StructFields;
 use crate::bitwise::BitwiseFunction;
 use crate::collection::CollectionFunction;
 use crate::compare::{null_eq_scoped, nullish, sql_eq_scoped};
 use crate::interval_constructor::IntervalConstructorFunction;
-use crate::numeric::{decimal, decimal_value, floating_value, inapplicable, integer, integer_value, number, overflow};
+use crate::numeric::{decimal, decimal_value, inapplicable, overflow};
 use crate::period::PeriodPredicate;
 use crate::search::SearchFunction;
 use crate::session_info::SessionInfoFunction;

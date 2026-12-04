@@ -26,10 +26,6 @@ pub fn truncate_interval(field: rtdb_plan::TemporalField, months: i32, days: i32
 }
 
 /// `CAST(text AS target)` for a signed integer `target` from I8 to I64, with the scalar cast's errors.
-pub fn parse_java_integer(text: &str, target: &ScalarType) -> Result<i128> {
-    crate::cast::parse_java_integer(text, target)
-}
-
 /// Casts a physical timestamp cell using scalar cast rules for units and local time.
 pub fn cast_timestamp_ticks(ticks: i64, source: rtdb_types::TimeUnit, source_zoned: bool, unit: rtdb_types::TimeUnit, zoned: bool, timezone: &str) -> Result<i64> {
     crate::cast::timestamp_raw(ticks, source, source_zoned, unit, zoned, timezone)
@@ -128,7 +124,7 @@ pub fn round_double(value: f64, scale: i64) -> Result<f64> {
 pub fn abs_integers(values: &Int64Array, result: &ScalarType, selection: Selection<'_>) -> Result<Int64Array> {
     Ok(cells(values, selection, |row| {
         let value = i128::from(values.value(row)).abs();
-        crate::numeric::integer_cell(value, result)?;
+        rtdb_types::numeric::integer_cell(value, result)?;
         Ok(value as i64)
     })?.into())
 }
@@ -140,7 +136,7 @@ pub fn integer_arithmetic(op: BinaryOp, left: &Int64Array, right: &Int64Array, r
     for row in 0..left.len() {
         if left.is_null(row) || right.is_null(row) || !reads(selection, row) { values.push(None); continue; }
         let value = crate::numeric::integer_arithmetic(op, i128::from(left.value(row)), i128::from(right.value(row)))?;
-        crate::numeric::integer_cell(value, result)?;
+        rtdb_types::numeric::integer_cell(value, result)?;
         values.push(Some(value as i64));
     }
     Ok(values.into())
@@ -162,7 +158,7 @@ pub fn float_arithmetic(op: BinaryOp, left: &Float64Array, right: &Float64Array,
 pub fn negate_integers(values: &Int64Array, result: &ScalarType, selection: Selection<'_>) -> Result<Int64Array> {
     Ok(cells(values, selection, |row| {
         let value = i128::from(values.value(row)).checked_neg().ok_or_else(crate::numeric::overflow)?;
-        crate::numeric::integer_cell(value, result)?;
+        rtdb_types::numeric::integer_cell(value, result)?;
         Ok(value as i64)
     })?.into())
 }
@@ -172,10 +168,10 @@ pub fn negate_integers(values: &Int64Array, result: &ScalarType, selection: Sele
 pub fn cast_integers(values: &Int64Array, target: &ScalarType, selection: Selection<'_>) -> Result<Int64Array> {
     Ok(cells(values, selection, |row| {
         let value = values.value(row);
-        if crate::numeric::integer_cell(i128::from(value), target).is_ok() { return Ok(value); }
+        if rtdb_types::numeric::integer_cell(i128::from(value), target).is_ok() { return Ok(value); }
         let cast = CastTarget::Fixed(LogicalType::Scalar(target.clone()));
         let cell = crate::pg_catalog::cast(&Value::I64(value), &cast, &crate::EvalContext::default())?;
-        crate::numeric::integer(&cell).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| crate::numeric::inapplicable("cast", &[&cell]))
+        rtdb_types::numeric::integer(&cell).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| crate::numeric::inapplicable("cast", &[&cell]))
     })?.into())
 }
 
@@ -184,10 +180,10 @@ pub fn cast_integers(values: &Int64Array, target: &ScalarType, selection: Select
 pub fn cast_doubles(values: &Float64Array, target: &ScalarType, selection: Selection<'_>) -> Result<Int64Array> {
     Ok(cells(values, selection, |row| {
         let value = values.value(row);
-        if let Ok(integer) = crate::cast::float_integer(value) && crate::numeric::integer_cell(integer, target).is_ok() { return Ok(integer as i64); }
+        if let Ok(integer) = rtdb_java_date::scalar::float_integer(value) && rtdb_types::numeric::integer_cell(integer, target).is_ok() { return Ok(integer as i64); }
         let cast = CastTarget::Fixed(LogicalType::Scalar(target.clone()));
         let cell = crate::pg_catalog::cast(&Value::F64(value), &cast, &crate::EvalContext::default())?;
-        crate::numeric::integer(&cell).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| crate::numeric::inapplicable("cast", &[&cell]))
+        rtdb_types::numeric::integer(&cell).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| crate::numeric::inapplicable("cast", &[&cell]))
     })?.into())
 }
 

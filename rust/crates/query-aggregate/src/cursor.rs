@@ -4,7 +4,8 @@ use arrow_array::{Array, cast::AsArray, types::*};
 use arrow_schema::{DataType, Field as ArrowField};
 use async_trait::async_trait;
 use rtdb_columnar::{ArrowCell, MemoryReservation};
-use rtdb_expr::{is_true, number, sql_eq_in_timezone};
+use rtdb_expr::{is_true, sql_eq_in_timezone};
+use rtdb_types::numeric::number;
 use rtdb_plan::{AggregateExpr, AggregateFunction, Binder, NamedExpr, PercentileFraction, PercentileKind, Schema};
 use rtdb_types::{LogicalType, Result, ScalarType, Value};
 

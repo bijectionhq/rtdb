@@ -221,7 +221,7 @@ fn number_text(value: NumericCell) -> String {
         NumericCell::F32(value) => crate::string::float_text(f64::from(value), Some(value)),
         NumericCell::F64(value) => crate::string::float_text(value, None),
         NumericCell::Decimal(bytes, params) => {
-            crate::decimal::decimal_parts_text(&num_bigint::BigInt::from_signed_bytes_be(&bytes), params.scale)
+            rtdb_types::decimal_parts_text(&num_bigint::BigInt::from_signed_bytes_be(&bytes), params.scale)
         }
         value => value.integer().unwrap().to_string(),
     }

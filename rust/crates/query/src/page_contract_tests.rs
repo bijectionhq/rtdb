@@ -35,7 +35,7 @@ fn input(pages: Vec<Vec<i64>>,execution: &Execution) -> (BoxBatchCursor,Arc<Atom
     (Box::new(Input { pages: pages.into(),polls: Arc::clone(&polls),failure: None,memory: Arc::clone(&execution.context.memory) }),polls)
 }
 fn values(batch: ColumnBatch) -> Vec<i64> {
-    (0..batch.len).map(|row| rtdb_expr::integer(&batch.columns[0].value(row).unwrap()).unwrap() as i64).collect()
+    (0..batch.len).map(|row| rtdb_types::numeric::integer(&batch.columns[0].value(row).unwrap()).unwrap() as i64).collect()
 }
 fn schema() -> Schema { Schema::new(vec![Field { id: ColumnId(0),name: "n".into(),qualifier: None,qualified_only: false,unnamed: false,data_type: LogicalType::Scalar(ScalarType::I64) }]).unwrap() }
 fn table(rows: &[i64]) -> Arc<Relation> {

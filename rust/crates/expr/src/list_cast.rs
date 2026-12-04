@@ -151,12 +151,12 @@ pub(crate) fn cast_number(input: NumericCell, ty: &ScalarType, target: Target<'_
             } else {
                 let number = input.as_f64().unwrap();
                 if matches!(input, N::Decimal(..)) {
-                    crate::cast::decimal_integer(number)?
+                    rtdb_java_date::scalar::decimal_integer(number)?
                 } else {
-                    crate::cast::float_integer(number)?
+                    rtdb_java_date::scalar::float_integer(number)?
                 }
             };
-            crate::numeric::integer_cell(integer, target)?
+            rtdb_types::numeric::integer_cell(integer, target)?
         }
     })
 }
@@ -178,14 +178,14 @@ pub(crate) fn cast_text_number(text: &str, target: Target<'_>) -> Result<Numeric
     let mismatch = |name| rtdb_types::function_type_mismatch(name, &[LogicalType::Scalar(S::Utf8)]);
     Ok(match target {
         S::Decimal { precision, scale, bit_width } => {
-            let value = crate::parse_decimal(text).map_err(|_| mismatch("decimal"))?;
+            let value = rtdb_types::parse_decimal(text).map_err(|_| mismatch("decimal"))?;
             let params = DecimalParameters { precision: *precision, scale: *scale, bit_width: *bit_width };
             NumericCell::Decimal(crate::decimal::cast_coefficient(value, params)?, params)
         }
-        S::F16 | S::F32 | S::F64 => crate::cast::parse_java_float(text, target)?,
+        S::F16 | S::F32 | S::F64 => rtdb_java_date::scalar::parse_java_float(text, target)?,
         S::I8 | S::I16 | S::I32 | S::I64 => {
-            crate::numeric::integer_cell(crate::cast::parse_java_integer(text, target)?, target)?
+            rtdb_types::numeric::integer_cell(rtdb_java_date::scalar::parse_java_integer(text, target)?, target)?
         }
-        _ => crate::numeric::integer_cell(text.parse::<i128>().map_err(|_| mismatch("integer"))?, target)?,
+        _ => rtdb_types::numeric::integer_cell(text.parse::<i128>().map_err(|_| mismatch("integer"))?, target)?,
     })
 }

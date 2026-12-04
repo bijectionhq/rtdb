@@ -144,7 +144,7 @@ fn explicit_precision_is_checked_when_the_selected_result_is_materialized() {
         (64, 0, 256)
     );
     assert_eq!(
-        rtdb_expr::decimal_text(&result),
+        rtdb_types::decimal_text(&result),
         format!("1{}", "0".repeat(62))
     );
 }

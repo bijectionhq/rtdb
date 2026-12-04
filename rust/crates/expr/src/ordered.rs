@@ -43,7 +43,7 @@ pub fn ordered_compare_in_timezone(left: &Value, right: &Value, nulls_first: boo
     };
     if let (Some(left), Some(right)) = (integer(left), integer(right)) { return Ok(left.cmp(&right)); }
     if matches!(left, Value::F16(_)) || matches!(right, Value::F16(_)) { return Err(mismatch()); }
-    let number = |value: &Value| integer(value).map(|value| value as f64).or_else(|| crate::number(value));
+    let number = |value: &Value| integer(value).map(|value| value as f64).or_else(|| rtdb_types::numeric::number(value));
     if let (Some(left), Some(right)) = (number(left), number(right)) {
         return Ok(if left.is_nan() { if right.is_nan() { Ordering::Equal } else { Ordering::Greater } }
             else if right.is_nan() { Ordering::Less } else { left.total_cmp(&right) });

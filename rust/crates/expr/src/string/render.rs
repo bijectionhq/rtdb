@@ -55,7 +55,7 @@ pub(crate) fn text(value: &Value) -> Result<String> {
         Value::RegProc(value) => crate::pg_catalog::proc_text(*value),
         Value::Uuid(value) => uuid::Uuid::from_bytes(*value).to_string(),
         Value::Binary(value) => format!("\\x{}", hex(value)),
-        Value::Decimal(value) => crate::decimal_text(value),
+        Value::Decimal(value) => rtdb_types::decimal_text(value),
         Value::F16(bits) => { let value = half::f16::from_bits(*bits).to_f32(); super::float_text(f64::from(value), Some(value)) }
         Value::F32(value) => super::float_text(f64::from(*value), Some(*value)),
         Value::F64(value) => super::float_text(*value, None),
@@ -86,7 +86,7 @@ fn reader(value: &Value, depth: usize) -> Result<String> {
         Value::Utf8(value) => quoted(value),
         Value::Binary(value) | Value::FixedSizeBinary(value) => format!("#bytes {}", quoted(&hex(value))),
         Value::Uri(value) => format!("#xt/uri {}", quoted(&rtdb_types::UriParts::parse(value)?.to_ascii_string())),
-        Value::Decimal(value) => format!("{}M", crate::decimal_text(value)),
+        Value::Decimal(value) => format!("{}M", rtdb_types::decimal_text(value)),
         Value::Date(value) => tagged("time/date", &value.date().to_string()),
         Value::DateDay(days) => tagged("time/date", &date(i64::from(*days))?),
         Value::DateMilli(millis) => tagged("time/date", &date(millis.div_euclid(rtdb_types::MILLIS_PER_DAY))?),

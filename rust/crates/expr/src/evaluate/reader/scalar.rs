@@ -241,7 +241,7 @@ fn prepare_inner<'a>(expr: &'a Expr,ty: LogicalType,frame: &'a EvaluationFrame<'
                         if number == NumericCell::Null { return Ok(Output::Number(number)); }
                         let ty = number.scalar_type().expect("present number");
                         if let Some(integer) = number.integer() {
-                            return crate::numeric::integer_cell(integer.checked_neg().ok_or_else(overflow)?, &ty).map(Output::Number);
+                            return rtdb_types::numeric::integer_cell(integer.checked_neg().ok_or_else(overflow)?, &ty).map(Output::Number);
                         }
                         return Ok(Output::Number(computed::floating(-number.as_f64().unwrap(), &ty)));
                     }
@@ -395,8 +395,8 @@ async fn cast_output<'a>(input: Output<'a>, target: &'a CastTarget, frame: &'a E
             }
             LogicalType::Scalar(ty @ (ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64
                 | ScalarType::U8 | ScalarType::U16 | ScalarType::U32 | ScalarType::U64)) => {
-                let integer = crate::cast::decimal_integer(decimal.as_f64(frame.context)?)?;
-                crate::numeric::integer_cell(integer, ty).map(Output::Number)
+                let integer = rtdb_java_date::scalar::decimal_integer(decimal.as_f64(frame.context)?)?;
+                rtdb_types::numeric::integer_cell(integer, ty).map(Output::Number)
             }
             _ => cast_value(Output::Decimal(decimal).into_value()?, Target::Cast(target), frame)?.await.map(Output::Value),
         };
@@ -744,7 +744,7 @@ fn call<'a>(function: ResolvedFunction<'a>, args: &'a [Expr], ty: LogicalType, f
             let input = arguments.pop().expect("validated input");
             return deferred(ty, async move {
                 let input = input.demand().await?;
-                let number = crate::numeric::number(scalar_ref(&input)?).ok_or_else(|| invalid("round"))?;
+                let number = rtdb_types::numeric::number(scalar_ref(&input)?).ok_or_else(|| invalid("round"))?;
                 if !number.is_finite() { return Ok(scalar(Value::F64(number))); }
                 frame.context.reserve(2 * std::mem::size_of::<EvalValue<'_>>())?;
                 calls::apply(function, vec![input, scale.demand().await?], frame)?.await

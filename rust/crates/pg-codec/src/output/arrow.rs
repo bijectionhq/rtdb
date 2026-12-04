@@ -353,7 +353,7 @@ fn settle(bytes: Vec<u8>, reservation: Arc<MemoryReservation>) -> Result<Option<
 }
 
 fn decimal_parts_text(coefficient: &[u8], scale: i32) -> String {
-    rtdb_java_date::jvm_number::decimal_parts_text(
+    rtdb_types::decimal_parts_text(
         &num_bigint::BigInt::from_signed_bytes_be(coefficient),
         scale,
     )

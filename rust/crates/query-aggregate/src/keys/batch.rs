@@ -415,7 +415,7 @@ impl<'a> DirectKey<'a> {
                 unknown = true;
             } else if matches!(value.as_ref(), Value::Transit(_)) {
                 return None;
-            } else if left != rtdb_expr::number(value.as_ref()) {
+            } else if left != rtdb_types::numeric::number(value.as_ref()) {
                 return Some(Some(false));
             }
         }

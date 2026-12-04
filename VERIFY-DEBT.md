@@ -1415,3 +1415,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(session): own host locale and timezone capture` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib host_date::tests` and `cargo check --locked -p rtdb-host -p rtdb-session`.
 
 - `refactor(metrics): own the Arrow flow recorder` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-metrics --lib stderr_observer_samples_at_the_configured_interval` and `cargo check --locked -p rtdb-host`.
+- `refactor(pg-codec): use foundation scalar conversions` (query-rest): built: no. Run `cargo test --locked -p rtdb-pg-codec --test wire_values`, `cargo test --locked -p rtdb-expr --test decimal_scales`, and `cargo test --locked -p rtdb-java-date --test jvm_number`.

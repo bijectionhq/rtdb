@@ -20,7 +20,7 @@ enum Coefficient {
 }
 
 pub(crate) fn parse(text: &str) -> Result<Numeric> {
-    let decimal = rtdb_expr::parse_decimal(text).map_err(invalid)?;
+    let decimal = rtdb_types::parse_decimal(text).map_err(invalid)?;
     let (coefficient, scale) = decimal.into_bigint_and_scale();
     Numeric::new(coefficient, i32::try_from(scale).map_err(invalid)?)
 }

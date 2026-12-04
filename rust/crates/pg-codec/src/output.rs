@@ -55,19 +55,19 @@ pub fn encode_value(mut ty: PgType, format: Format, value: &Value, environment: 
     let binary = format == Format::Binary;
     let bytes = match ty {
         PgType::Int2 | PgType::Int4 | PgType::Int8 => {
-            let integer = rtdb_expr::integer(value).ok_or_else(|| incompatible(ty, value))?;
+            let integer = rtdb_types::numeric::integer(value).ok_or_else(|| incompatible(ty, value))?;
             integer_bytes(ty, format, integer)?
         }
         PgType::Float4 => {
             let number = match value {
                 Value::F32(number) => *number,
-                value => rtdb_expr::number(value).ok_or_else(|| incompatible(ty, value))? as f32,
+                value => rtdb_types::numeric::number(value).ok_or_else(|| incompatible(ty, value))? as f32,
             };
             if binary { number.to_be_bytes().to_vec() }
             else { rtdb_types::java_f32_text(number).into_bytes() }
         }
         PgType::Float8 => {
-            let number = rtdb_expr::number(value).ok_or_else(|| incompatible(ty, value))?;
+            let number = rtdb_types::numeric::number(value).ok_or_else(|| incompatible(ty, value))?;
             if binary { number.to_be_bytes().to_vec() }
             else { rtdb_types::java_f64_text(number).into_bytes() }
         }
@@ -332,7 +332,7 @@ fn write_quoted_array_text(output: &mut impl Write, text: &str) -> Result<()> {
 fn interval_parts(value: &Value) -> Result<(i32, i32, i64)> {
     rtdb_format::temporal_text::interval_parts(value).ok_or_else(|| incompatible(PgType::Interval, value))
 }
-fn decimal_text(value: &rtdb_types::DecimalValue) -> String { rtdb_expr::decimal_text(value) }
+fn decimal_text(value: &rtdb_types::DecimalValue) -> String { rtdb_types::decimal_text(value) }
 fn float_text(value: f64, single: Option<f32>) -> String {
     single.map_or_else(|| rtdb_types::java_f64_text(value), rtdb_types::java_f32_text)
 }
@@ -374,7 +374,7 @@ fn scalar_text(value: &Value) -> Result<(&'static str, String)> {
         _ => return Err(Anomaly::incorrect("xtdb/json-encode-error", "Value has no pinned JSON representation")),
     })
 }
-fn display_key(value: &Value) -> Result<String> { match value { Value::Utf8(value) => Ok(value.clone()), Value::Keyword(value) => Ok(value.as_str().into()), Value::Null => Ok("null".into()), Value::Bool(value) => Ok(value.to_string()), value => rtdb_expr::integer(value).map(|value| value.to_string()).map(Ok).unwrap_or_else(|| scalar_text(value).map(|(_, text)| text)) } }
+fn display_key(value: &Value) -> Result<String> { match value { Value::Utf8(value) => Ok(value.clone()), Value::Keyword(value) => Ok(value.as_str().into()), Value::Null => Ok("null".into()), Value::Bool(value) => Ok(value.to_string()), value => rtdb_types::numeric::integer(value).map(|value| value.to_string()).map(Ok).unwrap_or_else(|| scalar_text(value).map(|(_, text)| text)) } }
 
 /// Converts an admitted cell to Transit using the caller's allocation reservation.
 pub fn to_transit(value: &Value) -> Result<TransitValue> {

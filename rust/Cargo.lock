@@ -5932,7 +5932,6 @@ dependencies = [
  "num-bigint",
  "num-traits",
  "rtdb-columnar",
- "rtdb-expr",
  "rtdb-format",
  "rtdb-java-date",
  "rtdb-types",

@@ -2,7 +2,7 @@ use rtdb_types::{Anomaly,Result};
 use super::{Object,invalid};
 pub(super) use crate::jvm_number::Number;
 use crate::jvm_number::{Cast,Error};
-use crate::decimal::decimal_parts_text as decimal_text;
+use rtdb_types::decimal_parts_text as decimal_text;
 
 pub(super) fn error(error: Error) -> Anomaly { match error { Error::Invalid => invalid(),Error::External(error) => error } }
 pub(super) fn cast(tag: &str,value: &Object) -> Result<Number> {

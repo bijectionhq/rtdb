@@ -36,7 +36,7 @@ impl ScalarEvaluation for AggregateScalars {
         rtdb_expr::decimal_sum(previous, input, precision, scale, bit_width)
     }
 
-    fn decimal_text(value: &rtdb_types::DecimalValue) -> String { rtdb_expr::decimal_text(value) }
+    fn decimal_text(value: &rtdb_types::DecimalValue) -> String { rtdb_types::decimal_text(value) }
 
     fn decimal_to_f64(value: &rtdb_types::DecimalValue) -> f64 { rtdb_expr::decimal_to_f64(value) }
 }

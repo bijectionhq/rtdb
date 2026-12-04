@@ -148,7 +148,7 @@ pub(super) fn call<'a>(expr: &'a Expr, name: &'a str, args: &'a [Expr], frame: &
                     if is_null(&best) { return Ok(scalar(Value::Null)); }
                     let next = evaluate(expr, frame)?.await?;
                     if is_null(&next) { return Ok(next); }
-                    let unordered = [&best, &next].iter().any(|value| matches!(value, EvalValue::Scalar(value) if crate::numeric::number(value).is_some_and(f64::is_nan)));
+                    let unordered = [&best, &next].iter().any(|value| matches!(value, EvalValue::Scalar(value) if rtdb_types::numeric::number(value).is_some_and(f64::is_nan)));
                     let ordering = if unordered { Ordering::Equal } else { compare::order(clone_value(&best, frame)?, clone_value(&next, frame)?, frame)?.await? };
                     if ordering != if is_greatest { Ordering::Greater } else { Ordering::Less } { best = next; }
                 }
@@ -214,7 +214,7 @@ fn borrowed_id_array_child(field: &arrow_schema::Field) -> bool {
 impl<'a> IdCell<'a> {
     fn value(value: &'a Value) -> Option<Self> {
         if nullish(value) { return Some(Self::Null); }
-        crate::numeric::integer(value).map(Self::Integer)
+        rtdb_types::numeric::integer(value).map(Self::Integer)
             .or_else(|| crate::compare::emitted_byte_buffer(value).map(Self::Bytes))
     }
 
@@ -382,7 +382,7 @@ async fn cosine_components<'a>(input: &EvalValue<'a>, frame: &'a EvaluationFrame
             scratch.reserve(value.retained_bytes()?.checked_mul(16).ok_or_else(overflow)?)?;
         }
         // A nonnumeric component is refused by the scorer after both lists have been demanded.
-        components.push(crate::numeric::number(&value).unwrap_or(f64::NAN));
+        components.push(rtdb_types::numeric::number(&value).unwrap_or(f64::NAN));
         if frame.asynchronous && index % 1024 == 1023 { rtdb_types::runtime::yield_now().await; }
     }
     Ok(components)

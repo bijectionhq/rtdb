@@ -52,7 +52,7 @@ impl<'a> ScanRequest<'a> {
     pub async fn ranked_prefix_len(&self, top: &rtdb_plan::ScanTopK) -> Option<usize> {
         let count = async |expression: &Expr| {
             let value = self.constants.constant(expression).await.ok()??;
-            rtdb_expr::integer(&value).and_then(crate::limit_bounds::checked_row_count)
+            rtdb_types::numeric::integer(&value).and_then(crate::limit_bounds::checked_row_count)
         };
         let offset = match &top.offset { Some(offset) => count(offset).await?, None => 0 };
         let fetch = count(&top.limit).await?;

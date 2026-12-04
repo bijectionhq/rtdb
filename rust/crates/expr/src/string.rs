@@ -1,6 +1,7 @@
+use rtdb_types::numeric::{integer, number};
 use crate::EvalContext;
 use crate::compare::nullish;
-use crate::numeric::{inapplicable, integer, number, overflow};
+use crate::numeric::{inapplicable, overflow};
 use rtdb_types::{Anomaly, Result, Value};
 
 mod format;

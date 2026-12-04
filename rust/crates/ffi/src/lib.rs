@@ -359,7 +359,7 @@ enum OwnedReadTime {
 impl OwnedReadTime {
     fn snapshot(&self, timezone: &str) -> Result<rtdb_types::Timestamp> {
         match self {
-            Self::Text(value) => rtdb_expr::parse_timestamp(value, timezone),
+            Self::Text(value) => rtdb_java_date::scalar::parse_timestamp(value, timezone),
             Self::Instant(instant) => instant.as_micros(),
             Self::TemporalText { text, oid } => rtdb_expr::timestamp_micros(&Self::temporal_value(*oid, text)?, timezone),
         }

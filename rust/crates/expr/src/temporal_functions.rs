@@ -1,6 +1,7 @@
+use rtdb_types::numeric::integer;
 use std::num::NonZeroI64;
 use rtdb_types::StructFields;
-use crate::{EvalContext, cast, numeric::{division_by_zero, inapplicable, integer}, temporal::{IntervalParts, timestamp_units}};
+use crate::{EvalContext, cast, numeric::{division_by_zero, inapplicable}, temporal::{IntervalParts, timestamp_units}};
 use rtdb_plan::{BinaryOp, TemporalField as F};
 use rtdb_types::{CivilDate, DateUnit, ZoneId};
 use rtdb_types::{LogicalType as L, Result, ScalarType as S, TimeUnit as U, Value};

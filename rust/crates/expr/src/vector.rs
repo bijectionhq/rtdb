@@ -3,7 +3,8 @@ use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_columnar::ArrowCell;
 use rtdb_types::{Anomaly, FloatComponent, ListValue, ListView, Result, Value};
 
-use crate::{compare::nullish, numeric::number};
+use crate::compare::nullish;
+use rtdb_types::numeric::number;
 
 pub(crate) fn cosine_distance(left: &Value, right: &Value) -> Result<Value> {
     if nullish(left) || nullish(right) {

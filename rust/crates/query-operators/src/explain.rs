@@ -907,7 +907,7 @@ fn render_leaf(value: &Value, sink: &mut TextSink<'_>) -> Result<()> {
         Value::F64(value) => render_float(rtdb_types::FloatComponent::F64(*value), sink),
         Value::Decimal(decimal) => {
             let _reservation = sink.work.memory.reserve(value.text_allocation_bound()?)?;
-            let text = rtdb_expr::decimal_text(decimal);
+            let text = rtdb_types::decimal_text(decimal);
             sink.append(&[RenderPiece::Text(&text), RenderPiece::Text("M")])
         }
         Value::Uri(text) => {
@@ -1178,7 +1178,7 @@ mod rendering_tests {
             operations += 1;
             let text = match &value {
                 Value::Uri(_) => uri.as_ref().unwrap().to_ascii_string(),
-                Value::Decimal(value) => rtdb_expr::decimal_text(value),
+                Value::Decimal(value) => rtdb_types::decimal_text(value),
                 value => match rtdb_expr::cast(value, &LogicalType::Scalar(ScalarType::Utf8), "UTC").unwrap() { Value::Utf8(text) => text, _ => panic!() },
             };
             let pieces = [RenderPiece::JsonText(&text)];

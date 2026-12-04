@@ -1,5 +1,6 @@
+use rtdb_types::numeric::integer;
 use rtdb_types::{Anomaly, Result, Value};
-use crate::{EvalContext, numeric::{integer, overflow}};
+use crate::{EvalContext, numeric::overflow};
 
 pub(crate) fn dimension(name: &str, dimension: i64) -> Result<()> {
     if dimension == 1 { return Ok(()); }

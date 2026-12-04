@@ -1,6 +1,7 @@
+use rtdb_types::numeric::{integer, number};
 use rtdb_plan::BinaryOp;
 use rtdb_types::{Anomaly, IntervalUnit, LogicalType, Result, ScalarType, TimeUnit, Value};
-use crate::{cast::cast, numeric::{division_by_zero, inapplicable, integer, number, overflow, signed_quotient}, timezone::{Zone, zone}};
+use crate::{cast::cast, numeric::{division_by_zero, inapplicable, overflow, signed_quotient}, timezone::{Zone, zone}};
 
 pub(crate) fn interval_overflow() -> Anomaly {
     Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error")

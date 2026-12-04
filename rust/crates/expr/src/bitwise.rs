@@ -43,9 +43,9 @@ impl BitwiseFunction {
     pub(crate) fn eval_typed(self, args: &[Value], result: LogicalType) -> Result<Value> {
         if args.iter().any(crate::compare::nullish) { return Ok(Value::Null); }
         let LogicalType::Scalar(ty) = result else { return Err(crate::numeric::inapplicable(self.canonical_name(), &args.iter().collect::<Vec<_>>())); };
-        let left = crate::numeric::integer(&args[0]).unwrap() as i64;
-        if self == Self::BitNot { return crate::numeric::integer_value(i128::from(!left), &ty); }
-        let right = crate::numeric::integer(&args[1]).unwrap() as i64;
+        let left = rtdb_types::numeric::integer(&args[0]).unwrap() as i64;
+        if self == Self::BitNot { return rtdb_types::numeric::integer_value(i128::from(!left), &ty); }
+        let right = rtdb_types::numeric::integer(&args[1]).unwrap() as i64;
         let value = match self {
             Self::BitAnd => left & right,
             Self::BitOr => left | right,

@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use async_trait::async_trait;
-use rtdb_expr::{integer, is_true};
+use rtdb_expr::{is_true};
+use rtdb_types::numeric::integer;
 use rtdb_plan::{ApplyKind, Expr, NamedExpr, Relation, RelationNode, Schema, SetOperator};
 use rtdb_types::{LogicalType, Result, Value};
 
@@ -773,7 +774,7 @@ async fn row_limit(expr: Option<&Expr>, execution: &Execution) -> Result<Option<
         Value::Utf8(value) => value,
         Value::Bool(value) => value.to_string(),
         other => integer(&other).map(|value|value.to_string())
-            .or_else(||rtdb_expr::number(&other).map(|value|value.to_string()))
+            .or_else(||rtdb_types::numeric::number(&other).map(|value|value.to_string()))
             .unwrap_or_else(||format!("{:?}",other.logical_type())),
     };
     Err(rtdb_types::Anomaly::incorrect("xtdb/expected-number", format!("Expected: number, got: {description}")))

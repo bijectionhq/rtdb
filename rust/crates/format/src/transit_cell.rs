@@ -35,7 +35,7 @@ fn cell(value: &Value, depth: usize) -> Result<T> {
         Value::Keyword(value) => T::Keyword(value.as_str().into()),
         Value::Binary(value) | Value::FixedSizeBinary(value) => T::Bytes(value.clone()),
         Value::Transit(value) => crate::transit::decode_msgpack(value)?,
-        Value::Decimal(value) => tagged_text("f", rtdb_java_date::jvm_number::decimal_parts_text(
+        Value::Decimal(value) => tagged_text("f", rtdb_types::decimal_parts_text(
             &BigInt::from_signed_bytes_be(&value.unscaled), value.scale,
         )),
         Value::Uuid(value) => tagged_text("u", uuid::Uuid::from_bytes(*value).to_string()),

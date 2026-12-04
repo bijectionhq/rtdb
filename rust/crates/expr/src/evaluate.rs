@@ -1,7 +1,8 @@
+use rtdb_types::numeric::{integer, integer_value, number};
 use rtdb_types::StructFields;
 use crate::{arithmetic_in_timezone, compare::predicate_order};
 use crate::compare::{nullish,sql_eq_scoped,sql_not_eq_scoped};
-use crate::numeric::{inapplicable, integer, integer_value, number, overflow};
+use crate::numeric::{inapplicable, overflow};
 use arrow_array::RecordBatch;
 use rtdb_columnar::{MemoryBudget, OwnedBatch, copy_array, estimate_builder_bytes, to_field};
 use rtdb_plan::{BinaryOp, Expr, Schema, UnaryOp};
@@ -312,7 +313,7 @@ fn unary_value(op: UnaryOp, value: Value) -> Result<Value> {
             } else if let Some(number) = number(&value) {
                 let LogicalType::Scalar(ty) = value.logical_type() else { return Err(inapplicable("negate", &[&value])); };
                 if let Value::Decimal(decimal) = &value { crate::numeric::decimal_value(-crate::numeric::decimal(decimal), decimal.precision, decimal.scale, decimal.bit_width) }
-                else { Ok(crate::numeric::floating_value(-number, &ty)) }
+                else { Ok(rtdb_types::numeric::floating_value(-number, &ty)) }
             } else { Err(inapplicable("negate", &[&value])) }
         }
         UnaryOp::BitNot => {

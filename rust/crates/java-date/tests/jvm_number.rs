@@ -1,6 +1,7 @@
 use num_bigint::BigInt;
 use rtdb_types::{AllocationScope,MemoryBudget,murmur3_32};
-use rtdb_java_date::jvm_number::{Cast,Comparison,Dispatch,Number,decimal_parts_text};
+use rtdb_java_date::jvm_number::{Cast,Comparison,Dispatch,Number};
+use rtdb_types::decimal_parts_text;
 
 #[test]
 fn shared_decimal_text_retains_scale_edges_without_exponent_sized_output() {

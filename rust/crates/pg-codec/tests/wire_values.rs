@@ -40,7 +40,11 @@ fn numeric_base_10000_matches_pinned_numeric_bin_including_negative_zero_sign() 
         let expected: Vec<u8> = words.into_iter().flat_map(i16::to_be_bytes).collect();
         assert_eq!(output(PgType::Numeric, Format::Binary, &value), expected, "{text}");
         let decoded = decode(PgType::Numeric, Format::Binary, &expected, &MemoryBudget::new(1 << 20)).unwrap();
-        assert!(rtdb_expr::sql_eq(&value, decoded.value(), &equality_scope()).unwrap().unwrap());
+        let (Value::Decimal(value), Value::Decimal(decoded)) = (&value, decoded.value()) else { panic!("decimal values") };
+        let decimal = |value: &rtdb_types::DecimalValue| {
+            bigdecimal::BigDecimal::new(num_bigint::BigInt::from_signed_bytes_be(&value.unscaled), i64::from(value.scale))
+        };
+        assert_eq!(decimal(value), decimal(decoded), "{text}");
     }
 }
 
@@ -295,10 +299,6 @@ fn malformed_arrays_and_unbounded_interval_exponents_are_rejected() {
     assert!(read_text(1186, "PT1e999999999S").is_err());
 }
 
-fn equality_scope() -> rtdb_expr::EvaluationScope {
-    rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
-}
-
 #[test]
 fn transit_preserves_postgres_reference_types_through_nested_values() {
     use rtdb_format::transit::{TransitValue as T, decode_json, encode_json};
@@ -370,4 +370,32 @@ fn rendered_structs_omit_their_null_fields_as_the_reference_reads_them() {
     }
     let transit = rtdb_pg_codec::to_transit(&value).unwrap();
     assert_eq!(rtdb_format::transit::encode_json(&transit).unwrap(), br#"["^ ","a",1,"c",[["^ "]]]"#);
+}
+
+#[test]
+fn transit_numeric_tags_narrow_values_with_java_scalar_semantics() {
+    use rtdb_format::transit::TransitValue as T;
+
+    let tagged = |tag: &str, value| rtdb_pg_codec::from_transit(T::Tagged {
+        tag: tag.into(),
+        representation: Box::new(value),
+    });
+    assert_eq!(tagged("i16", T::String("１２３".into())).unwrap(), Value::I16(123));
+    assert_eq!(tagged("i8", T::Integer(128)).unwrap_err().code, "xtdb.expression/overflow-error");
+    let Value::F32(value) = tagged("f32", T::String("-0.0".into())).unwrap() else { panic!("f32 value") };
+    assert_eq!(value.to_bits(), (-0.0f32).to_bits());
+}
+
+#[test]
+fn transit_range_decodes_local_dates_and_unbounded_endpoints() {
+    use rtdb_format::transit::TransitValue as T;
+
+    let value = rtdb_pg_codec::from_transit(T::Tagged {
+        tag: "xtdb/tstz-range".into(),
+        representation: Box::new(T::Array(vec![
+            T::Tagged { tag: "time/date".into(), representation: Box::new(T::String("1969-12-31".into())) },
+            T::Null,
+        ])),
+    }).unwrap();
+    assert_eq!(value, Value::TimestampTzRange { lower: -86_400_000_000, upper: i64::MAX });
 }

@@ -82,10 +82,10 @@ fn real(value: &Value, maximum: usize) -> Result<String> {
 
 fn integer(value: &Value) -> Result<String> {
     if matches!(value, Value::Utf8(_)) { return Ok("0".into()); }
-    if let Some(value) = rtdb_expr::integer(value) { return Ok((value as i64).to_string()); }
+    if let Some(value) = rtdb_types::numeric::integer(value) { return Ok((value as i64).to_string()); }
     match value {
         Value::F32(_) | Value::F64(_) | Value::Decimal(_) => {
-            let number = rtdb_expr::number(value).ok_or_else(unsupported)?;
+            let number = rtdb_types::numeric::number(value).ok_or_else(unsupported)?;
             if number < i64::MIN as f64 || number > i64::MAX as f64 {
                 return Err(Anomaly::incorrect("rtdb.conformance/slt-integer-format", "Pinned long coercion exceeds signed 64 bits"));
             }
@@ -115,7 +115,7 @@ fn text(value: &Value, nested: bool) -> Result<String> {
         Value::U8(value) => value.to_string(), Value::U16(value) => value.to_string(), Value::U32(value) => value.to_string(), Value::U64(value) => value.to_string(),
         Value::F32(value) => java_float(f64::from(*value), value.to_string(), format!("{value:e}")), Value::F64(value) => float_text(*value),
         Value::Decimal(value) => {
-            let text = rtdb_expr::decimal_text(value);
+            let text = rtdb_types::decimal_text(value);
             if nested { format!("{text}M") } else { text }
         }
         Value::Keyword(value) => format!(":{}", value.as_str()),

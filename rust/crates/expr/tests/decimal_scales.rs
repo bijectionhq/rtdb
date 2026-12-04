@@ -1,5 +1,7 @@
 use std::cmp::Ordering;
-use rtdb_expr::{arithmetic, cast, compare, decimal_long_value, decimal_rescale, decimal_text, decimal_to_f64, parse_decimal, scalar_call, sql_eq, CompiledExpr, EvalContext};
+use rtdb_expr::{arithmetic, cast, compare, decimal_long_value, decimal_rescale, decimal_to_f64, scalar_call, sql_eq, CompiledExpr, EvalContext};
+use rtdb_types::decimal_text;
+use rtdb_types::parse_decimal;
 use rtdb_plan::{BinaryOp as B, Expr, Schema, function_type_with_args};
 use rtdb_types::{DecimalValue, LogicalType as T, ScalarType as S, Value as V};
 

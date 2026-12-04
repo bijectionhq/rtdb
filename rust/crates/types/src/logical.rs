@@ -11,6 +11,12 @@ impl TimeUnit {
             .map_err(|_| tick_overflow())
     }
 
+    /// Rounds timestamp ticks down to the containing microsecond, including before the epoch.
+    pub fn timestamp_micros(self, value: i64) -> Result<crate::Timestamp> {
+        let micros = (i128::from(value) * 1_000_000).div_euclid(i128::from(self.units_per_second()));
+        i64::try_from(micros).map(crate::Timestamp).map_err(|_| tick_overflow())
+    }
+
     pub fn midnight_ticks(self, epoch_day: i64) -> Result<i64> {
         epoch_day.checked_mul(86_400).and_then(|seconds| seconds.checked_mul(self.units_per_second())).ok_or_else(tick_overflow)
     }

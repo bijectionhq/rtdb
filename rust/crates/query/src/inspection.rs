@@ -132,7 +132,7 @@ fn arrow_batch(batch: &OwnedBatch, projection: &[Field], memory: &Arc<MemoryBudg
 }
 
 fn flip(op: BinaryOp) -> BinaryOp { match op { BinaryOp::Lt => BinaryOp::Gt, BinaryOp::LtEq => BinaryOp::GtEq, BinaryOp::Gt => BinaryOp::Lt, BinaryOp::GtEq => BinaryOp::LtEq, op => op } }
-fn integer(value: &Value) -> Result<i64> { rtdb_expr::integer(value).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| invalid("inspection-bound", "Log bounds must be integers")) }
+fn integer(value: &Value) -> Result<i64> { rtdb_types::numeric::integer(value).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| invalid("inspection-bound", "Log bounds must be integers")) }
 fn range(values: &[(BinaryOp, Value)], parse: impl Fn(&Value) -> Result<i64>) -> Result<Option<(i64, i64)>> {
     let mut lower = None;
     let mut upper = None;

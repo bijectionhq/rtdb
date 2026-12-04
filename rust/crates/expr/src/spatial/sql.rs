@@ -2,7 +2,8 @@ use geometry::GeometryWork;
 use rtdb_types::{Result, SpatialGeometryEncoding, Value};
 
 use super::{Location, Predicate, WORK_BYTES, WORK_STEPS, invalid};
-use crate::{EvalContext, compare::nullish, numeric::number};
+use crate::{EvalContext, compare::nullish};
+use rtdb_types::numeric::number;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SpatialFunction {

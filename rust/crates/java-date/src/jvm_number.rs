@@ -7,9 +7,8 @@
 use num_bigint::BigInt;
 use num_traits::{Signed,ToPrimitive,Zero};
 use rtdb_types::{Anomaly, decimal_parts_to_f64, float_integer};
-use self::text::decimal_parts_text as decimal_text;
+use rtdb_types::decimal_parts_text as decimal_text;
 mod text;
-pub use text::decimal_parts_text;
 #[cfg(feature = "arrow")]
 pub use text::{decimal_coefficient_display, write_decimal_coefficient};
 mod parse;

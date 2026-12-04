@@ -145,7 +145,7 @@ pub(super) fn local_timestamp_micros(text: &str) -> Result<i64> {
 pub(super) fn zoned_timestamp_micros(text: &str) -> Result<(i64, String)> {
     let (value, zone) = rtdb_java_date::parse_sql_timestamp_micros(text)?;
     let zone = zone.ok_or_else(|| invalid("Zoned timestamp requires an offset or region"))?;
-    Ok((value, rtdb_expr::normalize_timezone(&zone)?))
+    Ok((value, rtdb_types::ZoneId::parse(&zone)?.to_string()))
 }
 
 fn timestamp(text: &str) -> Result<Value> {
@@ -366,8 +366,8 @@ fn transit(value: rtdb_format::transit::TransitValue) -> Result<Value> {
                     let T::Array(bounds) = *representation else { return Err(invalid("Transit timestamp range requires an array")); };
                     if bounds.len() != 2 { return Err(invalid("Transit timestamp range requires two bounds")); }
                     let mut bounds = bounds.into_iter();
-                    let lower = match bounds.next().ok_or_else(|| invalid("Missing range bound"))? { T::Null => i64::MIN, value => rtdb_expr::timestamp_micros(&transit(value)?, "UTC")?.0 };
-                    let upper = match bounds.next().ok_or_else(|| invalid("Missing range bound"))? { T::Null => i64::MAX, value => rtdb_expr::timestamp_micros(&transit(value)?, "UTC")?.0 };
+                    let lower = match bounds.next().ok_or_else(|| invalid("Missing range bound"))? { T::Null => i64::MIN, value => transit_timestamp_micros(&transit(value)?)?.0 };
+                    let upper = match bounds.next().ok_or_else(|| invalid("Missing range bound"))? { T::Null => i64::MAX, value => transit_timestamp_micros(&transit(value)?)?.0 };
                     Value::TimestampTzRange { lower, upper }
                 }
                 "xtdb/period-duration" => {
@@ -403,7 +403,26 @@ fn cast_transit_number(tag: &str, value: Value) -> Result<Value> {
         "f32" => ScalarType::F32,
         _ => ScalarType::F64,
     };
-    rtdb_expr::cast(&value, &rtdb_types::LogicalType::Scalar(scalar), "UTC")
+    match &value {
+        Value::Null | Value::Undefined => Ok(Value::Null),
+        Value::Oid(oid) | Value::RegClass(oid) | Value::RegProc(oid) if scalar == ScalarType::I32 => Ok(Value::I32(*oid)),
+        _ if value.logical_type() == rtdb_types::LogicalType::Scalar(scalar.clone()) => Ok(value),
+        _ => rtdb_java_date::scalar::cast_number(&value, &scalar),
+    }
+}
+
+fn transit_timestamp_micros(value: &Value) -> Result<rtdb_types::Timestamp> {
+    use rtdb_java_date::scalar::parse_timestamp;
+    use rtdb_types::{CivilDate, CivilDateTime, ZoneId, function_type_mismatch};
+    if let Some(days) = value.date_days() {
+        let local = CivilDateTime::midnight(CivilDate::from_epoch_day(days)?);
+        return ZoneId::parse("UTC")?.resolve_local(local, None)?.as_micros();
+    }
+    match value {
+        Value::Timestamp { value, unit, .. } => unit.timestamp_micros(*value),
+        Value::Utf8(text) => parse_timestamp(text, "UTC"),
+        value => Err(function_type_mismatch("timestamp", &[value.logical_type()])),
+    }
 }
 
 fn is_opaque_transit(tag: &str) -> bool {

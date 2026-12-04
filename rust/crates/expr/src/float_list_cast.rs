@@ -154,7 +154,7 @@ fn primitive_view<T: ArrowPrimitiveType>(values: &dyn Array) -> PrimitiveArray<T
     PrimitiveArray::new(values.values().clone(), nulls)
 }
 
-/// Maps each component through binary64, as `crate::numeric::number` reads it.
+/// Maps each component through binary64, as `rtdb_types::numeric::number` reads it.
 /// A component already of the target width is copied, as the scalar cast returns it unchanged.
 fn convert<T: ArrowPrimitiveType>(values: &dyn Array, through: impl Fn(f64) -> T::Native) -> PrimitiveArray<T> {
     fn each<S: ArrowPrimitiveType, T: ArrowPrimitiveType>(values: &dyn Array, cast: impl Fn(S::Native) -> T::Native) -> PrimitiveArray<T> {

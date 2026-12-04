@@ -1,5 +1,6 @@
+use rtdb_types::numeric::{integer, number};
 use rtdb_types::float_order;
-use crate::numeric::{exact_decimal, inapplicable, integer, number};
+use crate::numeric::{exact_decimal, inapplicable};
 use crate::temporal::{date_days, timestamp_units, IntervalParts};
 use rtdb_types::{Anomaly, ListView, NumericCell, NumericSpan, Result, TimeUnit, Value};
 use std::cmp::Ordering;
