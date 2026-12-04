@@ -40,6 +40,14 @@
     },
     {
       "paths": [
+        "rust/crates/cell/src/database_handle/writes.rs"
+      ],
+      "require": {
+        "the cell refreshes a receipt through the writer at its database": "pub async fn tx_status\\(&self, key: &\\[u8\\]\\) -> Result<Receipt> \\{\\s*self\\.database\\.lock\\(\\)\\.await\\.writes\\(\\)\\.tx_status\\(key\\)\\.await"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/domain.rs"
       ],
       "require": {
@@ -116,7 +124,7 @@
         "the Multi query role takes the captured view path": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?async fn query\\(\\s*&self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken,\\s*\\) -> Result<QueryView> \\{\\s*self\\.open_query_view\\(source, track, now, cancellation\\)\\.await",
         "the Multi query head role takes the admitted head path": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?async fn query_head\\(&self, at: At, now: Timestamp, cancellation: &CancellationToken\\) -> Result<QueryHead> \\{\\s*self\\.open_query_head\\(at, now, cancellation\\)\\.await",
         "the Multi writer submits the request through the routed writer": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: Transact,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<Receipt> \\{\\s*self\\.transact_routed\\(request, None, cancellation\\)\\.await",
-        "the Multi writer looks up the receipt on its database": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &\\[u8\\], cancellation: &CancellationToken\\) -> Result<Receipt> \\{\\s*self\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.handle\\.kernel\\(\\)\\.lock\\(\\)\\.await\\.writes\\(\\)\\.tx_status\\(key\\)\\.await",
+        "the Multi writer looks up the receipt on its database": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &\\[u8\\], cancellation: &CancellationToken\\) -> Result<Receipt> \\{\\s*self\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.handle\\.tx_status\\(key\\)\\.await",
         "the Multi workload watches the database applied head": "(?s)impl WorkloadFeed for MultiServing \\{(?:(?!\\n\\}).)*?async fn watch_applied\\(&self\\) -> AppliedProgress \\{\\s*self\\.handle\\.watch_applied\\(\\)\\.await"
       }
     },

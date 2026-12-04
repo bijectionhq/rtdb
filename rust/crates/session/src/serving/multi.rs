@@ -17,7 +17,7 @@ use rtdb_fold::meta::FoldMeta;
 use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
 use rtdb_fold::store::{sizes::StorageSizes};
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
-use rtdb_tx::transact::{CustodyWriterFence, Outcome, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand, workload};
+use rtdb_tx::transact::{CustodyWriterFence, Outcome, Receipt, Transact, TrustedCustodyCommand, workload};
 use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
@@ -499,21 +499,16 @@ impl MultiServing {
     /// Applies the authorized request only while this node is the database's writer.
     /// Peer ingress calls this entry point and cannot submit a second forwarding attempt.
     pub async fn transact_local(
-        &self, mut request: Transact, scope: Option<ServingScope>,
+        &self, request: Transact, scope: Option<ServingScope>,
     ) -> Result<Receipt> {
         self.serve(async {
             require_ordinary_request(&request)?;
             if request.uses_custody() || request.uses_erasure() {
             }
             if let Some(scope) = scope {
-                return self.handle.write_pipeline().transact_scoped(request, scope.labels, scope.receipt_namespace).await;
+                return self.handle.transact_scoped(request, scope.labels, scope.receipt_namespace).await;
             }
-            if request.uses_custody() && self.features().contains(&ROW_CUSTODY) {
-                let head = self.current_head().await?;
-                let vault = self.tokens.custody_vault().with_origins(head.meta.custody().origins());
-                rtdb_tx::transact::prepare_custody(&mut request, &vault).await?;
-            }
-            self.handle.write_pipeline().transact(request).await
+            self.handle.transact(request).await
         }).await
     }
 
@@ -549,17 +544,12 @@ impl MultiServing {
                 | workload::Operation::Settle { family: workload::Family::OriginalFamilyWrite, .. }) {
                 return Err(workload::denied());
             }
-            self.handle.write_pipeline().workload(request).await
+            self.handle.workload(request).await
         }).await
     }
 
     pub async fn submit_response_local(&self, request: Transact) -> Result<Receipt> {
-        self.serve(async {
-            if !request.is_response_release() {
-                return Err(rtdb_cell::custody_retirement::release_unavailable());
-            }
-            self.handle.write_pipeline().transact(request).await
-        }).await
+        self.serve(self.handle.submit_response(request)).await
     }
 
     pub async fn replay_follower(&self) -> Result<()> {
@@ -724,7 +714,7 @@ impl Writer for MultiServing {
         &self, request: Transact, epoch: u64, expiry: Timestamp, cancellation: &CancellationToken,
     ) -> Result<Receipt> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.write_pipeline().transact_at_epoch(request, epoch, expiry))
+            cancellation.run_until_cancelled(self.handle.transact_at_epoch(request, epoch, expiry))
                 .await.ok_or_else(interrupted)?
         }).await
     }
@@ -732,7 +722,7 @@ impl Writer for MultiServing {
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.handle.kernel().lock().await.writes().tx_status(key).await
+                self.handle.tx_status(key).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -756,7 +746,7 @@ impl Workload for MultiServing {
     }
 
     async fn managed_appointment_ready(&self, appointment: &workload::ManagedAppointment) -> Result<bool> {
-        self.handle.kernel().lock().await.writes().managed_appointment_ready(appointment).await
+        self.handle.managed_appointment_ready(appointment).await
     }
 
     async fn managed_appointment_status(
@@ -764,7 +754,7 @@ impl Workload for MultiServing {
     ) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.handle.kernel().lock().await.writes().managed_appointment_status(appointment, key).await
+                self.handle.managed_appointment_status(appointment, key).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1112,7 +1102,7 @@ impl Custody for MultiServing {
     async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.handle.kernel().lock().await.writes().original_custody_receipt(key, basis).await
+                self.handle.original_custody_receipt(key, basis).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1120,7 +1110,7 @@ impl Custody for MultiServing {
     async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff, cancellation: &CancellationToken) -> Result<rtdb_cell::store_writer::StoreWriterSettlement> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.handle.kernel().lock().await.writes().store_writer_handoff_receipt(handoff).await.map(Into::into)
+                self.handle.store_writer_handoff_receipt(handoff).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1128,7 +1118,7 @@ impl Custody for MultiServing {
     async fn original_writer_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.handle.kernel().lock().await.writes().original_writer_receipt(key, basis).await
+                self.handle.original_writer_receipt(key, basis).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1179,7 +1169,7 @@ impl RowVisibility for MultiServing {
                               cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.handle.kernel().lock().await.writes().tx_status_scoped(key, scope.transaction_scope()).await
+                self.handle.tx_status_scoped(key, scope.transaction_scope()).await
             }).await.ok_or_else(interrupted)?
         }).await
     }

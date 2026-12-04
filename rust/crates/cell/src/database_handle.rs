@@ -1,9 +1,12 @@
+mod writes;
+
 use std::{sync::Arc, time::Duration};
 
 use rtdb_fold::HeadState;
+use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_tx::{
     external_source::{IngestPort, SourceFactories, SourceStart, unknown_source_kind},
-    transact::{Outcome, Receipt},
+    transact::{Outcome, ROW_CUSTODY, Receipt},
 };
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, HostClock, Result, source::{SourceBinding, SourceCursor}};
 use rtdb_writer::{
@@ -20,6 +23,8 @@ pub struct DatabaseHandle {
     database: Arc<Mutex<MultiDatabase>>,
     database_id: [u8; 16],
     clock: &'static dyn HostClock,
+    tokens: TokenAuthority,
+    row_custody: bool,
     jobs: std::sync::Mutex<Option<CancellationToken>>,
     source: std::sync::Mutex<Option<RunningSource>>,
     writes: Arc<WritePipeline>,
@@ -29,10 +34,12 @@ impl DatabaseHandle {
     pub fn open(database: MultiDatabase) -> Self {
         let database_id = database.database_id();
         let clock = database.runtime_clock();
+        let tokens = database.token_authority();
+        let row_custody = database.write_view().write_features().contains(&ROW_CUSTODY);
         let database = Arc::new(Mutex::new(database));
         let writes = Arc::new(WritePipeline::start(Arc::clone(&database)));
         Self {
-            database, writes, database_id, clock, jobs: Default::default(), source: Default::default(),
+            database, writes, database_id, clock, tokens, row_custody, jobs: Default::default(), source: Default::default(),
         }
     }
 

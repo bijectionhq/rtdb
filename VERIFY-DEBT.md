@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(cell): route placed transactions and receipts through the handle` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-cell --lib the_placed_handle_reads_back_its_ordered_transaction_receipt` and `cargo test --locked -p rtdb-session --lib serving::multi`.
+
 - `refactor(cell): own the placed source and maintenance loops` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-session --lib a_scratch_database_refuses_to_run_jobs`, `cargo test --locked -p rtdb-session --lib serving::multi` and `cargo check --locked -p rtdb-multi --all-features`.
 
 - `refactor(cell): own the placed database handle and confirmed head` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-cell --lib the_placed_handle_reports_the_writer_epoch_and_confirmed_basis` and `cargo test --locked -p rtdb-session --lib serving::multi`.

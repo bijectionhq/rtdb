@@ -1,0 +1,91 @@
+use rtdb_tx::transact::{Receipt, ScopedTransact, Transact, prepare_custody, workload};
+use rtdb_types::{
+    Result, Timestamp, kernel::LabelScope, rtdb_v1::Basis, store::writer::StoreWriterHandoff,
+};
+
+use super::DatabaseHandle;
+use crate::store_writer::StoreWriterSettlement;
+
+impl DatabaseHandle {
+    pub async fn transact(&self, mut request: Transact) -> Result<Receipt> {
+        if request.uses_custody() && self.row_custody {
+            let head = self.current_head().await?;
+            let vault = self.tokens.custody_vault().with_origins(head.meta.custody().origins());
+            prepare_custody(&mut request, &vault).await?;
+        }
+        self.writes.transact(request).await
+    }
+
+    pub async fn transact_scoped(
+        &self, request: Transact, labels: LabelScope, receipt_namespace: [u8; 32],
+    ) -> Result<Receipt> {
+        self.writes.transact_scoped(request, labels, receipt_namespace).await
+    }
+
+    pub async fn transact_at_epoch(&self, request: Transact, epoch: u64, expiry: Timestamp) -> Result<Receipt> {
+        self.writes.transact_at_epoch(request, epoch, expiry).await
+    }
+
+    pub async fn submit_response(&self, request: Transact) -> Result<Receipt> {
+        if !request.is_response_release() {
+            return Err(crate::custody_retirement::release_unavailable());
+        }
+        self.writes.transact(request).await
+    }
+
+    pub async fn tx_status(&self, key: &[u8]) -> Result<Receipt> {
+        self.database.lock().await.writes().tx_status(key).await
+    }
+
+    pub async fn tx_status_scoped(&self, key: &[u8], scope: ScopedTransact<'_>) -> Result<Receipt> {
+        self.database.lock().await.writes().tx_status_scoped(key, scope).await
+    }
+
+    pub async fn original_custody_receipt(&self, key: &[u8], basis: Basis) -> Result<Receipt> {
+        self.database.lock().await.writes().original_custody_receipt(key, basis).await
+    }
+
+    pub async fn original_writer_receipt(&self, key: &[u8], basis: Basis) -> Result<Receipt> {
+        self.database.lock().await.writes().original_writer_receipt(key, basis).await
+    }
+
+    pub async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff) -> Result<StoreWriterSettlement> {
+        self.database.lock().await.writes().store_writer_handoff_receipt(handoff).await.map(Into::into)
+    }
+
+    pub async fn workload(&self, request: workload::Request) -> Result<workload::Reply> {
+        self.writes.workload(request).await
+    }
+
+    pub async fn managed_appointment_ready(&self, appointment: &workload::ManagedAppointment) -> Result<bool> {
+        self.database.lock().await.writes().managed_appointment_ready(appointment).await
+    }
+
+    pub async fn managed_appointment_status(&self, appointment: &workload::ManagedAppointment, key: &[u8]) -> Result<Receipt> {
+        self.database.lock().await.writes().managed_appointment_status(appointment, key).await
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn the_placed_handle_reads_back_its_ordered_transaction_receipt() {
+    let cell = rtdb_testkit::placed::TestCell::new(std::sync::Arc::new(|| Timestamp(10)));
+    let id = uuid::Uuid::from_u128(1);
+    cell.create(id).await;
+    let handle = DatabaseHandle::open(cell.writer(id, 1).await);
+    let key = vec![1; 16];
+    let settled = handle.transact(Transact {
+        key: key.clone(),
+        require: vec![],
+        window: Default::default(),
+        requires: vec![],
+        guards: vec![],
+        ops: vec![],
+        otherwise: vec![],
+        custody_request_digest: None,
+        request_memory: None,
+    }).await.unwrap();
+    let stored = handle.tx_status(&key).await.unwrap();
+    assert_eq!(stored.basis, settled.basis);
+    assert_eq!(stored.key, key);
+}
