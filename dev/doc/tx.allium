@@ -2188,6 +2188,7 @@ surface ConnectionLifecycle {
 -- The selected feed limits whole visible groups to the request limit and the serving maximum.
 -- A label-scoped reader admits only the touches the rtdb.v1 feed would show it, and custody withholds every touch from it while the database holds custody groups.
 -- A put an erase hides is never delivered, and each erase of a key is delivered as that key's erase scope.
+-- An erase that hides every put of its key is delivered without bytes read from any erased version: to a range of that one key as the key's erase scope, and to a wider range as an erase of the whole range, with every key the range still holds at the erase put again at the same position.
 -- The reply uses the history time at the inspected position and preserves the selected point effects, erase scopes and first-touch range indices.
 -- A pending changes exchange can wait for an applied position above its observed head within the request's original deadline.
 -- An empty changes page still reports the positions it covered.

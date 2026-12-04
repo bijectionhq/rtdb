@@ -2568,4 +2568,57 @@ mod tests {
         let AdapterChanges::Restored { cap, at, .. } = restored else { panic!("a cursor in the undone interval reads its marker: {restored:?}") };
         assert!(cap <= second.basis.position() && second.basis.position() < at, "{cap} {at}");
     }
+
+    #[tokio::test]
+    async fn adapter_changes_deliver_an_erase_that_hides_every_put_of_its_key_without_the_key() {
+        use bytes::Bytes;
+        use rtdb_tx::adapter;
+        use crate::serving::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+
+        let clock = Arc::new(AtomicI64::new(100));
+        let cell = TestCell::new({
+            let clock = Arc::clone(&clock);
+            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+        });
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let mut writer = cell.writer(id, 1).await;
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
+        let table = TableRef::new("public", "bytes");
+        writer.transact(&single(2, Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
+        clock.store(110, Ordering::SeqCst);
+        let submit = adapter::Submit {
+            database_id: adapter::log_database_id(writer.database_id()).0,
+            retry_key: vec![1; 16],
+            requested: Timestamp(110),
+            guards: vec![],
+            ops: [(&b"erased"[..], &b"pii"[..]), (&b"kept"[..], &b"live"[..])].into_iter().map(|(key, value)| adapter::Op::Put {
+                key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(key) }, value: Bytes::from_static(value),
+            }).collect(),
+            alternative: None,
+        };
+        let written = writer.adapter_submit(epoch, [4; 32], submit).await.unwrap().basis.position();
+        clock.store(120, Ordering::SeqCst);
+        let erase = Op::Erase { table: table.clone(), ids: vec![EntityId::Binary(b"erased".to_vec())], permit_digest: None };
+        let erased = writer.transact(&single(3, erase)).await.unwrap().basis.position();
+
+        let driver = &MultiServing::new(writer, Arc::clone(&cell.memory));
+        let cancel = &CancellationToken::new();
+        let changes = |ranges| async move {
+            let request = AdapterChangesRequest { table: TableRef::new("public", "bytes"), ranges, after: written, through: None, scope: None };
+            let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(request, cancel).await.unwrap() else {
+                panic!("no restore lies under the cursor")
+            };
+            touches.into_iter().map(|touch| (touch.at, touch.key, touch.change)).collect::<Vec<_>>()
+        };
+        assert_eq!(changes(vec![]).await, vec![
+            (erased, Vec::new(), AdapterChange::Erase { end: None }),
+            (erased, b"kept".to_vec(), AdapterChange::Put(b"live".to_vec())),
+        ], "the whole table is erased and its kept key put again");
+        assert_eq!(changes(vec![(b"erased".to_vec(), Some(b"erased\0".to_vec()))]).await,
+            vec![(erased, b"erased".to_vec(), AdapterChange::Erase { end: Some(b"erased\0".to_vec()) })],
+            "a range of the one key is delivered that key's erase");
+        assert_eq!(changes(vec![(b"kept".to_vec(), Some(b"kept\0".to_vec()))]).await, Vec::new(),
+            "a range of another key is told nothing");
+    }
 }

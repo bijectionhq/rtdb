@@ -3,10 +3,12 @@
 //!
 //! A put names its position by its written basis; a delete or an erase by the batch its system time belongs to. An
 //! erase in the lineage's erase ledgers touches each key whose iid it names at the batch its admission time belongs to,
-//! and the puts any erase hides are never delivered. A label-scoped reader admits only the touches the rtdb.v1 feed
-//! would show it, and custody withholds every touch from it while the database holds custody groups. A cursor at or
-//! inside a restore's undone interval reads the restore's marker, and a page stops at the next restore's position, as
-//! `FoldMeta::feed_bound` decides.
+//! and the puts any erase hides are never delivered. An erase that hides every put of its key is delivered without the
+//! key's bytes, which no erased version is read for: as the erase of a requested range of that one key, or as the erase
+//! of a wider requested range with the keys it still holds put again beside it. A label-scoped reader admits only the
+//! touches the rtdb.v1 feed would show it, and custody withholds every touch from it while the database holds custody
+//! groups. A cursor at or inside a restore's undone interval reads the restore's marker, and a page stops at the next
+//! restore's position, as `FoldMeta::feed_bound` decides.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -110,8 +112,11 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
     let mut seen_keys = BTreeSet::new();
     let erasures = head.snapshot.lineage_erasures();
     let withheld = scope.is_some() && head.meta.has_custody_groups();
+    let iids = head.snapshot.iids(table);
     for (lo, hi) in ranges {
-        for (key, events) in set.range(table, lo, hi.as_deref().unwrap_or_default())? {
+        let held = set.range(table, lo, hi.as_deref().unwrap_or_default())?;
+        let mut latest_erasures = BTreeMap::<&[u8], Option<u64>>::new();
+        for (key, events) in held {
             if !seen_keys.insert(key.clone()) { continue; }
             let Some(newest) = events.first() else { continue };
             let erase_end = || Some([key.as_slice(), &[0u8][..]].concat());
@@ -123,6 +128,7 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
                 None => None,
             };
             let latest_erasure = latest.filter(|position| *position <= through);
+            latest_erasures.insert(key.as_slice(), latest_erasure);
             // Newest first: an erase hides every put at or below it, and a scoped delete is delivered only after a put
             // the scope could read.
             let mut erased_from = None::<Timestamp>;
@@ -168,6 +174,37 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
                     None => position_at(head, storage, &mut positions, event.system_from).await?,
                 };
                 touches.push(AdapterTouch { at, key: key.clone(), change, visible, withheld, latest_erasure });
+            }
+        }
+        // An erase that hides every put of its key leaves the range nothing to name it by, and the key's bytes are read
+        // from no erased version: a range of one key delivers it as that key's erase, and a wider range as an erase of
+        // the whole range, with every key the range still held at the erase put again in the same batch.
+        let point = hi.as_ref().filter(|hi| **hi == [lo.as_slice(), &[0u8][..]].concat())
+            .map(|_| iids.of(&rtdb_types::EntityId::Binary(lo.clone())));
+        let named = held.iter().filter_map(|(_, events)| events.first().map(|event| event.iid)).collect::<BTreeSet<_>>();
+        let unnamed = erasures.table(table).into_iter().flat_map(|erased| erased.iter())
+            .filter(|(iid, t_e)| *t_e > after_time && *t_e <= through_time && !named.contains(iid))
+            .filter(|(iid, _)| point.is_none_or(|point| point == *iid))
+            .map(|(_, t_e)| t_e).collect::<BTreeSet<_>>();
+        for t_e in unnamed {
+            let at = position_at(head, storage, &mut positions, t_e).await?.max(after + 1);
+            let latest_erasure = Some(at).filter(|position| *position <= through);
+            touches.push(AdapterTouch {
+                at, key: lo.clone(), change: AdapterChange::Erase { end: hi.clone() }, visible: true, withheld, latest_erasure,
+            });
+            if point.is_some() { continue; }
+            for (key, events) in held {
+                let Some(event) = events.iter().find(|event| event.system_from <= t_e) else { continue };
+                let StoredOperation::Put(cells) = &event.operation else { continue };
+                let change = match (cells.get(ADAPTER_VALUE_CELL), cells.get(ADAPTER_COUNTER_CELL)) {
+                    (_, Some(Value::I64(counter))) => AdapterChange::Counter(*counter),
+                    (Some(Value::Binary(bytes)), _) => AdapterChange::Put(bytes.clone()),
+                    _ => continue,
+                };
+                touches.push(AdapterTouch {
+                    at, key: key.clone(), change, visible: scope.is_none_or(|labels| readable(head, table, event, labels)),
+                    withheld, latest_erasure: latest_erasures.get(key.as_slice()).copied().flatten(),
+                });
             }
         }
     }
