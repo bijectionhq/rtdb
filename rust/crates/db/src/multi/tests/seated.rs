@@ -1208,3 +1208,47 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
     assert_eq!(cell.storage.loss_links([DATABASE]).await.unwrap(), [(DATABASE, successor)].into(), "the successor is born of the loss");
     assert_eq!(crate::lineage_of(cell.store.as_ref(), successor).await.unwrap(), DATABASE, "it joins the lost database's family");
 }
+
+/// Reseals `writer` onto fresh members, as a roll or a lost member does, and opens the next writer on the `Won`.
+async fn resealed(cell: &Cell, log: &MemoryLog, handle: &MemoryLogHandle, mut writer: MultiDatabase) -> (MultiDatabase, Won) {
+    log.lose_member(segment(handle).await.id);
+    writer.fence_for_move().await.unwrap();
+    let won = Won::reseal(Arc::new(handle.clone()), cell.store.as_ref(), db()).await.unwrap();
+    let mut next = residence(cell).await;
+    next.open_writer(won.clone()).await.unwrap();
+    (next, won)
+}
+
+/// A database whose first writer held its log and wrote on S1, resealed onto S2, whose writer wrote and cut a root
+/// that covers E(S1): the hold kept S1 and its K_S. Returns the log handle, S1 and S2's writer.
+async fn s1_held_under_a_covering_root(cell: &Cell, log: &MemoryLog) -> (MemoryLogHandle, SegmentRef, MultiDatabase) {
+    let (handle, cold) = born(cell, log).await;
+    let mut first = wake(cell, &handle, cold).await;
+    first.hold_log([7; 16], Lsn(1), None).await.unwrap();
+    first.transact(&put(1, 1, "on S1")).await.unwrap();
+    let s1 = segment(&handle).await;
+    let (mut second, won) = resealed(cell, log, &handle, first).await;
+    assert_eq!(won.tail, vec![s1.clone()]);
+    second.transact(&put(2, 2, "on S2")).await.unwrap();
+    second.flush().await.unwrap().expect("live rows are due");
+    let newest = crate::multi::roots::newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    assert!(newest.through >= segment(&handle).await.genesis.predecessor_end(), "S2's root covers E(S1)");
+    assert!(log.holds_key(s1.id), "the hold kept S1");
+    (handle, s1, second)
+}
+
+/// The walk from S3 stops at S2, above the root that covers E(S1); S1, which no writer dropped, still joins the tail,
+/// and S3's writer drops it. Before, the walk left it out, and S1's K_S outlived every later checkpoint.
+#[tokio::test]
+async fn a_segment_below_the_newest_root_that_no_writer_dropped_stays_in_the_tail_and_drops_at_the_next_flush() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, s1, second) = s1_held_under_a_covering_root(&cell, &log).await;
+    let s2 = segment(&handle).await;
+    let (mut third, won) = resealed(&cell, &log, &handle, second).await;
+    assert_eq!(won.tail, vec![s1.clone(), s2], "S1, below the newest root but not dropped, is still the writer's to drop");
+    third.transact(&put(3, 3, "on S3")).await.unwrap();
+    third.flush().await.unwrap();
+    assert!(!log.holds_key(s1.id), "S1's K_S is deleted");
+    assert_eq!(handle.read(&s1, Lsn(1), 1).await, Err(rtdb_logkeeper::log::LogError::Punctured));
+}

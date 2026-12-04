@@ -53,6 +53,18 @@ impl Won {
                     if names(predecessor, image).is_some_and(|named| !named) {
                         return Err(Anomaly::fault("rtdb/root-mismatch", "The root object is not the root the genesis continues"));
                     }
+                    // The segments below the one this walk stops at are covered by the root but still in the head
+                    // chain. Each an earlier writer has not dropped (its K_S live, so its genesis and records still read)
+                    // joins the tail, so this writer's drop sweep deletes its K_S under the next covering checkpoint.
+                    let mut above = segment.clone();
+                    while let Predecessor::Segment { .. } = &above.genesis.predecessor
+                        && let Ok(Some(older)) = log.predecessor(&above).await
+                        && continues(&older, &above.genesis.predecessor, log.verifier())
+                        && !matches!(log.read(&older, older.genesis.base, 1).await, Err(LogError::Punctured))
+                    {
+                        tail.push(older.clone());
+                        above = older;
+                    }
                     break image.clone();
                 }
                 (Predecessor::Segment { .. }, None) => {
