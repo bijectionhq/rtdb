@@ -157,7 +157,7 @@ mod tests {
     use super::*;
 
     async fn read_definitions(head: &HeadState, storage: &Arc<BufferPool>) -> Result<Vec<SearchDefinition>> {
-        let read = DatabaseSnapshot::new(vec![rtdb_index::read::read(head, None, head.cut())?], Arc::clone(storage));
+        let read = DatabaseSnapshot::new(vec![rtdb_index::read::read(head, None, head.cut())?], Arc::clone(storage), rtdb_index_reader::open_source);
         definitions_in("xtdb", read, MemoryBudget::new(1 << 26), Timestamp(1_000).into(), &CancellationToken::new()).await
     }
 

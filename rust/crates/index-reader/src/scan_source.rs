@@ -1,0 +1,176 @@
+use std::sync::Arc;
+
+use rtdb_cache::cache::{BufferPool, Cached, View};
+use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_format::data::EventBatch;
+use crate::page_reader::{PageReader, RoutedPages, page_buffer, route_pages};
+use rtdb_index_live::IndexBatch;
+use rtdb_query_scan::{POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointVisitor, ScanPage, ScanSource, check_page_order, visit_buffered_pages};
+use rtdb_storage::ReadPriority;
+use rtdb_types::store::ObjectKey;
+use rtdb_types::{Anomaly, EventOp, Iid, Result};
+
+struct CachedPage(Arc<ScanPage>);
+
+impl Cached for CachedPage {
+    fn in_use(&self) -> bool { Arc::strong_count(&self.0.batch) > 1 }
+}
+
+struct IndexScanSource {
+    storage: Arc<BufferPool>,
+}
+
+pub fn open_source(storage: &Arc<BufferPool>) -> Arc<dyn ScanSource> {
+    Arc::new(IndexScanSource { storage: Arc::clone(storage) })
+}
+
+#[async_trait::async_trait]
+impl ScanSource for IndexScanSource {
+    fn cached_page(&self, key: &ObjectKey, page: usize) -> Option<Arc<ScanPage>> {
+        self.storage.view::<CachedPage>(key, View::Page(page)).map(|cached| Arc::clone(&cached.0))
+    }
+
+    fn cache_page(&self, key: &ObjectKey, page: usize, rows: Arc<ScanPage>) -> bool {
+        self.storage.insert_view(key, View::Page(page), Arc::new(CachedPage(rows)))
+    }
+
+    async fn point_events(&self, read: PointRead<'_>, visit: &mut PointVisitor<'_>) -> Result<Option<usize>> {
+        let PointRead { slug, trie, keys, max_rows, read_ahead, reuse, memory, check_cancelled } = read;
+        let routed = route_pages(&self.storage, memory, check_cancelled, slug, trie,
+            |lower, upper| keys.is_none_or(|keys| keys.intersects(lower, upper))).await?;
+        let RoutedPages { mut file, pages, .. } = routed;
+        let point_iid = keys.filter(|keys| keys.len() == 1).and_then(|keys| keys.iter().next());
+        let priority = if point_iid.is_some() && pages.len() == 1 { ReadPriority::Interactive } else { ReadPriority::Scan };
+        let mut inspected = 0usize;
+        let put_columns = reuse.map_or(&[][..], |reuse| reuse.put_columns());
+        let mut visit_page = |page: usize, batch: &EventBatch, charge: Arc<MemoryReservation>, cached: Option<&ScanPage>| -> Result<bool> {
+            let page = u32::try_from(page).map_err(|error| invalid("point-page", error))?;
+            if batch.is_empty() { return Ok(true); }
+            let (ordinals, filter) = match cached.zip(point_iid) {
+                Some((cached, iid)) => (cached.point_ordinals(iid)?, None),
+                None => (0..batch.len(), keys),
+            };
+            let iids = batch.iids()?;
+            let mut matched_put = false;
+            for row in ordinals {
+                if let Some(filter) = filter
+                    && !filter.contains(&iids.get(row)?) { continue; }
+                let header = match cached { Some(cached) => cached.batch.header(row)?, None => batch.header(row)? };
+                if trie.hides(&header) { continue; }
+                matched_put |= header.op == EventOp::Put;
+                let event = PointEvent { header, origin: batch.origin(row)?, page,
+                    row: u32::try_from(row).map_err(|error| invalid("point-row", error))? };
+                if !visit(event, batch.entity_key(row)?)? { return Ok(false); }
+            }
+            if matched_put && let Some(reuse) = reuse {
+                reuse.keep((trie.key.clone(), page), batch, charge);
+            }
+            Ok(true)
+        };
+        if read_ahead && max_rows == usize::MAX && keys.is_some() && pages.len() > 1
+            && let Ok(_buffering) = memory.reserve(POINT_READ_AHEAD_WORKSPACE)
+            && file.open_cached_layout(memory)
+        {
+            let file = &file;
+            let pages = &pages;
+            let complete = visit_buffered_pages(pages.keys().copied(), |page| Box::pin(async move {
+                check_cancelled()?;
+                file.storage().record_batch_requested();
+                if let Some(held) = self.cached_page(file.view_key(), page) {
+                    return Ok((held.batch.view().clone(), memory.reserve(held.bound)?, Some(held)));
+                }
+                decode_point_page(self, file, page, pages[&page].0, put_columns, priority, memory).await
+            }), |page, (batch, charge, held)| {
+                check_cancelled()?;
+                if pages[&page].1.is_some_and(|rows| rows != batch.len()) {
+                    return Err(Anomaly::fault("rtdb.query/point-page-rows", "Primary page row count differs from its metadata"));
+                }
+                inspected = inspected.saturating_add(batch.len());
+                visit_page(page, &batch, charge, held.as_deref())
+            }).await?;
+            return Ok(complete.then_some(inspected));
+        }
+        for (page, (bounds, published_rows)) in pages {
+            check_cancelled()?;
+            let remaining = max_rows - inspected;
+            let mut held = self.cached_page(file.view_key(), page);
+            let preflight_rows = match (published_rows, &held) {
+                (Some(rows), _) => Some(rows),
+                (None, Some(held)) => Some(held.batch.view().len()),
+                (None, None) if max_rows != usize::MAX => Some(file.page_rows(page, memory).await?),
+                (None, None) => None,
+            };
+            if let Some(rows) = preflight_rows {
+                check_cancelled()?;
+                if rows > remaining { return Ok(None); }
+            }
+            let (batch, charge) = match &held {
+                Some(held) => {
+                    file.storage().record_batch_requested();
+                    (held.batch.view().clone(), memory.reserve(held.bound)?)
+                }
+                None => {
+                    file.storage().record_batch_requested();
+                    file.open(memory).await?;
+                    let (batch, charge, decoded) = decode_point_page(self, &file, page, bounds, put_columns, priority, memory).await?;
+                    held = decoded;
+                    (batch, charge)
+                }
+            };
+            let rows = batch.len();
+            match preflight_rows {
+                Some(expected) if rows != expected => {
+                    return Err(Anomaly::fault("rtdb.query/point-page-rows", "Primary page row count differs from its metadata"));
+                }
+                Some(_) => {}
+                None => {
+                    if rows > remaining { return Ok(None); }
+                }
+            }
+            inspected += rows;
+            if !visit_page(page, &batch, charge, held.as_deref())? { return Ok(None); }
+        }
+        Ok(Some(inspected))
+    }
+}
+
+/// A primary page for a point read, cached whole for later point reads and row loads where the pool admits it.
+async fn decode_point_page(
+    source: &dyn ScanSource, file: &PageReader, page: usize, (lower, upper): (Iid, Iid), put_columns: &[String],
+    priority: ReadPriority, memory: &Arc<MemoryBudget>,
+) -> Result<(EventBatch, Arc<MemoryReservation>, Option<Arc<ScanPage>>)> {
+    let opened = file.opened().expect("the data file is open");
+    let reader = &opened.layout.decoder;
+    use rtdb_trace::point_trace::{self, QueryStage};
+    let read_started = point_trace::enabled().then(point_trace::now_ns);
+    let wire = file.read_page(page, priority, memory).await?;
+    point_trace::finish_query(QueryStage::ReadPage, read_started);
+    tracing::debug!(target: "rtdb::query::point", extent = %file.key(), page, columns = ?put_columns, "Read point event page");
+    let decode_started = read_started.map(|_| point_trace::now_ns());
+    let sample = rtdb_trace::authority_trace::PointPageDecode::start();
+    let bound = opened.layout.page_decode_bound(page, &wire, true)?;
+    let decoded = match file.decode_admitted_page(page, wire, bound, memory)? {
+        Ok((batch, charged)) => {
+            if batch.view().has_entity_keys() {
+                return Ok((batch.view().clone(), charged, None));
+            }
+            check_page_order(&batch, lower, upper)?;
+            let cached = Arc::new(ScanPage { batch, bound });
+            source.cache_page(file.view_key(), page, Arc::clone(&cached));
+            Ok((cached.batch.view().clone(), charged, Some(cached)))
+        }
+        Err(wire) => {
+            let charged = memory.reserve(bound)?;
+            let batch = reader.decode_event_page(page, page_buffer(wire), put_columns)?;
+            Ok((EventBatch::new(batch)?, charged, None))
+        }
+    };
+    point_trace::finish_query(QueryStage::DecodePage, decode_started);
+    if let Some(sample) = sample { sample.record(); }
+    decoded
+}
+
+
+fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+}

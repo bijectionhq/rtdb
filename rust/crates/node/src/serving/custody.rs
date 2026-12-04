@@ -431,7 +431,7 @@ mod tests {
             let snapshot = cut::read(head, head.cut(), &Reads::Tables(vec![documents()])).await?;
             let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20));
             let catalog = CatalogSnapshot::new(
-                "xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![snapshot], storage))]), false,
+                "xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![snapshot], storage, rtdb_index_reader::open_source))]), false,
             )?;
             let prepared = rtdb_sql::prepare_in("SELECT _id, private FROM documents ORDER BY _id", &catalog, &Default::default(), &memory)?;
             let context = QueryContext::new(

@@ -26,7 +26,7 @@ fn context() -> Arc<QueryContext> {
     let mut second = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(1), system_time: Timestamp(200) }, Arc::clone(&memory)).unwrap();
     second.put(TableRef::new("public", "foo"), StructFields::from([("_id".into(), V::I64(1)), ("v".into(), V::Utf8("new".into()))]), Interval::new(Timestamp(10), Timestamp(30)).unwrap()).unwrap();
     state.apply(&second.stage().unwrap()).unwrap();
-    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
+    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     QueryContext::new(catalog, memory, Timestamp(25), "UTC", QueryOptions { batch_rows: 1, ..Default::default() }, &CancellationToken::new()).unwrap()
 }

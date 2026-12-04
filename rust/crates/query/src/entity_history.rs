@@ -49,7 +49,7 @@ pub async fn table_point_rows(request: &ScanRequest<'_>, keys: &BTreeSet<Iid>) -
 }
 
 pub(crate) async fn table_point_rows_with_pages(
-    request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, pages: Option<&crate::scan::PointPages>,
+    request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, pages: Option<&rtdb_query_scan::PointPages>,
 ) -> Result<Option<Vec<ResolvedSearchRow>>> {
     let table = &request.scan.table.name.table;
     if rtdb_types::TableRef::retired_owned_schema(&table.schema)
@@ -67,7 +67,7 @@ pub(crate) async fn table_point_rows_with_pages(
 }
 
 async fn read_history(
-    request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, read_ahead: bool, pages: Option<&crate::scan::PointPages>,
+    request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, read_ahead: bool, pages: Option<&rtdb_query_scan::PointPages>,
 ) -> Result<Option<Vec<ResolvedSearchRow>>> {
     let table = &request.scan.table.name.table;
     let mut charge = request.memory.reserve(4096usize.saturating_add(keys.len().saturating_mul(480)))?;
@@ -186,7 +186,7 @@ pub async fn uncovered_history_iids(request: &ScanRequest<'_>, covered: &BTreeSe
 
 pub(crate) async fn visit_trie_events(request: &ScanRequest<'_>, slug: &rtdb_types::object_keys::TableSlug,
     trie: &CatalogTrie, scope: Option<IidScope<'_>>, max_rows: usize,
-    mut visit: impl FnMut(LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool>) -> Result<Option<usize>> {
+    mut visit: impl FnMut(LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool> + Send) -> Result<Option<usize>> {
     let Some(record) = trie.artefact(rtdb_types::object_keys::ENTITY_HISTORY_KIND, &rtdb_types::object_keys::entity_history_id(), rtdb_types::object_keys::ENTITY_HISTORY_VERSION) else {
         return crate::scan::primary_point_events(request, slug, trie, scope, max_rows, false, None, visit).await;
     };

@@ -102,6 +102,7 @@ async fn scan_resolves_each_database_at_its_captured_cut() -> Result<()> {
             DatabaseSnapshot::from_read(
                 rtdb_testkit::snapshot::over_bare_snapshot(snapshot),
                 storage,
+                rtdb_index_reader::open_source,
             ),
         );
     }

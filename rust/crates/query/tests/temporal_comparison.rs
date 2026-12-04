@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 fn timestamp(value: i64, zoned: bool) -> Value { Value::Timestamp { value, unit: TimeUnit::Second, timezone: zoned.then(|| "UTC".into()) } }
 fn field(id: u32, name: &str, data_type: LogicalType) -> Field { Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type } }
 fn context() -> Arc<QueryContext> {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     QueryContext::new(catalog, MemoryBudget::new(1 << 24), Timestamp(0), "+02:00",
         QueryOptions { batch_rows: 1, sort_memory_bytes: 1, ..Default::default() }, &CancellationToken::new()).unwrap()

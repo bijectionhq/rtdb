@@ -49,7 +49,7 @@ impl Builder {
         let database = &self.database;
         definition::definitions(
             &database.name,
-            DatabaseSnapshot::new(vec![partition.read(partition.snapshot())?], Arc::clone(&database.storage)),
+            DatabaseSnapshot::new(vec![partition.read(partition.snapshot())?], Arc::clone(&database.storage), rtdb_index_reader::open_source),
             Arc::clone(&database.memory),
             (database.clock)(),
             cancellation,

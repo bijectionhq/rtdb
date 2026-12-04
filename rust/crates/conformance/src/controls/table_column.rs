@@ -32,7 +32,7 @@ fn validate_input(value: &Value) -> Result<(), Error> {
 }
 
 pub(super) async fn observe(cases: Vec<Input>) -> Result<Vec<ObservationReceipt>, Error> {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
     let context = QueryContext::new(
         catalog,

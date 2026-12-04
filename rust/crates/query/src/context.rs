@@ -27,29 +27,52 @@ use crate::{
 /// Each partition comes from a [`Read`].
 #[derive(Clone)]
 pub struct DatabaseSnapshot {
-    /// The filtered snapshot of each read, which the scan machinery borrows as a slice.
     partitions: Vec<Snapshot>,
     pub storage: Arc<BufferPool>,
+    scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
+    scan_source: Arc<dyn rtdb_query_scan::ScanSource>,
 }
 
 impl DatabaseSnapshot {
-    pub fn new(reads: Vec<Read>, storage: Arc<BufferPool>) -> Self {
-        Self { partitions: reads.into_iter().map(Read::into_snapshot).collect(), storage }
+    pub fn new(
+        reads: Vec<Read>, storage: Arc<BufferPool>,
+        scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
+    ) -> Self {
+        let scan_source = scan_factory(&storage);
+        Self { partitions: reads.into_iter().map(Read::into_snapshot).collect(), storage, scan_factory, scan_source }
     }
 
-    pub fn from_read(read: Read, storage: Arc<BufferPool>) -> Self {
-        Self { partitions: vec![read.into_snapshot()], storage }
+    pub fn from_read(
+        read: Read, storage: Arc<BufferPool>,
+        scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
+    ) -> Self {
+        Self::new(vec![read], storage, scan_factory)
     }
 
     /// This database narrowed to `partition`, one of its own snapshots, so still under the reads that built it;
     /// `None` where `partition` is not one of them.
     pub fn narrowed_to(&self, partition: &Snapshot) -> Option<Self> {
         let partition = self.partitions.iter().find(|held| std::ptr::eq(*held, partition))?;
-        Some(Self { partitions: vec![partition.clone()], storage: Arc::clone(&self.storage) })
+        Some(Self { partitions: vec![partition.clone()], storage: Arc::clone(&self.storage),
+            scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source) })
     }
 
     /// A database with no partition, which holds no table.
-    pub fn without_partitions(storage: Arc<BufferPool>) -> Self { Self { partitions: Vec::new(), storage } }
+    pub fn without_partitions(
+        storage: Arc<BufferPool>, scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
+    ) -> Self {
+        Self::new(Vec::new(), storage, scan_factory)
+    }
+
+    pub(crate) fn source_for(&self, storage: &Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource> {
+        if Arc::ptr_eq(&self.storage, storage) { return Arc::clone(&self.scan_source); }
+        (self.scan_factory)(storage)
+    }
+
+    pub(crate) fn replace_storage(&mut self, storage: Arc<BufferPool>) {
+        self.scan_source = self.source_for(&storage);
+        self.storage = storage;
+    }
 
     /// The filtered snapshot of each read.
     pub fn partitions(&self) -> &[Snapshot] { &self.partitions }
@@ -79,7 +102,7 @@ impl DatabaseSnapshot {
             }
             snapshot.clone().with_system_time_cap(Some(time.as_micros()?))
         }).collect::<Result<_>>()?;
-        Ok(Self { partitions, storage: Arc::clone(&self.storage) })
+        Ok(Self { partitions, storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source) })
     }
 
     /// The same database with each of `erasures` masking its iid through its mark in every partition.
@@ -1212,7 +1235,7 @@ mod apply_argument_tests {
     use rtdb_types::ScalarType;
 
     fn execution() -> Execution {
-        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)));
+        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
@@ -1381,6 +1404,7 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
     let mut catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::from_read(
         rtdb_testkit::snapshot::over_bare_snapshot(snapshot),
         Arc::clone(&storage),
+        rtdb_index_reader::open_source,
     ))]), false)?;
     catalog.delivery_owner = Some((Arc::clone(&delivery_owner) as Arc<dyn Send + Sync>, deadline.into_std()));
 
@@ -1429,7 +1453,7 @@ mod accelerator_tests {
     fn context(partitions: Vec<Snapshot>) -> Arc<QueryContext> {
         let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20));
         let reads = partitions.into_iter().map(rtdb_testkit::snapshot::over_bare_snapshot).collect();
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(reads, storage))]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(reads, storage, rtdb_index_reader::open_source))]), false).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 20), Timestamp(10), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
             .with_accelerators(Arc::from([Arc::new(Index) as Arc<dyn crate::ScanAccelerator>]))
     }

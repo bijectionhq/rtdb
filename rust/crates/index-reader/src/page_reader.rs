@@ -628,7 +628,7 @@ pub struct RoutedPages {
 }
 
 pub async fn route_pages(
-    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, check_cancelled: impl Fn() -> Result<()>,
     slug: &TableSlug, trie: &CatalogTrie, admits: impl Fn(Iid, Iid) -> bool,
 ) -> Result<RoutedPages> {
     let metadata_key = trie.metadata_key(slug)?;
@@ -653,7 +653,7 @@ pub async fn route_pages(
     let mut pages = BTreeMap::new();
     let mut pending = root.map(|root| vec![(root, Vec::<u8>::new())]).unwrap_or_default();
     while let Some((node, path)) = pending.pop() {
-        if cancellation.is_cancelled() { return Err(point_cancelled()); }
+        check_cancelled()?;
         let (lower, upper) = path_range(&path)?;
         if !admits(lower, upper) { continue; }
         let node = match point {
@@ -696,7 +696,7 @@ pub async fn erased_pages_of(
     let unreadable = |error: &rtdb_types::Anomaly| error.code == "rtdb/unit-unreadable";
     let (mut file, pages) = if routed {
         let RoutedPages { file, pages, indexed, .. } =
-            route_pages(storage, memory, cancellation, slug, trie, |lower, upper| lower <= upper && iids.range(lower..=upper).next().is_some()).await?;
+            route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |lower, upper| lower <= upper && iids.range(lower..=upper).next().is_some()).await?;
         (file, indexed.then(|| pages.into_keys().collect::<Vec<usize>>()))
     } else {
         (PageReader::for_trie(storage, slug, trie)?, None)
@@ -762,7 +762,7 @@ pub async fn trie_events_in(
     slug: &TableSlug, trie: &CatalogTrie, selected: crate::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
     mut visit: impl FnMut(crate::StoredEvent) -> Result<()>,
 ) -> Result<()> {
-    let routed = route_pages(storage, memory, cancellation, slug, trie, |first, last| selected.meets(first, last)).await?;
+    let routed = route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |first, last| selected.meets(first, last)).await?;
     let RoutedPages { mut file, pages, .. } = routed;
     if pages.is_empty() { return Ok(()); }
     file.open(memory).await?;
@@ -878,7 +878,7 @@ pub(crate) async fn trie_predecessor(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     slug: &TableSlug, trie: &CatalogTrie, target: Iid,
 ) -> Result<Option<crate::StoredEvent>> {
-    let routed = route_pages(storage, memory, cancellation, slug, trie, |first, _| first <= target).await?;
+    let routed = route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |first, _| first <= target).await?;
     let RoutedPages { mut file, pages, .. } = routed;
     let mut pages: Vec<_> = pages.into_iter().map(|(page, ((lower, _), _))| (lower, page)).collect();
     pages.sort_unstable_by(|left, right| right.cmp(left));

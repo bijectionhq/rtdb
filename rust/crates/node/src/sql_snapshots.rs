@@ -111,7 +111,7 @@ mod tests {
         let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
         let read_at = |times: Option<&[Option<Instant>]>, snapshot: Snapshot| -> Result<Snapshot> {
             let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-            let database = DatabaseSnapshot::from_read(over_bare_snapshot(snapshot), storage);
+            let database = DatabaseSnapshot::from_read(over_bare_snapshot(snapshot), storage, rtdb_index_reader::open_source);
             let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
             let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(), &CancellationToken::new())?;
             let databases = times.map(|times| BTreeMap::from([("xtdb".into(), times.to_vec())])).unwrap_or_default();

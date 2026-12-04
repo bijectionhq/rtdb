@@ -902,12 +902,12 @@ impl Service {
                 let source = rtdb_node::serving::QuerySource::new(rtdb_types::rtdb_v1::At::Exactly(cut.basis), change.reads());
                 let view = super::workload_root(driver)?.query_workload_root(source, cut, now, &call.cancellation)
                     .await.map_err(error::anomaly)?;
-                let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(database.storage()));
+                let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(database.storage()), rtdb_index_reader::open_source);
                 (page, self.scoped_wire_context(&call, snapshot, now)?.with_plaintext())
             } else if let Some(scope) = &visibility {
                 let now = self.0.node.now();
                 let page = super::row_visibility(driver)?.changes_scoped(change, scope, &call.cancellation).await.map_err(error::anomaly)?;
-                let snapshot = rtdb_query::DatabaseSnapshot::without_partitions(Arc::clone(database.storage()));
+                let snapshot = rtdb_query::DatabaseSnapshot::without_partitions(Arc::clone(database.storage()), rtdb_index_reader::open_source);
                 (page, self.scoped_wire_context(&call, snapshot, now)?.with_plaintext())
             } else {
                 let context = self.wire_context(&call, &database, false).await?;

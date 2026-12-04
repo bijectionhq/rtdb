@@ -53,7 +53,7 @@ mod tests {
     }
     impl Drop for Input { fn drop(&mut self) { self.closed.store(true, Ordering::SeqCst); } }
     fn context(batch_rows: usize) -> Arc<QueryContext> {
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20))))]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source))]), false).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 20), Timestamp(0), "UTC", QueryOptions { batch_rows, ..Default::default() }, &CancellationToken::new()).unwrap()
     }
     fn input(context: &Arc<QueryContext>, end: usize, fail_at: Option<usize>) -> (BoxCursor, Arc<AtomicUsize>, Arc<AtomicBool>) {

@@ -86,7 +86,7 @@ impl SearchBuilder {
 
     /// The partition's head, read through the read law, so that a definition naming an erased entity is not read.
     fn read(&self, partition: &PartitionValue) -> Result<DatabaseSnapshot> {
-        Ok(DatabaseSnapshot::from_read(partition.read(partition.snapshot())?, Arc::clone(&self.storage)))
+        Ok(DatabaseSnapshot::from_read(partition.read(partition.snapshot())?, Arc::clone(&self.storage), rtdb_index_reader::open_source))
     }
 }
 
@@ -102,7 +102,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
         cancellation: &CancellationToken) -> Result<Option<rtdb_index_live::PreparedSearchDelta>> {
         if write.tables().values().all(|table| table.row_count() == 0) { return Ok(None); }
         let result = async {
-            let database = DatabaseSnapshot::from_read(read, Arc::clone(&self.storage));
+            let database = DatabaseSnapshot::from_read(read, Arc::clone(&self.storage), rtdb_index_reader::open_source);
             let definitions = self.runtime.definitions(&self.database, &database,
                 &self.memory, (self.clock)(), cancellation).await?;
             let runtime = Arc::clone(&self.runtime);
@@ -141,7 +141,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
         -> Result<Option<rtdb_index_live::ServingSearch>> {
         let result = async {
             let now = (self.clock)();
-            let database = DatabaseSnapshot::from_read(read.clone(), Arc::clone(&self.storage));
+            let database = DatabaseSnapshot::from_read(read.clone(), Arc::clone(&self.storage), rtdb_index_reader::open_source);
             let public = self.runtime.definitions(&self.database, &database, &self.memory, now, cancellation).await?;
             let runtime = Arc::clone(&self.runtime);
             let cancellation = cancellation.clone();

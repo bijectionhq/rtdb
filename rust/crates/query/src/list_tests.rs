@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, crate::context::{Execution, OuterRows}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::operators::build_column_pages, rtdb_query_functions::parameters::BoundParameters, rtdb_query_prepare::EmittedRelation};
 
 fn execution(batch_rows: usize) -> Execution {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     let context = QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", QueryOptions { batch_rows, list_batch_rows: 3, ..Default::default() }, &CancellationToken::new()).unwrap();
     Execution { parameters: Arc::new(BoundParameters::infer(vec![], &context.memory).unwrap()), outer: OuterRows::empty(&context.memory).unwrap(), context, bindings: None, analysis: None }
