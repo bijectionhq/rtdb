@@ -99,9 +99,9 @@ impl FlushCut {
 }
 
 /// Passive: one publication's keyring, and the store that seals its objects under it, tagged with the writer's epoch.
-pub(crate) struct Publication {
-    pub(crate) keys: Arc<PublicationKeys>,
-    pub(crate) store: Arc<dyn ObjectStore>,
+pub struct Publication {
+    pub keys: Arc<PublicationKeys>,
+    pub store: Arc<dyn ObjectStore>,
 }
 
 /// Passive: where a writer's publications seal their objects: a new keyring of the database's fork family each.

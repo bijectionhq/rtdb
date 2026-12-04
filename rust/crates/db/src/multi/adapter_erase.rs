@@ -29,8 +29,6 @@
 
 use std::collections::BTreeSet;
 
-use crate::log_entry::RecordLog;
-
 use rtdb_format::data::StoredOperation;
 use rtdb_index::{catalog::{Limits, UnpublishedBudget}, fold_meta::EraseBy, store::StoreReads as _};
 use rtdb_query::ReadKey;
@@ -40,7 +38,7 @@ use rtdb_types::{
     UNKNOWN_TABLE, rtdb_v1::Basis,
 };
 
-use super::{MultiDatabase, erase_predicate::PREDICATE_READ_BYTES};
+use super::{MultiDatabase, erase_port::EraseSite, erase_predicate::PREDICATE_READ_BYTES};
 
 /// Which rows an erase names: entity keys, or the entities whose id a predicate holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,20 +102,31 @@ struct Selection {
     system_time: Timestamp,
 }
 
-impl MultiDatabase {
-    /// Erases every version of the selected rows at or before the erase's admission time, here and, through its erase
-    /// job, in the databases forked from this one.
-    /// A table dropped since keeps its history readable as of a cut before the drop, so it is erased like any other.
-    /// Refuses `UNKNOWN_TABLE` for a table never defined, `NOT_ERASABLE` for one not declared erasable,
-    /// `ERASE_FAMILY_FORBIDDEN` for a family erase from a database that is not its lineage root, `Overloaded{erase}`
-    /// while more than [`MultiOptions::erase_backlog`](crate::MultiOptions) of this database's erases wait for their
-    /// erase job, `Overloaded{UnpublishedBytes}` for a predicate whose ranges hold more than [`PREDICATE_READ_BYTES`],
-    /// A predicate that names no row here, from a database with a fork child, still records an erase naming only its
-    /// scope, which each descendant resolves against its own rows.
-    pub async fn erase_rows(&mut self, request: EraseRows) -> Result<ErasedRows> {
+/// Erases every version of the selected rows at or before the erase's admission time, here and, through its erase
+/// job, in the databases forked from this one.
+/// A table dropped since keeps its history readable as of a cut before the drop, so it is erased like any other.
+/// Refuses `UNKNOWN_TABLE` for a table never defined, `NOT_ERASABLE` for one not declared erasable,
+/// `ERASE_FAMILY_FORBIDDEN` for a family erase from a database that is not its lineage root, `Overloaded{erase}`
+/// while more than [`MultiOptions::erase_backlog`](crate::MultiOptions) of this database's erases wait for their
+/// erase job, `Overloaded{UnpublishedBytes}` for a predicate whose ranges hold more than [`PREDICATE_READ_BYTES`],
+/// A predicate that names no row here, from a database with a fork child, still records an erase naming only its
+/// scope, which each descendant resolves against its own rows.
+pub async fn erase_rows(db: &mut MultiDatabase, request: EraseRows) -> Result<ErasedRows> {
+    let site = db.erase_site();
+    AdapterErase { db, site }.erase_rows(request).await
+}
+
+/// One adapter erase over the writer of the database it erases in, and what it reads of that database.
+struct AdapterErase<'a> {
+    db: &'a mut MultiDatabase,
+    site: EraseSite,
+}
+
+impl AdapterErase<'_> {
+    async fn erase_rows(&mut self, request: EraseRows) -> Result<ErasedRows> {
         let EraseRows { table, key, permit_digest, selector, reach } = request;
-        self.refresh().await?;
-        let head = self.head();
+        self.db.refresh().await?;
+        let head = self.db.head();
         if reach == EraseReach::Family && !self.is_lineage_root(&head.meta).await? {
             return Err(Anomaly::new(AnomalyCategory::Forbidden, ERASE_FAMILY_FORBIDDEN,
                 "Only the lineage root may erase across its family"));
@@ -167,7 +176,7 @@ impl MultiDatabase {
             let frame_digest = self.erase_frame(&key, selection.basis.position()).await?;
             return Ok(ErasedRows {
                 basis: selection.basis, system_time: selection.system_time, erase_by: selection.system_time, resolved, unmatched,
-                frame_digest, scope: Vec::new(), inflight: self.options.erase_inflight.duration(),
+                frame_digest, scope: Vec::new(), inflight: self.site.erase_inflight.duration(),
             });
         }
         let receipt = match self.recorded_receipt(&key).await? {
@@ -188,9 +197,9 @@ impl MultiDatabase {
                     None => Op::Erase { ids: self.ids_at(&table, &selection.resolved).await?, table, permit_digest: Some(permit_digest) },
                 };
                 if let Some(predicate) = &predicate {
-                    self.seal_predicate(&key, predicate).await?;
+                    self.db.seal_predicate(&key, predicate).await?;
                 }
-                self.transact(&Transact {
+                self.db.transact(&Transact {
                     key: key.clone(),
                     require: vec![],
                     window: Window::default(),
@@ -211,49 +220,18 @@ impl MultiDatabase {
     /// under `key`. A retry that cannot tell is refused [`KEY_EXPIRED`] rather than erasing twice.
     async fn never_committed(&self, key: &[u8]) -> Result<bool> {
         if self.recorded_frame(key).await?.is_some() { return Ok(false); }
-        let Some(from) = crate::domain::erase_progress::attempt(self.store.as_ref(), &self.options.domain, self.options.database, key).await?
+        let Some(from) = crate::domain::erase_progress::attempt(self.site.store.as_ref(), &self.site.domain, self.site.database, key).await?
         else { return Ok(true) };
-        Ok(self.committed_since(key, from).await? == Some(false))
+        Ok(self.db.committed_since(key, from).await? == Some(false))
     }
 
     /// Records the head the erase request under `key` is about to commit above, before it transacts.
     async fn record_attempt(&self, key: &[u8]) -> Result<()> {
-        let from = self.head().cut().basis.position();
-        let publication = self.publications().publication();
-        crate::domain::erase_progress::record_attempt(publication.store.as_ref(), &self.options.domain, self.options.database, key, from)
+        let from = self.db.head().cut().basis.position();
+        let publication = self.db.erase_publication();
+        crate::domain::erase_progress::record_attempt(publication.store.as_ref(), &self.site.domain, self.site.database, key, from)
             .await?;
         Ok(publication.keys.publish().await?)
-    }
-
-    /// Whether the log holds a transaction under `key` committed above position `from`: `None` where it no longer holds
-    /// every record above `from`, or more than [`ATTEMPT_SCAN_RECORDS`] lie above it.
-    async fn committed_since(&self, key: &[u8], from: u64) -> Result<Option<bool>> {
-        let (start, floor, head) = {
-            let state = self.state();
-            (state.coordinates.lsn(from)?, state.log_floor, state.head)
-        };
-        if start < floor || head.0.saturating_sub(start.0) > ATTEMPT_SCAN_RECORDS { return Ok(None); }
-        let mut next = start.0.saturating_add(1);
-        while next <= head.0 {
-            let page = match self.db_log.read(rtdb_logkeeper::Lsn(next)).await {
-                Ok(page) => page,
-                Err(rtdb_logkeeper::DbLogError::Trimmed { .. }) => return Ok(None),
-                Err(error) => return Err(rtdb_log::db_log::db_log_error(error)),
-            };
-            let mut read = None;
-            for (at, bytes) in page.records.into_iter().filter(|(at, _)| at.0 >= next && at.0 <= head.0) {
-                read = Some(at.0);
-                if let rtdb_format::db_log::Record::Tx { payload, .. } = self.db_log.decode(at, &bytes)?.record
-                    && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(&payload)?
-                    && tx.receipt().key == key
-                {
-                    return Ok(Some(true));
-                }
-            }
-            let Some(read) = read else { return Ok(None) };
-            next = read.saturating_add(1);
-        }
-        Ok(Some(false))
     }
 
     /// The frame digest of the cut at `position` the erase request under `key` answers: the one its first answer
@@ -265,11 +243,11 @@ impl MultiDatabase {
         }
         let digest = match position {
             0 => None,
-            position => Some(self.adapter_frame_digest(position).await?),
+            position => Some(self.db.adapter_frame_digest(position).await?),
         };
-        let publication = self.publications().publication();
+        let publication = self.db.erase_publication();
         crate::domain::erase_progress::record_frame(
-            publication.store.as_ref(), &self.options.domain, self.options.database, key,
+            publication.store.as_ref(), &self.site.domain, self.site.database, key,
             digest.map_or_else(bytes::Bytes::new, |digest| bytes::Bytes::copy_from_slice(&digest)),
         ).await?;
         publication.keys.publish().await?;
@@ -279,7 +257,7 @@ impl MultiDatabase {
 
     /// The frame digest the erase request under `key` answered with, where it has answered: `Some(None)` at position zero.
     async fn recorded_frame(&self, key: &[u8]) -> Result<Option<Option<[u8; 32]>>> {
-        let Some(bytes) = crate::domain::erase_progress::frame(self.store.as_ref(), &self.options.domain, self.options.database, key).await?
+        let Some(bytes) = crate::domain::erase_progress::frame(self.site.store.as_ref(), &self.site.domain, self.site.database, key).await?
         else { return Ok(None) };
         if bytes.is_empty() { return Ok(Some(None)); }
         <[u8; 32]>::try_from(bytes.as_ref()).map(|digest| Some(Some(digest)))
@@ -295,12 +273,12 @@ impl MultiDatabase {
             Outcome::Refused { error } => return Err(error),
             _ => return Err(Anomaly::fault("rtdb/erase-outcome", "An erase recorded an outcome other than its effect")),
         }
-        let erase_by = match (self.head().meta.erase_by(receipt.basis.position()), receipt.erasure) {
+        let erase_by = match (self.db.head().meta.erase_by(receipt.basis.position()), receipt.erasure) {
             (EraseBy::Due(deadline), _) | (_, Some(Erasure::Armed { unreadable_by: deadline })) => deadline,
             _ => return Err(Anomaly::fault("rtdb/erase-outcome", "A recorded erase has no legal deadline")),
         };
         let frame_digest = self.erase_frame(key, receipt.basis.position()).await?;
-        let entry = crate::domain::erase_ledger::entry(self.store.as_ref(), &self.options.domain, self.options.database, receipt.basis.position())
+        let entry = crate::domain::erase_ledger::entry(self.site.store.as_ref(), &self.site.domain, self.site.database, receipt.basis.position())
             .await?;
         Ok(ErasedRows {
             basis: receipt.basis, system_time: receipt.system_time, erase_by, resolved, unmatched, frame_digest,
@@ -309,46 +287,42 @@ impl MultiDatabase {
     }
 }
 
-impl MultiDatabase {
+impl AdapterErase<'_> {
     /// Refuses `Overloaded{erase}` once this database's erase ledger holds more than `erase_backlog` entries its erase
     /// job has not yet covered this database for. A pass covers a ledger's entries in position order, so counting from
     /// the newest stops at the first covered one, after at most `erase_backlog + 2` coverage reads.
     async fn require_erase_backlog(&self) -> Result<()> {
-        let store = self.store.as_ref();
-        let (domain, database) = (self.options.domain.as_str(), self.options.database);
+        let store = self.site.store.as_ref();
+        let (domain, database) = (self.site.domain.as_str(), self.site.database);
         let mut waiting = 0;
         for position in crate::domain::erase_ledger::listed(store, domain, database).await?.into_iter().rev() {
             if crate::domain::erase_progress::covered(store, domain, database, position).await?.contains_key(&database) {
                 break;
             }
             waiting += 1;
-            if waiting > self.options.erase_backlog {
+            if waiting > self.site.erase_backlog {
                 return Err(Anomaly::overloaded_with(OverloadCause::Erase,
-                    format!("{waiting} erases wait for their erase job, above the backlog of {}", self.options.erase_backlog)));
+                    format!("{waiting} erases wait for their erase job, above the backlog of {}", self.site.erase_backlog)));
             }
         }
         Ok(())
     }
 }
 
-impl MultiDatabase {
+impl AdapterErase<'_> {
     async fn has_fork_child(&self) -> Result<bool> {
-        Ok(!crate::domain::lineage_manifest(self.store.as_ref(), self.options.database).await?.children.is_empty())
+        Ok(!crate::domain::lineage_manifest(self.site.store.as_ref(), self.site.database).await?.children.is_empty())
     }
 }
 
-/// The most log records a retry reads to learn whether an earlier attempt under its key committed; past it, the retry
-/// cannot tell and is refused [`KEY_EXPIRED`].
-const ATTEMPT_SCAN_RECORDS: u64 = 1 << 16;
-
-impl MultiDatabase {
+impl AdapterErase<'_> {
     /// Whether this database holds its lineage family's root authority: it has no ancestor, or every ancestor it has
     /// was declared lost and succeeded, through the losses, by this database.
     async fn is_lineage_root(&self, meta: &rtdb_index::fold_meta::FoldMeta) -> Result<bool> {
         let ancestors: Vec<uuid::Uuid> = meta.ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         if ancestors.is_empty() { return Ok(true); }
-        let lost = crate::domain::loss_links(self.store.as_ref(), ancestors.iter().copied()).await?;
-        let mut successor = self.options.database;
+        let lost = crate::domain::loss_links(self.site.store.as_ref(), ancestors.iter().copied()).await?;
+        let mut successor = self.site.database;
         for ancestor in ancestors {
             if !lost.contains(&(ancestor, successor)) { return Ok(false); }
             successor = ancestor;
@@ -359,16 +333,16 @@ impl MultiDatabase {
     /// Records the digest of `selector` over `table` under the erase's `key`, refusing `rtdb/idempotency-key` where the
     /// key already records another: its receipt, or the erase still in flight under it, is another request's.
     async fn record_selector(&self, key: &[u8], table: &TableRef, selector: &EraseSelector) -> Result<()> {
-        let publication = self.publications().publication();
+        let publication = self.db.erase_publication();
         crate::domain::erase_progress::claim_selector(
-            publication.store.as_ref(), &self.options.domain, self.options.database, key, selector_digest(table, selector),
+            publication.store.as_ref(), &self.site.domain, self.site.database, key, selector_digest(table, selector),
         ).await?;
         Ok(publication.keys.publish().await?)
     }
 
     /// What the erase request under `key` resolved to, where a first attempt recorded it.
     async fn recorded_selection(&self, key: &[u8]) -> Result<Option<Selection>> {
-        crate::domain::erase_progress::selection(self.store.as_ref(), &self.options.domain, self.options.database, key).await?
+        crate::domain::erase_progress::selection(self.site.store.as_ref(), &self.site.domain, self.site.database, key).await?
             .map(|bytes| ciborium::from_reader(bytes.as_ref()).map_err(|error| Anomaly::fault("rtdb/erase-selection", error.to_string())))
             .transpose()
     }
@@ -377,8 +351,8 @@ impl MultiDatabase {
     async fn record_selection(&self, key: &[u8], selection: &Selection) -> Result<Selection> {
         let mut bytes = Vec::new();
         ciborium::into_writer(selection, &mut bytes).map_err(|error| Anomaly::fault("rtdb/erase-selection", error.to_string()))?;
-        let publication = self.publications().publication();
-        crate::domain::erase_progress::record_selection(publication.store.as_ref(), &self.options.domain, self.options.database, key, bytes.into())
+        let publication = self.db.erase_publication();
+        crate::domain::erase_progress::record_selection(publication.store.as_ref(), &self.site.domain, self.site.database, key, bytes.into())
             .await?;
         publication.keys.publish().await?;
         self.recorded_selection(key).await?
@@ -387,7 +361,7 @@ impl MultiDatabase {
 
     /// The receipt recorded under `key`, or `None` while none is.
     async fn recorded_receipt(&mut self, key: &[u8]) -> Result<Option<rtdb_tx::transact::Receipt>> {
-        match self.tx_status(key).await {
+        match self.db.tx_status(key).await {
             Ok(receipt) => Ok(Some(receipt)),
             Err(error) if error.code == "rtdb/unknown-transaction" => Ok(None),
             Err(error) => Err(error),
@@ -398,12 +372,12 @@ impl MultiDatabase {
     /// time, deleted ones and those only a historical file holds included, and the keys under which it holds none.
     /// An adapter key names the entities whose binary or string id it spells; a typed id names its own entity.
     async fn ids_of(&self, table: &TableRef, keys: &[EraseKey]) -> Result<(Vec<EntityId>, Vec<EraseKey>)> {
-        let head = self.head();
+        let head = self.db.head();
         let iids = head.snapshot.lineage_keys().table(table);
         let points: BTreeSet<Iid> = keys.iter().flat_map(named_ids).map(|id| iids.of(&id)).collect();
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
-        let held = rtdb_query::entities_ever(&head, &self.buffers, table, None, &points, &mut admission).await?;
+        let held = rtdb_query::entities_ever(&head, &self.site.buffers, table, None, &points, &mut admission).await?;
         let unmatched = keys.iter()
             .filter(|key| !named_ids(key).iter().any(|id| held.contains_key(&iids.of(id))))
             .cloned().collect();
@@ -413,21 +387,21 @@ impl MultiDatabase {
     /// The ids of the entities `iids` name in `table`, read from the rows they were put with: a retry recovers what its
     /// first attempt resolved without the record holding an id.
     async fn ids_at(&self, table: &TableRef, iids: &BTreeSet<Iid>) -> Result<Vec<EntityId>> {
-        let head = self.head();
+        let head = self.db.head();
         let reads: BTreeSet<ReadKey> = iids.iter().map(|iid| ReadKey::Point { table: table.clone(), iid: *iid }).collect();
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
-        let read = rtdb_query::prefetch(&head, &self.buffers, &reads, head.cut(), &mut admission).await?;
+        let read = rtdb_query::prefetch(&head, &self.site.buffers, &reads, head.cut(), &mut admission).await?;
         iids.iter().map(|iid| entity_id(read.point(table, *iid)?)).collect()
     }
 
     /// The entities `predicate` holds: each whose `_id` it matches in some version at or below the latest cut, at any
     /// system or valid time, deleted ones and those only a historical file holds included.
     async fn keys_in(&self, table: &TableRef, predicate: &ErasePredicate) -> Result<Vec<EntityId>> {
-        let head = self.head();
+        let head = self.db.head();
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
-        let held = rtdb_query::entities_ever(&head, &self.buffers, table, Some(predicate), &BTreeSet::new(), &mut admission).await?;
+        let held = rtdb_query::entities_ever(&head, &self.site.buffers, table, Some(predicate), &BTreeSet::new(), &mut admission).await?;
         Ok(held.into_values().collect())
     }
 }

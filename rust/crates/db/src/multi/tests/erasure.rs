@@ -1274,7 +1274,7 @@ async fn a_predicate_erase_over_string_ids_erases_every_row_in_its_range_and_the
         selector: crate::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
         ..adapter_erase(9, IssuerAndDescendants)
     };
-    writer.erase_rows(predicate).await.unwrap();
+    crate::erase_rows(&mut writer, predicate).await.unwrap();
     assert_eq!(visible_docs(&writer).await, 1, "the three string ids in the range read absent");
     writer.retained_root(None).await.unwrap();
 
@@ -1290,7 +1290,7 @@ async fn an_adapter_erase_by_key_names_a_string_id_under_its_own_iid() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put_ids(1, &[EntityId::String("subject".into()), EntityId::String("other".into())])).await.unwrap();
     writer.transact(&erasable(2)).await.unwrap();
-    writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap();
+    crate::erase_rows(&mut writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
     assert_eq!(visible_docs(&writer).await, 1, "the key's bytes name the string id put under them");
 }
 
@@ -1307,8 +1307,8 @@ async fn a_key_range_names_no_id_of_another_type_and_a_key_reports_it_unmatched(
             selector: crate::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(Vec::new(), Some(vec![0xff]))]).unwrap()),
             ..adapter_erase(9, IssuerAndDescendants)
         };
-        assert_eq!(writer.erase_rows(predicate).await.unwrap().resolved, 0, "{kind}: a key range names string and binary ids");
-        let keyed = writer.erase_rows(adapter_erase(10, IssuerAndDescendants)).await.unwrap();
+        assert_eq!(crate::erase_rows(&mut writer, predicate).await.unwrap().resolved, 0, "{kind}: a key range names string and binary ids");
+        let keyed = crate::erase_rows(&mut writer, adapter_erase(10, IssuerAndDescendants)).await.unwrap();
         assert_eq!((keyed.resolved, keyed.unmatched.len()), (0, 1), "{kind}: {keyed:?}");
         assert_eq!(visible_docs(&writer).await, 4, "{kind}: nothing was erased");
     }
@@ -1330,7 +1330,7 @@ async fn an_adapter_erase_by_typed_id_erases_every_id_type_reports_what_it_resol
         let absent = crate::EraseKey::Id(EntityId::String("never put".into()));
         let keys = matching.iter().cloned().map(crate::EraseKey::Id).chain([absent.clone()]).collect();
 
-        let erased = writer.erase_rows(keys_erase(9, keys)).await.unwrap();
+        let erased = crate::erase_rows(&mut writer, keys_erase(9, keys)).await.unwrap();
         assert_eq!((erased.resolved, erased.unmatched.clone()), (matching.len() as u64, vec![absent]), "{kind}");
         assert_eq!(visible_docs(&writer).await, 1, "{kind}: every resolved row reads absent");
         writer.retained_root(None).await.unwrap();
@@ -1348,9 +1348,9 @@ async fn a_retry_of_an_adapter_erase_reports_the_counts_its_first_attempt_resolv
     writer.transact(&erasable(2)).await.unwrap();
     let keys = vec![crate::EraseKey::Id(EntityId::Integer(1)), crate::EraseKey::Id(EntityId::Integer(3))];
 
-    let first = writer.erase_rows(keys_erase(9, keys.clone())).await.unwrap();
+    let first = crate::erase_rows(&mut writer, keys_erase(9, keys.clone())).await.unwrap();
     writer.transact(&put_ids(3, &[EntityId::Integer(3)])).await.unwrap();
-    let retried = writer.erase_rows(keys_erase(9, keys)).await.unwrap();
+    let retried = crate::erase_rows(&mut writer, keys_erase(9, keys)).await.unwrap();
     assert_eq!((first.resolved, first.unmatched.len()), (1, 1));
     assert_eq!(retried, first, "the retry reports what the first attempt resolved, not what the keys name now");
 }
@@ -1364,11 +1364,11 @@ async fn an_adapter_erase_whose_keys_this_database_never_held_reports_none_resol
     writer.transact(&erasable(2)).await.unwrap();
     let keys = vec![crate::EraseKey::Id(EntityId::Integer(7)), crate::EraseKey::Id(EntityId::Integer(8))];
 
-    let erased = writer.erase_rows(keys_erase(9, keys.clone())).await.unwrap();
+    let erased = crate::erase_rows(&mut writer, keys_erase(9, keys.clone())).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched.clone()), (0, keys.clone()));
     assert_eq!(crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap().len(), 1,
         "a descendant may hold the ids, so the erase is transacted");
-    assert_eq!(writer.erase_rows(keys_erase(9, keys)).await.unwrap(), erased, "a retry answers alike");
+    assert_eq!(crate::erase_rows(&mut writer, keys_erase(9, keys)).await.unwrap(), erased, "a retry answers alike");
     assert_eq!(visible_docs(&writer).await, 1);
 }
 
@@ -1383,7 +1383,7 @@ async fn an_adapter_erase_by_key_erases_both_the_string_and_the_binary_id_its_by
     put_adapter_key(&mut writer, 3, b"subject").await;
     assert_eq!((visible_docs(&writer).await, visible_adapter_rows(&writer).await), (2, 1));
 
-    let erased = writer.erase_rows(keys_erase(9, vec![crate::EraseKey::Bytes(b"subject".to_vec())])).await.unwrap();
+    let erased = crate::erase_rows(&mut writer, keys_erase(9, vec![crate::EraseKey::Bytes(b"subject".to_vec())])).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched.len()), (2, 0), "{erased:?}");
     assert_eq!((visible_docs(&writer).await, visible_adapter_rows(&writer).await), (1, 0), "only the other row reads");
 }
@@ -1402,7 +1402,7 @@ async fn an_adapter_erase_by_key_erases_an_entity_deleted_and_compacted_into_his
     compact_all(&cell, DATABASE, &mut writer).await;
     assert_eq!(visible_docs_at(&writer, before_the_delete).await, 2, "the deleted row reads as of before its delete");
 
-    let erased = writer.erase_rows(keys_erase(9, vec![crate::EraseKey::Bytes(b"gone".to_vec())])).await.unwrap();
+    let erased = crate::erase_rows(&mut writer, keys_erase(9, vec![crate::EraseKey::Bytes(b"gone".to_vec())])).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched.len()), (1, 0), "{erased:?}");
     writer.retained_root(None).await.unwrap();
     assert_eq!(visible_docs_at(&cell.reader(DATABASE).await, before_the_delete).await, 1, "no version of the erased entity reads");
@@ -1429,7 +1429,7 @@ async fn an_adapter_erase_by_a_key_its_issuer_never_held_erases_a_childs_row_und
     cell.at(3_000);
 
     let key = crate::EraseKey::Bytes(b"child-only".to_vec());
-    let erased = parent.erase_rows(keys_erase(9, vec![key.clone()])).await.unwrap();
+    let erased = crate::erase_rows(&mut parent, keys_erase(9, vec![key.clone()])).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched), (0, vec![key]), "the issuer holds none of it");
     parent.retained_root(None).await.unwrap();
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1, "the child's row reads absent");
@@ -1464,14 +1464,14 @@ async fn an_adapter_erases_recorded_selection_holds_no_id_and_its_retry_echoes_i
         crate::EraseKey::Bytes(b"bob@example.com".to_vec()),
     ];
 
-    let erased = writer.erase_rows(keys_erase(9, keys.clone())).await.unwrap();
+    let erased = crate::erase_rows(&mut writer, keys_erase(9, keys.clone())).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched.clone()), (1, vec![keys[1].clone()]));
     let record = crate::domain::erase_progress::selection(cell.units().as_ref(), "test", DATABASE, &[9; 16]).await.unwrap()
         .expect("the selection is recorded");
     for id in [&b"alice@example.com"[..], b"bob@example.com", b"carol@example.com"] {
         assert!(!record.windows(id.len()).any(|window| window == id), "the record holds no id: {}", String::from_utf8_lossy(id));
     }
-    assert_eq!(writer.erase_rows(keys_erase(9, keys)).await.unwrap(), erased, "a retry echoes its own unmatched key");
+    assert_eq!(crate::erase_rows(&mut writer, keys_erase(9, keys)).await.unwrap(), erased, "a retry echoes its own unmatched key");
 }
 
 #[tokio::test]
@@ -1482,7 +1482,7 @@ async fn an_adapter_erases_recorded_selection_no_longer_opens_once_its_database_
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put_ids(1, &[EntityId::String("alice@example.com".into())])).await.unwrap();
     writer.transact(&erasable(2)).await.unwrap();
-    writer.erase_rows(keys_erase(9, vec![crate::EraseKey::Id(EntityId::String("alice@example.com".into()))])).await.unwrap();
+    crate::erase_rows(&mut writer, keys_erase(9, vec![crate::EraseKey::Id(EntityId::String("alice@example.com".into()))])).await.unwrap();
     let record = crate::domain::erase_progress::selection_key("test", DATABASE, &[9; 16]).unwrap();
     let copy = Arc::new(rtdb_store::MemoryStore::default());
     copy.put(&record, cell.store.get(&record).await.unwrap()).await.unwrap();
@@ -1528,7 +1528,7 @@ async fn a_predicate_erase_erases_a_row_deleted_and_compacted_into_history() {
     writer.flush().await.unwrap();
     compact_all(&cell, DATABASE, &mut writer).await;
 
-    let erased = writer.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let erased = crate::erase_rows(&mut writer, predicate_erase(9, b"s", b"t")).await.unwrap();
     assert_eq!(erased.resolved, 1, "{erased:?}");
     writer.retained_root(None).await.unwrap();
     assert_eq!(visible_docs_at(&cell.reader(DATABASE).await, before_the_delete).await, 1, "no version of the deleted row reads");
@@ -1555,7 +1555,7 @@ async fn a_predicate_erase_erases_a_row_valid_only_in_the_past() {
     writer.transact(&request(2, Op::Put { table: table(), rows, if_absent: false })).await.unwrap();
     assert_eq!(visible_docs_valid_at(&writer, Timestamp(15)).await, 1);
 
-    let erased = writer.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let erased = crate::erase_rows(&mut writer, predicate_erase(9, b"s", b"t")).await.unwrap();
     assert_eq!(erased.resolved, 1, "{erased:?}");
     assert_eq!(visible_docs_valid_at(&writer, Timestamp(15)).await, 0, "the row reads absent at the valid time it held");
 }
@@ -1589,7 +1589,7 @@ async fn predicate_key_destroyed(cell: &Cell, key: u8) -> bool {
 #[tokio::test]
 async fn a_predicate_erase_hides_a_fork_childs_own_rows_in_range_and_its_key_is_destroyed_once_every_database_resolved_it() {
     let (cell, mut parent, mut child) = a_family_with_rows_in_range().await;
-    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let erased = crate::erase_rows(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     assert_eq!((erased.resolved, erased.scope.clone()), (1, vec![DATABASE, CHILD]), "{erased:?}");
     assert_eq!(visible_docs(&parent).await, 1);
 
@@ -1614,7 +1614,7 @@ async fn a_predicate_erase_hides_a_fork_childs_own_rows_in_range_and_its_key_is_
 async fn the_job_resolves_a_childs_root_cut_before_the_erase_and_keeps_the_key_until_its_writer_resolves() {
     let (cell, mut parent, child) = a_family_with_rows_in_range().await;
     drop(child);
-    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let erased = crate::erase_rows(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     parent.retained_root(None).await.unwrap();
     let position = erased.basis.position();
 
@@ -1657,7 +1657,7 @@ async fn a_family_whose_parent_holds_no_row_in_range() -> (Cell, MultiDatabase, 
 #[tokio::test]
 async fn a_predicate_that_names_no_row_of_its_issuer_erases_the_rows_a_fork_child_holds() {
     let (cell, mut parent, mut child, _) = a_family_whose_parent_holds_no_row_in_range().await;
-    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let erased = crate::erase_rows(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     assert_eq!((erased.resolved, erased.scope.clone()), (0, vec![DATABASE, CHILD]), "{erased:?}");
     assert_eq!(erased.inflight, rtdb_index::erase_inflight::EraseInflight::DEFAULT.duration());
     assert_eq!(visible_docs(&parent).await, 1);
@@ -1677,7 +1677,7 @@ async fn a_predicate_that_names_no_row_of_its_issuer_erases_the_rows_a_fork_chil
 #[tokio::test]
 async fn a_fork_cut_below_a_predicate_erase_after_its_key_is_destroyed_reads_without_the_matching_rows() {
     let (cell, mut parent, mut child, (early_at, early_root)) = a_family_whose_parent_holds_no_row_in_range().await;
-    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let erased = crate::erase_rows(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     cell.past_lease();
     child.refresh_ledgers().await.unwrap();
     child.retained_root(None).await.unwrap();
@@ -1974,7 +1974,7 @@ async fn an_adapter_erase_of_one_key_leaves_every_other_key_of_its_table_readabl
     }
     assert_eq!((visible_docs(&writer).await, visible_adapter_rows(&writer).await), (4, 4));
 
-    let erased = writer.erase_rows(keys_erase(9, vec![crate::EraseKey::Bytes(b"erased".to_vec())])).await.unwrap();
+    let erased = crate::erase_rows(&mut writer, keys_erase(9, vec![crate::EraseKey::Bytes(b"erased".to_vec())])).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched.len()), (2, 0), "{erased:?}");
     assert_eq!((visible_docs(&writer).await, visible_adapter_rows(&writer).await), (3, 3),
         "only the String and Binary rows the erased bytes spell are erased");
@@ -2046,7 +2046,7 @@ async fn a_native_and_an_adapter_erase_reach_the_history_of_a_table_the_issuer_h
 
     writer.transact(&request(4, Op::Erase { table: table(), ids: vec![EntityId::Integer(2)], permit_digest: None })).await
         .expect("a native erase reaches a dropped table");
-    let erased = writer.erase_rows(keys_erase(9, vec![crate::EraseKey::Id(EntityId::String("subject".into()))])).await
+    let erased = crate::erase_rows(&mut writer, keys_erase(9, vec![crate::EraseKey::Id(EntityId::String("subject".into()))])).await
         .expect("an adapter erase reaches a dropped erasable table");
     assert_eq!(erased.resolved, 1);
     assert_eq!(visible_docs_at(&writer, before_the_drop).await, 1, "neither erased row reads as of before the drop");

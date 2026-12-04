@@ -36,7 +36,7 @@ pub(crate) async fn resolve_at(head: &HeadState, buffers: &Arc<BufferPool>, tabl
 impl MultiDatabase {
     /// Seals `predicate` under the predicate key of this database's erase request under `key`, created on first use,
     /// and records it create-only beside the request's selection.
-    pub(super) async fn seal_predicate(&self, key: &[u8], predicate: &ErasePredicate) -> Result<()> {
+    pub async fn seal_predicate(&self, key: &[u8], predicate: &ErasePredicate) -> Result<()> {
         let (issuer, request) = (self.options.database, request_digest(key));
         let store = self.store.as_ref();
         if erase_ledger::sealed_predicate(store, &self.options.domain, issuer, request).await?.is_some() {

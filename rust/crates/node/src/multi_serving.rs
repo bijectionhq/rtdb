@@ -1151,7 +1151,7 @@ impl Lifecycle for MultiServing {
     }
 
     async fn erase_rows(&self, request: rtdb_db::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows> {
-        self.serve(async { self.database.lock().await.erase_rows(request).await }).await
+        self.serve(async { rtdb_db::erase_rows(&mut *self.database.lock().await, request).await }).await
     }
 
     async fn orders_writes(&self) -> bool {

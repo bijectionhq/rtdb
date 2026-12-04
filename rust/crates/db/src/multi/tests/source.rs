@@ -190,7 +190,7 @@ async fn a_replay_below_a_predicate_erase_drops_the_rows_it_matched_and_keeps_th
             selector: crate::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
             ..adapter_erase(9, IssuerAndDescendants)
         };
-        parent.erase_rows(predicate).await.unwrap();
+        crate::erase_rows(parent, predicate).await.unwrap();
     };
     let (_cell, mut child, bound_at) = replaying_child(rows, at(0, 3), erase_s, None).await;
     assert_eq!(visible_docs(&child).await, 1);

@@ -247,7 +247,7 @@ async fn an_erased_byte_table_key_reads_absent() {
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"subject", b"personal")]);
     submit(&mut writer, epoch, write).await;
     writer.transact(&request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
-    writer.erase_rows(crate::EraseRows {
+    crate::erase_rows(&mut writer, crate::EraseRows {
         table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
         selector: crate::EraseSelector::Keys(vec![crate::EraseKey::Bytes(b"subject".to_vec())]), reach: crate::EraseReach::IssuerAndDescendants,
     }).await.unwrap();

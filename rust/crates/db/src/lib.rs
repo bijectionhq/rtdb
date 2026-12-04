@@ -11,7 +11,7 @@ pub use domain::{
 pub use domain::collection::{Audit, ByReachability, Collected, Collector, DisposalProgress};
 pub use domain::erasure::DISPOSAL_AWAITS_RESOLUTION;
 pub use multi::{
-    AppliedWatch, FORMAT_GATE_CLOSED, FormatGate, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, MultiDatabase, MultiOptions, Obligation, ObligationReason, ObligationSet, ObligationSink, Owing, Parked, ReclaimedKeys, Role, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WritePipeline,
+    AppliedWatch, FORMAT_GATE_CLOSED, FormatGate, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, EraseSite, MultiDatabase, MultiOptions, Obligation, ObligationReason, ObligationSet, ObligationSink, Owing, Parked, ReclaimedKeys, Role, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WritePipeline,
 };
 pub use head::{FormatFloor, InstallRefusal};
 pub use rtdb_logkeeper::LogId;
@@ -21,7 +21,7 @@ pub use multi::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, durable_
 pub use multi::{ColdParked, FENCE_CERTIFICATE, FreshCut, FreshProbe, WeakFreshProbe, Won, checked_head};
 #[cfg(any(test, feature = "test-util"))]
 pub use multi::log_cell::LogCell;
-pub use multi::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSelector, ErasedRows};
+pub use multi::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSelector, ErasedRows, erase_rows};
 pub use multi::adapter_submit::{AdapterHandoff, AdapterWriter};
 pub use multi::ingest::{
     IngestBatch, IngestPort, IngestRow, Ingested, SourceDriver, SourceFactories, SourceFactory, SourceStart, SourceWrite,

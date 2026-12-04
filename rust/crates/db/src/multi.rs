@@ -33,6 +33,8 @@ mod funded;
 mod reclaim;
 mod custody;
 mod erase_ledger;
+mod erase_port;
+pub use erase_port::EraseSite;
 mod erase_predicate;
 mod obligations;
 mod obligation_sink;
@@ -1130,7 +1132,7 @@ impl MultiDatabase {
         db_log_error(error)
     }
 
-    async fn refresh(&mut self) -> Result<()> {
+    pub async fn refresh(&mut self) -> Result<()> {
         Box::pin(async move {
         // Opened from a Cold head with no seat: its root is its whole state, and there is no tail to ask the log for.
         if self.db_log.seat().is_none() && self.committed.is_some() {

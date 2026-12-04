@@ -123,7 +123,7 @@ Caches answer only under the `last_masking` gate of §2.
 
 ### 4.1 Admission and arming
 
-`MultiDatabase::erase_rows` (`db/src/multi/adapter_erase.rs`) refuses an undefined table, a table not declared erasable, a family erase from a database that is not its lineage root, and a backlog past `erase_backlog`.
+`erase_rows` (`db/src/multi/adapter_erase.rs`) refuses an undefined table, a table not declared erasable, a family erase from a database that is not its lineage root, and a backlog past `erase_backlog`.
 It records the selector's digest under the transaction key create-only, so a different request under the same key is refused, and records what the selector resolved, by keyed iid only.
 The erase commits as an ordinary transaction; its deadline is folded: `erase_by` = the head's system time at the erase + `LEGAL_ERASURE_BOUND` (30 days) (`index/src/fold_meta/erasure.rs`, `record_erase`).
 Then, before the caller is answered (`db/src/multi.rs`, the erase path; `db/src/multi/reclaim.rs`):
