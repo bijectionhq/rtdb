@@ -1,11 +1,10 @@
 use crate::CustodyContributors;
 use async_trait::async_trait;
 use rtdb_fold::head::HeadState;
-use rtdb_fold::table_catalog::Admission;
+use rtdb_cell::custody_reads::settlement::SettlementRead;
 use rtdb_types::custody_release::{CustodyGroupId, CustodyRelease};
 use rtdb_fold::meta::{FoldMeta};
-use rtdb_tx::transact::{CustodyWriterFence, Lookup, Outcome, Receipt, TrustedCustodyCommand, TrustedCustodyRelease};
-use rtdb_fold::persisted::{ReadKey, ReadSet};
+use rtdb_tx::transact::{CustodyWriterFence, Outcome, Receipt, TrustedCustodyCommand, TrustedCustodyRelease};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 use std::collections::BTreeSet;
 use tokio_util::sync::CancellationToken;
@@ -322,22 +321,18 @@ impl ResponseRelease<'_> {
     }
 }
 
-async fn custody_lookup<T>(
-    custody: &dyn Custody, head: &HeadState, first: BTreeSet<ReadKey>,
-    cancellation: &CancellationToken, query: impl FnMut(&ReadSet) -> Result<Lookup<T>>,
-) -> Result<T> {
+fn custody_read<'a>(
+    custody: &'a dyn Custody, head: &'a HeadState, cancellation: &'a CancellationToken,
+) -> Result<SettlementRead<'a>> {
     let (storage, memory) = custody.custody_read_resources().ok_or_else(release_unavailable)?;
-    let mut admission = Admission::read(memory)?;
-    cancellation.run_until_cancelled(storage.lookup_custody(head, &mut admission, first, query))
-        .await.ok_or_else(release_unavailable)?
+    Ok(SettlementRead::new(head, storage, memory, cancellation))
 }
 
 async fn writer_matches(
     custody: &dyn Custody, head: &HeadState, writer: &CustodyWriterFence, now: Timestamp,
     cancellation: &CancellationToken,
 ) -> Result<bool> {
-    let key = writer.read_key(head.snapshot.lineage_keys());
-    custody_lookup(custody, head, BTreeSet::from([key]), cancellation, |set| writer.matches_at(head, set, now)).await
+    custody_read(custody, head, cancellation)?.writer_matches(writer, now).await
 }
 
 pub async fn check_release_cut(
@@ -464,8 +459,12 @@ mod tests {
 
         async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
             let state = self.state.lock().await;
-            let keys = BTreeSet::from([ReadKey::Receipt { key: key.to_vec(), namespace: None }]);
-            custody_lookup(self, state.head(), keys, cancellation, |reads| state.tx_status(reads, key, None)).await
+            let keys = BTreeSet::from([rtdb_fold::persisted::ReadKey::Receipt { key: key.to_vec(), namespace: None }]);
+            let mut admission = rtdb_fold::table_catalog::Admission::read(&self.memory)?;
+            let (receipt, _) = cancellation.run_until_cancelled(rtdb_tx::transact::read_until(
+                state.head(), self.storage.engine_files(), &mut admission, keys, |reads| state.tx_status(reads, key, None),
+            )).await.ok_or_else(release_unavailable)??;
+            Ok(receipt)
         }
     }
 

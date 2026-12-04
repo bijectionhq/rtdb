@@ -88,7 +88,7 @@ impl DatabaseFiles {
         persisted::visit_full_trie_events(&self.0, memory, cancellation, slug, trie, visit).await
     }
 
-    pub async fn lookup_custody<T>(
+    pub(crate) async fn lookup_custody<T>(
         &self, head: &HeadState, admission: &mut Admission, first: BTreeSet<ReadKey>,
         query: impl FnMut(&ReadSet) -> Result<rtdb_tx::transact::Lookup<T>>,
     ) -> Result<T> {

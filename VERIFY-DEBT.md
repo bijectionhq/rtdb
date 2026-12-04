@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(cell): authenticate custody settlements through the read port` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-session --lib response_terminal_recovers_after_fence_lost_reply_and_registry_removal` and `cargo test --locked -p rtdb-cell --lib custody_retirement`.
+
 - `refactor(types): share the transaction authorization contract` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-session --test authentication root_password_changes_method_without_granting_another_user_root` and `cargo test --locked -p rtdb-resolve --test resolution`.
 
 - `refactor(cell): keep mirror admission and refresh rounds on the placed handle` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-cell --lib head_coalescer_batches_concurrent_callers_linearizably_and_recovers_on_cancel` and `cargo test --locked -p rtdb-session --lib a_quiet_writer_serves_exact_and_at_least_reads_from_its_mirrored_head_and_nothing_else`.

@@ -1,3 +1,5 @@
+pub mod settlement;
+
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_types::custody_release::erased_under_view;
