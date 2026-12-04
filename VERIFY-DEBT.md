@@ -1605,3 +1605,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `build(log): pin Logkeeper feed-key interval streams` (pool-feed). Built: no. Run `cargo test --locked -p rtdb-log --lib head_feed` and `cargo test --locked -p rtdb-host --features hosted --lib pool_watch` against the pinned keeper protocol.
 
 - `refactor(cell): issue captured heads from database handles` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib both_heads_refuse_a_cut_below_the_history_floor_and_serve_one_above_it`, `cargo test --locked -p rtdb-session --lib a_read_before_an_erase_its_masks_do_not_hold_is_refused_while_a_file_holds_the_row` and `cargo test --locked -p rtdb-cell --lib retained_batches`.
+
+- `refactor(types): own portable range evidence` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-types --lib range_evidence`, `cargo test --locked -p rtdb-query --lib owned_range` and `cargo test --locked -p rtdb-tx --lib durable_range`.

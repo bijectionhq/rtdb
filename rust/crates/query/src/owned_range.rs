@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use rtdb_fold::snapshot::Snapshot;
-use rtdb_fold::{
-    FixedRangeEvidence, FixedRangeKey, OwnedChange, EntityRegion, FIXED_RANGE_MAX_GROUPS,
-    FIXED_RANGE_MAX_IDS, OWNED_CHANGE_PAGE_GROUPS,
+use rtdb_fold::{OwnedChange, OWNED_CHANGE_PAGE_GROUPS};
+use rtdb_types::range_evidence::{
+    EntityRegion, FixedRangeEvidence, FixedRangeKey, FIXED_RANGE_MAX_GROUPS, FIXED_RANGE_MAX_IDS,
 };
 use rtdb_types::{
     RangeRelation, Result, TransactionKey, Value,
@@ -184,7 +184,8 @@ pub async fn verify_owned_entity_region(
             return Ok(false);
         }
         for touch in touches.iter() {
-            if region.intersects(&OwnedChange::from_value(touch.as_ref())?) {
+            let touch = OwnedChange::from_value(touch.as_ref())?;
+            if region.intersects(&touch.id, touch.valid) {
                 return Ok(false);
             }
         }

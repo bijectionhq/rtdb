@@ -134,34 +134,6 @@ impl OwnedChange {
 }
 
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EntityRegion {
-    pub id: EntityId,
-    pub valid: Interval,
-}
-
-impl EntityRegion {
-    pub fn intersects(&self, touch: &OwnedChange) -> bool {
-        self.id == touch.id && self.valid.intersects(touch.valid)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RangeEvidence {
-    FixedPath(crate::FixedRangeEvidence),
-    Entity { anchor: i64, region: EntityRegion },
-}
-
-impl RangeEvidence {
-    pub fn retained_bytes(&self) -> usize {
-        match self {
-            Self::FixedPath(fixed) => fixed.retained_bytes(),
-            Self::Entity { region, .. } => 1024 + region.id.retained_bytes(),
-        }
-    }
-}
-
-
 pub fn change_feed_uncovered() -> Anomaly {
     Anomaly::new(
         rtdb_types::AnomalyCategory::Unavailable,

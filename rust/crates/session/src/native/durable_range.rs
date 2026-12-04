@@ -7,7 +7,7 @@ use rtdb_tx::TxOp;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, TransactionKey};
 use rtdb_types::{EntityId, RangeRelation};
 use rtdb_format::PlacedAttemptScope;
-use rtdb_fold::{FixedRangeEvidence, EntityRegion, RangeEvidence};
+use rtdb_types::range_evidence::{EntityRegion, FixedRangeEvidence, RangeEvidence};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_DURABLE_RANGE_BYTES: usize = 64 << 10;

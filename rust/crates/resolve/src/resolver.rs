@@ -702,9 +702,9 @@ impl<'a> OpenTransaction<'a> {
             if head != *frontier {
                 let exact = match region.as_deref() {
                     None => Ok(false),
-                    Some(rtdb_fold::RangeEvidence::FixedPath(evidence)) =>
+                    Some(rtdb_types::range_evidence::RangeEvidence::FixedPath(evidence)) =>
                         rtdb_query::verify_owned_fixed_range(&context, &base, owner, relation, *basis, *frontier, head, evidence).await,
-                    Some(rtdb_fold::RangeEvidence::Entity { anchor, region }) =>
+                    Some(rtdb_types::range_evidence::RangeEvidence::Entity { anchor, region }) =>
                         rtdb_query::verify_owned_entity_region(&context, &base, owner, relation, *basis, *frontier, head, *anchor, region).await,
                 };
                 require_unchanged_range(exact)?;

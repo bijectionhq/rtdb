@@ -47,6 +47,7 @@ pub mod custody_release;
 pub mod scoped_hold;
 pub mod transaction_api;
 pub mod copy_format;
+pub mod range_evidence;
 pub mod read_tokens;
 pub mod plaintext_delivery;
 mod frame_digest;

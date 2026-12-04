@@ -498,11 +498,11 @@ fn operation_value<'a>(
             body.insert("frontier".into(), Value::I64(*frontier));
             body.insert("until".into(), Value::I64(until.0));
             match region.as_deref() {
-                Some(rtdb_fold::RangeEvidence::FixedPath(fixed)) => {
+                Some(rtdb_types::range_evidence::RangeEvidence::FixedPath(fixed)) => {
                     body.insert("fixed".into(), fixed.to_value());
                     "rtdb-durable-fixed-range-v1"
                 },
-                Some(rtdb_fold::RangeEvidence::Entity { anchor, region }) => {
+                Some(rtdb_types::range_evidence::RangeEvidence::Entity { anchor, region }) => {
                     body.insert("anchor".into(), Value::I64(*anchor));
                     body.insert("entity".into(), region.id.as_value());
                     body.insert("valid_from".into(), Value::I64(region.valid.lower().0));
@@ -1623,8 +1623,8 @@ impl SourceOperationReader<'_> {
                     scope: rtdb_format::PlacedAttemptScope::decode(&scope)?,
                     frontier, until: Timestamp(until),
                     region: match name.as_str() {
-                        "rtdb-durable-fixed-range-v1" => Some(Arc::new(rtdb_fold::RangeEvidence::FixedPath(
-                            rtdb_fold::FixedRangeEvidence::from_value(&value("fixed")?)?,
+                        "rtdb-durable-fixed-range-v1" => Some(Arc::new(rtdb_types::range_evidence::RangeEvidence::FixedPath(
+                            rtdb_types::range_evidence::FixedRangeEvidence::from_value(&value("fixed")?)?,
                         ))),
                         "rtdb-durable-entity-range-v1" => {
                             let (Value::I64(anchor), Value::I64(from), Value::I64(to)) =
@@ -1635,8 +1635,8 @@ impl SourceOperationReader<'_> {
                                 return Err(invalid("Owned entity range witness needs a covered, nonempty region"));
                             }
                             let id = value("entity")?.owned_entity_id()?;
-                            Some(Arc::new(rtdb_fold::RangeEvidence::Entity {
-                                anchor, region: rtdb_fold::EntityRegion { id, valid },
+                            Some(Arc::new(rtdb_types::range_evidence::RangeEvidence::Entity {
+                                anchor, region: rtdb_types::range_evidence::EntityRegion { id, valid },
                             }))
                         },
                         _ => None,
@@ -3975,6 +3975,6 @@ mod tests {
 
 
 
-fn range_evidence_bytes(relation: &rtdb_types::RangeRelation, region: &Option<Arc<rtdb_fold::RangeEvidence>>) -> usize {
+fn range_evidence_bytes(relation: &rtdb_types::RangeRelation, region: &Option<Arc<rtdb_types::range_evidence::RangeEvidence>>) -> usize {
     relation.name().len() + region.as_ref().map_or(0, |region| region.retained_bytes())
 }

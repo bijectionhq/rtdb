@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, EntityId, Result, StructFields, Timestamp, Value};
+use crate::{Anomaly, EntityId, Interval, Result, StructFields, Timestamp, Value};
 
 pub const FIXED_RANGE_COMPONENT_BYTES: usize = 4096;
 pub const FIXED_RANGE_MAX_GROUPS: i64 = 64;
@@ -34,7 +34,7 @@ impl FixedRangeRule {
         if fields.len() != 3 || *valid_at == Timestamp::MAX.0 {
             return Err(invalid());
         }
-        rtdb_types::RangeRelation::new(path.as_str())?;
+        crate::RangeRelation::new(path.as_str())?;
         if column.is_empty() || column.len() > 96 || column.starts_with('_') {
             return Err(invalid());
         }
@@ -187,12 +187,39 @@ fn invalid() -> Anomaly {
     )
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntityRegion {
+    pub id: EntityId,
+    pub valid: Interval,
+}
+
+impl EntityRegion {
+    pub fn intersects(&self, id: &EntityId, valid: Interval) -> bool {
+        &self.id == id && self.valid.intersects(valid)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RangeEvidence {
+    FixedPath(FixedRangeEvidence),
+    Entity { anchor: i64, region: EntityRegion },
+}
+
+impl RangeEvidence {
+    pub fn retained_bytes(&self) -> usize {
+        match self {
+            Self::FixedPath(fixed) => fixed.retained_bytes(),
+            Self::Entity { region, .. } => 1024 + region.id.retained_bytes(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn binary_fixed_range_tie_break_uses_the_complete_id() {
-        use rtdb_types::{EntityId, Value};
-        use crate::FixedRangeKey;
+        use crate::{EntityId, Value};
+        use super::FixedRangeKey;
 
         let prefix = EntityId::Binary(vec![0, 255]);
         let extension = EntityId::Binary(vec![0, 255, 0]);
@@ -205,6 +232,7 @@ mod tests {
         assert!(!after.belongs_to(&prefix));
     }
 
+    #[cfg(feature = "arrow")]
     #[test]
     fn fixed_range_key_accepts_packed_binary_and_text_legs() {
         use std::sync::Arc;
@@ -221,9 +249,9 @@ mod tests {
             Arc::new(StringArray::from(vec!["a"])),
         ]).unwrap();
         let field = Arc::new(Field::new("value", array.data_type().clone(), false));
-        let list = rtdb_types::ListValue::from_scalar_arrow(field, Arc::new(array)).unwrap();
-        let key = super::FixedRangeKey::from_value(&rtdb_types::Value::List(list)).unwrap();
+        let list = crate::ListValue::from_scalar_arrow(field, Arc::new(array)).unwrap();
+        let key = super::FixedRangeKey::from_value(&crate::Value::List(list)).unwrap();
         assert_eq!(key.binary, bytes);
-        assert_eq!(key.id, rtdb_types::EntityId::String("a".into()));
+        assert_eq!(key.id, crate::EntityId::String("a".into()));
     }
 }

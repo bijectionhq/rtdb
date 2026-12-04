@@ -50,11 +50,9 @@ pub use cursor::{Cursor, Decision, decide};
 pub use history::{Delivery, Folded, Kind, Machine, StepError, Stepped, kind, step};
 pub use install::{VerifiedCut, capture, install, verify_cut};
 
-mod fixed_range;
 mod owned_changes;
 
-pub use fixed_range::{FixedRangeEvidence, FixedRangeKey, FixedRangeRule, FIXED_RANGE_COMPONENT_BYTES, FIXED_RANGE_MAX_GROUPS, FIXED_RANGE_MAX_IDS};
-pub use owned_changes::{OwnedChange, EntityRegion, RangeEvidence, OWNED_CHANGE_PAGE_GROUPS, change_feed_uncovered};
+pub use owned_changes::{OwnedChange, OWNED_CHANGE_PAGE_GROUPS, change_feed_uncovered};
 
 /// The table registry lookup used to address folded rows.
 pub trait TableOids {

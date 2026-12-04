@@ -162,7 +162,7 @@ pub struct OwnedChangeEntry {
 
 pub async fn read_owned_fixed_range_rule(
     context: Arc<QueryContext>, owner: &str, relation: &RangeRelation,
-) -> Result<Option<rtdb_fold::FixedRangeRule>> {
+) -> Result<Option<rtdb_types::range_evidence::FixedRangeRule>> {
     let id = EntityId::String("rule".into());
     let memory = Arc::clone(&context.memory);
     let Some(mut cursor) = open_evidence_point(
@@ -180,7 +180,7 @@ pub async fn read_owned_fixed_range_rule(
             let _scratch = memory.reserve(bytes.checked_mul(2).and_then(|n| n.checked_add(1024))
                 .ok_or_else(rtdb_fold::change_feed_uncovered)?)?;
             evidence_row_revision(batch, row, &id, &memory)?;
-            rule = Some(rtdb_fold::FixedRangeRule::from_value(&rtdb_columnar::read_value(field, values, row)?)?);
+            rule = Some(rtdb_types::range_evidence::FixedRangeRule::from_value(&rtdb_columnar::read_value(field, values, row)?)?);
         }
     }
     Ok(rule)

@@ -1518,7 +1518,7 @@ pub enum TxOp {
     CheckDurableRange {
         relation: rtdb_types::RangeRelation, basis: rtdb_types::TransactionKey,
         scope: rtdb_format::PlacedAttemptScope, frontier: i64, until: Timestamp,
-        region: Option<Arc<rtdb_fold::RangeEvidence>>,
+        region: Option<Arc<rtdb_types::range_evidence::RangeEvidence>>,
     },
     InsertDocs { table: TableRef, documents: Documents, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     PutDocs { table: TableRef, documents: Documents, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
