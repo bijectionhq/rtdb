@@ -1,3 +1,5 @@
+use rtdb_types::Result;
+
 use crate::{ScheduledWrite, SqlArguments, TxOp};
 
 /// A pending operation and its optional in-process submission plan owner.
