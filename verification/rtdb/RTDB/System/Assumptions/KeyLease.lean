@@ -37,6 +37,28 @@ theorem epoch_key_lease_expires_after_forget
   have nanos := floorMicros_elapsed_lower_bound localElapsed
   omega
 
+/-- After the rate-adjusted interval, the key lease has expired at decryption given the original authorization and clock samples. -/
+theorem destroyed_segment_key_lease_cannot_authorize_decryption
+    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    (process : env.Process) (lease : Duration) (segmentKey : env.DataKey)
+    {requested authorized destroyedAt now startNanos decryptNanos : Nat}
+    (requestBeforeAuthorization : requested ≤ authorized)
+    (readableWhenAuthorized : env.keys.readable authorized segmentKey)
+    (destroyed : env.keys.destroyed destroyedAt segmentKey) (destructionBeforeDecrypt : destroyedAt ≤ now)
+    (requestSample : env.monotonicReading process requested = startNanos / 1000)
+    (decryptSample : env.monotonicReading process now = decryptNanos / 1000)
+    (elapsed : (lease.microseconds + 1) * partsPerMillion ≤
+      (now - destroyedAt) * (partsPerMillion - params.rateErrorPpm)) :
+    ¬ Serve.Lease.valid startNanos decryptNanos (lease.microseconds * 1000) := by
+  have authorizedBeforeDestruction : authorized < destroyedAt :=
+    Nat.lt_of_not_ge fun later => shared.aKeys.2 destroyedAt authorized segmentKey later destroyed readableWhenAuthorized
+  have expired := epoch_key_lease_expires_after_forget shared process lease
+    (Nat.le_trans requestBeforeAuthorization (Nat.le_of_lt authorizedBeforeDestruction)) destructionBeforeDecrypt
+    requestSample decryptSample elapsed
+  intro valid
+  have : decryptNanos - startNanos < lease.microseconds * 1000 := valid.2
+  omega
+
 theorem thirty_second_key_lease_bound_accounts_for_rate_and_rounding :
     let needed := ((ofMillis 30_000).microseconds + 1) * partsPerMillion
     let lowerRate := partsPerMillion - Params.defaultRateErrorPpm
@@ -46,5 +68,11 @@ theorem rounded_thirty_second_samples_can_leave_a_key_lease_live :
     let leaseNanos := (ofMillis 30_000).microseconds * 1000
     leaseNanos / 1000 - 999 / 1000 = (ofMillis 30_000).microseconds ∧
       leaseNanos < 999 + leaseNanos := by decide
+
+theorem segment_key_can_expire_between_checkout_and_decryption :
+    let leaseNanos := (ofMillis 30_000).microseconds * 1000
+    Serve.Lease.valid 0 (leaseNanos - 1) leaseNanos ∧ ¬ Serve.Lease.valid 0 leaseNanos leaseNanos := by
+  unfold Serve.Lease.valid
+  decide
 
 end RTDB.System.Assumptions
