@@ -80,7 +80,7 @@ A Monitor Object holds progress that another task can wait on and re-read after 
 | `multi/ingest.rs` | `rtdb-writer` | Passive source ingest and its credential, driver and write ports. |
 | `multi/obligation_sink.rs` | `rtdb-writer` | Passive port delivering obligations to the caller's cell. |
 | `multi/obligations.rs` | `rtdb-writer` | Passive owed work and folded cut used by the cell's timers. |
-| `multi/parent_roots.rs` | `rtdb-writer` | Passive parent roots, fork fetch and cache. |
+| `multi/parent_roots.rs` | `rtdb-index::parent_roots` | Passive parent roots, fork fetch and cache. |
 | `multi/park.rs` | `rtdb-writer` | Passive park protocol and cold parked value. |
 | `multi/pipeline.rs` | `rtdb-writer` | Active write pipeline choosing write, control and upload events. Passive admission, views, publication capabilities and the state the loop advances. |
 | `multi/quarantine.rs` | `rtdb-writer` | Passive quarantine record, writer withdrawal and verified recovery bound. |

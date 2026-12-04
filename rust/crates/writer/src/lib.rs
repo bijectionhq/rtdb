@@ -13,7 +13,6 @@ pub use multi::{
 };
 pub use multi::{PREDICATE_READ_BYTES, page_cache, roots};
 pub use multi::fork::{FORK_UNCHECKPOINTED, ForkOrigin, ForkFrom, ForkHistory, ForkPoint, Forks, RestorableRange, adopt_child, close_fork_edge};
-pub use multi::parent_roots::{ParentLogs, ParentRoots};
 pub use multi::roots::{put_birth_root, put_unflushed_loss_successor};
 pub use multi::seat::{SeatLifecycle, SeatStatus};
 pub use multi::suspension::{ReadTo, SUSPENSION_NON_ERASE_RECORD, SegmentReading, UnreadSegment};

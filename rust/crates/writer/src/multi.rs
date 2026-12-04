@@ -45,7 +45,6 @@ pub mod restore;
 pub mod roots;
 pub(crate) mod seat;
 pub use seat::{ResealRefused, Roll, Withdrawn, Won};
-pub mod parent_roots;
 mod park;
 pub use park::ColdParked;
 mod fresh;

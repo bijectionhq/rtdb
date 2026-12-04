@@ -518,7 +518,7 @@ The extraction is heuristic: a key prefix is a path-shaped literal in a `format!
 ### 9.2 Module graph, cycles and split simulation
 
 `modgraph.py` builds the module graph inside the ten largest crates from production references.
-It resolves every `crate::`, `self::`, `super::`, child-relative and workspace-crate path to the deepest module it names, and follows `pub use` re-exports, so `rtdb_writer::ParentRoots` is charged to `db::multi::parent_roots` and not to the crate root.
+It resolves every `crate::`, `self::`, `super::`, child-relative and workspace-crate path to the deepest module it names, and follows `pub use` re-exports.
 For each strongly connected component it lists a feedback edge set, the edges a greedy Eades-Lin-Smyth order puts backwards, with their reference counts and the names they reference.
 Every crate has one large component except `rtdb-multi` (three small ones) and `rtdb-flight-sql` (two): `rtdb-query` 47 of 60 modules, `rtdb-db` 27 of 42 (at two levels for `multi` and `domain`), `rtdb-storage` 14 of 27, `rtdb-node`, `rtdb-tx` and `rtdb-index` 11 each.
 

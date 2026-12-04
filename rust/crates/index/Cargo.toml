@@ -47,6 +47,7 @@ store_filter = { package = "bijection-store-filter", path = "../../vendor/biject
 store.workspace = true
 
 [dev-dependencies]
+logkeeper-testkit.workspace = true
 rtdb-testkit.workspace = true
 
 [lints]

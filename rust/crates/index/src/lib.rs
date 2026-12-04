@@ -30,3 +30,4 @@ mod search_manifest;
 
 pub mod page_view;
 pub mod placed_roots;
+pub mod parent_roots;
