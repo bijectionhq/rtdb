@@ -237,7 +237,7 @@ impl TopKWindow {
             })?;
             if !compatible { return Ok(None); }
             seen = next;
-            rtdb_expr::consume_budget().await;
+            rtdb_types::runtime::consume_budget().await;
         }
         drop((input, partitions));
 
@@ -261,7 +261,7 @@ impl TopKWindow {
             admit(&mut output_inventory, 2 * size_of::<ColumnBatch>(), context)?;
             output.push_back(batch);
             page.clear();
-            rtdb_expr::consume_budget().await;
+            rtdb_types::runtime::consume_budget().await;
         }
         Ok(Some(State::Selected { batches: output, _inventory: output_inventory }))
     }

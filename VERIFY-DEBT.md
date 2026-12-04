@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(session): session owns the adapter attachment ports` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-adapter-server --tests` and `cargo test --locked -p rtdb-flight-sql --test flight adapter`.
 
 - `refactor(tx): transaction adapter owns writer bindings` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-writer -p rtdb-node --tests` and `cargo test --locked -p rtdb-writer --lib adapter_handoff`.
+- `refactor(types): own cooperative runtime effects` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-types --lib runtime`, `cargo test --locked -p rtdb-expr --test volatile` and `cargo test --locked -p rtdb-query-operators --lib project_page_tests`.
 
 - `fix(session): link the moved read test fixtures` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node --all-features --tests`, `cargo test --locked -p rtdb-session --lib sql_snapshots` and `cargo test --locked -p rtdb-node --test ordered`.
 

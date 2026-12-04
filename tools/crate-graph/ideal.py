@@ -17,7 +17,7 @@ import graphlib
 BANDS = ['base', 'log', 'store', 'keys', 'fold', 'writer', 'erasure', 'cell', 'edge', 'serve', 'backend', 'process', 'test']
 MAP = {
     # crate: (band, sub, what it is)
-    'rtdb-types': ('base', 0, 'foundation identities, errors, time, values and allocation budgets'),
+    'rtdb-types': ('base', 0, 'foundation identities, errors, time, values, allocation budgets and runtime effect contracts'),
     'rtdb-text': ('base', 0, 'tokenizer shared by search index and residual check'),
     'rtdb-columnar': ('base', 1, 'Arrow columns, memory budget'),
     'rtdb-identity': ('base', 1, 'node certificates; the log authenticates with them, so they sit above log'),

@@ -181,7 +181,7 @@ impl BatchSort {
                     )?;
                 }
             }
-            rtdb_expr::consume_budget().await;
+            rtdb_types::runtime::consume_budget().await;
         }
         drop(input);
         if let Some(page_rows) = &mut self.semantic_page_rows {
@@ -227,7 +227,7 @@ impl BatchSort {
                     }
                     merged.push(file)?;
                 }
-                rtdb_expr::yield_now().await;
+                rtdb_types::runtime::yield_now().await;
             }
             runs = merged;
         }
@@ -246,7 +246,7 @@ impl BatchSort {
         let mut writer = plan.work.create_run()?;
         while let Some(batch) = run.next(plan, projection, plan.work.options().batch_rows)? {
             writer.write_columns(&batch, &plan.schema)?;
-            rtdb_expr::consume_budget().await;
+            rtdb_types::runtime::consume_budget().await;
         }
         writer.finish()
     }
@@ -351,7 +351,7 @@ impl BatchSort {
             }
             remaining -= batch.len as u64;
             writer.write_columns(&batch, &plan.schema)?;
-            rtdb_expr::consume_budget().await;
+            rtdb_types::runtime::consume_budget().await;
         }
         writer.finish()
     }

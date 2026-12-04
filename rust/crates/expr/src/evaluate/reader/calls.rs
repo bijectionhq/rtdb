@@ -383,7 +383,7 @@ async fn cosine_components<'a>(input: &EvalValue<'a>, frame: &'a EvaluationFrame
         }
         // A nonnumeric component is refused by the scorer after both lists have been demanded.
         components.push(crate::numeric::number(&value).unwrap_or(f64::NAN));
-        if frame.asynchronous && index % 1024 == 1023 { crate::yield_now().await; }
+        if frame.asynchronous && index % 1024 == 1023 { rtdb_types::runtime::yield_now().await; }
     }
     Ok(components)
 }

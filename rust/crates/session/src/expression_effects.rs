@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use rand_core::RngCore;
-use rtdb_expr::{ExpressionEffects, RuntimePause};
+use rtdb_types::runtime::{ExpressionEffects, RuntimePause};
 use rtdb_types::{Anomaly, Result};
 
 struct Runtime;
@@ -28,5 +28,5 @@ impl ExpressionEffects for Runtime {
 }
 
 pub fn install_expression_effects() {
-    rtdb_expr::install_expression_effects(&Runtime);
+    rtdb_types::runtime::install_expression_effects(&Runtime);
 }

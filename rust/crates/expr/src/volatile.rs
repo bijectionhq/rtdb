@@ -1,28 +1,10 @@
-use std::{future::{Future, poll_fn}, pin::Pin, sync::OnceLock, task::Poll, time::Duration};
+use std::time::Duration;
 
+use rtdb_types::runtime::{ExpressionEffects, expression_effects};
 use rtdb_types::{Anomaly, Result, Value};
 
-pub type RuntimePause<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
-
-pub trait ExpressionEffects: Send + Sync {
-    fn draw_random(&self) -> Result<u64>;
-    fn sleep(&self, duration: Duration) -> RuntimePause<'_>;
-    fn yield_now(&self) -> RuntimePause<'_>;
-    fn consume_budget(&self) -> RuntimePause<'_>;
-}
-
-static EFFECTS: OnceLock<&'static dyn ExpressionEffects> = OnceLock::new();
-
-pub fn install_expression_effects(effects: &'static dyn ExpressionEffects) {
-    let _ = EFFECTS.set(effects);
-}
-
-fn installed() -> Option<&'static dyn ExpressionEffects> {
-    EFFECTS.get().copied()
-}
-
 fn effects() -> Result<&'static dyn ExpressionEffects> {
-    installed().ok_or_else(|| Anomaly::unsupported("rtdb.expr/no-runtime", "This expression requires a host effect provider"))
+    expression_effects().ok_or_else(|| Anomaly::unsupported("rtdb.expr/no-runtime", "This expression requires a host effect provider"))
 }
 
 pub(crate) fn random() -> Result<f64> {
@@ -33,35 +15,6 @@ pub(crate) fn random() -> Result<f64> {
 pub(crate) async fn sleep(duration: Duration) -> Result<()> {
     effects()?.sleep(duration).await;
     Ok(())
-}
-
-pub async fn yield_now() {
-    if let Some(effects) = installed() {
-        effects.yield_now().await;
-    } else {
-        yield_once().await;
-    }
-}
-
-pub async fn consume_budget() {
-    if let Some(effects) = installed() {
-        effects.consume_budget().await;
-    } else {
-        yield_once().await;
-    }
-}
-
-async fn yield_once() {
-    let mut yielded = false;
-    poll_fn(|context| {
-        if yielded {
-            Poll::Ready(())
-        } else {
-            yielded = true;
-            context.waker().wake_by_ref();
-            Poll::Pending
-        }
-    }).await;
 }
 
 pub(crate) fn sleep_millis(value: &Value) -> Result<u64> {
@@ -104,6 +57,7 @@ mod tests {
 #[cfg(test)]
 pub(crate) fn install_test_effects() {
     use std::sync::atomic::{AtomicU64, Ordering};
+    use rtdb_types::runtime::{RuntimePause, install_expression_effects};
 
     struct TestEffects(AtomicU64);
     static TEST: TestEffects = TestEffects(AtomicU64::new(0));

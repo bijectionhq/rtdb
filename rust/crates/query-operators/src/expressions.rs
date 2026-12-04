@@ -4836,7 +4836,7 @@ async fn read_clock(expressions: &Arc<[rtdb_plan::Expr]>, execution: &Expression
 #[async_trait::async_trait]
 impl BatchCursor for BatchExpressions {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        rtdb_expr::consume_budget().await;
+        rtdb_types::runtime::consume_budget().await;
         let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { return Ok(None) };
         self.execution.context.check_cancelled()?;
         let mut validated = self.validate_input;
@@ -5263,25 +5263,8 @@ struct RetainedBatchState { input: BoxBatchCursor, _reservation: Arc<MemoryReser
 #[async_trait::async_trait]
 impl BatchCursor for RetainedBatchState {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        rtdb_expr::consume_budget().await;
+        rtdb_types::runtime::consume_budget().await;
         self.input.next_batch().await
-    }
-    fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }
-    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
-}
-
-pub struct BatchProject { input: BoxBatchCursor, positions: Arc<[usize]>, memory: Arc<MemoryBudget> }
-impl BatchProject {
-    pub fn new(input: BoxBatchCursor, positions: Vec<usize>, memory: Arc<MemoryBudget>) -> Self { Self::shared(input, positions.into(), memory) }
-    pub fn shared(input: BoxBatchCursor, positions: Arc<[usize]>, memory: Arc<MemoryBudget>) -> Self { Self { input, positions, memory } }
-}
-#[async_trait::async_trait]
-impl BatchCursor for BatchProject {
-    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        rtdb_expr::consume_budget().await;
-        let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { return Ok(None) };
-        batch.project(&self.positions, &self.memory).map(Some)
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }

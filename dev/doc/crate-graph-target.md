@@ -150,6 +150,9 @@ The `rtdb-multi` launcher and `rtdb-ffi` both call this library.
 
 ### Runtime observations
 
+`rtdb-types::runtime` owns the host effect port used by expression evaluation and batch cooperation.
+The host supplies the implementation through the existing session installer, and the foundation can yield a wakeup when a caller runs without an installed host.
+
 `rtdb-metrics` owns the opt-in authority, point execution and simulation recordings.
 The host reads the sealing store’s retry counters into its metrics registry.
 

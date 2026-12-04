@@ -26,7 +26,6 @@ mod collection;
 mod bitwise;
 mod series;
 mod volatile;
-pub use volatile::{ExpressionEffects, RuntimePause, consume_budget, install_expression_effects, yield_now};
 mod admission;
 pub mod kernels;
 
