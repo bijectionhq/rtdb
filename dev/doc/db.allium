@@ -771,7 +771,9 @@ variant TxMessage : SourceMessage {
     -- No entity IID is derived without a lineage key: a UUID ID is hashed like any other, so an entity's IID reveals neither its ID nor its table, and an `_id` range narrows no IID range.
     -- A retry receipt's row has as its `_id` a digest of its namespace and key, and its IID is derived from that `_id` under the lineage key like any entity's.
     -- One system table keeps unkeyed IIDs: a `rtdb.batches` row is addressed by its log position, a value a catalog may hold.
-    -- A `store.keys` nomination is stored under its store key's keyed IID, so no catalog holds a byte of a store key and key order lives only inside the index's sealed pages.
+    -- A `store.keys` nomination is stored under the keyed IID of its key's row in the store table, so no catalog holds a byte of a store key and key order lives only inside the index's sealed pages.
+    -- An erase of a store row erases its nomination under the same IID, so the erase ledger names `store.keys` beside the store table and the erase job rewrites, punctures and audits the key index's files like any erased table's.
+    -- A store range lists no key whose row or nomination an erase hides.
     -- A store range read visits every nomination, keeps the keys of its range in key order and point-reads each; it prunes no page by key.
     -- Every database of a fork family has the lineage secret of its family, so a fork reads its parent's rows under the IIDs they were written with, and a restore keeps a database's IIDs.
     -- Importing or attaching rows from another lineage re-derives every IID under the destination's key.
@@ -3231,7 +3233,7 @@ value TallyEffect {
     -- An erase leaves count rows unpunctured, since a row is shared by every subject in its group, and naming the group under the lineage secret is what keeps them from revealing an erased value.
     -- Redefining the rule, dropping the table or a new generation starts a new epoch, the defining transaction counts every row afresh into it, and the previous epoch's rows are never read again.
     -- A grouped constraint is checked against the count rows of the groups the transaction moved, each a point read.
-    -- `StoreKey` nominates a store key that became live in the key index: a put into `store.keys`, addressed by the key's IID under the lineage's key, so that the IID reveals neither the key nor its place in key order.
+    -- `StoreKey` nominates a store key that became live in the key index: a put into `store.keys`, addressed by the IID of the key's store row under the lineage's key, so that the IID reveals neither the key nor its place in key order.
     -- Key order lives only inside the index's sealed meta files: each page's statistics carry the least and greatest 64-byte prefix of the keys it holds, and a range read decodes only the pages whose bounds meet the range.
     -- See: index/src/store/sizes.rs, index/src/fold_meta/group_counts.rs, index/src/store.rs, tx/src/transact/candidate/tally.rs, tx/src/transact/db_writer.rs, node/src/serving/sizes.rs
     kind: StoreSize | CountGroup | StoreKey

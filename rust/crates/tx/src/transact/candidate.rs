@@ -2,6 +2,7 @@
 
 use super::db_writer::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN, Cut, Effect, FoldMeta, FoldMetaEffect, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
+use rtdb_index::store::{store_keys_table, store_table};
 use super::*;
 
 mod tally;
@@ -368,7 +369,15 @@ impl<'a> Candidate<'a> {
         own.versions.clear();
         self.effects.push(Effect::Erase { table: table.clone(), id: id.clone() });
         self.touched.insert(table.clone());
+        if *table == store_table() { self.erase_store_key(self.view.head.snapshot.iids(table).of(id)); }
         Ok(())
+    }
+
+    /// A store row's erase erases its key's nomination too, which the key index holds under the row's own iid.
+    fn erase_store_key(&mut self, iid: rtdb_types::Iid) {
+        let keys = store_keys_table();
+        self.effects.push(Effect::EraseIid { table: keys.clone(), iid });
+        self.touched.insert(keys);
     }
 
     /// A tallied table's erased row is erased by its id, so that its tallies drop it; an iid no row of the table holds
@@ -386,6 +395,7 @@ impl<'a> Candidate<'a> {
                 None => {
                     self.effects.push(Effect::EraseIid { table: table.clone(), iid: *iid });
                     self.touched.insert(table.clone());
+                    if *table == store_table() { self.erase_store_key(*iid); }
                 }
             }
         }

@@ -50,8 +50,8 @@ pub fn store_table() -> TableRef { TableRef::new(STORE_SCHEMA, STORE_RELATION) }
 /// read visits every nomination, keeps the keys of its range in key order and point-reads each from [`store_table`].
 pub fn store_keys_table() -> TableRef { TableRef::new(STORE_SCHEMA, "keys") }
 
-/// A key's iid in [`store_keys_table`], derived under the lineage's key like any entity's, so that it reveals neither
-/// the key's bytes nor its place in key order.
+/// A key's iid in [`store_keys_table`]: the keyed iid of its row in [`store_table`], under `iids`, that table's, so an
+/// erase of the row names its nomination by the same iid. It reveals neither the key's bytes nor its place in key order.
 pub fn store_key_iid(iids: &TableIids, key: &[u8]) -> Iid { iids.of(&EntityId::Binary(key.to_vec())) }
 
 /// A half-open key range `[start, end)`. `None` leaves the end unbounded.
@@ -1068,7 +1068,7 @@ mod tests {
 
     #[test]
     fn a_key_index_iid_carries_no_byte_of_its_key() {
-        let iids = LineageKeys::for_tests().table(&store_keys_table());
+        let iids = LineageKeys::for_tests().table(&store_table());
         let keys: [&[u8]; 3] = [b"abcdefghijklmnop", b"abcdefghijklmnopq", b"abcdefghijklmnoq"];
         for key in keys {
             let iid = store_key_iid(&iids, key);
@@ -1076,7 +1076,7 @@ mod tests {
             assert_ne!(iid.0[..4], key[..4], "the catalog's iid prefix of a nomination is not its key's prefix");
         }
         assert_ne!(store_key_iid(&iids, keys[0]), store_key_iid(&iids, keys[1]), "a longer key has an iid of its own");
-        let other = LineageKeys::derive(&[7; 32]).unwrap().table(&store_keys_table());
+        let other = LineageKeys::derive(&[7; 32]).unwrap().table(&store_table());
         assert_ne!(store_key_iid(&iids, keys[0]), store_key_iid(&other, keys[0]));
     }
 

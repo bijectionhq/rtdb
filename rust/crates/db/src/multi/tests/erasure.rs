@@ -1469,3 +1469,34 @@ async fn a_predicate_erase_from_a_database_with_a_fork_child_refuses_before_reco
         .expect("the key records no selector for the refused predicate");
     assert_eq!(keys.resolved, 1);
 }
+
+#[tokio::test]
+async fn an_erased_store_keys_nomination_is_erased_punctured_and_audited_with_its_row() {
+    use rtdb_index::store::{store_keys_table, store_table};
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    put_store_keys(&mut writer, &[b"ssn:123-45-6789", b"other"]).await;
+    writer.retained_root(None).await.unwrap();
+    assert_eq!(store_keys_listed(&writer).await.len(), 2);
+    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
+    let nominations: Vec<Stored> = catalog.tries(&store_keys_table()).await.unwrap().descriptors().iter()
+        .map(|descriptor| stored(descriptor.data.as_ref().unwrap())).collect();
+    assert!(!nominations.is_empty(), "the key index was flushed");
+
+    let erase = request(3, Op::Erase { table: store_table(), ids: vec![EntityId::Binary(b"ssn:123-45-6789".to_vec())], permit_digest: None });
+    writer.transact(&erase).await.unwrap();
+    assert_eq!(store_keys_listed(&writer).await, vec![b"other".to_vec()], "the erased key is listed nowhere");
+    writer.retained_root(None).await.unwrap();
+
+    let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let (_, subjects) = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
+    assert!(subjects.tables.contains_key(&store_keys_table()), "the erase names the key's nomination: {subjects:?}");
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    for object in &nominations {
+        assert!(opening_pages(&cell, object).await.iter().all(|opens| !opens), "{} is punctured", object.key);
+    }
+    assert_eq!(store_keys_listed(&cell.reader(DATABASE).await).await, vec![b"other".to_vec()]);
+}
