@@ -419,7 +419,7 @@ The writer admission predicate keeps its mounted source path until its Verus bin
 `rtdb-fold::table_catalog` owns the passive table registry, definition history and statistics.
 The paged catalog supplies inherited erase coordinates when the registry decides which sketches to drop.
 
-`rtdb-index-footprint` owns the passive locators for erased versions in each file and for catalog sketch pages.
+`rtdb-erasure::footprint` owns the passive locators for erased versions in each file and for catalog sketch pages.
 The paged catalog implements the sketch lookup declared by `rtdb-fold` and supplies the page still exposed at the erase's position.
 
 `rtdb-index-ledger` implements the passive erase-ledger storage adapter and its masking mark leases.

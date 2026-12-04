@@ -1,5 +1,6 @@
 use rtdb_writer as erasure_writer;
 
+pub mod footprint;
 mod passes;
 
 pub use passes::adapter_erase::{OrderedAdapterErasure, erase_rows};
