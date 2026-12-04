@@ -1195,6 +1195,22 @@ async fn capped_fork_as(cell: &Cell, parent: &mut MultiDatabase, time: Timestamp
 }
 
 #[tokio::test]
+async fn a_capped_fork_child_opens_capped_at_the_parents_last_position_at_or_before_the_cap() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "before the cut")).await.unwrap();
+    parent.flush().await.unwrap();
+    let cut = parent.head().cut().system_time;
+    cell.at(20);
+    let after = parent.transact(&put(2, 2, "after the cut")).await.unwrap();
+
+    let child = capped_fork(&cell, &mut parent, cut).await;
+    let caps: Vec<_> = child.head().meta.fork_caps().iter().map(|cap| (cap.position, cap.system_time)).collect();
+    assert_eq!(caps, [(after.basis.position() - 1, cut)]);
+}
+
+#[tokio::test]
 async fn a_fork_at_a_cut_between_two_writes_has_the_first_and_not_the_second_and_keeps_its_own_after_compaction() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

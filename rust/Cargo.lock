@@ -5059,6 +5059,7 @@ dependencies = [
  "rtdb-search",
  "rtdb-storage",
  "rtdb-store",
+ "rtdb-temporal",
  "rtdb-trie",
  "rtdb-tx",
  "rtdb-types",

@@ -11,6 +11,7 @@ use rtdb_index::{
 };
 use rtdb_query::{ReadKey, prefetch};
 use rtdb_storage::cache::BufferPool;
+use rtdb_temporal::time_map::batches_table;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, Timestamp, TransactionKey, TxId,
@@ -153,12 +154,10 @@ pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalo
     let meta = FoldMeta::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, edge, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
-    Ok(catalogs.following(HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()),
-        catalogs.lineage_keys.clone())?))
+    let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()),
+        catalogs.lineage_keys.clone())?;
+    Ok(catalogs.following(head))
 }
-
-/// The bytes one batch-time lookup may read: a single `rtdb$batches` row.
-const BATCH_TIME_READ_BYTES: u64 = 64 << 10;
 
 /// The buffer pool a capped fork's open reads the parent root's batch times through.
 const BATCH_LOOKUP_POOL_BYTES: usize = 16 << 20;
@@ -184,7 +183,20 @@ async fn capped_cut(
 
 /// The system time of `head`'s batch at `position`.
 pub(crate) async fn batch_time(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {
-    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: BATCH_TIME_READ_BYTES, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
+    resident_batch_time(&with_batches(head).await?, storage, position).await
+}
+
+/// `head` with its batch table's files resident: a head installed from a root has no table's leaves resident, and a
+/// lookup reads only resident files.
+async fn with_batches(head: &HeadState) -> Result<HeadState> {
+    head.make_resident(&[batches_table()]).await
+}
+
+/// [`batch_time`] over a head [`with_batches`] has made resident. The lookup decodes one `rtdb$batches` data page, so
+/// it may take what one scan through `storage` may.
+async fn resident_batch_time(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {
+    let bytes = u64::try_from(storage.scan_byte_limit()).map_err(|_| Anomaly::fault("rtdb/scan-limit", "The scan byte limit exceeds u64"))?;
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: bytes, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
     let reads = prefetch(head, storage, &BTreeSet::from([ReadKey::BatchTime { pos: position }]), head.cut(), &mut admission).await?;
     reads.batch_time(position)?.ok_or_else(|| Anomaly::new(
         AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is no longer retained",
@@ -197,27 +209,29 @@ pub(crate) async fn first_batch_time_from(head: &HeadState, storage: &Arc<Buffer
     if position == 0 { return Ok(Some(Timestamp::MIN)); }
     let last = head.cut().basis.position();
     if position > last { return Ok(None); }
-    let below = batch_time(head, storage, position - 1).await?;
-    let at = batch_time(head, storage, position).await?;
+    let head = &with_batches(head).await?;
+    let below = resident_batch_time(head, storage, position - 1).await?;
+    let at = resident_batch_time(head, storage, position).await?;
     if at > below { return Ok(Some(at)); }
     // No batch at `position`: bisect `(position, last]` for the first whose time moves past it.
     let (mut low, mut high) = (position + 1, last);
-    if low > high || batch_time(head, storage, high).await? <= at { return Ok(None); }
+    if low > high || resident_batch_time(head, storage, high).await? <= at { return Ok(None); }
     while low < high {
         let middle = low + (high - low) / 2;
-        if batch_time(head, storage, middle).await? > at { high = middle } else { low = middle + 1 }
+        if resident_batch_time(head, storage, middle).await? > at { high = middle } else { low = middle + 1 }
     }
-    batch_time(head, storage, low).await.map(Some)
+    resident_batch_time(head, storage, low).await.map(Some)
 }
 
 /// The last of `head`'s batches at or before `time`. Batch times rise with position, so this bisects `[0, head]`.
 pub(crate) async fn batch_at(head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
     let current = head.cut();
     if time >= current.system_time { return Ok(current.basis.position()); }
+    let head = &with_batches(head).await?;
     let (mut low, mut high) = (0, current.basis.position());
     while low < high {
         let middle = low + (high - low).div_ceil(2);
-        if batch_time(head, storage, middle).await? <= time { low = middle } else { high = middle - 1 }
+        if resident_batch_time(head, storage, middle).await? <= time { low = middle } else { high = middle - 1 }
     }
     Ok(low)
 }

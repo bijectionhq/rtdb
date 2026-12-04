@@ -28,6 +28,7 @@ rtdb-query.workspace = true
 rtdb-replication.workspace = true
 rtdb-search.workspace = true
 rtdb-storage.workspace = true
+rtdb-temporal.workspace = true
 rtdb-store = { path = "../store" }
 rtdb-tx.workspace = true
 rtdb-trie.workspace = true

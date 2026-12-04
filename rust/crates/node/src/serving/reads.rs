@@ -6,6 +6,7 @@ use rtdb_index::{
 };
 use rtdb_query::{ReadKey, ReadSet, prefetch, projected_basis};
 use rtdb_storage::cache::BufferPool;
+use rtdb_temporal::time_map::batches_table;
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, rtdb_v1::{Basis, LabelScope}};
 
 /// A serving read is not an admitted batch, so it does not draw on the writer's `U`.
@@ -52,12 +53,22 @@ pub(super) async fn apply_test_transaction(
     }
 }
 
-/// The bytes one batch-time lookup may read: a single `rtdb$batches` row.
-const BATCH_TIME_READ_BYTES: u64 = 64 << 10;
-
 pub(crate) async fn batch_time(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {
+    resident_batch_time(&with_batches(head).await?, storage, position).await
+}
+
+/// `head` with its batch table's files resident: a head installed from a root has no table's leaves resident, and a
+/// lookup reads only resident files.
+async fn with_batches(head: &HeadState) -> Result<HeadState> {
+    head.make_resident(&[batches_table()]).await
+}
+
+/// [`batch_time`] over a head [`with_batches`] has made resident. The lookup decodes one `rtdb$batches` data page, so
+/// it may take what one scan through `storage` may.
+async fn resident_batch_time(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {
+    let bytes = u64::try_from(storage.scan_byte_limit()).map_err(|_| Anomaly::fault("rtdb/scan-limit", "The scan byte limit exceeds u64"))?;
     let key = ReadKey::BatchTime { pos: position };
-    let reads = read(head, storage, &BTreeSet::from([key]), head.cut(), BATCH_TIME_READ_BYTES).await?;
+    let reads = read(head, storage, &BTreeSet::from([key]), head.cut(), bytes).await?;
     reads.batch_time(position)?.ok_or_else(|| Anomaly::new(
         AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is no longer retained",
     ))
@@ -67,10 +78,11 @@ pub(crate) async fn batch_time(head: &HeadState, storage: &Arc<BufferPool>, posi
 pub(crate) async fn batch_at(head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
     let current = head.cut();
     if time >= current.system_time { return Ok(current.basis.position()); }
+    let head = &with_batches(head).await?;
     let (mut low, mut high) = (0, current.basis.position());
     while low < high {
         let middle = low + (high - low).div_ceil(2);
-        if batch_time(head, storage, middle).await? <= time { low = middle } else { high = middle - 1 }
+        if resident_batch_time(head, storage, middle).await? <= time { low = middle } else { high = middle - 1 }
     }
     Ok(low)
 }
