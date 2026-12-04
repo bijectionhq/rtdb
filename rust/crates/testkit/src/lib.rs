@@ -3,6 +3,7 @@
 pub mod cell;
 pub mod identity;
 pub mod keys;
+pub mod log_cell;
 pub mod placed;
 mod placed_attempt;
 pub mod replica;

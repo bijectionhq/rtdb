@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `test(writer): move the in-memory Logkeeper cell to testkit` (codex-testkit-db): built: no. cargo check --locked -p rtdb-writer -p rtdb-erasure -p rtdb-testkit -p rtdb-flight-sql -p rtdb-node --tests; cargo test --locked -p rtdb-erasure --test differential; cargo test --locked -p rtdb-writer --lib multi::tests::seated
+
 - `test(dst): remove the unused writer reply hook` (codex-testkit-db): built: no. cargo check --locked -p rtdb-writer -p rtdb-metrics -p rtdb-multi --tests; cargo test --locked -p rtdb-flight-sql --features multi --lib dst::; cargo test --locked -p rtdb-simulation --test cell
 
 - `test(tx): keep operation inspection with its unit test` (codex-testkit-db): built: no. cargo test --locked -p rtdb-tx --lib inspection::tests

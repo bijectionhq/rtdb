@@ -4,7 +4,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use rtdb_crypt::{LocalKeyService, StorageDomain};
-use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase, test_support::LogCell};
+use rtdb_testkit::log_cell::LogCell;
+use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_erasure::ByReachability;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{HeadState, page_reader::visit_full_trie_events};

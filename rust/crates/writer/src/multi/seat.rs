@@ -275,6 +275,38 @@ impl MultiDatabase {
 }
 
 impl SeatLifecycle<'_> {
+    /// Opens a read-only seat from a checked head and its committed tail, optionally replaying from an older root.
+    pub(crate) async fn open_reader(
+        &mut self, log: DatabaseLog, head: Versioned<Head>, store: &dyn ObjectStore, opening: Option<ColdRoot>,
+    ) -> Result<()> {
+        let database = &mut *self.database;
+        let root = match head.value {
+            cold @ Head::Cold { .. } => ColdImage::of_cold_head(&cold).ok_or_else(super::no_writer)?,
+            hot @ Head::Hot { .. } => {
+                let segment = hot.segment().ok_or_else(super::no_writer)?;
+                let (root, tail) = walk(&log, store, &segment).await?;
+                let seat = Seat {
+                    log: log.clone(), writer: Arc::new(SeatWriter::reading(segment, tail, database.options.runtime_clock)), epoch: Epoch(head.version.0),
+                    witnessed: Arc::clone(&database.witnessed),
+                };
+                database.db_log = database.db_log.seated(seat);
+                root
+            }
+            Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
+        };
+        let root = match opening {
+            Some(opening) => opening,
+            None => root.decode()?,
+        };
+        let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
+        database.install_committed(state);
+        database.seat_lifecycle().read_fresh(super::FreshProbe::new(log));
+        if database.db_log.seat().is_some() {
+            database.refresh().await?;
+        }
+        Ok(())
+    }
+
     /// Installs this database as the writer of the `Hot` head `won` names, and reports the position it opened at.
     ///
     /// It reads the head first and refuses `rtdb/no-writer` unless the head names `won.segment` at `won.version`: a
@@ -532,7 +564,7 @@ pub(super) fn fence_certificate() -> Anomaly {
 }
 
 /// A log refusal as the anomaly a caller of the writer's entry points sees.
-pub(crate) fn log_anomaly(error: Refusal) -> Anomaly {
+pub fn log_anomaly(error: Refusal) -> Anomaly {
     match error {
         Refusal::HeadMoved { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/head-moved",
             "The head moved since it was read"),
@@ -578,7 +610,7 @@ pub(crate) fn log_anomaly(error: Refusal) -> Anomaly {
 /// A log write's failure as the anomaly a caller of the writer's entry points sees: a definite refusal as
 /// [`log_anomaly`] maps it, and an outcome nobody settled as [`LOG_UNKNOWN`], which the caller settles by re-reading
 /// the head before it acts on the write.
-pub(crate) fn write_anomaly(error: WriteError) -> Anomaly {
+pub fn write_anomaly(error: WriteError) -> Anomaly {
     match error {
         WriteError::Definite(refusal) => log_anomaly(refusal),
         WriteError::Unknown(unknown) => Anomaly::new(AnomalyCategory::Unavailable, LOG_UNKNOWN,

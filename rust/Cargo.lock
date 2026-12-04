@@ -6792,7 +6792,9 @@ dependencies = [
  "rtdb-identity",
  "rtdb-index",
  "rtdb-index-meta",
+ "rtdb-lineage",
  "rtdb-log",
+ "rtdb-maintenance",
  "rtdb-search",
  "rtdb-storage",
  "rtdb-tx",
@@ -6802,6 +6804,7 @@ dependencies = [
  "serde_json",
  "time",
  "tokio",
+ "tokio-util",
  "uuid",
 ]
 
@@ -7028,7 +7031,6 @@ dependencies = [
  "rtdb-trie",
  "rtdb-tx",
  "rtdb-types",
- "rtdb-writer",
  "rustls 0.23.46",
  "serde",
  "serde_json",

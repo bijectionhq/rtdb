@@ -225,12 +225,6 @@ impl DomainStorage {
         Self { masking_marks: Some(marks), ..self }
     }
 
-    /// The same domain, whose databases' masking marks live in a directory of its own, in memory.
-    #[cfg(any(test, feature = "test-util"))]
-    pub fn with_in_memory_masking_marks(self) -> Self {
-        self.with_masking_marks(Registers::new(Arc::new(rtdb_directory::FileStore::in_memory())))
-    }
-
     pub(crate) fn masking_marks(&self) -> Option<erase_ledger::MaskingMarks> {
         self.masking_marks.clone()
     }
@@ -241,6 +235,15 @@ impl DomainStorage {
 
     pub(crate) fn quarantine_registers(&self) -> Option<&Registers> {
         self.quarantine_registers.as_ref()
+    }
+
+    pub async fn require_clear_quarantine(&self, log: &rtdb_log::DatabaseLog) -> Result<()> {
+        if let Some(registers) = self.quarantine_registers() {
+            registers.quarantines().require_clear(
+                &rtdb_directory::Cell::new(log.db.cell.as_str()), rtdb_directory::Db(log.database()),
+            ).await?;
+        }
+        Ok(())
     }
 
     /// The same domain, whose writers raise a log's format floor only once `gate` admits it.
@@ -358,6 +361,17 @@ impl DomainStorage {
         self.open(db_id).await
     }
 
+    /// Opens a database for reads from the supplied head, with an optional retained root for replay.
+    pub async fn reader_at_head(
+        &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
+        root_store: &dyn ObjectStore, opening: Option<crate::ColdRoot>,
+    ) -> Result<MultiDatabase> {
+        crate::checked_head(&log, &head.value)?;
+        let mut database = self.reader_database(log.database()).await?;
+        database.seat_lifecycle().open_reader(log, head, root_store, opening).await?;
+        Ok(database)
+    }
+
     /// Records the destroy of the key of `group`, which `origin` created and revoked at position `revocation`, as owed by
     /// `db_id`'s fork family by `deadline`; repeatable. Collection executes it whatever becomes of `db_id` or `origin`.
     pub(crate) async fn owe_custody_destroy(
@@ -390,13 +404,17 @@ impl DomainStorage {
         root.lost().is_none() || lost_end == Some(database)
     }
 
+    pub fn job_builder(&self) -> impl rtdb_maintenance::jobs::JobBuilder + '_ {
+        DomainJobs(self)
+    }
+
     /// Serves the domain's workers' side of the job protocol (`rtdb_maintenance::jobs`) on `listener` until `cancel`.
     /// `tls` requires and verifies each peer's certificate; every connection is a writer of this domain's databases.
     pub async fn serve_jobs(
         &self, listener: TcpListener, tls: Arc<rustls::ServerConfig>, cancel: CancellationToken,
     ) -> Result<()> {
         let acceptor = tokio_rustls::TlsAcceptor::from(tls);
-        let worker = DomainJobs(self);
+        let worker = self.job_builder();
         let mut connections = futures::stream::FuturesUnordered::new();
         loop {
             tokio::select! {

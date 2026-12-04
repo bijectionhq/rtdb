@@ -6,9 +6,6 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[features]
-test-util = ["dep:logkeeper-testkit"]
-
 [dependencies]
 rtdb-index-live.workspace = true
 rtdb-index-io.workspace = true
@@ -40,7 +37,6 @@ rtdb-types.workspace = true
 rtdb-lineage.workspace = true
 rtdb-maintenance.workspace = true
 logkeeper-contract.workspace = true
-logkeeper-testkit = { workspace = true, optional = true }
 rtdb-log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -59,7 +55,6 @@ zeroize = "1"
 rtdb-search.workspace = true
 rtdb-testkit.workspace = true
 async-trait.workspace = true
-rtdb-writer = { path = ".", features = ["test-util"] }
 keyhome = { workspace = true, features = ["logkeeper"] }
 rtdb-directory.workspace = true
 logkeeper-testkit.workspace = true

@@ -31,13 +31,11 @@ SCENARIOS = {
         # The writer takes the `multi` and `domain` parents and every module not named below.
         'w-writer': ['rtdb-writer'],
         'rtdb-erasure': ['rtdb-erasure'],
-        'w-test': ['rtdb-writer::multi::test_support'],
     }, cut=[]),
 }
 # The same dissolution, merged into the existing crate of each band instead of new crates.
 SCENARIOS['merge the writer and erasure into existing band crates (crate-graph.md §7)'] = dict(moves={
-    {'w-writer': 'rtdb-tx', 'rtdb-erasure': 'rtdb-reclaim',
-     'w-test': 'rtdb-simulation'}[k]: v
+    {'w-writer': 'rtdb-tx', 'rtdb-erasure': 'rtdb-reclaim'}[k]: v
     for k, v in SCENARIOS['check the writer and erasure boundary (crate-graph.md §7)']['moves'].items()}, cut=[])
 
 PATH = re.compile(rf'(?<![A-Za-z0-9_:])(?:::)?({cg.IDENT}(?:\s*::\s*{cg.IDENT})+)')

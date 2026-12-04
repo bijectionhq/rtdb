@@ -670,7 +670,7 @@ fn take_u8(bytes: &mut &[u8]) -> Result<u8> {
 
 /// A window a database may be born with: more than zero and at most [`MAX_HISTORY_WINDOW`]. Only the absolute bound is
 /// storage's; a tier's cap is the control plane's.
-pub(crate) fn birth_window(window: Duration) -> Result<Duration> {
+pub fn birth_window(window: Duration) -> Result<Duration> {
     if window.is_zero() || window > MAX_HISTORY_WINDOW {
         return Err(Anomaly::incorrect("rtdb.multi/history-window",
             "A database is born with a history window of more than zero and at most 35 days"));

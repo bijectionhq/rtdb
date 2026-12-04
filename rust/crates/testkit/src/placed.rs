@@ -4,7 +4,8 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_crypt::{LocalKeyService, StorageDomain};
-use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase, test_support::LogCell};
+use crate::log_cell::LogCell;
+use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_erasure::{ByReachability, Collector};
 use rtdb_index::{artefact::ArtefactKind, catalog::Limits};
 use rtdb_storage::{cache::BufferPool, sealing::keyrings::{L_KEY, ManualClock, UnitKeyrings}};
@@ -87,7 +88,7 @@ impl TestCell {
         let keyrings = futures::executor::block_on(UnitKeyrings::memory(lease.clone())).expect("a key home in memory opens");
         let storage = DomainStorage::new(
             StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), keyrings, options, Arc::new(ByReachability),
-        ).unwrap().with_witnesses(time_witnesses).with_in_memory_masking_marks();
+        ).unwrap().with_witnesses(time_witnesses).with_masking_marks(rtdb_directory::Registers::new(Arc::new(rtdb_directory::FileStore::in_memory())));
         let logs = LogCell::new(storage, store).with_limits(Some(LIMITS));
         Self { memory, buffers: logs.storage().buffers(), logs, lease }
     }

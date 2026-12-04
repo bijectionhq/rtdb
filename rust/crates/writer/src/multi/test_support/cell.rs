@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::erasure_test::collection::Reclamation;
 use crate::{DomainOptions, DomainStorage, ForkCut, MultiDatabase};
 
-use super::LogCell;
+use crate::log_cell::LogCell;
 
 pub const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 pub const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);

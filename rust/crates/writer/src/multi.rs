@@ -48,8 +48,8 @@ mod park;
 pub use park::ColdParked;
 mod fresh;
 pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
-#[cfg(feature = "test-util")]
-pub mod test_support;
+#[cfg(test)]
+pub(crate) mod test_support;
 pub(crate) mod pipeline;
 mod store_floor;
 pub mod suspension;
@@ -843,7 +843,7 @@ fn envelope(record: TransactionRecord, coordinates: LogCoordinates) -> Result<Re
     })
 }
 
-fn no_writer() -> Anomaly {
+pub fn no_writer() -> Anomaly {
     Anomaly::new(
         AnomalyCategory::Unavailable,
         "rtdb/no-writer",

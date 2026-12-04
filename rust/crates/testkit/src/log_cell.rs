@@ -1,4 +1,4 @@
-//! One cell's head register over one storage domain, for tests (`test-util`).
+//! One cell's head register over one storage domain, for tests.
 //!
 //! Databases are born `Cold`, a writer is woken or failed over by a seal of its own key, and a reader opens from the
 //! root the head names, or from the newest root object and the segments above it while the database is awake.
@@ -13,19 +13,15 @@ use logkeeper_contract::{
     Reads, Record, RootBasis, Scope, Sealed, Versioned,
 };
 use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
-use rtdb_log::{DatabaseLog, LogLimits, SeatWriter, db_log::{Epoch, Seat}};
+use rtdb_log::{DatabaseLog, LogLimits};
 use rtdb_storage::ObjectStore;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
-use crate::multi::{
-    FreshProbe, MultiDatabase, Won, no_writer,
-    fork::adopt_child,
-    roots::{self, ColdImage, ColdRoot, ForkCut, ForkRoot},
-    seat::{checked_head, log_anomaly, write_anomaly},
+use rtdb_writer::{
+    ColdImage, ColdRoot, DomainStorage, ForkCut, ForkRoot, MultiDatabase, Won, adopt_child, checked_head,
+    log_anomaly, no_writer, roots, write_anomaly,
 };
-
-use crate::{DomainStorage, replay::Committed};
 
 /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.
 const OBSERVER: u8 = 0;
@@ -167,7 +163,7 @@ impl LogCell {
     pub async fn compact_all(&self, db_id: Uuid, writer: &mut MultiDatabase) -> Result<()> {
         use rtdb_maintenance::jobs::{JobBuilder, JobReply};
         let Some(root) = writer.flush_read().job_root() else { return Ok(()) };
-        let worker = crate::domain::DomainJobs(&self.storage);
+        let worker = self.storage.job_builder();
         let cancellation = tokio_util::sync::CancellationToken::new();
         for request in self.storage.compaction_requests(db_id, root).await? {
             if let Some(built) = worker.build(&request, &cancellation).await? {
@@ -205,9 +201,7 @@ impl LogCell {
         L: Heads + Reads + Maintenance + Clock + 'static,
     {
         let log = self.database_log(log, db_id);
-        if let Some(registers) = self.storage.quarantine_registers() {
-            registers.quarantines().require_clear(&rtdb_directory::Cell::new(log.db.cell.as_str()), rtdb_directory::Db(db_id)).await?;
-        }
+        self.storage.require_clear_quarantine(&log).await?;
         let current = log.head().await.map_err(log_anomaly)?;
         checked_head(&log, &current.value)?;
         let won = match current.value.clone() {
@@ -260,33 +254,6 @@ impl LogCell {
     async fn reader_opening(&self, db_id: Uuid, opening: Option<ColdRoot>) -> Result<MultiDatabase> {
         let log = self.observer(db_id);
         let head = log.head().await.map_err(log_anomaly)?;
-        checked_head(&log, &head.value)?;
-        let mut database = self.storage.reader_database(db_id).await?;
-        let root = match head.value.clone() {
-            cold @ Head::Cold { .. } => ColdImage::of_cold_head(&cold).ok_or_else(no_writer)?,
-            Head::Hot { .. } => {
-                // A reader holds no capability: its seat names the writer's segment to read, and appends nothing.
-                let segment = head.value.segment().ok_or_else(no_writer)?;
-                let (root, tail) = crate::multi::seat::walk(&log, self.store.as_ref(), &segment).await?;
-                let seat = Seat {
-                    log: log.clone(), writer: Arc::new(SeatWriter::reading(segment, tail, &rtdb_metrics::ProcessClock)), epoch: Epoch(head.version.0),
-                    witnessed: Arc::clone(&database.witnessed),
-                };
-                database.db_log = database.db_log.seated(seat);
-                root
-            }
-            Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
-        };
-        let root = match opening {
-            Some(opening) => opening,
-            None => root.decode()?,
-        };
-        let state = Committed::from_cold(db_id, &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
-        database.install_committed(state);
-        database.seat_lifecycle().read_fresh(FreshProbe::new(log));
-        if database.db_log.seat().is_some() {
-            database.refresh().await?;
-        }
-        Ok(database)
+        self.storage.reader_at_head(log, head, self.store.as_ref(), opening).await
     }
 }

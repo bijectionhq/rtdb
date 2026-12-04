@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 use crate::erasure_test::{collection::{Collected, DisposalProgress, Reclamation}, collector::Collector};
-use crate::{ForkCut, test_support::{Cell, CHILD, DATABASE, LogCell, OTHER, SIBLING, collect_all}};
+use crate::{ForkCut, log_cell::LogCell, test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING, collect_all}};
 
 const COPY: Uuid = Uuid::from_u128(0x723456789abcdef0123456789abcdef0);
 const NINTH: Uuid = Uuid::from_u128(0x823456789abcdef0123456789abcdef0);
