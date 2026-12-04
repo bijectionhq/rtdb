@@ -93,7 +93,7 @@ impl NumericCell {
     }
 
     pub fn read_number_arrow(cell: ArrowCell<'_>) -> Result<Self> {
-        if decimal_storage(cell.field.data_type()) {
+        if cell.field.data_type().is_decimal() {
             return Ok(Self::Float64(rtdb_columnar::decimal_cell_as_f64(cell.field, cell.array, cell.row)?));
         }
         Self::read_arrow(cell)
