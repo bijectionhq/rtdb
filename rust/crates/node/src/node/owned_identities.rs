@@ -288,9 +288,10 @@ impl OwnedReadSession {
         after: &OwnedIdentityScan<'_>, fetch: usize, prefix: Option<&str>,
     ) -> Result<rtdb_query::OwnedIdentityCandidates> {
         let (context, relation, _charge) = self.world_identity_context(world, relation).await?;
-        let page = rtdb_query::owned_identity_candidates_in_prefix(
-            Arc::clone(&context), &self.owner, &relation, system, valid, after, fetch, prefix.map(EntityIdRef::String),
-        ).await?;
+        let range = rtdb_query::OwnedIdentityRange {
+            owner: &self.owner, relation: &relation, system, valid, after, prefix: prefix.map(EntityIdRef::String),
+        };
+        let page = rtdb_query::owned_identity_candidates(Arc::clone(&context), range, fetch).await?;
         context.check_cancelled()?;
         Ok(page)
     }
@@ -510,8 +511,9 @@ async fn collect_world_identity_page(
     after: &OwnedIdentityScan<'_>, limit: usize,
 ) -> Result<OwnedIdentityPageOutput> {
     let mut more = false;
+    let range = rtdb_query::OwnedIdentityRange { owner, relation, system, valid, after, prefix: None };
     let (keys, charges) = rtdb_query::collect_owned_identity_candidates(
-        Arc::clone(context), owner, relation, system, valid, after, limit + 1, None,
+        Arc::clone(context), range, limit + 1,
         || PageKeys::new(Some(after), limit),
         PageKeys::compare_last,
         |keys, key| {
@@ -646,8 +648,8 @@ async fn historical_world_identity_output_keeps_its_proved_lookahead_grant() -> 
         QueryOptions::default(), &CancellationToken::new())?;
     let bound = OwnedIdentityScan::binary(None);
     let valid = Timestamp(10);
-    let (rows, charges) = owned_identity_candidates(Arc::clone(&context), "alice", &relation, old, valid, &bound, 2)
-        .await?.into_parts();
+    let range = rtdb_query::OwnedIdentityRange { owner: "alice", relation: &relation, system: old, valid, after: &bound, prefix: None };
+    let (rows, charges) = owned_identity_candidates(Arc::clone(&context), range, 2).await?.into_parts();
     assert_eq!(rows, [first.clone(), second.clone()]);
     assert_eq!(charges.len(), 3);
     let grant = charges.iter().map(|charge| charge.bytes()).sum::<usize>();

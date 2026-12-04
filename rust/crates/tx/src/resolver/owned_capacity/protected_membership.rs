@@ -219,14 +219,14 @@ mod tests {
         let at = Timestamp(200);
         let held = context.query_context(candidate.snapshot()?, at, "UTC", None)?;
         let within = Some(rtdb_columnar::EntityIdRef::Binary(&prefix));
-        let first = rtdb_query::owned_identity_candidates_in_prefix(
-            Arc::clone(&held), owner, &root, at, at, &OwnedIdentityScan::binary(None), 1, within,
+        let first = rtdb_query::owned_identity_candidates(
+            Arc::clone(&held), rtdb_query::OwnedIdentityRange { owner, relation: &root, system: at, valid: at, after: &OwnedIdentityScan::binary(None), prefix: within }, 1,
         ).await?;
-        let next = rtdb_query::owned_identity_candidates_in_prefix(
-            Arc::clone(&held), owner, &root, at, at, &OwnedIdentityScan::binary(Some(&low)), 2, within,
+        let next = rtdb_query::owned_identity_candidates(
+            Arc::clone(&held), rtdb_query::OwnedIdentityRange { owner, relation: &root, system: at, valid: at, after: &OwnedIdentityScan::binary(Some(&low)), prefix: within }, 2,
         ).await?;
-        let binary_end = rtdb_query::owned_identity_candidates_in_prefix(
-            Arc::clone(&held), owner, &root, at, at, &OwnedIdentityScan::binary(Some(&high)), 2, within,
+        let binary_end = rtdb_query::owned_identity_candidates(
+            Arc::clone(&held), rtdb_query::OwnedIdentityRange { owner, relation: &root, system: at, valid: at, after: &OwnedIdentityScan::binary(Some(&high)), prefix: within }, 2,
         ).await?;
         assert!(binary_end.keys.is_empty());
         let enumerated: Vec<_> = first.keys.into_iter().chain(next.keys).collect();
@@ -234,14 +234,12 @@ mod tests {
         expected.sort();
         assert_eq!(enumerated, expected);
 
-        let text = rtdb_query::owned_identity_candidates_in_prefix(
-            Arc::clone(&held), owner, &overlay, at, at, &OwnedIdentityScan::text(Some("world-column/fixtur")), 2,
-            Some(rtdb_columnar::EntityIdRef::String("world-column/")),
+        let text = rtdb_query::owned_identity_candidates(
+            Arc::clone(&held), rtdb_query::OwnedIdentityRange { owner, relation: &overlay, system: at, valid: at, after: &OwnedIdentityScan::text(Some("world-column/fixtur")), prefix: Some(rtdb_columnar::EntityIdRef::String("world-column/")) }, 2,
         ).await?;
         assert_eq!(text.keys, [EntityId::String("world-column/fixture".into())]);
-        let text_end = rtdb_query::owned_identity_candidates_in_prefix(
-            held, owner, &overlay, at, at, &OwnedIdentityScan::text(Some("world-column/fixture")), 2,
-            Some(rtdb_columnar::EntityIdRef::String("world-column/")),
+        let text_end = rtdb_query::owned_identity_candidates(
+            held, rtdb_query::OwnedIdentityRange { owner, relation: &overlay, system: at, valid: at, after: &OwnedIdentityScan::text(Some("world-column/fixture")), prefix: Some(rtdb_columnar::EntityIdRef::String("world-column/")) }, 2,
         ).await?;
         assert!(text_end.keys.is_empty());
 

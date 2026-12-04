@@ -24,7 +24,7 @@ fn timestamp(value: i64) -> Value { Value::Timestamp { value, unit: TimeUnit::Mi
 async fn local_overlay_candidate_collection_proves_and_funds_the_lookahead() {
     use rtdb_columnar::EntityIdRef;
     use rtdb_format::data::{StoredEvent, StoredOperation};
-    use rtdb_query::{collect_owned_identity_candidates, owned_identity_candidates};
+    use rtdb_query::{OwnedIdentityRange, collect_owned_identity_candidates, owned_identity_candidates};
     use rtdb_types::{OwnedIdentityScan, OwnedRelation, WorldShadow};
 
     let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
@@ -53,13 +53,14 @@ async fn local_overlay_candidate_collection_proves_and_funds_the_lookahead() {
     let snapshot = state.value().snapshot().with_system_time_cap(Some(system)).unwrap();
     let context = query_context(snapshot, Arc::new(MemoryStore::default()), false);
     let after = OwnedIdentityScan::binary(None);
-    let rows = owned_identity_candidates(Arc::clone(&context), "alice", &overlay, system, valid, &after, 2).await.unwrap();
+    let range = OwnedIdentityRange { owner: "alice", relation: &overlay, system, valid, after: &after, prefix: None };
+    let rows = owned_identity_candidates(Arc::clone(&context), range, 2).await.unwrap();
     let (rows, row_charges) = rows.into_parts();
     assert_eq!(rows, keys);
 
     let mut proved = 0;
     let (first, charges) = collect_owned_identity_candidates(
-        Arc::clone(&context), "alice", &overlay, system, valid, &after, 2, None,
+        Arc::clone(&context), range, 2,
         || None::<EntityId>,
         |last, key| last.as_ref().map(|last| EntityIdRef::from(last).cmp(&key)),
         |first, key| {
@@ -74,8 +75,9 @@ async fn local_overlay_candidate_collection_proves_and_funds_the_lookahead() {
     assert_eq!(charges.len(), 3);
 
     let after = OwnedIdentityScan::seek(&keys[0]).unwrap();
+    let range = OwnedIdentityRange { owner: "alice", relation: &overlay, system, valid: Timestamp(11), after: &after, prefix: None };
     let lookahead = |fetch| collect_owned_identity_candidates(
-        Arc::clone(&context), "alice", &overlay, system, Timestamp(11), &after, fetch, None,
+        Arc::clone(&context), range, fetch,
         Vec::<EntityId>::new,
         |keys, key| keys.last().map(|last| EntityIdRef::from(last).cmp(&key)),
         |keys, key| keys.push(key.into_owned()),

@@ -479,7 +479,7 @@ pub async fn open_owned_identity_page(
     if relation.world().is_some() || relation.is_world_catalog() {
         return Err(address_unavailable());
     }
-    open_owned_identity_candidates(context, owner, relation, system, valid, after, None, fetch).await
+    open_owned_identity_candidates(context, OwnedIdentityRange { owner, relation, system, valid, after, prefix: None }, fetch).await
 }
 
 /// Read root identities with any assertion current at `system` across all
@@ -533,7 +533,7 @@ pub async fn open_owned_identity_prefix(
     {
         return Err(address_unavailable());
     }
-    open_owned_identity_candidates(context, owner, relation, at, at, after, Some(prefix), fetch).await
+    open_owned_identity_candidates(context, OwnedIdentityRange { owner, relation, system: at, valid: at, after, prefix: Some(prefix) }, fetch).await
 }
 
 fn prefix_accepts_bound(prefix: EntityIdRef<'_>, after: &OwnedIdentityScan<'_>) -> bool {
@@ -583,10 +583,19 @@ fn identity_prefix_predicates(id: Expr, prefix: EntityIdRef<'_>) -> Result<Vec<E
     Ok(predicates)
 }
 
-async fn open_owned_identity_candidates(
-    context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, system: Timestamp,
-    valid: Timestamp, after: &OwnedIdentityScan<'_>, prefix: Option<EntityIdRef<'_>>, fetch: i64,
-) -> Result<Option<QueryCursor>> {
+/// The identities a candidate read covers: `owner`'s keys of `relation` past `after`, and within `prefix` where it is set, as visible at `system` and `valid`.
+#[derive(Clone, Copy)]
+pub struct OwnedIdentityRange<'a> {
+    pub owner: &'a str,
+    pub relation: &'a OwnedRelation,
+    pub system: Timestamp,
+    pub valid: Timestamp,
+    pub after: &'a OwnedIdentityScan<'a>,
+    pub prefix: Option<EntityIdRef<'a>>,
+}
+
+async fn open_owned_identity_candidates(context: Arc<QueryContext>, range: OwnedIdentityRange<'_>, fetch: i64) -> Result<Option<QueryCursor>> {
+    let OwnedIdentityRange { owner, relation, system, valid, after, prefix } = range;
     let context = owned_context_at_system(context, system)?;
     if owner.is_empty() { return Err(address_unavailable()); }
     let name = QualifiedTable {
@@ -636,21 +645,10 @@ impl OwnedIdentityCandidates {
     }
 }
 
-/// Reads root identities or local shadow candidates in one exact native cut.
-pub async fn owned_identity_candidates(
-    context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, system: Timestamp,
-    valid: Timestamp, after: &OwnedIdentityScan<'_>, fetch: usize,
-) -> Result<OwnedIdentityCandidates> {
-    owned_identity_candidates_in_prefix(context, owner, relation, system, valid, after, fetch, None).await
-}
-
-/// Read an exact bounded identity page in a caller-admitted opaque scope.
-pub async fn owned_identity_candidates_in_prefix(
-    context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, system: Timestamp,
-    valid: Timestamp, after: &OwnedIdentityScan<'_>, fetch: usize, prefix: Option<EntityIdRef<'_>>,
-) -> Result<OwnedIdentityCandidates> {
+/// Reads root identities or local shadow candidates in one exact native cut, within the range's prefix where it sets one.
+pub async fn owned_identity_candidates(context: Arc<QueryContext>, range: OwnedIdentityRange<'_>, fetch: usize) -> Result<OwnedIdentityCandidates> {
     let (keys, charges) = collect_owned_identity_candidates(
-        context, owner, relation, system, valid, after, fetch, prefix,
+        context, range, fetch,
         || Vec::<EntityId>::with_capacity(fetch),
         |keys, id| keys.last().map(|prior| EntityIdRef::from(prior).cmp(&id)),
         |keys, key| keys.push(key.into_owned()),
@@ -662,12 +660,12 @@ pub async fn owned_identity_candidates_in_prefix(
 /// The collector compares against the last candidate it retained and receives each proved key while its source batch is live.
 #[doc(hidden)]
 pub async fn collect_owned_identity_candidates<T>(
-    context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, system: Timestamp,
-    valid: Timestamp, after: &OwnedIdentityScan<'_>, fetch: usize, prefix: Option<EntityIdRef<'_>>,
+    context: Arc<QueryContext>, range: OwnedIdentityRange<'_>, fetch: usize,
     init: impl FnOnce() -> T,
     compare_last: impl Fn(&T, EntityIdRef<'_>) -> Option<std::cmp::Ordering>,
     mut push: impl FnMut(&mut T, EntityIdRef<'_>),
 ) -> Result<(T, Vec<Arc<rtdb_columnar::MemoryReservation>>)> {
+    let OwnedIdentityRange { owner, relation, system, valid, after, prefix } = range;
     let unavailable = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.owned/world-identities",
         "The held world identity candidates exceed their exact coverage or byte bound");
     if !(1..=129).contains(&fetch) || relation.is_world_catalog()
@@ -686,9 +684,7 @@ pub async fn collect_owned_identity_candidates<T>(
         OwnedIdentityScan::Binary(after) => after.as_deref().map(EntityIdRef::Binary),
         OwnedIdentityScan::Unbounded => None,
     };
-    if let Some(mut cursor) = open_owned_identity_candidates(
-        Arc::clone(&context), owner, relation, system, valid, after, prefix, fetch as i64,
-    ).await? {
+    if let Some(mut cursor) = open_owned_identity_candidates(Arc::clone(&context), range, fetch as i64).await? {
         while let Some(batch) = cursor.next_batch().await? {
             let batch = batch.batch();
             let (column, field) = batch.schema_ref().column_with_name("_id").ok_or_else(unavailable)?;
