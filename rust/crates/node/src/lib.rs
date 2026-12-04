@@ -1,5 +1,6 @@
 #![recursion_limit = "256"]
 
+mod arrow_flow;
 mod session;
 #[cfg(test)]
 mod sql_snapshots;

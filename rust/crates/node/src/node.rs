@@ -190,6 +190,7 @@ impl Node {
         }
         options.default_timezone = rtdb_expr::normalize_timezone(&options.default_timezone)?;
         rtdb_expr::host_defaults();
+        crate::arrow_flow::install(services.runtime_clock);
         let catalog = DatabaseCatalog::new();
         let scan_fragmenter = services.scan_fragmenter.clone();
         services.scan_accelerators.insert(0, Arc::new(rtdb_ordered_index::OrderedIndexAccelerator));

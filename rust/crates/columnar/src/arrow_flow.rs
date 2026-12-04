@@ -3,13 +3,9 @@
 use std::cell::Cell;
 use std::fmt;
 use std::future::Future;
-use std::io::{self, Write};
-use std::num::NonZeroU64;
 use std::pin::Pin;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Default)]
 pub struct Measures {
@@ -24,16 +20,23 @@ pub struct Measures {
     pub output_buffer: Option<usize>,
 }
 
-struct Settings {
-    every: NonZeroU64,
-    session: u128,
+pub trait Observer: Send + Sync {
+    fn sample(&self) -> Option<(u128, u64)>;
+    fn record(&self, sample: Sample, edge: &'static str, measures: Measures);
+}
+
+static OBSERVER: OnceLock<&'static dyn Observer> = OnceLock::new();
+
+pub fn install(observer: &'static dyn Observer) {
+    let _ = OBSERVER.set(observer);
 }
 
 #[derive(Clone, Copy)]
 pub struct Sample {
-    session: u128,
-    operation: u64,
-    parent: Option<TraceParent>,
+    pub session: u128,
+    pub operation: u64,
+    pub parent: Option<TraceParent>,
+    observer: &'static dyn Observer,
 }
 
 /// The W3C trace context of the request an operation serves, so events from
@@ -114,84 +117,16 @@ impl<F: Future> Future for Traced<F> {
     }
 }
 
-fn settings() -> Option<&'static Settings> {
-    static SETTINGS: OnceLock<Option<Settings>> = OnceLock::new();
-    SETTINGS
-        .get_or_init(|| {
-            let every = std::env::var("BIJECTION_ARROW_FLOW_SAMPLE_EVERY")
-                .ok()?
-                .parse()
-                .ok()?;
-            let session = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .ok()?
-                .as_nanos();
-            Some(Settings { every, session })
-        })
-        .as_ref()
-}
-
 pub fn sample() -> Option<Sample> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let settings = settings()?;
-    let operation = NEXT.fetch_add(1, Ordering::Relaxed);
-    operation.is_multiple_of(settings.every.get()).then_some(Sample {
-        session: settings.session,
-        operation,
-        parent: current(),
-    })
-}
-
-struct Parent(Option<TraceParent>);
-
-impl fmt::Display for Parent {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.0 {
-            Some(parent) => fmt::Display::fmt(&parent, out),
-            None => Ok(()),
-        }
-    }
-}
-
-struct Number(Option<usize>);
-
-impl fmt::Display for Number {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.0 {
-            Some(value) => fmt::Display::fmt(&value, out),
-            None => out.write_str("null"),
-        }
-    }
+    let observer = *OBSERVER.get()?;
+    let (session, operation) = observer.sample()?;
+    Some(Sample { session, operation, parent: current(), observer })
 }
 
 impl Sample {
-    /// Buffer numbers are scoped to this operation. A number can follow the
-    /// same backing through a slice or ownership transfer.
+    /// Buffer numbers can follow the same backing through a slice or ownership transfer within this operation.
     pub fn record(self, edge: &'static str, measures: Measures) {
-        // One write per record keeps it whole when stdout shares the descriptor.
-        let line = format!(
-            concat!(
-                "arrow-flow {{\"version\":1,\"process\":{},\"session\":\"{}\",\"operation\":{},",
-                "\"edge\":\"{}\",\"traceparent\":\"{}\",\"rows\":{},\"encoded_bytes\":{},\"copied_bytes\":{},",
-                "\"new_backing_bytes\":{},\"reservation_bytes\":{},",
-                "\"input_buffer\":{},\"output_buffer\":{},\"layout\":\"{}\",\"fallback_reason\":\"{}\"}}\n"
-            ),
-            std::process::id(),
-            self.session,
-            self.operation,
-            edge,
-            Parent(self.parent),
-            Number(measures.rows),
-            Number(measures.encoded_bytes),
-            Number(measures.copied_bytes),
-            Number(measures.new_backing_bytes),
-            Number(measures.reservation_bytes),
-            Number(measures.input_buffer),
-            Number(measures.output_buffer),
-            measures.layout.unwrap_or_default(),
-            measures.fallback_reason.unwrap_or_default(),
-        );
-        let _ = io::stderr().lock().write_all(line.as_bytes());
+        self.observer.record(self, edge, measures);
     }
 }
 
