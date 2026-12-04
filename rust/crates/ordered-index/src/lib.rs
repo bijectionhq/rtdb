@@ -26,9 +26,9 @@ use rtdb_types::AnomalyKind;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-pub(crate) use accelerate::{OrderedIndexAccelerator, RowBounds};
-pub(crate) use maintenance::OrderedIndexMaintenance;
-pub(crate) use usage::{Inventory, owned_file_bytes};
+pub use accelerate::{OrderedIndexAccelerator, RowBounds};
+pub use maintenance::OrderedIndexMaintenance;
+pub use usage::{Inventory, owned_file_bytes};
 
 use rtdb_format::keys::ORDERED_INDEX_ROOT as INDEX_ROOT;
 const LEAF_LAYOUT_VERSION: u8 = 11;
@@ -454,7 +454,7 @@ struct OwnedProjection {
     empty: bool,
 }
 
-pub(crate) fn uncovered_owned_range() -> Anomaly {
+pub fn uncovered_owned_range() -> Anomaly {
     Anomaly::new(
         rtdb_types::AnomalyCategory::Unavailable,
         "rtdb.owned/path-uncovered",
@@ -462,7 +462,7 @@ pub(crate) fn uncovered_owned_range() -> Anomaly {
     )
 }
 
-pub(crate) async fn owned_range(
+pub async fn owned_range(
     context: Arc<QueryContext>,
     owner: &str,
     relation: &rtdb_types::OwnedRelation,
@@ -474,7 +474,7 @@ pub(crate) async fn owned_range(
         .await.map(|(page, _)| page)
 }
 
-pub(crate) async fn owned_range_in(
+pub async fn owned_range_in(
     context: Arc<QueryContext>,
     owner: &str,
     relation: &rtdb_types::OwnedRelation,
@@ -526,7 +526,7 @@ pub async fn measure_owned_cut(
     owned_total_at(context, owner, relation, path, request, None, true).await
 }
 
-pub(crate) async fn owned_count_at(
+pub async fn owned_count_at(
     context: Arc<QueryContext>,
     owner: &str,
     relation: &rtdb_types::OwnedRelation,
@@ -537,7 +537,7 @@ pub(crate) async fn owned_count_at(
     owned_total_at(context, owner, relation, path, request, lifetime, false).await
 }
 
-pub(crate) async fn owned_total_at(
+pub async fn owned_total_at(
     context: Arc<QueryContext>,
     owner: &str,
     relation: &rtdb_types::OwnedRelation,

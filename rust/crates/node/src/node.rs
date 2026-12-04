@@ -300,7 +300,7 @@ impl Node {
         let scan_fragmenter = services.scan_fragmenter.clone();
         let compaction_slots = (matches!(options.membership, Membership::Placed) && options.compaction_threads > 0)
             .then(|| Arc::new(Semaphore::new(options.compaction_threads.min(Semaphore::MAX_PERMITS))));
-        services.scan_accelerators.insert(0, Arc::new(crate::ordered_index::OrderedIndexAccelerator));
+        services.scan_accelerators.insert(0, Arc::new(rtdb_ordered_index::OrderedIndexAccelerator));
         let factory = Arc::new(DatabaseFactory { query_memory: memory.scope(), memory, cache: CacheBudget::new(options.cache_bytes),
             resources: services.resources, authorization: services.transaction_authorization, observer: services.collection_observer, execution_observer: services.execution_observer, tracer: services.tracer,
             external_sources: services.external_sources, quarantines: Default::default(), compaction_relay: services.compaction_relay, world_constraints: services.world_constraints, compaction_slots, clock: services.clock, decision_clock: services.decision_clock, artefact_kinds: services.artefact_kinds,
@@ -682,7 +682,7 @@ impl Node {
         });
         let basis = applied_basis.as_ref().unwrap_or(basis);
         let mut catalog = CatalogSnapshot::new(database, snapshots, false)?
-            .with_ordered_indexes(Arc::new(crate::ordered_index::Inventory));
+            .with_ordered_indexes(Arc::new(rtdb_ordered_index::Inventory));
         if !matches!(cut, CatalogReadCut::Single) {
             catalog = catalog.with_runtime(Arc::new(crate::runtime::NodeCatalogRuntime::new(Arc::clone(&self.runtime), cancellation.clone())));
         }
@@ -2801,9 +2801,9 @@ impl OwnedReadSession {
 
     pub async fn range_world_overlay(
         &self, world: rtdb_types::Iid, relation: &rtdb_types::OwnedRelation,
-        path: &rtdb_types::OwnedRelation, request: crate::OwnedRangeRequest<'_>, valid: Timestamp,
-    ) -> Result<crate::OwnedRangePage> {
-        self.range_page(&relation.in_world(world)?, path, crate::ordered_index::RowBounds::Compound(request), Some(valid)).await
+        path: &rtdb_types::OwnedRelation, request: rtdb_ordered_index::OwnedRangeRequest<'_>, valid: Timestamp,
+    ) -> Result<rtdb_ordered_index::OwnedRangePage> {
+        self.range_page(&relation.in_world(world)?, path, rtdb_ordered_index::RowBounds::Compound(request), Some(valid)).await
     }
 
     pub async fn spatial_path_ready(&self, relation: &rtdb_types::OwnedRelation, path: &rtdb_types::OwnedRelation) -> Result<bool> {
@@ -2994,24 +2994,24 @@ impl OwnedReadSession {
     pub async fn range(
         &self, relation: &rtdb_types::OwnedRelation, path: &rtdb_types::OwnedRelation,
         lower: Option<&Value>, upper: Option<&Value>, limit: usize,
-    ) -> Result<crate::OwnedRangePage> {
-        self.range_page(relation, path, crate::ordered_index::RowBounds::Leading { lower, upper, limit }, None).await
+    ) -> Result<rtdb_ordered_index::OwnedRangePage> {
+        self.range_page(relation, path, rtdb_ordered_index::RowBounds::Leading { lower, upper, limit }, None).await
     }
 
     /// Reads in either direction with exclusive full-key continuation at this held cut.
     pub async fn range_page_by_key(
         &self, relation: &rtdb_types::OwnedRelation, path: &rtdb_types::OwnedRelation,
-        request: crate::OwnedRangeRequest<'_>,
-    ) -> Result<crate::OwnedRangePage> {
-        self.range_page(relation, path, crate::ordered_index::RowBounds::Compound(request), None).await
+        request: rtdb_ordered_index::OwnedRangeRequest<'_>,
+    ) -> Result<rtdb_ordered_index::OwnedRangePage> {
+        self.range_page(relation, path, rtdb_ordered_index::RowBounds::Compound(request), None).await
     }
 
     pub async fn range_page_by_key_at_observed(
         &self, relation: &rtdb_types::OwnedRelation, path: &rtdb_types::OwnedRelation,
-        request: crate::OwnedRangeRequest<'_>, valid_at: Option<Timestamp>,
-    ) -> Result<(crate::OwnedRangePage, Option<OwnedRangeWitness>)> {
+        request: rtdb_ordered_index::OwnedRangeRequest<'_>, valid_at: Option<Timestamp>,
+    ) -> Result<(rtdb_ordered_index::OwnedRangePage, Option<OwnedRangeWitness>)> {
         let (lower, upper, after) = (request.lower, request.upper, request.after);
-        let page = self.range_page(relation, path, crate::ordered_index::RowBounds::Compound(request), valid_at).await?;
+        let page = self.range_page(relation, path, rtdb_ordered_index::RowBounds::Compound(request), valid_at).await?;
         let mut evidence = self.relation_witness(relation)?;
         if let (Some(evidence), Some(valid_at)) = (evidence.as_mut(), valid_at.filter(|_| after.is_none())) {
             evidence.region = self.fixed_range_evidence(relation, path, evidence.frontier, valid_at, lower, upper)
@@ -3025,19 +3025,19 @@ impl OwnedReadSession {
         &self,
         relation: &rtdb_types::OwnedRelation,
         path: &rtdb_types::OwnedRelation,
-        request: crate::OwnedRangeRequest<'_>,
-    ) -> Result<(crate::OwnedRangePage, Option<OwnedRangeWitness>, Option<Timestamp>)> {
+        request: rtdb_ordered_index::OwnedRangeRequest<'_>,
+    ) -> Result<(rtdb_ordered_index::OwnedRangePage, Option<OwnedRangeWitness>, Option<Timestamp>)> {
         self.admit_read().await?;
         if self.lifetime_point_duration(relation).await?.is_some() {
-            return Err(crate::ordered_index::uncovered_owned_range());
+            return Err(rtdb_ordered_index::uncovered_owned_range());
         }
-        let (page, until) = crate::ordered_index::owned_range_in(
+        let (page, until) = rtdb_ordered_index::owned_range_in(
             self.relation_context(relation)?, &self.owner, relation, path,
-            crate::ordered_index::RowBounds::Compound(request), None, Some(self.witness_until),
+            rtdb_ordered_index::RowBounds::Compound(request), None, Some(self.witness_until),
         ).await?;
-        let until = until.ok_or_else(crate::ordered_index::uncovered_owned_range)?;
+        let until = until.ok_or_else(rtdb_ordered_index::uncovered_owned_range)?;
         let mut witness = self.relation_witness(relation)?
-            .ok_or_else(crate::ordered_index::uncovered_owned_range)?;
+            .ok_or_else(rtdb_ordered_index::uncovered_owned_range)?;
         witness.until = until;
         self.check_covered_range_release(relation, until)?;
         Ok((page, Some(witness), Some(until)))
@@ -3057,8 +3057,8 @@ impl OwnedReadSession {
     /// A live lifetime page certifies its release horizon at held present.
     pub async fn range_page_by_key_lifetime(
         &self, relation: &rtdb_types::OwnedRelation, path: &rtdb_types::OwnedRelation,
-        request: crate::OwnedRangeRequest<'_>, valid_at: Option<Timestamp>,
-    ) -> Result<(crate::OwnedRangePage, Option<OwnedRangeWitness>, Option<Timestamp>)> {
+        request: rtdb_ordered_index::OwnedRangeRequest<'_>, valid_at: Option<Timestamp>,
+    ) -> Result<(rtdb_ordered_index::OwnedRangePage, Option<OwnedRangeWitness>, Option<Timestamp>)> {
         let Some(duration) = self.lifetime_point_duration(relation).await? else {
             return self.range_page_by_key_at_observed(relation, path, request, valid_at)
                 .await.map(|(page, witness)| (page, witness, None));
@@ -3072,8 +3072,8 @@ impl OwnedReadSession {
         let guard = self.relation_release_guard_for([relation], true)?;
         let context = Arc::clone(&self.context).with_owned_read_guard(guard);
         context.check_cancelled()?;
-        let page = crate::ordered_index::owned_range(Arc::clone(&context), &self.owner, relation, path,
-            crate::ordered_index::RowBounds::Compound(request), Some(present)).await?;
+        let page = rtdb_ordered_index::owned_range(Arc::clone(&context), &self.owner, relation, path,
+            rtdb_ordered_index::RowBounds::Compound(request), Some(present)).await?;
         let expiry = if let Some(batch) = &page.batch {
             let batch = batch.batch();
             match rtdb_query::try_owned_lifetime_range_expiry(&context, &self.owner, relation, batch, valid, duration).await {
@@ -3160,7 +3160,7 @@ impl OwnedReadSession {
     async fn fixed_range_evidence(
         &self, relation: &rtdb_types::OwnedRelation, path: &rtdb_types::OwnedRelation,
         frontier: i64, valid_at: Timestamp,
-        lower: Option<crate::OwnedKeyBound<'_>>, upper: Option<crate::OwnedKeyBound<'_>>,
+        lower: Option<rtdb_ordered_index::OwnedKeyBound<'_>>, upper: Option<rtdb_ordered_index::OwnedKeyBound<'_>>,
     ) -> Result<Option<rtdb_types::FixedRangeEvidence>> {
         use rtdb_types::FixedRangeEvidence;
         let rule = rtdb_query::read_owned_fixed_range_rule(Arc::clone(&self.context), &self.owner, relation).await?;
@@ -3174,8 +3174,8 @@ impl OwnedReadSession {
     /// Counts a covered full-key range at this held system cut and an explicit valid instant.
     pub async fn count_range(
         &self, relation: &rtdb_types::OwnedRelation, path: &rtdb_types::OwnedRelation,
-        request: crate::OwnedCountRequest<'_>,
-    ) -> Result<crate::OwnedRangeCount> {
+        request: rtdb_ordered_index::OwnedCountRequest<'_>,
+    ) -> Result<rtdb_ordered_index::OwnedRangeCount> {
         self.admit_read().await?;
         let lifetime = self.lifetime_point_duration(relation).await?;
         let context = if lifetime.is_some() {
@@ -3186,15 +3186,15 @@ impl OwnedReadSession {
         } else {
             self.relation_context(relation)?
         };
-        let result = crate::ordered_index::owned_count_at(context, &self.owner, relation, path, request, lifetime).await?;
+        let result = rtdb_ordered_index::owned_count_at(context, &self.owner, relation, path, request, lifetime).await?;
         self.check_lifetime_range_release(relation, result.expiry)?;
         Ok(result)
     }
 
     pub async fn count_range_observed(
         &self, relation: &rtdb_types::OwnedRelation, path: &rtdb_types::OwnedRelation,
-        request: crate::OwnedCountRequest<'_>,
-    ) -> Result<(crate::OwnedRangeCount, Option<OwnedRangeWitness>)> {
+        request: rtdb_ordered_index::OwnedCountRequest<'_>,
+    ) -> Result<(rtdb_ordered_index::OwnedRangeCount, Option<OwnedRangeWitness>)> {
         let counted = self.count_range(relation, path, request).await?;
         let evidence = self.relation_witness_for(relation, true, counted.expiry)?;
         Ok((counted, evidence))
@@ -3203,15 +3203,15 @@ impl OwnedReadSession {
     /// Read an exact covered sum of the path's last signed Int64 field before the identity.
     pub async fn measure_range_observed(
         &self, relation: &rtdb_types::OwnedRelation, path: &rtdb_types::OwnedRelation,
-        request: crate::OwnedCountRequest<'_>,
-    ) -> Result<(crate::OwnedRangeCount, Option<OwnedRangeWitness>)> {
+        request: rtdb_ordered_index::OwnedCountRequest<'_>,
+    ) -> Result<(rtdb_ordered_index::OwnedRangeCount, Option<OwnedRangeWitness>)> {
         self.admit_read().await?;
         let lifetime = self.lifetime_point_duration(relation).await?;
         if lifetime.is_some() {
-            return Err(crate::ordered_index::uncovered_owned_range());
+            return Err(rtdb_ordered_index::uncovered_owned_range());
         }
         let context = self.relation_context(relation)?;
-        let counted = crate::ordered_index::owned_total_at(
+        let counted = rtdb_ordered_index::owned_total_at(
             context, &self.owner, relation, path, request, None, true,
         ).await?;
         let evidence = self.relation_witness_for(relation, true, None)?;
@@ -3223,15 +3223,15 @@ impl OwnedReadSession {
         &self,
         relation: &rtdb_types::OwnedRelation,
         path: &rtdb_types::OwnedRelation,
-        request: crate::OwnedRangeRequest<'_>,
+        request: rtdb_ordered_index::OwnedRangeRequest<'_>,
         system: Timestamp,
         valid: Timestamp,
-    ) -> Result<crate::OwnedRangePage> {
+    ) -> Result<rtdb_ordered_index::OwnedRangePage> {
         valid.next()?;
         let context = self.ordered_root_context(relation, system).await?;
-        let page = crate::ordered_index::owned_range(
+        let page = rtdb_ordered_index::owned_range(
             Arc::clone(&context), &self.owner, relation, path,
-            crate::ordered_index::RowBounds::Compound(request), Some(valid),
+            rtdb_ordered_index::RowBounds::Compound(request), Some(valid),
         ).await?;
         let Some((column, field)) = page.schema.column_with_name("_id") else {
             return Err(historical_owned_read::unavailable());
@@ -3254,11 +3254,11 @@ impl OwnedReadSession {
         &self,
         relation: &rtdb_types::OwnedRelation,
         path: &rtdb_types::OwnedRelation,
-        request: crate::OwnedCountRequest<'_>,
+        request: rtdb_ordered_index::OwnedCountRequest<'_>,
         system: Timestamp,
-    ) -> Result<crate::OwnedRangeCount> {
+    ) -> Result<rtdb_ordered_index::OwnedRangeCount> {
         let context = self.ordered_root_context(relation, system).await?;
-        let result = crate::ordered_index::owned_count(context, &self.owner, relation, path, request).await?;
+        let result = rtdb_ordered_index::owned_count(context, &self.owner, relation, path, request).await?;
         self.check_relation(relation)?;
         Ok(result)
     }
@@ -3268,11 +3268,11 @@ impl OwnedReadSession {
         &self,
         relation: &rtdb_types::OwnedRelation,
         path: &rtdb_types::OwnedRelation,
-        request: crate::OwnedCountRequest<'_>,
+        request: rtdb_ordered_index::OwnedCountRequest<'_>,
         system: Timestamp,
-    ) -> Result<crate::OwnedRangeCount> {
+    ) -> Result<rtdb_ordered_index::OwnedRangeCount> {
         let context = self.ordered_root_context(relation, system).await?;
-        let result = crate::ordered_index::measure_owned_cut(context, &self.owner, relation, path, request).await?;
+        let result = rtdb_ordered_index::measure_owned_cut(context, &self.owner, relation, path, request).await?;
         self.check_relation(relation)?;
         Ok(result)
     }
@@ -3292,10 +3292,10 @@ impl OwnedReadSession {
 
     async fn range_page(
         &self, relation: &rtdb_types::OwnedRelation, path: &rtdb_types::OwnedRelation,
-        bounds: crate::ordered_index::RowBounds<'_>, valid_at: Option<Timestamp>,
-    ) -> Result<crate::OwnedRangePage> {
+        bounds: rtdb_ordered_index::RowBounds<'_>, valid_at: Option<Timestamp>,
+    ) -> Result<rtdb_ordered_index::OwnedRangePage> {
         self.admit_read().await?;
-        let result = crate::ordered_index::owned_range(self.relation_context(relation)?, &self.owner, relation, path, bounds, valid_at).await?;
+        let result = rtdb_ordered_index::owned_range(self.relation_context(relation)?, &self.owner, relation, path, bounds, valid_at).await?;
         self.check_relation(relation)?;
         Ok(result)
     }
@@ -3387,14 +3387,14 @@ impl OwnedWorldAcceptedCut<'_> {
     }
 
     pub async fn overlay_range(
-        &self, path: &rtdb_types::OwnedRelation, request: crate::OwnedRangeRequest<'_>, valid: Timestamp,
-    ) -> Result<crate::OwnedRangePage> {
+        &self, path: &rtdb_types::OwnedRelation, request: rtdb_ordered_index::OwnedRangeRequest<'_>, valid: Timestamp,
+    ) -> Result<rtdb_ordered_index::OwnedRangePage> {
         let context = self.held.relation_context(self.relation)?;
         let context = context.with_owned_system_cut(self.system, &context.cancellation)?;
         let overlay = self.relation.in_world(self.world)?;
-        let result = crate::ordered_index::owned_range(
+        let result = rtdb_ordered_index::owned_range(
             context, &self.held.owner, &overlay, path,
-            crate::ordered_index::RowBounds::Compound(request), Some(valid),
+            rtdb_ordered_index::RowBounds::Compound(request), Some(valid),
         ).await?;
         self.held.check_relation(self.relation)?;
         Ok(result)

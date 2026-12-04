@@ -481,7 +481,7 @@ mod tests {
     use rtdb_storage::{MemoryStore, ObjectObservation, ObjectStore, StoredObject, cache::BufferPool};
     use rtdb_types::{Iid, Interval, PhysicalObjectPublication, PhysicalObjectVersion, S3ObjectNamespace, TableRef, Timestamp};
 
-    use crate::ordered_index::{
+    use crate::{
         Definition,
         key::{Atom, Bucket},
         postings::KeyRow,

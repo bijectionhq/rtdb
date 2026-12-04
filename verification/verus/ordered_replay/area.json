@@ -7,8 +7,8 @@
     "--verify-root"
   ],
   "required_functions": {
-    "proof::coverage::classify_replay_block": "rust/crates/node/src/ordered_index/replay_coverage.rs",
-    "proof::coverage::replay_complete": "rust/crates/node/src/ordered_index/replay_coverage.rs",
+    "proof::coverage::classify_replay_block": "rust/crates/ordered-index/src/replay_coverage.rs",
+    "proof::coverage::replay_complete": "rust/crates/ordered-index/src/replay_coverage.rs",
     "proof::cannot_skip_an_adopted_block": "verification/verus/ordered_replay/proof.rs",
     "proof::nonempty_block_requires_its_adopted_count": "verification/verus/ordered_replay/proof.rs",
     "proof::a_matching_total_cannot_substitute_for_the_inventory": "verification/verus/ordered_replay/proof.rs"
@@ -18,14 +18,14 @@
       "defect": "An empty replay block can skip a recorded nonempty block.",
       "mutate": [
         {
-          "file": "rust/crates/node/src/ordered_index/replay_coverage.rs",
+          "file": "rust/crates/ordered-index/src/replay_coverage.rs",
           "find": "if rows == 0 && block < expected_block =>",
           "replace": "if rows == 0 && block <= expected_block =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/node/src/ordered_index/replay_coverage.rs",
+          "file": "rust/crates/ordered-index/src/replay_coverage.rs",
           "function": "classify_replay_block",
           "category": "postcondition not satisfied"
         }
@@ -35,14 +35,14 @@
       "defect": "An observed block substitutes another event count for the adopted one.",
       "mutate": [
         {
-          "file": "rust/crates/node/src/ordered_index/replay_coverage.rs",
+          "file": "rust/crates/ordered-index/src/replay_coverage.rs",
           "find": "(block, rows) == (expected_block, expected_rows)",
           "replace": "block == expected_block"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/node/src/ordered_index/replay_coverage.rs",
+          "file": "rust/crates/ordered-index/src/replay_coverage.rs",
           "function": "classify_replay_block",
           "category": "postcondition not satisfied"
         }
@@ -52,14 +52,14 @@
       "defect": "A matching aggregate count authorizes publication with an unconsumed adopted block.",
       "mutate": [
         {
-          "file": "rust/crates/node/src/ordered_index/replay_coverage.rs",
+          "file": "rust/crates/ordered-index/src/replay_coverage.rs",
           "find": "    exhausted && observed == expected",
           "replace": "    observed == expected"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/node/src/ordered_index/replay_coverage.rs",
+          "file": "rust/crates/ordered-index/src/replay_coverage.rs",
           "function": "replay_complete",
           "category": "postcondition not satisfied"
         }

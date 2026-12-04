@@ -8,6 +8,7 @@ use rtdb_format::{PublishRecord, database::proto::{DatabaseConfig, database_conf
 use rtdb_index::{DerivedPublisher, PartitionState, catalog::{BoundedCatalog, Decision, PageCache}, fold_meta::FoldMetaLimits};
 use rtdb_maintenance::{ArtefactDriver, ArtefactHandle, CatalogSource, CollectionObserver, CompactionDriver, CompactionExecutor, CompactionHandle, CompactionJob, CompactionPublisher, CycleDriver, CycleHandle, CycleWorker, SegmentCompactor};
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactKind, SnapshotSource};
+use rtdb_ordered_index::OrderedIndexMaintenance;
 use rtdb_replication::{PartitionLogs, ProgressMonitor, ReplicationDriver, ReplicationHandle, Role, TermHandle};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_storage::{HeldView, IoRegion, ObjectStore, cache::{BufferPool, CacheBudget}};
@@ -16,8 +17,6 @@ use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, ReplicaPosition, Result, 
 use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard, Semaphore, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
-
-use crate::ordered_index::OrderedIndexMaintenance;
 
 use crate::{Clock, DatabaseCatalog, ExternalSource, ExternalSourceFactory, ExternalSources, NodeOptions, REPLICA_BEHIND, ReplicaReadIndex, ResourceDriver, ResourceFactory, catalog::{CatalogCommand, CatalogEffects}};
 

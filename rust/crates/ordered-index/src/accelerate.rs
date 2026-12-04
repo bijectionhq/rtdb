@@ -39,7 +39,7 @@ const BATCH_ROWS: usize = 128;
 const MAX_CANDIDATES: usize = 16_384;
 const MAX_OWNED_REPLAY_ROWS: i64 = 4_096;
 
-pub(crate) struct OrderedIndexAccelerator;
+pub struct OrderedIndexAccelerator;
 
 async fn collect_candidates(request: &ScanRequest<'_>) -> Result<Option<OrderedIidBuffer>> {
     let Some(OrderedScan::Payload { mut candidates, .. }) = exact(request, None, &[]).await? else {
@@ -1020,7 +1020,7 @@ async fn rank_owned_range(
     Ok((count, measure))
 }
 
-pub(crate) enum RowBounds<'a> {
+pub enum RowBounds<'a> {
     Leading {
         lower: Option<&'a rtdb_types::Value>,
         upper: Option<&'a rtdb_types::Value>,

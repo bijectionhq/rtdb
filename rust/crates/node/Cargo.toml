@@ -32,8 +32,6 @@ arrow-select.workspace = true
 base64.workspace = true
 bytes.workspace = true
 sha2.workspace = true
-ring = "0.17"
-hex = "0.4"
 stacker.workspace = true
 rtdb-auth.workspace = true
 rtdb-types.workspace = true
@@ -43,6 +41,7 @@ rtdb-format.workspace = true
 rtdb-storage.workspace = true
 rtdb-store = { path = "../store" }
 rtdb-index.workspace = true
+rtdb-ordered-index.workspace = true
 rtdb-trie.workspace = true
 rtdb-temporal.workspace = true
 rtdb-plan.workspace = true

@@ -229,7 +229,7 @@
     }
   },
   "ordered_replay": {
-    "rust/crates/node/src/ordered_index/replay_coverage.rs": {
+    "rust/crates/ordered-index/src/replay_coverage.rs": {
       "classify_replay_block": "RTDB.Link.OrderedReplayModel.classifyBlock",
       "replay_complete": "RTDB.Link.OrderedReplayModel.inventoryCovered"
     }

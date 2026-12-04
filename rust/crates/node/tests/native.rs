@@ -9,6 +9,7 @@ use rtdb_columnar::read_value;
 use rtdb_format::database::proto::{DatabaseConfig, LocalLog, LocalStorage, database_config};
 use rtdb_maintenance::CollectionObserver;
 use rtdb_node::*;
+use rtdb_ordered_index::{OwnedCountRequest, OwnedKeyBound, OwnedRangePage, OwnedRangeRequest};
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
@@ -1182,10 +1183,10 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
     ]);
     let lower = key(10, 1);
     let upper = key(20, 3);
-    let empty_count = || rtdb_node::OwnedCountRequest {
+    let empty_count = || OwnedCountRequest {
         lower: Some(OwnedKeyBound::Values(&lower)), upper: Some(OwnedKeyBound::Values(&upper)), valid_at: Timestamp(10),
     };
-    let request = rtdb_node::OwnedRangeRequest {
+    let request = OwnedRangeRequest {
         lower: Some(OwnedKeyBound::Values(&lower)), upper: Some(OwnedKeyBound::Values(&upper)), after: None, descending: false, limit: 1,
     };
     let page = empty.range_page_by_key(&relation, &path, request).await.unwrap();
@@ -1197,7 +1198,7 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
         ("priority".into(), Value::Utf8("10".into())),
         ("_id".into(), Value::I64(1)),
     ]);
-    let request = rtdb_node::OwnedCountRequest {
+    let request = OwnedCountRequest {
         lower: Some(OwnedKeyBound::Values(&malformed)), upper: Some(OwnedKeyBound::Values(&upper)), valid_at: Timestamp(10),
     };
     assert_eq!(empty.count_range(&relation, &path, request).await.err().unwrap().code, "rtdb.owned/range-bound");
@@ -1237,7 +1238,7 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
     };
     let write = writer.state_mut().execute_tx(vec![correction], AutonomousTxOptions::default()).await.unwrap();
     assert!(write.committed(), "{:?}", write.error());
-    let open_count = || rtdb_node::OwnedCountRequest {
+    let open_count = || OwnedCountRequest {
         lower: None, upper: None, valid_at: Timestamp(10),
     };
     let held = writer.open_owned_read().await.unwrap();
@@ -1271,7 +1272,7 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
     let lower = key(10, 1);
     let upper = key(20, 3);
     for (valid_at, expected) in [(9, 2), (10, 1), (19, 1), (20, 2)] {
-        let request = rtdb_node::OwnedCountRequest {
+        let request = OwnedCountRequest {
             lower: Some(OwnedKeyBound::Values(&lower)), upper: Some(OwnedKeyBound::Values(&upper)), valid_at: Timestamp(valid_at),
         };
         let (result, witness) = held.count_range_observed(&relation, &path, request).await.unwrap();
@@ -1281,7 +1282,7 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
         assert_eq!(result.valid_at, Timestamp(valid_at));
     }
     for (descending, after, next) in [(false, key(10, 1), 2), (true, key(10, 2), 1)] {
-        let request = rtdb_node::OwnedRangeRequest {
+        let request = OwnedRangeRequest {
             lower: Some(OwnedKeyBound::Values(&lower)), upper: Some(OwnedKeyBound::Values(&upper)),
             after: Some(OwnedKeyBound::Values(&after)), descending, limit: 1,
         };
@@ -1298,7 +1299,7 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
     ).await.unwrap().unwrap();
     for cut in [&held, &old] {
         let valid = Timestamp(10);
-        let request = rtdb_node::OwnedRangeRequest {
+        let request = OwnedRangeRequest {
             lower: Some(OwnedKeyBound::Values(&lower)), upper: Some(OwnedKeyBound::Values(&upper)),
             after: None, descending: false, limit: 1,
         };
@@ -1309,7 +1310,7 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
             rtdb_columnar::read_value(page.schema.field(1), batch.batch().column(1).as_ref(), 0).unwrap(),
             Value::I64(1),
         );
-        let request = rtdb_node::OwnedCountRequest {
+        let request = OwnedCountRequest {
             lower: Some(OwnedKeyBound::Values(&lower)), upper: Some(OwnedKeyBound::Values(&upper)), valid_at: valid,
         };
         let result = cut.count_range_at_system(&relation, &path, request, selected).await.unwrap();

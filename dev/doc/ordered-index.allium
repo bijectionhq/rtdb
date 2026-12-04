@@ -1,7 +1,7 @@
 -- allium: 3
 -- Ordered secondary indexes over resolved table events.
 -- Table events and capture follow db.allium and allium/live-index.allium.
--- See rust/crates/node/src/ordered_index.
+-- See rust/crates/ordered-index/src.
 
 entity Definition {
     identity: String

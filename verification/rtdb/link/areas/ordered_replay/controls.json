@@ -1,21 +1,21 @@
 [
   {
     "name": "empty_block_skips_pending_coordinate",
-    "file": "rust/crates/node/src/ordered_index/replay_coverage.rs",
+    "file": "rust/crates/ordered-index/src/replay_coverage.rs",
     "find": "block < next.unwrap().0",
     "replace": "block <= next.unwrap().0",
     "theorem": "link_classify_replay_block"
   },
   {
     "name": "accepts_another_row_count_at_the_pending_coordinate",
-    "file": "rust/crates/node/src/ordered_index/replay_coverage.rs",
+    "file": "rust/crates/ordered-index/src/replay_coverage.rs",
     "find": "next == Some((block, Some(rows)))",
     "replace": "next.is_some() && next.unwrap().0 == block",
     "theorem": "link_classify_replay_block"
   },
   {
     "name": "matching_total_ignores_pending_blocks",
-    "file": "rust/crates/node/src/ordered_index/replay_coverage.rs",
+    "file": "rust/crates/ordered-index/src/replay_coverage.rs",
     "find": "ensures out == (exhausted && observed == expected)",
     "replace": "ensures out == (observed == expected)",
     "theorem": "link_replay_complete"

@@ -23,14 +23,14 @@ use super::{
     tree::{AddressRef, Root, Tree},
 };
 
-pub(crate) struct OrderedIndexMaintenance {
+pub struct OrderedIndexMaintenance {
     database: String,
     storage: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
 }
 
 impl OrderedIndexMaintenance {
-    pub(crate) fn new(
+    pub fn new(
         database: String,
         storage: Arc<BufferPool>,
         memory: Arc<MemoryBudget>,
@@ -43,7 +43,7 @@ impl OrderedIndexMaintenance {
     }
 
     /// Refreshes every index in force in `read`, a read of `snapshot` through the read law.
-    pub(crate) async fn refresh(
+    pub async fn refresh(
         &self,
         snapshot: &Snapshot,
         read: &DatabaseSnapshot,
@@ -907,7 +907,7 @@ mod tests {
 
     #[tokio::test]
     async fn declined_retention_replays_exact_page_ranges_with_the_same_erasure_cut() -> Result<()> {
-        use crate::ordered_index::{key::AtomRef, tree::{Address, IndexRevision, Link}};
+        use crate::{key::AtomRef, tree::{Address, IndexRevision, Link}};
         use rtdb_format::ipc::ArrowFile;
         use rtdb_types::{LogicalType, ScalarType, StructFields, Value};
         use std::sync::atomic::{AtomicBool, Ordering};

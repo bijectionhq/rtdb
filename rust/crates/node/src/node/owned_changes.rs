@@ -10,7 +10,7 @@ use rtdb_types::{
     OwnedRelation, Result, Timestamp, TransactionKey, TxId, Value, change_feed_uncovered,
 };
 
-use crate::ordered_index::OwnedPathColumns;
+use rtdb_ordered_index::OwnedPathColumns;
 
 use super::{
     OwnedChangePage, OwnedReadSession, OwnedVersion, OwnedVersionOrder, OwnedVersionPage,
@@ -530,7 +530,7 @@ impl OwnedReadSession {
         }
         let prior = self.root_cut_context(relation, id, publication, true).await?;
         let accepted = self.root_cut_context(relation, id, publication, false).await?;
-        crate::ordered_index::stable_owned_path_columns(&prior, &accepted, &self.owner, relation, path).await
+        rtdb_ordered_index::stable_owned_path_columns(&prior, &accepted, &self.owner, relation, path).await
     }
 
     /// Resolve local winners on both sides of one certified world commit.
@@ -555,7 +555,7 @@ impl OwnedReadSession {
         let context = self.relation_context(relation)?;
         let prior = context.with_owned_system_cut(before, &context.cancellation)?;
         let accepted = context.with_owned_system_cut(group, &context.cancellation)?;
-        let columns = crate::ordered_index::stable_owned_path_columns(&prior, &accepted, &self.owner, relation, path).await?;
+        let columns = rtdb_ordered_index::stable_owned_path_columns(&prior, &accepted, &self.owner, relation, path).await?;
         Ok((before, columns))
     }
 
@@ -1165,8 +1165,8 @@ pub async fn archived_path_touch_at_cut(
     let prior = context.with_owned_system_cut(before, &context.cancellation)?;
     let accepted = context.with_owned_system_cut(group, &context.cancellation)?;
     let selected = context.with_owned_system_cut(selected, &context.cancellation)?;
-    crate::ordered_index::stable_owned_path_columns(&prior, &accepted, owner, relation, path).await?;
-    crate::ordered_index::stable_owned_path_columns(&accepted, &selected, owner, relation, path).await
+    rtdb_ordered_index::stable_owned_path_columns(&prior, &accepted, owner, relation, path).await?;
+    rtdb_ordered_index::stable_owned_path_columns(&accepted, &selected, owner, relation, path).await
 }
 
 /// Pages a single Root address in a caller-admitted, pinned archive generation.

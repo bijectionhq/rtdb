@@ -47,6 +47,7 @@ MAP = {
     'rtdb-expr': ('fold', 4, 'scalar expression kernels'),
     'rtdb-sql': ('fold', 4, 'SQL front end'),
     'rtdb-query': ('fold', 5, 'read: scans, operators, cursors'),
+    'rtdb-ordered-index': ('fold', 6, 'ordered secondary-index replay, seek and inventory'),
     'rtdb-search': ('fold', 6, 'full-text search artefacts'),
     'rtdb-vector': ('fold', 6, 'vector search artefacts'),
     'rtdb-spatial': ('fold', 6, 'spatial artefacts'),

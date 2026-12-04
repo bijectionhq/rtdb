@@ -12,7 +12,7 @@ use super::{
 };
 
 /// Totals only requested Root tables from the held owner's protected path catalog.
-pub(crate) async fn owned_file_bytes(
+pub async fn owned_file_bytes(
     context: &Arc<QueryContext>,
     database_name: &str,
     owner: &str,
@@ -57,7 +57,7 @@ async fn checkpoint_file_bytes(
     Ok(Some((manifest.through, i64::try_from(bytes).map_err(format_error)?)))
 }
 
-pub(crate) struct Inventory;
+pub struct Inventory;
 
 #[async_trait::async_trait]
 impl OrderedIndexInventory for Inventory {

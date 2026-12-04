@@ -601,7 +601,7 @@ Defining a search, vector, spatial, or ordered index adds artefacts and table-bl
 - `RC/search/src/`
 - `RC/vector/src/`
 - `RC/spatial/src/`
-- `RC/node/src/ordered_index/`
+- `RC/ordered-index/src/`
 - `RC/maintenance/src/artefact.rs`
 - `RC/query/src/accelerate.rs`
 - `RC/query/src/rank_cutoff.rs`

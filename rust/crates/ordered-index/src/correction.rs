@@ -177,7 +177,7 @@ mod tests {
     use rtdb_columnar::MemoryBudget;
 
     use super::*;
-    use crate::ordered_index::{
+    use crate::{
         key::{Atom, Bucket},
         postings::{Postings, Tuple},
         tree::{AddressRef, encode_leaf},

@@ -22,7 +22,6 @@ MODULES = {
     # keys
     'storage::sealing': 'keys', 'store::keys': 'keys', 'store::token_keys': 'keys', 'format::envelope': 'keys',
     # fold
-    'node::ordered_index': 'fold',
     'types::owned_world': 'fold', 'types::owned_schema': 'fold', 'types::owned_changes': 'fold', 'types::fixed_range': 'fold',
     # writer
     'db': 'writer', 'store::objects': 'writer', 'types::placed_attempt': 'writer', 'types::assertion': 'writer',

@@ -86,7 +86,7 @@ impl OwnedReadSession {
                 ordered_index_bytes: None,
             });
         }
-        let ordered = crate::ordered_index::owned_file_bytes(&context, &self.database, &self.owner, &mut totals);
+        let ordered = rtdb_ordered_index::owned_file_bytes(&context, &self.database, &self.owner, &mut totals);
         let measured = tokio::time::timeout(Duration::from_secs(2),
             context.reading(ordered)).await;
         if matches!(measured, Ok(Ok(()))) {

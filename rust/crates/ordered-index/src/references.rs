@@ -409,7 +409,7 @@ mod tests {
     use rtdb_types::EntityId;
 
     use super::*;
-    use crate::ordered_index::{ipc, key::Atom, postings::KeyRow};
+    use crate::{ipc, key::Atom, postings::KeyRow};
 
     #[test]
     fn arrow_posting_fences_share_reserved_bytes_without_changing_full_identities() {
