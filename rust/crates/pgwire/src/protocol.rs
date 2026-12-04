@@ -2079,7 +2079,7 @@ mod tests {
         let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| rtdb_session::auth::SystemClock.now()));
         let database = uuid::Uuid::from_u128(0x5047_5749_5245);
         cell.create(database).await;
-        let multi = Arc::new(rtdb_node::MultiServing::new(cell.writer(database, 1).await, Arc::clone(&cell.memory)));
+        let multi = Arc::new(rtdb_session::serving::MultiServing::new(cell.writer(database, 1).await, Arc::clone(&cell.memory)));
         let permit = node.try_reserve_placed_open().unwrap().expect("a fresh placed node has an open slot");
         let placement = rtdb_node::ApplicationPlacement { installation: database, directory_epoch: 1, segment: 0 };
         node.attach_multi("xtdb".to_owned(), multi, placement, permit).await.unwrap();

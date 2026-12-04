@@ -683,7 +683,7 @@ pub fn new(storage: DomainStorage, directory: Arc<dyn WorkerDirectory>, tls: Arc
 // rtdb_host::domain (landed): the ledger cipher is derived inside storage, from the domain KeyService
 pub async fn domain_storage(configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>, cache: Option<&Arc<DiskCache>>) -> Result<rtdb_writer::DomainStorage>;
 
-// rtdb_node::MultiServing (landed)
+// rtdb_session::serving::MultiServing (landed)
 pub fn database(&self) -> &Arc<tokio::sync::Mutex<MultiDatabase>>;
 pub async fn park(&self) -> Result<Parked>;                                            // stops the job loop, then parks
 pub async fn shutdown_writer(&self) -> Result<()>;                                     // stops the job loop and the writer

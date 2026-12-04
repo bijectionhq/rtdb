@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/node/src/multi_serving.rs"
+        "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
         "the Multi feed reads and unmasks each page on its selected head": "(?s)impl Feed for MultiServing\\s*\\{(?:(?!\\n\\}).)*?request\\.poll_attachment\\(self\\.watch_applied\\(\\),\\s*\\|\\|\\s*self\\.runtime_now\\(\\),\\s*cancellation,\\s*interrupted,\\s*\\|\\|\\s*async move\\s*\\{\\s*let head = self\\.current_head\\(\\)\\.await\\?;\\s*let mut page = change_page\\(self\\.change_source\\(&head\\),\\s*request\\)\\.await\\?;\\s*if let Some\\(scan\\) = CustodyScan::at\\(&head,\\s*self\\.tokens\\.custody_vault\\(\\)\\)\\s*\\{\\s*scan\\.open_changes\\(&mut page\\)\\.await\\?;",

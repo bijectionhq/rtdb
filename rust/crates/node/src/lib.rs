@@ -11,9 +11,7 @@ mod metrics;
 
 pub use config::*;
 pub use database::{ApplicationPlacement, Database};
-mod multi_serving;
-pub use rtdb_writer::ReclaimedKeys;
-pub use multi_serving::{MultiFollower, MultiServing, MultiWriteAdmission, MultiWriteRoute};
+mod held_query_delivery;
 pub use node::{SearchFileFormat, default_artefact_kinds};
 pub use node::PlacedOpenPermit;
 pub use node::{NativeSessionService, Node, NodeDriver, NodeServices};

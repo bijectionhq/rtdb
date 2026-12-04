@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/node/src/multi_serving.rs"
+        "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
         "the adapter routes erasure under the selected writer lock": "async\\s+fn\\s+erase_rows\\(&self,\\s*request:\\s*rtdb_tx::adapter::EraseRows,\\s*_cancellation:\\s*&CancellationToken\\)\\s*->\\s*Result<rtdb_tx::adapter::ErasedRows>\\s*\\{\\s*self\\.serve\\(async\\s*\\{\\s*self\\.database\\.lock\\(\\)\\.await\\.erase_rows\\(request\\)\\.await\\s*\\}\\)\\.await\\s*\\}"

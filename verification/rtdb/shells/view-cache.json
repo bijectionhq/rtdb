@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/node/src/multi_serving.rs"
+        "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
         "the serving buffer pool comes from the same resident database": "(?s)pub fn new\\(database: MultiDatabase, memory: Arc<MemoryBudget>\\) -> Self \\{\\s*let clock = database\\.runtime_clock\\(\\);\\s*let buffers = database\\.buffers\\(\\);(?:(?!\\n    \\}).)*?let database = Arc::new\\(Mutex::new\\(database\\)\\);(?:(?!\\n    \\}).)*?Self \\{\\s*clock,\\s*database_id,\\s*tokens,\\s*features,\\s*database,\\s*storage: buffers,",
@@ -87,7 +87,7 @@
     },
     {
       "paths": [
-        "rust/crates/node/src/multi_serving.rs"
+        "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
         "the Multi driver provides its writer role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn writer\\(&self\\) -> Option<&dyn Writer> \\{ Some\\(self\\) \\}",

@@ -38,9 +38,6 @@ rtdb-query.workspace = true
 rtdb-query-scan.workspace = true
 rtdb-tx.workspace = true
 rtdb-resolve.workspace = true
-rtdb-erasure.workspace = true
-rtdb-writer.workspace = true
-rtdb-log.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-spatial.workspace = true
 rtdb-vector.workspace = true
@@ -59,6 +56,9 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-log.workspace = true
+rtdb-erasure.workspace = true
+rtdb-writer.workspace = true
 parking_lot.workspace = true
 rtdb-host.workspace = true
 rtdb-store.workspace = true

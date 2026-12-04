@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, net::IpAddr, sync::{Arc, Weak}, tim
 
 use async_trait::async_trait;
 use rtdb_fold::store::{StoreChangedKeys, StoreChanges};
-use rtdb_session::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer, change_page};
+use crate::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer, change_page};
 use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, Parked, ReclaimedKeys, Role, WritePipeline};
@@ -24,79 +24,13 @@ use tokio::{sync::Mutex, time::Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use rtdb_session::serving::{AttachmentHealth, Custody, Health, Lifecycle, ServingDriver, StoreSurface, TimedStore};
+use crate::serving::{AttachmentHealth, Custody, Health, Lifecycle, ServingDriver, StoreSurface, TimedStore};
 use rtdb_writer::{StoreReadTurn, TimedStoreAppend, TimedStoreReceipt};
-use rtdb_session::{Adapter, AdapterLifecycle, CustodyScan, FollowerStoreDelivery, MultiFollowerProgress, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_plain_follower, require_unlabelled_store};
-
-use rtdb_cell::LocalCatalog;
-use crate::Database;
+use crate::{Adapter, AdapterLifecycle, CustodyScan, FollowerStoreDelivery, MultiFollowerProgress, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_plain_follower, require_unlabelled_store};
 
 use rtdb_writer::{IngestActivity, run_source_ingest};
-use rtdb_session::FreshViewCoalescer;
+use crate::FreshViewCoalescer;
 use rtdb_writer::WriterWorkGate;
-
-pub(crate) struct MultiSqlDelivery {
-    pub(crate) clock: &'static dyn rtdb_types::HostClock,
-    pub(crate) catalog: Arc<LocalCatalog<Database>>,
-    pub(crate) name: String,
-    pub(crate) attachment: Weak<Database>,
-    /// The placement the producing attachment continued.
-    pub(crate) token: Arc<rtdb_cell::PlacementToken>,
-    pub(crate) groups: BTreeSet<CustodyGroupId>,
-    /// What the read delivers under, where it holds a snapshot of rows.
-    pub(crate) inflight: Option<InflightBasis>,
-}
-
-impl MultiSqlDelivery {
-    /// The attachment that delivers: the producing one while it is current, or the one a reopen replaced it with in
-    /// the same placement, waited for up to [`rtdb_session::REOPEN_WAIT`]. A roll changes neither masking nor custody, which
-    /// production bound; any other attachment, or none, is refused.
-    async fn delivering(&self) -> Result<Arc<Database>> {
-        if let Some(attachment) = self.attachment.upgrade()
-            && self.catalog.with_current_attachment(&attachment, || Ok(())).is_ok()
-        {
-            return Ok(attachment);
-        }
-        let token = &self.token;
-        let deadline = Instant::from_std(self.clock.runtime_now()) + rtdb_session::REOPEN_WAIT;
-        loop {
-            if let Ok(current) = self.catalog.database(&self.name)
-                && current.placement_token().continues(token)
-            {
-                return Ok(current);
-            }
-            if !self.catalog.reopen_settled(&self.name, deadline).await { return Err(interrupted()); }
-        }
-    }
-}
-
-#[async_trait]
-impl rtdb_query::QueryDeliveryGuard for MultiSqlDelivery {
-    async fn check(&self, cancellation: &CancellationToken) -> Result<()> {
-        let attachment = self.delivering().await?;
-        self.catalog.with_current_attachment(&attachment, || Ok(()))?;
-        let driver = attachment.serving_driver();
-        driver.check_read_delivery(None, &self.groups, cancellation).await?;
-        if let Some(basis) = &self.inflight { driver.check_erased_since(basis, cancellation).await?; }
-        self.catalog.with_current_attachment(&attachment, || Ok(()))
-    }
-
-    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_keys::storage::sealing::ReleasePermit>> {
-        let attachment = self.delivering().await?;
-        self.catalog.with_current_attachment(&attachment, || Ok(()))?;
-        let driver = attachment.serving_driver();
-        let permit = driver.release_read(None, &self.groups, cancellation).await?;
-        if let Some(basis) = &self.inflight { driver.check_erased_since(basis, cancellation).await?; }
-        self.catalog.with_current_attachment(&attachment, || Ok(permit))
-    }
-}
-
-#[async_trait]
-impl rtdb_keys::storage::sealing::PlaintextReleaseCheck for MultiSqlDelivery {
-    async fn require_current(&self) -> Result<()> {
-        rtdb_query::QueryDeliveryGuard::check(self, &CancellationToken::new()).await
-    }
-}
 
 pub struct MultiServing {
     clock: &'static dyn rtdb_types::HostClock,
@@ -151,7 +85,7 @@ impl MultiFollower {
                 let at = self.confirmed(at).await?;
                 let head = self.follower_head().await?;
                 let selected = cut::resolve(&head, &self.serving.storage, at).await?;
-                let page = rtdb_session::store_page(&head, &self.serving.storage, selected, &read).await?;
+                let page = crate::store_page(&head, &self.serving.storage, selected, &read).await?;
                 self.serving.database.lock().await
                     .check_follower_store_basis(&self.owner, page.cut.basis, std::slice::from_ref(&read.range)).await?;
                 let delivery = FollowerStoreDelivery::new(page.cut.basis, &self.owner);
@@ -164,7 +98,7 @@ impl MultiFollower {
         &self, reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send),
         at: At, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<(Vec<StorePage>, Option<FollowerStoreDelivery>)> {
-        rtdb_session::read_follower_store_batch(reads, at, |read, at| {
+        crate::read_follower_store_batch(reads, at, |read, at| {
             self.read_store(read, at, now, cancellation)
         }).await
     }
@@ -325,7 +259,7 @@ impl MultiServing {
                 let head = self.current_head().await?;
                 require_unlabelled_store(&head.meta)?;
                 let floor = Basis::new(self.database_id, head.meta.store().history_floor());
-                let page = rtdb_session::changed_store_keys(&head, &self.storage, &self.memory, changes, floor).await?;
+                let page = crate::changed_store_keys(&head, &self.storage, &self.memory, changes, floor).await?;
                 Ok(page)
             }).await.ok_or_else(interrupted)?
         }).await
@@ -362,7 +296,7 @@ impl MultiServing {
         Ok(self)
     }
 
-    pub(crate) fn placement_budget(&self) -> Option<(&Arc<MemoryBudget>, &Arc<rtdb_query::QueryCpu>)> {
+    pub fn placement_budget(&self) -> Option<(&Arc<MemoryBudget>, &Arc<rtdb_query::QueryCpu>)> {
         self.placement_cpu.as_ref().map(|cpu| (&self.memory, cpu))
     }
 
@@ -869,7 +803,7 @@ impl ServingDriver for MultiServing {
             let started = self.runtime_now();
             if !groups.is_empty() {
                 let head = self.current_head().await?;
-                rtdb_session::check_custody_delivery(&head.meta, &self.tokens.custody_vault(), groups).await?;
+                crate::check_custody_delivery(&head.meta, &self.tokens.custody_vault(), groups).await?;
             }
             if work.is_none() && writer.is_none() { return Ok(None); }
             let deadline = started + rtdb_keys::storage::sealing::PLAINTEXT_DELIVERY_WINDOW;
@@ -985,7 +919,7 @@ impl Workload for MultiServing {
                     _ => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-ahead",
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
                 };
-                let selected = rtdb_session::cut::exact(&head, &self.storage, basis).await?;
+                let selected = crate::cut::exact(&head, &self.storage, basis).await?;
                 let snapshot = cut::read(&head, selected, &source.reads).await?;
                 Ok(QueryView {
                     snapshot,
@@ -1038,8 +972,8 @@ impl WorkloadFeed for MultiServing {
 #[async_trait]
 impl AdapterReader for MultiServing {
     async fn adapter_read(
-        &self, ranges: Vec<rtdb_session::AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
-    ) -> Result<(rtdb_session::AdapterRows, Arc<rtdb_keys::storage::sealing::PlaintextView>)> {
+        &self, ranges: Vec<crate::AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
+    ) -> Result<(crate::AdapterRows, Arc<rtdb_keys::storage::sealing::PlaintextView>)> {
         use rtdb_keys::storage::{HeldView, IoRegion, ReadLease, sealing::{PLAINTEXT_DELIVERY_WINDOW, PlaintextView}};
 
         self.serve(async {
@@ -1054,7 +988,7 @@ impl AdapterReader for MultiServing {
                 ).await?;
                 PlaintextView::track_protected_cut(held.clone(), lease.clone())?;
                 IoRegion::reading(held, IoRegion::leased(Some(lease), async {
-                    let mut rows = rtdb_session::read_adapter_ranges(&head, &self.storage, &ranges, at).await?;
+                    let mut rows = crate::read_adapter_ranges(&head, &self.storage, &ranges, at).await?;
                     let position = rows.cut.basis.position();
                     if evidence && position > 0 {
                         rows.frame_digest = Some(self.database.lock().await.write_view().adapter_frame_digest(position).await?);
@@ -1067,11 +1001,11 @@ impl AdapterReader for MultiServing {
     }
 
     async fn adapter_changes(
-        &self, request: rtdb_session::AdapterChangesRequest, _cancellation: &CancellationToken,
-    ) -> Result<rtdb_session::AdapterChanges> {
+        &self, request: crate::AdapterChangesRequest, _cancellation: &CancellationToken,
+    ) -> Result<crate::AdapterChanges> {
         self.serve(async {
             let head = self.current_head().await?;
-            rtdb_session::read_adapter_changes(&head, &self.storage, &request).await
+            crate::read_adapter_changes(&head, &self.storage, &request).await
         }).await
     }
 
@@ -1195,7 +1129,7 @@ impl StoreSurface for MultiServing {
                 require_unlabelled_store(&head.meta)?;
                 let selected = cut::resolve(&head, &self.storage, at).await?;
                 self.database.lock().await.store_retention().require_store_basis_retained(selected.basis)?;
-                rtdb_session::store_page(&head, &self.storage, selected, &read).await
+                crate::store_page(&head, &self.storage, selected, &read).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1242,7 +1176,7 @@ impl StoreSurface for MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
-                rtdb_session::store_size_snapshot(&head, &self.storage).await
+                crate::store_size_snapshot(&head, &self.storage).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1289,7 +1223,7 @@ impl Custody for MultiServing {
                 let head = self.current_head().await?;
                 let vault = self.tokens.custody_vault().with_origins(head.meta.custody().origins());
                 for &group in groups { vault.check_readable(group).await?; }
-                rtdb_session::serving::custody_release::check_release_cut(self, &head, writer, groups, rtdb_session::auth::Clock::now(&self.clock), cancellation).await
+                crate::serving::custody_release::check_release_cut(self, &head, writer, groups, crate::auth::Clock::now(&self.clock), cancellation).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1455,8 +1389,8 @@ mod tests {
 
     use super::*;
     use rtdb_testkit::placed::{FixedWitnesses, TestCell};
-    use rtdb_session::cut::Reads;
-    use rtdb_session::{ChangeImages, ChangeKind};
+    use crate::cut::Reads;
+    use crate::{ChangeImages, ChangeKind};
 
     fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {
         Transact {
@@ -2948,7 +2882,7 @@ mod tests {
             raw.delete(key).await.unwrap();
         }
         let mut attempts = 0;
-        let read = rtdb_session::restart::on_newest_root(|| {
+        let read = crate::restart::on_newest_root(|| {
             attempts += 1;
             let stale = stale.take();
             let (writer, cell, cancellation) = (&writer, &cell, &cancellation);
@@ -3174,11 +3108,11 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let driver = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
-        let ranges = vec![rtdb_session::AdapterRange {
+        let ranges = vec![crate::AdapterRange {
             table: TableRef::new("public", "bytes"), start: Vec::new(), end: None, after: None, reverse: false, limit: None,
         }];
         let (read, view) = driver.adapter_read(ranges, None, true, &CancellationToken::new()).await.unwrap();
-        assert_eq!(read.ranges, vec![rtdb_session::AdapterPage { rows: vec![], resume: None }]);
+        assert_eq!(read.ranges, vec![crate::AdapterPage { rows: vec![], resume: None }]);
         let grant = view.grant().await.unwrap();
         assert!(grant.is_bounded());
         grant.check().unwrap();
@@ -3224,14 +3158,14 @@ mod tests {
         (cell, driver)
     }
 
-    fn byte_range(start: &[u8], end: Option<&[u8]>, after: Option<&[u8]>, reverse: bool, limit: usize) -> rtdb_session::AdapterRange {
-        rtdb_session::AdapterRange {
+    fn byte_range(start: &[u8], end: Option<&[u8]>, after: Option<&[u8]>, reverse: bool, limit: usize) -> crate::AdapterRange {
+        crate::AdapterRange {
             table: TableRef::new("public", "bytes"), start: start.to_vec(), end: end.map(<[u8]>::to_vec),
             after: after.map(<[u8]>::to_vec), reverse, limit: std::num::NonZeroUsize::new(limit),
         }
     }
 
-    fn page_keys(page: &rtdb_session::AdapterPage) -> Vec<Vec<u8>> {
+    fn page_keys(page: &crate::AdapterPage) -> Vec<Vec<u8>> {
         page.rows.iter().map(|(key, _, _)| key.clone()).collect()
     }
 
@@ -3297,7 +3231,7 @@ mod tests {
             let resume = (limit > 0 && expected.len() > limit).then(|| expected[limit - 1].0.clone());
             if limit > 0 { expected.truncate(limit); }
             let (read, _) = driver.adapter_read(vec![range.clone()], None, false, &cancel).await.unwrap();
-            assert_eq!(read.ranges[0], rtdb_session::AdapterPage { rows: expected, resume }, "{range:?}");
+            assert_eq!(read.ranges[0], crate::AdapterPage { rows: expected, resume }, "{range:?}");
         }
     }
 
@@ -3333,7 +3267,7 @@ mod tests {
     async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore() {
         use bytes::Bytes;
         use rtdb_tx::adapter;
-        use rtdb_session::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+        use crate::{AdapterChange, AdapterChanges, AdapterChangesRequest};
 
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({
@@ -3386,13 +3320,13 @@ mod tests {
         assert_eq!(scoped.len(), touches.len());
         assert!(scoped.iter().all(|touch| !touch.visible), "a scope that cannot read the unlabelled byte table sees none of its touches");
 
-        let range = rtdb_session::AdapterRange {
+        let range = crate::AdapterRange {
             table: table.clone(), start: Vec::new(), end: None, after: None, reverse: false, limit: None,
         };
         let (read, _) = driver.adapter_read(vec![range], None, true, &cancel).await.unwrap();
         assert!(read.frame_digest.is_some(), "the cut's frame digest is delivered as its evidence");
         let origins = read.ranges[0].rows.iter().map(|(key, _, origin)| (key.clone(), *origin)).collect::<Vec<_>>();
-        assert_eq!(origins, vec![(b"k".to_vec(), rtdb_session::AdapterOrigin { database: None, position: second.basis.position() })],
+        assert_eq!(origins, vec![(b"k".to_vec(), crate::AdapterOrigin { database: None, position: second.basis.position() })],
             "the visible version's own write position");
 
         driver.database.lock().await.forks().restore_to(first.system_time, None).await.unwrap();
@@ -3417,7 +3351,7 @@ mod tests {
     async fn adapter_changes_deliver_an_erase_that_hides_every_put_of_its_key_without_the_key() {
         use bytes::Bytes;
         use rtdb_tx::adapter;
-        use rtdb_session::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+        use crate::{AdapterChange, AdapterChanges, AdapterChangesRequest};
 
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({
@@ -3466,54 +3400,4 @@ mod tests {
             "a range of another key is told nothing");
     }
 
-    struct Placed;
-    impl rtdb_tx::TransactionAuthorization for Placed { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
-    impl rtdb_maintenance::CollectionObserver for Placed { fn table_failed(&self, _: Option<&rtdb_types::TableRef>, _: &Anomaly) {} }
-    impl rtdb_plan::CatalogUsers for Placed {
-        fn users(&self) -> Result<rtdb_observe::CatalogRows<rtdb_plan::CatalogUser>> { Ok(rtdb_observe::CatalogRows::new(Vec::new(), Arc::new(()))) }
-        fn is_superuser(&self, _: &str) -> bool { false }
-    }
-    impl rtdb_observe::CatalogMetrics for Placed {
-        fn metrics(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> { Ok(rtdb_observe::CatalogRows::new(Vec::new(), Arc::new(()))) }
-    }
-
-    /// Attaches a reader of `db_id` to `node` as `name`, as the head CAS to `version` installing `segment` placed it.
-    async fn attach(node: &crate::Node, cell: &TestCell, name: &str, db_id: Uuid, version: u64, segment: u128) -> Arc<Database> {
-        let serving = Arc::new(MultiServing::new(cell.reader(db_id).await, Arc::clone(&cell.memory)));
-        let permit = node.try_reserve_placed_open().unwrap().unwrap();
-        let placement = crate::ApplicationPlacement { installation: db_id, directory_epoch: version, segment };
-        node.attach_multi(name.into(), serving, placement, permit).await.unwrap()
-    }
-
-    #[tokio::test]
-    async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_placed_afresh() {
-        let services = crate::NodeServices::local(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed), &rtdb_metrics::ProcessClock);
-        let (node, driver) = crate::Node::open(crate::NodeOptions::default(), services)
-            .await.unwrap();
-        tokio::spawn(driver.run());
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let db_id = Uuid::from_u128(7);
-        cell.create(db_id).await;
-        let produced = attach(&node, &cell, "tenant", db_id, 2, 1).await;
-        let delivery = |attachment: &Arc<Database>| MultiSqlDelivery {
-            clock: node.runtime_clock(),
-            catalog: Arc::clone(node.catalog()), name: "tenant".into(), attachment: Arc::downgrade(attachment),
-            token: Arc::clone(attachment.placement_token()), groups: BTreeSet::new(), inflight: None,
-        };
-        let under_a = delivery(&produced);
-        assert!(Arc::ptr_eq(&under_a.delivering().await.unwrap(), &produced), "the producing attachment delivers while current");
-
-        let reopened = {
-            let _reopen = node.reopen("tenant");
-            node.detach_local("tenant".into()).await.unwrap();
-            attach(&node, &cell, "tenant", db_id, 3, 2).await
-        };
-        assert!(Arc::ptr_eq(&under_a.delivering().await.unwrap(), &reopened), "a reopen continues the placement it was produced in");
-
-        node.detach_local("tenant".into()).await.unwrap();
-        let placed_afresh = attach(&node, &cell, "tenant", db_id, 4, 3).await;
-        assert!(!placed_afresh.placement_token().continues(reopened.placement_token()));
-        assert_eq!(under_a.delivering().await.err().map(|error| error.code), Some("rtdb/request-cancelled".into()),
-            "an attachment placed afresh, as a park and a wake leave it, does not deliver what the old placement produced");
-    }
 }

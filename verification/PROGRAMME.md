@@ -187,7 +187,7 @@ The S3 adapter now executes and settles a removal addressed to an exact immutabl
 
 Multi checkpoint export records a named hold in the database's own history until release or until the folded keeper-witnessed lower bound reaches its expiry.
 The holder uses the requested expiry, capped at 35 days after the pinned time, and uses that cap when the request omits an expiry.
-While a pin holds, it bounds the history floor, the compaction horizon and the Store purge floor. [Pin fold](../rust/crates/fold/src/meta/fold_meta/pins.rs) · [Serving path](../rust/crates/node/src/multi_serving.rs)
+While a pin holds, it bounds the history floor, the compaction horizon and the Store purge floor. [Pin fold](../rust/crates/fold/src/meta/fold_meta/pins.rs) · [Serving path](../rust/crates/session/src/serving/multi.rs)
 The 35-day bound applies to history pins.
 A fork edge retains the child's borrowed files until it registers its own root or is disposed, while the parent can advance its history floor. [Pin scope decision](kernel/6-erasure.md)
 The CBOR manifest carries the read cap, the table definitions at that time, the current sealed file identities and key generations, and the observed erase position.
@@ -530,7 +530,7 @@ The keyring opener reports `rtdb/unit-key-missing` when its keyring is absent an
 A Multi read at an older cut receives `rtdb/erasure-pending` when a scanned table has a later erase and a file that still needs its rewrite. [Read admission](../rust/crates/session/src/cut.rs)
 The current Multi cases expect the erased row to be absent in a successful older-cut read after the rewrite, and when the erase needs no file rewrite.
 An acknowledged erase hides its rows at every cut of the issuer, older cuts included, before any rewrite (ER-2), and a read its masks do not yet cover refuses `rtdb/erasure-pending` (ER-3).
-The verification gate must distinguish that refusal from an empty successful answer while preserving unaffected answers. [Multi read cases](../rust/crates/node/src/multi_serving.rs) · [Erasure laws](kernel/6-erasure.md)
+The verification gate must distinguish that refusal from an empty successful answer while preserving unaffected answers. [Multi read cases](../rust/crates/session/src/serving/multi.rs) · [Erasure laws](kernel/6-erasure.md)
 The Multi erase ledger carries lineage-keyed IIDs and the issuer's erasure time and deadline.
 The read path checks the relevant ledger chain and the rewrite installs a replacement descriptor scoped to the issuer's subtree. [Erase ledger](../rust/crates/fold/src/ledger/erase_ledger.rs) · [Scoped replacements](../rust/crates/erasure/src/passes/erasure.rs)
 An erase reaches every version at or below its `t_e` in the issuer and its descendants, a descendant's own versions written before it included, and nothing written after it (ER-12).
@@ -569,7 +569,7 @@ The pin re-enables the successor-writer mirror tests and still needs a clean nat
 The head-register probe refuses a terminal `End`, and a fresh writer query refuses once its segment is fenced.
 The exact mirror fallback queries its seated segment and projects its position and masking watermark.
 The native gate needs a same-position `End` through the mirror and confirmed paths, including a mirror with only the seated fallback.
-The G5 gate also needs to check a new admission below a floor advanced in the log and the separate case of an already admitted continuation. [Exact quorum probe](../rust/crates/writer/src/multi.rs) · [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/tx/src/log_entry.rs) · [Logkeeper adapter](../rust/crates/log/src/keeper/mod.rs)
+The G5 gate also needs to check a new admission below a floor advanced in the log and the separate case of an already admitted continuation. [Exact quorum probe](../rust/crates/writer/src/multi.rs) · [Mirror selection](../rust/crates/session/src/serving/multi.rs) · [Mask classification](../rust/crates/tx/src/log_entry.rs) · [Logkeeper adapter](../rust/crates/log/src/keeper/mod.rs)
 Fresh Multi reads share a keeper round only while it is still unsent.
 The round must follow each participating invocation and return an unfenced quorum whose committed position covers the target.
 A writer confirms the result only when its own segment and applied head cover the returned cut.

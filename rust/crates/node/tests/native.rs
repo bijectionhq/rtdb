@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use futures::FutureExt;
 use rtdb_columnar::read_value;
 use rtdb_node::*;
+use rtdb_session::serving::MultiServing;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::NativeSession;
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};

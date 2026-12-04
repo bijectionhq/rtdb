@@ -579,7 +579,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     use rtdb_keys::storage::crypt::KeyService;
     use rtdb_testkit::local_key_service::LocalKeyService;
     use rtdb_flight_sql::{ExactReplicaAttachment, ExactReplicaResolver};
-    use rtdb_node::MultiServing;
+    use rtdb_session::serving::MultiServing;
     use rtdb_session::serving::ServingDriver;
     use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 

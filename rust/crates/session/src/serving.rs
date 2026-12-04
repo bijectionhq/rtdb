@@ -22,6 +22,8 @@ use tokio_util::sync::CancellationToken;
 #[cfg(test)]
 mod batches;
 mod custody;
+mod multi;
+pub use multi::{MultiFollower, MultiServing, MultiWriteAdmission, MultiWriteRoute};
 pub mod custody_release;
 pub use custody::{ConfirmedCustodyOccurrence, CustodyInventory};
 use crate::{QueryHead, QueryView, RankedIvf, RowVisibility};

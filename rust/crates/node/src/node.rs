@@ -353,7 +353,7 @@ impl Node {
         let held = self.admitted_database(admitted, database, placement)?;
         let build = |read| self.placed_context(database, &held, read, basis, cut, cancellation);
         let delivery = |attachment, groups, inflight| {
-            Arc::new(crate::multi_serving::MultiSqlDelivery {
+            Arc::new(crate::held_query_delivery::MultiSqlDelivery {
                 clock: self.runtime_clock, catalog: Arc::clone(&self.catalog), name: database.to_owned(),
                 attachment, token: Arc::clone(held.placement_token()), groups, inflight: Some(inflight),
             }) as Arc<dyn rtdb_query::QueryDeliveryGuard>
@@ -446,7 +446,7 @@ impl Node {
 
     /// Attaches the exact serving database selected by a placed node's host.
     pub async fn attach_multi(
-        &self, name: String, driver: Arc<crate::MultiServing>, placement: crate::ApplicationPlacement,
+        &self, name: String, driver: Arc<rtdb_session::serving::MultiServing>, placement: crate::ApplicationPlacement,
         permit: PlacedOpenPermit,
     ) -> Result<Arc<Database>> {
         self.ensure_open()?;

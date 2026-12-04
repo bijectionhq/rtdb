@@ -99,7 +99,7 @@ impl ServerDriver {
     #[cfg(feature = "multi")]
     pub async fn bind_follower(
         address: SocketAddr, node: Node, authenticator: Arc<Authenticator>, mut tls: rustls::ServerConfig,
-        assignment: crate::NativeFollowerAssignment, attachment: &Arc<rtdb_node::Database>, reader: rtdb_node::MultiFollower,
+        assignment: crate::NativeFollowerAssignment, attachment: &Arc<rtdb_node::Database>, reader: rtdb_session::serving::MultiFollower,
     ) -> Result<(ServerHandle, Self)> {
         if !address.ip().is_loopback() {
             return Err(Anomaly::incorrect("rtdb/follower-assignment", "The follower listener requires a loopback address"));
