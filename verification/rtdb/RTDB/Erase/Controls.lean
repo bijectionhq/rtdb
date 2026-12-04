@@ -68,6 +68,15 @@ theorem retaining_plaintext_replica_survives_key_destruction :
       replicas.recoverable (fun _ => False) (1, 2) :=
   ⟨rfl, Or.inl rfl⟩
 
+theorem footer_loss_can_leave_an_event_page_recoverable :
+    let eventPage := 0
+    let footer := 1
+    let inventory : Physical.Inventory Nat Nat :=
+      ⟨fun page => page = eventPage ∨ page = footer, fun _ => False, fun page key => key = page⟩
+    let live := fun key : Nat => key = eventPage
+    ¬ inventory.recoverable live footer ∧ inventory.recoverable live eventPage := by
+  simp [Physical.Inventory.recoverable]
+
 theorem separate_destroy_marker_leaves_an_admitted_create_able_to_publish :
     let checkMarker := fun (marked : Bool) =>
       if marked then Keys.CreateKey.refuseDestroyed else .provision
