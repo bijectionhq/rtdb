@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod catalog_time;
 pub mod columns;
 pub mod config;
+mod custody_index;
 pub mod cow_tree;
 pub mod data;
 pub mod diagnostics;
@@ -35,6 +36,7 @@ pub mod generated {
 }
 
 pub use generated::xtdb::{block, cols, database, log, postgres, trie};
+pub use custody_index::{CUSTODY_GROUP_COLUMN, CUSTODY_INDEX_GROUPS, CustodyGroup, CustodyIndex};
 pub use format_floor::{FORMAT_BELOW_FLOOR, FORMAT_UNSUPPORTED, FORMAT_VERSION, raises_format_floor, require_format};
 pub use publication::{Derivation, IID_PREFIX_BYTES, IidPrefixRange, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta, file_sha256, publication_files, sealed_under};
 impl From<rtdb_types::PhysicalObjectVersion> for log::proto::PublishedObjectVersion {

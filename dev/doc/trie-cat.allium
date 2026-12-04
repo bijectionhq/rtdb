@@ -47,6 +47,8 @@ value TrieDetails {
     metadata_file_size: Long?
     trie_metadata: TrieMetadata
     trie_state: TrieState
+    -- Recorded with the file by the flush cut or compaction that writes it (rule RecordCustodyIndex).
+    custody: CustodyIndex
     garbage_as_of: Instant?
     -- Files derived from this trie's data file, or from its partition group's data files, at most one per (kind, definition id, definition version).
     -- Empty for a trie no artefact lane has reached.
@@ -107,6 +109,16 @@ value PartGroup {
     through: Position
 
     -- Serialised as the members' key with `g` for `l` and the members' own bucket dropped, e.g. g02-rc-b05 for l02-rc-p0-b05 to l02-rc-p3-b05.
+}
+
+value CustodyIndex {
+    -- The custody groups whose protected rows a file may hold, which its summary records: listed, or any.
+    -- A summary lists at most `CUSTODY_INDEX_GROUPS` groups, 16 bytes each and strictly ascending; a file holding rows of more lists none and may hold any group's.
+    -- A summary that records no index may hold any group's rows, so an index left out never narrows a selection.
+    -- A descriptor listing a malformed, unordered or over-long index is refused where it is decoded.
+    -- An erasure or revocation of a group selects the files and tables that may hold its rows from these indexes, without reading a file.
+    -- See: format/src/custody_index.rs
+    groups: Set<Bytes>?   -- null = any group
 }
 
 value TrieMetadata {
@@ -222,6 +234,7 @@ entity TrieCatalog {
     -- A change feed from an old position reads only the files whose range meets the positions it asks for, starting with the one that starts lowest, so it reads no file that ends before it.
     -- Its leaf entries retain the data, metadata and derived object digests of the files live at that cut.
     -- A file's summary records only the first four bytes of its lowest and highest `iid`, and a point read skips a file whose prefixes exclude its `iid`'s; the full `iid`s, their range and their filter stay in the sealed meta file.
+    -- Each table's top-page entry records the join of its live files' custody indexes, recomputed whenever the table's leaves change, so a revocation finds the tables that may hold a group's rows without loading a leaf.
     -- An object's digest covers its sealed bytes, and its entry records its plaintext length and the lineage, publication keyring and object ordinal that sealed it.
     -- A page reference's digest covers the page's plaintext encoding, so replay re-derives it; a page is verified twice, by its envelope's AEAD bound to its object key and then by that digest.
     -- Page names are create-only, and a page is written once, sealed under the keyring of the root that first wrote it; a later root that keeps the page refers to it as written.
@@ -671,6 +684,33 @@ rule ApplyDerivedPublication {
             for f in d.files where not trie_catalog.artefacts(table, d.trie).any(held => held.object = f.object):
                 trie_catalog.artefacts(table, d.trie) = trie_catalog.artefacts(table, d.trie) + [f]
 }
+
+------------------------------------------------------------
+-- Rules: Custody index
+------------------------------------------------------------
+
+rule RecordCustodyIndex {
+    -- A flush cut and a compaction measure each page they write and record, with the file's summary, every custody group a put row's group cell names.
+    -- A compaction writes a version of a revoked group as a delete, which names no group, so its output stops listing the group.
+    when: FileWritten(file, pages)
+
+    ensures:
+        file.custody = custody_index(pages.flatMap(p => p.rows).filter(r => r.is_put and r.custody_group != null).map(r => r.custody_group))
+}
+
+invariant CustodyIndexNeverASubset {
+    -- A file's index never omits a group it holds rows of, and a table's never omits a group one of its live files may hold.
+    -- A selection by index skips every file and table the index excludes, so an omission would leave a revoked or erased group's rows, clear columns included, in a file no rewrite takes.
+    -- Proof: RecordCustodyIndex lists every group a written row names until the bound, past which the index is any; joining two indexes unions their groups or is any; a table's index is the join over its live files, recomputed whenever they change; and an index the summary leaves out, or a descriptor that lists one malformed, is any or refused, never empty.
+    for table in trie_catalog.tables:
+        for trie in trie_catalog.live_tries(table):
+            for row in trie.rows where row.is_put and row.custody_group != null:
+                trie.custody.groups = null or row.custody_group in trie.custody.groups
+            trie_catalog.custody(table).groups = null
+                or trie.custody.groups != null and trie.custody.groups.all(g => g in trie_catalog.custody(table).groups)
+}
+
+deferred custody_index
 
 ------------------------------------------------------------
 -- Actor Declarations

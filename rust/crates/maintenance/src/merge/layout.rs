@@ -299,8 +299,10 @@ fn normalize_to_files(schema: &OutputSchema, config: &MergeConfig, memory: &Arc<
         .ok_or_else(|| crate::invalid("Compaction metadata allocation exceeds addressable memory"))?;
     let _metadata_serialization = memory.reserve(serialization)?;
     let iids = output.metadata.iid_prefixes();
+    let custody = output.metadata.custody();
     let (metadata, details) = output.metadata.finish()?;
-    let summary = rtdb_format::log::proto::publication::Summary { metadata: Some(details), ..Default::default() }.with_iid_prefixes(iids);
+    let summary = rtdb_format::log::proto::publication::Summary { metadata: Some(details), ..Default::default() }
+        .with_iid_prefixes(iids).with_custody(&custody);
     let remaining = disk_remaining(directory, config.temporary_byte_limit)?;
     let (file, temporary) = tempfile::NamedTempFile::new_in(directory).map_err(crate::invalid)?.into_parts();
     let mut sink = MetadataSink { file: BufWriter::with_capacity(8 * 1024, file), remaining, exhausted: false };

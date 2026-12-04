@@ -235,6 +235,7 @@ pub struct MetadataBuilder {
     row_count: i64,
     temporal: crate::log::proto::TemporalMetadata,
     iids: Option<crate::IidPrefixRange>,
+    custody: crate::CustodyIndex,
     recency_branches: bool,
     blooms: Blooms,
     sketches: SketchFold,
@@ -253,6 +254,7 @@ struct LeafMetadata {
     rows: usize,
     temporal: crate::log::proto::TemporalMetadata,
     iids: Option<crate::IidPrefixRange>,
+    custody: crate::CustodyIndex,
 }
 
 /// L0 page statistics with page-relative child offsets and a retained allocation.
@@ -331,7 +333,7 @@ impl MetadataBuilder {
     /// A file whose blooms, every byte-backed column's when `calculate_blooms` and a root `_iid`'s always, hash under `seed`.
     pub fn new(recency_branches: bool, calculate_blooms: bool, seed: StatsSeed) -> Self {
         Self { nodes: Vec::new(), column_count: 0, page_count: 0, row_count: 0,
-            temporal: crate::log::proto::TemporalMetadata::default(), iids: None, recency_branches,
+            temporal: crate::log::proto::TemporalMetadata::default(), iids: None, custody: crate::CustodyIndex::none(), recency_branches,
             blooms: Blooms { all: calculate_blooms, seed }, sketches: SketchFold::Off }
     }
 
@@ -401,6 +403,7 @@ impl MetadataBuilder {
         self.row_count = row_count;
         self.temporal = merge_temporal(&self.temporal, &page.temporal);
         self.iids = match (self.iids, page.iids) { (Some(left), Some(right)) => Some(left.join(right)), (left, right) => left.or(right) };
+        self.custody = std::mem::take(&mut self.custody).join(page.custody.clone());
         Ok(index)
     }
 
@@ -453,6 +456,9 @@ impl MetadataBuilder {
     /// The `iid` prefixes of every leaf written so far, `None` before any row: what the file's summary records.
     pub fn iid_prefixes(&self) -> Option<crate::IidPrefixRange> { self.iids }
 
+    /// The custody groups every leaf written so far holds rows of: what the file's summary records.
+    pub fn custody(&self) -> crate::CustodyIndex { self.custody.clone() }
+
     pub fn finish(self) -> Result<(MetadataFile, crate::log::proto::TrieMetadata)> {
         let metadata = crate::log::proto::TrieMetadata {
             temporal_metadata: (self.row_count > 0).then(|| crate::catalog_time::coarsened(self.temporal)), row_count: Some(self.row_count),
@@ -501,7 +507,8 @@ impl LeafMetadata {
             temporal.max_system_from = Some(temporal.max_system_from.unwrap_or(i64::MIN).max(system));
         }
         let columns = crate::statistics::page_statistics(batch, blooms, base)?;
-        Ok(Self { columns: LeafColumns(Arc::new(LeafSource::Page(columns))), rows: batch.num_rows(), temporal, iids })
+        let custody = crate::CustodyIndex::none().with_page(batch)?;
+        Ok(Self { columns: LeafColumns(Arc::new(LeafSource::Page(columns))), rows: batch.num_rows(), temporal, iids, custody })
     }
 }
 

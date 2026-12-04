@@ -47,8 +47,8 @@ impl Taint {
     }
 
     /// The taints of `tables` at `at`, where `meta` records `group` revoked; none where it records an earlier revocation,
-    /// which tainted them then. The fold does not track which files hold a group's protected versions, whose clear
-    /// columns stay readable in them, so the rewrite takes every file admitted before the revocation.
+    /// which tainted them then. `tables` are those whose files' custody indexes may hold the group's protected versions,
+    /// whose clear columns stay readable in them; the rewrite takes every file of theirs admitted before the revocation.
     pub fn revoked(meta: &FoldMeta, group: CustodyGroupId, at: Pos, tables: impl IntoIterator<Item = TableRef>) -> Result<Vec<CatalogEvent>> {
         match meta.revoked_custody_positions().find(|(revoked, _)| *revoked == group) {
             Some((_, revoked)) if revoked == at => Ok(tables.into_iter().map(|table| CatalogEvent::Erase(Taint { table, at })).collect()),

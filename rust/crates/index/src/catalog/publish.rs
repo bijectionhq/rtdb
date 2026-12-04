@@ -165,6 +165,11 @@ impl TableCat {
     /// Files consumed by a publication but not yet `Removed`: the second term of CB-4's bound.
     pub fn retiring(&self) -> usize { self.life().filter(|(_, life)| life.removed.is_some()).count() }
 
+    /// The custody groups the table's live files may hold rows of: the join of their indexes.
+    pub fn custody(&self) -> rtdb_format::CustodyIndex {
+        self.live_files().fold(rtdb_format::CustodyIndex::none(), |index, file| index.join(rtdb_format::CustodyIndex::of_file(file.descriptor())))
+    }
+
     /// The decision on `record` at `at` in the catalog of `own`: a derived publication's by `decide_derived`, any
     /// other's by `decide_files`.
     pub fn decide(&self, at: Pos, own: DatabaseId, record: &PublishRecord) -> Decision {

@@ -1,5 +1,5 @@
 {
- "format_version": 65,
+ "format_version": 66,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -2822,6 +2822,7 @@
    "xtdb.log.proto.OversizedMessage.publication=1001",
    "xtdb.log.proto.OversizedMessage.storage_epoch=2",
    "xtdb.log.proto.OversizedMessage.storage_version=1",
+   "xtdb.log.proto.Publication.CustodyGroups.groups=1",
    "xtdb.log.proto.Publication.Derivation.artefacts=2",
    "xtdb.log.proto.Publication.Derivation.trie=1",
    "xtdb.log.proto.Publication.DerivedFile.metadata=2",
@@ -2851,6 +2852,7 @@
    "xtdb.log.proto.Publication.SealedUnder.lineage=1",
    "xtdb.log.proto.Publication.SealedUnder.object=3",
    "xtdb.log.proto.Publication.SealedUnder.pages=4",
+   "xtdb.log.proto.Publication.Summary.custody=7",
    "xtdb.log.proto.Publication.Summary.first_iid=2",
    "xtdb.log.proto.Publication.Summary.last_iid=3",
    "xtdb.log.proto.Publication.Summary.may_hold_erase=5",
@@ -3317,6 +3319,7 @@
    "xtdb.log.proto.NoOp",
    "xtdb.log.proto.OversizedMessage",
    "xtdb.log.proto.Publication",
+   "xtdb.log.proto.Publication.CustodyGroups",
    "xtdb.log.proto.Publication.Derivation",
    "xtdb.log.proto.Publication.DerivedFile",
    "xtdb.log.proto.Publication.DerivedRetirement",

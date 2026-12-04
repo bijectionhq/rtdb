@@ -313,6 +313,7 @@ async fn write_l0(
 
     let _serialization = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
     let iids = metadata.iid_prefixes();
+    let custody = metadata.custody();
     let (metadata_file, mut summary) = metadata.finish()?;
     let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new())?;
     let metadata_name = names.next();
@@ -351,7 +352,8 @@ async fn write_l0(
                 }),
                 ..Default::default()
             }
-            .with_iid_prefixes(iids),
+            .with_iid_prefixes(iids)
+            .with_custody(&custody),
         ),
         run_index: Some(run_index.into()),
         ..Default::default()
@@ -663,6 +665,7 @@ mod tests {
             ))
         );
         assert_eq!(summary.may_hold_erase, Some(false));
+        assert_eq!(summary.custody().unwrap(), rtdb_format::CustodyIndex::none(), "a file of no protected row lists no custody group");
         let applied = catalog
             .step(Pos(4), &CatalogEvent::Publish(record))
             .unwrap();

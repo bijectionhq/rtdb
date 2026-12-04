@@ -1,5 +1,5 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
-use rtdb_format::{PublishRecord, keys::TrieKey, log::proto::publication};
+use rtdb_format::{CustodyIndex, PublishRecord, keys::TrieKey, log::proto::publication};
 use rtdb_index::{CatalogTrie, catalog::{BoundedCatalog, TableTries}, fold_meta::FoldMeta};
 use rtdb_storage::{ExpectedObject, reclaim::kernel::{Edge, Name}};
 use rtdb_trie::{FileClass, FileMeta};
@@ -24,6 +24,8 @@ pub struct CompactionInput {
     /// For a file of a fork ancestor's, read under the fork's cap: the system time above which its events are dropped
     /// as they are read, before any other merge rule.
     cap: Option<Timestamp>,
+    /// The custody groups the file read through `trie` may hold rows of.
+    custody: CustodyIndex,
 }
 
 impl CompactionInput {
@@ -50,6 +52,7 @@ impl CompactionInput {
             ],
             cap: fold.and_then(|fold| fold.inherited_cap(capped_at)),
             data_digest,
+            custody: CustodyIndex::of_file(descriptor),
         })
     }
 
@@ -108,6 +111,12 @@ impl CompactionJob {
     }
 
     pub fn key(&self) -> (TableRef, TrieKey) { (self.table.clone(), self.output.clone()) }
+
+    /// Keeps of the revoked custody groups only those some input's index says it may hold rows of.
+    fn retain_held_custody(&mut self) {
+        let inputs = &self.inputs;
+        self.revoked_custody.retain(|group| inputs.iter().any(|input| input.custody.may_hold(group)));
+    }
 
     pub fn horizon(&self) -> Option<Timestamp> { self.horizon }
 
@@ -302,6 +311,7 @@ fn table_jobs(
     let mut jobs = masked_jobs(tries, base, revoked, mask, fold)?;
     for job in &mut jobs {
         job.horizon = horizon.filter(|_| job.inputs.len() == tries.files().len());
+        job.retain_held_custody();
     }
     Ok(jobs)
 }
@@ -429,6 +439,7 @@ pub(crate) mod tests {
             edges: [Edge { name: Name::Obj(name), digest: [0; 32] }, Edge { name: Name::Obj(metadata), digest: [0; 32] }],
             cap,
             data_digest: [0; 32],
+            custody: CustodyIndex::any(),
         }
     }
 
@@ -438,6 +449,24 @@ pub(crate) mod tests {
             output: TrieKey::l0(Pos(99)).unwrap(), table, base: Pos(1), inputs, part: Vec::new(), recency_mode: RecencyMode::Preserve,
             revoked_custody: BTreeSet::new(), erasure, horizon, scoped_erases: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_job_masks_only_the_revoked_custody_groups_its_inputs_may_hold() {
+        let indexed = |seq, custody| CompactionInput { custody, ..input(seq, FileClass::Current, None) };
+        let revoked: BTreeSet<[u8; 16]> = [[5; 16], [6; 16]].into();
+        let mut narrowed = CompactionJob {
+            revoked_custody: revoked.clone(),
+            ..job("docs", vec![indexed(1, CustodyIndex::of([[5; 16]])), indexed(2, CustodyIndex::none())], None, None)
+        };
+        narrowed.retain_held_custody();
+        assert_eq!(narrowed.revoked_custody, BTreeSet::from([[5; 16]]));
+        let mut unindexed = CompactionJob {
+            revoked_custody: revoked.clone(),
+            ..job("docs", vec![indexed(1, CustodyIndex::none()), indexed(2, CustodyIndex::any())], None, None)
+        };
+        unindexed.retain_held_custody();
+        assert_eq!(unindexed.revoked_custody, revoked, "an input that may hold any group keeps every revoked group masked");
     }
 
     #[test]

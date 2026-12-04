@@ -31,7 +31,7 @@ use bytes::Bytes;
 use imbl::OrdMap;
 use parking_lot::Mutex;
 use rtdb_fold::{digest::{CatalogMetadata, sigma_cat}, intake::Watermarks};
-use rtdb_format::{PublishRecord, catalog::TableEntry, keys::TableSlug, log::proto::publication, page_layout::ObjectForm};
+use rtdb_format::{CustodyGroup, CustodyIndex, PublishRecord, catalog::TableEntry, keys::TableSlug, log::proto::publication, page_layout::ObjectForm};
 use rtdb_storage::{ObjectKey, ObjectStore, reclaim::kernel::{Edge, Name}};
 use rtdb_trie::FileMeta;
 use rtdb_types::{
@@ -47,7 +47,7 @@ use crate::{SketchDrop, SketchGeneration, TableCatalog, TableMeta, fold_meta::Fo
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 10;
+const PAGE_FORMAT: u32 = 11;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -298,6 +298,9 @@ struct TableBody {
 #[derive(Clone, Debug)]
 struct TableSlot {
     scalars: Scalars,
+    /// The join of the custody indexes of the table's live files, which [`BoundedCatalog::put_table`] recomputes from
+    /// its leaves, so that a revocation finds the tables that may hold a group's rows without loading any leaf.
+    custody: CustodyIndex,
     page: PageRef,
     body: Option<Arc<TableBody>>,
 }
@@ -524,7 +527,8 @@ impl BoundedCatalog {
                 floor: Pos(wire.floor), retired: wire.retired.map(|(at, as_of)| TableRetirement { at: Pos(at), as_of }),
                 l0: wire.l0, retiring: wire.retiring,
             };
-            Ok((table, TableSlot { scalars, page: wire.page.into_ref(), body: None }))
+            let custody = custody_of_wire(wire.custody)?;
+            Ok((table, TableSlot { scalars, custody, page: wire.page.into_ref(), body: None }))
         }).collect::<Result<_>>()?;
         let schema_page = SchemaImage { bytes: schema_bytes, page: schema_ref, names: Arc::new(page.names) };
         let stats_page = StatsImage { bytes: stats_bytes, page: stats_ref };
@@ -845,6 +849,13 @@ impl BoundedCatalog {
     }
 
     pub fn l0_count(&self, table: &TableRef) -> u32 { self.tables.get(table).map_or(0, |slot| slot.scalars.l0) }
+
+    /// The tables whose live files may hold rows of custody `group`, from the join of their files' custody indexes,
+    /// without loading any leaf: never fewer than hold one.
+    pub fn custody_tables(&self, group: &CustodyGroup) -> impl Iterator<Item = &TableRef> + '_ {
+        let group = *group;
+        self.tables.iter().filter(move |(_, slot)| slot.custody.may_hold(&group)).map(|(table, _)| table)
+    }
 
     /// Admits a new publication before the writer appends it. Horizon jobs name all retained files live at their base.
     pub fn decide(&self, at: Pos, record: &PublishRecord) -> Decision {
@@ -1185,6 +1196,7 @@ impl BoundedCatalog {
                 last_erase: slot.scalars.last_erase.map(|pos| pos.0), floor: slot.scalars.floor.0,
                 retired: slot.scalars.retired.map(|retirement| (retirement.at.0, retirement.as_of)),
                 l0: slot.scalars.l0, retiring: slot.scalars.retiring,
+                custody: slot.custody.listed().map(|groups| groups.iter().copied().collect()),
                 page: WireRef::of(slot.page),
             })).collect::<Result<_>>()?,
         };
@@ -1335,7 +1347,7 @@ impl BoundedCatalog {
         if self.tables.contains_key(table) { return; }
         let body = TableBody { cat: TableCat::default(), leaves: OrdMap::new() };
         let page = self.name_page(&TablePage::of(&body.leaves));
-        self.tables.insert(table.clone(), TableSlot { scalars: Scalars::default(), page, body: Some(Arc::new(body)) });
+        self.tables.insert(table.clone(), TableSlot { scalars: Scalars::default(), custody: CustodyIndex::none(), page, body: Some(Arc::new(body)) });
     }
 
     fn edit_scalars(&mut self, table: &TableRef, edit: impl FnOnce(Scalars) -> Scalars) {
@@ -1364,6 +1376,7 @@ impl BoundedCatalog {
             flushed: cat.flushed, last_write: cat.last_write, last_erase: cat.last_erase, floor: cat.floor, retired: cat.retired,
             l0: cat.l0_count(), retiring: cat.retiring() as u64,
         };
+        slot.custody = cat.custody();
         slot.page = page;
         slot.body = Some(Arc::new(TableBody { cat, leaves }));
     }
@@ -1523,6 +1536,8 @@ struct TopTable {
     retired: Option<(u64, Timestamp)>,
     l0: u32,
     retiring: u64,
+    /// The table's custody index: its groups ascending, `None` for any group.
+    custody: Option<Vec<CustodyGroup>>,
     page: WireRef,
 }
 
@@ -1701,6 +1716,15 @@ fn delta_page<T: for<'de> Deserialize<'de>>(
         return Err(corrupt("A catalog delta page does not match its parent digest"));
     }
     decode(bytes).map(Some)
+}
+
+/// The custody index a top page records for a table: its groups strictly ascending and within the listed bound.
+fn custody_of_wire(groups: Option<Vec<CustodyGroup>>) -> Result<CustodyIndex> {
+    let Some(groups) = groups else { return Ok(CustodyIndex::any()) };
+    if groups.len() > rtdb_format::CUSTODY_INDEX_GROUPS || groups.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return Err(corrupt("A catalog table's custody index is unordered or past its bound"));
+    }
+    Ok(CustodyIndex::of(groups))
 }
 
 fn encode<T: Serialize>(value: &T) -> Result<Bytes> {
@@ -2133,6 +2157,41 @@ mod tests {
         }
         assert_eq!(resident.names_any_life(&[retired]), Ok(false), "a repeated removal changes nothing");
         assert_eq!(resident.names_any_life(&[visible]), Ok(true));
+    }
+
+    /// [`flush_of`] of a file whose summary records `custody`, or no summary for `None`.
+    fn flush_indexed(table: &str, lo: u64, hi: u64, out: u64, custody: Option<CustodyIndex>) -> CatalogEvent {
+        let publication = Publication { table_oid: oid(&TableRef::new("public", table)), base: Pos(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))),
+            outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon: None };
+        let file = publication::File { summary: custody.map(|custody| publication::Summary::default().with_custody(&custody)), ..l0(out) };
+        CatalogEvent::Publish(rtdb_format::PublishRecord::new(&publication, vec![file]).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_tables_custody_index_joins_its_live_files_and_survives_install() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let (docs, other, archive) = (TableRef::new("public", "docs"), TableRef::new("public", "other"), TableRef::new("public", "archive"));
+        let catalog = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![docs.clone(), other.clone(), archive.clone()], at: Pos(1) }).unwrap()
+            .step(Pos(2), &flush_indexed("docs", 0, 1, 100, Some(CustodyIndex::of([[5; 16]])))).unwrap()
+            .step(Pos(3), &flush_indexed("docs", 1, 2, 101, Some(CustodyIndex::of([[7; 16]])))).unwrap()
+            .step(Pos(4), &flush_indexed("other", 0, 3, 102, Some(CustodyIndex::none()))).unwrap()
+            .step(Pos(5), &flush_indexed("archive", 0, 4, 103, None)).unwrap();
+        let holding = |catalog: &BoundedCatalog, group: [u8; 16]| catalog.custody_tables(&group).cloned().collect::<BTreeSet<_>>();
+        assert_eq!(holding(&catalog, [5; 16]), BTreeSet::from([docs.clone(), archive.clone()]));
+        assert_eq!(holding(&catalog, [7; 16]), BTreeSet::from([docs.clone(), archive.clone()]));
+        assert_eq!(holding(&catalog, [6; 16]), BTreeSet::from([archive.clone()]), "a file whose summary records no index may hold any group");
+
+        let root = written(&catalog, &empty, &store).await;
+        let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
+        assert_eq!(holding(&installed, [5; 16]), BTreeSet::from([docs.clone(), archive.clone()]), "the index is read from the top page alone");
+
+        let compaction = Publication { table_oid: oid(&docs), base: Pos(5), inputs: vec![output(100).name, output(101).name], tail: None,
+            outputs: vec![output(104)], drop_markers_below: None, absorbs_erase: None, horizon: None };
+        let file = publication::File { summary: Some(publication::Summary::default().with_custody(&CustodyIndex::of([[7; 16]]))), ..l0(104) };
+        let rewritten = catalog.step(Pos(6), &CatalogEvent::Publish(rtdb_format::PublishRecord::new(&compaction, vec![file]).unwrap())).unwrap();
+        assert_eq!(holding(&rewritten, [5; 16]), BTreeSet::from([archive.clone()]), "a group no live file holds leaves its table's index");
+        assert_eq!(holding(&rewritten, [7; 16]), BTreeSet::from([docs, archive]));
     }
 
     #[tokio::test]

@@ -58,7 +58,10 @@ impl publication::File {
 
     fn check(&self) -> Result<()> {
         self.objects().try_for_each(publication::PhysicalObject::check_seal)?;
-        if let Some(summary) = &self.summary { summary.iid_prefixes()?; }
+        if let Some(summary) = &self.summary {
+            summary.iid_prefixes()?;
+            summary.custody()?;
+        }
         Ok(())
     }
 }
@@ -464,7 +467,7 @@ fn missing(field: &str) -> Anomaly {
     invalid_publication(format!("Publication is missing its {field}"))
 }
 
-fn invalid_publication(message: impl Into<String>) -> Anomaly {
+pub(crate) fn invalid_publication(message: impl Into<String>) -> Anomaly {
     Anomaly::incorrect("rtdb.format/invalid-publication", message)
 }
 
@@ -650,6 +653,20 @@ mod tests {
             (Some(vec![9; IID_PREFIX_BYTES]), Some(vec![2; IID_PREFIX_BYTES])),
         ] {
             let file = with(first, last);
+            assert!(file_meta(&file).is_err(), "{:?}", file.summary);
+            assert!(publication::File::decode_descriptor_body(&file.descriptor_body()).is_err());
+        }
+    }
+
+    #[test]
+    fn a_descriptor_whose_summary_lists_a_malformed_custody_index_is_refused() {
+        let with = |groups: Vec<Vec<u8>>| publication::File {
+            summary: Some(publication::Summary { custody: Some(publication::CustodyGroups { groups }), ..Default::default() }),
+            ..descriptor(1, TrieKey::l0(Pos(1)).unwrap())
+        };
+        let listed = with(vec![vec![1; 16], vec![2; 16]]);
+        assert_eq!(publication::File::decode_descriptor_body(&listed.descriptor_body()).unwrap(), listed);
+        for file in [with(vec![vec![1; 17]]), with(vec![vec![2; 16], vec![1; 16]])] {
             assert!(file_meta(&file).is_err(), "{:?}", file.summary);
             assert!(publication::File::decode_descriptor_body(&file.descriptor_body()).is_err());
         }

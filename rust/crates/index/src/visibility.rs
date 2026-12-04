@@ -31,8 +31,7 @@ mod rows {
 
     /// The basis that wrote a row version, recorded as a cell so that it survives flush and compaction.
     pub const WRITTEN_BASIS_COLUMN: &str = "_rtdb_written_basis";
-    /// The custody group a protected row version belongs to.
-    pub const CUSTODY_GROUP_COLUMN: &str = "_rtdb_custody_group";
+    pub use rtdb_format::CUSTODY_GROUP_COLUMN;
     /// The binding a protected payload was sealed under.
     pub const CUSTODY_BINDING_COLUMN: &str = "_rtdb_custody_binding";
     /// The sealed payload of a protected row version.

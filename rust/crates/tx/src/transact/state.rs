@@ -434,8 +434,8 @@ impl TransactState {
 
 /// The catalog taints a record leaves at `position`, under which files admitted before it are rewritten through the
 /// merge (DEC-E8), with the notice its erase owes: every table it erases rows of and, for a custody group it revokes,
-/// every table, since the fold does not track which tables hold a group's protected rows, whose clear columns the
-/// revocation does not destroy. `after` is the fold metadata the record leaves.
+/// every table whose files' custody indexes may hold the group's protected rows, whose clear columns the revocation does
+/// not destroy. `after` is the fold metadata the record leaves.
 fn taints(
     before: &HeadState, after: &FoldMeta, effects: &[Effect], position: u64,
 ) -> Result<(Vec<(rtdb_types::kernel::Pos, CatalogEvent)>, Option<OwedNotice>)> {
@@ -448,7 +448,7 @@ fn taints(
     let (mut taints, owed) = Taint::erased(at, after.head().system_time, erased);
     for effect in effects {
         if let Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group }) = effect {
-            taints.extend(Taint::revoked(after, *group, at, before.catalog.tables().cloned())?);
+            taints.extend(Taint::revoked(after, *group, at, before.catalog.custody_tables(group).cloned())?);
         }
     }
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
