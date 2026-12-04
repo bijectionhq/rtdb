@@ -348,7 +348,7 @@ pub(super) async fn publish(
     let manifest = key(&tree.directory, format_args!("{MANIFESTS}/{through:016x}"))?;
     checkpoint.manifest_bytes = encoded.len() as u64;
     let store = tree.storage.object_store();
-    let publication = IoRegion::retaining(scratch, store.put_with_publication(&manifest, encoded.into())).await?;
+    let publication = IoRegion::retaining(scratch, store.write(&manifest, encoded.into(), rtdb_storage::Precondition::AbsentOrIdentical)).await?;
     if let Some(publication) = publication
         && let Some(visible) = store.retirement_publication(&manifest).await?
     {
@@ -529,11 +529,9 @@ mod tests {
         async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<Bytes> {
             self.0.get_range(key, range).await
         }
-        async fn put(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_storage::Result<()> {
-            self.0.put(key, bytes).await
-        }
-        async fn put_with_publication(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_storage::Result<Option<PhysicalObjectPublication>> {
-            self.put(key, bytes).await?;
+        async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
+            -> rtdb_storage::Result<Option<PhysicalObjectPublication>> {
+            self.0.write(key, bytes, precondition).await?;
             self.retirement_publication(key).await
         }
         async fn retirement_publication(&self, key: &ObjectKey) -> rtdb_storage::Result<Option<PhysicalObjectPublication>> {

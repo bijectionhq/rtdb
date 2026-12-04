@@ -25,17 +25,6 @@ pub struct AllocationWriter {
     objects: Arc<dyn ObjectStore>,
 }
 
-/// A durable allocation that admits one create-only provider call.
-pub struct ReservedAllocation {
-    name: PhysicalObjectName,
-}
-
-impl ReservedAllocation {
-    pub fn name(&self) -> PhysicalObjectName {
-        self.name
-    }
-}
-
 /// A completed output in the writer's private temporary directory.
 #[derive(Clone, Copy)]
 pub struct CompletedFile<'a> {
@@ -159,10 +148,8 @@ impl AllocationWriter {
                 CasOutcome::Conflict => continue,
             }
         };
-        let publication = self
-            .objects
-            .create_allocated(ReservedAllocation { name }, bytes)
-            .await?;
+        let key = crate::ObjectKey::new(name.to_string())?;
+        let publication = self.objects.write(&key, bytes, crate::Precondition::Absent).await?;
         Ok(StoredAllocation {
             name,
             digest,

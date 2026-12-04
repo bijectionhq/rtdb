@@ -303,6 +303,9 @@ Each commit carries its own tests.
 
 Commit 3 landed as S3 (`d4ec1d3137`), on `PublicationKeys` until a `Sealer` exists, and commit 4 as S1 (`31b26e5f94`), with S2 left to commit 5.
 Commits 1, 2, 5 and 6 change the write surface of `ObjectStore`, which w5-iface is narrowing, so they follow it; commit 7 is open.
+The write surface they build on is `ObjectStore::write(key, bytes, Precondition)`, which every leaf and wrapper implements; `put` is `write` under `Precondition::AbsentOrIdentical`, and the typed `create_ledger_revision` and `create_allocated` are `write` under `Precondition::Absent`.
+`Precondition` has only the two variants a leaf honours today; `Version(v)` joins it with the first leaf that compare-and-swaps, since every register is a chain of create-only revisions.
+`Passthrough` and `put_unit(SealedUnit)` therefore sit over `write`, choosing the precondition per family, and no family key is named on the trait.
 
 The custody defects get their own commits ahead of these: D1 (`fix(db)`: a declared successor owns its lost origin's groups), D2 (`fix(multi)`: `adopt_moved` re-arms owed items), D3 (`fix(multi)`: a drop settles owed key destroys before `End`), D4 (`fix(index)`: placements after a cap or restore cut are not activatable), and D5 (`docs(dev)` or `tidy(index)`, as decided).
 Each needs the Allium update of the spec it touches: `rtdb-multi.allium` for D1 to D4 and `rtdb-v1.allium` for D5.

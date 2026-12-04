@@ -492,10 +492,12 @@ impl ObjectStore for ScheduledObjects {
         self.store.get_range(key, range).await
     }
 
-    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_storage::Result<()> {
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
+        -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> {
         self.complete("object.put", Some(key)).await?;
-        self.store.put(key, bytes).await?;
-        self.complete("object.put.reply", Some(key)).await
+        let written = self.store.write(key, bytes, precondition).await?;
+        self.complete("object.put.reply", Some(key)).await?;
+        Ok(written)
     }
 
     async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_storage::Result<()> {

@@ -355,15 +355,9 @@ impl ObjectStore for Puncturing {
         self.open(key)?;
         self.inner.get_range(key, range).await
     }
-    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_storage::Result<()> { self.inner.put(key, bytes).await }
-    async fn create_ledger_revision(&self, revision: &rtdb_storage::reclaim::ledger::StoreLedgerRevision, bytes: Bytes) -> rtdb_storage::Result<()> {
-        self.inner.create_ledger_revision(revision, bytes).await
-    }
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
+        -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
     async fn latest_ledger_revision(&self, base: &ObjectKey) -> rtdb_storage::Result<Option<u64>> { self.inner.latest_ledger_revision(base).await }
-    async fn create_allocated(&self, allocation: rtdb_storage::reclaim::allocate::ReservedAllocation, bytes: Bytes)
-        -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        self.inner.create_allocated(allocation, bytes).await
-    }
     async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> rtdb_storage::Result<()> { self.inner.put_file(key, source).await }
     async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> { self.inner.list(directory).await }
     async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.inner.delete(key).await }

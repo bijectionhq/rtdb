@@ -301,7 +301,8 @@ impl ObjectStore for DenyUpload {
     async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<()> { self.inner.prefetch_sealed(key, expected).await }
     async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> { self.inner.get(key).await }
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<Bytes> { self.inner.get_range(key, range).await }
-    async fn put(&self, key: &ObjectKey, value: Bytes) -> rtdb_storage::Result<()> { self.inner.put(key, value).await }
+    async fn write(&self, key: &ObjectKey, value: Bytes, precondition: rtdb_storage::Precondition)
+        -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, value, precondition).await }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_storage::Result<()> {
         self.uploads.lock().unwrap().push(key.clone());
         if source.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.ends_with(".meta.arrow")) {

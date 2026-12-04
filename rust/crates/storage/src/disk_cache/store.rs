@@ -200,31 +200,12 @@ impl ObjectStore for CachedStore {
         use futures::{StreamExt, TryStreamExt};
         futures::stream::once(async move { self.scan_ranges(read) }).try_flatten().boxed()
     }
-    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: crate::Precondition)
+        -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;
         let length = bytes.len() as u64;
-        self.remote.put(key, bytes).await?;
-        self.cache.wrote(length);
-        Ok(())
-    }
-    async fn create_allocated(
-        &self,
-        allocation: crate::reclaim::allocate::ReservedAllocation,
-        bytes: Bytes,
-    ) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        let _scope = self.io.admit()?;
-        let _operation = self.cache.operations.admit()?;
-        let length = bytes.len() as u64;
-        let publication = self.remote.create_allocated(allocation, bytes).await?;
-        self.cache.wrote(length);
-        Ok(publication)
-    }
-    async fn put_with_publication(&self, key: &ObjectKey, bytes: Bytes) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        let _scope = self.io.admit()?;
-        let _operation = self.cache.operations.admit()?;
-        let length = bytes.len() as u64;
-        let publication = self.remote.put_with_publication(key, bytes).await?;
+        let publication = self.remote.write(key, bytes, precondition).await?;
         self.cache.wrote(length);
         Ok(publication)
     }

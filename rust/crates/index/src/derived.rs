@@ -176,7 +176,8 @@ mod tests {
         async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<()> { self.0.prefetch_sealed(key, expected).await }
         async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<bytes::Bytes> { self.0.get(key).await }
         async fn get_range(&self, key: &ObjectKey, range: std::ops::Range<u64>) -> rtdb_storage::Result<bytes::Bytes> { self.0.get_range(key, range).await }
-        async fn put(&self, key: &ObjectKey, bytes: bytes::Bytes) -> rtdb_storage::Result<()> { self.0.put(key, bytes).await }
+        async fn write(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_storage::Precondition)
+        -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.0.write(key, bytes, precondition).await }
         async fn put_file(&self, key: &ObjectKey, file: &Path) -> rtdb_storage::Result<()> { self.0.put_file(key, file).await }
         async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> { self.0.list(prefix).await }
         async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.0.delete(key).await }

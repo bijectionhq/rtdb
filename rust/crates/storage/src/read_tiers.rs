@@ -149,7 +149,8 @@ mod tests {
             self.reads.fetch_add(1, Ordering::SeqCst);
             self.inner.get_range(key, range).await
         }
-        async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> { self.inner.put(key, bytes).await }
+        async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: crate::Precondition)
+        -> Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
         async fn put_file(&self, key: &ObjectKey, path: &Path) -> Result<()> { self.inner.put_file(key, path).await }
         async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.inner.list(directory).await }
         async fn delete(&self, key: &ObjectKey) -> Result<()> { self.inner.delete(key).await }

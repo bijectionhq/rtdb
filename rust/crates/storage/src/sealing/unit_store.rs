@@ -25,10 +25,9 @@ use super::{
     unit::{self, FIXED_BYTES, UnitHeader},
 };
 use crate::{
-    Error, ExpectedObject, ObjectKey, ObjectStore, Result, SealedPages, StoredObject, StoredUnit,
+    Error, ExpectedObject, ObjectKey, ObjectStore, Precondition, Result, SealedPages, StoredObject, StoredUnit,
     object_store::{digest_mismatch, sha256},
     read_tiers::ReadTiers,
-    reclaim::ledger::StoreLedgerRevision,
 };
 
 /// The families of key a storage domain holds.
@@ -523,20 +522,13 @@ impl ObjectStore for UnitStore {
         }).await
     }
 
-    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
-        if !sealed_family(key)? { return self.inner.put(key, bytes).await; }
-        self.put_unit(key, ObjectForm::Opaque, bytes).await.map(drop)
-    }
-
-    async fn create_ledger_revision(
-        &self,
-        revision: &StoreLedgerRevision,
-        bytes: Bytes,
-    ) -> Result<()> {
-        if sealed_family(revision.key())? {
-            return Err(Error::InvalidKey(revision.key().to_string()));
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
+        -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        if !sealed_family(key)? { return self.inner.write(key, bytes, precondition).await; }
+        match precondition {
+            Precondition::AbsentOrIdentical => self.put_unit(key, ObjectForm::Opaque, bytes).await.map(|_| None),
+            Precondition::Absent => Err(Error::InvalidKey(key.to_string())),
         }
-        self.inner.create_ledger_revision(revision, bytes).await
     }
 
     async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {

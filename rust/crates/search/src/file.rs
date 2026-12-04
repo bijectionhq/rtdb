@@ -1384,7 +1384,8 @@ mod tests {
             self.ranges.lock().push(range.clone());
             self.store.get_range(key, range).await
         }
-        async fn put(&self, key: &rtdb_storage::ObjectKey, bytes: bytes::Bytes) -> rtdb_storage::Result<()> { self.store.put(key, bytes).await }
+        async fn write(&self, key: &rtdb_storage::ObjectKey, bytes: bytes::Bytes, precondition: rtdb_storage::Precondition)
+        -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.store.write(key, bytes, precondition).await }
         async fn put_file(&self, key: &rtdb_storage::ObjectKey, source: &std::path::Path) -> rtdb_storage::Result<()> { self.store.put_file(key, source).await }
         async fn list(&self, key: Option<&rtdb_storage::ObjectKey>) -> rtdb_storage::Result<Vec<StoredObject>> { self.store.list(key).await }
         async fn delete(&self, key: &rtdb_storage::ObjectKey) -> rtdb_storage::Result<()> { self.store.delete(key).await }

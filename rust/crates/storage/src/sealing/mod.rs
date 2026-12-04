@@ -345,7 +345,7 @@ impl EncryptingStore {
             PreparedFile::Framed(file) => file,
             PreparedFile::Buffered(body) => {
                 return if with_publication {
-                    self.put_with_publication(key, body).await
+                    self.write(key, body, crate::Precondition::AbsentOrIdentical).await
                 } else {
                     self.put(key, body).await.map(|()| None)
                 };
@@ -365,7 +365,7 @@ impl EncryptingStore {
             None => self.crypt(key, UnitOperation::SealFile { prefix: Bytes::new(), file }).await?.bytes()?,
         };
         let written = if with_publication {
-            self.inner.put_with_publication(key, sealed.clone()).await
+            self.inner.write(key, sealed.clone(), crate::Precondition::AbsentOrIdentical).await
         } else {
             self.inner.put(key, sealed.clone()).await.map(|()| None)
         };
@@ -940,16 +940,6 @@ impl ObjectStore for EncryptingStore {
             written => written,
         }
     }
-    async fn create_allocated(
-        &self,
-        allocation: crate::reclaim::allocate::ReservedAllocation,
-        bytes: Bytes,
-    ) -> crate::Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        let key = ObjectKey::new(allocation.name().to_string())?;
-        self.inner
-            .create_allocated(allocation, self.seal(&key, bytes).await?)
-            .await
-    }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> crate::Result<()> {
         if object::framed(key) {
             return self.put_framed_file(key, source, false).await.map(|_| ());
@@ -960,11 +950,15 @@ impl ObjectStore for EncryptingStore {
         self.put(key, Bytes::from(bytes)).await
     }
 
-    async fn put_with_publication(
+    async fn write(
         &self,
         key: &ObjectKey,
         bytes: Bytes,
+        precondition: crate::Precondition,
     ) -> crate::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        if precondition == crate::Precondition::Absent {
+            return self.inner.write(key, self.seal(key, bytes).await?, precondition).await;
+        }
         // An ordered checkpoint needs a receipt tied to the bytes verified by the retry.
         let ordered = rtdb_format::keys::is_ordered_index_object(key.as_str());
         let sealed = if matches!(&self.keys, ObjectKeys::Units(_)) {
@@ -976,7 +970,7 @@ impl ObjectStore for EncryptingStore {
         } else {
             self.seal(key, bytes.clone()).await?
         };
-        match self.inner.put_with_publication(key, sealed).await {
+        match self.inner.write(key, sealed, precondition).await {
             Err(Error::ConflictingObject(_)) if self.existing_for_put(key).await?.as_ref() == Some(&bytes) => {
                 if ordered { Ok(None) } else { self.inner.retirement_publication(key).await }
             }
@@ -994,7 +988,7 @@ impl ObjectStore for EncryptingStore {
         let bytes = tokio::fs::read(source)
             .await
             .map_err(|error| Error::Task(format!("cannot read {}: {error}", source.display())))?;
-        self.put_with_publication(key, Bytes::from(bytes)).await
+        self.write(key, Bytes::from(bytes), crate::Precondition::AbsentOrIdentical).await
     }
     async fn list(&self, directory: Option<&ObjectKey>) -> crate::Result<Vec<StoredObject>> {
         self.inner
@@ -1055,13 +1049,14 @@ mod tests {
             self.ranges.lock().unwrap().push(range.clone());
             self.inner.get_range(key, range).await
         }
-        async fn put(&self, key: &ObjectKey, bytes: Bytes) -> crate::Result<()> {
+        async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: crate::Precondition)
+            -> crate::Result<Option<rtdb_types::PhysicalObjectPublication>> {
             let racing_body = self.racing_body.lock().unwrap().take();
             if let Some(racing_body) = racing_body {
                 self.inner.put(key, racing_body).await?;
                 return Err(Error::ConflictingObject(key.to_string()));
             }
-            self.inner.put(key, bytes).await
+            self.inner.write(key, bytes, precondition).await
         }
         async fn put_file(&self, key: &ObjectKey, source: &Path) -> crate::Result<()> {
             self.inner.put_file(key, source).await

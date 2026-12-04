@@ -887,8 +887,9 @@ mod tests {
             Ok(rtdb_storage::ObjectObservation { value: self.get_range(key, range).await?, version: Some(replay_version(key, version)) })
         }
 
-        async fn put(&self, key: &ObjectKey, bytes: bytes::Bytes) -> rtdb_storage::Result<()> {
-            self.inner.put(key, bytes).await
+        async fn write(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_storage::Precondition)
+            -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+            self.inner.write(key, bytes, precondition).await
         }
 
         async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> rtdb_storage::Result<()> {

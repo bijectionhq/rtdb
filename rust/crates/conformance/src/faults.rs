@@ -379,7 +379,9 @@ impl ObjectStore for FaultStore {
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         self.owner.around(Operation::GetRange, Some(key), self.inner.get_reserved_range(key, range, reservation)).await
     }
-    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> { self.owner.around(Operation::Put, Some(key), self.inner.put(key, bytes)).await }
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        self.owner.around(Operation::Put, Some(key), self.inner.write(key, bytes, precondition)).await
+    }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> { self.owner.around(Operation::PutFile, Some(key), self.inner.put_file(key, source)).await }
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.owner.around(Operation::List, directory, self.inner.list(directory)).await }
     async fn delete(&self, key: &ObjectKey) -> Result<()> { self.owner.around(Operation::Delete, Some(key), self.inner.delete(key)).await }

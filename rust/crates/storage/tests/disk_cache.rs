@@ -91,7 +91,8 @@ impl ObjectStore for ObservedStore {
         }
         Ok(())
     }
-    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> { self.inner.put(key, bytes).await }
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
+        -> Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
     async fn put_file(&self, key: &ObjectKey, path: &Path) -> Result<()> {
         let bytes = std::fs::read(path).map_err(|source| Error::Io { path: path.to_owned(), source: source.into() })?;
         self.inner.put(key, bytes.into()).await

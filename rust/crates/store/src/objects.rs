@@ -113,7 +113,7 @@ impl PreparedObject {
     }
 
     pub async fn put_observed(&self, store: &dyn ObjectStore) -> Result<(usize, Option<PhysicalObjectVersion>)> {
-        let version = match store.put_with_publication(&key(self.id)?, self.bytes.clone()).await? {
+        let version = match store.write(&key(self.id)?, self.bytes.clone(), rtdb_storage::Precondition::AbsentOrIdentical).await? {
             None => None,
             Some(PhysicalObjectPublication::Version(version)) => Some(version),
             Some(PhysicalObjectPublication::Terminal(_)) => {

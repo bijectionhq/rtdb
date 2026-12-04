@@ -1251,7 +1251,7 @@ mod tests {
         async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> rtdb_storage::Result<bytes::Bytes> { self.get(key).await }
         async fn get(&self, _: &ObjectKey) -> rtdb_storage::Result<bytes::Bytes> { unreachable!() }
         async fn get_range(&self, _: &ObjectKey, _: std::ops::Range<u64>) -> rtdb_storage::Result<bytes::Bytes> { unreachable!() }
-        async fn put(&self, _: &ObjectKey, _: bytes::Bytes) -> rtdb_storage::Result<()> { unreachable!() }
+        async fn write(&self, _: &ObjectKey, _: bytes::Bytes, _: rtdb_storage::Precondition) -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { unreachable!() }
         async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_storage::Result<()> { unreachable!() }
         async fn list(&self, _: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> { unreachable!() }
         async fn delete(&self, _: &ObjectKey) -> rtdb_storage::Result<()> { unreachable!() }

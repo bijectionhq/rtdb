@@ -292,14 +292,14 @@ async fn publication_versions_come_from_the_acknowledgement_or_verified_existing
             RemoteStore::new_in(provider, Some(prefix), io.clone())
         }.with_s3_versioning(S3ObjectNamespace { bucket: "objects".into(), endpoint: None, region: None });
 
-        let written = store.put_with_publication(&path, contents.clone()).await.unwrap().unwrap().into_version().unwrap();
+        let written = store.write(&path, contents.clone(), rtdb_storage::Precondition::AbsentOrIdentical).await.unwrap().unwrap().into_version().unwrap();
         assert_eq!(written.key, "cell/data.arrow");
         assert_eq!(written.version, "write-version", "the provider write acknowledgement supplies the version");
-        let retried = store.put_with_publication(&path, contents.clone()).await.unwrap().unwrap().into_version().unwrap();
+        let retried = store.write(&path, contents.clone(), rtdb_storage::Precondition::AbsentOrIdentical).await.unwrap().unwrap().into_version().unwrap();
         assert_eq!(retried.version, "retried-version", "the same read must supply the body and version");
         assert_eq!(retried.namespace, written.namespace);
         assert_eq!(store.retirement_version(&path).await.unwrap().unwrap().version, "unbound-current-version");
-        assert!(matches!(store.put_with_publication(&path, Bytes::from_static(b"other")).await, Err(Error::ConflictingObject(_))));
+        assert!(matches!(store.write(&path, Bytes::from_static(b"other"), rtdb_storage::Precondition::AbsentOrIdentical).await, Err(Error::ConflictingObject(_))));
         io.close_and_wait().await;
         assert!(db_log.pending.lock().unwrap().is_empty());
     }
@@ -356,9 +356,9 @@ async fn terminal_publication_carries_the_tag_from_its_acknowledgement_or_confir
         let receipt = |etag: &str| Some(rtdb_types::PhysicalObjectPublication::Terminal(rtdb_types::TerminalObjectPublication {
             namespace: namespace.clone(), key: "terminal-root/data.arrow".into(), allocation, etag: etag.into(),
         }));
-        let committed = store.put_with_publication(&path, contents.clone()).await.unwrap();
+        let committed = store.write(&path, contents.clone(), rtdb_storage::Precondition::AbsentOrIdentical).await.unwrap();
         assert_eq!(committed, receipt(if lose_put_reply { "\"confirmed\"" } else { "\"acknowledged\"" }));
-        assert_eq!(store.put_with_publication(&path, contents.clone()).await.unwrap(), receipt("\"retried\""));
+        assert_eq!(store.write(&path, contents.clone(), rtdb_storage::Precondition::AbsentOrIdentical).await.unwrap(), receipt("\"retried\""));
         io.close_and_wait().await;
         assert!(db_log.pending.lock().unwrap().is_empty());
     }
@@ -384,7 +384,7 @@ async fn managed_completion_recovers_exact_bytes_or_retires_the_upload() {
     let provider = ControlledStore::new(Hooks { lose_put_reply: true, head_version: Some("confirmed-attempt-version"), ..Default::default() });
     let store = RemoteStore::new_managed(provider.clone(), prefix.clone(), io.clone(), provider.clone())
         .with_s3_versioning(rtdb_types::S3ObjectNamespace { bucket: "objects".into(), endpoint: None, region: None });
-    let recovered = store.put_with_publication(&key, contents.clone()).await.unwrap().unwrap().into_version().unwrap();
+    let recovered = store.write(&key, contents.clone(), rtdb_storage::Precondition::AbsentOrIdentical).await.unwrap().unwrap().into_version().unwrap();
     assert_eq!(recovered.version, "confirmed-attempt-version");
     io.close_and_wait().await;
     assert!(db_log.pending.lock().unwrap().is_empty());

@@ -1,4 +1,3 @@
-use crate::reclaim::allocate::ReservedAllocation;
 use crate::reclaim::{
     Settled,
     deletion::{ConfirmedDeletion, GrantedDeletion},
@@ -48,6 +47,15 @@ impl ObjectKey {
 
 impl std::fmt::Display for ObjectKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { self.0.fmt(f) }
+}
+
+/// What a write requires of the object its key holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Precondition {
+    /// The key holds no object: a claim, which a second writer loses even with the same bytes.
+    Absent,
+    /// The key holds no object or exactly these bytes: an immutable publication, which a retry repeats.
+    AbsentOrIdentical,
 }
 
 /// What a unit write stored: the SHA-256 digest of the bytes stored, the plaintext length readers address, and the
@@ -595,17 +603,13 @@ pub trait ObjectStore: Send + Sync {
             }
         }).boxed()
     }
+    /// Writes `bytes` at `key` if the key's current object meets `precondition`; a key that fails it reports
+    /// [`Error::ConflictingObject`]. Returns the provider version of the object the key now holds, where it has one.
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
+        -> Result<Option<rtdb_types::PhysicalObjectPublication>>;
     /// Publishes an immutable object, accepting an identical existing object as a completed retry.
-    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()>;
-    /// Claims a ledger revision slot exclusively.
-    async fn create_ledger_revision(
-        &self,
-        _revision: &StoreLedgerRevision,
-        _bytes: Bytes,
-    ) -> Result<()> {
-        Err(Error::Closed(
-            "The store has no create-only ledger revision path".into(),
-        ))
+    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
+        self.write(key, bytes, Precondition::AbsentOrIdentical).await.map(drop)
     }
     async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
         Ok(self
@@ -615,22 +619,7 @@ pub trait ObjectStore: Send + Sync {
             .filter_map(|object| StoreLedgerRevision::parse(base.as_str(), object.key.as_str()))
             .max())
     }
-    /// Publishes a fresh allocation, returning a conflict if the name exists.
-    async fn create_allocated(
-        &self,
-        _allocation: ReservedAllocation,
-        _bytes: Bytes,
-    ) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        Err(Error::Closed(
-            "The store has no create-only allocation path".into(),
-        ))
-    }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()>;
-    /// Returns the identity from the successful write or from the read that verified an identical existing object.
-    async fn put_with_publication(&self, key: &ObjectKey, bytes: Bytes) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        self.put(key, bytes).await?;
-        Ok(None)
-    }
     async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         self.put_file(key, source).await?;
         Ok(None)
@@ -700,21 +689,6 @@ fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Rang
     Ok(range.start as usize..range.end as usize)
 }
 
-impl MemoryStore {
-    fn create_object(&self, key: ObjectKey, bytes: Bytes) -> Result<()> {
-        let mut objects = self.objects.write();
-        match objects.entry(key) {
-            std::collections::btree_map::Entry::Vacant(slot) => {
-                slot.insert(bytes);
-                Ok(())
-            }
-            std::collections::btree_map::Entry::Occupied(slot) => {
-                Err(Error::ConflictingObject(slot.key().to_string()))
-            }
-        }
-    }
-}
-
 #[async_trait]
 impl ObjectStore for MemoryStore {
     /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
@@ -757,21 +731,14 @@ impl ObjectStore for MemoryStore {
         Ok(bytes.slice(checked_range(key, range, bytes.len() as u64)?))
     }
 
-    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
+        -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         let mut objects = self.objects.write();
-        match objects.get(key) {
-            Some(existing) if existing != &bytes => Err(Error::ConflictingObject(key.to_string())),
-            Some(_) => Ok(()),
-            None => { objects.insert(key.clone(), bytes); Ok(()) }
+        match (objects.get(key), precondition) {
+            (Some(existing), Precondition::AbsentOrIdentical) if existing == &bytes => Ok(None),
+            (Some(_), _) => Err(Error::ConflictingObject(key.to_string())),
+            (None, _) => { objects.insert(key.clone(), bytes); Ok(None) }
         }
-    }
-
-    async fn create_ledger_revision(
-        &self,
-        revision: &StoreLedgerRevision,
-        bytes: Bytes,
-    ) -> Result<()> {
-        self.create_object(revision.key().clone(), bytes)
     }
 
     async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
@@ -783,15 +750,6 @@ impl ObjectStore for MemoryStore {
             .range(first..=last)
             .rev()
             .find_map(|(key, _)| StoreLedgerRevision::parse(base.as_str(), key.as_str())))
-    }
-
-    async fn create_allocated(
-        &self,
-        allocation: ReservedAllocation,
-        bytes: Bytes,
-    ) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        self.create_object(ObjectKey::new(allocation.name().to_string())?, bytes)?;
-        Ok(None)
     }
 
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
@@ -1086,12 +1044,6 @@ impl LocalCheckpointReader<'_> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum WriteMode {
-    Create,
-    ImmutableRetry,
-}
-
 impl LocalStore {
     pub fn root(&self) -> &Path { &self.root }
 
@@ -1258,7 +1210,7 @@ impl LocalStore {
         destination.publish_file(key, AdmittedFile { file: local.into_reader(), _admission: admission }).await
     }
 
-    async fn publish_bytes(&self, key: &ObjectKey, bytes: Bytes, mode: WriteMode) -> Result<()> {
+    async fn publish_bytes(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition) -> Result<()> {
         let (root, path, key) = (self.root.clone(), self.path(key), key.clone());
         let catalog = self.catalog.clone();
         let apple_sync = self.apple_sync;
@@ -1267,9 +1219,9 @@ impl LocalStore {
             .run_sized(bytes.len() as u64, move || {
                 check_key(&key)?;
                 if let Some(member) = segments.open(&key)? {
-                    return match mode {
-                        WriteMode::Create => Err(Error::ConflictingObject(key.to_string())),
-                        WriteMode::ImmutableRetry => same_member_bytes(&member, &key, &bytes),
+                    return match precondition {
+                        Precondition::Absent => Err(Error::ConflictingObject(key.to_string())),
+                        Precondition::AbsentOrIdentical => same_member_bytes(&member, &key, &bytes),
                     };
                 }
                 let parent = path
@@ -1292,7 +1244,7 @@ impl LocalStore {
                 match upload.persist_noclobber(&path) {
                     Ok(_) => (),
                     Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-                        if mode == WriteMode::Create {
+                        if precondition == Precondition::Absent {
                             return Err(Error::ConflictingObject(key.to_string()));
                         }
                         let existing = fs::read(&path).map_err(|error| Error::io(&path, error))?;
@@ -1583,27 +1535,9 @@ impl ObjectStore for LocalStore {
         }).await
     }
 
-    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
-        self.publish_bytes(key, bytes, WriteMode::ImmutableRetry)
-            .await
-    }
-
-    async fn create_ledger_revision(
-        &self,
-        revision: &StoreLedgerRevision,
-        bytes: Bytes,
-    ) -> Result<()> {
-        self.publish_bytes(revision.key(), bytes, WriteMode::Create)
-            .await
-    }
-
-    async fn create_allocated(
-        &self,
-        allocation: ReservedAllocation,
-        bytes: Bytes,
-    ) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        self.publish_bytes(&ObjectKey::new(allocation.name().to_string())?, bytes, WriteMode::Create)
-            .await?;
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
+        -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        self.publish_bytes(key, bytes, precondition).await?;
         Ok(None)
     }
 
@@ -1741,6 +1675,22 @@ mod mapping_tests {
             assert!(matches!(ObjectKey::new(key), Err(Error::InvalidKey(_))), "{key}");
         }
         assert!(ObjectKey::new("tables/keys/data").is_ok(), "only the top-level directory is the key home's");
+    }
+
+    #[tokio::test]
+    async fn a_claim_loses_to_the_same_bytes_where_a_publication_retries_over_them() {
+        let location = tempfile::tempdir().unwrap();
+        let local = LocalStore::open(location.path()).unwrap();
+        let memory = MemoryStore::default();
+        for store in [&local as &dyn ObjectStore, &memory] {
+            let key = ObjectKey::new("tables/t/data/claimed.arrow").unwrap();
+            store.write(&key, Bytes::from_static(b"one"), Precondition::Absent).await.unwrap();
+            assert!(matches!(store.write(&key, Bytes::from_static(b"one"), Precondition::Absent).await, Err(Error::ConflictingObject(_))));
+            store.write(&key, Bytes::from_static(b"one"), Precondition::AbsentOrIdentical).await.unwrap();
+            assert!(matches!(store.write(&key, Bytes::from_static(b"two"), Precondition::AbsentOrIdentical).await, Err(Error::ConflictingObject(_))));
+            assert_eq!(store.get(&key).await.unwrap().as_ref(), b"one");
+        }
+        local.close_and_wait().await;
     }
 
     #[tokio::test]

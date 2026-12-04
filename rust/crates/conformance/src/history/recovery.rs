@@ -200,8 +200,11 @@ impl ObjectStore for PartialStore {
     async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> { self.inner.get(key).await }
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<Bytes> { self.inner.get_range(key, range).await }
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> rtdb_storage::Result<RetainedBytes> { self.inner.get_reserved_range(key, range, reservation).await }
-    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_storage::Result<()> {
-        self.inner.put(key, bytes).await?; self.uploaded(key).await
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
+        -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        let written = self.inner.write(key, bytes, precondition).await?;
+        self.uploaded(key).await?;
+        Ok(written)
     }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_storage::Result<()> {
         self.inner.put_file(key, source).await?; self.uploaded(key).await

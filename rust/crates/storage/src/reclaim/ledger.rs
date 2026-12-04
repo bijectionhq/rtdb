@@ -390,8 +390,8 @@ impl Backend for StoreLedger {
         }
         let next = replacement.revision;
         let slot = StoreLedgerRevision(self.key(next)?);
-        let result = match self.store.create_ledger_revision(&slot, replacement.encode()).await {
-            Ok(()) => Ok(true),
+        let result = match self.store.write(slot.key(), replacement.encode(), crate::Precondition::Absent).await {
+            Ok(_) => Ok(true),
             Err(Error::ConflictingObject(_)) => Ok(false),
             Err(error) => Err(error.into()),
         };

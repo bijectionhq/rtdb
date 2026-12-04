@@ -1,12 +1,11 @@
 use crate::object_store::{ScanFetch, ScanSink};
 use crate::reclaim::{
     Settled,
-    allocate::ReservedAllocation,
     deletion::{ConfirmedDeletion, GrantedDeletion},
     ledger::StoreLedgerRevision,
 };
 use crate::{
-    Error, ExpectedObject, IoRegion, ObjectKey, ObjectObservation, ObjectStore, ReadReservation, Result,
+    Error, ExpectedObject, IoRegion, ObjectKey, ObjectObservation, ObjectStore, Precondition, ReadReservation, Result,
     RetainedBytes, StoredObject,
 };
 use async_trait::async_trait;
@@ -307,6 +306,50 @@ impl RemoteStore {
             reservation.finish(bytes)
         }).await
     }
+
+    /// An immutable publication: a cell write goes through its publication log, and an identical existing object is a retry.
+    async fn publish(&self, key: &ObjectKey, bytes: Bytes) -> Result<Option<PhysicalObjectPublication>> {
+        let (objects, key) = (Arc::clone(&self.objects), key.clone());
+        let io = self.io.clone();
+        let cell = self.cell;
+        let namespace = self.version_namespace.clone();
+        let terminal_allocation = self.terminal_allocation;
+        self.io.run_async_sized(bytes.len() as u64, async move {
+            let published = objects.put(&key, bytes, cell.then_some(io.as_ref())).await?;
+            let path = objects.path(&key)?;
+            let Some(namespace) = namespace.as_deref() else { return Ok(None); };
+            if let Some(allocation) = terminal_allocation {
+                if published.version.as_deref().is_some_and(|version| version != "null") {
+                    return Err(Error::Remote { key: key.to_string(), message: "A terminal publication returned a provider version".into() });
+                }
+                let etag = published.etag.filter(|etag| strong_entity_tag(etag)).ok_or_else(|| Error::Remote {
+                    key: key.to_string(), message: "A terminal publication requires a strong entity tag".into(),
+                })?;
+                return Ok(Some(PhysicalObjectPublication::Terminal(TerminalObjectPublication {
+                    namespace: namespace.clone(), key: path.to_string(), allocation, etag,
+                })));
+            }
+            Ok(physical_version(Some(namespace), &path, published.version).map(PhysicalObjectPublication::Version))
+        }).await
+    }
+
+    /// A create-only claim, which a cell store refuses because every cell write needs its publication log.
+    async fn claim(&self, key: &ObjectKey, bytes: Bytes) -> Result<Option<PhysicalObjectPublication>> {
+        if self.cell {
+            return Err(Error::Closed(
+                "Cell storage requires its publication log".into(),
+            ));
+        }
+        let (objects, key) = (Arc::clone(&self.objects), key.clone());
+        let namespace = self.version_namespace.clone();
+        self.io
+            .run_async_sized(bytes.len() as u64, async move {
+                let published = objects.create(&key, bytes).await?;
+                Ok(physical_version(namespace.as_deref(), &objects.path(&key)?, published.version)
+                    .map(PhysicalObjectPublication::Version))
+            })
+            .await
+    }
 }
 
 #[async_trait]
@@ -494,27 +537,6 @@ impl ObjectStore for RemoteStore {
         }).await
     }
 
-    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
-        self.put_with_publication(key, bytes).await.map(drop)
-    }
-    async fn create_ledger_revision(
-        &self,
-        revision: &StoreLedgerRevision,
-        bytes: Bytes,
-    ) -> Result<()> {
-        if self.cell {
-            return Err(Error::Closed(
-                "Cell storage requires its publication log".into(),
-            ));
-        }
-        let key = revision.key().clone();
-        let objects = self.objects.clone();
-        self.io
-            .run_async_sized(bytes.len() as u64, async move {
-                objects.create(&key, bytes).await.map(drop)
-            })
-            .await
-    }
     async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
         self.io
             .read_async(
@@ -524,54 +546,11 @@ impl ObjectStore for RemoteStore {
             )
             .await
     }
-    async fn create_allocated(
-        &self,
-        allocation: ReservedAllocation,
-        bytes: Bytes,
-    ) -> Result<Option<PhysicalObjectPublication>> {
-        if self.cell {
-            return Err(Error::Closed(
-                "Cell storage requires its publication log".into(),
-            ));
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition) -> Result<Option<PhysicalObjectPublication>> {
+        match precondition {
+            Precondition::AbsentOrIdentical => self.publish(key, bytes).await,
+            Precondition::Absent => self.claim(key, bytes).await,
         }
-        let key = ObjectKey::new(allocation.name().to_string())?;
-        let objects = self.objects.clone();
-        let namespace = self.version_namespace.clone();
-        self.io
-            .run_async_sized(bytes.len() as u64, async move {
-                let published = objects.create(&key, bytes).await?;
-                Ok(physical_version(
-                    namespace.as_deref(),
-                    &objects.path(&key)?,
-                    published.version,
-                )
-                .map(PhysicalObjectPublication::Version))
-            })
-            .await
-    }
-    async fn put_with_publication(&self, key: &ObjectKey, bytes: Bytes) -> Result<Option<PhysicalObjectPublication>> {
-        let (objects, key) = (Arc::clone(&self.objects), key.clone());
-        let io = self.io.clone();
-        let cell = self.cell;
-        let namespace = self.version_namespace.clone();
-        let terminal_allocation = self.terminal_allocation;
-        self.io.run_async_sized(bytes.len() as u64, async move {
-            let published = objects.put(&key, bytes, cell.then_some(io.as_ref())).await?;
-            let path = objects.path(&key)?;
-            let Some(namespace) = namespace.as_deref() else { return Ok(None); };
-            if let Some(allocation) = terminal_allocation {
-                if published.version.as_deref().is_some_and(|version| version != "null") {
-                    return Err(Error::Remote { key: key.to_string(), message: "A terminal publication returned a provider version".into() });
-                }
-                let etag = published.etag.filter(|etag| strong_entity_tag(etag)).ok_or_else(|| Error::Remote {
-                    key: key.to_string(), message: "A terminal publication requires a strong entity tag".into(),
-                })?;
-                return Ok(Some(PhysicalObjectPublication::Terminal(TerminalObjectPublication {
-                    namespace: namespace.clone(), key: path.to_string(), allocation, etag,
-                })));
-            }
-            Ok(physical_version(Some(namespace), &path, published.version).map(PhysicalObjectPublication::Version))
-        }).await
     }
     async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> Result<()> {
         self.put_file_with_publication(key, source).await.map(drop)
