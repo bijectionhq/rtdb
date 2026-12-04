@@ -20,7 +20,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: cap without widening to `Any`; join that drops a file; missing index read as empty.
 
 ## P3 PlacementToken::continues
-- status: claimed: codex-rtdb 2026-12-04T13:10:22+0100
+- status: written dc2fba27fa
 - files: `rust/crates/node` catalog placement (`PlacementToken`, `PlacementAt`, `PlacementOrigin::SameWriterRoll`) (`0d3ec78b01`)
 - obligation: a token minted at `(database, version, segment)` continues only at that head, or through `SameWriterRoll` to a later version of the same database; every other head CAS (wake, failover, handoff, move, restore, End, declared loss) places afresh.
 - maps-to: `allium/rtdb-multi.allium` `NativeSqlCheckpointReads`
