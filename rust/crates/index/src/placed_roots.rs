@@ -22,7 +22,6 @@ use std::{collections::BTreeSet, time::Duration};
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_format::db_log::Record;
 use rtdb_index_meta::MAX_HISTORY_WINDOW;
-use rtdb_lineage::Digest;
 use rtdb_storage::sealing::Passthrough;
 use rtdb_store::ObjectKey;
 use rtdb_storage::ObjectStore;
@@ -30,7 +29,7 @@ use logkeeper_contract::{
     Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, Next, RootBasis, SegmentId, chain_fold_leaves, root_digest,
 };
 use rtdb_log::fork_child;
-use rtdb_types::{Anomaly, Result, Timestamp, kernel::RootPublish};
+use rtdb_types::{Anomaly, Result, Timestamp, kernel::{Digest, RootPublish}};
 use uuid::Uuid;
 
 /// The format of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut; format 2 no birth
