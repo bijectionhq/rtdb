@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_directory::{Cell, Db, DueKind, DueMarker, Expect, FileStore, Millis, NodeId, Pool, Registers, now_ms};
+use rtdb_directory::{Cell, Db, Expect, FileStore, Millis, NodeId, Pool, Registers, now_ms};
+use rtdb_directory::registers::due::{DueKind, DueMarker};
 use rtdb_directory::registers::member::MemberRecord;
 use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_directory::registers::name::NameRecord;
@@ -863,7 +864,7 @@ async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest
 }
 
 async fn markers(registers: &Registers, pool: &Pool, db: Db, kind: DueKind) -> Vec<DueMarker> {
-    registers.markers_of(pool, &db.to_string()).await.expect("markers").into_iter().filter(|marker| marker.kind == kind).collect()
+    registers.timers().markers_of(pool, &db.to_string()).await.expect("markers").into_iter().filter(|marker| marker.kind == kind).collect()
 }
 
 // -------------------------------------------------------------------------------------------------

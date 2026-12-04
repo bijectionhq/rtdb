@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_db::{ChildBirth, CredentialRef, SourceCursor, Withdrawn};
-use rtdb_directory::{Db, DueKind, Millis};
+use rtdb_directory::{Db, Millis};
+use rtdb_directory::registers::due::DueKind;
 use rtdb_directory::registers::named::SurvivingCut;
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, Lsn, RootBasis, Versioned, Writer as LogWriter};
 use rtdb_log::DatabaseLog;

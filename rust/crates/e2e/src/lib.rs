@@ -20,7 +20,8 @@ use std::time::{Duration, SystemTime};
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_db::{ByReachability, ColdImage, Collector, DomainOptions, DomainStorage, KeyHomeLineageSecrets, MultiDatabase, SourceFactories};
-use rtdb_directory::{ConditionalStore, Db, DueKind, Expect, FileStore, Millis, Pool, Put, Registers};
+use rtdb_directory::{ConditionalStore, Db, Expect, FileStore, Millis, Pool, Put, Registers};
+use rtdb_directory::registers::due::DueKind;
 use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, Subject, SystemClock, fake::FakeAuthority};
 use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag};
 use logkeeper_testkit::MemoryKeepers;
@@ -691,11 +692,11 @@ impl Node {
         let registers = self.lifecycle().registers();
         let mut settled = Vec::new();
         for prefix in 0..=u8::MAX {
-            for marker in registers.due(&pool, prefix, Millis::MAX, usize::MAX).await? {
+            for marker in registers.timers().due(&pool, prefix, Millis::MAX, usize::MAX).await? {
                 if marker.kind != DueKind::PinExpiry { continue; }
                 let Some(db) = marker.db() else { continue };
                 runner.fire(&marker, now_millis()).await?;
-                if !registers.markers_of(&pool, &db.to_string()).await?.iter().any(|left| left.kind == DueKind::PinExpiry) {
+                if !registers.timers().markers_of(&pool, &db.to_string()).await?.iter().any(|left| left.kind == DueKind::PinExpiry) {
                     settled.push(db);
                 }
             }
@@ -711,11 +712,11 @@ impl Node {
         let registers = self.lifecycle().registers();
         let mut settled = Vec::new();
         for prefix in 0..=u8::MAX {
-            for marker in registers.due(&pool, prefix, Millis::MAX, usize::MAX).await? {
+            for marker in registers.timers().due(&pool, prefix, Millis::MAX, usize::MAX).await? {
                 if marker.kind != DueKind::Dispose { continue; }
                 let Some(db) = marker.db() else { continue };
                 runner.fire(&marker, now_millis()).await?;
-                if !registers.markers_of(&pool, &db.to_string()).await?.iter().any(|left| left.kind == DueKind::Dispose) {
+                if !registers.timers().markers_of(&pool, &db.to_string()).await?.iter().any(|left| left.kind == DueKind::Dispose) {
                     settled.push(db);
                 }
             }

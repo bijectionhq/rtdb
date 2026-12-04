@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_db::ChildBirth;
-use rtdb_directory::{Db, DueKind, Pool};
+use rtdb_directory::{Db, Pool};
+use rtdb_directory::registers::due::DueKind;
 use rtdb_directory::registers::route::Tier;
 use rtdb_directory::registers::terminal::TerminalCut;
 use logkeeper_contract::{

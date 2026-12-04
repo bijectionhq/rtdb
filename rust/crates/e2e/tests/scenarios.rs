@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{Db, DueKind, DueMarker};
+use rtdb_directory::Db;
+use rtdb_directory::registers::due::{DueKind, DueMarker};
 use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_e2e::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, now_micros, segment_members};
 use logkeeper_contract::{
@@ -404,7 +405,7 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
     assert!(matches!(head(&node, db).await, Head::End { cause: EndCause::Lost { .. }, .. }), "D is lost");
 
     let registers = node.lifecycle().registers();
-    let armed = registers.markers_of(&node.pool(), &db.to_string()).await.unwrap();
+    let armed = registers.timers().markers_of(&node.pool(), &db.to_string()).await.unwrap();
     assert!(armed.iter().all(|marker| marker.kind != DueKind::Dispose), "nothing armed D's disposal: {armed:?}");
     assert!(!node.dispose_due().await.unwrap().contains(&db), "no Dispose timer of D settles");
 
@@ -553,11 +554,11 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     assert!(disposed, "D′'s Dispose fires and settles");
     // Its fork edge timer closes the parent's edge to it; any other timer of D′ would be a trace of it.
     let registers = node.lifecycle().registers();
-    for marker in registers.markers_of(&node.pool(), &successor.to_string()).await.unwrap() {
+    for marker in registers.timers().markers_of(&node.pool(), &successor.to_string()).await.unwrap() {
         assert_eq!(marker.kind, DueKind::ForkEdge, "{marker:?}");
         node.agent().timer_runner().fire(&marker, now_micros() / 1000).await.unwrap();
     }
-    assert!(registers.markers_of(&node.pool(), &successor.to_string()).await.unwrap().is_empty(), "the edge timer settles");
+    assert!(registers.timers().markers_of(&node.pool(), &successor.to_string()).await.unwrap().is_empty(), "the edge timer settles");
 
     let id = [successor.0.to_string(), successor.0.simple().to_string()];
     let names = |text: &str| id.iter().any(|form| text.contains(form.as_str()));
@@ -857,7 +858,7 @@ async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_t
     let expiry = cell.witness(POOL).await.unwrap().hi / 1_000 + 60_000;
     let pool = node.pool();
     for db in &family {
-        node.lifecycle().registers().arm(&DueMarker::of_db(pool.clone(), expiry, DueKind::PinExpiry, *db), "e2e").await.unwrap();
+        node.lifecycle().registers().timers().arm(&DueMarker::of_db(pool.clone(), expiry, DueKind::PinExpiry, *db), "e2e").await.unwrap();
     }
 
     cell.advance_witness(Duration::from_secs(30));

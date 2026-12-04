@@ -359,7 +359,7 @@ queue rather than fail. `rtdb-multi node --registers file:PATH | s3://BUCKET/PRE
   `awake` timer is created before every wake's CAS.
 - `timers.rs`: create-only `due/` markers. They never seal; a fired marker sends its act into the pool. A segment
   timer (`orphan`, `fence`) carries its subject in the marker's body from its create-only put
-  (`Registers::arm_segment`, `SegmentSubject{db, members}`): an r4 fence addresses a segment by its genesis, which the
+  (`DueRegisters::arm_segment`, `SegmentSubject{db, members}`): an r4 fence addresses a segment by its genesis, which the
   runner asks the members for (`Log::genesis(id, members)`, checked against the id).
 - `edge.rs`: the edge caches route and ranked ring, and a stale ring costs a redirect. `Control` is the only writer
   of `route/`.

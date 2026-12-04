@@ -760,7 +760,7 @@ async fn assert_successor_disposed(registers: &Registers, storage: &Arc<FakeStor
     assert_eq!(registers.named_records().named(&cell, db).await.unwrap().unwrap().value.loss, None, "the pending loss is forgotten");
     assert!(registers.named_records().named(&cell, *successor).await.unwrap().is_none(), "D′'s named/ record is gone");
     assert!(matches!(head(&local.node.log, *successor).await.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()), "D′ ended by a drop");
-    let mut kinds: Vec<String> = registers.markers_of(&pool("p"), &successor.to_string()).await.unwrap()
+    let mut kinds: Vec<String> = registers.timers().markers_of(&pool("p"), &successor.to_string()).await.unwrap()
         .into_iter().map(|marker| format!("{:?}", marker.kind)).collect();
     kinds.sort();
     assert_eq!(kinds, ["Dispose", "ForkEdge"], "only its disposal and edge timers are left");

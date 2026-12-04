@@ -23,8 +23,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::registers::DUE_PREFIXES;
-use rtdb_directory::{Db, DueKind, DueMarker, Millis, Pool, Registers, SegmentSubject, SubjectMember};
+use rtdb_directory::{Db, Millis, Pool, Registers};
+use rtdb_directory::registers::due::{DUE_PREFIXES, DueKind, DueMarker, SegmentSubject, SubjectMember};
 use rtdb_directory::registers::member::MemberKey;
 use logkeeper_contract::{EndCause, Head, KeeperId, KeyDigest, Member, Refusal, SegmentGenesis, SegmentId, WriteError};
 use rtdb_log::{PoolLog, log_error, write_error};
@@ -57,7 +57,7 @@ fn fresh_nonce() -> [u8; 32] {
 /// durable; a failure leaves the ones before it, and the caller does not proceed to its decision or acknowledgement.
 pub async fn arm_owed(registers: &Registers, pool: &Pool, db: Db, owed: &[Owed], armed_by: &str) -> Result<()> {
     for owed in owed {
-        registers.arm(&DueMarker::of_db(pool.clone(), owed.at, owed.kind, db), armed_by).await?;
+        registers.timers().arm(&DueMarker::of_db(pool.clone(), owed.at, owed.kind, db), armed_by).await?;
     }
     Ok(())
 }
@@ -254,7 +254,7 @@ impl Runner {
 
     /// Fires every marker of one prefix due by `now`, regardless of who runs it: the runner choice is load only.
     pub async fn pass_prefix(&self, prefix: u8, now: Millis) -> Result<usize> {
-        let due = self.registers.due(&self.pool, prefix, now, self.batch).await?;
+        let due = self.registers.timers().due(&self.pool, prefix, now, self.batch).await?;
         let mut fired = 0;
         for marker in due {
             match self.fire(&marker, now).await {
@@ -298,7 +298,7 @@ impl Runner {
                         // failover): cover it again under a new key; this one goes. A second cover is harmless.
                         Outcome::Redirect { .. } | Outcome::Writing { .. } => {
                             let later = awake_marker(&self.pool, db, now, self.awake);
-                            self.registers.arm(&later, self.me.node.as_str()).await?;
+                            self.registers.timers().arm(&later, self.me.node.as_str()).await?;
                         }
                         _ => {}
                     },
@@ -309,12 +309,12 @@ impl Runner {
             }
             DueKind::Unbound | DueKind::Fork => {
                 let db = subject()?;
-                let name = self.registers.marker_name(marker).await?;
+                let name = self.registers.timers().marker_name(marker).await?;
                 self.requests.end_unbound(db, name).await?;
             }
             DueKind::ForkEdge => {
                 let child = subject()?;
-                let parent = self.registers.marker_name(marker).await?
+                let parent = self.registers.timers().marker_name(marker).await?
                     .and_then(|parent| uuid::Uuid::try_parse(&parent).ok()).map(Db)
                     .ok_or_else(|| rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names no parent", marker.key())))?;
                 // Past the bind bound the child is absent or ended, so nothing reads through the edge; or it is
@@ -330,7 +330,7 @@ impl Runner {
                     Some(head @ Head::End { cause: EndCause::Terminal { .. }, .. }) => {
                         let ended = rtdb_db::LogEnded::read(&self.registers, &self.cell(), db.0, &head).await?;
                         if let Some(at) = self.requests.dispose(ended).await? {
-                            self.registers.arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.node.as_str()).await?;
+                            self.registers.timers().arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.node.as_str()).await?;
                         }
                     }
                     // Not ended: the drop that armed this before its seal is still running or never sealed. A timer
@@ -371,7 +371,7 @@ impl Runner {
             },
             DueKind::Orphan | DueKind::Fence => self.fire_segment(marker).await?,
         }
-        self.registers.clear(marker).await
+        self.registers.timers().clear(marker).await
     }
 
     /// A pin expiry of `db`, judged on keeper-witnessed time alone (IDEAL §0): one write-free witness of the cell's
@@ -386,7 +386,7 @@ impl Runner {
             Some(Head::Hot { .. } | Head::Cold { .. }) => {}
             None => return Ok(()),
         }
-        let expires = match self.registers.marker_name(marker).await? {
+        let expires = match self.registers.timers().marker_name(marker).await? {
             Some(name) => name.strip_prefix(PIN_EXPIRES).and_then(|at| at.parse().ok()).unwrap_or(marker.at),
             None => marker.at,
         };
@@ -404,7 +404,7 @@ impl Runner {
         // fire judges on a fresh witness all the same, so this only paces it.
         let gap = expires_us.saturating_sub(time.lo).max(0).saturating_add(999) / 1_000 + 1;
         let later = DueMarker::of_db(self.pool.clone(), now.saturating_add(gap), DueKind::PinExpiry, db);
-        self.registers.arm_named(&later, self.me.node.as_str(), Some(&format!("{PIN_EXPIRES}{expires}"))).await
+        self.registers.timers().arm_named(&later, self.me.node.as_str(), Some(&format!("{PIN_EXPIRES}{expires}"))).await
     }
 
     /// A parked database's source poll. A `Hot` head's writer runs the source itself, so the marker settles; a `Cold`
@@ -422,7 +422,7 @@ impl Runner {
             SourcePoll::Behind => self.requests.wake(db, false).await.map(drop),
             SourcePoll::CaughtUp => {
                 let later = DueMarker::of_db(self.pool.clone(), now.saturating_add(millis(SOURCE_POLL_EVERY)), DueKind::Source, db);
-                self.registers.arm(&later, self.me.node.as_str()).await
+                self.registers.timers().arm(&later, self.me.node.as_str()).await
             }
         }
     }
@@ -438,7 +438,7 @@ impl Runner {
         if !memo.is_empty() && self.registers.terminals().terminal_dropped(&self.cell(), db).await?.is_none() { return Ok(()); }
         match self.requests.disposed(db).await {
             Ok(true) => Ok(()),
-            Ok(false) => self.registers.arm(&disposal_marker(&self.pool, db), self.me.node.as_str()).await,
+            Ok(false) => self.registers.timers().arm(&disposal_marker(&self.pool, db), self.me.node.as_str()).await,
             Err(error) if error.code == super::seam::DISPOSED_UNKNOWN => {
                 tracing::warn!(target: "rtdb_multi::timers", %db, "Storage cannot say whether an ended database is disposed; no backstop marker");
                 Ok(())
@@ -457,7 +457,7 @@ impl Runner {
         let id = u128::from_str_radix(&marker.id, 16).map(SegmentId).map_err(|_| {
             rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names no segment", marker.key()))
         })?;
-        let Some(subject) = self.registers.marker_segment(marker).await? else {
+        let Some(subject) = self.registers.timers().marker_segment(marker).await? else {
             // Only a marker armed before segment subjects existed has none: nothing addresses its fence.
             tracing::warn!(target: "rtdb_multi::timers", key = %marker.key(), "A segment timer without its subject settles unfenced");
             return Ok(());

@@ -19,7 +19,8 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use rtdb_directory::registers::name::NameRecord;
-use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, Tagged};
+use rtdb_directory::{Cell, Db, Millis, NodeId, Pool, Put, Registers, Tagged};
+use rtdb_directory::registers::due::{DueKind, DueMarker};
 use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_directory::registers::route::Tier;
 use logkeeper_contract::{Head, HeadVersion, KeyDigest, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
@@ -127,12 +128,12 @@ impl CellLifecycle {
     }
 
     async fn arm(&self, marker: &DueMarker, name: Option<&str>) -> Result<()> {
-        self.registers.arm_named(marker, self.options.node.as_str(), name).await
+        self.registers.timers().arm_named(marker, self.options.node.as_str(), name).await
     }
 
     /// Clears a hygiene timer; a failure leaves it to fire, which re-reads the head and finds nothing to do.
     async fn clear(&self, marker: &DueMarker) {
-        if let Err(error) = self.registers.clear(marker).await {
+        if let Err(error) = self.registers.timers().clear(marker).await {
             tracing::debug!(target: "rtdb_multi::cell", code = %error.code, "A settled timer stays until it fires");
         }
     }
@@ -236,7 +237,7 @@ impl CellLifecycle {
     async fn seal_me(&self, db: Db, current: &Versioned<Head>) -> Result<std::result::Result<Sealed, Refusal>> {
         if let Head::Hot { genesis, .. } = &current.value {
             let orphan = orphan_marker(&self.options.pool, genesis, now_ms(), self.options.timing.awake);
-            self.registers.arm_segment(&orphan, self.options.node.as_str(), &segment_subject(db, genesis)).await?;
+            self.registers.timers().arm_segment(&orphan, self.options.node.as_str(), &segment_subject(db, genesis)).await?;
         }
         let awake = awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake);
         self.arm(&awake, None).await?;
@@ -308,7 +309,7 @@ impl CellLifecycle {
             }
         }
         // Hygiene: the awake timers of this wake. A crash leaves them; they find `Cold` and clear.
-        for marker in self.registers.markers_of(&self.options.pool, &db.to_string()).await.unwrap_or_default() {
+        for marker in self.registers.timers().markers_of(&self.options.pool, &db.to_string()).await.unwrap_or_default() {
             if marker.kind == DueKind::Awake { self.clear(&marker).await; }
         }
         Ok(Outcome::Done)
@@ -491,9 +492,9 @@ impl CellLifecycle {
         let moved = decide::moved_in(old.value, db, from, &self.options.pool)?;
         // Timers before the decision: what the database owes was armed in `A`, whose runners settle a sweep or pin
         // expiry on its `End` without acting, so it is owed here, at the time it was due.
-        for marker in self.registers.markers_of(from, &db.to_string()).await? {
+        for marker in self.registers.timers().markers_of(from, &db.to_string()).await? {
             if !decide::owed_after_move(marker.kind) { continue; }
-            let name = self.registers.marker_name(&marker).await?;
+            let name = self.registers.timers().marker_name(&marker).await?;
             self.arm(&DueMarker { pool: self.options.pool.clone(), ..marker }, name.as_deref()).await?;
         }
         let log = self.db_log(db);
@@ -772,7 +773,7 @@ impl CellLifecycle {
             .ok_or_else(|| Anomaly::fault("rtdb.multi/loss-durable", format!("{name} has a loss successor but no durable point")))?;
         // The timer carries the segment's members: an r4 fence addresses the segment by its genesis.
         let fence = DueMarker::of_segment(self.options.pool.clone(), now_ms(), DueKind::Fence, segment.0);
-        self.registers.arm_segment(&fence, self.options.node.as_str(), &segment_subject(db, &genesis)).await?;
+        self.registers.timers().arm_segment(&fence, self.options.node.as_str(), &segment_subject(db, &genesis)).await?;
         let continued = Continued {
             successor: address::successor_ref(pool_id(&self.options.pool)?, successor.0),
             root: durable.root,
@@ -804,7 +805,7 @@ impl CellLifecycle {
     /// Clears the `fork` timer [`CellLifecycle::prepare_loss`] armed for a loss successor, found by the successor's id:
     /// the declaration's two halves run in separate acts, so the half that settles it does not hold the marker.
     async fn clear_fork_timer(&self, successor: Db) {
-        match self.registers.markers_of(&self.options.pool, &successor.to_string()).await {
+        match self.registers.timers().markers_of(&self.options.pool, &successor.to_string()).await {
             Ok(markers) => for marker in markers.iter().filter(|marker| marker.kind == DueKind::Fork) { self.clear(marker).await },
             Err(error) => tracing::debug!(target: "rtdb_multi::cell", code = %error.code, "A settled fork timer stays until it fires"),
         }

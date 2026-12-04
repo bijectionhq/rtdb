@@ -307,7 +307,7 @@ A writer appends only to the segment of the head it observed its own CAS install
 A hot restore is `restore_to`, an append under the writer with no seal; to park afterwards, run `restore_to`, then `park_cold`, then `seal_parked`.
 Every root is also an object `db/<db>/roots/<through>` carrying `last_masking` and the fork depth, written and tagged before the `RootPublish` that names it, and `newest_root(store, db)` finds the newest by one listing.
 A fork child's `ForkRoot` is its object at position zero, so `newest_cold` finds every root a head ever held, which a genesis names by digest alone.
-`due` kinds are `rtdb_directory::registers::DueKind`: a parked database owes `Erasure`, `Sweep` and `Collect`; `Dispose` is armed by a drop.
+`due` kinds are `rtdb_directory::registers::due::DueKind`: a parked database owes `Erasure`, `Sweep` and `Collect`; `Dispose` is armed by a drop.
 A writer trims its log at least once an epoch from its periodic `flush`, with no timer.
 
 ## 7. One position space

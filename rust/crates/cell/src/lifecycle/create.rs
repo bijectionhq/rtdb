@@ -1,6 +1,7 @@
 use std::time::Duration;
 
-use rtdb_directory::{Db, DueKind};
+use rtdb_directory::Db;
+use rtdb_directory::registers::due::DueKind;
 use logkeeper_contract::{Refusal, WriteError};
 use rtdb_log::{log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
