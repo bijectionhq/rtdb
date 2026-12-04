@@ -143,7 +143,7 @@ impl ::store::source::RangeSource for StoreRanges<'_> {
                     }
                 }
                 observation.oldest = Some(observation.oldest.map_or(batch.basis, |prior| prior.min(batch.basis)));
-                for range in rtdb_session::closure_sensitive_store_ranges(read_ranges) {
+                for range in rtdb_cell::store_reads::closure_sensitive_store_ranges(read_ranges) {
                     if !observation.ranges.contains(&range) { observation.ranges.push(range); }
                 }
             }

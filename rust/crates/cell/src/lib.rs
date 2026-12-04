@@ -51,6 +51,7 @@ pub mod retained_batches;
 pub mod timed_store;
 pub mod store_append;
 pub mod store_writer;
+pub mod store_reads;
 pub mod transaction;
 pub mod lifecycle;
 pub use lifecycle::AdapterLifecycle;

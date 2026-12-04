@@ -19,7 +19,7 @@ use rtdb_fold::head::HeadState;
 use rtdb_types::applied_cut::Cut;
 use rtdb_fold::meta::FoldMeta;
 use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
-use rtdb_fold::store::{sizes::StorageSizes};
+use rtdb_cell::store_reads::StoreSizes;
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_tx::transact::{CustodyWriterFence, Outcome, Receipt, Transact, TrustedCustodyCommand, workload};
 use rtdb_types::custody_release::CustodyGroupId;
@@ -31,10 +31,10 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::serving::{ Custody, Health, Lifecycle, ServingDriver, StoreSurface, TimedStore};
-use rtdb_cell::history::StoreReadTurn;
+use rtdb_cell::{history::StoreReadTurn, store_reads::{require_unlabelled_store, store_page, store_size_snapshot}};
 use rtdb_cell::{read_progress::{AppliedProgress, MirrorEvidence}, timed_store::{TimedStoreReceipt, TimedStoreRequest}};
 use rtdb_cell::AdapterLifecycle;
-use crate::{Adapter, CustodyScan, FollowerStoreDelivery, MultiFollowerProgress, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_unlabelled_store};
+use crate::{Adapter, CustodyScan, FollowerStoreDelivery, MultiFollowerProgress, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}};
 
 use crate::FreshViewCoalescer;
 
@@ -74,7 +74,7 @@ impl MultiFollower {
                 let at = self.confirmed(at).await?;
                 let head = self.follower_head().await?;
                 let selected = rtdb_cell::read_capture::resolve(&head, &self.serving.storage, at).await?;
-                let page = crate::store_page(&head, &self.serving.storage, selected, &read).await?;
+                let page = store_page(&head, &self.serving.storage, selected, &read).await?;
                 self.serving.handle.check_follower_store_basis(&self.owner, page.cut.basis, std::slice::from_ref(&read.range)).await?;
                 let delivery = FollowerStoreDelivery::new(page.cut.basis, &self.owner);
                 Ok((page, delivery))
@@ -241,7 +241,7 @@ impl MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
-                require_unlabelled_store(&head.meta)?;
+                require_unlabelled_store(&head)?;
                 let floor = Basis::new(self.database_id, head.meta.store().history_floor());
                 let page = crate::changed_store_keys(&head, &self.storage, &self.memory, changes, floor).await?;
                 Ok(page)
@@ -964,10 +964,10 @@ impl StoreSurface for MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let head = self.head_for(at).await?;
-                require_unlabelled_store(&head.meta)?;
+                require_unlabelled_store(&head)?;
                 let selected = rtdb_cell::read_capture::resolve(&head, &self.storage, at).await?;
                 self.handle.require_store_basis_retained(selected.basis).await?;
-                crate::store_page(&head, &self.storage, selected, &read).await
+                store_page(&head, &self.storage, selected, &read).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1010,11 +1010,11 @@ impl StoreSurface for MultiServing {
             .await.ok_or_else(interrupted)?
     }
 
-    async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StorageSizes> {
+    async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StoreSizes> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
-                crate::store_size_snapshot(&head, &self.storage).await
+                store_size_snapshot(&head, &self.storage).await
             }).await.ok_or_else(interrupted)?
         }).await
     }

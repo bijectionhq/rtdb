@@ -136,7 +136,8 @@ mod tests {
 
     #[tokio::test]
     async fn the_store_feeds_report_a_restore_to_a_cursor_at_its_cap_and_stop_a_page_from_below_at_the_cap() {
-        use crate::{changed_store_keys, store_touches};
+        use crate::changed_store_keys;
+        use rtdb_cell::store_reads::store_touches;
         use crate::StoreChanges;
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };

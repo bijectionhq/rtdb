@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use rtdb_cell::read_tokens::ReadTokens;
 use rtdb_fold::head::HeadState;
 use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
-use rtdb_fold::store::{sizes::StorageSizes};
+use rtdb_cell::store_reads::StoreSizes;
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_cell::{AdapterLifecycle, database_handle::AttachmentHealth};
 use crate::{Adapter, Feed, StoreWatch, StoreWatchResult, Workload, Writer};
@@ -140,7 +140,7 @@ pub trait StoreSurface: Send + Sync {
         Err(rtdb_types::Anomaly::unsupported("rtdb.store/hold-unsupported", "This route cannot admit an exact retained Store watch"))
     }
 
-    async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StorageSizes>;
+    async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StoreSizes>;
 
     async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult>;
 

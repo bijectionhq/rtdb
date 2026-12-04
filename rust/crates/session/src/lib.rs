@@ -102,13 +102,13 @@ pub mod placed_receipts;
 mod store_changes;
 pub use store_changes::{StoreChangedKeys, StoreChanges};
 mod store_read;
-pub use store_read::{changed_store_keys, closure_sensitive_store_ranges, require_store_closure_ready, require_unlabelled_store, store_page, store_size_snapshot, store_touches};
+pub use store_read::changed_store_keys;
 
 mod follower_read;
 pub use follower_read::{FollowerStoreDelivery, MultiFollowerProgress, read_follower_store_batch};
 
 mod store_watch;
-pub use store_watch::{StoreTouches, StoreWatch, StoreWatchResult};
+pub use store_watch::{StoreWatch, StoreWatchResult};
 
 mod expression_effects;
 pub use expression_effects::{install_expression_effects, install_host_expression_environment};
