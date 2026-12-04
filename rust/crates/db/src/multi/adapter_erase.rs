@@ -88,7 +88,8 @@ struct Selection {
 impl MultiDatabase {
     /// Erases every version of the selected rows at or before the erase's admission time, here and, through its erase
     /// job, in the databases forked from this one.
-    /// Refuses `UNKNOWN_TABLE` for a table not defined at the head, `NOT_ERASABLE` for one not declared erasable,
+    /// A table dropped since keeps its history readable as of a cut before the drop, so it is erased like any other.
+    /// Refuses `UNKNOWN_TABLE` for a table never defined, `NOT_ERASABLE` for one not declared erasable,
     /// `ERASE_FAMILY_FORBIDDEN` for a family erase from a database that is not its lineage root, `Overloaded{erase}`
     /// while more than [`MultiOptions::erase_backlog`](crate::MultiOptions) of this database's erases wait for their
     /// erase job, `Overloaded{UnpublishedBytes}` for a predicate whose ranges hold more than [`PREDICATE_READ_BYTES`],
@@ -102,7 +103,7 @@ impl MultiDatabase {
                 "Only the lineage root may erase across its family"));
         }
         let erasable = match head.meta.definition(&table, head.meta.head().basis) {
-            Some(definition) if !definition.dropped => definition.erasable,
+            Some(definition) => definition.erasable,
             None if head.snapshot.tables().contains(&table) => false,
             _ => return Err(Anomaly::new(AnomalyCategory::NotFound, UNKNOWN_TABLE, format!("The table {table} is not defined"))),
         };

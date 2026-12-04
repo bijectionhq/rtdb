@@ -165,7 +165,7 @@ impl<'a> Candidate<'a> {
                     }
                 }
                 Op::Erase { table, ids, .. } => {
-                    let definition = self.write_definition(table)?;
+                    let definition = self.erase_definition(table)?;
                     for id in ids {
                         if let Some(visibility) = &definition.visibility {
                             let labels = self.history(table, id)?.iter()
@@ -178,10 +178,7 @@ impl<'a> Candidate<'a> {
                 }
                 Op::EraseIids { table, iids } => {
                     self.require_unrestricted()?;
-                    // A descendant applying an ancestor's notice skips a table it has dropped since, rather than refuse
-                    // the whole notice and apply none of it.
-                    if self.meta.definition(table, self.cut.basis).is_some_and(|definition| definition.dropped) { continue; }
-                    self.write_definition(table)?;
+                    self.erase_definition(table)?;
                     self.erase_iids(table, iids)?;
                 }
                 Op::Declare { table, change } => {
@@ -460,6 +457,17 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
+    /// The definition an erase of `table` runs under: a dropped table's too, whose history still reads as of a cut
+    /// before the drop.
+    fn erase_definition(&self, table: &TableRef) -> Result<BranchTable> {
+        validate_table(table)?;
+        let definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
+        if self.scope.is_some() && definition.visibility.is_none() {
+            return Err(write_scope_error());
+        }
+        Ok(definition)
+    }
+
     fn write_definition(&self, table: &TableRef) -> Result<BranchTable> {
         let definition = self.definition(table);
         if self.scope.is_some() && !definition.as_ref().is_ok_and(|def| def.visibility.is_some()) {
@@ -482,7 +490,10 @@ impl<'a> Candidate<'a> {
                     validate_column(name)?;
                 }
                 let schema = definition.schema.declare(columns)?;
-                if !std::mem::take(&mut definition.dropped) && !definition.schema.is_declared() {
+                if std::mem::take(&mut definition.dropped) {
+                    // The dropped table's erasability was its history's; the table declared anew declares its own.
+                    definition.erasable = false;
+                } else if !definition.schema.is_declared() {
                     self.require_history_conforms(table, &BranchTable { schema: schema.clone(), ..definition.clone() })?;
                 }
                 definition.schema = schema;
@@ -590,7 +601,7 @@ impl<'a> Candidate<'a> {
                 definition.grouped_constraints.insert(name.clone(), rule.clone());
             }
             Declaration::Drop => definition = BranchTable {
-                generation: cut.basis.position(), dropped: true,
+                generation: cut.basis.position(), dropped: true, erasable: definition.erasable,
                 visibility: definition.visibility, single_label_per_tx: definition.single_label_per_tx,
                 ..BranchTable::default()
             },

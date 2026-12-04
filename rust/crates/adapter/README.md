@@ -60,6 +60,7 @@ An identical retry under the same principal-scoped retry key returns the origina
 RTDB records what an erase resolved to by keyed iid alone, never an id, since an id is often the value erased: a retry's `unmatched` echoes the retry's own keys whose iids the record holds.
 The permit digest is stored in the erase record for audit and is not judged.
 The table must have been declared erasable; otherwise the erase refuses `NotErasable`, and an undefined table refuses `UnknownTable`.
+A table dropped since keeps the erasability it was declared with, and its history still reads as of a cut before the drop, so the erase reaches it like any other.
 `ISSUER_AND_DESCENDANTS` erases in the issuing database and, through erasure notices, in every database forked from it.
 `FAMILY` erases across the lineage from its root or the declared successor of a lost root.
 Other issuers receive `Forbidden` for a family erase.

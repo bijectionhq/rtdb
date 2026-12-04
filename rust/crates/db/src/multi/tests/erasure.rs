@@ -443,7 +443,7 @@ async fn a_chain_whose_ledgers_hold_more_than_the_erase_ledger_bytes_is_overload
 }
 
 #[tokio::test]
-async fn an_erase_covers_a_descendants_dropped_table_file_that_only_an_older_retained_root_reaches() {
+async fn an_erase_hides_and_covers_a_descendants_history_of_a_table_it_has_since_dropped() {
     let cell = Cell::new();
     cell.at(1_000);
     cell.create(DATABASE).await;
@@ -456,22 +456,22 @@ async fn an_erase_covers_a_descendants_dropped_table_file_that_only_an_older_ret
     cell.at(2_000);
     child.transact(&put_subject(2, 0)).await.unwrap();
     child.retained_root(None).await.unwrap();
+    let before_the_drop = child.head().cut();
+    let held = visible_docs_at(&child, before_the_drop).await;
     child.transact(&request(3, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Drop })).await.unwrap();
     child.retained_root(None).await.unwrap();
-    assert!(child.state().transactions.head().catalog.tries(&table()).await.unwrap().descriptors().is_empty(),
-        "the child's newest root holds no live file of the dropped table");
+    drop(child);
 
     cell.at(3_000);
     parent.transact(&request(4, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
     parent.retained_root(None).await.unwrap();
-    for step in 1..4 {
-        cell.at(3_000 + step * 60_000_005);
-        collect_all(&cell).await;
-    }
+    assert_eq!(visible_docs_at(&cell.reader(CHILD).await, before_the_drop).await, held - 1,
+        "the dropped table's history as of before the drop no longer reads the erased row");
+
     let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()),
-        "only the newest root is current, so the dropped table's file, which only an older root reached, is collected and punctured rather than replaced: {outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(visible_docs_at(&cell.reader(CHILD).await, before_the_drop).await, held - 1, "nor after the job rewrote its file");
 }
 
 #[tokio::test]
@@ -1785,4 +1785,23 @@ async fn a_patch_goes_with_the_file_it_replaced_once_compaction_retires_that_fil
         collect_all(&cell).await;
     }
     assert_eq!(patches(&cell, DATABASE).await, 0, "no root reaches the replaced file, so nothing needs its successor");
+}
+
+#[tokio::test]
+async fn a_native_and_an_adapter_erase_reach_the_history_of_a_table_the_issuer_has_dropped() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put_ids(1, &[EntityId::String("subject".into()), EntityId::Integer(2), EntityId::Integer(3)])).await.unwrap();
+    writer.transact(&erasable(2)).await.unwrap();
+    let before_the_drop = writer.head().cut();
+    writer.transact(&request(3, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Drop })).await.unwrap();
+    assert_eq!(visible_docs_at(&writer, before_the_drop).await, 3);
+
+    writer.transact(&request(4, Op::Erase { table: table(), ids: vec![EntityId::Integer(2)], permit_digest: None })).await
+        .expect("a native erase reaches a dropped table");
+    let erased = writer.erase_rows(keys_erase(9, vec![crate::EraseKey::Id(EntityId::String("subject".into()))])).await
+        .expect("an adapter erase reaches a dropped erasable table");
+    assert_eq!(erased.resolved, 1);
+    assert_eq!(visible_docs_at(&writer, before_the_drop).await, 1, "neither erased row reads as of before the drop");
 }
