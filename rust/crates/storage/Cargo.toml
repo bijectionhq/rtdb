@@ -11,6 +11,7 @@ checkpoint-bench = ["rtdb-metrics/checkpoint-bench"]
 remote = ["dep:object_store", "dep:percent-encoding"]
 
 [dependencies]
+rtdb-columnar.workspace = true
 rtdb-directory.workspace = true
 percent-encoding = { version = "2.3", optional = true }
 rtdb-types.workspace = true
