@@ -40,4 +40,28 @@ theorem a_predecessor_at_the_clock_ceiling_forces_the_next_time_above_it :
       ¬ ((100 : Int) - 2 ≤ 103 ∧ (103 : Int) ≤ 100 + 2) := by
   constructor <;> cbv
 
+/-- A keeper sample inside the call bounds the invocation and receipt after accounting for clock uncertainty. -/
+theorem keeper_witness_bounds_call_time
+    {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
+    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    (keeper : env.Process) {invoked sampled returned : Nat} {lo hi : Int}
+    (insideCall : invoked ≤ sampled ∧ sampled ≤ returned)
+    (included : lo ≤ env.wallReading keeper sampled ∧ env.wallReading keeper sampled ≤ hi) :
+    let skew := (params.uncertainty.microseconds : Int)
+    lo - skew ≤ (returned : Int) ∧ (invoked : Int) ≤ hi + skew := by
+  have accurate := shared.aClock keeper sampled
+  dsimp only
+  constructor <;> omega
+
+theorem fast_keeper_witnesses_can_reach_a_future_deadline :
+    let returned : Int := 100
+    let skew : Int := 2
+    let first : Int := 102
+    let second : Int := 101
+    let expires : Int := 101
+    returned - skew ≤ first ∧ first ≤ returned + skew ∧
+      returned - skew ≤ second ∧ second ≤ returned + skew ∧
+      expires ≤ min first second ∧ returned < expires ∧ min first second - skew < expires := by
+  decide
+
 end RTDB.System.Assumptions
