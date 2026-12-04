@@ -82,11 +82,12 @@ impl Reach {
 
     pub fn touched(&self) -> bool { !matches!(self, Self::Untouched) }
 
-    /// The pages a successor is recorded on: the pages reached, else the object's first.
+    /// The pages a successor is recorded on: the pages reached where sparse, and the object's first where it is
+    /// replaced whole, which a reader resolves before it opens any page of the object.
     pub fn successor_pages(&self) -> BTreeSet<u32> {
         match self {
             Self::Untouched => BTreeSet::new(),
-            Self::Sparse(pages) | Self::Whole { reached: pages } if !pages.is_empty() => pages.clone(),
+            Self::Sparse(pages) if !pages.is_empty() => pages.clone(),
             Self::Sparse(_) | Self::Whole { .. } => [0].into(),
         }
     }
@@ -382,6 +383,7 @@ mod tests {
         assert_eq!(Reach::of([1, 2, 3, 4].into(), 10), Reach::Whole { reached: [1, 2, 3, 4].into() });
         assert_eq!(Reach::Sparse([1].into()).successor_pages(), [1].into(), "a successor is recorded on the reached page");
         assert_eq!(Reach::whole().successor_pages(), [0].into());
+        assert_eq!(Reach::Whole { reached: [3, 4].into() }.successor_pages(), [0].into(), "a whole object's successor is on its first page alone");
     }
 
     #[tokio::test]

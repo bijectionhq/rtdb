@@ -145,7 +145,7 @@ contract DomainCollection {
         -- A sketch page such a root names for an erased table, from before its database dropped that table's sketches, is punctured where no root outside the subtree names it.
         -- The root commits to the page by its digest alone, so a reader installing it reaches its digest and reads no sketch there, and no patch replaces the page.
         -- That digest is of the page's sealed bytes as stored, so once the page is punctured the root confirms no guess at its registers.
-        -- It records successor[page] = (patch, entry, issuer, tenure) in the file's keyring by compare-and-swap, on each page of the file's data object its footprint reached, or on the object's first page where it reached the object as a whole, the tenure recording which of the issuer's tenures the pass read when it began and fencing nothing.
+        -- It records successor[page] = (patch, entry, issuer, tenure) in the file's keyring by compare-and-swap, on each page of the file's data object its footprint reached sparsely, or on the object's first page alone where the object is replaced whole, the tenure recording which of the issuer's tenures the pass read when it began and fencing nothing.
         -- In the same swap it punctures, leaf by leaf, every object of the file that no root outside the issuer's subtree reaches, whoever wrote it.
         -- It takes those objects from the file's own object table, never from a locator, so an object of the file that no locator reached is punctured all the same.
         -- A data object whose reached pages are at most 30% of its pages is punctured on those pages alone; every other object of the file is punctured on every page.
@@ -177,6 +177,7 @@ contract DomainCollection {
         -- A pass whose punctures land later raises an `ErasureIncident::PunctureLate`: it is counted as `rtdb_erasure_puncture_late_total`, and the pass fails with it after recording its work, so the cell's Erasure timer logs it and fires once more.
         -- A swap that punctured is recorded beside the issuer's ledger, and every writer of the issuer's subtree appends a masking `Punctured` for it at its next root, once per database.
         -- A database follows the successor, on any page of a file's data object, scoped to it or to the nearest of its ancestors, and reads every other file itself; a copy of a punctured page, a replica included, no longer opens.
+        -- A reader resolves a file's successor across every page of its data object before it opens any page of it, so a page past the first of an object replaced whole is read through the successor recorded on the first.
         -- A family-wide erase is an erase by the lineage root, whose descendants are the whole family; only the root, or the declared successor of a lost root, issues one.
 
     @invariant PinsHoldTheirTime

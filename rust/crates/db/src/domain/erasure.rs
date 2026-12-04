@@ -4,8 +4,9 @@
 //! and writes only objects and keyrings under the domain.
 //!
 //! A file's replacement is a patch object holding its new descriptor, named by a successor recorded on each page of the
-//! file's data object that the erase's footprint reached, scoped to the issuer: the issuer and its descendants read the
-//! replacement through [`LineageSuccessors`], every other database reads the file itself.
+//! file's data object that the erase's footprint reached sparsely, or on its first page where it is replaced whole,
+//! scoped to the issuer: the issuer and its descendants read the replacement through [`LineageSuccessors`], which
+//! resolves it across every page before any is opened, and every other database reads the file itself.
 //! What only the subtree reads is punctured per leaf: of the data object, the pages reached where they are a sparse share
 //! of it ([`rtdb_index::footprint::DENSE_SHARE`]); every other object of a replaced file, from the file's own object
 //! table, on every page, whether or not a locator reached it.

@@ -905,6 +905,33 @@ async fn the_dense_path_rewrites_and_punctures_the_whole_object() {
 }
 
 #[tokio::test]
+async fn a_reader_resolves_a_whole_objects_successor_on_its_first_page_before_reading_a_later_page() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put_many(1, 1..=4096)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let data = published_data(&writer).await.remove(0);
+    assert!(data.pages > 4, "a file of 4096 rows spans many pages: {}", data.pages);
+    cell.at(2_000);
+    let ids = (8..=4096).step_by(8).map(EntityId::Integer).collect();
+    writer.transact(&request(2, Op::Erase { table: table(), ids, permit_digest: None })).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert_eq!(outcome.sparse, 0, "every batch page holds an erased row, a dense share: {outcome:?}");
+    let on: BTreeSet<u32> = cell.keyrings.fresh_object_successors(&data.key, data.seal, data.pages).await.unwrap()
+        .into_iter().map(|(page, _)| page).collect();
+    assert_eq!(on, [0].into(), "a whole object's successor is on its first page alone");
+    let opens = opening_pages(&cell, &data).await;
+    assert!(opens.iter().all(|opens| !*opens), "{opens:?}");
+
+    let reader = cell.reader(DATABASE).await;
+    assert_eq!(visible_docs(&reader).await, 4096 - 512, "the rows the original held past its first page are read through the successor");
+}
+
+#[tokio::test]
 async fn a_sketch_page_is_found_through_its_locator() {
     use rtdb_index::footprint::{Locator as _, PageKind, Site, SketchLocator};
     let (cell, _parent, child) = erased_in_a_family().await;
