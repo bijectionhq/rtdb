@@ -16,6 +16,7 @@ mod bounded_retry;
 mod resolver;
 mod control_order;
 mod resolve;
+pub mod resolved_tx;
 pub mod writer;
 pub use resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest};
 mod system_time;
@@ -51,3 +52,5 @@ mod placed_attempt;
 
 pub use assertion::{ASSERTION_FAMILY_FENCES, AssertionFamilyFenceMarker, PlacedId, PlacementBinding, Position, RootLandingBinding};
 pub use placed_attempt::{PlacedTerminal, PlacedTransferDebt, PlacedTransfer, PlacedDecision, issue_placed_attempt};
+
+fn overflow() -> rtdb_types::Anomaly { rtdb_types::Anomaly::fault("rtdb.tx/overflow", "Transaction position or allocation exceeded its range") }

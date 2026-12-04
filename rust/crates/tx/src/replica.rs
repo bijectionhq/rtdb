@@ -17,6 +17,10 @@ pub(crate) mod worlds;
 
 pub(crate) const ADOPTED_HISTORY_METADATA: &str = "rtdb:adopted-history";
 
+pub(crate) fn uncovered(reason: impl Into<String>) -> Anomaly {
+    Anomaly::incorrect("rtdb.replication/fact-history-uncovered", reason)
+}
+
 const MAX_RETIRED_OUTCOMES: usize = 128;
 
 pub struct ReplayedTransaction {

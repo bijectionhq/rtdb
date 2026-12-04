@@ -7,6 +7,7 @@ use rtdb_index::PartitionState;
 use rtdb_query::QueryOptions;
 use rtdb_storage::{MemoryStore, cache::BufferPool};
 use rtdb_tx::*;
+use rtdb_tx::resolved_tx::ResolvedTx;
 use rtdb_tx::writer::{TransactionWriter, WriteTransaction, WriterPublication, WriterResult};
 use rtdb_types::{Anomaly, Interval, Result, SourcePosition, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
@@ -692,7 +693,7 @@ async fn owned_commit_checks_deadline_and_exact_point_before_mutation() {
     let check = |id, expected| TxOp::OwnedCheck { relation: relation.clone(), id, valid_at: Timestamp(10), expected, revealed: None };
     let first = resolver.resolve_source(state.snapshot(), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), source(vec![create]), &context).await.unwrap();
     assert!(first.result().committed());
-    let point_version = |resolved: &rtdb_tx::ResolvedTx| rtdb_types::OwnedPointVersion {
+    let point_version = |resolved: &ResolvedTx| rtdb_types::OwnedPointVersion {
         history: resolved.result().tx_key().system_time,
         position: resolved.writes().tables()[&relation.table("owner")]
             .batch().unwrap().header(0).unwrap().position.unwrap(),
@@ -761,7 +762,7 @@ async fn resolving_owned_batch_checks_prior_writes_and_keeps_its_receipt_clock_o
         valid_from: Some(Timestamp(from)),
         valid_to: Some(Timestamp(until)),
     }], SubmitOptions { user: Some("owner".into()), ..SubmitOptions::default() }, &context.memory).unwrap();
-    let receipt_time = |resolved: &rtdb_tx::ResolvedTx| {
+    let receipt_time = |resolved: &ResolvedTx| {
         let history = &resolved.writes().tables()[&TableRef::new("xt", "txs")];
         let StoredOperation::Put(row) = history.batch().unwrap().view().read_event(0).unwrap().operation else {
             panic!("expected transaction result row");

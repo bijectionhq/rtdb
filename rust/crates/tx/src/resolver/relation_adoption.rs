@@ -38,6 +38,8 @@ use rtdb_fold::{
 use crate::{Documents, TxOp, source::Operation};
 use crate::control_order::revision_matches;
 
+use crate::replica::uncovered;
+
 use super::{OpenTransaction, no_owned_principal, overflow};
 
 const MAX_EVENTS: i64 = 4096;
@@ -676,10 +678,6 @@ fn verify_log(
     }
     if through != data.len() { return Err(invalid()); }
     Ok(())
-}
-
-pub(super) fn uncovered(reason: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.replication/fact-history-uncovered", reason)
 }
 
 #[cfg(test)]

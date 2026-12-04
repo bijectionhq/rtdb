@@ -6,11 +6,10 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use prost::Message;
 use arrow_array::{Array, ArrayRef, RecordBatch, cast::AsArray};
 use arrow_schema::{DataType, Schema};
 use rtdb_columnar::{ArrowCell, EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope}, data::{StoredEvent, StoredOperation}, generated::xtdb::log::proto::{AcceptanceStage, ResolvedTx as WireResolvedTx, resolved_tx::DbOp}};
+use rtdb_format::{data::{StoredEvent, StoredOperation}, generated::xtdb::log::proto::resolved_tx::DbOp};
 use rtdb_format::transit::{self, TransitValue as T};
 use rtdb_index::{Snapshot, StagedWrite, TransactionBuffer};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
@@ -24,12 +23,13 @@ use crate::bounded_retry::is_bounded_receipts_table;
 use crate::control_order;
 use crate::replay_submission::{ReplaySubmission, duplicate_replay, is_replay_table, replay_table};
 use crate::resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest};
+use crate::resolved_tx::{ResolvedInput, ResolvedTx};
 use crate::source_failure::{self, SourceFailure};
 use crate::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
 use crate::values::{BoundArgumentRow, IngestMode, OwnedRowLayout, plain_scalar_field};
 use crate::writer::{TransactionWriter, WriteQueryCursor, WriteTransaction, WriterPublication, WriterResult};
 use crate::{
-    ArrowDocumentWrite, ArrowDocuments, SourceTransaction, SubmitOptions, TransactionResult, TxOp,
+    ArrowDocumentWrite, ArrowDocuments, SourceTransaction, SubmitOptions, TransactionResult, TxOp, overflow,
     UserMetadata,
     source::{Operation, SourceGuard, decode_arguments, is_reserved_write_schema, table_name},
 };
@@ -127,151 +127,6 @@ async fn open_read_query(context: Arc<QueryContext>, sql: &str, arguments: Vec<V
     query.execute_with_text(context, arguments, Some(sql)).await
 }
 
-pub struct OwnedReplicaBody { body: ReplicaBody, _reservation: Arc<MemoryReservation>, _table_reservations: Vec<Arc<MemoryReservation>> }
-impl OwnedReplicaBody {
-    pub fn body(&self) -> &ReplicaBody { &self.body }
-    fn acceptance_stage(&self) -> Option<&AcceptanceStage> {
-        let ReplicaBody::ResolvedTx(tx) = &self.body else { return None; };
-        tx.acceptance_stage.as_ref()
-    }
-}
-
-#[derive(Clone, Copy)]
-enum ResolvedInput {
-    Position(SourcePosition),
-    Placed(PlacedAttempt),
-}
-
-impl ResolvedInput {
-    fn position(self) -> SourcePosition {
-        match self { Self::Position(position) => position, Self::Placed(attempt) => attempt.position() }
-    }
-}
-
-pub struct ResolvedTx {
-    writes: Arc<StagedWrite>,
-    result: TransactionResult,
-    input: ResolvedInput,
-    external_token: Option<Vec<u8>>,
-    db_op: Option<DbOp>,
-    inline_replica: Option<OwnedReplicaBody>,
-    _reservation: Arc<MemoryReservation>,
-}
-
-impl ResolvedTx {
-    fn new(writes: StagedWrite, result: TransactionResult, input: ResolvedInput, token: Option<Vec<u8>>, db_op: Option<DbOp>, context: &ResolveContext) -> Result<Self> {
-        let bound = 4096usize.checked_add(token.as_ref().map_or(0, Vec::capacity)).and_then(|bytes| bytes.checked_add(db_op_bytes(db_op.as_ref()).ok()?)).and_then(|bytes| bytes.checked_add(result.error().map(crate::values::anomaly_bytes).transpose().ok()?.unwrap_or(0))).ok_or_else(overflow)?;
-        let reservation = context.memory.reserve(bound)?;
-        let writes = if context.write_event_origins && writes.row_count()? > 0 { writes.assign_event_origins(&context.memory)? } else { writes };
-        Ok(Self { writes: Arc::new(writes), result, input, external_token: token, db_op, inline_replica: None, _reservation: reservation })
-    }
-
-    pub fn writes(&self) -> &Arc<StagedWrite> { &self.writes }
-    pub fn result(&self) -> &TransactionResult { &self.result }
-    pub fn source_position(&self) -> SourcePosition { self.input.position() }
-    pub fn placed_attempt(&self) -> Option<PlacedAttempt> {
-        match self.input { ResolvedInput::Placed(attempt) => Some(attempt), ResolvedInput::Position(_) => None }
-    }
-    pub fn external_token(&self) -> Option<&[u8]> { self.external_token.as_deref() }
-    pub fn db_op(&self) -> Option<&DbOp> { self.db_op.as_ref() }
-    pub fn inline_replica_body(&self) -> Option<&ReplicaBody> { self.inline_replica.as_ref().map(OwnedReplicaBody::body) }
-    pub fn staging_clock_upper(&self) -> Option<Timestamp> {
-        self.inline_replica.as_ref()?.acceptance_stage()?.clock_upper_micros.map(Timestamp)
-    }
-
-    fn prepare_inline_replica(&mut self, writer: Option<&WriterPublication<'_>>, until: Timestamp, log_before: Option<rtdb_types::TimedLogCutoff>, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let (writer, maximum) = if log_before.is_some() {
-            writer.and_then(|writer| writer.maximum_timed_original_bytes.map(|maximum| (writer, maximum)))
-                .ok_or_else(|| Anomaly::unsupported(
-                    "rtdb.owned/timed-original-quorum-unavailable",
-                    "The installed log cannot enforce the original quorum cutoff",
-                ))?
-        } else {
-            writer.and_then(|writer| writer.maximum_inline_bytes.map(|maximum| (writer, maximum)))
-                .ok_or_else(|| Anomaly::unsupported("rtdb.owned/replica-inline-unavailable", "The writer has no installed inline replica limit"))?
-        };
-        // The sample uses a fixed-width field. Reserving it before the
-        // capacity check makes substituting the live sample size invariant.
-        // The sealed log cutoff and certificate digest are the only source
-        // for the guarded append, so the frame cannot name other clock evidence.
-        let mut body = self.encode_replica_body(memory, Some(AcceptanceStage {
-            clock_upper_micros: Some(0), cutoff_micros: Some(until.0),
-            log_cutoff_micros: log_before.map(|cutoff| cutoff.before().0),
-            clock_certificate_sha256: log_before.map(|cutoff| cutoff.certificate_sha256().to_vec()),
-        }))?;
-        if ReplicaEnvelope::maximum_encoded_len(body.body()) > maximum {
-            return Err(Anomaly::incorrect("rtdb.owned/replica-inline-bound", "The resolved transaction exceeds the writer's inline replica limit").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded));
-        }
-        // The effect and receipt are encoded, and the candidate can still be discarded.
-        // Round up the sampled clock because its microsecond coordinate was truncated.
-        let Some(upper) = control_order::staging_clock_upper((writer.clock)().0, until.0) else {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/expired", "Owned transaction reached its deadline before staging"));
-        };
-        let ReplicaBody::ResolvedTx(WireResolvedTx { acceptance_stage: Some(stage), .. }) = &mut body.body else {
-            return Err(Anomaly::fault("rtdb.tx/acceptance-stage", "Prepared replica body has no acceptance stage"));
-        };
-        stage.clock_upper_micros = Some(upper);
-        self.inline_replica = Some(body);
-        Ok(())
-    }
-
-    /// Serializes only this transaction's deltas, including zero-row schema declarations.
-    /// The append owner supplies the term and sequence after obtaining this body.
-    pub fn to_replica_body(&self, memory: &Arc<MemoryBudget>) -> Result<OwnedReplicaBody> {
-        let stage = self.inline_replica.as_ref().and_then(OwnedReplicaBody::acceptance_stage).cloned();
-        self.encode_replica_body(memory, stage)
-    }
-
-    fn encode_replica_body(&self, memory: &Arc<MemoryBudget>, acceptance_stage: Option<AcceptanceStage>) -> Result<OwnedReplicaBody> {
-        let mut tables = Vec::new();
-        let mut table_reservations = Vec::new();
-        let mut bound = 65_536usize.checked_add(db_op_bytes(self.db_op.as_ref())?).ok_or_else(overflow)?;
-        for (table, write) in self.writes.tables() {
-            let batch = write.batch().ok_or_else(|| Anomaly::fault("rtdb.tx/missing-table-batch", "Resolved table declaration has no Arrow batch"))?;
-            let declaration_page;
-            let page = if write.declared_columns().is_empty() {
-                batch.arrow()
-            } else {
-                let schema = rtdb_format::catalog::schema_with_declarations(
-                    batch.arrow().schema_ref().as_ref().clone(), write.declared_columns(),
-                )?;
-                declaration_page = batch.arrow().clone().with_schema(Arc::new(schema))
-                    .map_err(|error| Anomaly::incorrect("rtdb.tx/declaration-schema", error.to_string()))?;
-                &declaration_page
-            };
-            let history_page;
-            let page = if write.is_adopted_history() {
-                let mut metadata = page.schema_ref().metadata().clone();
-                metadata.insert(crate::replica::ADOPTED_HISTORY_METADATA.into(), "1".into());
-                history_page = page.clone().with_schema(Arc::new(page.schema_ref().as_ref().clone().with_metadata(metadata)))
-                    .map_err(|error| relation_adoption::uncovered(error.to_string()))?;
-                &history_page
-            } else { page };
-            let bytes = crate::ipc::encode(page.schema_ref(), [page], memory)?;
-            let name = format!("{}/{}", table.schema, table.table);
-            bound = bound.checked_add(name.capacity()).and_then(|bound| bound.checked_add(512)).ok_or_else(overflow)?;
-            let (bytes, reservation) = bytes.into_parts();
-            tables.push((name, bytes));
-            table_reservations.push(reservation);
-        }
-        let error = self.result.encoded_error()?;
-        bound = bound.checked_add(error.as_ref().map_or(0, |error| error.as_slice().len())).and_then(|bound| bound.checked_add(self.external_token.as_ref().map_or(0, Vec::capacity))).ok_or_else(overflow)?;
-        let reservation = memory.reserve(bound)?;
-        let key = self.result.tx_key();
-        let placed_attempt = match self.input {
-            ResolvedInput::Placed(attempt) => Some(rtdb_format::envelope::encode_replica_outcome_attempt(attempt).into()),
-            ResolvedInput::Position(_) => None,
-        };
-        let body = ReplicaBody::ResolvedTx(WireResolvedTx {
-            tx_id: Some(key.tx_id.0), system_time_micros: Some(key.system_time.0), committed: Some(self.result.committed()), error: error.map(|error| bytes::Bytes::copy_from_slice(error.as_slice())),
-            table_data: tables.into_iter().collect(),
-            db_op: self.db_op.clone(), external_source_token: self.external_token.clone(), src_msg_id: Some(self.source_position().0),
-            placed_attempt, acceptance_stage, search_delta: None, placed_slot_terminal: None, placed_direct_admission: None,
-        });
-        Ok(OwnedReplicaBody { body, _reservation: reservation, _table_reservations: table_reservations })
-    }
-}
-
 struct ResolvedHead {
     key: TransactionKey,
     receipt_time: Option<Option<Timestamp>>,
@@ -357,7 +212,7 @@ impl TxResolver {
     }
     pub fn source_position(&self) -> SourcePosition { self.source_position }
     pub fn external_token(&self) -> Option<&[u8]> { self.external_token.as_deref() }
-    pub fn staged_rows(&self) -> Result<u64> { self.queue.iter().try_fold(0u64, |rows, tx| rows.checked_add(tx.writes.row_count()?).ok_or_else(overflow)) }
+    pub fn staged_rows(&self) -> Result<u64> { self.queue.iter().try_fold(0u64, |rows, tx| rows.checked_add(tx.writes().row_count()?).ok_or_else(overflow)) }
     pub fn advance_source(&mut self, position: SourcePosition) -> Result<()> {
         if position < self.source_position { return Err(Anomaly::fault("rtdb.tx/source-watermark", "Resolve-side source watermark moved backwards")); }
         self.source_position = position;
@@ -383,7 +238,7 @@ impl TxResolver {
         })
     }
     pub fn resolving_snapshot(&self, durable: Snapshot) -> Result<Snapshot> {
-        let writes = self.queue.iter().map(|tx| Arc::clone(&tx.writes)).collect::<Vec<_>>();
+        let writes = self.queue.iter().map(|tx| Arc::clone(tx.writes())).collect::<Vec<_>>();
         let snapshot = durable.with_staged(&writes)?;
         if snapshot.tx_basis() != self.resolved_head() { return Err(Anomaly::fault("rtdb.tx/resolved-basis", "Resolver head differs from durable and staged snapshots")); }
         Ok(snapshot)
@@ -471,7 +326,7 @@ impl TxResolver {
     ) -> Result<Arc<ResolvedTx>> {
         let position = resolved.source_position();
         if position < self.source_position { return Err(Anomaly::fault("rtdb.tx/source-watermark", "Resolve-side source watermark moved backwards")); }
-        let key = resolved.result.tx_key();
+        let key = resolved.result().tx_key();
         match control_order::source_order(
             resolved.placed_attempt().is_some(), position.0, self.resolved_head().map(|head| head.tx_id.0), key.tx_id.0,
         ) {
@@ -481,13 +336,13 @@ impl TxResolver {
                 return Err(Anomaly::fault("rtdb.tx/transaction-order", "Resolved transaction position does not advance its predecessor")),
             control_order::SourceOrder::Admitted => (),
         }
-        if resolved.writes.tx_key() != key
+        if resolved.writes().tx_key() != key
             || key.system_time == Timestamp::MAX
             || !crate::system_time::advances(self.previous_system_time(), key.system_time.0)
         {
             return Err(Anomaly::fault("rtdb.tx/system-time", "Resolved transaction does not advance its predecessor's system time"));
         }
-        let next_token_charge = resolved.external_token.as_ref().map(|token| self.memory.reserve(token.capacity().checked_add(512).ok_or_else(overflow)?)).transpose()?;
+        let next_token_charge = resolved.external_token_buffer().map(|token| self.memory.reserve(token.capacity().checked_add(512).ok_or_else(overflow)?)).transpose()?;
         if self.queue.len() == self.queue.capacity() {
             let capacity = self.queue.capacity().max(4).checked_mul(2).ok_or_else(overflow)?;
             let charge = self.memory.reserve(capacity.checked_mul(std::mem::size_of::<Arc<ResolvedTx>>()).and_then(|bytes| bytes.checked_add(128)).ok_or_else(overflow)?)?;
@@ -498,7 +353,7 @@ impl TxResolver {
         self.queue.push_back(Arc::clone(&resolved));
         self.resolved_head = Some(ResolvedHead { key, receipt_time: Some(Some(receipt_time)) });
         self.source_position = position;
-        if let Some(token) = &resolved.external_token {
+        if let Some(token) = resolved.external_token_buffer() {
             self.external_token = Some(token.clone());
             self.token_reservation = next_token_charge.ok_or_else(|| Anomaly::fault("rtdb.tx/token-reservation", "External token has no reservation"))?;
         }
@@ -570,7 +425,7 @@ impl Resolving<'_> {
             tx.write_attempt_outcome(attempt, &result, log_time, Default::default(), Vec::new(), false)?;
         }
         let input = attempt.map_or(ResolvedInput::Position(position), ResolvedInput::Placed);
-        let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, None, None, context)?;
+        let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, None, None, &context.memory, context.write_event_origins)?;
         Ok((resolved, receipt_time))
     }
 
@@ -958,7 +813,7 @@ impl Resolving<'_> {
         tx.write_result(&result, metadata.as_ref(), None, None, clock.time)?;
         context.check_cancelled()?;
         let input = ResolvedInput::Position(position);
-        let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, token, None, context)?;
+        let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, token, None, &context.memory, context.write_event_origins)?;
         Ok((resolved, clock.time))
     }
 
@@ -978,7 +833,7 @@ impl Resolving<'_> {
         tx.write_result(&result, None, Some(position), Some(log_time), receipt_time)?;
         context.check_cancelled()?;
         let input = ResolvedInput::Position(position);
-        let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, None, operation, context)?;
+        let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, None, operation, &context.memory, context.write_event_origins)?;
         Ok((resolved, receipt_time))
     }
 
@@ -1159,7 +1014,7 @@ impl<'a> OpenTransaction<'a> {
                 replay.rank(), writes.tables(), result.tx_key(), &self.context.memory, &lineage_keys,
             )?;
         }
-        ResolvedTx::new(writes, result, input, None, None, self.context)
+        ResolvedTx::new(writes, result, input, None, None, &self.context.memory, self.context.write_event_origins)
     }
 
     async fn finish_owned_effects(&mut self, operations: &[Operation]) -> Result<()> {
@@ -3280,7 +3135,7 @@ impl<'a> OpenTransaction<'a> {
         let context = self.context.query_context(snapshot.clone(), ordered.system_time, &self.options.default_tz, self.trace_parent)?;
         if let Some((predecessor, _)) = rtdb_query::read_owned_adoption(Arc::clone(&context), owner, relation).await? {
             if self.hosted_replay.is_some() {
-                return Err(relation_adoption::uncovered("Original archive erasure needs the adopted relation and its predecessor"));
+                return Err(crate::replica::uncovered("Original archive erasure needs the adopted relation and its predecessor"));
             }
             if snapshot.trie_catalog().retired_as_of(&predecessor.table(owner)).is_some() {
                 // A held reader can still own the old files after catalog retirement.
@@ -4446,11 +4301,6 @@ pub fn attempt_marker_document(attempt: &str, fingerprint: [u8; 32]) -> StructFi
 
 fn receipts_table() -> TableRef { TableRef::new("xt", "idempotency_receipts") }
 
-fn db_op_bytes(operation: Option<&DbOp>) -> Result<usize> {
-    let encoded = match operation { Some(DbOp::AttachDatabase(value)) => value.encoded_len(), Some(DbOp::DetachDatabase(value)) => value.encoded_len(), None => 0 };
-    encoded.checked_mul(4).and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)
-}
-
 fn admit_sql_syntax(sql: &str, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
     memory.reserve(rtdb_sql::statement_syntax_estimate(sql.len()).ok_or_else(overflow)?)
 }
@@ -5330,8 +5180,6 @@ fn tx_key_context(key: TransactionKey) -> Result<serde_json::Value> {
 /// A batch's transaction id is the log position reserved for it.
 pub fn tx_id(at: Pos) -> Result<TxId> { i64::try_from(at.0).map(TxId).map_err(|_| overflow()) }
 
-fn overflow() -> Anomaly { Anomaly::fault("rtdb.tx/overflow", "Transaction position or allocation exceeded its range") }
-
 pub(super) fn next_provisional_id(predecessor: Option<TransactionKey>) -> Result<i64> {
     predecessor.map_or(-1, |key| key.tx_id.0).checked_add(1).ok_or_else(overflow)
 }
@@ -5932,7 +5780,7 @@ mod tests {
             let outcome = port.resolve(ResolveRequest { snapshot: state.snapshot(), at: Pos(0), predecessor, input }).await.unwrap();
             assert!(outcome.resolved.result().committed(), "{:?}", outcome.resolved.result().error());
             let body = outcome.resolved.to_replica_body(&memory).unwrap();
-            let ReplicaBody::ResolvedTx(wire) = body.body() else { panic!("Expected a resolved transaction") };
+            let rtdb_format::envelope::ReplicaBody::ResolvedTx(wire) = body.body() else { panic!("Expected a resolved transaction") };
             (outcome.resolved.result().tx_key(), outcome.receipt_time, prost::Message::encode_to_vec(wire))
         };
         let first = resolve().await;
